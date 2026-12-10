@@ -2480,17 +2480,16 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
                             daemon.testWaiting entry; a running one shows as
                             capacity.tests and a "tests" status line.
 
-  STIM TEST: stim test runs every test kind the project has; stim test <kind>
-  runs one (js, rust, android, macos, web, ios, android-device, e2e-ios,
-  e2e-android, or e2e for both e2e kinds). Only js runs so far; another kind
-  is refused. js is the project's test script, through the package manager
-  whose lockfile is nearest (pnpm, yarn, bun, else npm), from its
-  package.json's directory; stim test js -- <args> passes the args to it.
-  stim test -- <command> runs that command, with no shell and no stdin. A word
-  before -- that is not a kind is refused. A kind whose runner the test script
-  already names (cargo, gradlew, playwright, cypress, xcodebuild, detox,
-  maestro) is skipped. stim test --list [--json] prints the kinds and their
-  commands and runs nothing. It takes a test slot first
+  STIM TEST: stim test runs detected kinds (js, then rust), skipping rust if
+  the test script names cargo or if cargo is absent locally and another kind
+  runs; a Rust-only or explicit rust run without cargo refuses with
+  STIM_BAD_ARG. stim test <kind>... runs named kinds in order, continues past
+  failures, and returns the first failure's exit code. js runs the nearest
+  package.json test script (pnpm, yarn, bun or npm); rust runs cargo nextest
+  run when .config/nextest.toml and cargo-nextest exist, else cargo test, from
+  the nearest Cargo.toml. Extra args follow -- (one kind, or a whole command
+  with no kind, no shell or stdin). stim test --list [--json] prints kinds
+  without running. A run takes a slot
   (--wait <seconds> bounds the wait, else at most 90 minutes; --no-wait
   refuses a full cap with STIM_AT_CAPACITY), then picks a worker count:
 
@@ -2514,9 +2513,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   also get --minWorkers=1; older or unknown versions get nothing. node --test
   gets --test-concurrency=<n> right after --test, or appended to a test script
   that is node --test with no test file, unless the command or NODE_OPTIONS
-  sets it. Otherwise
-  the command runs unchanged, with no variables added; one stderr line says
-  which.
+  sets it. cargo test gets CARGO_BUILD_JOBS and RUST_TEST_THREADS (no arg
+  changes); cargo nextest run gets CARGO_BUILD_JOBS and --test-threads. Explicit
+  flags, env, build.jobs or nextest test-threads leave it unchanged, as do
+  unrecognized commands.
 
   The command runs in its own process group, with no stdin, so a watch run has
   no prompt and holds its slot until stopped. SIGINT, SIGTERM and SIGHUP reach
@@ -2532,8 +2532,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
 
   --remote <local|auto|remote|remote-only|machine>, or test.remote, places
   the run. auto, the default, sends it to a paired machine that approved test
-  runs (stim setup --test) only while every slot here is taken or load per
-  core is at or above server.maxLoadPerCore. The worker syncs the files git does not ignore
+  runs (stim setup --test) when every slot here is taken, load per core is at
+  or above server.maxLoadPerCore, or a detected kind is unavailable on this
+  host. The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here, except under
   remote-only or a machine name.

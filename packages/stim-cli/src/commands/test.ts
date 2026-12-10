@@ -19,6 +19,7 @@ import {
   scriptRunsKinds,
   skipScriptKinds,
   TEST_KINDS,
+  type TestKind,
 } from '../engine/test-kinds.ts';
 import {
   configuredWorkers,
@@ -228,6 +229,7 @@ function heldTestRun(marker: string): boolean {
 }
 
 interface TestRun {
+  kind: TestKind | null;
   argv: string[];
   dir: string;
   script: string | null;
@@ -235,15 +237,41 @@ interface TestRun {
   extra: string[];
 }
 
+function effectiveEnv(context: StimContext): NodeJS.ProcessEnv {
+  const root = findServerWorkspace(context.cwd)?.root ?? null;
+  // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
+  const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
+  return { ...context.env, ...services };
+}
+
+function detectProjectKinds(context: StimContext) {
+  const env = effectiveEnv(context);
+  return detectKinds(context.cwd, {
+    findExecutable: (file, dir) => getExecutor().findExecutable(file, { cwd: dir, env }),
+  });
+}
+
+function localUnavailability(context: StimContext, run: TestRun): string | null {
+  if (
+    run.kind === 'rust' &&
+    getExecutor().findExecutable('cargo', { cwd: run.dir, env: effectiveEnv(context) }) === null
+  ) {
+    return 'cargo not on PATH';
+  }
+  return null;
+}
+
+type PlannedRun = TestRun | { kind: TestKind; missing: true };
+
 /**
  * The run that `stim test` asked for: the operands before `--` name kinds, and with no kind named, the words after `--`
  * are the whole command. Without either, the project's detected kinds run.
  */
-function resolveRun(
+function resolveRuns(
   context: StimContext,
   kindWords: string[],
   after: string[],
-): { run: TestRun } | { refused: number } {
+): { runs: PlannedRun[]; explicitKinds: boolean } | { refused: number } {
   const { cwd } = context;
   const refuse = (message: string, remedy: string) => ({ refused: refusal(context, 'STIM_BAD_ARG', message, remedy) });
   const named = namedKinds(kindWords);
@@ -266,22 +294,38 @@ function resolveRun(
         `No package.json with a test script was found from ${cwd}.`,
         'Pass the test command after --, for example: stim test -- npx jest',
       );
-    return { run: { argv: after, dir: cwd, script, manager: scriptRun ?? packageManagerFor(cwd), extra: [] } };
+    return {
+      runs: [{ kind: null, argv: after, dir: cwd, script, manager: scriptRun ?? packageManagerFor(cwd), extra: [] }],
+      explicitKinds: false,
+    };
   }
-  const { run, skipped } = skipScriptKinds(detectKinds(cwd));
-  for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
-  const js = run.find((each) => each.kind === 'js');
-  if (!js)
+  const detected = detectProjectKinds(context);
+  const { run, skipped } = named.kinds.length ? { run: detected, skipped: [] } : skipScriptKinds(detected);
+  const selected = named.kinds.length ? named.kinds : run.map((each) => each.kind);
+  if (!selected.length)
     return refuse(
-      `No package.json with a test script was found from ${cwd}.`,
+      `No test kinds found from ${cwd}: looked for a package.json with a test script or a Cargo.toml.`,
       'Pass the test command after --, for example: stim test -- npx jest',
     );
-  return { run: { argv: js.argv, dir: js.cwd, script: js.script, manager: js.manager, extra: after } };
+  const runs: PlannedRun[] = [];
+  for (const kind of selected) {
+    const entry = run.find((each) => each.kind === kind);
+    if (!entry) {
+      if (selected.length === 1)
+        return refuse(`No ${kind} test kind found from ${cwd}.`, 'Run stim test --list to see the detected kinds.');
+      runs.push({ kind, missing: true });
+      continue;
+    }
+    runs.push({ kind, argv: entry.argv, dir: entry.cwd, script: entry.script, manager: entry.manager, extra: after });
+  }
+  for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
+  return { runs, explicitKinds: named.kinds.length > 0 };
 }
 
 /** `stim test --list`: the kinds the project has, with the command each runs, on stdout. */
 function listKinds(context: StimContext, json: boolean): number {
-  const { run, skipped } = skipScriptKinds(detectKinds(context.cwd));
+  const env = effectiveEnv(context);
+  const { run, skipped } = skipScriptKinds(detectProjectKinds(context));
   const kinds = run.map((each) => ({
     kind: each.kind,
     origin: 'detected' as const,
@@ -290,8 +334,8 @@ function listKinds(context: StimContext, json: boolean): number {
     script: each.script,
     runner: each.runner,
     needs: ['test-slot'],
-    runnable: true,
-    scriptRuns: [...scriptRunsKinds(each.script).keys()],
+    runnable: each.kind !== 'rust' || getExecutor().findExecutable('cargo', { cwd: each.cwd, env }) !== null,
+    scriptRuns: [...scriptRunsKinds(each.script ?? '').keys()],
   }));
   if (json) {
     context.output('stdout', `${JSON.stringify({ kinds, skipped }, null, 2)}\n`);
@@ -302,7 +346,7 @@ function listKinds(context: StimContext, json: boolean): number {
     const runner = each.runner ? `${each.runner}, sized` : 'not sized';
     context.output(
       'stdout',
-      `${each.kind}  ${each.command.join(' ')}  (${runner}; in ${each.cwd}; takes a test slot)\n`,
+      `${each.kind}  ${each.command.join(' ')}  (${runner}; in ${each.cwd}; takes a test slot${each.runnable ? '' : '; cargo not on PATH'})\n`,
     );
     if (each.scriptRuns.length)
       context.output('stdout', `    the test script also runs ${each.scriptRuns.join(', ')}\n`);
@@ -319,7 +363,6 @@ async function runTest(
   list: { json: boolean } | null,
   remoteFlag: string | undefined,
 ): Promise<number> {
-  const { cwd, env } = context;
   if (process.platform === 'win32')
     return refusal(
       context,
@@ -327,7 +370,6 @@ async function runTest(
       'stim test is not supported on Windows: Stim cannot stop the process tree of a test command there.',
       'Run the test command directly on Windows, or run stim test on macOS or Linux.',
     );
-  const started = Date.now();
   const kindWords = operands.slice(0, beforeDash);
   const after = operands.slice(beforeDash);
   if (list) {
@@ -342,11 +384,61 @@ async function runTest(
       'Arguments after -- go to one kind; several kinds were named.',
       `stim test ${kindWords[0] ?? 'js'} -- ${after.join(' ')}`,
     );
-  const resolved = resolveRun(context, kindWords, after);
+  const resolved = resolveRuns(context, kindWords, after);
   if ('refused' in resolved) return resolved.refused;
-  const { argv, dir, script, manager, extra } = resolved.run;
   const where = await remotePlacement(context, remoteFlag);
   if ('refused' in where) return where.refused;
+  const { runs, explicitKinds } = resolved;
+  const multiple = runs.length > 1;
+  const summary: string[] = [];
+  let firstFailure = 0;
+  if (multiple)
+    note(
+      context,
+      `plan: ${runs.map((run) => ('missing' in run ? `${run.kind} (not found)` : `${run.kind} (${run.argv.join(' ')})`)).join(', ')}`,
+    );
+  for (const run of runs) {
+    if (context.signal.aborted) break;
+    if ('missing' in run) {
+      const code = refusal(
+        context,
+        'STIM_BAD_ARG',
+        `No ${run.kind} test kind found from ${context.cwd}.`,
+        'Run stim test --list to see the detected kinds.',
+      );
+      firstFailure ||= code;
+      if (multiple) summary.push(`${run.kind}: failed (not found)`);
+      continue;
+    }
+    const started = Date.now();
+    if (multiple) note(context, `${run.kind}: starting`);
+    const outcome = await runResolvedTest(context, run, !explicitKinds && multiple, ceilingMs, where);
+    if (outcome.status === 'skipped') {
+      if (multiple) summary.push(`${run.kind}: skipped (${outcome.reason})`);
+      continue;
+    }
+    if (outcome.exit !== 0) firstFailure ||= outcome.exit;
+    if (multiple)
+      summary.push(
+        `${run.kind}: ${outcome.exit === 0 ? 'passed' : `failed (exit ${outcome.exit})`} in ${formatElapsed(Date.now() - started)}`,
+      );
+  }
+  if (summary.length) note(context, `summary: ${summary.join(', ')}`);
+  return firstFailure || (context.signal.aborted ? 1 : 0);
+}
+
+type RunOutcome = { status: 'ran'; exit: number } | { status: 'skipped'; reason: string };
+
+async function runResolvedTest(
+  context: StimContext,
+  run: TestRun,
+  allowLocalSkip: boolean,
+  ceilingMs: number | undefined,
+  where: { selected: string; source: string },
+): Promise<RunOutcome> {
+  const { kind, argv, dir, script, manager, extra } = run;
+  const { cwd, env } = context;
+  const started = Date.now();
   const { selected, source } = where;
   const program = basename(argv[0] ?? '');
   debugLog.log('test_start', { program, script: script !== null, manager });
@@ -358,6 +450,7 @@ async function runTest(
   const parent = env.STIM_TEST_RUN;
   const nested = parent !== undefined && heldTestRun(parent);
   const root = findServerWorkspace(cwd)?.root ?? null;
+  const unavailable = localUnavailability(context, run);
   // @ref LLP 0020#test-runs-on-a-worker -- loaded means no free test slot or load at server.maxLoadPerCore
   const placement = testPlacement({
     selected,
@@ -365,34 +458,58 @@ async function runTest(
     nested,
     services: root !== null && Object.keys(serviceRecords(root)).length > 0,
     bun: () => manager === 'bun' || bunLockfileOnly(dir),
-    saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
+    saturation:
+      placementWord(selected) === 'auto'
+        ? (testSaturation() ?? (unavailable && kind ? `${kind} (${unavailable})` : null))
+        : null,
   });
   if (placement.where === 'refused')
-    return refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote local.');
+    return {
+      status: 'ran',
+      exit: refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote local.'),
+    };
   if (placement.where === 'local' && placement.note) note(context, placement.note);
   if (placement.where === 'remote') {
     const remote = await runRemoteTest(
       context,
       selected,
-      { argv, dir, script, manager, extra },
+      { argv, dir, script, manager, extra, ...(kind ? { kind } : {}) },
       (text) => note(context, text),
       placement.note,
     );
-    if (context.signal.aborted) return 1;
+    if (context.signal.aborted) return { status: 'ran', exit: 1 };
     if ('exit' in remote) {
       debugLog.log('test_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
       note(context, `${program} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
-      return remote.exit;
+      return { status: 'ran', exit: remote.exit };
     }
     if (!placement.fallback)
-      return refusal(
-        context,
-        'STIM_OFFLOAD_REFUSED',
-        `no remote machine took the test run: ${remote.failure}`,
-        'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
-      );
+      return {
+        status: 'ran',
+        exit: refusal(
+          context,
+          'STIM_OFFLOAD_REFUSED',
+          `no remote machine took the test run: ${remote.failure}`,
+          'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
+        ),
+      };
     if (!(remote.unapproved && placementWord(selected) === 'auto'))
       note(context, `no remote machine took the test run (${remote.failure}); running here`);
+  }
+  if (unavailable && kind) {
+    if (!allowLocalSkip) {
+      return {
+        status: 'ran',
+        exit: refusal(
+          context,
+          'STIM_BAD_ARG',
+          `Cannot run the ${kind} test kind on this host: ${unavailable}.`,
+          'Install the missing toolchain or run on a paired worker with --remote.',
+        ),
+      };
+    }
+    note(context, `${kind}: skipped, ${unavailable}`);
+    return { status: 'skipped', reason: unavailable };
   }
   try {
     const fixed = testWorkersSetting({ env });
@@ -413,6 +530,7 @@ async function runTest(
     const slots = testSlotLimit({ env }).max;
     const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
     const workers = testWorkerCount({ cores, slots, load1, fixed });
+    const runnerEnv = { ...effectiveEnv(context), STIM_TEST_RUN: marker };
     const plan = planTestRun({
       argv,
       workers,
@@ -423,6 +541,8 @@ async function runTest(
       scripts: packageScripts(dir),
       vitestVersion: vitestVersionFor(argv, dir, (file) => getExecutor().findExecutable(file, { env, cwd: dir })),
       nodeOptions: env.NODE_OPTIONS,
+      cwd: dir,
+      env: runnerEnv,
     });
     debugLog.log('test_workers', {
       workers,
@@ -440,15 +560,7 @@ async function runTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
-    // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
-    const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
-    const result = await runCommand(
-      context,
-      plan.argv,
-      dir,
-      { ...env, ...services, STIM_TEST_RUN: marker },
-      slot !== undefined,
-    );
+    const result = await runCommand(context, plan.argv, dir, { ...runnerEnv, ...plan.env }, slot !== undefined);
     retain = result.survivors;
     signal = result.signal;
     exit = signal ? 128 + (constants.signals[signal] ?? 0) : (result.code ?? 1);
@@ -457,13 +569,13 @@ async function runTest(
     if (!error.code.startsWith('STIM_')) throw error;
     const remedy =
       'remedy' in error && typeof error.remedy === 'string' ? error.remedy : 'stim guide lifecycle concurrency';
-    return refusal(context, error.code, error.message, remedy);
+    return { status: 'ran', exit: refusal(context, error.code, error.message, remedy) };
   } finally {
     releaseTestSlot(slot, retain);
   }
   debugLog.log('test_exit', { exit, signal, ms: Date.now() - started });
   note(context, `${program} exited ${signal ?? exit} after ${formatElapsed(Date.now() - started)}`);
-  return exit;
+  return { status: 'ran', exit };
 }
 
 const test: Op = defineOp({
@@ -473,7 +585,7 @@ const test: Op = defineOp({
     'kind...': `the test kinds to run (${TEST_KINDS.join(', ')}, or e2e); without one, every kind the project has. A command to run instead goes after --.`,
   },
   description:
-    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests), with Jest's, Vitest's or node --test's worker count sized to this machine. The js kind runs the project's test script through its package manager. Output and exit status are the test command's own.",
+    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo and nextest. The js kind runs the project's test script; rust runs cargo test. Runner output is unchanged; the first failure sets the exit status.",
   options: {
     wait: {
       flags: '--wait <seconds>',

@@ -35,7 +35,7 @@
     "lifecycle pool": 13606,
     "lifecycle builds": 21200,
     "lifecycle build-setup": 11574,
-    "lifecycle concurrency": 15728,
+    "lifecycle concurrency": 15834,
     "lifecycle budget": 18103,
     "lifecycle options": 11032,
     "lifecycle worktrees": 15259,

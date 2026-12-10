@@ -91,6 +91,9 @@ function start(args: string[], env: NodeJS.ProcessEnv = {}, cwd = app): Run {
   const childEnv: NodeJS.ProcessEnv = { ...process.env };
   delete childEnv.STIM_TEST_RUN;
   delete childEnv.VITEST_MAX_WORKERS;
+  delete childEnv.CARGO_BUILD_JOBS;
+  delete childEnv.RUST_TEST_THREADS;
+  delete childEnv.NEXTEST_TEST_THREADS;
   Object.assign(childEnv, {
     STIM_HOME: home,
     STIM_DAEMON: 'off',
@@ -113,6 +116,17 @@ const ran = (stdout: string): { argv: string[]; vitest: string | null; run: stri
   JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
 const announced = (stderr: string) => /test\s+(\d+) workers \(/.exec(stderr)?.[1];
 const liveSlots = () => listTestSlots().filter((slot) => slot.alive || slot.unresolved);
+
+function fakeCargo() {
+  writeFileSync(
+    join(bin, 'cargo'),
+    `#!/usr/bin/env node
+console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS, threads: process.env.RUST_TEST_THREADS }));
+process.exit(Number(process.env.CARGO_EXIT ?? 0));
+`,
+    { mode: 0o755 },
+  );
+}
 
 describe.skipIf(process.platform === 'win32')('stim test', () => {
   test('passes a direct Jest run its worker count and its exit status, and frees the slot on a failure', async () => {
@@ -207,7 +221,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     ]).done;
     expect(code).toBe(0);
     expect(stdout.trim()).toBe('2');
-    expect(stderr).toContain('no worker count passed: Stim recognises no direct Jest, Vitest or node --test run in it');
+    expect(stderr).toContain('no worker count passed: Stim recognises no direct');
   }, 60_000);
 
   test('a second run waits for the slot, then runs once the first exits', async () => {
@@ -369,6 +383,134 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     const { code, stdout, stderr } = await start(['js', '--', 'src/a.test.ts']).done;
     expect(code).toBe(0);
     expect(ran(stdout).argv).toEqual(['--ci', `--maxWorkers=${announced(stderr)}`, 'src/a.test.ts']);
+  }, 60_000);
+
+  test('discovers the nearest Cargo package from a subdirectory and runs it with the slot worker count', async () => {
+    fakeCargo();
+    rmSync(join(app, 'package.json'));
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\nmembers = ["crate"]\n');
+    const crate = join(app, 'crate');
+    const src = join(crate, 'src');
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(crate, 'Cargo.toml'), '[package]\nname = "fixture"\nversion = "0.1.0"\n');
+    const listed = await start(['--list', '--json'], {}, src).done;
+    expect(listed.code).toBe(0);
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      kinds: [{ kind: 'rust', command: ['cargo', 'test'], cwd: crate, runner: 'cargo', runnable: true }],
+      skipped: [],
+    });
+    const { code, stdout } = await start(['rust', '--', '--lib', '--', '--nocapture'], { STIM_TEST_WORKERS: '2' }, src)
+      .done;
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      cwd: crate,
+      argv: ['test', '--lib', '--', '--nocapture'],
+      jobs: '2',
+      threads: '2',
+    });
+  }, 60_000);
+
+  test('plain stim test runs Rust after JS, even if JS fails, and returns the first failure', async () => {
+    fakeCargo();
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    const { code, stdout, stderr } = await start([], { FAKE_EXIT: '3', STIM_TEST_WORKERS: '2' }).done;
+    expect(code).toBe(3);
+    expect(
+      stdout
+        .trim()
+        .split('\n')
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line).argv),
+    ).toEqual([['--ci', '--maxWorkers=2'], ['test']]);
+    expect(stderr).toContain('js: failed (exit 3)');
+    expect(stderr).toContain('rust: passed');
+  }, 60_000);
+
+  test('plain stim test skips Rust when the test script already invokes Cargo, but naming Rust still runs it', async () => {
+    fakeCargo();
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test --workspace' } }));
+    const plain = await start([]).done;
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toContain('rust: skipped, the test script runs cargo');
+    expect(JSON.parse(plain.stdout.trim().split('\n').at(-1) ?? '').argv).toEqual(['test', '--workspace']);
+    const explicit = await start(['rust'], { STIM_TEST_WORKERS: '2' }).done;
+    expect(explicit.code).toBe(0);
+    expect(JSON.parse(explicit.stdout)).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });
+
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'true && cargo test' } }));
+    const failedCargo = await start([], { CARGO_EXIT: '101', STIM_TEST_WORKERS: '2' }).done;
+    expect(failedCargo.code).toBe(101);
+    expect(failedCargo.stderr).toContain('rust: skipped, the test script runs cargo');
+    const cargoRuns = failedCargo.stdout
+      .trim()
+      .split('\n')
+      .filter((line) => line.startsWith('{'));
+    expect(cargoRuns).toHaveLength(1);
+    expect(JSON.parse(cargoRuns[0] ?? '').argv).toEqual(['test']);
+  }, 60_000);
+
+  test('detects cargo nextest run when .config/nextest.toml exists and cargo-nextest is on PATH', async () => {
+    fakeCargo();
+    writeFileSync(join(bin, 'cargo-nextest'), '#!/usr/bin/env node\n', { mode: 0o755 });
+    rmSync(join(app, 'package.json'));
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    mkdirSync(join(app, '.config'), { recursive: true });
+    writeFileSync(join(app, '.config', 'nextest.toml'), '[profile.default]\n');
+    const listed = await start(['--list', '--json']).done;
+    expect(listed.code).toBe(0);
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      kinds: [{ kind: 'rust', command: ['cargo', 'nextest', 'run'], cwd: app, runner: 'cargo', runnable: true }],
+    });
+    const { code, stdout } = await start(['rust', '--', '--no-fail-fast'], { STIM_TEST_WORKERS: '2' }).done;
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      cwd: app,
+      argv: ['nextest', 'run', '--no-fail-fast', '--test-threads', '2'],
+      jobs: '2',
+    });
+  }, 60_000);
+
+  test('skips missing Cargo on a plain default-placement run and refuses when rust is named explicitly', async () => {
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    const pathWithoutCargo = [
+      bin,
+      ...(process.env.PATH ?? '').split(delimiter).filter((dir) => !existsSync(join(dir, 'cargo'))),
+    ]
+      .filter(Boolean)
+      .join(delimiter);
+    const plain = await start([], { PATH: pathWithoutCargo, STIM_TEST_WORKERS: '2' }).done;
+    expect(plain.code).toBe(0);
+    expect(ran(plain.stdout).argv).toEqual(['--ci', '--maxWorkers=2']);
+    expect(plain.stderr).toContain('rust: skipped, cargo not on PATH');
+    expect(plain.stderr).toContain('rust: skipped (cargo not on PATH)');
+
+    const explicit = await start(['rust'], { PATH: pathWithoutCargo }).done;
+    expect(explicit.code).toBe(1);
+    expect(explicit.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
+
+    rmSync(join(app, 'package.json'));
+    const rustOnly = await start([], { PATH: pathWithoutCargo }).done;
+    expect(rustOnly.code).toBe(1);
+    expect(rustOnly.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
+  }, 60_000);
+
+  test('continues running detected kinds when another named kind is missing from the project', async () => {
+    fakeCargo();
+    rmSync(join(app, 'package.json'));
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+
+    for (const args of [
+      ['js', 'rust'],
+      ['rust', 'js'],
+    ]) {
+      const { code, stdout, stderr } = await start(args, { STIM_TEST_WORKERS: '2' }).done;
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout.trim())).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });
+      expect(stderr).toContain('STIM_BAD_ARG: No js test kind found');
+      expect(stderr).toContain('js: failed (not found)');
+      expect(stderr).toContain('rust: passed');
+    }
   }, 60_000);
 
   test.each([

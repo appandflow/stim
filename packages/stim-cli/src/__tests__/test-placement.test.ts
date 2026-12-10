@@ -1,3 +1,8 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BuildHost } from '../job/offload/host.ts';
+import { TestRuns } from '../job/offload/test-host.ts';
 import { testPlacement } from '../offload/test-client.ts';
 
 const loaded = 'all 2 test slots busy';
@@ -46,4 +51,40 @@ test.each([
   expect(
     testPlacement({ source: '--remote', nested: false, services: false, bun: () => false, saturation: null, ...input }),
   ).toEqual(expected);
+});
+
+test('TestRuns.offer checks the worker PATH for cargo and nextest on Rust offers', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-test-offer-'));
+  const home = join(root, 'home');
+  const bin = join(root, 'bin');
+  mkdirSync(home);
+  mkdirSync(bin);
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { maxLoadPerCore: 1000 } }));
+  vi.stubEnv('STIM_HOME', home);
+  const ext = process.platform === 'win32' ? '.cmd' : '';
+  const stub = (name: string) => {
+    const file = join(bin, `${name}${ext}`);
+    writeFileSync(file, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n');
+    if (process.platform !== 'win32') chmodSync(file, 0o755);
+  };
+  const make = (env: NodeJS.ProcessEnv) => {
+    const host = new BuildHost({ worker: '', env, limits: { minFreeBytes: 0 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    return new TestRuns({ host, session, client: 'laptop', worker: [], send: () => {} });
+  };
+  try {
+    const runs = make({ PATH: bin, ...(process.platform === 'win32' ? { PATHEXT: '.CMD;.EXE' } : {}) });
+    expect(runs.offer({ repo: 'app', kind: 'js' })).toEqual({ result: { declined: null } });
+    expect(runs.offer({ repo: 'app', kind: 'rust' })).toEqual({ result: { declined: 'cargo not on PATH' } });
+    stub('cargo');
+    expect(runs.offer({ repo: 'app', kind: 'rust' })).toEqual({ result: { declined: null } });
+    expect(runs.offer({ repo: 'app', kind: 'rust', runner: 'nextest' })).toEqual({
+      result: { declined: 'cargo-nextest not on PATH' },
+    });
+    stub('cargo-nextest');
+    expect(runs.offer({ repo: 'app', kind: 'rust', runner: 'nextest' })).toEqual({ result: { declined: null } });
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

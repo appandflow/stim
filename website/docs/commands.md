@@ -564,16 +564,32 @@ model.
 ```bash
 stim test
 stim test js -- src/cart.test.ts
+stim test rust -- -p my-crate
+stim test -- cargo nextest run
 stim test --list
 stim test --remote local
 ```
 
 Runs the project's tests under a machine-wide test slot, so parallel agents
-queue instead of each starting one worker per core. This version runs the
-`js` kind: the project's `test` script through its package manager. The output
-and exit status are the test command's own. When this machine is loaded, a run
-goes to a paired worker that approved test runs; `--remote`, or the
-`test.remote` setting, picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
+queue instead of each starting one worker per core. Plain `stim test` runs
+`js` (the package's `test` script) then `rust` (`cargo nextest run` when
+`.config/nextest.toml` exists and `cargo-nextest` is on `PATH`, else `cargo test`,
+from the nearest `Cargo.toml`), when detected. Plain runs skip `rust` if the test script already invokes Cargo, or if `cargo`
+is missing locally while another detected kind can run; on a Rust-only project
+or when `rust` is named explicitly, missing local `cargo` fails with
+`STIM_BAD_ARG`. Named kinds run in the order given. A failure
+does not stop later kinds, and the first failure determines the exit status.
+
+Stim sizes Cargo compilation and test threads for `cargo test` (via
+`CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`, leaving arguments intact for custom
+harnesses) and `cargo nextest run` (via `CARGO_BUILD_JOBS` and
+`--test-threads`). It respects existing jobs and thread settings in the
+command, environment, Cargo config or `.config/nextest.toml`.
+
+When this machine is loaded, or when a detected kind is unavailable locally
+(such as `rust` without `cargo` on `PATH`), an `auto` run first asks a paired
+worker that approved test runs before falling back locally. `--remote` or the
+`test.remote` setting picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
 
 ### `ci`
 

@@ -98,7 +98,7 @@ The machine setting `concurrency.testWorkers` (environment
 `STIM_TEST_WORKERS`) fixes the worker count every `stim test` run passes. At
 `0`, the default, the count comes from the formula above. Above `0`, each run
 passes exactly that count, wherever it would pass a derived one: the same
-Jest, Vitest and `node --test` rules decide whether a run gets a count at all,
+Jest, Vitest, `node --test` and Cargo rules decide whether a run gets a count at all,
 and the setting changes only the number. The stderr line and the
 `test_workers` debug log name the setting as the source.
 
@@ -161,16 +161,31 @@ the recommendations D1 to D10 of the plan on
 among them that a bare operand must be a kind and that a kind the test script
 already runs is skipped.
 
-Only `js` runs so far: a project has it when the nearest `package.json` has a
-`test` script, so plain `stim test` on such a project runs what it ran before
-kinds. Naming any other kind is refused with `STIM_BAD_ARG`. The other kinds
-arrive one pull request at a time, as the plan's phasing on #5951 lists.
-`stim test js -- <args>` passes the words to the script after the worker
-flag, `stim test --list [--json]` prints the detected kinds without running
-them, and node's test runner gets `--test-concurrency`, from the same formula,
-where Stim sees the whole `node --test` command. The refusal of other kinds,
-the `--list` payload and the `node --test` rules are proposals in the pull
-request, not quoted decisions.
+Stim runs `js` when the nearest `package.json` has a `test` script and `rust`
+when it finds a `Cargo.toml` in the current directory or an ancestor. The
+Rust kind runs `cargo nextest run` when `.config/nextest.toml` exists alongside
+that manifest or an ancestor `Cargo.toml` and `cargo-nextest` is on `PATH`,
+else `cargo test`, from the nearest manifest's directory. Plain `stim test` runs JS then Rust under one test slot per kind, skipping Rust
+when the JS script already names Cargo or when a local run has no `cargo` on
+`PATH` while another kind can run. On a Rust-only project or when kinds are
+named explicitly, missing local `cargo` is refused with `STIM_BAD_ARG`. Naming
+kinds bypasses the duplicate check and runs them in the given order. A multi-kind run
+continues after a failure, reports each result, and returns the first failure's
+status. Unimplemented kinds are refused with `STIM_BAD_ARG`. `stim test <kind>
+-- <args>` passes arguments to one kind, and `stim test --list [--json]` lists
+detected kinds without running them.
+
+Node gets `--test-concurrency` where Stim sees the whole `node --test` command.
+Direct `cargo test` gets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` from the
+same slot formula without altering its arguments, so custom test harnesses
+(`harness = false`) are never broken by libtest flags. `cargo nextest run` gets
+`CARGO_BUILD_JOBS` and `--test-threads` before `--`. Explicit job or thread
+flags, environment settings, visible Cargo configs that set `build.jobs`, and
+nextest configs that set `test-threads` leave the Rust command unchanged.
+Worker placement resolves the detected Rust runner on the execution host and
+uses that host's environment, as it does for JS, except when extra arguments
+are passed after `--`, in which case the worker preserves the runner selected
+by the client so runner-specific flags (such as `--doc`) stay compatible.
 
 ## Test runs on a worker
 
@@ -178,11 +193,13 @@ request, not quoted decisions.
 `test.remote` setting below it, decides where a run goes; the default is
 `auto`. A refusal names whichever of the two chose the placement, and both
 refuse `eas` and `proxy`. With `auto` a run stays on this
-machine unless the machine is loaded: every `concurrency.maxTests` slot is
-taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`.
-An unloaded `auto` run makes no network call. A loaded run, and every
-`remote` run, asks the machines in `remote.machines` order whose credential
-pins the machine's server key, and the first that takes it runs it. A build
+machine unless the machine is loaded (every `concurrency.maxTests` slot is
+taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`) or
+the detected kind is unavailable on this host (such as `rust` without `cargo` on
+`PATH`). An unloaded `auto` run whose kind is locally available makes no network
+call. A loaded or locally unavailable `auto` run, and every `remote` run, asks
+the machines in `remote.machines` order whose credential pins the machine's
+server key, and the first that takes it runs it. A build
 or device-host credential pins the key; a worker that approved only `test`
 refuses the build hello after the ticket handshake, so that check then sends
 a `test` hello with the key the handshake proved and, once it grants `test`

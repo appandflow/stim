@@ -509,7 +509,8 @@ export class BuildHost {
     return [this.options.worker, ...(this.options.workerArgs ?? []), ...mode];
   }
 
-  private environment(): NodeJS.ProcessEnv {
+  /** The environment this worker runs jobs under. */
+  environment(): NodeJS.ProcessEnv {
     return this.options.currentEnv?.() ?? this.options.env;
   }
 

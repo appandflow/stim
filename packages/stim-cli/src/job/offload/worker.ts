@@ -36,6 +36,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 import { buildIos, buildAndroid, gradlewPath } from '../../integrations/react-native-build.ts';
+import { rustCommandFor } from '../../engine/test-kinds.ts';
 import { clearCorruptCompilationCache, COMPILATION_CACHE_CORRUPT } from '../../cache/compilation-cache-corruption.ts';
 import {
   podsAreStale,
@@ -2136,12 +2137,16 @@ interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest'> {
   script: string | null;
   manager: PackageManager;
   extra: string[];
+  kind?: string;
   cores: number;
   slots: number;
   fixed: number;
 }
 
 const testFailure = (code: string, message: string) => ({ ok: false, code, message });
+
+const workerFindExecutable = (file: string, dir: string) =>
+  getExecutor().findExecutable(file, { env: process.env, cwd: dir });
 
 /**
  * Mirrors the checkout, installs its dependencies, sizes the runner to this machine as `stim test` does, and runs the
@@ -2170,18 +2175,21 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   }
   const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
   const workers = testWorkerCount({ cores: job.cores, slots: job.slots, load1, fixed: job.fixed });
+  // Keep the client's runner when extra runner-specific arguments were passed (e.g. `stim test rust -- --doc`).
+  const argv =
+    job.kind === 'rust' && job.extra.length === 0 ? rustCommandFor(root, workerFindExecutable, realSrc) : job.argv;
   const plan = planTestRun({
-    argv: job.argv,
+    argv,
     workers,
     script: job.script,
     manager: job.manager,
     extra: job.extra,
     configured: configuredWorkers(root),
     scripts: packageScripts(root),
-    vitestVersion: vitestVersionFor(job.argv, root, (file) =>
-      getExecutor().findExecutable(file, { env: process.env, cwd: root }),
-    ),
+    vitestVersion: vitestVersionFor(argv, root, (file) => workerFindExecutable(file, root)),
     nodeOptions: process.env.NODE_OPTIONS,
+    cwd: root,
+    env: process.env,
   });
   const basis = `${job.cores} cores, ${job.slots} test slot${job.slots === 1 ? '' : 's'}, load ${load1}`;
   note(
@@ -2191,7 +2199,11 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
       : `no worker count passed: ${plan.skipped}`,
   );
   const [file = '', ...args] = plan.argv;
-  const child = getExecutor().spawn(file, args, { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = getExecutor().spawn(file, args, {
+    cwd: root,
+    env: { ...process.env, ...plan.env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   const closed = new Promise((resolve) => child.once('close', resolve));
   const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
     emit({ type: 'output', stream, data: chunk.toString('base64') });

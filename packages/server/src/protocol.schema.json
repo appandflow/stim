@@ -2255,6 +2255,16 @@
                 "repo": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "runner": {
+                  "type": "string",
+                  "enum": [
+                    "cargo",
+                    "nextest"
+                  ]
                 }
               },
               "required": [
@@ -8056,6 +8066,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "kind": {
+          "type": "string",
+          "description": "Detected test kind when the client did not pass an explicit `-- <command>`, so the worker resolves host-dependent runners."
         }
       },
       "required": [

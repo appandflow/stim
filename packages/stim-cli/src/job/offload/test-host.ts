@@ -73,9 +73,23 @@ export class TestRuns {
   }
 
   offer(params: unknown): { result: TestOfferResult } | Refusal {
-    if (!isJsonObject(params) || !validRepo(params.repo))
+    if (
+      !isJsonObject(params) ||
+      !validRepo(params.repo) ||
+      (params.kind !== undefined && (typeof params.kind !== 'string' || !params.kind || params.kind.length > 32)) ||
+      (params.runner !== undefined && params.runner !== 'cargo' && params.runner !== 'nextest')
+    )
       return refusal('bad-request', 'test.offer needs params.repo.');
-    return { result: { declined: testSaturation() ?? this.options.host.lowDisk() } };
+    const env = this.options.host.environment();
+    const missing =
+      params.kind === 'rust'
+        ? getExecutor().findExecutable('cargo', { env }) === null
+          ? 'cargo not on PATH'
+          : params.runner === 'nextest' && getExecutor().findExecutable('cargo-nextest', { env }) === null
+            ? 'cargo-nextest not on PATH'
+            : null
+        : null;
+    return { result: { declined: missing ?? testSaturation() ?? this.options.host.lowDisk() } };
   }
 
   cancel(params: unknown): { result: Record<string, never> } | Refusal {
@@ -103,7 +117,8 @@ export class TestRuns {
       !strings(params.extra) ||
       (params.script !== null && typeof params.script !== 'string') ||
       typeof params.manager !== 'string' ||
-      !MANAGERS.has(params.manager)
+      !MANAGERS.has(params.manager) ||
+      (params.kind !== undefined && (typeof params.kind !== 'string' || !params.kind || params.kind.length > 32))
     )
       return refusal(
         'bad-request',
@@ -186,6 +201,7 @@ export class TestRuns {
         script: params.script,
         manager: params.manager,
         extra: params.extra,
+        ...(params.kind !== undefined ? { kind: params.kind } : {}),
         cores: availableParallelism(),
         slots,
         fixed,

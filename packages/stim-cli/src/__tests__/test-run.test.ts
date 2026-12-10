@@ -211,6 +211,174 @@ test.each([
   expect(plan.applied === null).toBe(plan.skipped !== null);
 });
 
+test('cargo test uses environment variables so custom test harnesses keep their original argv', () => {
+  const argv = ['cargo', 'test', '--test', 'custom_harness'];
+  const plan = planTestRun({ argv, workers: 3 });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3', RUST_TEST_THREADS: '3' });
+});
+
+test('nextest receives its thread limit before the test arguments', () => {
+  const plan = planTestRun({ argv: ['cargo', 'nextest', 'run', '--', 'my_test'], workers: 3 });
+  expect(plan.argv).toEqual(['cargo', 'nextest', 'run', '--test-threads', '3', '--', 'my_test']);
+  expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3' });
+});
+
+test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring member configs and honoring --manifest-path', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-nextest-config-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const sub = join(root, 'crates', 'tool');
+  mkdirSync(join(sub, '.config'), { recursive: true });
+  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["crates/tool"]\n');
+  writeFileSync(join(sub, 'Cargo.toml'), '[package]\nname = "tool"\nversion = "0.1.0"\n');
+  writeFileSync(join(sub, '.config', 'nextest.toml'), '[profile.default]\n  test-threads = 1\n');
+  // Member-only config is ignored by nextest when a workspace root exists.
+  expect(planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: sub })).toMatchObject({
+    argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
+    env: { CARGO_BUILD_JOBS: '3' },
+  });
+  // Workspace root config applies to direct runs in members and to --manifest-path runs.
+  mkdirSync(join(root, '.config'), { recursive: true });
+  writeFileSync(join(root, '.config', 'nextest.toml'), '[profile.default]\n  test-threads = 1\n');
+  const direct = ['cargo', 'nextest', 'run'];
+  const directPlan = planTestRun({ argv: direct, workers: 3, cwd: sub });
+  expect(directPlan.argv).toEqual(direct);
+  expect(directPlan.env).toBeUndefined();
+  const caller = join(root, 'other');
+  mkdirSync(caller, { recursive: true });
+  const viaManifest = ['cargo', 'nextest', 'run', '--manifest-path', '../crates/tool/Cargo.toml'];
+  const manifestPlan = planTestRun({ argv: viaManifest, workers: 3, cwd: caller });
+  expect(manifestPlan.argv).toEqual(viaManifest);
+  expect(manifestPlan.env).toBeUndefined();
+
+  // An implicit path-dependency member (unlisted in `members`, not in `exclude`) still uses the workspace root config.
+  const shared = join(root, 'shared');
+  mkdirSync(shared, { recursive: true });
+  writeFileSync(join(shared, 'Cargo.toml'), '[package]\nname = "shared"\nversion = "0.1.0"\n');
+  const sharedPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: shared });
+  expect(sharedPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(sharedPlan.env).toBeUndefined();
+
+  // Cargo `exclude` matches literal paths, not wildcards, so `standalone-*` does not exclude `standalone-a`.
+  writeFileSync(
+    join(root, 'Cargo.toml'),
+    '[workspace]\nmembers = ["crates/tool"]\nexclude = ["standalone", "standalone-*"]\n',
+  );
+  const wildcardMember = join(root, 'standalone-a');
+  mkdirSync(wildcardMember, { recursive: true });
+  writeFileSync(join(wildcardMember, 'Cargo.toml'), '[package]\nname = "standalone-a"\nversion = "0.1.0"\n');
+  const wildcardPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: wildcardMember });
+  expect(wildcardPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(wildcardPlan.env).toBeUndefined();
+
+  // An excluded crate keeps its own root and its own `.config/nextest.toml` rather than inheriting the parent workspace.
+  const excluded = join(root, 'standalone');
+  mkdirSync(excluded, { recursive: true });
+  writeFileSync(join(excluded, 'Cargo.toml'), '[package]\nname = "standalone"\nversion = "0.1.0"\n');
+  expect(planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: excluded })).toMatchObject({
+    argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
+    env: { CARGO_BUILD_JOBS: '3' },
+  });
+  mkdirSync(join(excluded, '.config'), { recursive: true });
+  writeFileSync(join(excluded, '.config', 'nextest.toml'), '[profile.default]\ntest-threads = 1\n');
+  const excludedPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: excluded });
+  expect(excludedPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(excludedPlan.env).toBeUndefined();
+
+  // Explicit `package.workspace = "../ws"` resolves to the sibling workspace's `.config/nextest.toml`.
+  const siblingBase = mkdtempSync(join(tmpdir(), 'stim-cargo-sibling-ws-'));
+  onTestFinished(() => rmSync(siblingBase, { recursive: true, force: true }));
+  const siblingWs = join(siblingBase, 'ws');
+  const siblingPkg = join(siblingBase, 'pkg');
+  mkdirSync(join(siblingWs, '.config'), { recursive: true });
+  mkdirSync(siblingPkg, { recursive: true });
+  writeFileSync(join(siblingWs, 'Cargo.toml'), '[workspace]\nmembers = ["../pkg"]\n');
+  writeFileSync(join(siblingWs, '.config', 'nextest.toml'), '[profile.default]\ntest-threads = 1\n');
+  writeFileSync(join(siblingPkg, 'Cargo.toml'), '[package]\nname = "pkg"\nversion = "0.1.0"\nworkspace = "../ws"\n');
+  const siblingPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: siblingPkg });
+  expect(siblingPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(siblingPlan.env).toBeUndefined();
+
+  // A profile-specific `test-threads` only disables sizing when that profile is active.
+  const profRoot = mkdtempSync(join(tmpdir(), 'stim-nextest-profile-'));
+  onTestFinished(() => rmSync(profRoot, { recursive: true, force: true }));
+  mkdirSync(join(profRoot, '.config'), { recursive: true });
+  writeFileSync(join(profRoot, 'Cargo.toml'), '[workspace]\n');
+  writeFileSync(
+    join(profRoot, '.config', 'nextest.toml'),
+    '[profile.serial]\ntest-threads = 1\n[profile.ci]\ninherits = "serial"\n',
+  );
+  expect(planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: profRoot })).toMatchObject({
+    argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
+    env: { CARGO_BUILD_JOBS: '3' },
+  });
+  for (const ciArgv of [
+    ['cargo', 'nextest', 'run', '--profile', 'ci'],
+    ['cargo', 'nextest', 'run', '-P=ci'],
+  ]) {
+    const ciPlan = planTestRun({ argv: ciArgv, workers: 3, cwd: profRoot });
+    expect(ciPlan.argv).toEqual(ciArgv);
+    expect(ciPlan.env).toBeUndefined();
+  }
+
+  // Inline table definitions under `[profile]` are respected too.
+  writeFileSync(join(profRoot, '.config', 'nextest.toml'), '[profile]\ndefault = { test-threads = 1 }\n');
+  const inlinePlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 4, cwd: profRoot });
+  expect(inlinePlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(inlinePlan.env).toBeUndefined();
+});
+
+test('Cargo keeps build.jobs from the invocation directory even when --manifest-path points elsewhere', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-cargo-manifest-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const caller = join(root, 'caller');
+  const other = join(root, 'crate');
+  mkdirSync(join(caller, '.cargo'), { recursive: true });
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(caller, '.cargo', 'config.toml'), '[build]\njobs = 1\n');
+  writeFileSync(join(other, 'Cargo.toml'), '[package]\nname = "crate"\nversion = "0.1.0"\n');
+  const argv = ['cargo', 'test', '--manifest-path', '../crate/Cargo.toml'];
+  const plan = planTestRun({ argv, workers: 3, cwd: caller });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
+});
+
+test.each([
+  { args: ['test', '-j2'], env: {}, why: 'Cargo already limits build jobs' },
+  { args: ['test', '-qj1'], env: {}, why: 'Cargo already limits build jobs via clustered short flags' },
+  { args: ['test', '--', '--test-threads=1'], env: {}, why: 'libtest already limits threads' },
+  { args: ['test'], env: { CARGO_BUILD_JOBS: '1' }, why: 'the caller sets build jobs in its environment' },
+  { args: ['nextest', 'run', '--build-jobs=1'], env: {}, why: 'nextest already limits build jobs' },
+  { args: ['nextest', 'run', '--tool-config-file', 'custom.toml'], env: {}, why: 'nextest loads an extra tool config' },
+])('leaves cargo $args unchanged when $why', ({ args, env }) => {
+  const argv = ['cargo', ...args];
+  const plan = planTestRun({ argv, workers: 3, env });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
+  expect(plan.applied).toBeNull();
+});
+
+test.each([
+  { label: 'bare keys', content: '[build]\njobs = 1\n' },
+  { label: 'quoted keys', content: '["build"]\n"jobs" = 1\n' },
+  { label: 'quoted dotted keys', content: '\'build\'."jobs" = 1\n' },
+  { label: 'inline table', content: 'build = { jobs = 1 }\n' },
+  { label: '[env] RUST_TEST_THREADS', content: '[env]\nRUST_TEST_THREADS = "1"\n' },
+  { label: '[env] RUST_TEST_THREADS.value', content: '[env]\nRUST_TEST_THREADS.value = "1"\n' },
+  { label: 'top-level include', content: 'include = ["extra.toml"]\n' },
+])('Cargo keeps build.jobs configured with $label in an ancestor directory', ({ content }) => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-cargo-config-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.cargo'));
+  writeFileSync(join(root, '.cargo', 'config.toml'), content);
+  const cwd = join(root, 'crate');
+  mkdirSync(cwd);
+  const argv = ['cargo', 'test'];
+  const plan = planTestRun({ argv, workers: 3, cwd });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
+});
+
 test.each([
   { file: 'jest.config.json', text: '{"maxWorkers":1}', expected: { jest: true, vitest: false } },
   { file: 'jest.config.json', text: '{"testEnvironment":"node"}', expected: { jest: false, vitest: false } },

@@ -92,6 +92,8 @@ type Opened = { connection: BuildConnection; machine: string } | { failure: stri
 async function openTestJob(
   credential: MachineCredential & { serverKey: string },
   identity: RepoIdentity,
+  kind: string | undefined,
+  runner: 'cargo' | 'nextest' | undefined,
   signal: AbortSignal | undefined,
 ): Promise<Opened> {
   const machine = credential.machine;
@@ -105,7 +107,13 @@ async function openTestJob(
     };
   try {
     const started = await connection.startJob('offload-test', identity.repo, false);
-    const offer = started ? null : await connection.request('test.offer', { repo: identity.repo }, OFFER_TIMEOUT_MS);
+    const offer = started
+      ? null
+      : await connection.request(
+          'test.offer',
+          { repo: identity.repo, ...(kind ? { kind } : {}), ...(runner ? { runner } : {}) },
+          OFFER_TIMEOUT_MS,
+        );
     const declined = started
       ? started.failure
       : offer && 'error' in offer
@@ -159,10 +167,12 @@ export async function runRemoteTest(
   const signal = reportSignal(context);
   const failures: Extract<Opened, { failure: string }>[] = [];
   let opened: Extract<Opened, { connection: BuildConnection }> | null = null;
+  const runner =
+    run.kind === 'rust' && run.extra.length > 0 && run.argv[1] === 'nextest' ? ('nextest' as const) : undefined;
   // @ref LLP 0020#what-the-first-version-leaves-out -- machines are asked one at a time
   for (const credential of machines) {
     if (context.signal.aborted) return { failure: 'cancelled' };
-    const attempt = await openTestJob(credential, identity, signal).catch((error: unknown) => ({
+    const attempt = await openTestJob(credential, identity, run.kind, runner, signal).catch((error: unknown) => ({
       failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
     }));
     if ('connection' in attempt) {
@@ -249,6 +259,7 @@ async function runOn(
     script: run.script,
     manager: run.manager,
     extra: run.extra,
+    ...(run.kind ? { kind: run.kind } : {}),
   };
   const state = operationState(context);
   let job: unknown;

@@ -1,8 +1,18 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeSecret, newSecret } from '@stim-cli/core/noise-session';
 import { stimBuildId, type Endpoint, type MachineCredential } from '@stim-cli/core/state';
@@ -496,5 +506,131 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     const { code } = await exited;
     expect(code).not.toBe(0);
     expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+  }, 180_000);
+
+  test('Rust offload skips a worker without Cargo and preserves the client runner when extra arguments are passed', async () => {
+    const emptyBin = join(home, 'empty-bin');
+    const rustBin = join(home, 'rust-bin');
+    mkdirSync(emptyBin);
+    mkdirSync(rustBin);
+    writeFileSync(
+      join(rustBin, 'cargo'),
+      `#!${process.execPath}\nconsole.log(JSON.stringify({ argv: process.argv.slice(2) }));\n`,
+    );
+    chmodSync(join(rustBin, 'cargo'), 0o755);
+    writeFileSync(join(rustBin, 'cargo-nextest'), '#!/bin/sh\n');
+    chmodSync(join(rustBin, 'cargo-nextest'), 0o755);
+    const startExtraWorker = async (name: string, env: NodeJS.ProcessEnv) => {
+      const running = await startServer({
+        hosts: ['127.0.0.1'],
+        port: 0,
+        stimCli,
+        name,
+        attached: false,
+        stimVersion: version,
+        serverVersion: version,
+        env,
+        tailscale: null,
+        tailscaleState: { state: 'not-running', backendState: 'Stopped' },
+        statusAtBoot: false,
+        record: false,
+        history: false,
+        frameHelper: null,
+        pushEndpoint: 'http://127.0.0.1:9/push',
+        pullRequests: async () => new Map(),
+      });
+      await running.ready;
+      const workerPort = running.addresses[0]?.port;
+      if (workerPort === undefined) throw new Error('worker did not bind a port');
+      const machine = `local:127.0.0.1:${workerPort}`;
+      const endpoint: Endpoint = {
+        url: `ws://127.0.0.1:${workerPort}`,
+        servername: name,
+        host: `127.0.0.1:${workerPort}`,
+      };
+      const ticket = newSecret();
+      const secret = decodeSecret(ticket);
+      if (!secret) throw new Error('newSecret made a ticket decodeSecret cannot read');
+      storeSetupSecret(secret, ['build', 'test'], new Date(Date.now() + 60_000).toISOString());
+      const outcome = await reachMachine({
+        machine: name,
+        access: 'build',
+        endpoint,
+        address: `${name}.tail1.ts.net`,
+        credential: {
+          machine: name,
+          transport: 'tailscale',
+          address: `${name}.tail1.ts.net`,
+          state: 'pending',
+          requestedAt: new Date().toISOString(),
+          ticket,
+        },
+        other: () => undefined,
+        persist: () => {},
+        fix: false,
+        deviceName: 'Laptop',
+        setupFlags: ['build'],
+        serverVersion: version,
+        io: realIo,
+        tickets: new Map(),
+      });
+      if (outcome.state !== 'approved') throw new Error(`not approved: ${outcome.state}`);
+      return {
+        running,
+        machine,
+        credential: { ...outcome.credential, machine, transport: 'local', address: '127.0.0.1' },
+      };
+    };
+    const first = await startExtraWorker('no-cargo', { ...process.env, PATH: emptyBin });
+    const second = await startExtraWorker('with-cargo', {
+      ...process.env,
+      PATH: `${rustBin}${delimiter}${process.env.PATH ?? ''}`,
+    });
+    try {
+      writeFileSync(
+        join(home, 'config.json'),
+        JSON.stringify({ ...IDLE_CONFIG, remote: { machines: [first.machine, second.machine] } }),
+      );
+      writeFileSync(
+        join(home, 'build-machines.json'),
+        JSON.stringify({ version: 2, machines: [first.credential, second.credential] }),
+      );
+      const app = join(home, 'rust-app');
+      mkdirSync(join(app, '.config'), { recursive: true });
+      writeFileSync(join(app, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n');
+      writeFileSync(join(app, '.config', 'nextest.toml'), '[profile.default]\n');
+      execFileSync('git', ['init', '-q'], { cwd: app });
+      execFileSync('git', ['add', '.'], { cwd: app });
+      const clientBin = join(home, 'client-bin');
+      mkdirSync(clientBin);
+      symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(clientBin, 'git'));
+      const clientEnv = { ...process.env, PATH: clientBin };
+      const runClient = (extraArgs: string[]) =>
+        new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+          const child = spawn(process.execPath, [stimCli, 'test', 'rust', ...extraArgs], {
+            cwd: app,
+            env: clientEnv,
+          });
+          let stdout = '';
+          let stderr = '';
+          child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+          child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+          child.once('close', (code) => resolve({ code, stdout, stderr }));
+        });
+      const plain = await runClient([]);
+      expect(plain.code).toBe(0);
+      expect(plain.stderr).toContain(`running on ${second.machine}`);
+      expect(JSON.parse(plain.stdout.trim())).toMatchObject({
+        argv: ['nextest', 'run', '--test-threads', expect.any(String)],
+      });
+
+      const doc = await runClient(['--', '--doc']);
+      expect(doc.code).toBe(0);
+      expect(doc.stderr).toContain(`running on ${second.machine}`);
+      expect(JSON.parse(doc.stdout.trim())).toEqual({ argv: ['test', '--doc'] });
+    } finally {
+      await first.running.close();
+      await second.running.close();
+    }
   }, 180_000);
 });
