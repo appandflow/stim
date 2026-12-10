@@ -88,7 +88,7 @@ Exact's cache and Xcode device support.
 If the disk is still critical after the other rungs, the ladder can also
 remove an idle linked worktree's `node_modules` or `ios/Pods`, taking dormant
 worktrees first and then worktrees idle for 2 minutes. The tree needs a safe
-saved mark and a measured private size above `disk.criticalDependencyMinGb`
+dependency mark, which the rung refreshes when it runs, and a measured private size above `disk.criticalDependencyMinGb`
 (1 GiB). It takes the largest first in each tier and stops once no volume is
 critical. High pressure never runs this rung, and it never takes the main
 checkout's dependencies. Freed bytes reflect the volume's gain. Clones of the
