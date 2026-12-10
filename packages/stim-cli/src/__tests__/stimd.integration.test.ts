@@ -51,6 +51,7 @@ import * as engineFollow from '../stimd/engine-follow.ts';
 import * as stimdThreads from '../stimd/threads.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { buildClaimRoot } from '../engine-store/claims.ts';
+import { engineRoot } from '../engine-store/store.ts';
 import { releaseBuildSlot, tryAcquireBuildSlot } from '../engine/build-slots.ts';
 import { takeWaitTicket } from '../engine/wait-queue.ts';
 import {
@@ -1603,7 +1604,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
 
   test('the built stimd answers a first frame of its own build, refuses another build, holds the daemon claim shared and removes its record on SIGTERM', async () => {
     const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
-    const build = stimBuildId(dist);
+    const build = stimBuildId(dist, engineRoot(process.env));
     assert(build);
     const child = getExecutor().spawn(process.execPath, [join(dist, 'cli.mjs'), '__stimd', '--mode', 'report'], {
       env: { ...process.env },

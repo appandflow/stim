@@ -296,7 +296,7 @@ if (workerData?.net) watch(${JSON.stringify(trigger)}, { persistent: false }, ()
     const next = `${dist}.next`;
     cpSync(dist, next, { recursive: true });
     appendFileSync(join(next, 'cli.mjs'), "\nthrow new Error('broken update');\n");
-    const after = stimBuildId(next);
+    const after = stimBuildId(next, join(dir, 'engine'));
     expect(after).toBeTruthy();
     renameSync(dist, `${dist}.old`);
     renameSync(next, dist);

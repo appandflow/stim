@@ -30,7 +30,7 @@ pnpm run test:live                # runs wrangler dev, pairs with core's initiat
 pnpm run typecheck
 ```
 
-To pair the phone app on a simulator with the local server, choose "Pair a machine", then "Enter the endpoint and token instead", and enter `ws://127.0.0.1:8787` and the token from `.dev.vars`. The app accepts plain `ws://` only for a private address; a deployed server is reached over `wss://`.
+To pair the phone app on a simulator with the local server, choose "Pair a machine", then "Paste Pairing Code Instead", then "Enter Endpoint and Token Manually", and enter `ws://127.0.0.1:8787` and the token from `.dev.vars`. The app accepts plain `ws://` only for a private address; a deployed server is reached over `wss://`.
 
 Render frames again with `frame-sources/render.sh [name...]` (macOS, Google Chrome). Every file under `fixtures/`, `frame-sources/` and `src/` must stay fictional: `test/sanitize.test.ts` rejects real user and host names, home paths other than `/Users/demo`, physical device UDIDs, email addresses, token values and links outside `github.com/example`.
 

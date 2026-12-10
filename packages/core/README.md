@@ -44,5 +44,7 @@ for method results, known events and errors, with no Node or schema compiler
 dependency in the phone runtime. Unknown compatible fields remain accepted.
 Display enums accept open strings, and unknown values show neutral information or are skipped when unsupported.
 
-After changing these contracts, run `pnpm run rpc:generate` at the repository
-root; `pnpm run rpc:check` verifies the committed validators in CI.
+After changing these contracts, run `pnpm run rpc:generate` and
+`pnpm run protocol:generate` at the repository root; `pnpm run rpc:check` and
+`pnpm run protocol:check` verify the committed validators and
+`packages/server/src/protocol.schema.json` in CI.

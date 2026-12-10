@@ -44,22 +44,27 @@ In Desktop, the phone screens appear only once **Phone app** is on in
    Phone…**. The wizard allows connections and sets up a private tailnet-only
    route. It never enables Funnel.
 2. Choose **View Only** or **View and Control**.
-3. On the phone, choose **Pair with Your Mac** and scan the QR code.
+3. On the phone, choose **Pair with a Machine** (or **Pair a Machine** from
+   Home) and scan the QR code.
 
 The code pairs one phone and expires after five minutes. If you cannot scan,
-expand **Can't scan? Enter the endpoint and token** on the Mac and paste both
-into the phone.
+expand **Can't scan? Enter the endpoint and token** on the Mac, choose
+**Paste Pairing Code Instead** then **Enter Endpoint and Token Manually** on
+the phone, and paste both.
 
 Without Desktop, print a pairing code on the Mac and paste it into the phone's
-**Endpoint or pairing code** field:
+**Pairing code** field:
 
 <StimTabs code={`stim pair --json`} />
 
 `stim pair` is read-only unless you add `--control`. It refuses while the server
 serves this Mac only.
 
-The phone checks the server's key fingerprint before it pairs, then trusts only
-that key. Every connection is encrypted.
+QR codes and pasted JSON pairing codes include the server's key fingerprint,
+which the phone checks before it pairs. Entering an endpoint and token manually
+relies on the pairing token and Noise handshake without a pre-shared
+fingerprint. Once paired, the phone trusts only that server key, and every
+connection is encrypted.
 
 ## Read and control access
 

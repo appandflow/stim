@@ -131,6 +131,9 @@ jobs:
       - name: Shared RPC validators match the contract
         run: pnpm run rpc:check
 
+      - name: Protocol schema matches the contract
+        run: pnpm run protocol:check
+
       - name: Build (tsdown, all packages)
         run: pnpm run build
 

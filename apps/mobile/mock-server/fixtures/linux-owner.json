@@ -99,6 +99,7 @@
       "expectedPhaseMs": 94000,
       "basis": 3,
       "outcomeKnown": true,
+      "plannedPhases": null,
       "placement": {
         "host": "janics-mac-mini-2:7443",
         "phase": "pods",

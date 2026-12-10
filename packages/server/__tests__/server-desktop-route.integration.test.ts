@@ -1205,18 +1205,18 @@ if (delayed) {
         await vi.waitFor(() => assert(vi.getTimerCount() > 0));
         await vi.advanceTimersByTimeAsync(35_000);
         const failure = await cancelled;
-        assert('error' in failure && failure.error.code === 'action-failed');
+        assert('error' in failure && failure.error?.code === 'action-failed');
         const blockedBuild = await other.request('desktop.build.subscribe', {
           cwd: selected,
           options: { platform: 'macos', remoteBuild: 'local' },
         });
-        assert('error' in blockedBuild && blockedBuild.error.code === 'action-busy');
+        assert('error' in blockedBuild && blockedBuild.error?.code === 'action-busy');
         const refused = await other.request('desktop.remedy.subscribe', {
           cwd: selected,
           action: 'device-unlock',
           platform: 'ios',
         });
-        assert('error' in refused && refused.error.code === 'action-busy');
+        assert('error' in refused && refused.error?.code === 'action-busy');
         release();
         vi.useRealTimers();
         let retried: ServerMessage | undefined;
