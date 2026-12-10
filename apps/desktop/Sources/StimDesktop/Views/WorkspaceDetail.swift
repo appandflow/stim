@@ -439,23 +439,24 @@ struct WorkspaceDetail: View {
     let tests = workspace.tests ?? []
     return GeometryReader { geo in
       ScrollView {
-        if devices.isEmpty {
-          if !tests.isEmpty {
-            TestRunsSection(runs: tests, prominent: true)
-              .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
-              .frame(maxWidth: .infinity, alignment: .center)
-              .padding(.horizontal, PageInset.horizontal)
-              .padding(.vertical, Space.xxxl)
-          } else {
-            emptyCanvas.frame(maxWidth: .infinity).padding(Space.xxxl)
-          }
+        if devices.isEmpty && tests.isEmpty {
+          emptyCanvas.frame(maxWidth: .infinity).padding(Space.xxxl)
         } else {
-          let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
-          let cardWidth = min(Self.maximumCardWidth, availableWidth)
-          let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
-          FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
-            ForEach(devices) { device in
-              tile(device, focused: device.id == focused?.id, cardWidth: cardWidth, cardHeight: cardHeight)
+          VStack(alignment: .leading, spacing: Space.xxl) {
+            if !devices.isEmpty {
+              let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
+              let cardWidth = min(Self.maximumCardWidth, availableWidth)
+              let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
+              FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
+                ForEach(devices) { device in
+                  tile(device, focused: device.id == focused?.id, cardWidth: cardWidth, cardHeight: cardHeight)
+                }
+              }
+            }
+            if !tests.isEmpty {
+              TestRunsSection(runs: tests)
+                .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
             }
           }
           .padding(.horizontal, PageInset.horizontal).padding(.vertical, Space.xxxl)
@@ -474,29 +475,31 @@ struct WorkspaceDetail: View {
     return GeometryReader { geo in
       ScrollViewReader { reader in
         ScrollView {
-          if entries.isEmpty {
-            if !tests.isEmpty {
-              TestRunsSection(runs: tests, prominent: true)
-                .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, PageInset.horizontal)
-                .padding(.vertical, Space.xxxl)
-            } else {
-              TimelineView(.periodic(from: .now, by: 30)) { context in
-                emptyCanvas(stage: page.lead(now: context.date).stage(now: context.date))
-              }.frame(maxWidth: .infinity).padding(Space.xxxl)
-            }
-          } else if !devices.isEmpty {
-            let cardWidth = min(Self.maximumCardWidth, max(0, geo.size.width - PageInset.horizontal * 2))
-            let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
-            FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
-              ForEach(devices) { entry in
-                tile(
-                  entry.device, focused: entry.device.id == focusedID, cardWidth: cardWidth, cardHeight: cardHeight,
-                  owner: entry.workspace, project: page.subtitle(for: entry.entry, among: entries)
-                ).id(entry.id)
+          if devices.isEmpty && tests.isEmpty {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+              emptyCanvas(stage: page.lead(now: context.date).stage(now: context.date))
+            }.frame(maxWidth: .infinity).padding(Space.xxxl)
+          } else {
+            VStack(alignment: .leading, spacing: Space.xxl) {
+              if !devices.isEmpty {
+                let cardWidth = min(Self.maximumCardWidth, max(0, geo.size.width - PageInset.horizontal * 2))
+                let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
+                FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
+                  ForEach(devices) { entry in
+                    tile(
+                      entry.device, focused: entry.device.id == focusedID, cardWidth: cardWidth, cardHeight: cardHeight,
+                      owner: entry.workspace, project: page.subtitle(for: entry.entry, among: entries)
+                    ).id(entry.id)
+                  }
+                }
               }
-            }.padding(.horizontal, PageInset.horizontal).padding(.vertical, Space.xxxl).id("devices")
+              if !tests.isEmpty {
+                TestRunsSection(runs: tests)
+                  .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
+                  .frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
+              }
+            }
+            .padding(.horizontal, PageInset.horizontal).padding(.vertical, Space.xxxl).id("devices")
           }
         }
         .onChange(of: selectedPath, initial: true) {

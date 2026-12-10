@@ -1,11 +1,9 @@
 import StimKit
 import SwiftUI
 
-/// Active and recent `stim test` runs for a workspace, used both on the main canvas for device-less workspaces
-/// and as a compact section in the inspector.
+/// Active and recent `stim test` runs for a workspace on the detail canvas.
 struct TestRunsSection: View {
   var runs: [TestRun]
-  var prominent = false
   #if DEBUG
     @Environment(\.fixtureDate) private var fixtureDate
   #else
@@ -26,15 +24,15 @@ struct TestRunsSection: View {
           }
           Spacer(minLength: 0)
         }
-        Card(radius: prominent ? Radius.card : Radius.control, border: prominent ? Palette.border : nil, clipsContent: false) {
+        Card(radius: Radius.card, border: Palette.border, clipsContent: false) {
           VStack(spacing: 0) {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
               if index > 0 {
                 Rectangle().fill(Palette.separator).frame(height: 1)
               }
               TestRunRow(
-                run: run, now: now, prominent: prominent,
-                initiallyExpanded: prominent && index == 0 && run.trimmedErrorTail != nil
+                run: run, now: now,
+                initiallyExpanded: index == 0 && run.trimmedErrorTail != nil
               )
             }
           }
@@ -47,13 +45,11 @@ struct TestRunsSection: View {
 private struct TestRunRow: View {
   var run: TestRun
   var now: Date
-  var prominent: Bool
   @State private var expanded: Bool
 
-  init(run: TestRun, now: Date, prominent: Bool, initiallyExpanded: Bool) {
+  init(run: TestRun, now: Date, initiallyExpanded: Bool) {
     self.run = run
     self.now = now
-    self.prominent = prominent
     _expanded = State(initialValue: initiallyExpanded)
   }
 
@@ -62,7 +58,7 @@ private struct TestRunRow: View {
       HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
         statusIndicator
         Text(run.title)
-          .font(.stim(prominent ? .body : .callout, weight: .semibold))
+          .font(.stim(.body, weight: .semibold))
           .foregroundStyle(Palette.text)
           .lineLimit(1)
         statusBadge
@@ -79,7 +75,7 @@ private struct TestRunRow: View {
         Text(verbatim: command)
           .font(.stim(.caption, mono: true))
           .foregroundStyle(Palette.secondary)
-          .lineLimit(prominent ? 2 : 1)
+          .lineLimit(2)
           .truncationMode(.middle)
           .textSelection(.enabled)
       }
@@ -124,8 +120,8 @@ private struct TestRunRow: View {
         }
       }
     }
-    .padding(.horizontal, prominent ? Space.xl : Space.lg)
-    .padding(.vertical, prominent ? Space.lg : Space.md)
+    .padding(.horizontal, Space.xl)
+    .padding(.vertical, Space.lg)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(run.isRunning ? Palette.primary.opacity(0.05) : .clear)
     .accessibilityElement(children: .contain)
