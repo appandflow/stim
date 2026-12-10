@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  cargoWorkspaceRoot,
   nearestPackageDir,
   packageManagerFor,
   scriptRunner,
@@ -74,10 +75,8 @@ export interface DetectedKind {
 }
 
 function hasNextestConfig(manifestDir: string, topDir?: string): boolean {
-  for (let dir = manifestDir; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, 'Cargo.toml')) && existsSync(join(dir, '.config', 'nextest.toml'))) return true;
-    if (dir === topDir || dirname(dir) === dir) return false;
-  }
+  const root = cargoWorkspaceRoot(manifestDir, topDir);
+  return root !== null && existsSync(join(root, '.config', 'nextest.toml'));
 }
 
 /**

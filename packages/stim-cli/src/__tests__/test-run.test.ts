@@ -224,21 +224,47 @@ test('nextest receives its thread limit before the test arguments', () => {
   expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3' });
 });
 
-test('nextest keeps indented profile test-threads configured in .config/nextest.toml, including via --manifest-path', () => {
+test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring member configs and honoring --manifest-path', () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-nextest-config-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const sub = join(root, 'crates', 'tool');
   mkdirSync(join(sub, '.config'), { recursive: true });
+  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["crates/tool"]\n');
   writeFileSync(join(sub, 'Cargo.toml'), '[package]\nname = "tool"\nversion = "0.1.0"\n');
   writeFileSync(join(sub, '.config', 'nextest.toml'), '[profile.default]\n  test-threads = 1\n');
+  // Member-only config is ignored by nextest when a workspace root exists.
+  expect(planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: sub })).toMatchObject({
+    argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
+    env: { CARGO_BUILD_JOBS: '3' },
+  });
+  // Workspace root config applies to direct runs in members and to --manifest-path runs.
+  mkdirSync(join(root, '.config'), { recursive: true });
+  writeFileSync(join(root, '.config', 'nextest.toml'), '[profile.default]\n  test-threads = 1\n');
   const direct = ['cargo', 'nextest', 'run'];
   const directPlan = planTestRun({ argv: direct, workers: 3, cwd: sub });
   expect(directPlan.argv).toEqual(direct);
   expect(directPlan.env).toBeUndefined();
-  const viaManifest = ['cargo', 'nextest', 'run', '--manifest-path', 'crates/tool/Cargo.toml'];
-  const manifestPlan = planTestRun({ argv: viaManifest, workers: 3, cwd: root });
+  const caller = join(root, 'other');
+  mkdirSync(caller, { recursive: true });
+  const viaManifest = ['cargo', 'nextest', 'run', '--manifest-path', '../crates/tool/Cargo.toml'];
+  const manifestPlan = planTestRun({ argv: viaManifest, workers: 3, cwd: caller });
   expect(manifestPlan.argv).toEqual(viaManifest);
   expect(manifestPlan.env).toBeUndefined();
+});
+
+test('Cargo keeps build.jobs from the invocation directory even when --manifest-path points elsewhere', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-cargo-manifest-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const caller = join(root, 'caller');
+  const other = join(root, 'crate');
+  mkdirSync(join(caller, '.cargo'), { recursive: true });
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(caller, '.cargo', 'config.toml'), '[build]\njobs = 1\n');
+  writeFileSync(join(other, 'Cargo.toml'), '[package]\nname = "crate"\nversion = "0.1.0"\n');
+  const argv = ['cargo', 'test', '--manifest-path', '../crate/Cargo.toml'];
+  const plan = planTestRun({ argv, workers: 3, cwd: caller });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
 });
 
 test.each([

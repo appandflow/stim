@@ -357,17 +357,36 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
   });
 }
 
-function nextestConfigSetsThreads(cwd: string): boolean {
-  for (let dir = cwd; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, 'Cargo.toml'))) {
+const CARGO_WORKSPACE_TABLE = /^\s*\[\s*(?:workspace|"workspace"|'workspace')\s*\](?:\s*(?:#.*)?)?$/m;
+
+/**
+ * The Cargo workspace root for `startDir`: the nearest ancestor `Cargo.toml` declaring `[workspace]`, or the nearest
+ * `Cargo.toml` itself when not in a workspace. Bounded by `topDir` when given.
+ */
+export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | null {
+  let nearest: string | null = null;
+  for (let dir = startDir; ; dir = dirname(dir)) {
+    const manifest = join(dir, 'Cargo.toml');
+    if (existsSync(manifest)) {
+      nearest ??= dir;
       try {
-        const text = readFileSync(join(dir, '.config', 'nextest.toml'), 'utf8');
-        if (text.split('\n').some((line) => !/^\s*#/.test(line) && NEXTEST_TEST_THREADS.test(line))) return true;
+        if (CARGO_WORKSPACE_TABLE.test(readFileSync(manifest, 'utf8'))) return dir;
       } catch {
-        // No nextest config at this Cargo manifest directory.
+        // Ignore unreadable manifest and keep walking.
       }
     }
-    if (dirname(dir) === dir) return false;
+    if (dir === topDir || dirname(dir) === dir) return nearest;
+  }
+}
+
+function nextestConfigSetsThreads(startDir: string): boolean {
+  const root = cargoWorkspaceRoot(startDir);
+  if (!root) return false;
+  try {
+    const text = readFileSync(join(root, '.config', 'nextest.toml'), 'utf8');
+    return text.split('\n').some((line) => !/^\s*#/.test(line) && NEXTEST_TEST_THREADS.test(line));
+  } catch {
+    return false;
   }
 }
 
@@ -394,16 +413,15 @@ function planCargoRun(
   )
     return unchanged('the command or environment already sets Cargo jobs or test threads');
   const manifestDir = cargoManifestDir(options, cwd);
-  const configDir = manifestDir === undefined ? cwd : manifestDir;
-  if (
-    options.some((word) => /^--config(?:=|$)/.test(word)) ||
-    manifestDir === null ||
-    (configDir && cargoConfigSetsJobs(configDir, env))
-  )
+  // Cargo always searches `.cargo/config(.toml)` upward from the invocation directory, not `--manifest-path`.
+  if (options.some((word) => /^--config(?:=|$)/.test(word)) || (cwd && cargoConfigSetsJobs(cwd, env)))
     return unchanged('a Cargo config may set build.jobs');
+  const nextestDir = manifestDir === undefined ? cwd : manifestDir;
   if (
     nextest &&
-    (options.some((word) => /^--config-file(?:=|$)/.test(word)) || (configDir && nextestConfigSetsThreads(configDir)))
+    (options.some((word) => /^--config-file(?:=|$)/.test(word)) ||
+      manifestDir === null ||
+      (nextestDir && nextestConfigSetsThreads(nextestDir)))
   )
     return unchanged('a nextest config may set test-threads');
 
