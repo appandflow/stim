@@ -122,6 +122,7 @@ function fakeCargo() {
     join(bin, 'cargo'),
     `#!/usr/bin/env node
 console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS, threads: process.env.RUST_TEST_THREADS }));
+process.exit(Number(process.env.CARGO_EXIT ?? 0));
 `,
     { mode: 0o755 },
   );
@@ -425,7 +426,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(stderr).toContain('rust: passed');
   }, 60_000);
 
-  test('plain stim test skips Rust when the test script already invokes Cargo and passes, but runs Rust on failure or when named', async () => {
+  test('plain stim test skips Rust when the test script already invokes Cargo, but naming Rust still runs it', async () => {
     fakeCargo();
     writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
     writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test --workspace' } }));
@@ -437,23 +438,11 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(explicit.code).toBe(0);
     expect(JSON.parse(explicit.stdout)).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });
 
-    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'false && cargo test' } }));
-    const shortCircuited = await start([], { STIM_TEST_WORKERS: '2' }).done;
-    expect(shortCircuited.code).toBe(1);
-    expect(shortCircuited.stderr).not.toContain('rust: skipped');
-    expect(shortCircuited.stderr).toContain('js: failed (exit 1)');
-    expect(shortCircuited.stderr).toContain('rust: passed');
-    expect(JSON.parse(shortCircuited.stdout.trim().split('\n').at(-1) ?? '')).toMatchObject({
-      argv: ['test'],
-      jobs: '2',
-      threads: '2',
-    });
-
-    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test && false' } }));
-    const failedAfterCargo = await start([], { STIM_TEST_WORKERS: '2' }).done;
-    expect(failedAfterCargo.code).toBe(1);
-    expect(failedAfterCargo.stderr).toContain('rust: skipped, the test script runs cargo');
-    const cargoRuns = failedAfterCargo.stdout
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'true && cargo test' } }));
+    const failedCargo = await start([], { CARGO_EXIT: '101', STIM_TEST_WORKERS: '2' }).done;
+    expect(failedCargo.code).toBe(101);
+    expect(failedCargo.stderr).toContain('rust: skipped, the test script runs cargo');
+    const cargoRuns = failedCargo.stdout
       .trim()
       .split('\n')
       .filter((line) => line.startsWith('{'));

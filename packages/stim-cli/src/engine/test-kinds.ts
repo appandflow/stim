@@ -111,7 +111,6 @@ function splitLinearShellCommands(script: string): string[][] | null {
     if (ch === ')') {
       if (parenDepth === 0) return null;
       parenDepth -= 1;
-      if (parenDepth === 0) commands.push(['()']);
       continue;
     }
     if (parenDepth > 0) continue;
@@ -284,17 +283,13 @@ function envAssignmentNarrowsCargo(word: string): boolean {
   return (name.startsWith('NEXTEST_') || name.startsWith('CARGO_')) && !CARGO_BENIGN_ENV_VARS.has(name);
 }
 
-function scriptRunsCargoTests(
-  script: string,
-): { runner: 'cargo' | 'cargo-nextest'; first: 'cargo' | 'cargo-nextest' | null } | null {
+function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null {
   const commands = splitLinearShellCommands(script);
   if (!commands) return null;
   let changedDir = false;
   let exportedNarrowEnv = false;
-  let first: 'cargo' | 'cargo-nextest' | null = null;
   let matched: 'cargo-nextest' | null = null;
-  for (let commandIndex = 0; commandIndex < commands.length; commandIndex += 1) {
-    const rawWords = commands[commandIndex] ?? [];
+  for (const rawWords of commands) {
     const words = stripRedirections(rawWords);
     let idx = 0;
     let isExec = false;
@@ -338,7 +333,7 @@ function scriptRunsCargoTests(
       changedDir = false;
       continue;
     }
-    const isCargo = cmd === 'cargo' || cmd.endsWith('/cargo') || cmd.endsWith('\\cargo');
+    const isCargo = cmd !== undefined && (cmd === 'cargo' || cmd.endsWith('/cargo') || cmd.endsWith('\\cargo'));
     if (!isCargo) {
       if (isExec) return null;
       continue;
@@ -370,18 +365,11 @@ function scriptRunsCargoTests(
       if (isExec) return null;
       continue;
     }
-    if (commandIndex === 0) first = runner;
-    if (runner === 'cargo') return { runner: 'cargo', first };
+    if (runner === 'cargo') return 'cargo';
     matched = 'cargo-nextest';
-    if (isExec) return { runner: matched, first };
+    if (isExec) return matched;
   }
-  return matched ? { runner: matched, first } : null;
-}
-
-/** Whether `script` invokes the detected Rust runner as its first command, so it runs even if a later command fails. */
-export function scriptRunsCargoUnconditionally(script: string, rustArgv: readonly string[]): boolean {
-  const first = scriptRunsCargoTests(script)?.first;
-  return first === 'cargo' || (first === 'cargo-nextest' && rustArgv[1] === 'nextest');
+  return matched;
 }
 
 /** The other kinds whose runner the `test` script names as a word, each with that runner, in run order. */
@@ -389,7 +377,7 @@ export function scriptRunsKinds(script: string): Map<TestKind, string> {
   const found = new Map<TestKind, string>();
   for (const [runner, kinds] of SCRIPT_RUNNERS) {
     if (runner === 'cargo') {
-      const cargoRunner = scriptRunsCargoTests(script)?.runner;
+      const cargoRunner = scriptRunsCargoTests(script);
       if (cargoRunner) found.set('rust', cargoRunner);
       continue;
     }
