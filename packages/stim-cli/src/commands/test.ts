@@ -372,52 +372,39 @@ async function runTest(
   const where = await remotePlacement(context, remoteFlag);
   if ('refused' in where) return where.refused;
   const { runs, explicitKinds } = resolved;
-  if (where.selected === 'local' && explicitKinds) {
-    for (const run of runs) {
-      const reason = localUnavailability(context, run);
-      if (reason && run.kind) {
-        return refusal(
-          context,
-          'STIM_BAD_ARG',
-          `Cannot run the ${run.kind} test kind on this host: ${reason}.`,
-          'Install the missing toolchain or run on a paired worker with --remote.',
-        );
-      }
-    }
-  }
   const multiple = runs.length > 1;
   const summary: string[] = [];
   let firstFailure = 0;
   if (multiple) note(context, `plan: ${runs.map(({ kind, argv }) => `${kind} (${argv.join(' ')})`).join(', ')}`);
   for (const run of runs) {
     if (context.signal.aborted) break;
-    if (where.selected === 'local' && run.kind) {
-      const reason = localUnavailability(context, run);
-      if (reason) {
-        note(context, `${run.kind}: skipped, ${reason}`);
-        if (multiple) summary.push(`${run.kind}: skipped (${reason})`);
-        continue;
-      }
-    }
     const started = Date.now();
     if (multiple) note(context, `${run.kind}: starting`);
-    const exit = await runResolvedTest(context, run, ceilingMs, where);
-    if (exit !== 0) firstFailure ||= exit;
+    const outcome = await runResolvedTest(context, run, explicitKinds, ceilingMs, where);
+    if (outcome.status === 'skipped') {
+      if (multiple) summary.push(`${run.kind}: skipped (${outcome.reason})`);
+      continue;
+    }
+    if (outcome.exit !== 0) firstFailure ||= outcome.exit;
     if (multiple)
       summary.push(
-        `${run.kind}: ${exit === 0 ? 'passed' : `failed (exit ${exit})`} in ${formatElapsed(Date.now() - started)}`,
+        `${run.kind}: ${outcome.exit === 0 ? 'passed' : `failed (exit ${outcome.exit})`} in ${formatElapsed(Date.now() - started)}`,
       );
   }
   if (summary.length) note(context, `summary: ${summary.join(', ')}`);
   return firstFailure || (context.signal.aborted ? 1 : 0);
 }
 
+type RunOutcome = { status: 'ran'; exit: number } | { status: 'skipped'; reason: string };
+
 async function runResolvedTest(
   context: StimContext,
-  { argv, dir, script, manager, extra }: TestRun,
+  run: TestRun,
+  explicitKinds: boolean,
   ceilingMs: number | undefined,
   where: { selected: string; source: string },
-): Promise<number> {
+): Promise<RunOutcome> {
+  const { kind, argv, dir, script, manager, extra } = run;
   const { cwd, env } = context;
   const started = Date.now();
   const { selected, source } = where;
@@ -441,31 +428,53 @@ async function runResolvedTest(
     saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
   });
   if (placement.where === 'refused')
-    return refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote local.');
+    return {
+      status: 'ran',
+      exit: refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote local.'),
+    };
   if (placement.where === 'local' && placement.note) note(context, placement.note);
   if (placement.where === 'remote') {
     const remote = await runRemoteTest(
       context,
       selected,
-      { argv, dir, script, manager, extra },
+      { argv, dir, script, manager, extra, ...(kind ? { kind } : {}) },
       (text) => note(context, text),
       placement.note,
     );
-    if (context.signal.aborted) return 1;
+    if (context.signal.aborted) return { status: 'ran', exit: 1 };
     if ('exit' in remote) {
       debugLog.log('test_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
       note(context, `${program} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
-      return remote.exit;
+      return { status: 'ran', exit: remote.exit };
     }
     if (!placement.fallback)
-      return refusal(
-        context,
-        'STIM_OFFLOAD_REFUSED',
-        `no remote machine took the test run: ${remote.failure}`,
-        'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
-      );
+      return {
+        status: 'ran',
+        exit: refusal(
+          context,
+          'STIM_OFFLOAD_REFUSED',
+          `no remote machine took the test run: ${remote.failure}`,
+          'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
+        ),
+      };
     if (!(remote.unapproved && placementWord(selected) === 'auto'))
       note(context, `no remote machine took the test run (${remote.failure}); running here`);
+  }
+  const unavailable = localUnavailability(context, run);
+  if (unavailable && kind) {
+    if (explicitKinds) {
+      return {
+        status: 'ran',
+        exit: refusal(
+          context,
+          'STIM_BAD_ARG',
+          `Cannot run the ${kind} test kind on this host: ${unavailable}.`,
+          'Install the missing toolchain or run on a paired worker with --remote.',
+        ),
+      };
+    }
+    note(context, `${kind}: skipped, ${unavailable}`);
+    return { status: 'skipped', reason: unavailable };
   }
   try {
     const fixed = testWorkersSetting({ env });
@@ -527,13 +536,13 @@ async function runResolvedTest(
     if (!error.code.startsWith('STIM_')) throw error;
     const remedy =
       'remedy' in error && typeof error.remedy === 'string' ? error.remedy : 'stim guide lifecycle concurrency';
-    return refusal(context, error.code, error.message, remedy);
+    return { status: 'ran', exit: refusal(context, error.code, error.message, remedy) };
   } finally {
     releaseTestSlot(slot, retain);
   }
   debugLog.log('test_exit', { exit, signal, ms: Date.now() - started });
   note(context, `${program} exited ${signal ?? exit} after ${formatElapsed(Date.now() - started)}`);
-  return exit;
+  return { status: 'ran', exit };
 }
 
 const test: Op = defineOp({

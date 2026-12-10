@@ -461,7 +461,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     });
   }, 60_000);
 
-  test('skips missing Cargo on a plain local run and refuses when rust is named explicitly', async () => {
+  test('skips missing Cargo on a plain default-placement run and refuses when rust is named explicitly', async () => {
     writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
     const pathWithoutCargo = [
       bin,
@@ -469,13 +469,13 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     ]
       .filter(Boolean)
       .join(delimiter);
-    const plain = await start(['--remote', 'local'], { PATH: pathWithoutCargo, STIM_TEST_WORKERS: '2' }).done;
+    const plain = await start([], { PATH: pathWithoutCargo, STIM_TEST_WORKERS: '2' }).done;
     expect(plain.code).toBe(0);
     expect(ran(plain.stdout).argv).toEqual(['--ci', '--maxWorkers=2']);
     expect(plain.stderr).toContain('rust: skipped, cargo not on PATH');
     expect(plain.stderr).toContain('rust: skipped (cargo not on PATH)');
 
-    const explicit = await start(['rust', '--remote', 'local'], { PATH: pathWithoutCargo }).done;
+    const explicit = await start(['rust'], { PATH: pathWithoutCargo }).done;
     expect(explicit.code).toBe(1);
     expect(explicit.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
   }, 60_000);

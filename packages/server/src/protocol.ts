@@ -2502,6 +2502,7 @@ export function protocolJsonSchema(): JsonSchema {
               script: { type: ['string', 'null'] },
               manager: { enum: ['pnpm', 'yarn', 'bun', 'npm'] },
               extra: { type: 'array', items: { type: 'string' } },
+              kind: { type: 'string', minLength: 1, maxLength: 32 },
             },
           }),
           request('test.cancel', buildJob),

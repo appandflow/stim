@@ -249,6 +249,7 @@ async function runOn(
     script: run.script,
     manager: run.manager,
     extra: run.extra,
+    ...(run.kind ? { kind: run.kind } : {}),
   };
   const state = operationState(context);
   let job: unknown;

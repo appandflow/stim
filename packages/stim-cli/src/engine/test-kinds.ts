@@ -73,11 +73,26 @@ export interface DetectedKind {
   runner: Runner | null;
 }
 
-function hasNextestConfig(manifestDir: string): boolean {
+function hasNextestConfig(manifestDir: string, topDir?: string): boolean {
   for (let dir = manifestDir; ; dir = dirname(dir)) {
     if (existsSync(join(dir, 'Cargo.toml')) && existsSync(join(dir, '.config', 'nextest.toml'))) return true;
-    if (dirname(dir) === dir) return false;
+    if (dir === topDir || dirname(dir) === dir) return false;
   }
+}
+
+/**
+ * Resolves the Rust test command on the execution host: `cargo nextest run` when `.config/nextest.toml` exists
+ * alongside `manifestDir` or an ancestor `Cargo.toml` (bounded by `topDir` when given) and `cargo-nextest` is on
+ * `PATH`, else `cargo test`.
+ */
+export function rustCommandFor(
+  manifestDir: string,
+  findExecutable?: (file: string, cwd: string) => string | null,
+  topDir?: string,
+): string[] {
+  return hasNextestConfig(manifestDir, topDir) && findExecutable?.('cargo-nextest', manifestDir) != null
+    ? ['cargo', 'nextest', 'run']
+    : ['cargo', 'test'];
 }
 
 export interface DetectKindsOptions {
@@ -98,10 +113,9 @@ export function detectKinds(cwd: string, options: DetectKindsOptions = {}): Dete
   }
   for (let at = cwd; ; at = dirname(at)) {
     if (existsSync(join(at, 'Cargo.toml'))) {
-      const useNextest = hasNextestConfig(at) && options.findExecutable?.('cargo-nextest', at) != null;
       kinds.push({
         kind: 'rust',
-        argv: useNextest ? ['cargo', 'nextest', 'run'] : ['cargo', 'test'],
+        argv: rustCommandFor(at, options.findExecutable),
         cwd: at,
         manager: packageManagerFor(at),
         script: null,

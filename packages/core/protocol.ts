@@ -1556,6 +1556,8 @@ export interface TestStartParams {
   script: string | null;
   manager: 'pnpm' | 'yarn' | 'bun' | 'npm';
   extra: string[];
+  /** Detected test kind when the client did not pass an explicit `-- <command>`, so the worker resolves host-dependent runners. */
+  kind?: string;
 }
 
 /** A chunk of a test run's output, base64, on the stream the command wrote it to. */

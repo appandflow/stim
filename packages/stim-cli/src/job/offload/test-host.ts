@@ -103,7 +103,8 @@ export class TestRuns {
       !strings(params.extra) ||
       (params.script !== null && typeof params.script !== 'string') ||
       typeof params.manager !== 'string' ||
-      !MANAGERS.has(params.manager)
+      !MANAGERS.has(params.manager) ||
+      (params.kind !== undefined && (typeof params.kind !== 'string' || !params.kind || params.kind.length > 32))
     )
       return refusal(
         'bad-request',
@@ -186,6 +187,7 @@ export class TestRuns {
         script: params.script,
         manager: params.manager,
         extra: params.extra,
+        ...(params.kind !== undefined ? { kind: params.kind } : {}),
         cores: availableParallelism(),
         slots,
         fixed,
