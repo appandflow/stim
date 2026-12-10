@@ -1030,7 +1030,7 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     expect(result.inputs.map((input) => input.name)).toContain('autolinking:rn');
   });
 
-  test('seeds bundled iOS and Android platforms when cli-config 21 loadConfigAsync returns none', SLOW, async () => {
+  test('seeds bundled iOS and Android platforms in a single cli-config 21 loadConfigAsync call', SLOW, async () => {
     const root = bareApp({}, {}, '21.0.0');
     const cli = join(root, 'node_modules', '@react-native-community', 'cli');
     for (const [name, sourceDir] of [
@@ -1050,8 +1050,10 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     write(
       join(cli, 'node_modules', '@react-native-community', 'cli-config', 'index.js'),
       [
+        'let calls = 0;',
         'exports.loadConfigAsync = async ({ projectRoot, platforms }) => {',
-        '  if (!platforms) return { root: projectRoot, platforms: {}, project: {}, dependencies: {} };',
+        '  calls += 1;',
+        "  if (calls > 1 || !platforms) throw new Error('expected a single seeded loadConfigAsync call');",
         "  for (const name of ['ios', 'android']) {",
         "    if (typeof platforms[name]?.projectConfig !== 'function' || typeof platforms[name]?.dependencyConfig !== 'function')",
         '      throw new Error(`missing bundled platform ${name}`);',
@@ -1094,16 +1096,34 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     'refuses a loadConfigAsync result without the platform when bundled platform packages are absent',
     SLOW,
     async () => {
-      const root = bareApp({}, {}, '20.0.0');
+      const root = bareApp({}, {}, '21.0.0');
       write(
         join(root, 'node_modules/@react-native-community/cli/node_modules/@react-native-community/cli-config/index.js'),
-        'exports.loadConfigAsync = async ({ projectRoot }) => ({ root: projectRoot, platforms: {}, project: {}, dependencies: {} });\n',
+        'exports.loadConfigAsync = async ({ projectRoot, platforms }) => ({ root: projectRoot, platforms: platforms ?? {}, project: {}, dependencies: {} });\n',
       );
       const result = await refusal(root);
       expect(result.evaluator).toBe('rnConfig');
       expect(result.stderrTail?.join('\n')).toMatch(/no ios platform/);
     },
   );
+
+  test('surfaces a missing dependency thrown inside an installed bundled platform package', SLOW, async () => {
+    const root = bareApp({}, {}, '21.0.0');
+    const cli = join(root, 'node_modules', '@react-native-community', 'cli');
+    const pkg = join(cli, 'node_modules', '@react-native-community', 'cli-platform-ios');
+    write(
+      join(pkg, 'package.json'),
+      JSON.stringify({ name: '@react-native-community/cli-platform-ios', version: '21.0.0', main: 'index.js' }),
+    );
+    write(join(pkg, 'index.js'), "require('missing-internal-platform-dep');\n");
+    write(
+      join(cli, 'node_modules', '@react-native-community', 'cli-config', 'index.js'),
+      'exports.loadConfigAsync = async ({ projectRoot, platforms }) => ({ root: projectRoot, platforms: platforms ?? {}, project: {}, dependencies: {} });\n',
+    );
+    const result = await refusal(root);
+    expect(result.evaluator).toBe('rnConfig');
+    expect(result.stderrTail?.join('\n')).toMatch(/missing-internal-platform-dep/);
+  });
 
   test('refuses a config without the platform, which a wrong cwd silently produces', SLOW, async () => {
     const root = bareApp({}, {});
