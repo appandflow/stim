@@ -6,6 +6,7 @@ import { workspaceLogsDir, workspaceMetadataFile, workspaceStateFile } from './p
 import {
   BUILD_PHASES,
   BUILD_RESULTS,
+  TEST_RUN_STATUSES,
   type AgentSession,
   type BuildDiagnostic,
   type DevicePlacement,
@@ -17,6 +18,8 @@ import {
   type LastBuildReport,
   type BuildPlatform,
   type StatsPlatform,
+  type TestRunEntry,
+  type TestRunStatus,
   type WarmStep,
 } from './status.ts';
 
@@ -388,6 +391,88 @@ export const LAST_BUILD_KEYS: Readonly<Record<StatsPlatform, string>> = {
 export const BUILD_HISTORY_KEY = 'buildHistory';
 
 export const BUILD_HISTORY_LIMIT = 10;
+
+export const TEST_RUNS_KEY = 'tests';
+
+export const TEST_HISTORY_LIMIT = 10;
+
+/** The `stim test` process that owns a running test record on disk, used by `status` for liveness checks. */
+export interface TestRunOwner {
+  pid: number;
+  processToken: string | null;
+}
+
+/** A test run record as stored in workspace `state.json`, with optional `owner` while running. */
+export interface TestRunRecord extends TestRunEntry {
+  owner?: TestRunOwner;
+}
+
+function isTestRunStatus(value: unknown): value is TestRunStatus {
+  return TEST_RUN_STATUSES.some((status) => status === value);
+}
+
+function testRunRecord(value: unknown): TestRunRecord | null {
+  if (!isJsonObject(value)) return null;
+  if (typeof value.id !== 'string' || value.id.length === 0) return null;
+  if (typeof value.command !== 'string' || value.command.length === 0) return null;
+  if (typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt))) return null;
+  if (!isTestRunStatus(value.status)) return null;
+  if (value.placement !== 'local' && value.placement !== 'remote') return null;
+
+  const finishedAt =
+    typeof value.finishedAt === 'string' && Number.isFinite(Date.parse(value.finishedAt)) ? value.finishedAt : null;
+  const durationMs =
+    typeof value.durationMs === 'number' && Number.isFinite(value.durationMs) && value.durationMs >= 0
+      ? Math.round(value.durationMs)
+      : null;
+  const exitCode = typeof value.exitCode === 'number' && Number.isInteger(value.exitCode) ? value.exitCode : null;
+
+  const record: TestRunRecord = {
+    id: value.id,
+    kind: typeof value.kind === 'string' && value.kind.length > 0 ? value.kind : null,
+    runner: typeof value.runner === 'string' && value.runner.length > 0 ? value.runner : null,
+    command: value.command,
+    status: value.status,
+    placement: value.placement,
+    machine: typeof value.machine === 'string' && value.machine.length > 0 ? value.machine : null,
+    startedAt: value.startedAt,
+    finishedAt,
+    durationMs,
+    exitCode,
+    ...(typeof value.errorTail === 'string' || value.errorTail === null ? { errorTail: value.errorTail } : {}),
+  };
+
+  if (
+    isJsonObject(value.owner) &&
+    typeof value.owner.pid === 'number' &&
+    Number.isInteger(value.owner.pid) &&
+    value.owner.pid > 0 &&
+    (typeof value.owner.processToken === 'string' || value.owner.processToken === null)
+  ) {
+    record.owner = { pid: value.owner.pid, processToken: value.owner.processToken };
+  }
+
+  return record;
+}
+
+/** On-disk `stim test` run records for a workspace, newest first, capped at `TEST_HISTORY_LIMIT`. */
+export function readWorkspaceTestRecords(state: WorkspaceState | null | undefined): TestRunRecord[] {
+  const list = state?.[TEST_RUNS_KEY];
+  if (!Array.isArray(list)) return [];
+  const entries: TestRunRecord[] = [];
+  for (const item of list) {
+    const parsed = testRunRecord(item);
+    if (!parsed) continue;
+    entries.push(parsed);
+    if (entries.length >= TEST_HISTORY_LIMIT) break;
+  }
+  return entries;
+}
+
+/** Public `stim test` run entries for a workspace, newest first, capped at `TEST_HISTORY_LIMIT`, without `owner`. */
+export function readWorkspaceTests(state: WorkspaceState | null | undefined): TestRunEntry[] {
+  return readWorkspaceTestRecords(state).map(({ owner: _owner, ...entry }) => entry);
+}
 
 const MISS_KINDS: ReadonlySet<string> = new Set([
   'changed',

@@ -265,6 +265,39 @@ loaded, the candidate list, the fallback rules, the nested and services rules
 and the reuse of the build job timeout are proposals in the pull request, not
 quoted decisions.
 
+## Per-workspace test run history
+
+Each `stim test` run records its active and recent state under `tests` in the
+workspace's `state.json`, newest first and capped at `TEST_HISTORY_LIMIT` (10),
+and `stim status --json` exposes that list as `tests` on the workspace entry
+(omitted when empty).
+
+- Before starting a test run, `stim test` resolves the canonical workspace root
+  (nearest registered project, Stim workspace/app root, Cargo workspace/manifest
+  root, or Git checkout root) and registers it in `$STIM_HOME/config.json` when
+  not yet registered, so standalone Rust repositories appear in `stim status`,
+  Stim Desktop and Stim Mobile without requiring another command first.
+  `--list`, `--help`, and refused invocations do not register or record.
+- On start, the run writes a `running` record atomically under the workspace
+  state lock with the CLI process's captured `{ pid, processToken }` identity on
+  disk. Remote runs record `placement: 'remote'` and the selected `machine` name
+  once a worker accepts the offer, and update the same entry back to
+  `placement: 'local'` if the run falls back locally before starting there.
+- On completion, cancellation, or failure, the run clears its on-disk `owner`
+  and writes `status` (`passed`, `failed`, or `cancelled`), `finishedAt`,
+  `durationMs`, and `exitCode`. Failed remote runs also keep a bounded ANSI-free
+  `errorTail` (at most 12 non-empty lines and 2048 bytes) from streamed
+  `test.output`; local runs keep stdio inherited so interactive TTY output is
+  unchanged.
+- `status` strips `owner` from every reported entry and checks each `running`
+  entry's `owner` with `inspectProcessIdentity` (or PID liveness when no token
+  was captured), reporting a provably gone process as `cancelled` with null
+  `finishedAt` and `durationMs`.
+
+Maintainer decision: "Lets do both!", 2026-12-09, approving both machine-capacity
+test slot visibility and per-workspace test run history in Stim Desktop and Stim
+Mobile ([#7274](https://github.com/appandflow/stim/issues/7274)).
+
 ## What the first version leaves out
 
 These gaps are deliberate in the first version; each call site points here.
@@ -293,6 +326,6 @@ These gaps are deliberate in the first version; each call site points here.
 
 ## Code
 
-- [The test command](../packages/stim-cli/src/commands/test.ts), [its kinds](../packages/stim-cli/src/engine/test-kinds.ts) and [its runner plan](../packages/stim-cli/src/engine/test-run.ts).
+- [The test command](../packages/stim-cli/src/commands/test.ts), [its kinds](../packages/stim-cli/src/engine/test-kinds.ts), [its runner plan](../packages/stim-cli/src/engine/test-run.ts) and [its workspace history](../packages/stim-cli/src/engine/test-history.ts).
 - [The remote run](../packages/stim-cli/src/offload/test-client.ts) and [the worker's job](../packages/stim-cli/src/job/offload/test-host.ts).
 - [Test records](../packages/server/src/registry.ts), [approval](../packages/server/src/setup.ts), [hello](../packages/server/src/handlers/hello.ts) and [listing](../packages/server/src/cli.ts).
