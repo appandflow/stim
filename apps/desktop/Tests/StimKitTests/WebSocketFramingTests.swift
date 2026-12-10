@@ -317,6 +317,10 @@ private final class PingPeer: @unchecked Sendable {
       [#"{"op":"engine-changed","build":"next"}"#],
       [
         #"{"op":"hello","kind":"stimd","pid":1,"build":"3f9a1c0d22e8","version":"1.43.0"}"#,
+        #"{"op":"engine-changed","build":"next"}"#,
+      ],
+      [
+        #"{"op":"hello","kind":"stimd","pid":1,"build":"3f9a1c0d22e8","version":"1.43.0"}"#,
         #"{"op":"error","code":"daemon-ending","message":"The Stim daemon is ending."}"#,
       ],
     ] {

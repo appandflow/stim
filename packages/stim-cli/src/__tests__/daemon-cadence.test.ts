@@ -1585,3 +1585,208 @@ test('an owned simulator is not pending dormancy while the simulator listing fai
   expect(await pendingDormant(loadConfig(), { simsFailed: false }, { graceMs: 0 })).toBe(root);
   expect(await pendingDormant(loadConfig(), { simsFailed: true }, { graceMs: 0 })).toBeNull();
 });
+
+test('net.connect waits for an in-flight net.restart before attaching and preserves pipelined bytes', async () => {
+  let state: { shareOnly: boolean; loopbackOnly: boolean; port: number } | null = null;
+  let restartStarted!: () => void;
+  const onRestartStarted = new Promise<void>((resolve) => {
+    restartStarted = resolve;
+  });
+  let releaseRestart!: () => void;
+  const restartGate = new Promise<void>((resolve) => {
+    releaseRestart = resolve;
+  });
+  let connectCalls = 0;
+  let receivedAfterAttach = '';
+  const attachedSockets: import('node:net').Socket[] = [];
+  vi.spyOn(net, 'createNetThread').mockImplementation(() => ({
+    ensure: async (options) => {
+      state = { shareOnly: options.shareOnly, loopbackOnly: options.loopbackOnly, port: options.port || 7801 };
+      return { listening: true, port: state.port };
+    },
+    running: () => state,
+    connect: (socket, head) => {
+      connectCalls++;
+      if (!state) return false;
+      attachedSockets.push(socket);
+      receivedAfterAttach += head.toString('utf8');
+      socket.on('data', (chunk: Buffer) => {
+        receivedAfterAttach += chunk.toString('utf8');
+      });
+      return true;
+    },
+    presence: () => state !== null,
+    restart: async (options) => {
+      state = null;
+      restartStarted();
+      await restartGate;
+      state = { shareOnly: options.shareOnly, loopbackOnly: options.loopbackOnly, port: options.port || 7802 };
+      return { listening: true, port: state.port };
+    },
+    close: async () => {
+      state = null;
+    },
+  }));
+
+  const daemon = runStimd({ mode: 'off' });
+  const sockets: import('node:net').Socket[] = [];
+  const openLines = (frames: string[]) => {
+    const client = connect(stimdSocket());
+    sockets.push(client);
+    const replies: unknown[] = [];
+    const waiters: Array<() => void> = [];
+    let buf = '';
+    client.setEncoding('utf8');
+    client.on('data', (chunk: string) => {
+      buf += chunk;
+      for (let end = buf.indexOf('\n'); end >= 0; end = buf.indexOf('\n')) {
+        replies.push(JSON.parse(buf.slice(0, end)));
+        buf = buf.slice(end + 1);
+        for (const wake of waiters.splice(0)) wake();
+      }
+    });
+    for (const frame of frames) client.write(frame);
+    return {
+      socket: client,
+      replies,
+      waitCount: (count: number) =>
+        new Promise<void>((resolve, reject) => {
+          const check = () => {
+            if (replies.length >= count) resolve();
+            else waiters.push(check);
+          };
+          client.once('error', reject);
+          check();
+        }),
+    };
+  };
+  try {
+    await vi.waitFor(() => expect(existsSync(stimdSocket())).toBe(true));
+
+    const first = openLines([
+      `${JSON.stringify({ kind: 'desktop' })}\n`,
+      `${JSON.stringify({ op: 'net.ensure', params: { loopbackOnly: true, port: 7801 } })}\n`,
+    ]);
+    await first.waitCount(2);
+    expect(first.replies[1]).toEqual({ op: 'net', listening: true, port: 7801 });
+
+    const second = openLines([
+      `${JSON.stringify({ kind: 'desktop' })}\n`,
+      `${JSON.stringify({ op: 'net.ensure', params: { loopbackOnly: false, port: 7802 } })}\n`,
+    ]);
+    await onRestartStarted;
+
+    const connector = openLines([`${JSON.stringify({ kind: 'desktop' })}\n`]);
+    await connector.waitCount(1);
+    connector.socket.write(`${JSON.stringify({ op: 'net.connect' })}\nPING`);
+
+    const probe = openLines([`${JSON.stringify({ kind: 'probe' })}\n`]);
+    await probe.waitCount(1);
+    expect(probe.replies[0]).toMatchObject({ op: 'probe' });
+    expect(connector.replies).toHaveLength(1);
+    expect(connectCalls).toBe(0);
+
+    releaseRestart();
+    await Promise.all([second.waitCount(2), connector.waitCount(2)]);
+    expect(second.replies[1]).toEqual({ op: 'net', listening: true, port: 7802 });
+    expect(connector.replies[1]).toEqual({ op: 'net.connected' });
+    expect(connectCalls).toBe(1);
+    connector.socket.write(':PONG');
+    await vi.waitFor(() => expect(receivedAfterAttach).toBe('PING:PONG'));
+    for (const attached of attachedSockets) attached.destroy();
+  } finally {
+    for (const client of sockets) client.destroy();
+    process.emit('SIGTERM', 'SIGTERM');
+    await daemon;
+  }
+});
+
+test('net.ensure returns daemon-ending when a restart cleanup failure ends an attached stimd, while keeping bind refusals', async () => {
+  let state: { shareOnly: boolean; loopbackOnly: boolean; port: number } | null = null;
+  let onNetExit: ((failure?: Error) => void) | undefined;
+  let refuseEnsure = false;
+  vi.spyOn(net, 'createNetThread').mockImplementation((_log, onExit) => {
+    onNetExit = onExit;
+    return {
+      ensure: async (options) => {
+        if (refuseEnsure) return { listening: false, message: 'port 7787 is held' };
+        state = { shareOnly: options.shareOnly, loopbackOnly: options.loopbackOnly, port: options.port || 7801 };
+        return { listening: true, port: state.port };
+      },
+      running: () => state,
+      connect: () => false,
+      presence: () => false,
+      restart: async () => {
+        state = null;
+        const failure = Object.assign(new Error('Net thread cleanup could not be verified: worker stuck'), {
+          code: 'STIM_CLAIM_UNAVAILABLE',
+          reportCleanup: true,
+        });
+        onNetExit?.(failure);
+        throw failure;
+      },
+      close: async () => {
+        state = null;
+      },
+    };
+  });
+
+  const askEnsure = (params: Record<string, unknown>) =>
+    new Promise<unknown>((resolve, reject) => {
+      const client = connect(stimdSocket());
+      let buf = '';
+      const replies: unknown[] = [];
+      client.setEncoding('utf8');
+      client.once('error', reject);
+      client.on('data', (chunk: string) => {
+        buf += chunk;
+        for (let end = buf.indexOf('\n'); end >= 0; end = buf.indexOf('\n')) {
+          replies.push(JSON.parse(buf.slice(0, end)));
+          buf = buf.slice(end + 1);
+          if (replies.length === 2) {
+            client.destroy();
+            resolve(replies[1]);
+          }
+        }
+      });
+      client.write(`${JSON.stringify({ kind: 'desktop' })}\n${JSON.stringify({ op: 'net.ensure', params })}\n`);
+    });
+
+  refuseEnsure = true;
+  const liveDaemon = runStimd({ mode: 'off' });
+  try {
+    await vi.waitFor(() => expect(existsSync(stimdSocket())).toBe(true));
+    expect(await askEnsure({ loopbackOnly: true, port: 7787 })).toEqual({
+      op: 'net',
+      listening: false,
+      message: 'port 7787 is held',
+    });
+  } finally {
+    process.emit('SIGTERM', 'SIGTERM');
+    await liveDaemon;
+  }
+
+  refuseEnsure = false;
+  const attachedDaemon = runStimd({ mode: 'off', attached: { handover: false } });
+  const attachedOutcome = attachedDaemon.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  try {
+    await vi.waitFor(() => expect(existsSync(stimdSocket())).toBe(true));
+    expect(await askEnsure({ loopbackOnly: true, port: 7801 })).toEqual({
+      op: 'net',
+      listening: true,
+      port: 7801,
+    });
+    expect(await askEnsure({ loopbackOnly: false, port: 7802 })).toEqual({
+      op: 'error',
+      code: 'daemon-ending',
+      message: 'The Stim daemon is ending.',
+    });
+  } finally {
+    process.emit('SIGTERM', 'SIGTERM');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await attachedOutcome).toMatchObject({ code: 'STIM_CLAIM_UNAVAILABLE' });
+  }
+});

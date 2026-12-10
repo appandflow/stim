@@ -740,6 +740,7 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
           onListening(port)
           return .proceed
         }
+        if reply["op"] == .string("engine-changed") { return .close("The Stim daemon is switching engines.") }
         let message = reply["message"]?.string ?? "stimd did not start its network listener."
         return reply["code"] == .string("daemon-ending") ? .close(message) : .refuse(message)
       },
