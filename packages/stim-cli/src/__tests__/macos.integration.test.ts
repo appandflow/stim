@@ -1646,10 +1646,21 @@ describe('macOS build placement and promotion', () => {
     expect(readFileSync(join(bundle, 'previous'), 'utf8')).toBe('old');
   });
 
-  test.each(['mini', 'remote-only'] as const)(
-    '%s placement with a corrupt SwiftPM CAS reports recovery, not pairing instructions',
-    async (buildMachine) => {
+  test.each([
+    { buildMachine: 'mini' as const, disableLocal: false },
+    { buildMachine: 'remote-only' as const, disableLocal: false },
+    { buildMachine: 'auto' as const, disableLocal: true },
+    { buildMachine: 'remote' as const, disableLocal: true },
+  ])(
+    '$buildMachine placement (disableLocal=$disableLocal) with a corrupt SwiftPM CAS reports recovery, not pairing instructions',
+    async ({ buildMachine, disableLocal }) => {
       writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
+      if (disableLocal) {
+        const config = loadConfig();
+        if (!config) throw new Error('expected machine config');
+        config.remote = { ...config.remote, buildPoolDisabled: ['local'] };
+        saveConfig(config);
+      }
       const corruption = 'The shared compilation cache was corrupt. Stim emptied it.';
       vi.spyOn(offload, 'offloadBuild').mockResolvedValue({
         ok: false,
