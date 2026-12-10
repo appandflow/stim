@@ -2480,18 +2480,16 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
                             daemon.testWaiting entry; a running one shows as
                             capacity.tests and a "tests" status line.
 
-  STIM TEST: stim test runs detected kinds in order (js, then rust), skipping
-  rust if the test script already names cargo or if cargo is missing locally
-  when another kind can run. On a Rust-only project or when named explicitly,
-  missing local cargo refuses with STIM_BAD_ARG. stim test <kind>... runs the
-  named kinds in the given order. Runs continue after
-  failures and return the first failure's exit code. js runs the nearest
-  package.json's test script (pnpm, yarn, bun or npm, by lockfile); rust runs
-  cargo nextest run when .config/nextest.toml exists and cargo-nextest is on
-  PATH, else cargo test, from the nearest Cargo.toml. One kind accepts extra
-  args after --. With no kind, -- introduces the whole command, run without a
-  shell or stdin. stim test --list [--json] prints the detected kinds and
-  commands without running them. A run takes a slot
+  STIM TEST: stim test runs detected kinds (js, then rust), skipping rust if
+  the test script names cargo or if cargo is absent locally and another kind
+  runs; a Rust-only or explicit rust run without cargo refuses with
+  STIM_BAD_ARG. stim test <kind>... runs named kinds in order, continues past
+  failures, and returns the first failure's exit code. js runs the nearest
+  package.json test script (pnpm, yarn, bun or npm); rust runs cargo nextest
+  run when .config/nextest.toml and cargo-nextest exist, else cargo test, from
+  the nearest Cargo.toml. Extra args follow -- (one kind, or a whole command
+  with no kind, no shell or stdin). stim test --list [--json] prints kinds
+  without running. A run takes a slot
   (--wait <seconds> bounds the wait, else at most 90 minutes; --no-wait
   refuses a full cap with STIM_AT_CAPACITY), then picks a worker count:
 
@@ -2515,11 +2513,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   also get --minWorkers=1; older or unknown versions get nothing. node --test
   gets --test-concurrency=<n> right after --test, or appended to a test script
   that is node --test with no test file, unless the command or NODE_OPTIONS
-  sets it. Direct cargo test gets CARGO_BUILD_JOBS and RUST_TEST_THREADS
-  without changing its arguments (preserving custom harnesses). cargo nextest
-  run gets CARGO_BUILD_JOBS and --test-threads. Explicit flags, env, Cargo
-  build.jobs or nextest test-threads configs leave the command unchanged.
-  Unrecognized commands run unchanged.
+  sets it. cargo test gets CARGO_BUILD_JOBS and RUST_TEST_THREADS (no arg
+  changes); cargo nextest run gets CARGO_BUILD_JOBS and --test-threads. Explicit
+  flags, env, build.jobs or nextest test-threads leave it unchanged, as do
+  unrecognized commands.
 
   The command runs in its own process group, with no stdin, so a watch run has
   no prompt and holds its slot until stopped. SIGINT, SIGTERM and SIGHUP reach
