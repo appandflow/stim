@@ -185,8 +185,9 @@ kernel, and the burst stays queued with the rest of the pool's work.
 ## A wedged thread pool restarts stimd
 
 When 2 checks pass with no job of an open burst ending (10 awake minutes,
-and at least 9 minutes of process uptime since the burst was posted or a job of
-it ended, so checks that fire back to back do not add up), a detached stimd
+and at least 9 minutes of awake time counted by a heartbeat that ignores gaps
+over 2 seconds since the burst was posted or a job of it ended, so sleep and
+checks that fire back to back do not add up), a detached stimd
 restarts itself. The pool is shared by every thread of the process and a queued
 job goes to the first worker that frees, so no job ending in that time means no
 worker took any work. A pool that is only busy keeps ending jobs, and each end
