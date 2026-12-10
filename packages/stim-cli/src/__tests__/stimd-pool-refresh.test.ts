@@ -15,12 +15,8 @@ vi.mock('node:crypto', async (original) => ({
     jobs.push(done),
 }));
 
-let uptime: () => number;
-
 beforeEach(() => {
   jobs.length = 0;
-  uptime = () => Date.now() / 1000;
-  vi.spyOn(process, 'uptime').mockImplementation(() => uptime());
 });
 
 test('each round posts one pool job per worker in one turn, and the next waits until they all end', async () => {
@@ -91,14 +87,74 @@ test('a job that ends just before a check leaves at least nine minutes before th
   stop();
 });
 
-test('checks that fire back to back with no process time passing never call the pool wedged', async () => {
-  const start = Date.now() / 1000;
-  uptime = () => start;
+test('checks that fire back to back with no awake time passing never call the pool wedged', async () => {
+  const start = Date.now();
   const wedged = vi.fn<(stuck: PoolStuck) => void>();
-  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), { platform: 'darwin', threads: 16, wedged });
+  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), { platform: 'darwin', threads: 16, wedged, now: () => start });
 
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(wedged).not.toHaveBeenCalled();
+  stop();
+});
+
+const createSleepClock = () => {
+  let time = Date.now();
+  let lastFake = time;
+  let asleep = false;
+  const now = (): number => {
+    const fake = Date.now();
+    if (!asleep) time += fake - lastFake;
+    lastFake = fake;
+    return time;
+  };
+  const sleep = async (sleepMs: number, timerMs = sleepMs): Promise<void> => {
+    now();
+    asleep = true;
+    if (timerMs > 1_000) await vi.advanceTimersByTimeAsync(timerMs - 1_000);
+    now();
+    asleep = false;
+    time += sleepMs - Math.min(timerMs, 1_000);
+    await vi.advanceTimersByTimeAsync(Math.min(timerMs, 1_000));
+  };
+  return { now, sleep };
+};
+
+test('a sleep between ticks does not count toward the awake gate', async () => {
+  const clock = createSleepClock();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), {
+    platform: 'darwin',
+    threads: 16,
+    wedged,
+    now: clock.now,
+  });
+
+  await vi.advanceTimersByTimeAsync(2 * 300_000);
+  await clock.sleep(60 * 60_000, 300_000);
+  expect(wedged).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(wedged).toHaveBeenCalledWith({ threads: 16, checks: 3, completed: 0, pending: expect.any(Object) });
+  stop();
+});
+
+test('a sleep shorter than a tick does not count toward the awake gate', async () => {
+  const clock = createSleepClock();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), {
+    platform: 'darwin',
+    threads: 16,
+    wedged,
+    now: clock.now,
+  });
+
+  await vi.advanceTimersByTimeAsync(300_000);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await clock.sleep(4 * 60_000);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(wedged).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(wedged).toHaveBeenCalledWith({ threads: 16, checks: 3, completed: 0, pending: expect.any(Object) });
   stop();
 });
 
