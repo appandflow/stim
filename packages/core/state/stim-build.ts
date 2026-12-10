@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 
 const BUILD_ID = /^[0-9a-f]{12}$/;
 
@@ -28,24 +29,29 @@ export function stimBuildDigest(dir: string, suffix = '.mjs'): string | null {
 }
 
 /**
- * A build's id: the 12-hex build recorded in its engine-store manifest when sealed, else the first 12 hex characters
- * of its digest.
+ * A build's id: the 12-hex build recorded in its engine-store manifest when sealed directly under `engineRoot`
+ * (defaulting to `STIM_ENGINE_ROOT` or `~/.stim/engine`), else the first 12 hex characters of its digest.
  */
-export function stimBuildId(dir: string): string | null {
+export function stimBuildId(
+  dir: string,
+  engineRoot: string = process.env.STIM_ENGINE_ROOT || join(homedir(), '.stim', 'engine'),
+): string | null {
   try {
     if (!statSync(dir).isDirectory()) return null;
   } catch {
     return null;
   }
   try {
-    const manifest: unknown = JSON.parse(readFileSync(join(dir, '..', '.stim-manifest.json'), 'utf8'));
+    const tree = dirname(realpathSync.native(dir));
+    const manifest: unknown = JSON.parse(readFileSync(join(tree, '.stim-manifest.json'), 'utf8'));
     if (
       typeof manifest === 'object' &&
       manifest !== null &&
       'build' in manifest &&
       typeof manifest.build === 'string' &&
       BUILD_ID.test(manifest.build) &&
-      basename(join(dir, '..')) === manifest.build
+      basename(tree) === manifest.build &&
+      dirname(tree) === realpathSync.native(engineRoot)
     ) {
       return manifest.build;
     }
