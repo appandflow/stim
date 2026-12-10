@@ -455,6 +455,9 @@ struct WorkspaceRowContent: View {
           if let session = sessions.first {
             SessionLine(session: session, others: sessions.count - 1)
           }
+          if let test = env.visibleTestSummary(now: now) {
+            TestSummaryLine(summary: test)
+          }
           RowDetailLine(context: context(env.rowDevices(now: now)), git: showsGit ? GitChip(env.worktree) : nil)
         }
         if archive == nil {

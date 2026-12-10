@@ -16,6 +16,25 @@ struct SessionLine: View {
   }
 }
 
+struct TestSummaryLine: View {
+  var summary: TestRunSummary
+
+  var body: some View {
+    HStack(spacing: Space.xs) {
+      if summary.run.isRunning {
+        ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 11, height: 11)
+      } else {
+        StatusDot(color: Color(summary.tone), size: 6)
+      }
+      Text(summary.text)
+        .foregroundStyle(Color(summary.tone))
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+    .font(.stim(.caption, weight: .medium))
+  }
+}
+
 struct RowTitleLine: View {
   var title: String
   var titleColor: Color
