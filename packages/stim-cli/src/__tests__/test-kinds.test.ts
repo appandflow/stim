@@ -30,6 +30,12 @@ test.each([
     expected: {},
     why: 'compile-only nextest does not execute tests',
   },
+  { script: 'vitest run && cargo test -- --list', expected: {}, why: 'listing tests does not execute them' },
+  {
+    script: 'vitest run && echo "Run cargo test for Rust"',
+    expected: {},
+    why: 'quoted text in echo is not a Cargo invocation',
+  },
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
   {

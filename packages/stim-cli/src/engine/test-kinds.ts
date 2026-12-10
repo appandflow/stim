@@ -53,15 +53,102 @@ const SCRIPT_RUNNERS: readonly [string, readonly TestKind[]][] = [
   ['maestro', ['e2e-ios', 'e2e-android']],
 ];
 
-const CARGO_TEST_INVOCATION = /(?:^|[\s;&|()'"/=])cargo(?:\s+\+\S+)?\s+(?:test|t|nextest\s+(?:run|r))(?=$|[\s;&|()'"])/;
+function splitShellSegments(script: string): string[][] {
+  const segments: string[][] = [];
+  let words: string[] = [];
+  let current = '';
+  let hasWord = false;
+  let quote: "'" | '"' | null = null;
+  const pushWord = () => {
+    if (!hasWord) return;
+    words.push(current);
+    current = '';
+    hasWord = false;
+  };
+  const pushSegment = () => {
+    pushWord();
+    if (words.length > 0) {
+      segments.push(words);
+      words = [];
+    }
+  };
+  for (let i = 0; i < script.length; i += 1) {
+    const ch = script[i] ?? '';
+    if (quote !== null) {
+      if (quote === '"' && ch === '\\' && i + 1 < script.length) {
+        current += script[i + 1] ?? '';
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      hasWord = true;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < script.length) {
+      current += script[i + 1] ?? '';
+      hasWord = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      hasWord = true;
+      continue;
+    }
+    if (ch === '#' && !hasWord) {
+      while (i < script.length && script[i] !== '\n') i += 1;
+      pushSegment();
+      continue;
+    }
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
+      if ((ch === '|' || ch === '&') && script[i + 1] === ch) i += 1;
+      pushSegment();
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      pushWord();
+      continue;
+    }
+    current += ch;
+    hasWord = true;
+  }
+  pushSegment();
+  return segments;
+}
+
+const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time']);
 
 function scriptRunsCargoTests(script: string): boolean {
-  for (const segment of script.split(/&&|\|\||[;|\n]/)) {
-    const match = CARGO_TEST_INVOCATION.exec(segment);
-    if (!match) continue;
-    const rest = segment.slice(match.index + match[0].length);
-    const beforeDash = rest.split(/\s+--(?:\s|$)/, 1)[0] ?? '';
-    if (/(?:^|\s)(?:--no-run|--list)(?=$|\s)/.test(beforeDash)) continue;
+  for (const words of splitShellSegments(script)) {
+    let idx = 0;
+    while (idx < words.length) {
+      const word = words[idx] ?? '';
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || SHELL_PREFIX_COMMANDS.has(word)) {
+        idx += 1;
+        continue;
+      }
+      break;
+    }
+    const cmd = words[idx];
+    if (!cmd || (cmd !== 'cargo' && !cmd.endsWith('/cargo') && !cmd.endsWith('\\cargo'))) continue;
+    idx += 1;
+    if (words[idx]?.startsWith('+')) idx += 1;
+    const sub = words[idx];
+    let restStart = -1;
+    if (sub === 'test' || sub === 't') {
+      restStart = idx + 1;
+    } else if (sub === 'nextest' && (words[idx + 1] === 'run' || words[idx + 1] === 'r')) {
+      restStart = idx + 2;
+    }
+    if (restStart === -1) continue;
+    const rest = words.slice(restStart);
+    const dash = rest.indexOf('--');
+    const before = dash === -1 ? rest : rest.slice(0, dash);
+    const after = dash === -1 ? [] : rest.slice(dash + 1);
+    if (before.some((arg) => arg === '--no-run' || arg === '--list' || arg === '--help' || arg === '-h')) continue;
+    if (after.some((arg) => arg === '--list' || arg === '--help' || arg === '-h')) continue;
     return true;
   }
   return false;
