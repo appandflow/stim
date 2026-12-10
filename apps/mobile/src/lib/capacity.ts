@@ -112,16 +112,27 @@ export function deviceHolderRows(capacity: Capacity, status: StatusPayload, now:
   });
 }
 
+function isWindowsPath(path: string): boolean {
+  return path.startsWith('\\\\') || /^[A-Za-z]:/.test(path);
+}
+
 function trimTrailingSeparators(path: string): string {
+  const windows = isWindowsPath(path);
+  const minLength = windows && !path.startsWith('\\\\') && path.length >= 3 ? 3 : 1;
   let end = path.length;
-  while (end > 1 && (path[end - 1] === '/' || path[end - 1] === '\\')) end -= 1;
+  while (end > minLength && (path[end - 1] === '/' || (windows && path[end - 1] === '\\'))) end -= 1;
   return path.slice(0, end);
 }
 
 function pathMatchesOrContains(path: string, ancestor: string): boolean {
+  if (!ancestor) return false;
   if (path === ancestor) return true;
   if (ancestor === '/') return path.startsWith('/');
-  return path.startsWith(`${ancestor}/`) || path.startsWith(`${ancestor}\\`);
+  if (isWindowsPath(ancestor)) {
+    if (ancestor.endsWith('\\') || ancestor.endsWith('/')) return path.startsWith(ancestor);
+    return path.startsWith(`${ancestor}\\`) || path.startsWith(`${ancestor}/`);
+  }
+  return path.startsWith(`${ancestor}/`);
 }
 
 function testWorkspaceTitle(path: string, status: StatusPayload): string {

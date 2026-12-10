@@ -196,6 +196,7 @@ describe('testHolderRows', () => {
             { slot: 1, workspace: '/dev/my-app/packages/core/src/', client: null, since: null },
             { slot: 2, workspace: '/dev/other/.worktrees/feat-rust/crates/cli', client: null, since: null },
             { slot: 3, workspace: '/dev/my-app-other/tests', client: null, since: null },
+            { slot: 4, workspace: '/dev/my-app\\other/tests', client: null, since: null },
           ],
         },
       },
@@ -206,6 +207,7 @@ describe('testHolderRows', () => {
       { title: 'core', subtitle: 'Slot 1' },
       { title: 'feat/rust', subtitle: 'Slot 2' },
       { title: 'tests', subtitle: 'Slot 3' },
+      { title: 'tests', subtitle: 'Slot 4' },
     ]);
   });
 });

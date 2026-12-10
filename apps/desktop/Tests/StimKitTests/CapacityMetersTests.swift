@@ -130,5 +130,8 @@ import Testing
     #expect(
       BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app-other/tests", in: envs, unprovisioned: unprovisioned)
         == "/Users/dev/my-app-other/tests")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath(#"/Users/dev/my-app\other/tests"#, in: envs, unprovisioned: unprovisioned)
+        == #"/Users/dev/my-app\other/tests"#)
   }
 }

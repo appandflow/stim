@@ -137,18 +137,35 @@ extension BuildSlotHolder {
     return best?.path ?? path
   }
 
+  private static func isWindowsPath(_ path: String) -> Bool {
+    if path.hasPrefix("\\\\") { return true }
+    let scalars = path.unicodeScalars
+    guard scalars.count >= 2 else { return false }
+    let first = scalars[scalars.startIndex]
+    let second = scalars[scalars.index(after: scalars.startIndex)]
+    let isASCIIAlpha = (first >= "A" && first <= "Z") || (first >= "a" && first <= "z")
+    return isASCIIAlpha && second == ":"
+  }
+
   private static func trimTrailingSeparators(_ path: String) -> String {
+    let windows = isWindowsPath(path)
+    let minCount = windows && !path.hasPrefix("\\\\") && path.count >= 3 ? 3 : 1
     var result = path
-    while result.count > 1, result.hasSuffix("/") || result.hasSuffix("\\") {
+    while result.count > minCount, result.hasSuffix("/") || (windows && result.hasSuffix("\\")) {
       result.removeLast()
     }
     return result
   }
 
   private static func pathMatchesOrContains(_ path: String, ancestor: String) -> Bool {
+    guard !ancestor.isEmpty else { return false }
     if path == ancestor { return true }
     if ancestor == "/" { return path.hasPrefix("/") }
-    return path.hasPrefix(ancestor + "/") || path.hasPrefix(ancestor + "\\")
+    if isWindowsPath(ancestor) {
+      if ancestor.hasSuffix("\\") || ancestor.hasSuffix("/") { return path.hasPrefix(ancestor) }
+      return path.hasPrefix(ancestor + "\\") || path.hasPrefix(ancestor + "/")
+    }
+    return path.hasPrefix(ancestor + "/")
   }
 }
 
