@@ -1,7 +1,7 @@
 import fixture from '../../mock-server/fixtures/status.json';
 import added from '../../mock-server/fixtures/capacity.json';
 
-import { deviceHolderRows, loadView, slotMeters } from '@/lib/capacity';
+import { deviceHolderRows, loadView, slotMeters, testHolderRows } from '@/lib/capacity';
 import type { StatusPayload } from '@/protocol/types';
 
 const older = fixture.payload as StatusPayload;
@@ -78,6 +78,27 @@ describe('slotMeters', () => {
       reason: 'simctl did not answer',
     });
   });
+
+  it('shows a tests meter after builds only while capacity.tests is present, marking it full at the cap', () => {
+    const partial = slotMeters({
+      ...capacity,
+      devices: undefined,
+      platformDevices: undefined,
+      tests: { max: 2, inUse: 1, holders: [] },
+    });
+    expect(partial).toEqual([
+      { kind: 'builds', label: 'Builds', value: '2 / 2', full: true, reason: null },
+      { kind: 'tests', label: 'Tests', value: '1 / 2', full: false, reason: null },
+    ]);
+    const full = slotMeters({
+      ...capacity,
+      devices: undefined,
+      platformDevices: undefined,
+      builds: undefined,
+      tests: { max: 2, inUse: 2, holders: [] },
+    });
+    expect(full).toEqual([{ kind: 'tests', label: 'Tests', value: '2 / 2', full: true, reason: null }]);
+  });
 });
 
 describe('deviceHolderRows', () => {
@@ -98,5 +119,57 @@ describe('deviceHolderRows', () => {
       holders: devices.holders.slice(0, 1).map((holder) => ({ ...holder, booting: true as const })),
     };
     expect(deviceHolderRows({ ...capacity, devices: booting }, status, now)[0]).toMatchObject({ subtitle: 'Booting' });
+  });
+});
+
+describe('testHolderRows', () => {
+  it('returns no rows when capacity.tests is absent', () => {
+    expect(testHolderRows(capacity, status)).toEqual([]);
+  });
+
+  it('names local workspaces, offloaded clients, and unresolved claims with their slot number', () => {
+    const rows = testHolderRows(
+      {
+        ...capacity,
+        tests: {
+          max: 4,
+          inUse: 4,
+          holders: [
+            {
+              slot: 0,
+              workspace: '/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile',
+              client: null,
+              since: '2026-09-25T04:22:27.012Z',
+            },
+            {
+              slot: 1,
+              workspace: '/Users/dev/Developer/other/.worktrees/unlisted-branch/apps/app',
+              client: null,
+              since: null,
+            },
+            {
+              slot: 2,
+              workspace: null,
+              client: 'janics-macbook-pro',
+              since: '2026-09-25T04:23:01.000Z',
+            },
+            {
+              slot: 3,
+              workspace: null,
+              client: null,
+              since: null,
+              unresolved: true,
+            },
+          ],
+        },
+      },
+      status,
+    );
+    expect(rows).toMatchObject([
+      { platform: null, title: 'janic/wide-insets', subtitle: 'Slot 0' },
+      { platform: null, title: 'unlisted-branch', subtitle: 'Slot 1' },
+      { platform: null, title: 'Offloaded for janics-macbook-pro', subtitle: 'Slot 2' },
+      { platform: null, title: 'Unresolved claim', subtitle: 'Slot 3' },
+    ]);
   });
 });

@@ -2,6 +2,7 @@ import { t } from '@lingui/core/macro';
 
 import type { Tone } from '@/design/tone';
 import { activityBadge } from '@/lib/format';
+import { workspaceTitleAt } from '@/lib/workspace-names';
 import { devicesOf } from '@/lib/workspaces';
 import type { StatusPayload } from '@/protocol/types';
 
@@ -28,7 +29,7 @@ export function loadView(load: NonNullable<Capacity['load']>): LoadView {
 }
 
 export interface Meter {
-  kind: 'devices' | 'ios' | 'android' | 'builds';
+  kind: 'devices' | 'ios' | 'android' | 'builds' | 'tests';
   label: string;
   value: string;
   full: boolean;
@@ -36,10 +37,10 @@ export interface Meter {
   reason: string | null;
 }
 
-/** The device, per-platform device and build slot meters; each is present only while its cap is set. */
+/** The device, per-platform device, build and test slot meters; each is present only while reported. */
 export function slotMeters(capacity: Capacity): Meter[] {
   const meters: Meter[] = [];
-  const { devices, builds, platformDevices } = capacity;
+  const { devices, builds, tests, platformDevices } = capacity;
   if (devices) {
     const used = devices.inUse ?? '?';
     meters.push({
@@ -72,6 +73,15 @@ export function slotMeters(capacity: Capacity): Meter[] {
       reason: null,
     });
   }
+  if (tests) {
+    meters.push({
+      kind: 'tests',
+      label: t`Tests`,
+      value: `${tests.inUse} / ${tests.max}`,
+      full: tests.inUse >= tests.max,
+      reason: null,
+    });
+  }
   return meters;
 }
 
@@ -98,6 +108,24 @@ export function deviceHolderRows(capacity: Capacity, status: StatusPayload, now:
       subtitle: [slot, holder.booting ? t`Booting` : idle, holder.workspace ? null : t`Not recorded by a workspace`]
         .filter(Boolean)
         .join(' \u00B7 '),
+    };
+  });
+}
+
+/** The runs holding active test slots: a local workspace, an offloaded client, or an unresolved claim. */
+export function testHolderRows(capacity: Capacity, status: StatusPayload): SlotHolderRow[] {
+  return (capacity.tests?.holders ?? []).map((holder, index) => {
+    const { client, slot } = holder;
+    const title = holder.workspace
+      ? workspaceTitleAt(holder.workspace, status)
+      : client
+        ? t`Offloaded for ${client}`
+        : t`Unresolved claim`;
+    return {
+      key: `${slot}\n${holder.workspace ?? ''}\n${client ?? ''}\n${index}`,
+      platform: null,
+      title,
+      subtitle: t`Slot ${slot}`,
     };
   });
 }

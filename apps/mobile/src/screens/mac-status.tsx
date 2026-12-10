@@ -39,7 +39,7 @@ import {
 } from '@/lib/build-machines';
 import { clockDuration } from '@/lib/format';
 import { pairingScope } from '@/lib/connection';
-import { deviceHolderRows, loadView, slotMeters } from '@/lib/capacity';
+import { deviceHolderRows, loadView, slotMeters, testHolderRows } from '@/lib/capacity';
 import { budgetRows, minFreeDiskGb, usageCharts, type BudgetRow } from '@/lib/home';
 import {
   agoLabel,
@@ -727,6 +727,7 @@ function CapacityCard({
     capacity.devices && meters.some((m) => m.kind === 'devices' && m.full)
       ? deviceHolderRows(capacity, status, now)
       : [];
+  const testHolders = capacity.tests ? testHolderRows(capacity, status) : [];
   if (!load && meters.length === 0) return null;
   return (
     <Card>
@@ -763,6 +764,11 @@ function CapacityCard({
                   title={holder.title}
                   subtitle={holder.subtitle}
                 />
+              ))
+            : null}
+          {meter.kind === 'tests'
+            ? testHolders.map((holder) => (
+                <RowLayout key={holder.key} indent title={holder.title} subtitle={holder.subtitle} />
               ))
             : null}
         </View>

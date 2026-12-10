@@ -2,7 +2,7 @@ import StimKit
 import StimStores
 import SwiftUI
 
-/// This Mac's load and its device and build slots, from the status payload's `capacity`.
+/// This Mac's load and its device, build and test slots, from the status payload's `capacity`.
 struct CapacitySection: View {
   @ObservedObject var status: StatusStore
   @EnvironmentObject private var actions: ActionCenter
@@ -46,7 +46,18 @@ struct CapacitySection: View {
             VStack(spacing: 0) {
               ForEach(builds.holders, id: \.slot) { holder in
                 if holder.slot != builds.holders.first?.slot { Divider() }
-                buildRow(holder)
+                slotHolderRow(holder, icon: CapacityMeter.Kind.builds.icon)
+              }
+            }
+          }
+        }
+        if let tests = capacity.tests, !tests.holders.isEmpty {
+          Text("Tests holding the slots").font(.stim(.callout, weight: .semibold))
+          Card {
+            VStack(spacing: 0) {
+              ForEach(tests.holders, id: \.slot) { holder in
+                if holder.slot != tests.holders.first?.slot { Divider() }
+                slotHolderRow(holder, icon: CapacityMeter.Kind.tests.icon)
               }
             }
           }
@@ -71,20 +82,28 @@ struct CapacitySection: View {
 
   private func meterRow(_ meter: CapacityMeter) -> some View {
     ListRow {
-      Image(systemName: meter.kind.countsDevices ? "iphone" : "hammer").foregroundStyle(Palette.secondary).frame(width: 18)
+      Image(systemName: meter.kind.icon).foregroundStyle(Palette.secondary).frame(width: 18)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.xxs) {
         Text(meter.label).font(.stim(.body, weight: .semibold))
         if let reason = meter.reason {
           Text(reason).font(.stim(.caption)).foregroundStyle(Palette.secondary)
         } else if meter.isFull {
-          Text(meter.kind.countsDevices ? "New devices wait for a slot." : "New builds wait for a slot.")
+          Text(waitCaption(for: meter.kind))
             .font(.stim(.caption)).foregroundStyle(Palette.secondary)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Text(meter.value).font(.stim(.callout, mono: true)).foregroundStyle(Color(meter.isFull ? Tone.caution : Tone.normal))
         .accessibilityLabel("\(meter.label), \(meter.value) in use")
+    }
+  }
+
+  private func waitCaption(for kind: CapacityMeter.Kind) -> String {
+    switch kind {
+    case .devices, .ios, .android: return "New devices wait for a slot."
+    case .builds: return "New builds wait for a slot."
+    case .tests: return "New tests wait for a slot."
     }
   }
 
@@ -119,9 +138,9 @@ struct CapacitySection: View {
     return parts.joined(separator: " \u{00B7} ")
   }
 
-  private func buildRow(_ holder: BuildSlotHolder) -> some View {
+  private func slotHolderRow(_ holder: BuildSlotHolder, icon: String) -> some View {
     ListRow {
-      Image(systemName: "hammer").foregroundStyle(Palette.secondary).frame(width: 18).accessibilityHidden(true)
+      Image(systemName: icon).foregroundStyle(Palette.secondary).frame(width: 18).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.xxs) {
         switch holder.owner {
         case .workspace(let path):

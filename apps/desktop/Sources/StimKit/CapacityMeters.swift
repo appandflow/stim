@@ -32,10 +32,24 @@ extension CapacityLoad {
 
 public struct CapacityMeter: Hashable, Sendable {
   public enum Kind: Hashable, Sendable {
-    case devices, ios, android, builds
+    case devices, ios, android, builds, tests
 
     /// Whether the meter counts devices, and so shows the device icon and the device wait caption.
-    public var countsDevices: Bool { self != .builds }
+    public var countsDevices: Bool {
+      switch self {
+      case .devices, .ios, .android: return true
+      case .builds, .tests: return false
+      }
+    }
+
+    /// The SF Symbol the capacity rows show for this meter.
+    public var icon: String {
+      switch self {
+      case .devices, .ios, .android: return "iphone"
+      case .builds: return "hammer"
+      case .tests: return "checklist"
+      }
+    }
   }
 
   public var kind: Kind
@@ -48,7 +62,7 @@ public struct CapacityMeter: Hashable, Sendable {
 }
 
 extension Capacity {
-  /// The device, per-platform device and build slot meters; each is present only while its cap is set.
+  /// The device, per-platform device, build and test slot meters; each is present only while reported.
   public var meters: [CapacityMeter] {
     var meters: [CapacityMeter] = []
     if let devices {
@@ -71,6 +85,12 @@ extension Capacity {
       meters.append(
         CapacityMeter(
           kind: .builds, label: "Builds", value: "\(builds.inUse) / \(builds.max)", isFull: builds.inUse >= builds.max,
+          reason: nil))
+    }
+    if let tests {
+      meters.append(
+        CapacityMeter(
+          kind: .tests, label: "Tests", value: "\(tests.inUse) / \(tests.max)", isFull: tests.inUse >= tests.max,
           reason: nil))
     }
     return meters
