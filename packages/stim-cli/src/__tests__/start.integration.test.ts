@@ -549,6 +549,13 @@ describe('failureEvidence (issue #24)', () => {
       'Full records: `stim logs --errors`',
     ]);
   });
+
+  test('truncation does not split a surrogate pair', () => {
+    const line = `${'a'.repeat(OUTPUT_LINE_MAX_CHARS - 1)}\u{1F600}tail`;
+    const out = truncateOutputLine(line);
+    expect(out.startsWith('a'.repeat(OUTPUT_LINE_MAX_CHARS - 1))).toBe(true);
+    expect(out.isWellFormed()).toBe(true);
+  });
 });
 
 describe('action: already running', { timeout: 30_000 }, () => {

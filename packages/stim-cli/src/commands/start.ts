@@ -1079,7 +1079,11 @@ export async function startDevServer(
                   'Stim stops a dev server that has not answered when this command ends. Read `stim logs --errors`, then retry with a longer --wait.',
               };
           const retryable = exited && !remote && metroPortSetting(settings, ambientEnv()).port === null;
-          if (retryable && portBindRace(failure.lines ?? [], port)) throw new MetroPortRace(failure, port);
+          if (
+            retryable &&
+            portBindRace([...(failure.lines ?? []), ...readOutputTail(metroOutput, LOG_TAIL_LINES)], port)
+          )
+            throw new MetroPortRace(failure, port);
           return fail(failure);
         }
 

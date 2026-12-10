@@ -50,7 +50,9 @@ const STREAMS: ('stdout' | 'stderr')[] = ['stdout', 'stderr'];
 
 export function truncateOutputLine(line: string): string {
   if (line.length <= OUTPUT_LINE_MAX_CHARS) return line;
-  return `${line.slice(0, OUTPUT_LINE_MAX_CHARS)} ... [truncated, ${line.length} characters]`;
+  const last = line.charCodeAt(OUTPUT_LINE_MAX_CHARS - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? OUTPUT_LINE_MAX_CHARS - 1 : OUTPUT_LINE_MAX_CHARS;
+  return `${line.slice(0, end)} ... [truncated, ${line.length} characters]`;
 }
 
 interface TailChunk {
