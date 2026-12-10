@@ -32,6 +32,7 @@ test('a shared core change checks consumers outside the root Vitest suite', () =
   const commands = plan(['packages/core/state/status.ts']);
   expect(commands).toContain('pnpm run test:unit --changed base --passWithNoTests');
   expect(commands).toContain('pnpm run rpc:check');
+  expect(commands).toContain('pnpm run protocol:check');
   expect(commands).toContain('pnpm --filter stim-mobile run test');
   expect(commands).toContain('pnpm --filter stim-demo-server test');
 });
@@ -61,4 +62,9 @@ test('a changed live demo test uses the live test config', () => {
   expect(commands).toContain('pnpm run lint');
   expect(commands).toContain('node scripts/ratchet.mjs apps/demo-server');
   expect(commands).toContain('pnpm --filter stim-demo-server run test:live');
+});
+
+test('a protocol schema generator or tsconfig change schedules protocol:check', () => {
+  expect(plan(['scripts/generate-protocol-schema.mjs'])).toContain('pnpm run protocol:check');
+  expect(plan(['scripts/protocol-tsconfig.json'])).toContain('pnpm run protocol:check');
 });

@@ -159,6 +159,8 @@ jobs:
         run: pnpm run knip
       - if: matrix.shard == 1
         run: pnpm run rpc:check
+      - if: matrix.shard == 1
+        run: pnpm run protocol:check
       - name: Run Vitest shard
         run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=test-results/merge-${{ matrix.shard }}.json
       - name: Retain merge test timings
