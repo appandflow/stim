@@ -503,6 +503,26 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(readWorkspaceTests(readWorkspaceState(canonicalApp))).toEqual(afterFallback);
   }, 180_000);
 
+  test('a remote spawn failure with no fallback neither registers the workspace nor records a test run', async () => {
+    const { machine } = await testWorker();
+    const app = checkout();
+    const canonicalApp = realpathSync(app);
+    const child = spawn(
+      process.execPath,
+      [stimCli, 'test', '--remote', machine, '--', 'stim-nonexistent-test-runner-xyz'],
+      { cwd: app, env: { ...process.env, STIM_HOME: home } },
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    expect({ code, stderr }).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/STIM_OFFLOAD_REFUSED[\s\S]*spawn-failed/),
+    });
+    expect(loadConfig()?.projects?.[canonicalApp]).toBeUndefined();
+    expect(readWorkspaceTests(readWorkspaceState(canonicalApp))).toEqual([]);
+  }, 180_000);
+
   test('a project with only bun.lock stays here when npm launches its test script', async () => {
     const { machine } = await testWorker();
     const app = checkout({

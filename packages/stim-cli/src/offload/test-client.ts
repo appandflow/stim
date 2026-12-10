@@ -233,6 +233,7 @@ async function runOn(
         code: null,
         signal: null,
         started: true,
+        confirmed: false,
         error: `the connection ended: ${String(event.outcome.message)}`,
       });
   });
@@ -246,10 +247,12 @@ async function runOn(
       const error = isJsonObject(event.error)
         ? `${String(event.error.code)}: ${String(event.error.message)}`
         : undefined;
+      const started = event.started !== false;
       settle({
         code: typeof event.code === 'number' ? event.code : null,
         signal: typeof event.signal === 'string' ? event.signal : null,
-        started: event.started !== false,
+        started,
+        confirmed: started,
         ...(error ? { error } : {}),
       });
     }
@@ -296,7 +299,7 @@ async function runOn(
         if (startedPromise) await startedPromise;
         return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}`, machine };
       }
-      await notifyStarted();
+      if (startedPromise) await startedPromise;
       note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);
       return { exit: 1, machine, errorTail: formatTestErrorTail(reply.error.message) };
     }
@@ -315,7 +318,8 @@ async function runOn(
       if (startedPromise) await startedPromise;
       return { failure: `${machine}: ${exit.error ?? 'the run did not start'}`, machine };
     }
-    await notifyStarted();
+    if (exit.confirmed) await notifyStarted();
+    else if (startedPromise) await startedPromise;
     if (exit.error) {
       note(`${machine}: ${exit.error}`);
       return { exit: 1, machine, errorTail: outputTail.tail() ?? formatTestErrorTail(exit.error) };
@@ -337,5 +341,6 @@ interface TestExit {
   code: number | null;
   signal: string | null;
   started: boolean;
+  confirmed: boolean;
   error?: string;
 }
