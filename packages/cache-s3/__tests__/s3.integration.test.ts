@@ -70,6 +70,11 @@ beforeEach(async () => {
         response.writeHead(forcedStatus).end('<Error><Code>InjectedError</Code></Error>');
         return;
       }
+      if (request.method === 'DELETE') {
+        objects.delete(key);
+        response.writeHead(204).end();
+        return;
+      }
       if (request.method === 'PUT') {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(chunk);
@@ -567,7 +572,7 @@ test('builds store gzip archives under .tgz with compressed digests and round-tr
   const context = { projectRoot: directory, platform: 'android' as const, key: 'gz-build', signal: signal() };
   await builds.store({ ...context, sourcePath: apk, overwrite: false });
 
-  const tgzKey = '/cache/team/v1/builds/android/gz-build.tgz';
+  const tgzKey = '/cache/team/v1/builds/android/.tgz/gz-build';
   const entry = objects.get(tgzKey);
   assert(entry);
   expect(objects.has('/cache/team/v1/builds/android/gz-build')).toBe(false);
@@ -584,9 +589,10 @@ test('builds store gzip archives under .tgz with compressed digests and round-tr
 test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and surfaces non-404 errors', async () => {
   const legacyApk = await source('legacy-apk-contents', 'legacy.apk');
   const legacyTar = await packPlainTar(legacyApk);
+  const legacyEntry = { body: legacyTar, digest: createHash('sha256').update(legacyTar).digest('hex') };
   const legacyKey = '/cache/team/v1/builds/android/shared';
-  const tgzKey = `${legacyKey}.tgz`;
-  objects.set(legacyKey, { body: legacyTar, digest: createHash('sha256').update(legacyTar).digest('hex') });
+  const tgzKey = '/cache/team/v1/builds/android/.tgz/shared';
+  objects.set(legacyKey, legacyEntry);
 
   const builds = createCacheProvider({ projectRoot: directory, options: { ...options } }).builds;
   assert(builds);
@@ -600,9 +606,10 @@ test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and su
   await builds.store({ ...context, sourcePath: freshApk, overwrite: false });
   expect(objects.has(tgzKey)).toBe(false);
   await builds.store({ ...context, sourcePath: freshApk, overwrite: true });
-  expect(objects.has(legacyKey)).toBe(true);
+  expect(objects.has(legacyKey)).toBe(false);
   expect(objects.has(tgzKey)).toBe(true);
 
+  objects.set(legacyKey, legacyEntry);
   const preferred = await builds.resolve({ ...context, destinationDir: await destination('tgz-out') });
   assert(preferred);
   expect(await readFile(preferred, 'utf8')).toBe('fresh-tgz-contents');
@@ -614,21 +621,86 @@ test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and su
   });
   expect(requestedKeys).not.toContain(legacyKey);
 
-  failStatusByKey.delete(tgzKey);
-  objects.delete(tgzKey);
-  failStatusByKey.set(legacyKey, 403);
-  await builds.store({ ...context, sourcePath: freshApk, overwrite: false });
-  expect(objects.has(tgzKey)).toBe(true);
-  failStatusByKey.delete(legacyKey);
-
   failStatusByKey.set(tgzKey, 403);
   const afterForbidden = await builds.resolve({ ...context, destinationDir: await destination('forbidden-out') });
   assert(afterForbidden);
+  expect(await readFile(afterForbidden, 'utf8')).toBe('legacy-apk-contents');
   expect(requestedKeys).toContain(legacyKey);
   objects.delete(legacyKey);
   await expect(builds.resolve({ ...context, destinationDir: await destination('denied-out') })).rejects.toMatchObject({
     $metadata: { httpStatusCode: 403 },
   });
+});
+
+test('custom keys ending in .tgz do not collide with compressed entries', async () => {
+  const builds = createCacheProvider({ projectRoot: directory, options: { ...options } }).builds;
+  assert(builds);
+  const context = { projectRoot: directory, platform: 'android' as const, signal: signal() };
+  const releaseApk = await source('release-contents', 'release.apk');
+  const releaseTgzApk = await source('release-tgz-contents', 'release-tgz.apk');
+
+  await builds.store({ ...context, key: 'release', sourcePath: releaseApk, overwrite: false });
+  await builds.store({ ...context, key: 'release.tgz', sourcePath: releaseTgzApk, overwrite: false });
+
+  expect(objects.has('/cache/team/v1/builds/android/.tgz/release')).toBe(true);
+  expect(objects.has('/cache/team/v1/builds/android/.tgz/release.tgz')).toBe(true);
+
+  const resolvedRelease = await builds.resolve({
+    ...context,
+    key: 'release',
+    destinationDir: await destination('release-out'),
+  });
+  const resolvedReleaseTgz = await builds.resolve({
+    ...context,
+    key: 'release.tgz',
+    destinationDir: await destination('release-tgz-out'),
+  });
+  assert(resolvedRelease);
+  assert(resolvedReleaseTgz);
+  expect(await readFile(resolvedRelease, 'utf8')).toBe('release-contents');
+  expect(await readFile(resolvedReleaseTgz, 'utf8')).toBe('release-tgz-contents');
+});
+
+test('builds store tolerates 403 on legacy probe and delete while propagating other delete errors', async () => {
+  const legacyApk = await source('legacy-perm-contents', 'legacy-perm.apk');
+  const legacyTar = await packPlainTar(legacyApk);
+  const legacyKey = '/cache/team/v1/builds/android/perm';
+  const tgzKey = '/cache/team/v1/builds/android/.tgz/perm';
+  objects.set(legacyKey, { body: legacyTar, digest: createHash('sha256').update(legacyTar).digest('hex') });
+
+  const builds = createCacheProvider({ projectRoot: directory, options: { ...options } }).builds;
+  assert(builds);
+  const context = { projectRoot: directory, platform: 'android' as const, key: 'perm', signal: signal() };
+
+  const probedApk = await source('after-probe-403', 'probed.apk');
+  failStatusByKey.set(legacyKey, 403);
+  await builds.store({ ...context, sourcePath: probedApk, overwrite: false });
+  expect(objects.has(tgzKey)).toBe(true);
+  expect(objects.has(legacyKey)).toBe(true);
+  const afterProbe = await builds.resolve({ ...context, destinationDir: await destination('probe-403-out') });
+  assert(afterProbe);
+  expect(await readFile(afterProbe, 'utf8')).toBe('after-probe-403');
+
+  const overwrittenApk = await source('after-delete-403', 'overwritten.apk');
+  requestedKeys = [];
+  await builds.store({ ...context, sourcePath: overwrittenApk, overwrite: true });
+  expect(requestedKeys).toContain(legacyKey);
+  expect(objects.has(tgzKey)).toBe(true);
+  expect(objects.has(legacyKey)).toBe(true);
+  const afterDeleteForbidden = await builds.resolve({
+    ...context,
+    destinationDir: await destination('delete-403-out'),
+  });
+  assert(afterDeleteForbidden);
+  expect(await readFile(afterDeleteForbidden, 'utf8')).toBe('after-delete-403');
+
+  failStatusByKey.set(legacyKey, 500);
+  await expect(builds.store({ ...context, sourcePath: overwrittenApk, overwrite: true })).rejects.toMatchObject({
+    $metadata: { httpStatusCode: 500 },
+  });
+
+  failStatusByKey.set(legacyKey, 404);
+  await builds.store({ ...context, sourcePath: overwrittenApk, overwrite: true });
 });
 
 test('corrupt gzip and SHA-256 mismatch fail build resolve without leaving a staging directory', async () => {
@@ -637,7 +709,7 @@ test('corrupt gzip and SHA-256 mismatch fail build resolve without leaving a sta
   const context = { projectRoot: directory, platform: 'android' as const, signal: signal() };
 
   const corruptGzip = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x00, 0x01]);
-  objects.set('/cache/team/v1/builds/android/corrupt-gz.tgz', {
+  objects.set('/cache/team/v1/builds/android/.tgz/corrupt-gz', {
     body: corruptGzip,
     digest: createHash('sha256').update(corruptGzip).digest('hex'),
   });
@@ -652,7 +724,7 @@ test('corrupt gzip and SHA-256 mismatch fail build resolve without leaving a sta
     body: legacyTar,
     digest: createHash('sha256').update(legacyTar).digest('hex'),
   });
-  objects.set('/cache/team/v1/builds/android/bad-sha.tgz', {
+  objects.set('/cache/team/v1/builds/android/.tgz/bad-sha', {
     body: corruptGzip,
     digest: '0'.repeat(64),
   });

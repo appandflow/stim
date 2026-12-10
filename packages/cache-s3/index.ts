@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -13,6 +14,7 @@ import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { debuglog } from 'node:util';
 import { createGzip } from 'node:zlib';
 import { create } from 'tar';
 import type { CacheProvider, FileCacheCapability } from 'stim/plugin';
@@ -20,6 +22,8 @@ import { scopedClientContext, type ScopedClientContext } from './credentials.ts'
 import { scopedWorker } from './worker.ts';
 
 export const apiVersion = 1 as const;
+
+const debug = debuglog('stim-cache-s3');
 
 function buildResolveTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.STIM_CACHE_BUILD_RESOLVE_TIMEOUT_MS?.trim();
@@ -55,6 +59,12 @@ function status(error: unknown): number | undefined {
   return typeof metadata.httpStatusCode === 'number' ? metadata.httpStatusCode : undefined;
 }
 
+function isAccessDenied(error: unknown): boolean {
+  if (status(error) === 403) return true;
+  if (!error || typeof error !== 'object') return false;
+  return ('name' in error && error.name === 'AccessDenied') || ('Code' in error && error.Code === 'AccessDenied');
+}
+
 interface ScopedClientEntry {
   context: ScopedClientContext;
   client: S3Client;
@@ -69,9 +79,10 @@ function retireClient(entry: ScopedClientEntry): void {
 }
 
 /** Stores opaque files; each cache adapter owns its key and serialization. Credentials use the AWS SDK chain. */
-export function createS3FileCache(
-  options: S3FileCacheOptions,
-): FileCacheCapability & Required<Pick<FileCacheCapability, 'stat'>> {
+export function createS3FileCache(options: S3FileCacheOptions): FileCacheCapability &
+  Required<Pick<FileCacheCapability, 'stat'>> & {
+    delete(input: { key: string; signal: AbortSignal }): Promise<void>;
+  } {
   if (!options.bucket) throw new Error('The S3 cache needs a bucket.');
   const config: S3ClientConfig = {
     ...(options.endpoint !== undefined ? { endpoint: options.endpoint } : {}),
@@ -136,6 +147,19 @@ export function createS3FileCache(
           return typeof object.ContentLength === 'number' ? { size: object.ContentLength } : null;
         } catch (error) {
           if (status(error) === 404) return null;
+          throw error;
+        }
+      });
+    },
+    async delete({ key, signal }) {
+      return withClient(signal, async (client) => {
+        signal.throwIfAborted();
+        try {
+          await client.send(new DeleteObjectCommand({ Bucket: options.bucket, Key: objectKey(key) }), {
+            abortSignal: signal,
+          });
+        } catch (error) {
+          if (status(error) === 404) return;
           throw error;
         }
       });
@@ -276,7 +300,7 @@ export function createCacheProvider({
           let archive: string | null = null;
           let denied: unknown;
           try {
-            archive = await files.resolve({ key: `builds/${platform}/${key}.tgz`, destinationDir: dir, signal });
+            archive = await files.resolve({ key: `builds/${platform}/.tgz/${key}`, destinationDir: dir, signal });
           } catch (error) {
             if (status(error) !== 403) throw error;
             denied = error;
@@ -326,9 +350,10 @@ export function createCacheProvider({
         }, destinationDir);
       },
       async store({ platform, key, sourcePath, overwrite, signal }) {
+        const legacyKey = `builds/${platform}/${key}`;
         if (!overwrite) {
           const legacy = await files
-            .stat({ key: `builds/${platform}/${key}`, signal })
+            .stat({ key: legacyKey, signal })
             .catch((error: unknown) => (status(error) === 403 ? null : Promise.reject(error)));
           if (legacy) return;
         }
@@ -342,8 +367,23 @@ export function createCacheProvider({
             { signal },
           );
           signal.throwIfAborted();
-          await files.store({ key: `builds/${platform}/${key}.tgz`, sourcePath: archive, overwrite, signal });
+          await files.store({ key: `builds/${platform}/.tgz/${key}`, sourcePath: archive, overwrite, signal });
         });
+        if (overwrite) {
+          try {
+            await files.delete({ key: legacyKey, signal });
+          } catch (error) {
+            if (isAccessDenied(error)) {
+              debug(
+                'could not delete legacy build entry %s: %s',
+                legacyKey,
+                error instanceof Error ? error.message : String(error),
+              );
+              return;
+            }
+            throw error;
+          }
+        }
       },
     },
   };
