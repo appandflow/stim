@@ -41,7 +41,7 @@ export function dependencyMarkObserver(
     try {
       root = await answered(root, () => realpathAsync(inventory.worktree.path), 3_000, signal);
       if (!inventory.complete) {
-        unknownDependencies(root);
+        if (!force) unknownDependencies(root);
         return;
       }
       const previous = readGcMark(root);
@@ -84,7 +84,7 @@ export function dependencyMarkObserver(
     } catch (error) {
       if (isClaimUnavailable(error) && 'reportCleanup' in error) throw error;
       reading.operation?.signal.throwIfAborted();
-      unknownDependencies(root);
+      if (!force) unknownDependencies(root);
     } finally {
       clearTimeout(timer);
     }
