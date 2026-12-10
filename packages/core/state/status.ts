@@ -407,7 +407,7 @@ export interface WorktreeFacts {
 }
 
 /** Every coding-agent tool whose sessions status can attribute to an environment. */
-export const AGENT_TOOLS = ['claude-code', 'codex'] as const;
+export const AGENT_TOOLS = ['claude-code', 'codex', 't3-code', 'antigravity'] as const;
 
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 

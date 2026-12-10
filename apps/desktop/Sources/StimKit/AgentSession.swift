@@ -1,6 +1,6 @@
 import Foundation
 
-/// A Claude Code or Codex session associated with a workspace, from `stim status --json` `agents` while it runs, or
+/// A coding-agent session associated with a workspace, from `stim status --json` `agents` while it runs, or
 /// `endedAgents` after it stopped, which alone carries `endedAt`. `openUrl` opens it in the tool's desktop app; status
 /// sets it only when that app is installed on this Mac.
 public struct AgentSession: Decodable, Hashable, Sendable, Identifiable {
@@ -26,6 +26,8 @@ public struct AgentSession: Decodable, Hashable, Sendable, Identifiable {
     switch tool {
     case "claude-code": "Claude Code"
     case "codex": "Codex"
+    case "t3-code": "T3 Code"
+    case "antigravity": "Antigravity"
     default: tool
     }
   }
@@ -51,13 +53,24 @@ public struct AgentSession: Decodable, Hashable, Sendable, Identifiable {
     }
   }
 
-  /// `openUrl` when it is a Claude desktop or Codex app link; any other scheme is ignored.
+  /// `openUrl` when it is a Claude desktop, Codex, or T3 Code app link; any other scheme is ignored.
   public var openURL: URL? {
-    guard let text = openUrl, let url = URL(string: text), ["claude", "codex"].contains(url.scheme) else { return nil }
+    guard let text = openUrl, let url = URL(string: text), ["claude", "codex", "t3code"].contains(url.scheme) else {
+      return nil
+    }
     return url
   }
 
-  public var openHelp: String { "Open this session in \(tool == "codex" ? "Codex" : "Claude")" }
+  public var openHelp: String {
+    let app =
+      switch tool {
+      case "codex": "Codex"
+      case "t3-code": "T3 Code"
+      case "antigravity": "Antigravity"
+      default: "Claude"
+      }
+    return "Open this session in \(app)"
+  }
 
   private static func date(_ text: String) -> Date? {
     parseTimestamp(text)
