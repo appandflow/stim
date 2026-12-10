@@ -92,6 +92,16 @@ test.each([
     why: 'a compound if condition is not a plain cargo-availability guard',
   },
   {
+    script: 'vitest run && { [ "$RUN_RUST" = 1 ] && cargo test || :; }',
+    expected: {},
+    why: 'braced conditional execution may exit 0 without running Rust tests',
+  },
+  {
+    script: 'vitest run && if command -v cargo >/dev/null; then cargo test; fi',
+    expected: {},
+    why: 'conditional shell guards may skip Cargo on another host or worker',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
@@ -99,8 +109,6 @@ test.each([
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
   { script: 'vitest run && (cd tools && npm test) && cargo test', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo test >/dev/null 2>&1', expected: { rust: 'cargo' } },
-  { script: 'vitest run && if command -v cargo >/dev/null; then cargo test; fi', expected: { rust: 'cargo' } },
-  { script: 'vitest run && if cargo test; then :; else exit 1; fi', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
   {
     script: 'playwright test && maestro test .maestro',

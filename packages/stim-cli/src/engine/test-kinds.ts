@@ -53,87 +53,86 @@ const SCRIPT_RUNNERS: readonly [string, readonly TestKind[]][] = [
   ['maestro', ['e2e-ios', 'e2e-android']],
 ];
 
-type ShellSegment =
-  | { kind: 'cmd'; words: string[]; afterOr: boolean }
-  | { kind: 'enter-subshell' }
-  | { kind: 'exit-subshell' };
-
-function splitShellSegments(script: string): ShellSegment[] {
-  const segments: ShellSegment[] = [];
+function splitLinearShellCommands(script: string): string[][] | null {
+  const commands: string[][] = [];
   let words: string[] = [];
   let current = '';
   let hasWord = false;
-  let afterOr = false;
-  const groupOrStack: boolean[] = [];
+  let parenDepth = 0;
   let quote: "'" | '"' | null = null;
-  const inOrGroup = () => groupOrStack.some(Boolean);
   const pushWord = () => {
     if (!hasWord) return;
     words.push(current);
     current = '';
     hasWord = false;
   };
-  const pushSegment = (isOr = false) => {
+  const pushCommand = () => {
     pushWord();
     if (words.length > 0) {
-      segments.push({ kind: 'cmd', words, afterOr: afterOr || inOrGroup() });
+      commands.push(words);
       words = [];
-      afterOr = isOr;
-    } else if (isOr) {
-      afterOr = true;
     }
   };
   for (let i = 0; i < script.length; i += 1) {
     const ch = script[i] ?? '';
     if (quote !== null) {
       if (quote === '"' && ch === '\\' && i + 1 < script.length) {
-        current += script[i + 1] ?? '';
+        if (parenDepth === 0) current += script[i + 1] ?? '';
         i += 1;
       } else if (ch === quote) {
         quote = null;
-      } else {
+      } else if (parenDepth === 0) {
         current += ch;
       }
-      hasWord = true;
+      if (parenDepth === 0) hasWord = true;
       continue;
     }
     if (ch === '\\' && i + 1 < script.length) {
-      current += script[i + 1] ?? '';
-      hasWord = true;
+      if (parenDepth === 0) {
+        current += script[i + 1] ?? '';
+        hasWord = true;
+      }
       i += 1;
       continue;
     }
     if (ch === "'" || ch === '"') {
       quote = ch;
-      hasWord = true;
+      if (parenDepth === 0) hasWord = true;
       continue;
     }
+    if (ch === '(') {
+      if (parenDepth === 0) pushCommand();
+      parenDepth += 1;
+      continue;
+    }
+    if (ch === ')') {
+      if (parenDepth === 0) return null;
+      parenDepth -= 1;
+      continue;
+    }
+    if (parenDepth > 0) continue;
     if (ch === '#' && !hasWord) {
       while (i < script.length && script[i] !== '\n') i += 1;
-      pushSegment(false);
+      pushCommand();
       continue;
     }
-    if (ch === '(' || (ch === '{' && !hasWord)) {
-      pushSegment(false);
-      groupOrStack.push(afterOr || inOrGroup());
-      if (ch === '(') segments.push({ kind: 'enter-subshell' });
-      afterOr = false;
-      continue;
-    }
-    if (ch === ')' || (ch === '}' && !hasWord)) {
-      pushSegment(false);
-      if (ch === ')') segments.push({ kind: 'exit-subshell' });
-      groupOrStack.pop();
-      afterOr = false;
-      continue;
-    }
-    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
-      let isOr = false;
-      if ((ch === '|' || ch === '&') && script[i + 1] === ch) {
-        isOr = ch === '|';
+    if ((ch === '{' || ch === '}') && !hasWord) return null;
+    if (ch === '|') return null;
+    if (ch === '&') {
+      if (script[i + 1] === '&') {
         i += 1;
+        pushCommand();
+        continue;
       }
-      pushSegment(isOr);
+      if (script[i - 1] === '>' || script[i - 1] === '<' || script[i + 1] === '>') {
+        current += ch;
+        hasWord = true;
+        continue;
+      }
+      return null;
+    }
+    if (ch === ';' || ch === '\n') {
+      pushCommand();
       continue;
     }
     if (/\s/.test(ch)) {
@@ -143,22 +142,28 @@ function splitShellSegments(script: string): ShellSegment[] {
     current += ch;
     hasWord = true;
   }
-  pushSegment(false);
-  return segments;
+  if (quote !== null || parenDepth !== 0) return null;
+  pushCommand();
+  return commands;
 }
 
-const SHELL_PREFIX_COMMANDS = new Set([
-  'env',
-  'command',
-  'exec',
-  'time',
+const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time']);
+const SHELL_CONTROL_WORDS = new Set([
   'if',
   'elif',
   'then',
   'else',
+  'fi',
   'while',
   'until',
+  'for',
   'do',
+  'done',
+  'case',
+  'esac',
+  '[',
+  '[[',
+  'test',
   '!',
 ]);
 
@@ -281,79 +286,15 @@ function stripRedirections(words: readonly string[]): string[] {
   return out;
 }
 
-function isCargoAvailabilityCheck(words: readonly string[]): boolean {
-  if (words.length === 3 && words[0] === 'command' && words[1] === '-v' && words[2] === 'cargo') return true;
-  if (words.length === 2 && words[0] === 'which' && words[1] === 'cargo') return true;
-  if (words.length === 2 && words[0] === 'type' && words[1] === 'cargo') return true;
-  if (words.length === 3 && words[0] === 'type' && words[1] === '-P' && words[2] === 'cargo') return true;
-  return false;
-}
-
 function scriptRunsCargoTests(script: string): boolean {
+  const commands = splitLinearShellCommands(script);
+  if (!commands) return false;
   let changedDir = false;
-  const dirStack: boolean[] = [];
-  // Each active `if` block tracks whether its `then` branch is an unconditional cargo-availability guard.
-  const ifStack: { branch: 'cond' | 'elif' | 'then' | 'else'; cargoGuard: boolean }[] = [];
-  const inConditionalBranch = () =>
-    ifStack.some(
-      (frame) => frame.branch === 'elif' || frame.branch === 'else' || (frame.branch === 'then' && !frame.cargoGuard),
-    );
-
-  for (const segment of splitShellSegments(script)) {
-    if (segment.kind === 'enter-subshell') {
-      dirStack.push(changedDir);
-      continue;
-    }
-    if (segment.kind === 'exit-subshell') {
-      changedDir = dirStack.pop() ?? false;
-      continue;
-    }
-    const words = stripRedirections(segment.words);
-    const activeIf = ifStack.at(-1);
-    if (
-      activeIf?.branch === 'cond' &&
-      words[0] !== 'then' &&
-      words[0] !== 'elif' &&
-      words[0] !== 'else' &&
-      words[0] !== 'fi'
-    ) {
-      activeIf.cargoGuard = false;
-    }
+  for (const rawWords of commands) {
+    const words = stripRedirections(rawWords);
     let idx = 0;
     while (idx < words.length) {
       const word = words[idx] ?? '';
-      if (word === 'if') {
-        const condWords = words.slice(idx + 1);
-        ifStack.push({ branch: 'cond', cargoGuard: isCargoAvailabilityCheck(condWords) });
-        idx += 1;
-        continue;
-      }
-      if (word === 'elif') {
-        const top = ifStack.at(-1);
-        if (top) {
-          top.branch = 'elif';
-          top.cargoGuard = false;
-        }
-        idx += 1;
-        continue;
-      }
-      if (word === 'then') {
-        const top = ifStack.at(-1);
-        if (top) top.branch = 'then';
-        idx += 1;
-        continue;
-      }
-      if (word === 'else') {
-        const top = ifStack.at(-1);
-        if (top) top.branch = 'else';
-        idx += 1;
-        continue;
-      }
-      if (word === 'fi') {
-        ifStack.pop();
-        idx += 1;
-        continue;
-      }
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || SHELL_PREFIX_COMMANDS.has(word)) {
         idx += 1;
         continue;
@@ -361,6 +302,7 @@ function scriptRunsCargoTests(script: string): boolean {
       break;
     }
     const cmd = words[idx];
+    if (cmd !== undefined && SHELL_CONTROL_WORDS.has(cmd)) return false;
     if (cmd === 'cd' || cmd === 'pushd') {
       const target = words[idx + 1];
       if (target && target !== '.' && target !== '-') changedDir = true;
@@ -370,7 +312,7 @@ function scriptRunsCargoTests(script: string): boolean {
       changedDir = false;
       continue;
     }
-    if (changedDir || segment.afterOr || inConditionalBranch()) continue;
+    if (changedDir) continue;
     if (!cmd || (cmd !== 'cargo' && !cmd.endsWith('/cargo') && !cmd.endsWith('\\cargo'))) continue;
     idx += 1;
     if (words[idx]?.startsWith('+')) idx += 1;
