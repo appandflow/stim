@@ -359,15 +359,9 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
 
 const CARGO_WORKSPACE_TABLE = /^\s*\[\s*(?:workspace|"workspace"|'workspace')\s*\](?:\s*(?:#.*)?)?$/m;
 
-function workspaceGlobMatches(pattern: string, path: string): boolean {
-  const normalized = pattern.replace(/^\.\/+/, '').replace(/\/+$/, '');
-  if (!normalized) return false;
-  const escaped = normalized
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*/g, '\0')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\0/g, '.*');
-  return new RegExp(`^${escaped}(?:/.*)?$`).test(path);
+function workspaceExcludeMatches(entry: string, path: string): boolean {
+  const normalized = entry.replace(/^\.\/+/, '').replace(/\/+$/, '');
+  return normalized !== '' && (path === normalized || path.startsWith(`${normalized}/`));
 }
 
 function workspaceExcludesMember(workspaceManifest: string, relMember: string): boolean {
@@ -377,7 +371,7 @@ function workspaceExcludesMember(workspaceManifest: string, relMember: string): 
   if (!match?.[1]) return false;
   const clean = match[1].replace(/#[^\n]*/g, '');
   const excluded = [...clean.matchAll(/["']([^"']+)["']/g)].map((m) => m[1] ?? '').filter(Boolean);
-  return excluded.some((pattern) => workspaceGlobMatches(pattern, relMember));
+  return excluded.some((entry) => workspaceExcludeMatches(entry, relMember));
 }
 
 const CARGO_PACKAGE_TABLE = /^\s*\[\s*(?:package|"package"|'package')\s*\](?:\s*(?:#.*)?)?$/m;
@@ -458,7 +452,7 @@ function planCargoRun(
   if (
     env.CARGO_BUILD_JOBS !== undefined ||
     env[nextest ? 'NEXTEST_TEST_THREADS' : 'RUST_TEST_THREADS'] !== undefined ||
-    options.some((word) => /^-j|^--(?:jobs|build-jobs)(?:=|$)/.test(word)) ||
+    options.some((word) => /^-[qvr]*j|^--(?:jobs|build-jobs)(?:=|$)/.test(word)) ||
     testOptions.some((word) => /^--test-threads(?:=|$)/.test(word))
   )
     return unchanged('the command or environment already sets Cargo jobs or test threads');

@@ -259,8 +259,19 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
   expect(sharedPlan.argv).toEqual(['cargo', 'nextest', 'run']);
   expect(sharedPlan.env).toBeUndefined();
 
+  // Cargo `exclude` matches literal paths, not wildcards, so `standalone-*` does not exclude `standalone-a`.
+  writeFileSync(
+    join(root, 'Cargo.toml'),
+    '[workspace]\nmembers = ["crates/tool"]\nexclude = ["standalone", "standalone-*"]\n',
+  );
+  const wildcardMember = join(root, 'standalone-a');
+  mkdirSync(wildcardMember, { recursive: true });
+  writeFileSync(join(wildcardMember, 'Cargo.toml'), '[package]\nname = "standalone-a"\nversion = "0.1.0"\n');
+  const wildcardPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: wildcardMember });
+  expect(wildcardPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(wildcardPlan.env).toBeUndefined();
+
   // An excluded crate keeps its own root and its own `.config/nextest.toml` rather than inheriting the parent workspace.
-  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["crates/tool"]\nexclude = ["standalone"]\n');
   const excluded = join(root, 'standalone');
   mkdirSync(excluded, { recursive: true });
   writeFileSync(join(excluded, 'Cargo.toml'), '[package]\nname = "standalone"\nversion = "0.1.0"\n');
@@ -306,6 +317,7 @@ test('Cargo keeps build.jobs from the invocation directory even when --manifest-
 
 test.each([
   { args: ['test', '-j2'], env: {}, why: 'Cargo already limits build jobs' },
+  { args: ['test', '-qj1'], env: {}, why: 'Cargo already limits build jobs via clustered short flags' },
   { args: ['test', '--', '--test-threads=1'], env: {}, why: 'libtest already limits threads' },
   { args: ['test'], env: { CARGO_BUILD_JOBS: '1' }, why: 'the caller sets build jobs in its environment' },
   { args: ['nextest', 'run', '--build-jobs=1'], env: {}, why: 'nextest already limits build jobs' },
