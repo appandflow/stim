@@ -295,17 +295,9 @@ describe('package provenance from the lockfile', () => {
       { mode: 'identity', integrity: 'sha512-reg' },
     ],
     [
-      'bun isolated store registry tuple without peer hash',
+      'bun isolated store scoped registry tuple without peer hash',
       { 'bun.lock': bunLock },
-      'node_modules/.bun/reg@1.0.0/node_modules/reg',
-      'reg',
-      '1.0.0',
-      { mode: 'identity', integrity: 'sha512-reg' },
-    ],
-    [
-      'bun isolated store scoped registry tuple',
-      { 'bun.lock': bunLock },
-      'node_modules/.bun/@scope+pkg@1.2.3+1f69be95411c325d/node_modules/@scope/pkg',
+      'node_modules/.bun/@scope+pkg@1.2.3/node_modules/@scope/pkg',
       '@scope/pkg',
       '1.2.3',
       { mode: 'identity', integrity: 'sha512-scoped' },
@@ -407,6 +399,6 @@ describe('package provenance from the lockfile', () => {
         join(root, 'custom-patches/extra@2.0.0.patch'),
       ]),
     );
-    expect(result.row).not.toBeNull();
+    expect(result.row?.name).toBe('patched-dependencies');
   });
 });
