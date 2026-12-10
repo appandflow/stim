@@ -2030,7 +2030,14 @@ async function runStimdInner(
               return answer.then(
                 (state) => {
                   lastContact = Date.now();
-                  if (state.listening && !socket.destroyed) {
+                  if (socket.destroyed || socket.writableEnded) return false;
+                  if (closing || ending || sealed) {
+                    socket.end(
+                      `${JSON.stringify({ op: 'error', code: 'daemon-ending', message: 'The Stim daemon is ending.' })}\n`,
+                    );
+                    return false;
+                  }
+                  if (state.listening) {
                     netAskers.add(socket);
                     socket.once('close', () => netAskers.delete(socket));
                     if (job) {
@@ -2055,7 +2062,16 @@ async function runStimdInner(
                   }
                   return reply({ op: 'net', ...state });
                 },
-                (error: unknown) => reply({ op: 'net', listening: false, message: String(error) }),
+                (error: unknown) => {
+                  if (socket.destroyed || socket.writableEnded) return false;
+                  if (closing || ending || sealed) {
+                    socket.end(
+                      `${JSON.stringify({ op: 'error', code: 'daemon-ending', message: 'The Stim daemon is ending.' })}\n`,
+                    );
+                    return false;
+                  }
+                  return reply({ op: 'net', listening: false, message: String(error) });
+                },
               );
             })
             .catch(() => socket.destroy());
@@ -2063,11 +2079,32 @@ async function runStimdInner(
           socket.off('data', onData);
           const head = buffer;
           buffer = Buffer.alloc(0);
-          if (net.connect(socket, head)) {
-            open.delete(socket);
-            reply({ op: 'net.connected' });
-          } else
-            socket.end(`${JSON.stringify({ op: 'error', code: 'net-off', message: 'the net thread does not run' })}\n`);
+          const waitAndAttach = (paused: boolean) => {
+            if (socket.destroyed || socket.writableEnded || closing) {
+              if (paused && !socket.destroyed) socket.resume();
+              return;
+            }
+            if (restartingNet) {
+              void netTurns.catch(() => undefined).then(() => waitAndAttach(paused));
+              return;
+            }
+            if (net.connect(socket, head)) {
+              open.delete(socket);
+              reply({ op: 'net.connected' });
+              if (paused) socket.resume();
+            } else {
+              socket.end(
+                `${JSON.stringify({ op: 'error', code: 'net-off', message: 'the net thread does not run' })}\n`,
+              );
+              if (paused) socket.resume();
+            }
+          };
+          if (restartingNet) {
+            socket.pause();
+            waitAndAttach(true);
+          } else {
+            waitAndAttach(false);
+          }
           return;
         } else if (op === 'op.begin') {
           admissionRevision++;

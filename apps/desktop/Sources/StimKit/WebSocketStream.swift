@@ -13,11 +13,17 @@ import Network
     case refused(String)
   }
 
-  /// A newline-terminated line written before the upgrade, and what its one-line reply must say: `accept` returns nil
-  /// to go on, or the text the connection is refused with.
+  enum PreludeOutcome: Sendable {
+    case proceed
+    case close(String)
+    case refuse(String)
+  }
+
+  /// A newline-terminated line written before the upgrade, and how its one-line reply is handled: `.proceed` to go on,
+  /// `.close` for a transient failure that can reconnect, or `.refuse` to stop with the given text.
   struct PreludeStep {
     var line: Data
-    var accept: @MainActor ([String: JSONValue]) -> String?
+    var accept: @MainActor ([String: JSONValue]) -> PreludeOutcome
   }
 
   private let connection: NWConnection
@@ -118,7 +124,11 @@ import Network
       guard case .object(let reply)? = try? JSONDecoder().decode(JSONValue.self, from: Data(line)) else {
         return refuse("stimd sent a malformed answer.")
       }
-      if let refusal = step.accept(reply) { return refuse(refusal) }
+      switch step.accept(reply) {
+      case .proceed: break
+      case .close(let reason): return self.end(reason)
+      case .refuse(let refusal): return refuse(refusal)
+      }
       prelude.removeFirst()
       write(prelude.first?.line ?? upgrade)
       if frames.isEmpty { return }

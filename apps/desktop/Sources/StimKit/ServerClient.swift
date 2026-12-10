@@ -721,7 +721,10 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
     return [
       // compat C7 permanent
       .init(line: line(["kind": .string("desktop")])) { reply in
-        reply["op"] == .string("hello") ? nil : reply["message"]?.string ?? "stimd refused Stim Desktop."
+        if reply["op"] == .string("hello") { return .proceed }
+        if reply["op"] == .string("engine-changed") { return .close("The Stim daemon is switching engines.") }
+        let message = reply["message"]?.string ?? "stimd refused Stim Desktop."
+        return reply["code"] == .string("daemon-ending") ? .close(message) : .refuse(message)
       },
       // compat end
       .init(
@@ -731,14 +734,19 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
             ["loopbackOnly": .bool(loopbackOnly)].merging(port.map { ["port": .number(Double($0))] } ?? [:]) { $1 }),
         ])
       ) { reply in
-        guard reply["op"] == .string("net"), reply["listening"] == .bool(true),
+        if reply["op"] == .string("net"), reply["listening"] == .bool(true),
           let port = reply["port"]?.number.flatMap(ServerProtocol.exactInteger)
-        else { return reply["message"]?.string ?? "stimd did not start its network listener." }
-        onListening(port)
-        return nil
+        {
+          onListening(port)
+          return .proceed
+        }
+        if reply["op"] == .string("engine-changed") { return .close("The Stim daemon is switching engines.") }
+        let message = reply["message"]?.string ?? "stimd did not start its network listener."
+        return reply["code"] == .string("daemon-ending") ? .close(message) : .refuse(message)
       },
       .init(line: line(["op": .string("net.connect")])) { reply in
-        reply["op"] == .string("net.connected") ? nil : reply["message"]?.string ?? "stimd's network listener stopped."
+        if reply["op"] == .string("net.connected") { return .proceed }
+        return .close(reply["message"]?.string ?? "stimd's network listener stopped.")
       },
     ]
   }
