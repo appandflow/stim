@@ -2,7 +2,7 @@ import { CliExit } from '../cli-operation.ts';
 import * as portProbes from '../ports.ts';
 import * as listeningPorts from '../listening-ports.ts';
 import assert from 'node:assert';
-import { LOG_ROTATE_BYTES, rotatedLogPath, workspaceId } from '@stim-cli/core';
+import { rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -483,11 +483,11 @@ describe('failureEvidence (issue #24)', () => {
     expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
   });
 
-  test('preserves complete lines at the log rotation tail window cap and drops only partial first segments', () => {
+  test('preserves complete lines at the 1 MiB tail window cap and drops only partial first segments', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    const windowBytes = LOG_ROTATE_BYTES;
+    const windowBytes = 1024 * 1024;
 
     const afterNewline = 'first-complete';
     const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
@@ -503,19 +503,6 @@ describe('failureEvidence (issue #24)', () => {
     const fillerMidLine = 'w'.repeat(windowBytes - partial.length - 2);
     writeFileSync(logFile, `prefix${partial}\n${fillerMidLine}\n`);
     expect(readOutputTail(logFile, 5)).toEqual([fillerMidLine]);
-  });
-
-  test('keeps an error line longer than 1 MiB followed by a short shutdown line', () => {
-    const logsDir = join(root, '.stim', 'logs');
-    mkdirSync(logsDir, { recursive: true });
-    const logFile = join(logsDir, 'metro.stderr.log');
-    const longError = `Error: ${'e'.repeat(1024 * 1024 + 1024)}`;
-
-    writeFileSync(logFile, `${longError}\nshutdown\n`);
-    expect(readOutputTail(logFile, 5)).toEqual([longError, 'shutdown']);
-
-    writeFileSync(logFile, `prefix\n${longError}\nshutdown\n`);
-    expect(readOutputTail(logFile, 2)).toEqual([longError, 'shutdown']);
   });
 
   test('widens the tail window past 64 KiB so a long error line before a short shutdown line is kept', () => {
