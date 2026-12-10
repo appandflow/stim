@@ -311,31 +311,273 @@ export function scriptRunner(script: string): Exclude<Runner, 'cargo'> | null {
   return NODE_SCRIPT.test(script.trim()) && nodeTestAt(script.trim().split(/\s+/), true) !== null ? 'node' : null;
 }
 
-const TOML_BUILD_KEY = `(?:build|"build"|'build')`;
-const TOML_ENV_KEY = `(?:env|"env"|'env')`;
-const TOML_JOBS_KEY = `(?:jobs|"jobs"|'jobs')`;
-const TOML_CARGO_ENV_VAR = `(?:CARGO_BUILD_JOBS|"CARGO_BUILD_JOBS"|'CARGO_BUILD_JOBS'|RUST_TEST_THREADS|"RUST_TEST_THREADS"|'RUST_TEST_THREADS'|NEXTEST_TEST_THREADS|"NEXTEST_TEST_THREADS"|'NEXTEST_TEST_THREADS')`;
-const CARGO_BUILD_DOTTED_JOBS = new RegExp(`^\\s*${TOML_BUILD_KEY}\\s*\\.\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
-const CARGO_BUILD_INLINE_JOBS = new RegExp(
-  `^\\s*${TOML_BUILD_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_JOBS_KEY}\\s*=`,
-  'm',
-);
-const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
-const CARGO_JOBS_KEY = new RegExp(`^\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
-const CARGO_ENV_DOTTED_LIMIT = new RegExp(`^\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`, 'm');
-const CARGO_ENV_INLINE_LIMIT = new RegExp(
-  `^\\s*${TOML_ENV_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`,
-  'm',
-);
-const CARGO_ENV_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_ENV_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
-const CARGO_ENV_SUBTABLE = new RegExp(
-  `^\\s*\\[\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*\\](?:\\s*(?:#.*)?)?$`,
-  'm',
-);
-const CARGO_ENV_VAR_KEY = new RegExp(`^\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`, 'm');
-const CARGO_INCLUDE = /^\s*(?:include|"include"|'include')\s*=/m;
-const NEXTEST_TEST_THREADS_KEY = `(?:test-threads|"test-threads"|'test-threads')`;
-const NEXTEST_TEST_THREADS = new RegExp(`(?:^\\s*|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
+type TomlValue = string | boolean | TomlValue[] | TomlTable;
+interface TomlTable {
+  [key: string]: TomlValue;
+}
+
+function isTomlTable(value: TomlValue | undefined): value is TomlTable {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function makeTomlTable(): TomlTable {
+  const table: TomlTable = {};
+  Object.setPrototypeOf(table, null);
+  return table;
+}
+
+function parseToml(text: string): TomlTable {
+  const root = makeTomlTable();
+  let current = root;
+  let i = 0;
+  const len = text.length;
+
+  const skipSpaces = () => {
+    while (i < len && (text[i] === ' ' || text[i] === '\t')) i += 1;
+  };
+  const skipWsAndComments = () => {
+    while (i < len) {
+      const ch = text[i];
+      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+        i += 1;
+      } else if (ch === '#') {
+        while (i < len && text[i] !== '\n') i += 1;
+      } else {
+        break;
+      }
+    }
+  };
+  const readBasicString = (multiline: boolean): string => {
+    i += multiline ? 3 : 1;
+    if (multiline) {
+      if (text[i] === '\r' && text[i + 1] === '\n') i += 2;
+      else if (text[i] === '\n') i += 1;
+    }
+    let out = '';
+    while (i < len) {
+      if (multiline && text.startsWith('"""', i)) {
+        i += 3;
+        while (text[i] === '"' && text[i + 1] !== '"') {
+          out += '"';
+          i += 1;
+        }
+        return out;
+      }
+      const ch = text[i];
+      if (!multiline && (ch === '"' || ch === '\n' || ch === '\r')) {
+        if (ch === '"') i += 1;
+        return out;
+      }
+      if (ch === '\\') {
+        i += 1;
+        const esc = text[i];
+        if (multiline && (esc === ' ' || esc === '\t' || esc === '\r' || esc === '\n')) {
+          while (i < len && (text[i] === ' ' || text[i] === '\t' || text[i] === '\r' || text[i] === '\n')) i += 1;
+          continue;
+        }
+        i += 1;
+        if (esc === 'n') out += '\n';
+        else if (esc === 'r') out += '\r';
+        else if (esc === 't') out += '\t';
+        else if (esc === '"' || esc === '\\') out += esc;
+        else if (esc === 'u' && i + 4 <= len) {
+          out += String.fromCodePoint(Number.parseInt(text.slice(i, i + 4), 16) || 0);
+          i += 4;
+        } else if (esc === 'U' && i + 8 <= len) {
+          out += String.fromCodePoint(Number.parseInt(text.slice(i, i + 8), 16) || 0);
+          i += 8;
+        } else if (esc !== undefined) {
+          out += esc;
+        }
+      } else {
+        out += ch ?? '';
+        i += 1;
+      }
+    }
+    return out;
+  };
+  const readLiteralString = (multiline: boolean): string => {
+    i += multiline ? 3 : 1;
+    if (multiline) {
+      if (text[i] === '\r' && text[i + 1] === '\n') i += 2;
+      else if (text[i] === '\n') i += 1;
+    }
+    const start = i;
+    if (multiline) {
+      const end = text.indexOf("'''", i);
+      if (end === -1) {
+        i = len;
+        return text.slice(start);
+      }
+      i = end + 3;
+      let extra = '';
+      while (text[i] === "'" && extra.length < 2) {
+        extra += "'";
+        i += 1;
+      }
+      return text.slice(start, end) + extra;
+    }
+    while (i < len && text[i] !== "'" && text[i] !== '\n' && text[i] !== '\r') i += 1;
+    const out = text.slice(start, i);
+    if (text[i] === "'") i += 1;
+    return out;
+  };
+  const readKeySegment = (): string | null => {
+    skipSpaces();
+    const ch = text[i];
+    if (ch === '"') return readBasicString(false);
+    if (ch === "'") return readLiteralString(false);
+    const start = i;
+    while (i < len && /[A-Za-z0-9_-]/.test(text[i] ?? '')) i += 1;
+    return i > start ? text.slice(start, i) : null;
+  };
+  const readDottedKey = (): string[] | null => {
+    const first = readKeySegment();
+    if (first === null) return null;
+    const parts = [first];
+    while (i < len) {
+      skipSpaces();
+      if (text[i] !== '.') break;
+      i += 1;
+      const next = readKeySegment();
+      if (next === null) break;
+      parts.push(next);
+    }
+    return parts;
+  };
+  const descend = (base: TomlTable, path: readonly string[]): TomlTable => {
+    let target = base;
+    for (const part of path) {
+      const existing = target[part];
+      if (isTomlTable(existing)) {
+        target = existing;
+      } else if (Array.isArray(existing)) {
+        const last = existing.at(-1);
+        if (isTomlTable(last)) {
+          target = last;
+        } else {
+          const fresh = makeTomlTable();
+          existing.push(fresh);
+          target = fresh;
+        }
+      } else {
+        const fresh = makeTomlTable();
+        target[part] = fresh;
+        target = fresh;
+      }
+    }
+    return target;
+  };
+  const setPath = (base: TomlTable, path: readonly string[], value: TomlValue) => {
+    const parent = descend(base, path.slice(0, -1));
+    const leaf = path.at(-1);
+    if (leaf !== undefined) parent[leaf] = value;
+  };
+  const readValue = (): TomlValue => {
+    skipSpaces();
+    if (text.startsWith('"""', i)) return readBasicString(true);
+    if (text.startsWith("'''", i)) return readLiteralString(true);
+    const ch = text[i];
+    if (ch === '"') return readBasicString(false);
+    if (ch === "'") return readLiteralString(false);
+    if (ch === '[') {
+      i += 1;
+      const items: TomlValue[] = [];
+      while (i < len) {
+        skipWsAndComments();
+        if (text[i] === ']') {
+          i += 1;
+          break;
+        }
+        const before = i;
+        items.push(readValue());
+        skipWsAndComments();
+        if (text[i] === ',') i += 1;
+        else if (text[i] === ']') {
+          i += 1;
+          break;
+        } else if (i === before) {
+          i += 1;
+        }
+      }
+      return items;
+    }
+    if (ch === '{') {
+      i += 1;
+      const table = makeTomlTable();
+      while (i < len) {
+        skipWsAndComments();
+        if (text[i] === '}') {
+          i += 1;
+          break;
+        }
+        const before = i;
+        const key = readDottedKey();
+        skipSpaces();
+        if (key && text[i] === '=') {
+          i += 1;
+          setPath(table, key, readValue());
+        }
+        skipWsAndComments();
+        if (text[i] === ',') i += 1;
+        else if (text[i] === '}') {
+          i += 1;
+          break;
+        } else if (i === before) {
+          i += 1;
+        }
+      }
+      return table;
+    }
+    const start = i;
+    while (i < len && !',]}#\r\n'.includes(text[i] ?? '')) i += 1;
+    const raw = text.slice(start, i).trim();
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return raw;
+  };
+
+  while (i < len) {
+    skipWsAndComments();
+    if (i >= len) break;
+    if (text[i] === '[') {
+      const arrayTable = text[i + 1] === '[';
+      i += arrayTable ? 2 : 1;
+      const path = readDottedKey();
+      skipSpaces();
+      if (arrayTable && text.startsWith(']]', i)) i += 2;
+      else if (!arrayTable && text[i] === ']') i += 1;
+      if (path && path.length > 0) {
+        if (arrayTable) {
+          const parent = descend(root, path.slice(0, -1));
+          const leaf = path.at(-1);
+          if (leaf !== undefined) {
+            const existing = parent[leaf];
+            const list = Array.isArray(existing) ? existing : [];
+            parent[leaf] = list;
+            const entry = makeTomlTable();
+            list.push(entry);
+            current = entry;
+          }
+        } else {
+          current = descend(root, path);
+        }
+      }
+      while (i < len && text[i] !== '\n') i += 1;
+      continue;
+    }
+    const before = i;
+    const key = readDottedKey();
+    skipSpaces();
+    if (key && text[i] === '=') {
+      i += 1;
+      setPath(current, key, readValue());
+    }
+    while (i < len && text[i] !== '\n') i += 1;
+    if (i === before) i += 1;
+  }
+  return root;
+}
 
 function cargoManifestDir(options: readonly string[], cwd: string | undefined): string | null | undefined {
   for (let i = 0; i < options.length; i += 1) {
@@ -359,55 +601,26 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
   return dirs.some((dir) => {
     const legacy = join(dir, 'config');
     try {
-      const text = readFileSync(existsSync(legacy) ? legacy : join(dir, 'config.toml'), 'utf8');
-      const tables = text.split(/(?=^[ \t]*\[)/m);
-      const topLevel = tables[0]?.trimStart().startsWith('[') ? '' : (tables[0] ?? '');
-      return (
-        CARGO_INCLUDE.test(topLevel) ||
-        CARGO_BUILD_DOTTED_JOBS.test(text) ||
-        CARGO_BUILD_INLINE_JOBS.test(text) ||
-        CARGO_ENV_DOTTED_LIMIT.test(text) ||
-        CARGO_ENV_INLINE_LIMIT.test(text) ||
-        CARGO_ENV_SUBTABLE.test(text) ||
-        tables.some(
-          (table) =>
-            (CARGO_BUILD_TABLE.test(table) && CARGO_JOBS_KEY.test(table)) ||
-            (CARGO_ENV_TABLE.test(table) && CARGO_ENV_VAR_KEY.test(table)),
-        )
-      );
+      const doc = parseToml(readFileSync(existsSync(legacy) ? legacy : join(dir, 'config.toml'), 'utf8'));
+      if (doc.include !== undefined) return true;
+      if (isTomlTable(doc.build) && doc.build.jobs !== undefined) return true;
+      if (
+        isTomlTable(doc.env) &&
+        (doc.env.CARGO_BUILD_JOBS !== undefined ||
+          doc.env.RUST_TEST_THREADS !== undefined ||
+          doc.env.NEXTEST_TEST_THREADS !== undefined)
+      )
+        return true;
+      return false;
     } catch {
       return false;
     }
   });
 }
 
-const CARGO_WORKSPACE_TABLE = /^\s*\[\s*(?:workspace|"workspace"|'workspace')\s*\](?:\s*(?:#.*)?)?$/m;
-
 function workspaceExcludeMatches(entry: string, path: string): boolean {
   const normalized = entry.replace(/^\.\/+/, '').replace(/\/+$/, '');
   return normalized !== '' && (path === normalized || path.startsWith(`${normalized}/`));
-}
-
-function workspaceExcludesMember(workspaceManifest: string, relMember: string): boolean {
-  const table = workspaceManifest.split(/(?=^[ \t]*\[)/m).find((section) => CARGO_WORKSPACE_TABLE.test(section));
-  if (!table) return false;
-  const match = /^\s*(?:exclude|"exclude"|'exclude')\s*=\s*\[([\s\S]*?)\]/m.exec(table);
-  if (!match?.[1]) return false;
-  const clean = match[1].replace(/#[^\n]*/g, '');
-  const excluded = [...clean.matchAll(/["']([^"']+)["']/g)].map((m) => m[1] ?? '').filter(Boolean);
-  return excluded.some((entry) => workspaceExcludeMatches(entry, relMember));
-}
-
-const CARGO_PACKAGE_TABLE = /^\s*\[\s*(?:package|"package"|'package')\s*\](?:\s*(?:#.*)?)?$/m;
-const CARGO_PACKAGE_WORKSPACE = /^\s*(?:workspace|"workspace"|'workspace')\s*=\s*["']([^"']+)["']/m;
-const CARGO_DOTTED_PACKAGE_WORKSPACE =
-  /^\s*(?:package|"package"|'package')\s*\.\s*(?:workspace|"workspace"|'workspace')\s*=\s*["']([^"']+)["']/m;
-
-function explicitPackageWorkspace(manifestText: string): string | null {
-  const dotted = CARGO_DOTTED_PACKAGE_WORKSPACE.exec(manifestText);
-  if (dotted?.[1]) return dotted[1];
-  const pkg = manifestText.split(/(?=^[ \t]*\[)/m).find((section) => CARGO_PACKAGE_TABLE.test(section));
-  return pkg ? (CARGO_PACKAGE_WORKSPACE.exec(pkg)?.[1] ?? null) : null;
 }
 
 /**
@@ -423,21 +636,21 @@ export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | 
       const isNearest = nearest === null;
       nearest ??= dir;
       try {
-        const text = readFileSync(manifest, 'utf8');
-        if (isNearest) {
-          const explicit = explicitPackageWorkspace(text);
-          if (explicit) {
-            const target = resolve(dir, explicit);
-            if (!topDir || target === topDir || target.startsWith(`${topDir}${sep}`)) {
-              return existsSync(join(target, 'Cargo.toml')) ? target : dir;
-            }
-            return dir;
+        const doc = parseToml(readFileSync(manifest, 'utf8'));
+        if (isNearest && isTomlTable(doc.package) && typeof doc.package.workspace === 'string') {
+          const target = resolve(dir, doc.package.workspace);
+          if (!topDir || target === topDir || target.startsWith(`${topDir}${sep}`)) {
+            return existsSync(join(target, 'Cargo.toml')) ? target : dir;
           }
+          return dir;
         }
-        if (CARGO_WORKSPACE_TABLE.test(text)) {
+        if (isTomlTable(doc.workspace)) {
           if (dir === nearest) return dir;
           const rel = relative(dir, nearest).split(sep).join('/');
-          return workspaceExcludesMember(text, rel) ? nearest : dir;
+          const exclude = Array.isArray(doc.workspace.exclude)
+            ? doc.workspace.exclude.filter((entry): entry is string => typeof entry === 'string')
+            : [];
+          return exclude.some((entry) => workspaceExcludeMatches(entry, rel)) ? nearest : dir;
         }
       } catch {
         // Ignore unreadable manifest and keep walking.
@@ -457,63 +670,29 @@ function nextestProfile(options: readonly string[], env: NodeJS.ProcessEnv): str
   return env.NEXTEST_PROFILE || 'default';
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function nextestInheritedProfile(text: string, profile: string): string | null {
-  const name = `${escapeRegExp(profile)}|"${escapeRegExp(profile)}"|'${escapeRegExp(profile)}'`;
-  const dotted = new RegExp(
-    `^\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*(?:${name})\\s*\\.\\s*(?:inherits|"inherits"|'inherits')\\s*=\\s*["']([^"']+)["']`,
-  );
-  for (const line of text.split('\n')) {
-    if (/^\s*#/.test(line)) continue;
-    const hit = dotted.exec(line);
-    if (hit?.[1]) return hit[1];
-  }
-  const header = new RegExp(
-    `^\\s*\\[\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*(?:${name})\\s*\\](?:\\s*(?:#.*)?)?$`,
-    'm',
-  );
-  const inheritsKey = /^\s*(?:inherits|"inherits"|'inherits')\s*=\s*["']([^"']+)["']/;
-  for (const table of text.split(/(?=^[ \t]*\[)/m)) {
-    if (!header.test(table)) continue;
-    for (const line of table.split('\n').slice(1)) {
-      if (/^\s*#/.test(line)) continue;
-      const hit = inheritsKey.exec(line);
-      if (hit?.[1]) return hit[1];
-    }
-  }
-  return null;
-}
-
 function nextestConfigSetsThreads(startDir: string, profile: string): boolean {
   const root = cargoWorkspaceRoot(startDir);
   if (!root) return false;
   try {
-    const text = readFileSync(join(root, '.config', 'nextest.toml'), 'utf8');
+    const doc = parseToml(readFileSync(join(root, '.config', 'nextest.toml'), 'utf8'));
+    const profiles = isTomlTable(doc.profile) ? doc.profile : null;
+    if (!profiles) return false;
     const active: string[] = [];
     for (let current: string | null = profile; current && !active.includes(current);) {
       active.push(current);
-      current = current === 'default' ? null : (nextestInheritedProfile(text, current) ?? 'default');
+      const entry: TomlValue | undefined = profiles[current];
+      const inherits: string | null = isTomlTable(entry) && typeof entry.inherits === 'string' ? entry.inherits : null;
+      current = current === 'default' ? null : (inherits ?? 'default');
     }
-    const profileKey = `(?:${active.map((name) => `${escapeRegExp(name)}|"${escapeRegExp(name)}"|'${escapeRegExp(name)}'`).join('|')})`;
-    const dotted = new RegExp(
-      `^\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*${profileKey}\\s*\\.\\s*${NEXTEST_TEST_THREADS_KEY}\\s*=`,
-    );
-    const header = new RegExp(
-      `^\\s*\\[{1,2}\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*${profileKey}(?:\\s*\\.\\s*(?:overrides|"overrides"|'overrides'))?\\s*\\]{1,2}(?:\\s*(?:#.*)?)?$`,
-      'm',
-    );
-    if (text.split('\n').some((line) => !/^\s*#/.test(line) && dotted.test(line))) return true;
-    return text.split(/(?=^[ \t]*\[)/m).some(
-      (table) =>
-        header.test(table) &&
-        table
-          .split('\n')
-          .slice(1)
-          .some((line) => !/^\s*#/.test(line) && NEXTEST_TEST_THREADS.test(line)),
-    );
+    return active.some((name) => {
+      const entry = profiles[name];
+      if (!isTomlTable(entry)) return false;
+      if (entry['test-threads'] !== undefined) return true;
+      return (
+        Array.isArray(entry.overrides) &&
+        entry.overrides.some((override) => isTomlTable(override) && override['test-threads'] !== undefined)
+      );
+    });
   } catch {
     return false;
   }

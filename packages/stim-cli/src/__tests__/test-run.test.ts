@@ -316,6 +316,12 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
   const ciPlan = planTestRun({ argv: ciArgv, workers: 3, cwd: profRoot });
   expect(ciPlan.argv).toEqual(ciArgv);
   expect(ciPlan.env).toBeUndefined();
+
+  // Inline table definitions under `[profile]` are respected too.
+  writeFileSync(join(profRoot, '.config', 'nextest.toml'), '[profile]\ndefault = { test-threads = 1 }\n');
+  const inlinePlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 4, cwd: profRoot });
+  expect(inlinePlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(inlinePlan.env).toBeUndefined();
 });
 
 test('Cargo keeps build.jobs from the invocation directory even when --manifest-path points elsewhere', () => {
