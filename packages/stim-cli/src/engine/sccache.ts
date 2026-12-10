@@ -13,23 +13,22 @@ import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
 const SCCACHE_STORAGE_ENV =
   /^SCCACHE_(?:DIR|CONF|CACHED_CONF|BUCKET|S3_|REDIS|MEMCACHED|GCS_|AZURE_|WEBDAV_|GHA_|OSS_|COS_|MULTILEVEL_|DIST_)/;
 
-function defaultSccacheConfigFile(env: NodeJS.ProcessEnv): string | null {
-  // Matches sccache 0.21 (`directories::ProjectDirs::from("Mozilla", "Mozilla", "sccache")`).
+function hasStandardSccacheConfig(env: NodeJS.ProcessEnv): boolean {
+  const home = userHome(env);
   if (process.platform === 'darwin') {
-    const home = userHome(env);
-    return home ? join(home, 'Library', 'Application Support', 'Mozilla.sccache', 'config') : null;
+    // sccache falls back to Preferences for configs created before directories switched to Application Support.
+    return (
+      !!home &&
+      (existsSync(join(home, 'Library', 'Application Support', 'Mozilla.sccache', 'config')) ||
+        existsSync(join(home, 'Library', 'Preferences', 'Mozilla.sccache', 'config')))
+    );
   }
   if (process.platform === 'win32') {
-    const appData = env.APPDATA || (userHome(env) ? join(userHome(env), 'AppData', 'Roaming') : '');
-    return appData ? join(appData, 'Mozilla', 'sccache', 'config', 'config') : null;
+    const appData = env.APPDATA || (home ? join(home, 'AppData', 'Roaming') : '');
+    return !!appData && existsSync(join(appData, 'Mozilla', 'sccache', 'config', 'config'));
   }
-  const xdgConfig = env.XDG_CONFIG_HOME || (userHome(env) ? join(userHome(env), '.config') : '');
-  return xdgConfig ? join(xdgConfig, 'sccache', 'config') : null;
-}
-
-function hasStandardSccacheConfig(env: NodeJS.ProcessEnv): boolean {
-  const file = defaultSccacheConfigFile(env);
-  return file !== null && existsSync(file);
+  const xdgConfig = env.XDG_CONFIG_HOME || (home ? join(home, '.config') : '');
+  return !!xdgConfig && existsSync(join(xdgConfig, 'sccache', 'config'));
 }
 
 function envEnabled(value: string | undefined): boolean {
@@ -43,10 +42,9 @@ function sccacheAllowsIncremental(value: string | undefined): boolean {
   return value === '1' || value === 'cache';
 }
 
-function customStorageConfigured(env: NodeJS.ProcessEnv, cargoSccacheEnv: Record<string, string>): boolean {
+function customStorageConfigured(env: NodeJS.ProcessEnv): boolean {
   return (
     Object.keys(env).some((key) => env[key] !== undefined && SCCACHE_STORAGE_ENV.test(key)) ||
-    Object.keys(cargoSccacheEnv).some((key) => SCCACHE_STORAGE_ENV.test(key)) ||
     hasStandardSccacheConfig(env)
   );
 }
@@ -108,7 +106,7 @@ export async function withSccache<T>(
     envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL')) ||
     envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_BUILD_INCREMENTAL'));
   if (
-    env.SCCACHE_NO_DAEMON === '1' ||
+    cargoConfigEnvValue(cwd, env, 'SCCACHE_NO_DAEMON') === '1' ||
     (incrementalRequested && !sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'))) ||
     cargoWrapperConfigured(cwd, env)
   )
@@ -116,12 +114,10 @@ export async function withSccache<T>(
   const binary = findSccache(cwd, env);
   if (!binary) return run(env);
   const cargoEnv = cargoConfigEnvMatching(cwd, env, /.*/);
-  const cargoSccacheEnv = Object.fromEntries(Object.entries(cargoEnv).filter(([key]) => key.startsWith('SCCACHE_')));
-  const defaultStorage = !customStorageConfigured(env, cargoSccacheEnv);
+  const effectiveEnv = { ...env, ...cargoEnv };
+  const defaultStorage = !customStorageConfigured(effectiveEnv);
   const defaultServer =
-    defaultStorage &&
-    cargoConfigEnvValue(cwd, env, 'SCCACHE_SERVER_PORT') === undefined &&
-    cargoConfigEnvValue(cwd, env, 'SCCACHE_SERVER_UDS') === undefined;
+    defaultStorage && effectiveEnv.SCCACHE_SERVER_PORT === undefined && effectiveEnv.SCCACHE_SERVER_UDS === undefined;
   let claim: ClaimHandle | undefined;
   try {
     if (defaultStorage) {

@@ -293,3 +293,28 @@ test('does not turn a user-configured foreground server into a daemon', async ()
   expect(await withSccache(cwd, foreground, received)).toEqual(foreground);
   expect(exec).not.toHaveBeenCalled();
 });
+
+test('does not start sccache or set a wrapper when Cargo config requests foreground mode', async () => {
+  write('repo/.cargo/config.toml', '[env]\nSCCACHE_NO_DAEMON = "1"\n');
+  expect(await withSccache(cwd, env, received)).toEqual(env);
+  expect(exec).not.toHaveBeenCalled();
+});
+
+test('honors the effective foreground setting from layered Cargo config', async () => {
+  write('repo/.cargo/config.toml', '[env]\nSCCACHE_NO_DAEMON = { value = "0", force = true }\n');
+  write('repo/crate/.cargo/config.toml', '[env]\nSCCACHE_NO_DAEMON = { value = "1" }\n');
+  const ambient = { ...env, SCCACHE_NO_DAEMON: '0' };
+  expect(await withSccache(cwd, ambient, received)).toEqual(ambient);
+  expect(exec).not.toHaveBeenCalled();
+});
+
+test.skipIf(process.platform !== 'darwin')('preserves storage from the macOS sccache Preferences config', async () => {
+  write('Library/Preferences/Mozilla.sccache/config', '[cache.disk]\ndir = "/user/sccache"\n');
+  const customHome = { ...env, HOME: home };
+  expect(await withSccache(cwd, customHome, received)).toEqual({ ...customHome, RUSTC_WRAPPER: bin });
+  expect(exec).toHaveBeenCalledWith(
+    bin,
+    ['--show-stats', '--stats-format=json'],
+    expect.objectContaining({ env: { ...customHome, RUSTC_WRAPPER: bin } }),
+  );
+});
