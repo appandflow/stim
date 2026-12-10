@@ -2730,8 +2730,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        \`stim gc --pressure critical\` always runs it
    10. at critical only: node_modules and ios/Pods from idle linked worktrees
        (dormant for idle.dormantDays first, then idle for 2 minutes), when a
-       safe saved mark and measured private size above
-       disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
+       safe dependency mark, refreshed by the rung when it runs, and measured
+       private size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
        in each tier, only while the volume is still critical. High and the
        main checkout are excluded. Freed bytes are the gain on that volume.
 
