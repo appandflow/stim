@@ -254,14 +254,13 @@ function joinStreamTails(stdoutTail: string, stderrTail: string): string {
   const sKept = sLines.slice(sLines.length - sKeep);
   const eKept = eLines.slice(eLines.length - eKeep);
   while (joinedBytes([...sKept, ...eKept]) > TEST_ERROR_TAIL_MAX_BYTES) {
-    if (sKept.length > 0 && (eKept.length <= 1 || joinedBytes(sKept) >= joinedBytes(eKept))) sKept.shift();
-    else if (eKept.length > 1) eKept.shift();
-    else break;
+    if (joinedBytes(sKept) >= joinedBytes(eKept)) sKept.shift();
+    else eKept.shift();
   }
   return truncateUtf8Suffix([...sKept, ...eKept].join('\n'), TEST_ERROR_TAIL_MAX_BYTES);
 }
 
-/** Rolling bounded tail collector for streamed remote test output; stderr lines follow stdout lines in the tail, and when both streams have output each keeps at least half the line budget it can fill. */
+/** Collects a bounded tail of remote test output, with stderr after stdout and a shared line budget. */
 export function createTestOutputTail(): {
   push(chunk: string, stream?: 'stdout' | 'stderr'): void;
   tail(): string | null;
