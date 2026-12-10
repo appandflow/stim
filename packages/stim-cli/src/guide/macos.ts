@@ -118,6 +118,14 @@ for a verified local completed artifact; cacheSkipped true when artifact caching
 is off or ineligible. provider, prebuild, outcome and expectedMs are null and
 basis is 0.
 
+COMPILATION CACHE
+
+SwiftPM 6.5+ shares compiler outputs via STIM_HOME/compilation-cache.noindex.
+Workers use their own cache. Older SwiftPM keeps incremental builds. Set
+optimizations.ios.compilationCache or swiftCompilationCache=false to opt out,
+or prefixMapping=false to keep checkout paths (#filePath). Opt-outs skip apps
+that may be mapped. Unmapped peer receipts still need matching build compat.
+
 COMPLETED APP CACHE
 
 Reusing a completed app across worktrees is opt-in with macos.artifactInputs:
@@ -157,12 +165,14 @@ and the machine setting remote.build (default auto). auto builds here while this
 Mac has capacity. remote and remote-only, and auto on a busy Mac, rank the
 approved machines that accept the build by what they hold: the exact completed
 artifact first, then this checkout's last build, then another checkout's build
-of the project; remote.machines order breaks ties. remote builds here when none
-accepts, remote-only refuses, and with auto or remote every offload failure
-falls back to a local build. A named machine ignores this Mac's capacity, and
-any failure there is STIM_OFFLOAD_REFUSED with no local compile or other
-machine. Invalid, unlisted or unpaired selections refuse before stopping the app
-or changing its build record (stim guide errors STIM_OFFLOAD_REFUSED).
+of the project; remote.machines order breaks ties. remote builds locally when
+none accepts, and auto or remote fall back locally on offload failure, only
+while local stays enabled in remote.buildPoolDisabled (otherwise they refuse).
+remote-only and named machines never fall back; a named machine ignores local
+capacity. Without local fallback, a corrupt worker CAS reports
+STIM_COMPILATION_CACHE_CORRUPT.
+Invalid, unlisted or unpaired selections report STIM_OFFLOAD_REFUSED before
+stopping the app or changing its build record.
 remote.buildPoolDisabled excludes members from automatic placement, including
 its local fallback; explicit local or named placement bypasses it.
 

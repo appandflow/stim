@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as providers from '@stim-cli/cache';
 import { swiftpmArtifactCache } from '../macos/artifact-cache.ts';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { swiftpmMacosProject } from '../integrations/swiftpm-macos.ts';
 import { makeExecutor } from './_factories.ts';
 import { testContext } from './_context.ts';
 import { runReport } from '../report-runtime.ts';
@@ -29,7 +30,7 @@ beforeEach(() => {
           if (args?.includes('ls-files')) return 'Package.swift\0Info.plist\0.stim.json\0';
           return args?.includes('--git-common-dir') ? join(root, '.git') : root;
         }
-        if (file === 'swift') return 'Swift 6.3';
+        if (file === 'swift') return 'Swift 6.4';
         if (file === 'xcodebuild') return 'Xcode 27';
         if (file === 'xcrun') {
           if (args?.[0] === 'lipo') return process.arch === 'x64' ? 'x86_64' : process.arch;
@@ -62,14 +63,62 @@ test('disabling remote artifact caching keeps local reuse and disables peer inve
   expect(cache?.peer?.()).toBeNull();
 });
 
-test.skipIf(process.platform === 'win32')('a provider hit becomes a managed reusable local cache entry', async () => {
+test('SwiftPM prefix mapping splits completed app keys only when compilation caching maps paths', async () => {
+  const executor = getExecutor();
+  let swiftHelp = 'USAGE: swift build';
+  setExecutor({
+    ...executor,
+    runFileAsync: async (file, args, options) =>
+      file === 'plutil'
+        ? JSON.stringify({ CFBundleIdentifier: 'dev.proof', CFBundleExecutable: 'App' })
+        : executor.runFileAsync(file, args, options),
+    runFileQuietAsync: async (file, args, options) =>
+      file === 'swift' && args?.[0] === 'build' && args?.[1] === '--help'
+        ? swiftHelp
+        : executor.runFileQuietAsync(file, args, options),
+  });
+  const project = swiftpmMacosProject(root);
+  const macos = { ...settings.macos, product: build.product, infoPlist: build.infoPlist };
+
+  const preCacheMapped = (await project.prepare(testContext(), { macos })).cache;
+  const preCacheUnmapped = (
+    await project.prepare(testContext(), { macos, optimizations: { ios: { prefixMapping: false } } })
+  ).cache;
+  assert(preCacheMapped && preCacheUnmapped);
+  const preCacheKey = (await preCacheMapped.identity()).key;
+  expect(preCacheUnmapped.peer?.()).not.toBeNull();
+  expect((await preCacheUnmapped.identity()).key).toBe(preCacheKey);
+
+  swiftHelp =
+    'USAGE: swift build --enable-build-caching --build-cache-path <path> --enable-build-cache-prefix-mapping --disable-build-cache-prefix-mapping';
+  const mapped = (await project.prepare(testContext(), { macos })).cache;
+  const unmapped = (await project.prepare(testContext(), { macos, optimizations: { ios: { prefixMapping: false } } }))
+    .cache;
+  assert(mapped && unmapped);
+  expect((await unmapped.identity()).key).not.toBe((await mapped.identity()).key);
+  expect((await unmapped.identity()).key).toBe(preCacheKey);
+  expect(unmapped.peer?.()).not.toBeNull();
+
+  const disabledCacheUnmapped = (
+    await project.prepare(testContext(), {
+      macos,
+      optimizations: { ios: { compilationCache: false, prefixMapping: false } },
+    })
+  ).cache;
+  assert(disabledCacheUnmapped);
+  expect(disabledCacheUnmapped.peer?.()).not.toBeNull();
+  expect((await disabledCacheUnmapped.identity()).key).toBe(preCacheKey);
+});
+
+test.skipIf(process.platform === 'win32')('an opt-out reuses only unmapped apps', async () => {
   const bundle = join(root, 'Built.app');
   mkdirSync(join(bundle, 'Contents/MacOS'), { recursive: true });
   writeFileSync(join(bundle, 'Contents/Info.plist'), 'built plist');
   writeFileSync(join(bundle, 'Contents/MacOS/App'), 'compiled bytes');
   chmodSync(join(bundle, 'Contents/MacOS/App'), 0o755);
-  const archive = join(root, 'provider.cache');
-  await packMacosArtifact(bundle, 'key', archive, new AbortController().signal);
+  const signal = new AbortController().signal;
+  let archive = join(root, 'mapped.cache');
+  await packMacosArtifact(bundle, 'key', archive, signal, true);
   vi.spyOn(providers, 'loadCacheProvider').mockResolvedValue({
     provider: {
       files: {
@@ -83,12 +132,24 @@ test.skipIf(process.platform === 'win32')('a provider hit becomes a managed reus
     },
   });
   const cache = swiftpmArtifactCache(testContext(), root, settings, recipe, build);
-  assert(cache);
-  expect((await cache.restore('key', join(root, 'first')))?.tier).toBe('provider');
+  const optedOut = swiftpmArtifactCache(
+    testContext(),
+    root,
+    { ...settings, optimizations: { ios: { prefixMapping: false } } },
+    recipe,
+    build,
+  );
+  assert(cache && optedOut);
+  expect((await cache.restore('key', join(root, 'mapped')))?.tier).toBe('provider');
+  expect(await optedOut.has('key')).toBe(false);
+  await expect(optedOut.restore('key', join(root, 'rejected'))).rejects.toThrow('SwiftPM prefix mapping');
+  archive = join(root, 'unmapped.cache');
+  await packMacosArtifact(bundle, 'key', archive, signal);
+  expect((await optedOut.restore('key', join(root, 'first')))?.tier).toBe('provider');
   expect(registeredCaches()).toContainEqual(
     expect.objectContaining({ dir: join(root, 'home/build-cache'), prune: 'entries', entriesDepth: 2 }),
   );
-  expect((await cache.restore('key', join(root, 'second')))?.tier).toBe('local');
+  expect((await optedOut.restore('key', join(root, 'second')))?.tier).toBe('local');
 });
 
 describe.skipIf(process.platform === 'win32')('local cache ownership', () => {

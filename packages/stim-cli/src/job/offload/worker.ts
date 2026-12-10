@@ -36,7 +36,9 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 import { buildIos, buildAndroid, gradlewPath } from '../../integrations/react-native-build.ts';
+import { compileSwiftpm } from '../../integrations/swiftpm-compilation-cache.ts';
 import { rustCommandFor } from '../../engine/test-kinds.ts';
+import { spawnDeclared } from '../../engine/spawn-claims.ts';
 import { clearCorruptCompilationCache, COMPILATION_CACHE_CORRUPT } from '../../cache/compilation-cache-corruption.ts';
 import {
   podsAreStale,
@@ -219,7 +221,7 @@ interface WorkerTimings {
 type WorkerResult =
   | {
       ok: true;
-      artifact: { path: string; name: string; size: number; sha256: string };
+      artifact: { path: string; name: string; size: number; sha256: string; prefixMapped?: boolean };
       fingerprint: string | null;
       reused?: true;
       androidPackage?: string;
@@ -1280,7 +1282,13 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
     const sha256 = await time('packageMs', () => sha256Of(archive));
     return {
       ok: true,
-      artifact: { path: archive, name, size: statSync(archive).size, sha256 },
+      artifact: {
+        path: archive,
+        name,
+        size: statSync(archive).size,
+        sha256,
+        prefixMapped: compiled.prefixMapped,
+      },
       fingerprint,
       ...(compiled.androidPackage ? { androidPackage: compiled.androidPackage } : {}),
       ...(job.native ? { sourceDigest: job.native.sourceDigest } : {}),
@@ -1321,6 +1329,7 @@ type Compiled =
   | {
       ok: true;
       path: string;
+      prefixMapped?: boolean;
       cache: CompilationCacheActivity | CcacheActivity | Record<string, never>;
       temporary?: string;
       androidPackage?: string;
@@ -1930,13 +1939,16 @@ async function compileMacos(
   if (!options) return { ok: false, code: 'bad-request', message: 'The job has no SwiftPM options.' };
   const src = join(job.area, 'src');
   const scratch = join(job.area, 'macos', job.project.replaceAll('/', '_') || 'root');
-  const run = async (args: string[], capture = false): Promise<string> => {
-    const child = getExecutor().spawn('swift', args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = async (args: string[], capture = false, onLine?: (line: string) => void): Promise<string> => {
+    const child = spawnDeclared(context, () =>
+      getExecutor().spawn('swift', args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }),
+    );
     let stdout = '';
     let firstError: string | null = null;
     const tail: string[] = [];
     const write = (msg: string) => {
       const plain = stripAnsi(msg);
+      onLine?.(plain);
       if (firstError === null && /\.swift:\d+:\d+: error:/.test(plain)) firstError = plain;
       tail.push(plain);
       if (tail.length > 3) tail.shift();
@@ -1986,17 +1998,29 @@ async function compileMacos(
       note('build', `SwiftPM artifact inventory unavailable: ${String(error)}`);
     }
     return await time('buildMs', async () => {
-      await run([
-        'build',
-        '-c',
-        'debug',
-        '--product',
-        options.product,
-        '--scratch-path',
-        scratch,
-        '--cache-path',
-        job.swiftpmCache,
-      ]);
+      const prefixMapped = await compileSwiftpm({
+        context,
+        root,
+        optimizations: job.optimizations,
+        note: (line) => note('build', line),
+        build: (cacheArgs, onLine) =>
+          run(
+            [
+              'build',
+              '-c',
+              'debug',
+              '--product',
+              options.product,
+              '--scratch-path',
+              scratch,
+              '--cache-path',
+              job.swiftpmCache,
+              ...cacheArgs,
+            ],
+            false,
+            onLine,
+          ),
+      });
       const bin = await run(
         ['build', '-c', 'debug', '--scratch-path', scratch, '--cache-path', job.swiftpmCache, '--show-bin-path'],
         true,
@@ -2014,9 +2038,13 @@ async function compileMacos(
           note('build', `SwiftPM artifact inventory skipped: ${String(error)}`);
         }
       }
-      return { ok: true, path: bundle, cache: {}, ...(swiftpmArtifact ? { swiftpmArtifact } : {}) };
+      return { ok: true, path: bundle, prefixMapped, cache: {}, ...(swiftpmArtifact ? { swiftpmArtifact } : {}) };
     });
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === COMPILATION_CACHE_CORRUPT) {
+      const remedy = 'remedy' in error && typeof error.remedy === 'string' ? ` ${error.remedy}` : '';
+      return { ok: false, code: COMPILATION_CACHE_CORRUPT, message: `${error.message}${remedy}` };
+    }
     return { ok: false, code: 'swift-failed', message: (error as Error).message };
   }
 }

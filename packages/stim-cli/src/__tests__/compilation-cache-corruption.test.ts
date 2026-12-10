@@ -1,5 +1,14 @@
 import { ensureWorkspaceStorage } from '../workspace/paths.ts';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gcLogFile, sharedCompilationCache, workspaceLogsDir } from '@stim-cli/core/state';
@@ -73,4 +82,15 @@ test('a cache path Stim never registered is left alone', async () => {
   const result = await clearCorruptCompilationCache({ dir: other, line: LINE }, project);
   expect(result.message).toContain('Stim did not empty it');
   expect(readdirSync(other)).toEqual(['keep']);
+});
+
+test.skipIf(process.platform === 'win32')('recovery cannot empty its Stim home through a cache symlink', async () => {
+  writeFileSync(join(home, 'config.json'), '{}');
+  rmSync(cas, { recursive: true });
+  symlinkSync(home, cas);
+
+  const result = await clearCorruptCompilationCache({ dir: cas, line: LINE }, project);
+
+  expect(result.message).toContain('Stim did not empty it');
+  expect(readFileSync(join(home, 'config.json'), 'utf8')).toBe('{}');
 });

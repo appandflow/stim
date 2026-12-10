@@ -68,6 +68,9 @@ Gradle home, `node_modules` and Pods) live in its area for one client checkout,
 and the client's pnpm store, CocoaPods and SwiftPM caches and uploaded blobs are
 shared by that client's areas, so a worker that built the checkout or the
 project rebuilds faster than a cold one with the same free slot.
+SwiftPM keeps its compilation cache in the area's home, like Xcode. A corrupt
+cache is emptied there, never in the machine owner's Stim home
+([LLP 0014](./0014-native-builds.decision.md#swiftpm-compilation-cache)).
 
 The worker records each successful build's platform and project id (a hash of
 the client's canonical git common directory and the app's path in the

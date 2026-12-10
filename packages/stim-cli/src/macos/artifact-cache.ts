@@ -19,7 +19,7 @@ import {
 } from '../integrations/swiftpm-artifact-inputs.ts';
 import type { BuildSwiftpmArtifactQuery } from '@stim-cli/core/protocol';
 import type { MacosArtifactRecipe } from '../integrations/macos-project.ts';
-import { artifactCachePolicy, resolveOptimizations } from '../optimizations.ts';
+import { allowsSwiftpmPrefixMapping, artifactCachePolicy, resolveOptimizations } from '../optimizations.ts';
 import {
   projectSettingsContextAsync,
   resolveCacheProviderConfig,
@@ -29,6 +29,7 @@ import {
 import { packMacosArtifact, unpackMacosArtifact } from './artifact-file.ts';
 import { reidentifyBundle } from './stage.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
+import { swiftpmSupportsCompilationCache } from '../integrations/swiftpm-compilation-cache.ts';
 import { trackReportResource } from '../report-runtime.ts';
 
 async function providerCall<T>(
@@ -110,7 +111,7 @@ export interface MacosArtifactCache {
   identity(): Promise<{ hash: string; key: string }>;
   has(key: string): Promise<boolean>;
   restore(key: string, directory: string): Promise<{ bundle: string; tier: 'local' | 'provider' } | null>;
-  store(key: string, bundle: string, directory: string): Promise<void>;
+  store(key: string, bundle: string, directory: string, prefixMapped?: boolean): Promise<void>;
 }
 
 export function swiftpmArtifactCache(
@@ -122,8 +123,10 @@ export function swiftpmArtifactCache(
 ): MacosArtifactCache | undefined {
   const declaration = settingValueAt(settings, 'macos.artifactInputs');
   if (!declaration) return undefined;
-  const policy = artifactCachePolicy(resolveOptimizations(settings, context.env), true, false);
+  const optimizations = resolveOptimizations(settings, context.env);
+  const policy = artifactCachePolicy(optimizations, true, false);
   if (!policy.read) return undefined;
+  const allowPrefixMapping = allowsSwiftpmPrefixMapping(optimizations.ios);
   const activeSignal = () => runCancellationSignal(context) ?? context.signal;
   const localRoot = cacheRoot();
   const local = createFilesystemFileCache(join(localRoot, 'macos'));
@@ -159,21 +162,24 @@ export function swiftpmArtifactCache(
   const unpack = async (path: string, key: string, directory: string) => {
     const signal = activeSignal();
     const bundle = join(directory, 'Cached.app');
-    await unpackMacosArtifact(path, key, bundle, signal);
+    await unpackMacosArtifact(path, key, bundle, signal, allowPrefixMapping);
     await recipe.validateFetched(bundle, recipe.bundleId);
     await validateMacosArtifactPlatform(context, bundle, recipe.product, signal);
     return bundle;
   };
   const identity = async () => {
     const signal = activeSignal();
-    return swiftpmArtifactSnapshot(
+    const prefixMapped = allowPrefixMapping && (await swiftpmSupportsCompilationCache(context, root, true, signal));
+    const snapshot = await swiftpmArtifactSnapshot(
       root,
       declaration,
       build,
       await readSwiftpmArtifactToolchain(context, signal, root),
       context.env,
       signal,
+      prefixMapped,
     );
+    return { ...snapshot, prefixMapped };
   };
   return {
     peer: () => (policy.remote ? { inputs: swiftpmArtifactInputs(declaration), write: policy.write } : null),
@@ -228,7 +234,7 @@ export function swiftpmArtifactCache(
       await storeLocal(key, result, signal);
       return { bundle, tier: 'provider' };
     },
-    async store(key, bundle, directory) {
+    async store(key, bundle, directory, prefixMapped = false) {
       const signal = activeSignal();
       const canonical = join(directory, 'Canonical.app');
       await cp(bundle, canonical, {
@@ -243,8 +249,10 @@ export function swiftpmArtifactCache(
       await reidentifyBundle(context, canonical, recipe.bundleId);
       await recipe.validateFetched(canonical, recipe.bundleId);
       const sourcePath = join(directory, 'artifact.cache');
-      await packMacosArtifact(canonical, key, sourcePath, signal);
-      if ((await identity()).key !== key) throw new Error('SwiftPM inputs changed while the cache entry was packed.');
+      await packMacosArtifact(canonical, key, sourcePath, signal, prefixMapped);
+      const current = await identity();
+      if (current.key !== key || current.prefixMapped !== prefixMapped)
+        throw new Error('SwiftPM inputs changed while the cache entry was packed.');
       await storeLocal(key, sourcePath, signal);
       const files = await shared();
       if (!files) return;
