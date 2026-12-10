@@ -131,7 +131,7 @@ exit 1
         socket.once('error', reject);
         socket.once('connect', () =>
           socket.write(
-            `${JSON.stringify({ kind: 'cli', build: stimBuildId(dist) })}\n${JSON.stringify({ op: 'op.begin', params })}\n`,
+            `${JSON.stringify({ kind: 'cli', build: stimBuildId(dist, env.STIM_ENGINE_ROOT) })}\n${JSON.stringify({ op: 'op.begin', params })}\n`,
           ),
         );
       });

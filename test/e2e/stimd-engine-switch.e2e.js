@@ -47,7 +47,7 @@ test(
       if (changed) writeFileSync(join(dir, 'dist', 'tick-switch-fixture.mjs'), 'export {};\n');
       cpSync(join(pkg, 'package.json'), join(dir, 'package.json'));
       symlinkSync(join(pkg, 'node_modules'), join(dir, 'node_modules'), 'junction');
-      const id = stimBuildId(join(dir, 'dist'));
+      const id = stimBuildId(join(dir, 'dist'), store);
       assert.ok(id);
       renameSync(dir, join(store, id));
       return id;
