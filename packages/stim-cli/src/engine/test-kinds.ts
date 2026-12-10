@@ -282,10 +282,10 @@ function stripRedirections(words: readonly string[]): string[] {
 }
 
 function isCargoAvailabilityCheck(words: readonly string[]): boolean {
-  const [first, second, third] = words;
-  if (first === 'command' && second === '-v' && third === 'cargo') return true;
-  if (first === 'which' && second === 'cargo') return true;
-  if (first === 'type' && (second === 'cargo' || (second === '-P' && third === 'cargo'))) return true;
+  if (words.length === 3 && words[0] === 'command' && words[1] === '-v' && words[2] === 'cargo') return true;
+  if (words.length === 2 && words[0] === 'which' && words[1] === 'cargo') return true;
+  if (words.length === 2 && words[0] === 'type' && words[1] === 'cargo') return true;
+  if (words.length === 3 && words[0] === 'type' && words[1] === '-P' && words[2] === 'cargo') return true;
   return false;
 }
 
@@ -309,6 +309,16 @@ function scriptRunsCargoTests(script: string): boolean {
       continue;
     }
     const words = stripRedirections(segment.words);
+    const activeIf = ifStack.at(-1);
+    if (
+      activeIf?.branch === 'cond' &&
+      words[0] !== 'then' &&
+      words[0] !== 'elif' &&
+      words[0] !== 'else' &&
+      words[0] !== 'fi'
+    ) {
+      activeIf.cargoGuard = false;
+    }
     let idx = 0;
     while (idx < words.length) {
       const word = words[idx] ?? '';

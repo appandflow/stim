@@ -87,6 +87,11 @@ test.each([
     why: 'an env-gated if branch does not unconditionally run Rust tests',
   },
   {
+    script: 'vitest run && if command -v cargo >/dev/null && [ "$RUN_RUST" = 1 ]; then cargo test; fi',
+    expected: {},
+    why: 'a compound if condition is not a plain cargo-availability guard',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
