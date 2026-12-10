@@ -10791,7 +10791,9 @@
       "type": "string",
       "enum": [
         "claude-code",
-        "codex"
+        "codex",
+        "t3-code",
+        "antigravity"
       ]
     },
     "ArchivedBytes": {

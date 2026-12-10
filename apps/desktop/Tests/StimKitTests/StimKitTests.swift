@@ -1346,12 +1346,20 @@ import Testing
     let json = """
       [{"tool":"claude-code","sessionId":"a","cwd":"/w","title":"Fix the login bug","lastActiveAt":"2026-09-28T11:55:00.000Z",
         "openUrl":"claude://code/continue?session=local_1"},
-       {"tool":"codex","sessionId":"b","cwd":"/w","openUrl":"file:///etc/passwd"}]
+       {"tool":"codex","sessionId":"b","cwd":"/w","openUrl":"file:///etc/passwd"},
+       {"tool":"t3-code","sessionId":"t1","cwd":"/w","title":"Review PR","openUrl":"t3code://threads/env-1/t1"},
+       {"tool":"antigravity","sessionId":"ag1","cwd":"/w","openUrl":"https://example.com/ag1"}]
       """
     return try! JSONDecoder().decode([AgentSession].self, from: Data(json.utf8))
   }()
 
   struct Vectors: Decodable {
+    struct Label: Decodable {
+      var name: String
+      var session: AgentSession
+      var label: String
+    }
+
     struct Order: Decodable {
       var name: String
       var agents: [AgentSession]?
@@ -1359,6 +1367,7 @@ import Testing
       var ids: [String]
     }
 
+    var labels: [Label]
     var order: [Order]
   }
 
@@ -1367,13 +1376,28 @@ import Testing
     return try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
   }()
 
+  @Test(arguments: vectors.labels.map(\.name))
+  func labelsLikeThePhone(name: String) throws {
+    let c = try #require(Self.vectors.labels.first { $0.name == name })
+    #expect(c.session.label == c.label)
+  }
+
   @Test(arguments: vectors.order.map(\.name))
   func ordersLikeThePhone(name: String) throws {
     let c = try #require(Self.vectors.order.first { $0.name == name })
     #expect(AgentSession.associated(agents: c.agents, endedAgents: c.endedAgents).map(\.id) == c.ids)
   }
 
-  @Test func opensOnlyClaudeAndCodexLinks() {
-    #expect(agents.map(\.openURL?.absoluteString) == ["claude://code/continue?session=local_1", nil])
+  @Test func opensOnlyKnownDesktopAppLinks() {
+    #expect(
+      agents.map(\.openURL?.absoluteString)
+        == ["claude://code/continue?session=local_1", nil, "t3code://threads/env-1/t1", nil])
+    #expect(
+      agents.map(\.openHelp) == [
+        "Open this session in Claude",
+        "Open this session in Codex",
+        "Open this session in T3 Code",
+        "Open this session in Antigravity",
+      ])
   }
 }

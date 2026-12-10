@@ -1974,16 +1974,18 @@ RULES
 
   agents        [{ tool, sessionId, title?, cwd, startedAt?, lastActiveAt?,
                 pid?, openUrl?, webUrl? }]
-    tool        claude-code | codex
+    tool        claude-code | codex | t3-code | antigravity
     title       the short name the tool keeps for the session; never a
                 prompt or any conversation content
     cwd         the session's working directory, canonical
     lastActiveAt the tool's last update of the session, or the last Stim
                 command the session ran here when that is newer
     openUrl     opens the session in the Claude desktop app
-                (claude://code/continue) or the Codex app
-                (codex://threads/<id>) when that app is installed on the
-                Mac; absent for a Claude Code session started in a terminal
+                (claude://code/continue), the Codex app
+                (codex://threads/<id>), or T3 Code
+                (t3code://threads/<environmentId>/<id>) when that app is
+                installed on the Mac; absent for a Claude Code session
+                started in a terminal
     webUrl      https://claude.ai/code/<id> for a Claude Code session with
                 Remote Control connected; it opens the session in a browser
                 or the Claude mobile app
@@ -1992,14 +1994,19 @@ RULES
   path or inside it (the deepest environment wins), or is the environment's
   git worktree root. \`status --watch\` looks for sessions at most every 15
   seconds: Claude Code sessions in ~/.claude/sessions whose process runs,
-  and Codex threads in $CODEX_HOME (~/.codex) updated in the last 30
-  minutes. It caches them in $STIM_HOME/agent-sessions.json, which one-shot
-  status reads and ignores once it is 2 minutes old. Both sources are other
-  tools' internal files; a missing or changed one only drops its sessions.
+  Codex threads in $CODEX_HOME (~/.codex) updated in the last 30 minutes,
+  T3 Code threads in ~/.t3/userdata updated in the last 30 minutes, and
+  Antigravity conversations in ~/.gemini/antigravity running or updated in
+  the last 30 minutes. Sessions hosted by a T3 Code thread attribute to
+  t3-code rather than the underlying provider. It caches them in
+  $STIM_HOME/agent-sessions.json, which one-shot status reads and ignores
+  once it is 2 minutes old. All sources are other tools' internal files; a
+  missing or changed one only drops its sessions.
   \`start\`, \`ios\`, \`android\`, \`web\`, \`reload\`, \`logs\` and
-  \`worktree warm\` also record the CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID of the shell
-  that ran them, so that session is listed for 30 minutes after the command
-  even when status cannot see it, and for as long as it runs.
+  \`worktree warm\` also record T3CODE_THREAD_ID, CLAUDE_CODE_SESSION_ID,
+  CODEX_THREAD_ID, or ANTIGRAVITY_CONVERSATION_ID from the shell that ran
+  them, so that session is listed for 30 minutes after the command even
+  when status cannot see it, and for as long as it runs.
 
   When a watcher stops finding a session it found on its previous look, it
   records the session in each environment it worked in, under
@@ -2007,8 +2014,9 @@ RULES
 
   endedAgents   [{ tool, sessionId, title?, cwd, startedAt?, lastActiveAt?,
                 openUrl?, webUrl?, endedAt }], most recently ended first
-    endedAt     the last time a watcher found the session running; a Codex
-                thread ends 30 minutes after its last update
+    endedAt     the last time a watcher found the session running; a Codex,
+                T3 Code, or idle Antigravity session ends 30 minutes after
+                its last update
 
   The other fields are as the watcher last found them. A session that runs
   again is listed in agents only.

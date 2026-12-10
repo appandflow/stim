@@ -362,6 +362,8 @@ export function readBuildDetail(root: string, claimId: string): BuildDetail | nu
 export interface AgentSessionsCache {
   discoveredAt: string;
   sessions: AgentSession[];
+  /** Native provider `tool:sessionId` keys owned by a T3 Code thread (`t3-code:<id>`, or `""` when suppressed). */
+  aliases?: Record<string, string>;
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -401,25 +403,53 @@ export function endedAgentSessionOf(value: unknown): EndedAgentSession | null {
   return { ...ended, endedAt };
 }
 
-/** The workspace's agent sessions that ended within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
-export function readEndedAgentSessions(root: string, now: number): EndedAgentSession[] {
+/** One ended session record on disk, pairing the public payload with the poll time that observed the ending when recorded. */
+export interface EndedAgentRecord {
+  session: EndedAgentSession;
+  observedAt?: string;
+}
+
+/** The workspace's ended agent records within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
+export function readEndedAgentRecords(root: string, now: number): EndedAgentRecord[] {
   const entry = readJsonObject(workspaceEndedAgentsFile(root));
   if (!entry || !Array.isArray(entry.sessions)) return [];
-  return entry.sessions
-    .map(endedAgentSessionOf)
-    .filter(
-      (session): session is EndedAgentSession =>
-        session !== null && now - Date.parse(session.endedAt) <= ENDED_AGENT_RETENTION_MS,
-    )
-    .toSorted((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
+  const records: EndedAgentRecord[] = [];
+  for (const item of entry.sessions) {
+    const session = endedAgentSessionOf(item);
+    if (!session || now - Date.parse(session.endedAt) > ENDED_AGENT_RETENTION_MS) continue;
+    const rawObserved = isJsonObject(item) ? optionalString(item.observedAt) : undefined;
+    const observedAt = rawObserved && Number.isFinite(Date.parse(rawObserved)) ? rawObserved : undefined;
+    records.push(observedAt ? { session, observedAt } : { session });
+  }
+  return records.toSorted((a, b) => Date.parse(b.session.endedAt) - Date.parse(a.session.endedAt));
+}
+
+/** The workspace's agent sessions that ended within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
+export function readEndedAgentSessions(root: string, now: number): EndedAgentSession[] {
+  return readEndedAgentRecords(root, now).map((record) => record.session);
+}
+
+function aliasesOf(value: unknown): Record<string, string> | undefined {
+  if (!isJsonObject(value)) return undefined;
+  const aliases: Record<string, string> = {};
+  let count = 0;
+  for (const [key, target] of Object.entries(value)) {
+    if (key && typeof target === 'string') {
+      aliases[key] = target;
+      count += 1;
+    }
+  }
+  return count > 0 ? aliases : undefined;
 }
 
 /** The agent sessions `status --watch` last cached, or null before it cached any. */
 export function readAgentSessionsCache(): AgentSessionsCache | null {
   const entry = readJsonObject(agentSessionsCacheFile());
   if (!entry || typeof entry.discoveredAt !== 'string' || !Array.isArray(entry.sessions)) return null;
+  const aliases = aliasesOf(entry.aliases);
   return {
     discoveredAt: entry.discoveredAt,
     sessions: entry.sessions.map(agentSessionOf).filter((session): session is AgentSession => session !== null),
+    ...(aliases ? { aliases } : {}),
   };
 }

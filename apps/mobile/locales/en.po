@@ -931,6 +931,10 @@ msgstr "Android platform missing"
 msgid "Another Stim home"
 msgstr "Another Stim home"
 
+#: src/lib/agents.ts
+msgid "Antigravity"
+msgstr "Antigravity"
+
 #: src/lib/logs.ts
 msgid "App"
 msgstr "App"
@@ -4133,6 +4137,10 @@ msgstr "Sync"
 #: src/lib/settings-options.ts
 msgid "System"
 msgstr "System"
+
+#: src/lib/agents.ts
+msgid "T3 Code"
+msgstr "T3 Code"
 
 #: src/components/viewer-keyboard.tsx
 msgid "Tab"

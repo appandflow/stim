@@ -4,7 +4,18 @@ import type { AgentSession, EnvironmentState } from '@/protocol/types';
 
 /** The tool's product name; a tool this app does not know is shown by its raw name. */
 export function toolName(tool: string): string {
-  return tool === 'codex' ? t`Codex` : tool === 'claude-code' ? t`Claude Code` : tool;
+  switch (tool) {
+    case 'codex':
+      return t`Codex`;
+    case 'claude-code':
+      return t`Claude Code`;
+    case 't3-code':
+      return t`T3 Code`;
+    case 'antigravity':
+      return t`Antigravity`;
+    default:
+      return tool;
+  }
 }
 
 const startedAtOf = (agent: AgentSession) => {

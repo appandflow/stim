@@ -38,6 +38,21 @@
       "label": "Claude Code · Fix the login bug"
     },
     {
+      "name": "names T3 Code with a title",
+      "session": {
+        "tool": "t3-code",
+        "sessionId": "t1",
+        "cwd": "/w",
+        "title": "Add T3 attribution"
+      },
+      "label": "T3 Code · Add T3 attribution"
+    },
+    {
+      "name": "names Antigravity without a title",
+      "session": { "tool": "antigravity", "sessionId": "ag1", "cwd": "/w" },
+      "label": "Antigravity"
+    },
+    {
       "name": "shows an unknown tool by its raw name",
       "session": { "tool": "gemini-cli", "sessionId": "d", "cwd": "/w" },
       "label": "gemini-cli"
