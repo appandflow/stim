@@ -24,13 +24,13 @@ if (mode === 'offer') {
   const area = process.cwd();
   const privateFile = join(area, 'worker-private');
   if (mode === 'build' && !existsSync(privateFile)) writeFileSync(privateFile, 'private-pinned-value');
-  const query = mode === 'build' ? { project: input.project, sourceDigest: input.expectedFingerprint, compat: input.compat, inputs: input.macos.artifactInputs, build: { product: input.macos.product, infoPlist: input.macos.infoPlist, resources: {}, assetCatalog: null, ...(input.optimizations?.prefixMapping ? { prefixMapping: true } : {}) } } : input.query;
+  const query = mode === 'build' ? { project: input.project, sourceDigest: input.expectedFingerprint, compat: input.compat, inputs: input.macos.artifactInputs, build: { product: input.macos.product, infoPlist: input.macos.infoPlist, resources: {}, assetCatalog: null } } : input.query;
   const hash = createHash('sha256').update(JSON.stringify([query, readFileSync(privateFile, 'utf8')])).digest('hex');
   const identity = { hash, key: 'swiftpm-peer-' + hash };
   if (mode === 'swiftpm-artifact') console.log(JSON.stringify({ identity }));
   else if (mode === 'build') {
-    if (input.swiftpmCompilationCacheHome !== ${JSON.stringify(join(root, 'home'))})
-      throw new Error('SwiftPM compilation must use the host home, not the checkout home');
+    if (process.env.STIM_HOME !== join(input.area, 'home') || input.swiftpmCompilationCacheHome !== undefined)
+      throw new Error('SwiftPM compilation must use the checkout home, not the host home');
     appendFileSync(join(area, 'compiler-called'), 'compile\\n');
     mkdirSync(join(area, 'src'), { recursive: true });
     const output = join(area, 'out', input.job);
@@ -65,7 +65,7 @@ if (mode === 'offer') {
     sourceDigest: 'a'.repeat(64),
     compat: 1,
     inputs: { complete: true, ignored: [], outputs: [], localFiles: [], environment: [] },
-    build: { product: 'App', infoPlist: 'Info.plist', resources: {}, assetCatalog: null, prefixMapping: true },
+    build: { product: 'App', infoPlist: 'Info.plist', resources: {}, assetCatalog: null },
   };
   try {
     const job = await host.launch({
@@ -105,7 +105,6 @@ if (mode === 'offer') {
       ['builder', 'other-repo', query],
       ['builder', 'app-1', { ...query, sourceDigest: 'b'.repeat(64) }],
       ['builder', 'app-1', { ...query, build: { ...query.build, product: 'Other' } }],
-      ['builder', 'app-1', { ...query, build: { ...query.build, prefixMapping: undefined } }],
     ] as const)
       expect(await host.offer(client, { repo, swiftpmArtifact: changed })).toHaveProperty('result.artifact', null);
     expect(await session.cachedArtifact({ repo: 'app-1', artifact })).toHaveProperty('error.code', 'bad-request');

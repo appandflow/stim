@@ -1505,7 +1505,6 @@ export interface BuildSwiftpmArtifactQueryBase {
     /** @maxProperties 256 */
     resources: Record<string, string>;
     assetCatalog: NonEmptyString | null;
-    prefixMapping?: true;
   };
 }
 

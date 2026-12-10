@@ -84,44 +84,13 @@ test('a cache path Stim never registered is left alone', async () => {
   expect(readdirSync(other)).toEqual(['keep']);
 });
 
-test('worker recovery records a cleared shared cache in the host GC log', async () => {
-  const workerHostHome = join(home, 'worker-host');
-  const workerCache = sharedCompilationCache(workerHostHome);
-  const manifest = join(workerHostHome, 'caches.json');
-  mkdirSync(workerCache, { recursive: true });
-  writeFileSync(join(workerCache, 'damaged'), 'x');
-  register({ dir: workerCache, prune: 'atomic' }, manifest);
+test.skipIf(process.platform === 'win32')('recovery cannot empty its Stim home through a cache symlink', async () => {
+  writeFileSync(join(home, 'config.json'), '{}');
+  rmSync(cas, { recursive: true });
+  symlinkSync(home, cas);
 
-  const result = await clearCorruptCompilationCache({ dir: workerCache, line: LINE }, project, {
-    platform: 'macos',
-    manifest,
-  });
+  const result = await clearCorruptCompilationCache({ dir: cas, line: LINE }, project);
 
-  expect(result.message).toContain('Stim emptied it');
-  expect(readdirSync(workerCache)).toEqual([]);
-  expect(records(gcLogFile(workerHostHome))).toEqual([
-    expect.objectContaining({ target: workerCache, event: 'maintenance_action', via: 'macos build' }),
-  ]);
+  expect(result.message).toContain('Stim did not empty it');
+  expect(readFileSync(join(home, 'config.json'), 'utf8')).toBe('{}');
 });
-
-test.skipIf(process.platform === 'win32')(
-  'worker recovery cannot empty the host home via a registered cache symlink',
-  async () => {
-    const workerHostHome = join(home, 'worker-host');
-    const workerCache = sharedCompilationCache(workerHostHome);
-    const manifest = join(workerHostHome, 'caches.json');
-    mkdirSync(workerCache, { recursive: true });
-    register({ dir: workerCache, prune: 'atomic' }, manifest);
-    writeFileSync(join(workerHostHome, 'config.json'), '{}');
-    rmSync(workerCache, { recursive: true });
-    symlinkSync(workerHostHome, workerCache);
-
-    const result = await clearCorruptCompilationCache({ dir: workerCache, line: LINE }, project, {
-      platform: 'macos',
-      manifest,
-    });
-
-    expect(result.message).toContain('Stim did not empty it');
-    expect(readFileSync(join(workerHostHome, 'config.json'), 'utf8')).toBe('{}');
-  },
-);

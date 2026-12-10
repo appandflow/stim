@@ -6,7 +6,7 @@ import { swiftpmArtifactCache } from '../macos/artifact-cache.ts';
 import { resolveBundleExtras, setBundleName, stageBundle, validateInfoPlist } from '../macos/stage.ts';
 import { logLines, type NdjsonWriter } from '../ndjson.ts';
 import { macosToolchainAsync } from '../engine/toolchain.ts';
-import { resolveOptimizations, swiftpmArtifactPrefixMapping } from '../optimizations.ts';
+import { resolveOptimizations } from '../optimizations.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
 import { configDir, type StimContext } from '@stim-cli/core';
@@ -114,7 +114,6 @@ export function swiftpmMacosProject(root: string): MacosProject {
       recipe.cache = swiftpmArtifactCache(context, root, settings, recipe, {
         product,
         infoPlist,
-        ...swiftpmArtifactPrefixMapping(optimizations),
         resources: Object.fromEntries(
           Object.entries(extras.resources).map(([destination, source]) => [destination, relative(root, source)]),
         ),

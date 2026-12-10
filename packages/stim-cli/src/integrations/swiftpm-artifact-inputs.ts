@@ -26,7 +26,6 @@ interface SwiftpmArtifactBuild {
   infoPlist: string;
   resources: Record<string, string>;
   assetCatalog: string | null;
-  prefixMapping?: true;
 }
 
 export interface SwiftpmArtifactToolchain {

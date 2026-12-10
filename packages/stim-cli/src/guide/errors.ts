@@ -189,11 +189,10 @@ the code, never on the message.`,
   leaves the cache alone, because that build may be using it, and the message
   says so. Once nothing else is building, run the same command again: Stim
   empties the damaged cache itself when the compiler reports it corrupt.
-  A build on a build worker gets the same handling on the worker, which
-  empties the cache that the build used. With --remote-build <machine> the
-  build fails with the worker's message; otherwise it can fall
-  back to building here, and the fallback line names this code. Xcode builds
-  run outside Stim take no claim, so a cache they share is not guarded.`,
+  Recovery on a worker empties only that checkout's cache and logs it in that
+  checkout's Stim home. With --remote-build <machine> the build fails with
+  the worker's message. Auto or remote can fall back here and name this code.
+  Xcode builds outside Stim take no claim, so a cache they share is not guarded.`,
     },
     STIM_CLAIM_REFUSED: {
       summary: 'an ownership claim blocks the operation; inspect its holder before removing an unresolved claim',

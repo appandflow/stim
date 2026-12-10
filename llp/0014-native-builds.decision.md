@@ -120,21 +120,24 @@ Mac is available.
 ## SwiftPM compilation cache
 
 Local and offloaded `stim macos` builds use SwiftPM's build-cache options when
-the selected `swift build` advertises them (introduced in SwiftPM 6.5). They
-share the existing compilation CAS on the machine that compiles. SwiftPM maps
-the package and build paths for cross-worktree reuse and still keeps incremental
-outputs in each build's scratch directory. Worker dependency downloads still
-use the client's SwiftPM cache, and `swift` keeps its ambient `TMPDIR` so its
-global locks agree with other invocations.
+the selected `swift build` advertises them (introduced in SwiftPM 6.5).
+Local worktrees share the registered `$STIM_HOME/compilation-cache.noindex`.
+As with Xcode, an offloaded build uses and recovers only the compilation cache
+in its worker checkout's Stim home. Each build keeps its incremental outputs
+in its scratch directory. Workers still share SwiftPM downloads per client,
+and `swift` keeps its ambient `TMPDIR` so its global locks agree with other
+invocations.
 
 Stim leaves older SwiftPM invocations unchanged: forwarding the low-level
 compiler flags to the default Swift Build backend fails on Swift 6.4
 ([swift-package-manager#10562](https://github.com/swiftlang/swift-package-manager/issues/10562)).
 On supported toolchains the existing `optimizations.ios.compilationCache` and
 `optimizations.ios.swiftCompilationCache` opt-outs disable Stim's SwiftPM
-caching, and `optimizations.ios.prefixMapping` controls path mapping. The
-mapped paths also appear in `#filePath`; opt out of mapping if the app reads
-from its source paths. The artifact cache remains independent.
+caching. Use `optimizations.ios.prefixMapping` to control path mapping for
+compilation reuse across worktrees. Mapped paths also appear in `#filePath`. Opt out of mapping
+if the app reads from its source paths. The completed app key does not include
+mapping because completed app reuse already excludes apps that need their
+original source paths.
 
 Maintainer decision: "Can u file and build the feats", 2026-12-09
 ([#7272](https://github.com/appandflow/stim/issues/7272)). The capability gate,

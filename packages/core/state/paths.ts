@@ -128,12 +128,12 @@ export function emulatorLogFile(projectRoot: string): string {
 }
 
 /** The `*.noindex` paths of the shared compilation cache and the shared ccache, whichever name each folder has now. */
-export function sharedNoindexCaches(home: string = configDir()): [compilationCache: string, ccache: string] {
-  return [join(home, `compilation-cache${NOINDEX_SUFFIX}`), join(home, `ccache${NOINDEX_SUFFIX}`)];
+export function sharedNoindexCaches(): [compilationCache: string, ccache: string] {
+  return [join(configDir(), `compilation-cache${NOINDEX_SUFFIX}`), join(configDir(), `ccache${NOINDEX_SUFFIX}`)];
 }
 
-export function sharedCompilationCache(home?: string): string {
-  return noindexDir(sharedNoindexCaches(home)[0]);
+export function sharedCompilationCache(): string {
+  return noindexDir(sharedNoindexCaches()[0]);
 }
 
 export function sharedCcache(): string {
@@ -291,12 +291,12 @@ export function discoveryCensusFile(): string {
   return join(maintenanceDir(), 'discovery-census.json');
 }
 
-export function gcLogDir(home: string = configDir()): string {
-  return join(home, 'gc');
+export function gcLogDir(): string {
+  return join(configDir(), 'gc');
 }
 
-export function gcLogFile(home?: string): string {
-  return join(gcLogDir(home), 'gc.ndjson');
+export function gcLogFile(): string {
+  return join(gcLogDir(), 'gc.ndjson');
 }
 
 /** The gc mark of the checkout at the canonical path `root`, one file per root. */

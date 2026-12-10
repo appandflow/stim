@@ -1,5 +1,3 @@
-import { dirname } from 'node:path';
-import { gcLogFile, loadConfig } from '@stim-cli/core/state';
 import { emptyCaches, planCacheEmptying } from '../commands/gc/caches.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import type { GcResult } from '../commands/gc/results.ts';
@@ -10,11 +8,9 @@ import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 
 export const COMPILATION_CACHE_CORRUPT = 'STIM_COMPILATION_CACHE_CORRUPT';
 
-async function emptyCompilationCache(dir: string, manifest?: string): Promise<string | null> {
+async function emptyCompilationCache(dir: string): Promise<string | null> {
   const results: GcResult[] = [];
-  const cache = discoverCaches(undefined, undefined, manifest).find(
-    (candidate) => canonicalPath(candidate.dir) === canonicalPath(dir),
-  );
+  const cache = discoverCaches().find((candidate) => canonicalPath(candidate.dir) === canonicalPath(dir));
   if (cache?.source !== 'registered' || cache.prune !== 'atomic')
     return `${dir} is not a registered cache Stim empties whole`;
   const [planned] = planCacheEmptying([cache], true);
@@ -36,15 +32,9 @@ function recordInMaintenanceLog(
   msg: string,
   fields: Record<string, unknown>,
   cleared: boolean,
-  home?: string,
 ) {
   try {
-    const logger = maintenanceLogger(
-      resolveMaintenanceSettings(loadConfig(home)),
-      `build-${process.pid}`,
-      `${platform} build`,
-      gcLogFile(home),
-    );
+    const logger = maintenanceLogger(resolveMaintenanceSettings(), `build-${process.pid}`, `${platform} build`);
     try {
       logger.write(cleared ? 'maintenance_action' : 'maintenance_failure', cleared ? 'info' : 'warn', msg, {
         ...fields,
@@ -63,20 +53,19 @@ function recordInMaintenanceLog(
 export async function clearCorruptCompilationCache(
   corruption: CompilationCacheCorruption,
   workspace: string,
-  { platform = 'ios', manifest }: { platform?: 'ios' | 'macos'; manifest?: string } = {},
+  { platform = 'ios' }: { platform?: 'ios' | 'macos' } = {},
 ): Promise<{ code: typeof COMPILATION_CACHE_CORRUPT; message: string; remedy: string }> {
   const { dir, line } = corruption;
-  const home = manifest === undefined ? undefined : dirname(manifest);
   let blocked: string | null;
   try {
-    blocked = await emptyCompilationCache(dir, manifest);
+    blocked = await emptyCompilationCache(dir);
   } catch (error) {
     blocked = error instanceof Error ? error.message : String(error);
   }
   const fields = { target: dir, category: 'compilation-cache', reason: line, ...(blocked ? { blocked } : {}) };
   if (blocked) {
     const message = `The shared compilation cache at ${dir} is corrupt (the compiler reported: ${line}). Stim did not empty it: ${blocked}.`;
-    recordInMaintenanceLog(workspace, platform, message, fields, false, home);
+    recordInMaintenanceLog(workspace, platform, message, fields, false);
     return {
       code: COMPILATION_CACHE_CORRUPT,
       message,
@@ -85,7 +74,7 @@ export async function clearCorruptCompilationCache(
     };
   }
   const message = `The shared compilation cache at ${dir} was corrupt (the compiler reported: ${line}). Stim emptied it.`;
-  recordInMaintenanceLog(workspace, platform, message, fields, true, home);
+  recordInMaintenanceLog(workspace, platform, message, fields, true);
   return {
     code: COMPILATION_CACHE_CORRUPT,
     message,

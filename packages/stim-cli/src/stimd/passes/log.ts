@@ -43,12 +43,8 @@ function machineRecord({ pass, trigger, ...rest }: MaintenanceRecord): GcLogEntr
   return { ...rest, src: 'gc', runId: pass, trigger: 'maintenance', via: trigger };
 }
 
-export function maintenanceLogger(
-  settings: MaintenanceSettings,
-  pass: string,
-  trigger: string,
-  file: string = gcLogFile(),
-): MaintenanceLogger {
+export function maintenanceLogger(settings: MaintenanceSettings, pass: string, trigger: string): MaintenanceLogger {
+  const file = gcLogFile();
   const writer = openRetainedLog(file, settings);
   return {
     write(

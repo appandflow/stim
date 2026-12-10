@@ -41,16 +41,13 @@ export function swiftpmArtifactQuery(value: unknown): BuildSwiftpmArtifactQuery 
       (name): name is string => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name),
     ) ||
     !isJsonObject(build) ||
-    Object.keys(build).some(
-      (key) => !['product', 'infoPlist', 'resources', 'assetCatalog', 'prefixMapping'].includes(key),
-    ) ||
+    Object.keys(build).some((key) => !['product', 'infoPlist', 'resources', 'assetCatalog'].includes(key)) ||
     typeof build.product !== 'string' ||
     !/^[A-Za-z0-9_.-]{1,100}$/.test(build.product) ||
     !path(build.infoPlist) ||
     !isJsonObject(build.resources) ||
     Object.keys(build.resources).length > 256 ||
-    (build.assetCatalog !== null && !path(build.assetCatalog)) ||
-    (build.prefixMapping !== undefined && build.prefixMapping !== true)
+    (build.assetCatalog !== null && !path(build.assetCatalog))
   )
     return null;
   const resourceEntries: [string, string][] = [];
@@ -74,7 +71,6 @@ export function swiftpmArtifactQuery(value: unknown): BuildSwiftpmArtifactQuery 
       infoPlist: build.infoPlist,
       resources: Object.fromEntries(resourceEntries),
       assetCatalog: build.assetCatalog,
-      ...(build.prefixMapping === true ? { prefixMapping: true } : {}),
     },
   };
 }

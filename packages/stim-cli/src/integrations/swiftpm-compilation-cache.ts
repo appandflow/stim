@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { sharedCompilationCache } from '@stim-cli/core/state';
 import { shareCompilationCache } from '../cache/cache-claim.ts';
@@ -14,14 +13,12 @@ import { releaseClaim } from '../ownership-claim.ts';
 export async function compileSwiftpm({
   context,
   root,
-  cacheHome = context.home,
   optimizations,
   note,
   build,
 }: {
   context: StimContext;
   root: string;
-  cacheHome?: string;
   optimizations?: Optimizations['ios'] | null;
   note: (line: string) => void;
   build: (args: string[], onLine?: (line: string) => void) => Promise<unknown>;
@@ -48,8 +45,7 @@ export async function compileSwiftpm({
     return;
   }
 
-  const dir = sharedCompilationCache(cacheHome);
-  const manifest = join(cacheHome, 'caches.json');
+  const dir = sharedCompilationCache();
   const shared = await shareCompilationCache({ dir, projectRoot: root, platform: 'macos', note, signal });
   if ('failure' in shared) throw Object.assign(new Error(shared.failure.message), shared.failure);
   const { claim } = shared;
@@ -57,16 +53,13 @@ export async function compileSwiftpm({
   try {
     try {
       declareSpawnsOn(context, claim);
-      register(
-        {
-          dir,
-          registeredBy: root,
-          name: 'Xcode compilation cache',
-          prune: 'atomic',
-          note: 'shared Xcode compilation cache',
-        },
-        manifest,
-      );
+      register({
+        dir,
+        registeredBy: root,
+        name: 'Xcode compilation cache',
+        prune: 'atomic',
+        note: 'shared Xcode compilation cache',
+      });
       await build(['--enable-build-caching', '--build-cache-path', dir, prefixMapping], (line) => {
         if (!corruption && COMPILATION_CACHE_CORRUPTION.test(line)) corruption = line.trim();
       });
@@ -78,7 +71,7 @@ export async function compileSwiftpm({
     signal.throwIfAborted();
     const line = corruption;
     if (!line) throw error;
-    const report = await clearCorruptCompilationCache({ dir, line }, root, { platform: 'macos', manifest });
+    const report = await clearCorruptCompilationCache({ dir, line }, root, { platform: 'macos' });
     throw Object.assign(new Error(report.message), report);
   }
 }

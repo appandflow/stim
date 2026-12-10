@@ -80,7 +80,7 @@ import {
   type PackageManager,
 } from '../../engine/test-run.ts';
 import { logLines, parseNdjsonText, type NdjsonWriter } from '../../ndjson.ts';
-import { swiftpmArtifactPrefixMapping, type Optimizations } from '../../optimizations.ts';
+import type { Optimizations } from '../../optimizations.ts';
 import { isReleaseConfiguration, podAction } from '../../commands/ios/support.ts';
 import type { AndroidBuildOptions } from '../../offload/client.ts';
 import { workerToolchain } from '../../offload/toolchain.ts';
@@ -180,7 +180,6 @@ interface WorkerJob extends Pick<
     artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
   } | null;
   swiftpmCache: string;
-  swiftpmCompilationCacheHome?: string;
   project: string;
   isExpo: boolean;
   configuration: string | null;
@@ -1977,7 +1976,6 @@ async function compileMacos(
               infoPlist: options.infoPlist,
               resources: options.resources ?? {},
               assetCatalog: options.assetCatalog ?? null,
-              ...swiftpmArtifactPrefixMapping(job.optimizations),
             },
           }
         : null;
@@ -1996,7 +1994,6 @@ async function compileMacos(
       await compileSwiftpm({
         context,
         root,
-        cacheHome: job.swiftpmCompilationCacheHome,
         optimizations: job.optimizations,
         note: (line) => note('build', line),
         build: (cacheArgs, onLine) =>

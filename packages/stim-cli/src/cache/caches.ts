@@ -210,17 +210,12 @@ async function jestCacheAsync(): Promise<CacheDescriptor | null> {
   }
 }
 
-function cachesWith(
-  env: NodeJS.ProcessEnv,
-  cwd: string,
-  manifest: string | undefined,
-  ...tmp: (CacheDescriptor | null)[]
-): CacheDescriptor[] {
+function cachesWith(env: NodeJS.ProcessEnv, cwd: string, ...tmp: (CacheDescriptor | null)[]): CacheDescriptor[] {
   const gradle = gradleBuildCache(env, cwd);
   const gradleDir = gradle ? canonicalCacheDir(gradle.dir) : null;
   const registered = protectNestedMetroAncestors(
     suppressLegacyMetroAncestors(
-      registeredCaches(manifest).map((c): CacheDescriptor =>
+      registeredCaches().map((c): CacheDescriptor =>
         Object.assign({}, c, {
           name: c.name ?? c.dir,
           note: c.note ?? 'registered',
@@ -236,12 +231,8 @@ function cachesWith(
   return distinguishSharedNames(mergeCacheDescriptors([...registered, ...detected], gradleDir));
 }
 
-export function discoverCaches(
-  env: NodeJS.ProcessEnv = process.env,
-  cwd: string = process.cwd(),
-  manifest?: string,
-): CacheDescriptor[] {
-  return cachesWith(env, cwd, manifest, metroFileMaps(), jestCache());
+export function discoverCaches(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): CacheDescriptor[] {
+  return cachesWith(env, cwd, metroFileMaps(), jestCache());
 }
 
 /** `discoverCaches` without blocking the event loop. */
@@ -249,7 +240,7 @@ export async function discoverCachesAsync(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): Promise<CacheDescriptor[]> {
-  return cachesWith(env, cwd, undefined, await metroFileMapsAsync(), await jestCacheAsync());
+  return cachesWith(env, cwd, await metroFileMapsAsync(), await jestCacheAsync());
 }
 
 function distinguishSharedNames(caches: CacheDescriptor[]): CacheDescriptor[] {

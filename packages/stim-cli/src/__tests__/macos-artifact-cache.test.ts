@@ -63,7 +63,7 @@ test('disabling remote artifact caching keeps local reuse and disables peer inve
   expect(cache?.peer?.()).toBeNull();
 });
 
-test('turning off SwiftPM path mapping does not restore a completed mapped app', async () => {
+test('turning off SwiftPM path mapping preserves the completed app key', async () => {
   const executor = getExecutor();
   setExecutor({
     ...executor,
@@ -78,7 +78,7 @@ test('turning off SwiftPM path mapping does not restore a completed mapped app',
   const unmapped = (await project.prepare(testContext(), { macos, optimizations: { ios: { prefixMapping: false } } }))
     .cache;
   assert(mapped && unmapped);
-  expect((await mapped.identity()).key).not.toBe((await unmapped.identity()).key);
+  expect((await mapped.identity()).key).toBe((await unmapped.identity()).key);
 });
 
 test.skipIf(process.platform === 'win32')('a provider hit becomes a managed reusable local cache entry', async () => {
