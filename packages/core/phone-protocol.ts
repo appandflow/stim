@@ -171,6 +171,7 @@ export type PhoneEnvironmentState = Omit<
   | 'physicalDevices'
   | 'lastBuilds'
   | 'builds'
+  | 'tests'
   | 'agents'
   | 'endedAgents'
   | 'logs'
@@ -188,6 +189,7 @@ export type PhoneEnvironmentState = Omit<
   physicalDevices?: PhonePhysicalDeviceState[];
   lastBuilds?: Partial<Record<string, PhoneLastBuild>>;
   builds?: Partial<Record<string, PhoneBuildHistoryEntry[]>>;
+  tests?: PhoneTestRunEntry[];
   agents?: PhoneAgentSession[];
   endedAgents?: PhoneEndedAgentSession[];
   build?: PhoneBuildReport | null;
@@ -222,6 +224,11 @@ export type PhoneStatusUsage = Omit<Wire.UsageHistory, 'devices'> & {
   devices: (Omit<Wire.DeviceUsageSeries, 'kind'> & { kind: string })[];
 };
 export type PhoneBuildResult = string;
+export type PhoneTestRunStatus = string;
+export type PhoneTestRunEntry = Omit<State.TestRunEntry, 'status' | 'placement'> & {
+  status: PhoneTestRunStatus;
+  placement: string;
+};
 export type PhoneBuildHistoryEntry = Omit<
   State.BuildHistoryEntry,
   keyof State.LastBuildReport | 'result' | 'phases' | 'configuration' | 'cacheKey'
@@ -611,6 +618,8 @@ export type {
   PhoneWorkspaceDisk as WorkspaceDisk,
   PhoneStatusUsage as StatusUsage,
   PhoneBuildResult as BuildResult,
+  PhoneTestRunStatus as TestRunStatus,
+  PhoneTestRunEntry as TestRunEntry,
   PhoneBuildHistoryEntry as BuildHistoryEntry,
   PhoneLastBuild as LastBuild,
   PhoneBuildDiagnostic as BuildDiagnostic,

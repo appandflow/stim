@@ -29,6 +29,34 @@ public enum PhoneApp {
         : "Allow the missing access any time from Stim's Native App Viewer menu or System Settings, then relaunch Stim if the preview stays blank.\(phone)"
     }
 
+    public static func stimHostPermissionsBanner(hostName: String, phoneApp: Bool) -> String {
+      let viewers = phoneApp ? "Phone and remote viewing" : "Remote viewing"
+      return
+        "\(viewers) runs through \(hostName), which needs its own macOS permissions separately from Stim Desktop."
+    }
+
+    public static func stimHostScreenPermissionUse(hostName: String, phoneApp: Bool) -> String {
+      let viewers = phoneApp ? "your paired phone and remote viewers" : "remote viewers"
+      return "Lets \(hostName) stream macOS app windows to \(viewers)."
+    }
+
+    public static func stimHostControlPermissionUse(hostName: String, phoneApp: Bool) -> String {
+      let viewers = phoneApp ? "phone and remote viewers" : "remote viewers"
+      return "Lets \(hostName) click, scroll and type in the app's window, and bring it forward for \(viewers)."
+    }
+
+    public static func stimHostPermissionDone(allowed: Bool, phoneApp: Bool) -> String {
+      let viewer = phoneApp ? "the phone or remote viewer" : "the remote viewer"
+      return allowed
+        ? "Reconnect \(viewer) to start streaming."
+        : "Allow the missing access any time from Settings > Connections or System Settings, then reconnect \(viewer)."
+    }
+
+    public static func stimHostPermissionWarning(hostName: String, permission: String, phoneApp: Bool) -> String {
+      let viewers = phoneApp ? "phones and remote viewers" : "remote viewers"
+      return "\(hostName) needs \(permission) to stream macOS apps to \(viewers)."
+    }
+
     public static func viewerAppError(phoneApp: Bool) -> String {
       phoneApp
         ? "This is the viewer app. View its window from another Stim Desktop instance or your phone."

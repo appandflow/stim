@@ -26,6 +26,29 @@ import Testing
     #expect(running.isRunning && running.dnsName == "mac.tail1.ts.net")
   }
 
+  @Test func decodesServerHealthHostAppWhenPresentNullOrAbsent() throws {
+    let withHost = try StimServerCLI.decoder.decode(
+      ServerHealth.self,
+      from: Data(
+        #"{"server":"stim-server","name":"Mac","version":"1","stim":"1","protocol":2,"stimHome":"/Users/me/.stim","tailscale":{"state":"running"},"host":{"name":"Stim Host","screenRecording":false,"accessibility":true}}"#
+          .utf8))
+    #expect(withHost.host == .init(name: "Stim Host", screenRecording: false, accessibility: true))
+
+    let withNullHost = try StimServerCLI.decoder.decode(
+      ServerHealth.self,
+      from: Data(
+        #"{"server":"stim-server","name":"Mac","version":"1","stim":"1","protocol":2,"stimHome":"/Users/me/.stim","tailscale":{"state":"running"},"host":null}"#
+          .utf8))
+    #expect(withNullHost.host == nil)
+
+    let withoutHost = try StimServerCLI.decoder.decode(
+      ServerHealth.self,
+      from: Data(
+        #"{"server":"stim-server","name":"Mac","version":"1","stim":"1","protocol":2,"stimHome":"/Users/me/.stim","tailscale":{"state":"running"}}"#
+          .utf8))
+    #expect(withoutHost.host == nil)
+  }
+
   @Test func decodesReadyHealthWithStartupAndLegacyHealth() throws {
     for startup in [
       "", #","startup":{"state":"ready"}"#, #","startup":{"state":"pending"}"#,

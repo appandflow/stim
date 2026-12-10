@@ -51,6 +51,7 @@ import {
   type LastBuildReport,
   type ProjectRecord,
   type StatusPayload,
+  type TestRunEntry,
   archiveRoot,
   readArchives,
   type ArchivedWorkspace,
@@ -436,6 +437,7 @@ export function renderStatus(
       out.push(state.build.state === 'running' ? line : chalk.yellow(line));
     }
     out.push(...lastBuildsLines(state.lastBuilds));
+    out.push(...testRunLines(state.tests));
     if (state.worktree?.git) out.push(chalk.dim(`  git: ${gitSummaryText(state.worktree.git)}`));
     for (const agent of state.agents ?? []) out.push(chalk.dim(`  agent: ${agentLine(agent)}`));
     if (state.logs) {
@@ -712,6 +714,29 @@ function orphanWorktreeLine(w: WorktreeFacts): string {
 function lastBuildsLines(reports: EnvironmentState['lastBuilds']): string[] {
   const texts = Object.values(reports ?? {}).map(lastBuildText);
   return texts.length ? [chalk.dim(`  last build: ${texts.join(', ')}`)] : [];
+}
+
+function testRunLines(tests: EnvironmentState['tests']): string[] {
+  if (!tests?.length) return [];
+  const running = tests.filter((entry) => entry.status === 'running');
+  if (running.length > 0) {
+    return running.map((entry) => {
+      const label = entry.kind ?? entry.runner ?? entry.command;
+      const where = entry.placement === 'remote' && entry.machine ? ` on ${entry.machine}` : '';
+      return `  test: ${label} ${chalk.cyan('running')}${where} ${chalk.dim(`(${entry.command})`)}`;
+    });
+  }
+  const latest = tests[0];
+  if (!latest) return [];
+  return [chalk.dim(`  last test: ${testRunText(latest)}`)];
+}
+
+function testRunText(entry: TestRunEntry): string {
+  const label = entry.kind ?? entry.runner ?? entry.command;
+  const took = entry.durationMs === null ? '' : ` in ${formatDuration(entry.durationMs)}`;
+  const where = entry.placement === 'remote' && entry.machine ? ` on ${entry.machine}` : '';
+  const code = entry.status === 'failed' && entry.exitCode !== null ? ` (exit ${entry.exitCode})` : '';
+  return `${label} ${entry.status}${code}${took}${where}`;
 }
 
 function lastBuildText(report: LastBuildReport): string {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { constants, availableParallelism, loadavg } from 'node:os';
 import { basename } from 'node:path';
 import chalk from 'chalk';
@@ -40,11 +41,20 @@ import {
   testSaturation,
   type TestSlotHandle,
 } from '../engine/test-slots.ts';
+import {
+  ensureTestWorkspaceRegistered,
+  formatTestCommand,
+  inferTestRunner,
+  removeWorkspaceTestRun,
+  resolveTestWorkspaceRoot,
+  upsertWorkspaceTestRun,
+  upsertWorkspaceTestRunAsync,
+} from '../engine/test-history.ts';
 import { getExecutor } from '../exec.ts';
 import { runRemoteTest, testPlacement } from '../offload/test-client.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 import { groupExitBudgetMs, waitForGroupExit } from '../process-group-exit.ts';
-import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';
+import { captureProcessIdentity, captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 
 const note = (context: StimContext, text: string) => context.output('stderr', `${phaseLine('test', text)}\n`);
 
@@ -469,6 +479,81 @@ async function runResolvedTest(
       exit: refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote local.'),
     };
   if (placement.where === 'local' && placement.note) note(context, placement.note);
+  const workspaceRoot = resolveTestWorkspaceRoot(cwd, dir);
+  const runId = randomUUID();
+  let runStartedMs = started;
+  let startedAt = new Date(started).toISOString();
+  const runner = inferTestRunner(argv, script);
+  const command = formatTestCommand(argv, { script, manager, kind });
+  const owner = { pid: process.pid, processToken: captureProcessToken(process.pid) };
+  let recorded = false;
+  let finalized = false;
+  let currentPlacement: 'local' | 'remote' = 'local';
+  let currentMachine: string | null = null;
+
+  const markRunning = async (mode: 'local' | 'remote', machine: string | null): Promise<void> => {
+    if (!workspaceRoot) return;
+    currentPlacement = mode;
+    currentMachine = machine;
+    runStartedMs = Date.now();
+    startedAt = new Date(runStartedMs).toISOString();
+    try {
+      await ensureTestWorkspaceRegistered(workspaceRoot, context.signal);
+      await upsertWorkspaceTestRunAsync(
+        workspaceRoot,
+        {
+          id: runId,
+          kind,
+          runner,
+          command,
+          status: 'running',
+          placement: mode,
+          machine,
+          startedAt,
+          finishedAt: null,
+          durationMs: null,
+          exitCode: null,
+          owner,
+        },
+        context.signal,
+      );
+      recorded = true;
+    } catch {}
+  };
+
+  const markFinished = (
+    status: 'passed' | 'failed' | 'cancelled',
+    exitCode: number | null,
+    errorTail: string | null = null,
+  ): void => {
+    if (!workspaceRoot || !recorded || finalized) return;
+    finalized = true;
+    try {
+      upsertWorkspaceTestRun(workspaceRoot, {
+        id: runId,
+        kind,
+        runner,
+        command,
+        status,
+        placement: currentPlacement,
+        machine: currentMachine,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        durationMs: Math.max(0, Date.now() - runStartedMs),
+        exitCode,
+        ...(errorTail !== null ? { errorTail } : {}),
+      });
+    } catch {}
+  };
+
+  const clearPending = (): void => {
+    if (!workspaceRoot || !recorded || finalized) return;
+    recorded = false;
+    try {
+      removeWorkspaceTestRun(workspaceRoot, runId);
+    } catch {}
+  };
+
   if (placement.where === 'remote') {
     const remote = await runRemoteTest(
       context,
@@ -476,14 +561,22 @@ async function runResolvedTest(
       { argv, dir, script, manager, extra, ...(kind ? { kind } : {}) },
       (text) => note(context, text),
       placement.note,
+      (machine) => markRunning('remote', machine),
     );
-    if (context.signal.aborted) return { status: 'ran', exit: 1 };
+    if (context.signal.aborted) {
+      markFinished('cancelled', 1);
+      return { status: 'ran', exit: 1 };
+    }
     if ('exit' in remote) {
+      currentPlacement = 'remote';
+      currentMachine = remote.machine;
+      markFinished(remote.exit === 0 ? 'passed' : 'failed', remote.exit, remote.errorTail);
       debugLog.log('test_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
       note(context, `${program} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
       return { status: 'ran', exit: remote.exit };
     }
-    if (!placement.fallback)
+    clearPending();
+    if (!placement.fallback) {
       return {
         status: 'ran',
         exit: refusal(
@@ -493,6 +586,7 @@ async function runResolvedTest(
           'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
         ),
       };
+    }
     if (!(remote.unapproved && placementWord(selected) === 'auto'))
       note(context, `no remote machine took the test run (${remote.failure}); running here`);
   }
@@ -560,17 +654,30 @@ async function runResolvedTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
+    if (context.signal.aborted) return { status: 'ran', exit: 1 };
+    await markRunning('local', null);
+    if (context.signal.aborted) {
+      markFinished('cancelled', 1);
+      return { status: 'ran', exit: 1 };
+    }
     const result = await runCommand(context, plan.argv, dir, { ...runnerEnv, ...plan.env }, slot !== undefined);
     retain = result.survivors;
     signal = result.signal;
     exit = signal ? 128 + (constants.signals[signal] ?? 0) : (result.code ?? 1);
+    const cancelled = context.signal.aborted || signal === 'SIGINT' || signal === 'SIGTERM' || signal === 'SIGHUP';
+    markFinished(cancelled ? 'cancelled' : exit === 0 ? 'passed' : 'failed', exit);
   } catch (error) {
+    if (recorded && !finalized) {
+      if (context.signal.aborted) markFinished('cancelled', 1);
+      else clearPending();
+    }
     if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (!error.code.startsWith('STIM_')) throw error;
     const remedy =
       'remedy' in error && typeof error.remedy === 'string' ? error.remedy : 'stim guide lifecycle concurrency';
     return { status: 'ran', exit: refusal(context, error.code, error.message, remedy) };
   } finally {
+    if (recorded && !finalized) markFinished('cancelled', null);
     releaseTestSlot(slot, retain);
   }
   debugLog.log('test_exit', { exit, signal, ms: Date.now() - started });

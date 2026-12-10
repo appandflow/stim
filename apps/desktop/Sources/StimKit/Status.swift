@@ -48,6 +48,8 @@ public struct Capacity: Decodable, Sendable {
   public var overCapacity: Bool
   /// `concurrency.maxBuilds` usage; present only while that cap is set.
   public var builds: BuildSlots?
+  /// `concurrency.maxTests` usage; present only while a `stim test` run holds a test slot.
+  public var tests: BuildSlots?
   /// `concurrency.maxDevices` usage; present only while that cap is set.
   public var devices: DeviceSlots?
   /// `concurrency.maxIosDevices` and `concurrency.maxAndroidDevices` usage; each is present only while its cap is set.

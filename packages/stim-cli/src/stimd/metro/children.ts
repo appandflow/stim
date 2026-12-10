@@ -70,6 +70,7 @@ import {
   METRO_RUN_ACCEPT,
   readOutputTail,
   tailChildOutput,
+  truncateOutputLine,
   type ChildOutput,
   type MetroRunMessage,
   type OutputTail,
@@ -304,7 +305,7 @@ function answer(child: MetroChild, state = 'running'): Answer {
 }
 
 function lastLine(file: string): string {
-  return readOutputTail(file, 1).at(-1)?.trim() ?? '';
+  return truncateOutputLine(readOutputTail(file, 1).at(-1)?.trim() ?? '');
 }
 
 function launchOf(details: Record<string, unknown>): Launch {
