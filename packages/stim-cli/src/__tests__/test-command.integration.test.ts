@@ -425,7 +425,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(stderr).toContain('rust: passed');
   }, 60_000);
 
-  test('plain stim test skips Rust when the test script already invokes Cargo, but naming Rust still runs it', async () => {
+  test('plain stim test skips Rust when the test script already invokes Cargo and passes, but runs Rust on failure or when named', async () => {
     fakeCargo();
     writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
     writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test --workspace' } }));
@@ -436,6 +436,18 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     const explicit = await start(['rust'], { STIM_TEST_WORKERS: '2' }).done;
     expect(explicit.code).toBe(0);
     expect(JSON.parse(explicit.stdout)).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });
+
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'false && cargo test' } }));
+    const shortCircuited = await start([], { STIM_TEST_WORKERS: '2' }).done;
+    expect(shortCircuited.code).toBe(1);
+    expect(shortCircuited.stderr).not.toContain('rust: skipped');
+    expect(shortCircuited.stderr).toContain('js: failed (exit 1)');
+    expect(shortCircuited.stderr).toContain('rust: passed');
+    expect(JSON.parse(shortCircuited.stdout.trim().split('\n').at(-1) ?? '')).toMatchObject({
+      argv: ['test'],
+      jobs: '2',
+      threads: '2',
+    });
   }, 60_000);
 
   test('detects cargo nextest run when .config/nextest.toml exists and cargo-nextest is on PATH', async () => {

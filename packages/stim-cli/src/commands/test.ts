@@ -235,6 +235,7 @@ interface TestRun {
   script: string | null;
   manager: PackageManager;
   extra: string[];
+  skipIfJsPasses?: string;
 }
 
 function effectiveEnv(context: StimContext): NodeJS.ProcessEnv {
@@ -300,8 +301,10 @@ function resolveRuns(
     };
   }
   const detected = detectProjectKinds(context);
-  const { run, skipped } = named.kinds.length ? { run: detected, skipped: [] } : skipScriptKinds(detected);
-  const selected = named.kinds.length ? named.kinds : run.map((each) => each.kind);
+  const skipByKind = new Map(
+    named.kinds.length ? [] : skipScriptKinds(detected).skipped.map((each) => [each.kind, each.reason]),
+  );
+  const selected = named.kinds.length ? named.kinds : detected.map((each) => each.kind);
   if (!selected.length)
     return refuse(
       `No test kinds found from ${cwd}: looked for a package.json with a test script or a Cargo.toml.`,
@@ -309,16 +312,24 @@ function resolveRuns(
     );
   const runs: PlannedRun[] = [];
   for (const kind of selected) {
-    const entry = run.find((each) => each.kind === kind);
+    const entry = detected.find((each) => each.kind === kind);
     if (!entry) {
       if (selected.length === 1)
         return refuse(`No ${kind} test kind found from ${cwd}.`, 'Run stim test --list to see the detected kinds.');
       runs.push({ kind, missing: true });
       continue;
     }
-    runs.push({ kind, argv: entry.argv, dir: entry.cwd, script: entry.script, manager: entry.manager, extra: after });
+    const skipIfJsPasses = skipByKind.get(kind);
+    runs.push({
+      kind,
+      argv: entry.argv,
+      dir: entry.cwd,
+      script: entry.script,
+      manager: entry.manager,
+      extra: after,
+      ...(skipIfJsPasses ? { skipIfJsPasses } : {}),
+    });
   }
-  for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
   return { runs, explicitKinds: named.kinds.length > 0 };
 }
 
@@ -392,6 +403,7 @@ async function runTest(
   const multiple = runs.length > 1;
   const summary: string[] = [];
   let firstFailure = 0;
+  let jsPassed = false;
   if (multiple)
     note(
       context,
@@ -410,6 +422,11 @@ async function runTest(
       if (multiple) summary.push(`${run.kind}: failed (not found)`);
       continue;
     }
+    if (run.skipIfJsPasses && jsPassed) {
+      note(context, `${run.kind}: skipped, ${run.skipIfJsPasses}`);
+      if (multiple) summary.push(`${run.kind}: skipped (${run.skipIfJsPasses})`);
+      continue;
+    }
     const started = Date.now();
     if (multiple) note(context, `${run.kind}: starting`);
     const outcome = await runResolvedTest(context, run, !explicitKinds && multiple, ceilingMs, where);
@@ -417,6 +434,7 @@ async function runTest(
       if (multiple) summary.push(`${run.kind}: skipped (${outcome.reason})`);
       continue;
     }
+    if (run.kind === 'js' && outcome.exit === 0) jsPassed = true;
     if (outcome.exit !== 0) firstFailure ||= outcome.exit;
     if (multiple)
       summary.push(
