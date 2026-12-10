@@ -42,6 +42,11 @@ test.each([
     why: 'doctest-only cargo test does not run unit or integration tests',
   },
   {
+    script: 'vitest run && cargo test --all-targets',
+    expected: {},
+    why: '--all-targets omits doctests in cargo test',
+  },
+  {
     script: 'vitest run && cargo test -p smoke',
     expected: {},
     why: 'package-filtered cargo test does not cover the workspace',

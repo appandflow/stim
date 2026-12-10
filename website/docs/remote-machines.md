@@ -240,8 +240,9 @@ approved machine may then run any command as the worker user without a sandbox.
 Windows workers refuse it.
 
 With it, `stim test` sends a run to the worker when the approved machine is
-loaded: every test slot is taken, or its load per core is at or above
-`server.maxLoadPerCore`. `--remote`, or the `test.remote` setting, picks the
+loaded (every test slot is taken, or its load per core is at or above
+`server.maxLoadPerCore`) or cannot run a detected kind locally (such as `rust`
+without `cargo` on `PATH`). `--remote`, or the `test.remote` setting, picks the
 placement: `local`, `auto` (the default), `remote`, `remote-only` or a machine name. The worker syncs
 tracked and untracked files, never gitignored ones such as build output or
 `.env`, installs the lockfile's dependencies, and runs the whole command under

@@ -170,9 +170,7 @@ const SHELL_CONTROL_WORDS = new Set([
 const CARGO_BENIGN_BOOL_FLAGS = new Set([
   '--workspace',
   '--all',
-  '--all-targets',
   '--all-features',
-  '--no-default-features',
   '--release',
   '--debug',
   '--locked',
