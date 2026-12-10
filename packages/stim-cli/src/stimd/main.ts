@@ -2053,6 +2053,12 @@ async function runStimdInner(
                     socket.write(`${JSON.stringify({ op: 'net', ...state })}\n`, () => void checkEngine());
                     return true;
                   }
+                  if (!state.listening && (closing || ending || sealed)) {
+                    socket.end(
+                      `${JSON.stringify({ op: 'error', code: 'daemon-ending', message: 'The Stim daemon is ending.' })}\n`,
+                    );
+                    return false;
+                  }
                   return reply({ op: 'net', ...state });
                 },
                 (error: unknown) => reply({ op: 'net', listening: false, message: String(error) }),
@@ -2063,11 +2069,27 @@ async function runStimdInner(
           socket.off('data', onData);
           const head = buffer;
           buffer = Buffer.alloc(0);
-          if (net.connect(socket, head)) {
-            open.delete(socket);
-            reply({ op: 'net.connected' });
-          } else
-            socket.end(`${JSON.stringify({ op: 'error', code: 'net-off', message: 'the net thread does not run' })}\n`);
+          const waitAndAttach = (paused: boolean) => {
+            if (socket.destroyed) return;
+            if (restartingNet) {
+              void netTurns.catch(() => undefined).then(() => waitAndAttach(paused));
+              return;
+            }
+            if (net.connect(socket, head)) {
+              open.delete(socket);
+              reply({ op: 'net.connected' });
+              if (paused) socket.resume();
+            } else
+              socket.end(
+                `${JSON.stringify({ op: 'error', code: 'net-off', message: 'the net thread does not run' })}\n`,
+              );
+          };
+          if (restartingNet) {
+            socket.pause();
+            waitAndAttach(true);
+          } else {
+            waitAndAttach(false);
+          }
           return;
         } else if (op === 'op.begin') {
           admissionRevision++;

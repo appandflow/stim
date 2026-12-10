@@ -296,4 +296,37 @@ private final class PingPeer: @unchecked Sendable {
     }
     #expect(text == refusal)
   }
+
+  @Test func aNetConnectErrorAfterNetEnsureClosesSoServerClientCanReconnect() async throws {
+    let (peer, events, listening) = try await run([
+      #"{"op":"hello","kind":"stimd","pid":1,"build":"3f9a1c0d22e8","version":"1.43.0"}"#,
+      #"{"op":"net","listening":true,"port":7801}"#,
+      #"{"op":"error","code":"net-off","message":"the net thread does not run"}"#,
+    ])
+    #expect(!peer.received.contains("GET /"))
+    #expect(listening == 7801)
+    guard case .closed(let description, _, _)? = events.first else {
+      Issue.record("expected a retriable close, got \(events)")
+      return
+    }
+    #expect(description == "the net thread does not run")
+  }
+
+  @Test func transientDaemonHandoverRepliesCloseInsteadOfRefusing() async throws {
+    for replies in [
+      [#"{"op":"engine-changed","build":"next"}"#],
+      [
+        #"{"op":"hello","kind":"stimd","pid":1,"build":"3f9a1c0d22e8","version":"1.43.0"}"#,
+        #"{"op":"error","code":"daemon-ending","message":"The Stim daemon is ending."}"#,
+      ],
+    ] {
+      let (peer, events, listening) = try await run(replies)
+      #expect(!peer.received.contains("GET /"))
+      #expect(listening == nil)
+      guard case .closed? = events.first else {
+        Issue.record("expected a retriable close for \(replies), got \(events)")
+        return
+      }
+    }
+  }
 }
