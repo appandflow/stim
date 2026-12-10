@@ -284,10 +284,11 @@ function stripRedirections(words: readonly string[]): string[] {
   return out;
 }
 
-function scriptRunsCargoTests(script: string): boolean {
+function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null {
   const commands = splitLinearShellCommands(script);
-  if (!commands) return false;
+  if (!commands) return null;
   let changedDir = false;
+  let matched: 'cargo-nextest' | null = null;
   for (const rawWords of commands) {
     const words = stripRedirections(rawWords);
     let idx = 0;
@@ -306,7 +307,7 @@ function scriptRunsCargoTests(script: string): boolean {
       break;
     }
     const cmd = words[idx];
-    if (cmd !== undefined && SHELL_CONTROL_WORDS.has(cmd)) return false;
+    if (cmd !== undefined && SHELL_CONTROL_WORDS.has(cmd)) return null;
     if (cmd === 'cd' || cmd === 'pushd') {
       const target = words[idx + 1];
       if (target && target !== '.' && target !== '-') changedDir = true;
@@ -318,24 +319,26 @@ function scriptRunsCargoTests(script: string): boolean {
     }
     const isCargo = cmd !== undefined && (cmd === 'cargo' || cmd.endsWith('/cargo') || cmd.endsWith('\\cargo'));
     if (!isCargo) {
-      if (isExec) return false;
+      if (isExec) return null;
       continue;
     }
     if (changedDir) {
-      if (isExec) return false;
+      if (isExec) return null;
       continue;
     }
     idx += 1;
     if (words[idx]?.startsWith('+')) idx += 1;
     const sub = words[idx];
     let restStart = -1;
+    let runner: 'cargo' | 'cargo-nextest' = 'cargo';
     if (sub === 'test' || sub === 't') {
       restStart = idx + 1;
     } else if (sub === 'nextest' && (words[idx + 1] === 'run' || words[idx + 1] === 'r')) {
       restStart = idx + 2;
+      runner = 'cargo-nextest';
     }
     if (restStart === -1) {
-      if (isExec) return false;
+      if (isExec) return null;
       continue;
     }
     const rest = words.slice(restStart);
@@ -343,23 +346,26 @@ function scriptRunsCargoTests(script: string): boolean {
     const before = dash === -1 ? rest : rest.slice(0, dash);
     const after = dash === -1 ? [] : rest.slice(dash + 1);
     if (!isFullCargoTestRun(before, after)) {
-      if (isExec) return false;
+      if (isExec) return null;
       continue;
     }
-    return true;
+    if (runner === 'cargo') return 'cargo';
+    matched = 'cargo-nextest';
+    if (isExec) return matched;
   }
-  return false;
+  return matched;
 }
 
 /** The other kinds whose runner the `test` script names as a word, each with that runner, in run order. */
 export function scriptRunsKinds(script: string): Map<TestKind, string> {
   const found = new Map<TestKind, string>();
   for (const [runner, kinds] of SCRIPT_RUNNERS) {
-    const matched =
-      runner === 'cargo'
-        ? scriptRunsCargoTests(script)
-        : new RegExp(`(?:^|[\\s;&|()'"/=])${runner}(?=$|[\\s;&|()'"])`).test(script);
-    if (!matched) continue;
+    if (runner === 'cargo') {
+      const cargoRunner = scriptRunsCargoTests(script);
+      if (cargoRunner) found.set('rust', cargoRunner);
+      continue;
+    }
+    if (!new RegExp(`(?:^|[\\s;&|()'"/=])${runner}(?=$|[\\s;&|()'"])`).test(script)) continue;
     for (const kind of kinds) if (!found.has(kind)) found.set(kind, runner);
   }
   return new Map(TEST_KINDS.flatMap((kind) => (found.has(kind) ? [[kind, found.get(kind) ?? '']] : [])));
@@ -439,7 +445,12 @@ export function skipScriptKinds(kinds: readonly DetectedKind[]): {
 } {
   const js = kinds.find((each) => each.kind === 'js');
   const covered = scriptRunsKinds(js?.script ?? '');
-  const covers = (each: DetectedKind) => covered.has(each.kind) && (each.kind !== 'rust' || js?.cwd === each.cwd);
+  const covers = (each: DetectedKind) => {
+    const runner = covered.get(each.kind);
+    if (runner === undefined) return false;
+    if (each.kind !== 'rust') return true;
+    return js?.cwd === each.cwd && (runner === 'cargo' || each.argv[1] === 'nextest');
+  };
   return {
     run: kinds.filter((each) => !covers(each)),
     skipped: kinds.flatMap((each) =>

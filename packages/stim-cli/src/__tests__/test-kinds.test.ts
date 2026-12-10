@@ -134,7 +134,7 @@ test.each([
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
   { script: 'vitest run && (cd tools && npm test) && cargo test', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo test >/dev/null 2>&1', expected: { rust: 'cargo' } },
-  { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
+  { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo-nextest' } },
   {
     script: 'playwright test && maestro test .maestro',
     expected: { web: 'playwright', 'e2e-ios': 'maestro', 'e2e-android': 'maestro' },
@@ -180,6 +180,28 @@ test('skipScriptKinds does not skip a member Rust crate when the JS test script 
       { kind: 'rust', cwd: join(root, 'b') },
     ]);
     expect(skipScriptKinds(detected)).toEqual({ run: detected, skipped: [] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('skipScriptKinds does not let a cargo nextest run script suppress a detected cargo test fallback', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-skip-nextest-'));
+  try {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'root', scripts: { test: 'cargo nextest run' } }));
+    writeFileSync(join(root, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n');
+
+    const cargoFallback = detectKinds(root);
+    expect(cargoFallback.find((each) => each.kind === 'rust')?.argv).toEqual(['cargo', 'test']);
+    expect(skipScriptKinds(cargoFallback)).toEqual({ run: cargoFallback, skipped: [] });
+
+    mkdirSync(join(root, '.config'), { recursive: true });
+    writeFileSync(join(root, '.config', 'nextest.toml'), '[profile.default]\n');
+    const nextestDetected = detectKinds(root, { findExecutable: () => '/usr/bin/cargo-nextest' });
+    expect(nextestDetected.find((each) => each.kind === 'rust')?.argv).toEqual(['cargo', 'nextest', 'run']);
+    expect(skipScriptKinds(nextestDetected).skipped).toEqual([
+      { kind: 'rust', reason: 'the test script runs cargo-nextest' },
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
