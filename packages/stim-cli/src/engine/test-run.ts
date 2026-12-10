@@ -333,6 +333,7 @@ const CARGO_ENV_SUBTABLE = new RegExp(
   'm',
 );
 const CARGO_ENV_VAR_KEY = new RegExp(`^\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`, 'm');
+const CARGO_INCLUDE = /^\s*(?:include|"include"|'include')\s*=/m;
 const NEXTEST_TEST_THREADS_KEY = `(?:test-threads|"test-threads"|'test-threads')`;
 const NEXTEST_TEST_THREADS = new RegExp(`(?:^\\s*|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
 
@@ -360,7 +361,9 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
     try {
       const text = readFileSync(existsSync(legacy) ? legacy : join(dir, 'config.toml'), 'utf8');
       const tables = text.split(/(?=^[ \t]*\[)/m);
+      const topLevel = tables[0]?.trimStart().startsWith('[') ? '' : (tables[0] ?? '');
       return (
+        CARGO_INCLUDE.test(topLevel) ||
         CARGO_BUILD_DOTTED_JOBS.test(text) ||
         CARGO_BUILD_INLINE_JOBS.test(text) ||
         CARGO_ENV_DOTTED_LIMIT.test(text) ||
