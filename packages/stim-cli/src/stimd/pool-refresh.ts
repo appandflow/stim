@@ -62,8 +62,9 @@ const pendingRequests = (): Record<string, number> => {
  * 2 checks pass with no job of the burst ending, it writes `daemon_pool_stuck` once; counting checks rather than time
  * keeps a sleep from reading as a stuck pool. A queued job goes to the first worker that frees, so no job ending in
  * those checks means no worker took any work in that time, and `wedged` is called at that check and every later one
- * until a job ends, so a caller that declines can act later. The checks count only once that much process uptime has
- * passed since the burst was posted or a job of it ended, so checks run back to back cannot add up to it. Returns the
+ * until a job ends, so a caller that declines can act later. The checks count only once that much awake time has
+ * accumulated across ticks since the burst was posted or a job of it ended (a gap over 1.5 intervals, such as sleep or
+ * a long loop stall, adds nothing), so neither sleep nor checks run back to back can add up to it. Returns the
  * function that stops it.
  */
 export function refreshPoolWaiters(
@@ -73,22 +74,29 @@ export function refreshPoolWaiters(
     threads = threadpoolSize(),
     intervalMs = poolCheckInterval(),
     wedged = () => {},
+    now = Date.now,
   }: {
     platform?: NodeJS.Platform;
     threads?: number;
     intervalMs?: number;
     wedged?: (stuck: PoolStuck) => void;
+    now?: () => number;
   } = {},
 ): () => void {
   if (platform !== 'darwin') return () => {};
   let left = 0;
   let checks = 0;
   let reported = false;
-  let since = 0;
+  let awake = 0;
+  let last = 0;
   const timer = setInterval(() => {
+    const tickAt = now();
     if (left > 0) {
+      const gap = tickAt - last;
+      last = tickAt;
+      if (gap > 0 && gap <= 1.5 * intervalMs) awake += gap;
       checks++;
-      if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < 0.9 * STUCK_CHECKS * intervalMs) return;
+      if (checks < STUCK_CHECKS || awake < 0.9 * STUCK_CHECKS * intervalMs) return;
       const stuck = { threads, checks, completed: threads - left, pending: pendingRequests() };
       if (!reported)
         log('warn', 'daemon_pool_stuck', `no libuv threadpool job ended in ${checks} checks; the pool takes no work`, {
@@ -101,12 +109,14 @@ export function refreshPoolWaiters(
     left = threads;
     checks = 0;
     reported = false;
-    since = process.uptime();
+    awake = 0;
+    last = tickAt;
     postPoolBurst(threads, () => {
       left--;
       checks = 0;
       reported = false;
-      since = process.uptime();
+      awake = 0;
+      last = now();
     });
   }, intervalMs);
   timer.unref();
