@@ -247,12 +247,14 @@ async function runOn(
       const error = isJsonObject(event.error)
         ? `${String(event.error.code)}: ${String(event.error.message)}`
         : undefined;
+      const code = typeof event.code === 'number' ? event.code : null;
+      const signal = typeof event.signal === 'string' ? event.signal : null;
       const started = event.started !== false;
       settle({
-        code: typeof event.code === 'number' ? event.code : null,
-        signal: typeof event.signal === 'string' ? event.signal : null,
+        code,
+        signal,
         started,
-        confirmed: started,
+        confirmed: started && (code !== null || signal !== null),
         ...(error ? { error } : {}),
       });
     }
