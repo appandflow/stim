@@ -290,7 +290,7 @@ test('a build the worker lacks runs from the packed tarball only under server.ac
   for (const entry of ['package.json', 'bin', 'dist', 'shim', 'skill', 'README.md', 'LICENSE'])
     cpSync(join(stimPackage, entry), join(copy, entry), { recursive: true });
   writeFileSync(join(copy, 'dist', 'zz-job-test.mjs'), 'export {};\n');
-  const build = stimBuildId(join(copy, 'dist'))!;
+  const build = stimBuildId(join(copy, 'dist'), join(home, 'engine'))!;
   execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', home], { cwd: copy, stdio: 'ignore' });
   const name = readdirSync(home).find((each) => each.endsWith('.tgz'))!;
   const bytes = readFileSync(join(home, name));

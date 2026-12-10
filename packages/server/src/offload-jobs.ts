@@ -293,7 +293,7 @@ export class OffloadJobs {
   // compat C14 permanent
   /** The CLI script of `build` and the Node to run it with, why it cannot run, or null when it is not installed. */
   private entry(build: string): { cli: string; node: string } | string | null {
-    this.own ??= stimBuildId(dirname(this.options.stimCli));
+    this.own ??= stimBuildId(dirname(this.options.stimCli), this.root());
     if (this.own === build) return { cli: this.options.stimCli, node: process.execPath };
     const tree = join(this.root(), build);
     let manifest: unknown;

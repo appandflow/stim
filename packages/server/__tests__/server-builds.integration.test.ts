@@ -839,7 +839,12 @@ describe('offloaded builds', () => {
   beforeEach(() => configure({ server: { maxLoadPerCore: 100_000 } }));
 
   const startJob = (client: Client) =>
-    client.request('job.start', { kind: 'offload-build', stim: '9.9.9', build: stimBuildId(root), repo: 'app-1' });
+    client.request('job.start', {
+      kind: 'offload-build',
+      stim: '9.9.9',
+      build: stimBuildId(root, join(root, 'engine')),
+      repo: 'app-1',
+    });
 
   async function buildClient(
     port: number,

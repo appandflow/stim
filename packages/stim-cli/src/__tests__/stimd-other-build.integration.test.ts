@@ -354,7 +354,7 @@ test.skipIf(process.platform === 'win32')(
           detached: true,
         }),
       );
-      const before = stimBuildId(dist);
+      const before = stimBuildId(dist, env.STIM_ENGINE_ROOT);
       assert(before);
       await until('the stimd of the installed build', () => record()?.build === before);
       const pid = record()?.pid;
@@ -381,7 +381,7 @@ test.skipIf(process.platform === 'win32')(
       streamOp.destroy();
 
       const next = nextDist(dist);
-      const after = stimBuildId(next);
+      const after = stimBuildId(next, env.STIM_ENGINE_ROOT);
       assert(after);
       const early = await first(after);
       expect(early).toMatchObject({ op: 'engine-changed', pid });
