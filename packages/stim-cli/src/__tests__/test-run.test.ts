@@ -211,10 +211,29 @@ test.each([
   expect(plan.applied === null).toBe(plan.skipped !== null);
 });
 
+test('cargo test uses environment variables so custom test harnesses keep their original argv', () => {
+  const argv = ['cargo', 'test', '--test', 'custom_harness'];
+  const plan = planTestRun({ argv, workers: 3 });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3', RUST_TEST_THREADS: '3' });
+});
+
 test('nextest receives its thread limit before the test arguments', () => {
   const plan = planTestRun({ argv: ['cargo', 'nextest', 'run', '--', 'my_test'], workers: 3 });
   expect(plan.argv).toEqual(['cargo', 'nextest', 'run', '--test-threads', '3', '--', 'my_test']);
   expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3' });
+});
+
+test('nextest keeps profile test-threads configured in .config/nextest.toml', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-nextest-config-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\n');
+  mkdirSync(join(root, '.config'));
+  writeFileSync(join(root, '.config', 'nextest.toml'), '[profile.default]\ntest-threads = 1\n');
+  const argv = ['cargo', 'nextest', 'run'];
+  const plan = planTestRun({ argv, workers: 3, cwd: root });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
 });
 
 test.each([

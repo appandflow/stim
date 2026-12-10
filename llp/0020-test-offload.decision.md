@@ -176,13 +176,14 @@ status. Unimplemented kinds are refused with `STIM_BAD_ARG`. `stim test <kind>
 detected kinds without running them.
 
 Node gets `--test-concurrency` where Stim sees the whole `node --test` command.
-Direct `cargo test` and `cargo nextest run` use the same slot formula for
-`CARGO_BUILD_JOBS` and `--test-threads`. Cargo forwards the latter through
-`--` to libtest, while nextest reads it before `--`. Explicit job or thread
-flags, environment settings, and visible Cargo configs that set `build.jobs`
-leave the Rust command unchanged. A custom harness that does not accept
-libtest flags can opt out by setting `CARGO_BUILD_JOBS`. Worker placement uses
-the runner's own environment, as it does for JS.
+Direct `cargo test` gets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` from the
+same slot formula without altering its arguments, so custom test harnesses
+(`harness = false`) are never broken by libtest flags. `cargo nextest run` gets
+`CARGO_BUILD_JOBS` and `--test-threads` before `--`. Explicit job or thread
+flags, environment settings, visible Cargo configs that set `build.jobs`, and
+nextest configs that set `test-threads` leave the Rust command unchanged.
+Worker placement resolves the detected Rust runner on the execution host and
+uses that host's environment, as it does for JS.
 
 ## Test runs on a worker
 

@@ -121,7 +121,7 @@ function fakeCargo() {
   writeFileSync(
     join(bin, 'cargo'),
     `#!/usr/bin/env node
-console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS }));
+console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS, threads: process.env.RUST_TEST_THREADS }));
 `,
     { mode: 0o755 },
   );
@@ -403,8 +403,9 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(code).toBe(0);
     expect(JSON.parse(stdout)).toEqual({
       cwd: crate,
-      argv: ['test', '--lib', '--', '--test-threads', '2', '--nocapture'],
+      argv: ['test', '--lib', '--', '--nocapture'],
       jobs: '2',
+      threads: '2',
     });
   }, 60_000);
 
@@ -419,10 +420,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
         .split('\n')
         .filter((line) => line.startsWith('{'))
         .map((line) => JSON.parse(line).argv),
-    ).toEqual([
-      ['--ci', '--maxWorkers=2'],
-      ['test', '--', '--test-threads', '2'],
-    ]);
+    ).toEqual([['--ci', '--maxWorkers=2'], ['test']]);
     expect(stderr).toContain('js: failed (exit 3)');
     expect(stderr).toContain('rust: passed');
   }, 60_000);
@@ -437,7 +435,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(JSON.parse(plain.stdout.trim().split('\n').at(-1) ?? '').argv).toEqual(['test', '--doc']);
     const explicit = await start(['rust'], { STIM_TEST_WORKERS: '2' }).done;
     expect(explicit.code).toBe(0);
-    expect(JSON.parse(explicit.stdout).argv).toEqual(['test', '--', '--test-threads', '2']);
+    expect(JSON.parse(explicit.stdout)).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });
   }, 60_000);
 
   test('detects cargo nextest run when .config/nextest.toml exists and cargo-nextest is on PATH', async () => {

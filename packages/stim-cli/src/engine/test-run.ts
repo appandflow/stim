@@ -320,6 +320,8 @@ const CARGO_BUILD_INLINE_JOBS = new RegExp(
 );
 const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
 const CARGO_JOBS_KEY = new RegExp(`^\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
+const NEXTEST_TEST_THREADS_KEY = `(?:test-threads|"test-threads"|'test-threads')`;
+const NEXTEST_TEST_THREADS = new RegExp(`(?:^|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
 
 function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
   const dirs = [resolve(cwd, env.CARGO_HOME || join(env.HOME || homedir(), '.cargo'))];
@@ -340,6 +342,20 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
       return false;
     }
   });
+}
+
+function nextestConfigSetsThreads(cwd: string): boolean {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'Cargo.toml'))) {
+      try {
+        const text = readFileSync(join(dir, '.config', 'nextest.toml'), 'utf8');
+        if (text.split('\n').some((line) => !/^\s*#/.test(line) && NEXTEST_TEST_THREADS.test(line))) return true;
+      } catch {
+        // No nextest config at this Cargo manifest directory.
+      }
+    }
+    if (dirname(dir) === dir) return false;
+  }
 }
 
 function planCargoRun(
@@ -366,12 +382,22 @@ function planCargoRun(
     return unchanged('the command or environment already sets Cargo jobs or test threads');
   if (options.some((word) => /^--config(?:=|$)/.test(word)) || (cwd && cargoConfigSetsJobs(cwd, env)))
     return unchanged('a Cargo config may set build.jobs');
+  if (nextest && (options.some((word) => /^--config-file(?:=|$)/.test(word)) || (cwd && nextestConfigSetsThreads(cwd))))
+    return unchanged('a nextest config may set test-threads');
 
-  // Cargo forwards the arguments after -- to the test binary. For a non-libtest harness, set CARGO_BUILD_JOBS to opt out.
-  const at = nextest ? end : separator < 0 ? end : end + 1;
+  if (!nextest) {
+    // Use RUST_TEST_THREADS rather than `-- --test-threads` so `harness = false` targets are never given libtest args.
+    return {
+      argv,
+      env: { CARGO_BUILD_JOBS: String(workers), RUST_TEST_THREADS: String(workers) },
+      applied: `CARGO_BUILD_JOBS=${workers} and RUST_TEST_THREADS=${workers}`,
+      skipped: null,
+    };
+  }
+
   const flag = ['--test-threads', String(workers)];
   return {
-    argv: [...argv.slice(0, at), ...(!nextest && separator < 0 ? ['--'] : []), ...flag, ...argv.slice(at)],
+    argv: [...argv.slice(0, end), ...flag, ...argv.slice(end)],
     env: { CARGO_BUILD_JOBS: String(workers) },
     applied: `CARGO_BUILD_JOBS=${workers} and ${flag.join(' ')}`,
     skipped: null,

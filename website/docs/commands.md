@@ -579,10 +579,11 @@ test script already invokes Cargo or if `cargo` is missing locally; naming
 `rust` explicitly requires it. Named kinds run in the order given. A failure
 does not stop later kinds, and the first failure determines the exit status.
 
-Stim sizes Cargo compilation and test threads for `cargo test` and
-`cargo nextest run`. It respects existing jobs and thread settings
-in the command, environment or Cargo config. Set `CARGO_BUILD_JOBS` to opt out
-if a custom test harness cannot accept libtest flags.
+Stim sizes Cargo compilation and test threads for `cargo test` (via
+`CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`, leaving arguments intact for custom
+harnesses) and `cargo nextest run` (via `CARGO_BUILD_JOBS` and
+`--test-threads`). It respects existing jobs and thread settings in the
+command, environment, Cargo config or `.config/nextest.toml`.
 
 When this machine is loaded, a run goes to a paired worker that approved test
 runs. `--remote` or the `test.remote` setting picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
