@@ -665,7 +665,10 @@ function nextestProfile(options: readonly string[], env: NodeJS.ProcessEnv): str
     const word = options[i] ?? '';
     if (word.startsWith('--profile=')) return word.slice('--profile='.length) || 'default';
     if (word === '--profile' || word === '-P') return options[i + 1] || 'default';
-    if (word.startsWith('-P') && word.length > 2) return word.slice(2);
+    if (word.startsWith('-P') && word.length > 2) {
+      const value = word.slice(2);
+      return (value.startsWith('=') ? value.slice(1) : value) || 'default';
+    }
   }
   return env.NEXTEST_PROFILE || 'default';
 }

@@ -312,10 +312,14 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
     argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
     env: { CARGO_BUILD_JOBS: '3' },
   });
-  const ciArgv = ['cargo', 'nextest', 'run', '--profile', 'ci'];
-  const ciPlan = planTestRun({ argv: ciArgv, workers: 3, cwd: profRoot });
-  expect(ciPlan.argv).toEqual(ciArgv);
-  expect(ciPlan.env).toBeUndefined();
+  for (const ciArgv of [
+    ['cargo', 'nextest', 'run', '--profile', 'ci'],
+    ['cargo', 'nextest', 'run', '-P=ci'],
+  ]) {
+    const ciPlan = planTestRun({ argv: ciArgv, workers: 3, cwd: profRoot });
+    expect(ciPlan.argv).toEqual(ciArgv);
+    expect(ciPlan.env).toBeUndefined();
+  }
 
   // Inline table definitions under `[profile]` are respected too.
   writeFileSync(join(profRoot, '.config', 'nextest.toml'), '[profile]\ndefault = { test-threads = 1 }\n');
