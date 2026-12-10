@@ -11,11 +11,13 @@ export function nearestCargoDir(cwd: string): string | null {
 }
 
 export function* cargoConfigs(cwd: string, env: NodeJS.ProcessEnv): Generator<{ file: string; doc: TomlTable }> {
-  const dirs = [resolve(cwd, env.CARGO_HOME || join(userHome(env), '.cargo'))];
+  // Cargo resolves nearest project directory first, walking up to filesystem root, and CARGO_HOME last.
+  const dirs: string[] = [];
   for (let dir = cwd; ; dir = dirname(dir)) {
     dirs.push(join(dir, '.cargo'));
     if (dirname(dir) === dir) break;
   }
+  dirs.push(resolve(cwd, env.CARGO_HOME || join(userHome(env), '.cargo')));
   for (const dir of new Set(dirs)) {
     // Cargo prefers the extensionless file when both exist.
     const legacy = join(dir, 'config');
@@ -103,10 +105,8 @@ function resolveCargoConfigEnv(cwd: string, env: NodeJS.ProcessEnv, key: string)
     }
     return null;
   };
-  // Nearest directory config takes precedence over parent directories and CARGO_HOME.
-  const [cargoHome, ...projectConfigs] = [...cargoConfigs(cwd, env)];
-  const ordered = cargoHome ? [...projectConfigs, cargoHome] : [];
-  for (const { file, doc } of ordered) {
+  // cargoConfigs already yields files from highest precedence (nearest project dir) to lowest (CARGO_HOME).
+  for (const { file, doc } of cargoConfigs(cwd, env)) {
     const found = readEntry(file, doc);
     if (!found) continue;
     if (found.force || env[key] === undefined) return found.value;
@@ -119,38 +119,44 @@ export function cargoConfigEnvValue(cwd: string, env: NodeJS.ProcessEnv, key: st
   return resolveCargoConfigEnv(cwd, env, key);
 }
 
-export function cargoConfigHasEnvMatching(cwd: string, env: NodeJS.ProcessEnv, pattern: RegExp): boolean {
+export function cargoConfigEnvMatching(cwd: string, env: NodeJS.ProcessEnv, pattern: RegExp): Record<string, string> {
+  const keys = new Set<string>();
   const seen = new Set<string>();
-  const matches = (file: string, doc: ReturnType<typeof parseToml>): boolean => {
+  const collect = (file: string, doc: ReturnType<typeof parseToml>): void => {
     let real: string;
     try {
       real = realpathSync(file);
     } catch {
-      return false;
+      return;
     }
-    if (seen.has(real)) return false;
+    if (seen.has(real)) return;
     seen.add(real);
     const configuredEnv = doc.env;
     if (isTomlTable(configuredEnv)) {
       for (const [key, entry] of Object.entries(configuredEnv)) {
         if (!pattern.test(key)) continue;
-        if (typeof entry === 'string' || (isTomlTable(entry) && typeof entry.value === 'string')) return true;
+        if (typeof entry === 'string' || (isTomlTable(entry) && typeof entry.value === 'string')) {
+          keys.add(key);
+        }
       }
     }
     const includes = Array.isArray(doc.include) ? doc.include : [doc.include];
-    return includes.some((entry) => {
+    for (const entry of includes) {
       const path = isTomlTable(entry) ? entry.path : entry;
-      if (typeof path !== 'string') return false;
+      if (typeof path !== 'string') continue;
       const included = resolve(dirname(file), path);
       try {
-        return matches(included, parseToml(readFileSync(included, 'utf8')));
-      } catch {
-        return false;
-      }
-    });
+        collect(included, parseToml(readFileSync(included, 'utf8')));
+      } catch {}
+    }
   };
   for (const { file, doc } of cargoConfigs(cwd, env)) {
-    if (matches(file, doc)) return true;
+    collect(file, doc);
   }
-  return false;
+  const resolved: Record<string, string> = {};
+  for (const key of keys) {
+    const value = resolveCargoConfigEnv(cwd, env, key);
+    if (value !== undefined) resolved[key] = value;
+  }
+  return resolved;
 }

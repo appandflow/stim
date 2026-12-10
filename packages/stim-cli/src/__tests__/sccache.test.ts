@@ -138,7 +138,48 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   const configStorageDir = join(cwd, 'cargo-sccache-dir');
   mkdirSync(join(configStorageDir, '.cargo'), { recursive: true });
   writeFileSync(join(configStorageDir, '.cargo', 'config.toml'), '[env]\nSCCACHE_DIR = "/custom/sccache"\n');
+  exec.mockClear();
+  exec.mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }));
   expect(await withSccache(configStorageDir, env, received)).toEqual({ ...env, RUSTC_WRAPPER: bin });
+  expect(exec).toHaveBeenNthCalledWith(
+    2,
+    bin,
+    ['--start-server'],
+    expect.objectContaining({
+      env: expect.objectContaining({ SCCACHE_DIR: '/custom/sccache', RUSTC_WRAPPER: bin }),
+    }),
+  );
+
+  // Nearest project config must win over parent config even when CARGO_HOME has no config file.
+  const parentCfgDir = join(cwd, 'parent-precedence');
+  const childCfgDir = join(parentCfgDir, 'child');
+  mkdirSync(join(parentCfgDir, '.cargo'), { recursive: true });
+  mkdirSync(join(childCfgDir, '.cargo'), { recursive: true });
+  writeFileSync(
+    join(parentCfgDir, '.cargo', 'config.toml'),
+    '[env]\nCARGO_INCREMENTAL = "1"\nSCCACHE_ALLOW_INCREMENTAL = "1"\n',
+  );
+  writeFileSync(join(childCfgDir, '.cargo', 'config.toml'), '[env]\nSCCACHE_ALLOW_INCREMENTAL = "0"\n');
+  expect(await withSccache(childCfgDir, env, received)).toEqual(env);
+
+  // Respect sccache's own standard config file instead of overriding it with Stim's SCCACHE_DIR.
+  const customHome = join(cwd, 'sccache-std-config-home');
+  const stdConfigPath =
+    process.platform === 'darwin'
+      ? join(customHome, 'Library', 'Application Support', 'Mozilla.sccache', 'config')
+      : process.platform === 'win32'
+        ? join(customHome, 'AppData', 'Roaming', 'Mozilla', 'sccache', 'config', 'config')
+        : join(customHome, '.config', 'sccache', 'config');
+  mkdirSync(join(stdConfigPath, '..'), { recursive: true });
+  writeFileSync(stdConfigPath, '[cache.disk]\ndir = "/user/sccache"\n');
+  const stdConfigEnv = {
+    ...env,
+    HOME: customHome,
+    USERPROFILE: customHome,
+    APPDATA: join(customHome, 'AppData', 'Roaming'),
+    XDG_CONFIG_HOME: join(customHome, '.config'),
+  };
+  expect(await withSccache(cwd, stdConfigEnv, received)).toEqual({ ...stdConfigEnv, RUSTC_WRAPPER: bin });
 });
 
 test('a cold daemon starts without the runner group or pipes and prevents cleanup during the run', async () => {
