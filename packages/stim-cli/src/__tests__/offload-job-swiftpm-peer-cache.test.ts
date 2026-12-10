@@ -29,6 +29,8 @@ if (mode === 'offer') {
   const identity = { hash, key: 'swiftpm-peer-' + hash };
   if (mode === 'swiftpm-artifact') console.log(JSON.stringify({ identity }));
   else if (mode === 'build') {
+    if (input.swiftpmCompilationCacheHome !== ${JSON.stringify(join(root, 'home'))})
+      throw new Error('SwiftPM compilation must use the host home, not the checkout home');
     appendFileSync(join(area, 'compiler-called'), 'compile\\n');
     mkdirSync(join(area, 'src'), { recursive: true });
     const output = join(area, 'out', input.job);

@@ -356,11 +356,12 @@ function realOrResolved(dir: string): string {
   }
 }
 
-export function cacheDirRefusal(dir: string): string | null {
+export function cacheDirRefusal(dir: string, registryHome?: string): string | null {
   if (!path.isAbsolute(dir)) return `${dir} is not an absolute path`;
   const target = realOrResolved(dir);
   if (path.dirname(target) === target) return `${dir} is a filesystem root`;
-  const guarded = [os.homedir(), os.tmpdir(), configDir()].find((held) => {
+  const guarded = [os.homedir(), os.tmpdir(), configDir(), registryHome].find((held) => {
+    if (!held) return false;
     const inside = path.relative(target, realOrResolved(held));
     return inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside);
   });

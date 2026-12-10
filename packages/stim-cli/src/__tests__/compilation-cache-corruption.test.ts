@@ -1,5 +1,14 @@
 import { ensureWorkspaceStorage } from '../workspace/paths.ts';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gcLogFile, sharedCompilationCache, workspaceLogsDir } from '@stim-cli/core/state';
@@ -74,3 +83,25 @@ test('a cache path Stim never registered is left alone', async () => {
   expect(result.message).toContain('Stim did not empty it');
   expect(readdirSync(other)).toEqual(['keep']);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'worker recovery cannot empty the host home via a registered cache symlink',
+  async () => {
+    const workerHostHome = join(home, 'worker-host');
+    const workerCache = sharedCompilationCache(workerHostHome);
+    const manifest = join(workerHostHome, 'caches.json');
+    mkdirSync(workerCache, { recursive: true });
+    register({ dir: workerCache, prune: 'atomic' }, manifest);
+    writeFileSync(join(workerHostHome, 'config.json'), '{}');
+    rmSync(workerCache, { recursive: true });
+    symlinkSync(workerHostHome, workerCache);
+
+    const result = await clearCorruptCompilationCache({ dir: workerCache, line: LINE }, project, {
+      platform: 'macos',
+      manifest,
+    });
+
+    expect(result.message).toContain('Stim did not empty it');
+    expect(readFileSync(join(workerHostHome, 'config.json'), 'utf8')).toBe('{}');
+  },
+);

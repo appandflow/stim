@@ -128,12 +128,12 @@ export function emulatorLogFile(projectRoot: string): string {
 }
 
 /** The `*.noindex` paths of the shared compilation cache and the shared ccache, whichever name each folder has now. */
-export function sharedNoindexCaches(): [compilationCache: string, ccache: string] {
-  return [join(configDir(), `compilation-cache${NOINDEX_SUFFIX}`), join(configDir(), `ccache${NOINDEX_SUFFIX}`)];
+export function sharedNoindexCaches(home: string = configDir()): [compilationCache: string, ccache: string] {
+  return [join(home, `compilation-cache${NOINDEX_SUFFIX}`), join(home, `ccache${NOINDEX_SUFFIX}`)];
 }
 
-export function sharedCompilationCache(): string {
-  return noindexDir(sharedNoindexCaches()[0]);
+export function sharedCompilationCache(home?: string): string {
+  return noindexDir(sharedNoindexCaches(home)[0]);
 }
 
 export function sharedCcache(): string {

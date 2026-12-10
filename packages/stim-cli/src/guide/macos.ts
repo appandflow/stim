@@ -118,6 +118,17 @@ for a verified local completed artifact; cacheSkipped true when artifact caching
 is off or ineligible. provider, prebuild, outcome and expectedMs are null and
 basis is 0.
 
+COMPILATION CACHE
+
+SwiftPM 6.5 and later can reuse unchanged compiler outputs across worktrees,
+even on a completed app cache miss. Stim uses the shared
+STIM_HOME/compilation-cache.noindex on the Mac doing the compile, including
+offloaded builds. Older SwiftPM keeps its existing incremental build path.
+Set optimizations.ios.compilationCache or optimizations.ios.swiftCompilationCache
+to false to opt out, or optimizations.ios.prefixMapping to false to cache
+without mapping checkout paths. Mapped paths also appear in #filePath, so turn
+mapping off if the app needs its original absolute source paths.
+
 COMPLETED APP CACHE
 
 Reusing a completed app across worktrees is opt-in with macos.artifactInputs:

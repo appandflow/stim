@@ -58,6 +58,7 @@ import {
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
 import { configuredProjectPlugins } from '../integrations/projects.ts';
+import type { Optimizations } from '../optimizations.ts';
 import type { Uncertain } from '../fingerprint/key.ts';
 import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
@@ -1323,6 +1324,7 @@ export type BuildRequest =
   | {
       platform: 'macos';
       cacheArtifact?: boolean;
+      optimizations?: Optimizations['ios'];
       artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
       product: string;
       infoPlist: string;
@@ -1370,6 +1372,7 @@ function rebuiltFingerprint(
 function macosBuildParameters(request: Extract<BuildRequest, { platform: 'macos' }>) {
   return {
     ...(request.cacheArtifact === true ? { cacheArtifact: true } : {}),
+    ...(request.optimizations ? { optimizations: request.optimizations } : {}),
     macos: {
       ...(request.artifactInputs ? { artifactInputs: request.artifactInputs } : {}),
       product: request.product,

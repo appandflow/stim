@@ -165,8 +165,8 @@ the code, never on the message.`,
   the messages and the remedy.`,
     },
     STIM_COMPILATION_CACHE_CORRUPT: {
-      summary: 'an iOS build failed on a damaged shared compilation cache; Stim emptied it, rerun the command',
-      body: () => `STIM_COMPILATION_CACHE_CORRUPT  (ios)
+      summary: 'an Apple build failed on a damaged shared compilation cache; see whether Stim emptied it',
+      body: () => `STIM_COMPILATION_CACHE_CORRUPT  (ios, macos)
   The build used the shared compilation cache ($STIM_HOME/compilation-cache.noindex)
   and the compiler reported a damaged object in it. A cache write that a full
   disk or a killed build cut short leaves such an object, and every later build
@@ -182,16 +182,16 @@ the code, never on the message.`,
   \`gc --pressure critical\` does for every shared cache, and fails the build. It
   does not retry. RUN THE SAME COMMAND AGAIN: that build starts with an empty
   cache, so it is a cold one. The emptying is recorded in the cleanup log (stim logs --source gc).
-  Every iOS build that compiles with the cache holds a shared claim on it,
-  <cache>.claims beside the cache directory, while xcodebuild runs. Stim
+  Every Stim build using the cache holds a shared claim on it,
+  <cache>.claims beside the cache directory, while the compiler runs. Stim
   empties the cache only under that set's exclusive claim, here, in gc and in
   maintenance. When another build holds it or its claim is unresolved, Stim
   leaves the cache alone, because that build may be using it, and the message
   says so. Once nothing else is building, run the same command again: Stim
   empties the damaged cache itself when the compiler reports it corrupt.
   A build on a build worker gets the same handling on the worker, which
-  empties its own cache for that client. With --remote-build <machine> the
-  build fails with this code and the worker's message; otherwise it falls
+  empties the cache that the build used. With --remote-build <machine> the
+  build fails with the worker's message; otherwise it can fall
   back to building here, and the fallback line names this code. Xcode builds
   run outside Stim take no claim, so a cache they share is not guarded.`,
     },

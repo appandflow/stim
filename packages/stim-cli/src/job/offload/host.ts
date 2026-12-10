@@ -46,6 +46,7 @@ import {
   tryAcquireBuildSlotClaim,
 } from '@stim-cli/core/state';
 import {
+  configDir,
   reactNativeArtifactQuery,
   reusableDependencies,
   swiftpmArtifactQuery,
@@ -1372,6 +1373,7 @@ export class BuildHost {
         fingerprintTemp,
         blobs: join(clientDir, 'blobs'),
         swiftpmCache: join(clientDir, 'cache', 'swiftpm'),
+        ...(job.platform === 'macos' ? { swiftpmCompilationCacheHome: configDir() } : {}),
         artifactCache: this.artifactCacheDir(client, repo),
       }),
     );

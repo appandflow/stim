@@ -1,6 +1,6 @@
 import { existsSync } from 'fs';
 import { homedir } from 'os';
-import { join, resolve } from 'path';
+import { dirname, join, resolve } from 'path';
 import { cacheDirRefusal, readCacheManifest, updateCacheManifest } from '@stim-cli/core';
 import { getConfigDir } from '../workspace/config.ts';
 
@@ -36,7 +36,7 @@ function cacheEntries(caches: Array<Record<string, unknown>>): Array<Record<stri
 
 export function register(entry: CacheEntry, path: string = manifestPath()): CacheEntry {
   if (!entry?.dir) throw new Error('a cache registration needs a `dir`');
-  const refusal = cacheDirRefusal(expandHome(entry.dir));
+  const refusal = cacheDirRefusal(expandHome(entry.dir), dirname(path));
   if (refusal) throw new Error(`cannot register this cache: ${refusal}`);
   const dir = expand(entry.dir);
   const record: Record<string, unknown> & CacheEntry = {
@@ -82,7 +82,7 @@ export function registeredCaches(path: string = manifestPath()): {
   layout: string | undefined;
 }[] {
   return readManifest(path)
-    .caches.filter((c) => !cacheDirRefusal(c.dir) && existsSync(c.dir))
+    .caches.filter((c) => !cacheDirRefusal(c.dir, dirname(path)) && existsSync(c.dir))
     .map((c) => ({
       name: c.name,
       dir: c.dir,

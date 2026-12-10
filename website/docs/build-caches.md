@@ -33,7 +33,7 @@ Next build: cache hit expected.`}
 | Layer                    | What it avoids                                            |
 | ------------------------ | --------------------------------------------------------- |
 | Native artifact cache    | A whole iOS or Android build when the native inputs match |
-| Xcode compilation cache  | Recompiling unchanged native code after an artifact miss  |
+| Apple compilation cache  | Recompiling unchanged code in Xcode or SwiftPM 6.5+       |
 | Gradle caches and ccache | Repeating Android dependency, task and C++ compile work   |
 | Metro transform cache    | Transforming the same JavaScript again in each worktree   |
 

@@ -28,6 +28,7 @@ import {
   readMacosRecord,
   readBuildHistory,
   listBuildEndMarkers,
+  sharedCompilationCache,
   type MacosAppRecord,
   type MacosProcess,
 } from '@stim-cli/core/state';
@@ -67,6 +68,7 @@ import { stopMacosApp } from '../macos/stop.ts';
 import { captureProcessToken, inspectProcessIdentity, waitForProcessExit } from '../process-identity.ts';
 import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { workspaceInUse } from '../workspace/in-use.ts';
+import { cacheClaimRoot } from '../cache/cache-claim.ts';
 import { waitForPid } from './_pid-file.ts';
 
 let dir: string;
@@ -813,6 +815,9 @@ describe('macOS build placement and promotion', () => {
   let previousDuringBuild: string[];
   let compilerCalls: Array<{ file: string; args: string[]; cwd: string | undefined }>;
   let swiftTmpdirs: Array<string | undefined>;
+  let swiftHelp: string;
+  let swiftFailure: string | undefined;
+  let cacheClaimedDuringBuild: boolean;
   let plist: Record<string, unknown>;
   const bundleId = 'dev.sample.stim.test';
   const choice = {
@@ -835,6 +840,9 @@ describe('macOS build placement and promotion', () => {
     previousDuringBuild = [];
     compilerCalls = [];
     swiftTmpdirs = [];
+    swiftHelp = '';
+    swiftFailure = undefined;
+    cacheClaimedDuringBuild = false;
     plist = { CFBundleIdentifier: 'dev.sample', CFBundleExecutable: 'Sample' };
     buildRecord = { state: 'running', startedAt: new Date().toISOString() };
     vi.spyOn(machines, 'pairedMachines').mockReturnValue([
@@ -846,7 +854,7 @@ describe('macOS build placement and promotion', () => {
     vi.spyOn(slots, 'releaseBuildSlot').mockReturnValue(true);
     vi.spyOn(spawns, 'spawnDeclared').mockImplementation((_context, spawn) => spawn());
     setExecutor({
-      runFileQuiet: (file) => (file === 'git' ? root : '27.0'),
+      runFileQuiet: (file) => (file === 'git' ? root : file === 'swift' ? swiftHelp : '27.0'),
       runFile: (file: string, args: string[]) => {
         if (file === 'plutil') {
           const path = args.at(-1)!;
@@ -870,11 +878,13 @@ describe('macOS build placement and promotion', () => {
         if (!args.includes('--show-bin-path')) {
           localBuilds++;
           previousDuringBuild.push(readFileSync(join(bundle, 'previous'), 'utf8'));
+          if (args.includes('--enable-build-caching'))
+            cacheClaimedDuringBuild = readClaimSet(cacheClaimRoot(sharedCompilationCache())).live.length === 1;
         }
         queueMicrotask(() => {
           (child.stdout as PassThrough).end(args.includes('--show-bin-path') ? bin : 'compiling');
-          (child.stderr as PassThrough).end();
-          child.emit('close', 0);
+          (child.stderr as PassThrough).end(swiftFailure);
+          child.emit('close', swiftFailure ? 1 : 0);
         });
         return child;
       },
@@ -896,6 +906,7 @@ describe('macOS build placement and promotion', () => {
       displayName?: string;
       cache?: MacosArtifactRecipe['cache'];
       hostServerKey?: string;
+      compilerSettings?: Record<string, boolean>;
     } = {},
   ) => {
     const selected = projectRegistry.selectMacos(root);
@@ -904,6 +915,7 @@ describe('macOS build placement and promotion', () => {
     const recipe = await (
       await selected.load()
     ).prepare(context, {
+      optimizations: { ios: extras.compilerSettings },
       macos: {
         product: 'Sample',
         infoPlist: 'Info.plist',
@@ -926,6 +938,57 @@ describe('macOS build placement and promotion', () => {
       hostServerKey: extras.hostServerKey,
     });
   };
+
+  const swiftHelpWithCache = [
+    '--enable-build-caching/--disable-build-caching',
+    '--build-cache-path <build-cache-path>',
+    '--enable-build-cache-prefix-mapping/--disable-build-cache-prefix-mapping',
+  ].join('\n');
+
+  test.each([
+    ['supported', swiftHelpWithCache, {}, '--enable-build-cache-prefix-mapping'],
+    ['unmapped', swiftHelpWithCache, { prefixMapping: false }, '--disable-build-cache-prefix-mapping'],
+    ['unsupported SwiftPM', '', {}, null],
+    ['compilation cache off', swiftHelpWithCache, { compilationCache: false }, null],
+    ['Swift cache off', swiftHelpWithCache, { swiftCompilationCache: false }, null],
+  ] as const)('local SwiftPM build with %s', async (_name, help, compilerSettings, mapping) => {
+    swiftHelp = help;
+    await build({ buildMachine: 'local', compilerSettings });
+    const scratch = join(dir, 'scratch');
+    expect(compilerCalls.map((call) => call.args)).toEqual([
+      [
+        'build',
+        '-c',
+        'debug',
+        '--product',
+        'Sample',
+        '--scratch-path',
+        scratch,
+        '--jobs',
+        '2',
+        ...(mapping ? ['--enable-build-caching', '--build-cache-path', sharedCompilationCache(), mapping] : []),
+      ],
+      ['build', '-c', 'debug', '--scratch-path', scratch, '--show-bin-path'],
+    ]);
+    expect(cacheClaimedDuringBuild).toBe(Boolean(mapping));
+    expect(readClaimSet(cacheClaimRoot(sharedCompilationCache())).live).toEqual([]);
+  });
+
+  test('a SwiftPM CAS corruption failure empties the registered cache after the compiler exits', async () => {
+    swiftHelp = swiftHelpWithCache;
+    swiftFailure = 'LLVM ERROR: OnDiskCAS: corrupt internal reference\n';
+    const cache = sharedCompilationCache();
+    mkdirSync(cache, { recursive: true });
+    const object = join(cache, 'damaged');
+    writeFileSync(object, 'bad CAS object');
+
+    await expect(build({ buildMachine: 'local' })).rejects.toMatchObject({
+      code: 'STIM_COMPILATION_CACHE_CORRUPT',
+      remedy: expect.stringContaining('Run the same command again'),
+    });
+    expect(existsSync(object)).toBe(false);
+    expect(localBuilds).toBe(1);
+  });
   function remoteBundle(valid = true): string {
     const fetched = join(dir, 'fetched', 'Sample.app');
     mkdirSync(join(fetched, 'Contents', 'MacOS'), { recursive: true });
@@ -1747,12 +1810,17 @@ describe('macOS build placement and promotion', () => {
     writeFileSync(join(fetched, 'Contents', 'Resources', 'icon.icns'), 'icon bytes');
     writeFileSync(join(fetched, 'Contents', 'Resources', 'Assets.car'), 'compiled assets');
     succeeds(fetched);
-    await build({ resources: { 'icon.icns': '../icon-link' }, assetCatalog: '../Assets.xcassets' });
+    await build({
+      resources: { 'icon.icns': '../icon-link' },
+      assetCatalog: '../Assets.xcassets',
+      compilerSettings: { prefixMapping: false },
+    });
     expect(offload.offloadBuild).toHaveBeenCalledWith(
       expect.objectContaining({
         request: {
           platform: 'macos',
           product: 'Sample',
+          optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping: false },
           infoPlist: 'Info.plist',
           bundleId,
           resources: { 'icon.icns': 'icon' },
