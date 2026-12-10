@@ -240,12 +240,12 @@ function isFullCargoTestRun(before: readonly string[], after: readonly string[])
       if (!CARGO_BENIGN_VALUE_FLAGS.has(flag)) return false;
       continue;
     }
+    if (CARGO_BENIGN_BOOL_FLAGS.has(flag)) continue;
     if (CARGO_BENIGN_VALUE_FLAGS.has(flag)) {
       if (i + 1 >= before.length) return false;
       i += 1;
       continue;
     }
-    if (CARGO_BENIGN_BOOL_FLAGS.has(flag)) continue;
     if (/^-(?:j\d+|F.+|P.+|[qv]+)$/.test(arg)) continue;
     return false;
   }

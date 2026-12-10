@@ -26,6 +26,11 @@ test.each([
   { script: 'cargo fmt --check && vitest run', expected: {}, why: 'non-test Cargo subcommands do not run Rust tests' },
   { script: 'vitest run && cargo test --no-run', expected: {}, why: 'compile-only cargo test does not execute tests' },
   {
+    script: 'vitest run && cargo test --timings --no-run',
+    expected: {},
+    why: 'bare --timings does not consume --no-run as its value',
+  },
+  {
     script: 'vitest run && cargo nextest run --no-run',
     expected: {},
     why: 'compile-only nextest does not execute tests',
