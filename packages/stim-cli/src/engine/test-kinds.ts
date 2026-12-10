@@ -59,8 +59,9 @@ function splitShellSegments(script: string): { words: string[]; afterOr: boolean
   let current = '';
   let hasWord = false;
   let afterOr = false;
-  let nextAfterOr = false;
+  const groupOrStack: boolean[] = [];
   let quote: "'" | '"' | null = null;
+  const inOrGroup = () => groupOrStack.some(Boolean);
   const pushWord = () => {
     if (!hasWord) return;
     words.push(current);
@@ -70,11 +71,12 @@ function splitShellSegments(script: string): { words: string[]; afterOr: boolean
   const pushSegment = (isOr = false) => {
     pushWord();
     if (words.length > 0) {
-      segments.push({ words, afterOr });
+      segments.push({ words, afterOr: afterOr || inOrGroup() });
       words = [];
+      afterOr = isOr;
+    } else if (isOr) {
+      afterOr = true;
     }
-    afterOr = isOr;
-    nextAfterOr = false;
   };
   for (let i = 0; i < script.length; i += 1) {
     const ch = script[i] ?? '';
@@ -106,12 +108,25 @@ function splitShellSegments(script: string): { words: string[]; afterOr: boolean
       pushSegment(false);
       continue;
     }
-    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
+    if (ch === '(' || (ch === '{' && !hasWord)) {
+      pushSegment(false);
+      groupOrStack.push(afterOr || inOrGroup());
+      afterOr = false;
+      continue;
+    }
+    if (ch === ')' || (ch === '}' && !hasWord)) {
+      pushSegment(false);
+      groupOrStack.pop();
+      afterOr = false;
+      continue;
+    }
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+      let isOr = false;
       if ((ch === '|' || ch === '&') && script[i + 1] === ch) {
-        nextAfterOr = ch === '|';
+        isOr = ch === '|';
         i += 1;
       }
-      pushSegment(nextAfterOr);
+      pushSegment(isOr);
       continue;
     }
     if (/\s/.test(ch)) {
