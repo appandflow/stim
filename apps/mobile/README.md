@@ -221,10 +221,12 @@ gc --json` dry run and `stim stats --json`, which the server refreshes at
   open when the sheet closes. **Copy** puts every version, with the OS, device and
   locale, on the clipboard for a bug report. A tap on home, a swipe left, or Android's back button closes the
   menu. Pairing scans the QR code Stim Desktop
-  shows under **Pair a Phone**, or takes the endpoint and pairing token typed
-  in, or the line `stim pair` prints pasted into the endpoint field. A pasted line
-  is checked like a QR code, keeps the server key fingerprint, and leaves the
-  form empty when you go back. Either way, the app shows the endpoint host and connects only after
+  shows under **Pair a Phone**, or switches with **Paste Pairing Code Instead** to a single
+  **Pairing code** field that accepts only a JSON pairing code (raw QR payload or `stim pair --json`
+  output). A pasted pairing code is checked like a QR code, keeps the server key fingerprint, and
+  leaves the field empty when you go back. From there, **Enter Endpoint and Token Manually** opens
+  the separate **Endpoint** and **Pairing token** fields. Either way, the app shows the endpoint
+  host and connects only after
   **Connect**; a host that is not a `.ts.net` name or a private IP address gets a warning.
   A failed QR pairing keeps its error visible and pauses scanning until
   **Retry** or manual entry is chosen; unrelated QR codes do not pause scanning.
@@ -1069,7 +1071,8 @@ replays payloads captured from a real machine in `mock-server/fixtures/`: a
 `stim status --json` payload taken while `stim ios` was installing, records
 from `stim logs --json`, and one simulator screenshot as the frame of every
 iOS device. It prints a pairing code; in the app, choose
-**Enter the Endpoint or Pairing Code Instead** and type the endpoint and token. The
+**Paste Pairing Code Instead** and paste the JSON pairing code (or choose
+**Enter Endpoint and Token Manually** to type the endpoint and token). The
 status timestamps are moved forward to the time the server starts, so build
 and activity durations read as they did at capture. The workspace that ran
 the build carries a remote EAS session added by hand (listed under `edits` in

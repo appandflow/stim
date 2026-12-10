@@ -102,7 +102,7 @@ test('a failed QR stays paused, including queued scans, until Retry', async () =
   expect(screen.getByText('Cannot reach Fixture Mac')).toBeTruthy();
 });
 
-test('manual choice clears the failed scan and returning to the camera permits a new attempt', async () => {
+test('manual choice defaults to the single JSON pairing code field, clears the failed scan, and returning to the camera permits a new attempt', async () => {
   await render(
     <GestureHandlerRootView>
       <I18nProvider i18n={i18n}>
@@ -112,10 +112,12 @@ test('manual choice clears the failed scan and returning to the camera permits a
   );
   await scan();
   await connect();
-  await fireEvent.press(screen.getByText('Enter the Endpoint or Pairing Code Instead'));
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
   expect(screen.queryByText('Cannot reach Fixture Mac')).toBeNull();
   expect(screen.queryByTestId('camera')).toBeNull();
-  expect(screen.getByText('Endpoint or pairing code')).toBeTruthy();
+  expect(screen.getByLabelText('Pairing code')).toBeTruthy();
+  expect(screen.queryByLabelText('Endpoint')).toBeNull();
+  expect(screen.queryByLabelText('Pairing token')).toBeNull();
 
   await fireEvent.press(screen.getByText('Scan a QR Code Instead'));
   await scan();
@@ -168,7 +170,7 @@ test('a scanned code shows its host and connects only after Connect', async () =
   expect(screen.queryByText(/not a Tailscale/)).toBeNull();
 });
 
-test('a typed endpoint also waits for Connect, and Cancel keeps what was typed', async () => {
+test('manual endpoint and token entry waits for Connect, warns for non-Tailscale hosts, and Cancel restores what was typed', async () => {
   await render(
     <GestureHandlerRootView>
       <I18nProvider i18n={i18n}>
@@ -176,15 +178,17 @@ test('a typed endpoint also waits for Connect, and Cancel keeps what was typed',
       </I18nProvider>
     </GestureHandlerRootView>,
   );
-  await fireEvent.press(screen.getByText('Enter the Endpoint or Pairing Code Instead'));
-  await fireEvent.changeText(screen.getByLabelText('Endpoint or pairing code'), 'wss://evil.example.com');
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  await fireEvent.changeText(screen.getByLabelText('Endpoint'), 'wss://evil.example.com');
   await fireEvent.changeText(screen.getByLabelText('Pairing token'), 'kp7CvKCHww1rpbHjqsuHFhKCp0yAlBBLVKNdFQ0ngI4');
   await fireEvent.press(screen.getByText('Pair'));
   await screen.findByText('evil.example.com');
+  expect(screen.getByText(/not a Tailscale/)).toBeTruthy();
   expect(pairing).not.toHaveBeenCalled();
 
   await fireEvent.press(screen.getByText('Cancel'));
-  expect(screen.getByLabelText('Endpoint or pairing code').props.value).toBe('wss://evil.example.com');
+  expect(screen.getByLabelText('Endpoint').props.value).toBe('wss://evil.example.com');
   expect(screen.getByLabelText('Pairing token').props.defaultValue).toBe('kp7CvKCHww1rpbHjqsuHFhKCp0yAlBBLVKNdFQ0ngI4');
   expect(pairing).not.toHaveBeenCalled();
 
@@ -197,9 +201,12 @@ test('a typed endpoint also waits for Connect, and Cancel keeps what was typed',
     expect.any(String),
     'mobile',
   );
+  expect(screen.getByText('Cannot reach Fixture Mac')).toBeTruthy();
+  expect(screen.getByLabelText('Endpoint')).toBeTruthy();
+  expect(screen.getByLabelText('Pairing token').props.defaultValue).toBe('');
 });
 
-test('a pasted stim pair line goes to Connect with its fingerprint and Cancel leaves both fields empty', async () => {
+test('a pasted JSON pairing code or stim pair --json output goes to Connect with its fingerprint and Cancel leaves the field empty', async () => {
   await render(
     <GestureHandlerRootView>
       <I18nProvider i18n={i18n}>
@@ -207,20 +214,17 @@ test('a pasted stim pair line goes to Connect with its fingerprint and Cancel le
       </I18nProvider>
     </GestureHandlerRootView>,
   );
-  await fireEvent.press(screen.getByText('Enter the Endpoint or Pairing Code Instead'));
-  await fireEvent.changeText(
-    screen.getByLabelText('Endpoint or pairing code'),
-    ` ${remote('wss://mac.tail1234.ts.net').data}\n`,
-  );
-  await fireEvent.changeText(screen.getByLabelText('Pairing token'), 'kp7CvKCHww1rpbHjqsuHFhKCp0yAlBBLVKNdFQ0ngI4');
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  await fireEvent.changeText(screen.getByLabelText('Pairing code'), ` ${remote('wss://mac.tail1234.ts.net').data}\n`);
   await fireEvent.press(screen.getByText('Pair'));
   await screen.findByText('mac.tail1234.ts.net');
 
   await fireEvent.press(screen.getByText('Cancel'));
-  expect(screen.getByLabelText('Endpoint or pairing code').props.value).toBe('');
-  expect(screen.getByLabelText('Pairing token').props.defaultValue).toBe('');
+  expect(screen.getByLabelText('Pairing code').props.value).toBe('');
+  expect(screen.queryByLabelText('Pairing token')).toBeNull();
 
-  await fireEvent.changeText(screen.getByLabelText('Endpoint or pairing code'), scanned.data);
+  const wrapped = JSON.stringify({ qr: JSON.parse(scanned.data) });
+  await fireEvent.changeText(screen.getByLabelText('Pairing code'), wrapped);
   await fireEvent.press(screen.getByText('Pair'));
   await screen.findByText('127.0.0.1');
   await connect();
@@ -233,9 +237,10 @@ test('a pasted stim pair line goes to Connect with its fingerprint and Cancel le
     expect.any(String),
     'mobile',
   );
+  expect(screen.getByLabelText('Pairing code').props.value).toBe('');
 });
 
-test('a pasted code that is not a pairing code shows an error and stays on the form', async () => {
+test('invalid JSON or a plain URL in the pairing code field shows an error, keeps the input, and switching modes clears errors', async () => {
   await render(
     <GestureHandlerRootView>
       <I18nProvider i18n={i18n}>
@@ -243,10 +248,35 @@ test('a pasted code that is not a pairing code shows an error and stays on the f
       </I18nProvider>
     </GestureHandlerRootView>,
   );
-  await fireEvent.press(screen.getByText('Enter the Endpoint or Pairing Code Instead'));
-  await fireEvent.changeText(screen.getByLabelText('Endpoint or pairing code'), '{"v":2,"endpoint":');
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+
+  await fireEvent.changeText(screen.getByLabelText('Pairing code'), '{"v":2,"endpoint":');
   await fireEvent.press(screen.getByText('Pair'));
   expect(screen.getByText('This is not a Stim pairing code.')).toBeTruthy();
-  expect(screen.getByLabelText('Endpoint or pairing code').props.value).toBe('{"v":2,"endpoint":');
+  expect(screen.getByLabelText('Pairing code').props.value).toBe('{"v":2,"endpoint":');
   expect(screen.queryByText('Connect')).toBeNull();
+
+  await fireEvent.changeText(screen.getByLabelText('Pairing code'), 'wss://mac.tail1234.ts.net:7443');
+  await fireEvent.press(screen.getByText('Pair'));
+  expect(screen.getByText('This is not a Stim pairing code.')).toBeTruthy();
+  expect(screen.getByLabelText('Pairing code').props.value).toBe('wss://mac.tail1234.ts.net:7443');
+  expect(screen.queryByText('Connect')).toBeNull();
+
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  expect(screen.queryByText('This is not a Stim pairing code.')).toBeNull();
+  expect(screen.getByLabelText('Endpoint')).toBeTruthy();
+
+  await fireEvent.changeText(screen.getByLabelText('Endpoint'), 'not-a-url');
+  await fireEvent.press(screen.getByText('Pair'));
+  expect(screen.getByText('The endpoint is not a ws:// or wss:// URL.')).toBeTruthy();
+
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  expect(screen.queryByText('The endpoint is not a ws:// or wss:// URL.')).toBeNull();
+  expect(screen.getByLabelText('Pairing code')).toBeTruthy();
+
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  await fireEvent.press(screen.getByText('Scan a QR Code Instead'));
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  expect(screen.getByLabelText('Pairing code')).toBeTruthy();
+  expect(screen.queryByLabelText('Pairing token')).toBeNull();
 });

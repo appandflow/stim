@@ -47,11 +47,12 @@ In Desktop, the phone screens appear only once **Phone app** is on in
 3. On the phone, choose **Pair with Your Mac** and scan the QR code.
 
 The code pairs one phone and expires after five minutes. If you cannot scan,
-expand **Can't scan? Enter the endpoint and token** on the Mac and paste both
-into the phone.
+expand **Can't scan? Enter the endpoint and token** on the Mac, choose
+**Paste Pairing Code Instead** then **Enter Endpoint and Token Manually** on
+the phone, and paste both.
 
 Without Desktop, print a pairing code on the Mac and paste it into the phone's
-**Endpoint or pairing code** field:
+**Pairing code** field:
 
 <StimTabs code={`stim pair --json`} />
 

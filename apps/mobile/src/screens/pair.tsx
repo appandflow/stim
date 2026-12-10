@@ -34,10 +34,13 @@ const tokenTransformer = new Transformer(({ value, selection }) => {
   return { value: cleaned, selection: { start: caret, end: caret } };
 });
 
+type ManualMode = 'code' | 'fields';
+type Origin = { kind: 'scan' } | { kind: 'manual'; mode: ManualMode };
+
 type Step =
   | { kind: 'scan'; paused?: boolean }
-  | { kind: 'manual' }
-  | { kind: 'confirm'; payload: PairingPayload; from: 'scan' | 'manual' }
+  | { kind: 'manual'; mode: ManualMode }
+  | { kind: 'confirm'; payload: PairingPayload; from: Origin }
   | { kind: 'connecting'; endpoint: string }
   | { kind: 'name'; id: string; name: string };
 
@@ -64,6 +67,7 @@ export function Pair() {
   const { reload } = useMacs();
   const [step, setStep] = useState<Step>({ kind: 'scan' });
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   const [endpoint, setEndpoint] = useState('');
   const [token, setToken] = useState('');
   const tokenInput = useRef<TransformerTextInputInstance>(null);
@@ -72,7 +76,7 @@ export function Pair() {
   const connectingTo = step.kind === 'connecting' ? step.endpoint : '';
   const confirmHost = step.kind === 'confirm' ? endpointHost(step.payload.endpoint) : '';
 
-  const start = async (payload: PairingPayload, from: 'scan' | 'manual') => {
+  const start = async (payload: PairingPayload, from: Origin) => {
     if (busy.current) return;
     busy.current = true;
     setError(null);
@@ -85,8 +89,8 @@ export function Pair() {
       busy.current = false;
     } catch (e) {
       setError((e as Error).message);
-      setStep(from === 'scan' ? { kind: 'scan', paused: true } : { kind: 'manual' });
-      busy.current = from === 'scan';
+      setStep(from.kind === 'scan' ? { kind: 'scan', paused: true } : { kind: 'manual', mode: from.mode });
+      busy.current = from.kind === 'scan';
     }
   };
 
@@ -94,26 +98,38 @@ export function Pair() {
     if (busy.current || step.kind !== 'scan') return;
     const parsed = parsePairingCode(result.data);
     if (!parsed.ok) return setError(parsed.error);
-    setStep({ kind: 'confirm', payload: parsed.payload, from: 'scan' });
+    setError(null);
+    setStep({ kind: 'confirm', payload: parsed.payload, from: { kind: 'scan' } });
   };
 
-  const onManual = () => {
-    const pasted = endpoint.trim().startsWith('{');
-    const parsed = pasted ? parsePairingCode(endpoint) : manualPairing(endpoint, token);
+  const onCode = () => {
+    const parsed = parsePairingCode(code);
     if (!parsed.ok) return setError(parsed.error);
-    if (pasted) setEndpoint('');
+    setError(null);
+    setCode('');
+    setStep({ kind: 'confirm', payload: parsed.payload, from: { kind: 'manual', mode: 'code' } });
+  };
+
+  const onFields = () => {
+    const parsed = manualPairing(endpoint, token);
+    if (!parsed.ok) return setError(parsed.error);
+    setError(null);
     // iOS offers to save a password when a secure text field leaves the screen with text in it, so the
     // field is emptied, and that change reaches the native view, before the form is replaced.
     tokenInput.current?.clear();
     setToken('');
-    requestAnimationFrame(() => setStep({ kind: 'confirm', payload: parsed.payload, from: 'manual' }));
+    requestAnimationFrame(() =>
+      setStep({ kind: 'confirm', payload: parsed.payload, from: { kind: 'manual', mode: 'fields' } }),
+    );
   };
 
   const onCancelConfirm = () => {
     if (step.kind !== 'confirm') return;
     busy.current = false;
-    if (step.from === 'manual' && !step.payload.fingerprint) setToken(step.payload.pairingToken);
-    setStep({ kind: step.from });
+    if (step.from.kind === 'manual' && step.from.mode === 'fields' && !step.payload.fingerprint) {
+      setToken(step.payload.pairingToken);
+    }
+    setStep(step.from.kind === 'scan' ? { kind: 'scan' } : { kind: 'manual', mode: step.from.mode });
   };
 
   const onSave = async () => {
@@ -138,11 +154,27 @@ export function Pair() {
         keyboardShouldPersistTaps="handled"
       >
         {step.kind === 'scan' ? <Scanner onScanned={step.paused ? undefined : onScanned} /> : null}
-        {step.kind === 'manual' ? (
+        {step.kind === 'manual' && step.mode === 'code' ? (
           <View style={styles.form}>
             <Field
               mono
-              label={t`Endpoint or pairing code`}
+              multiline
+              label={t`Pairing code`}
+              value={code}
+              onChangeText={setCode}
+              placeholder='{"v":2,"endpoint":"wss://..."}'
+              textContentType="none"
+              autoComplete="off"
+              importantForAutofill="no"
+            />
+            <Button title={t`Pair`} onPress={onCode} />
+          </View>
+        ) : null}
+        {step.kind === 'manual' && step.mode === 'fields' ? (
+          <View style={styles.form}>
+            <Field
+              mono
+              label={t`Endpoint`}
               value={endpoint}
               onChangeText={setEndpoint}
               placeholder="wss://my-machine.tail1234.ts.net:7443"
@@ -162,7 +194,7 @@ export function Pair() {
               autoComplete="off"
               importantForAutofill="no"
             />
-            <Button title={t`Pair`} onPress={onManual} />
+            <Button title={t`Pair`} onPress={onFields} />
           </View>
         ) : null}
         {step.kind === 'confirm' ? (
@@ -214,17 +246,30 @@ export function Pair() {
             }}
           />
         ) : null}
+        {step.kind === 'manual' ? (
+          <Touch
+            onPress={() => {
+              setError(null);
+              setStep({ kind: 'manual', mode: step.mode === 'code' ? 'fields' : 'code' });
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text variant="body" weight="medium" tone="brand" style={styles.centered}>
+              {step.mode === 'code' ? t`Enter Endpoint and Token Manually` : t`Paste Pairing Code Instead`}
+            </Text>
+          </Touch>
+        ) : null}
         {step.kind === 'scan' || step.kind === 'manual' ? (
           <Touch
             onPress={() => {
               busy.current = false;
               setError(null);
-              setStep(step.kind === 'scan' ? { kind: 'manual' } : { kind: 'scan' });
+              setStep(step.kind === 'scan' ? { kind: 'manual', mode: 'code' } : { kind: 'scan' });
             }}
-            hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text variant="body" weight="medium" tone="brand" style={styles.centered}>
-              {step.kind === 'scan' ? t`Enter the Endpoint or Pairing Code Instead` : t`Scan a QR Code Instead`}
+              {step.kind === 'scan' ? t`Paste Pairing Code Instead` : t`Scan a QR Code Instead`}
             </Text>
           </Touch>
         ) : null}
@@ -267,6 +312,7 @@ function Scanner({ onScanned }: { onScanned?: (result: BarcodeScanningResult) =>
 function Field({
   label,
   mono: monospaced = false,
+  multiline = false,
   secret = false,
   tokenRef,
   value,
@@ -274,6 +320,7 @@ function Field({
 }: {
   label: string;
   mono?: boolean;
+  multiline?: boolean;
   secret?: boolean;
   tokenRef?: Ref<TransformerTextInputInstance>;
   value: string;
@@ -292,7 +339,7 @@ function Field({
     autoCorrect: false,
     spellCheck: false,
     placeholderTextColor: theme.colors.tertiary,
-    style: styles.input(monospaced),
+    style: styles.input(monospaced, multiline),
   } satisfies TextInputProps;
   return (
     <View style={styles.field}>
@@ -310,7 +357,14 @@ function Field({
             secureTextEntry={secret && !revealed}
           />
         ) : (
-          <TextInput {...input} value={value} {...shared} secureTextEntry={secret && !revealed} />
+          <TextInput
+            {...input}
+            value={value}
+            {...shared}
+            multiline={multiline}
+            textAlignVertical={multiline ? 'top' : undefined}
+            secureTextEntry={secret && !revealed}
+          />
         )}
         {secret ? (
           <Touch
@@ -344,13 +398,14 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface,
     borderColor: theme.colors.border,
   },
-  input: (monospaced: boolean) => ({
+  input: (monospaced: boolean, multiline: boolean) => ({
     flex: 1,
     paddingHorizontal: theme.space.lg,
     paddingVertical: theme.space.lg,
     fontSize: theme.typography.body.fontSize,
     color: theme.colors.text,
     fontFamily: monospaced ? theme.mono : undefined,
+    minHeight: multiline ? 112 : undefined,
   }),
   reveal: { paddingHorizontal: theme.space.lg },
   connecting: { alignItems: 'center', gap: theme.space.lg, paddingVertical: 40 },
