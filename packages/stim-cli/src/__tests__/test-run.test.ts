@@ -250,6 +250,21 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
   const manifestPlan = planTestRun({ argv: viaManifest, workers: 3, cwd: caller });
   expect(manifestPlan.argv).toEqual(viaManifest);
   expect(manifestPlan.env).toBeUndefined();
+
+  // An excluded crate keeps its own root and its own `.config/nextest.toml` rather than inheriting the parent workspace.
+  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["crates/tool"]\nexclude = ["standalone"]\n');
+  const excluded = join(root, 'standalone');
+  mkdirSync(excluded, { recursive: true });
+  writeFileSync(join(excluded, 'Cargo.toml'), '[package]\nname = "standalone"\nversion = "0.1.0"\n');
+  expect(planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: excluded })).toMatchObject({
+    argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
+    env: { CARGO_BUILD_JOBS: '3' },
+  });
+  mkdirSync(join(excluded, '.config'), { recursive: true });
+  writeFileSync(join(excluded, '.config', 'nextest.toml'), '[profile.default]\ntest-threads = 1\n');
+  const excludedPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: excluded });
+  expect(excludedPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(excludedPlan.env).toBeUndefined();
 });
 
 test('Cargo keeps build.jobs from the invocation directory even when --manifest-path points elsewhere', () => {

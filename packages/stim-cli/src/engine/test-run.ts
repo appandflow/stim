@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { gitQuiet } from '../workspace/git.ts';
 
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
@@ -359,9 +359,37 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
 
 const CARGO_WORKSPACE_TABLE = /^\s*\[\s*(?:workspace|"workspace"|'workspace')\s*\](?:\s*(?:#.*)?)?$/m;
 
+function workspaceGlobMatches(pattern: string, path: string): boolean {
+  const normalized = pattern.replace(/^\.\/+/, '').replace(/\/+$/, '');
+  if (!normalized) return false;
+  const escaped = normalized
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\0')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\0/g, '.*');
+  return new RegExp(`^${escaped}(?:/.*)?$`).test(path);
+}
+
+function workspaceArray(workspaceSection: string, key: 'members' | 'exclude'): string[] | null {
+  const match = new RegExp(`^\\s*(?:${key}|"${key}"|'${key}')\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm').exec(workspaceSection);
+  if (!match?.[1]) return null;
+  const clean = match[1].replace(/#[^\n]*/g, '');
+  return [...clean.matchAll(/["']([^"']+)["']/g)].map((m) => m[1] ?? '').filter(Boolean);
+}
+
+function workspaceContainsMember(workspaceManifest: string, relMember: string): boolean {
+  const table = workspaceManifest.split(/(?=^[ \t]*\[)/m).find((section) => CARGO_WORKSPACE_TABLE.test(section));
+  if (!table) return false;
+  const excluded = workspaceArray(table, 'exclude');
+  if (excluded?.some((pattern) => workspaceGlobMatches(pattern, relMember))) return false;
+  const members = workspaceArray(table, 'members');
+  if (members && !members.some((pattern) => workspaceGlobMatches(pattern, relMember))) return false;
+  return true;
+}
+
 /**
- * The Cargo workspace root for `startDir`: the nearest ancestor `Cargo.toml` declaring `[workspace]`, or the nearest
- * `Cargo.toml` itself when not in a workspace. Bounded by `topDir` when given.
+ * The Cargo workspace root for `startDir`: the nearest ancestor `Cargo.toml` declaring `[workspace]` that includes the
+ * crate, or the nearest `Cargo.toml` itself when standalone or excluded. Bounded by `topDir` when given.
  */
 export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | null {
   let nearest: string | null = null;
@@ -370,7 +398,12 @@ export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | 
     if (existsSync(manifest)) {
       nearest ??= dir;
       try {
-        if (CARGO_WORKSPACE_TABLE.test(readFileSync(manifest, 'utf8'))) return dir;
+        const text = readFileSync(manifest, 'utf8');
+        if (CARGO_WORKSPACE_TABLE.test(text)) {
+          if (dir === nearest) return dir;
+          const rel = relative(dir, nearest).split(sep).join('/');
+          return workspaceContainsMember(text, rel) ? dir : nearest;
+        }
       } catch {
         // Ignore unreadable manifest and keep walking.
       }
