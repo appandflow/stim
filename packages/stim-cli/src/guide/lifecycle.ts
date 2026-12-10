@@ -2481,9 +2481,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
                             capacity.tests and a "tests" status line.
 
   STIM TEST: stim test runs detected kinds in order (js, then rust), skipping
-  rust if the test script already names cargo or if cargo is not on PATH for a
-  local run. stim test <kind>... runs the named kinds in the given order and
-  refuses an unavailable local kind with STIM_BAD_ARG. Runs continue after
+  rust if the test script already names cargo or if cargo is missing locally
+  when another kind can run. On a Rust-only project or when named explicitly,
+  missing local cargo refuses with STIM_BAD_ARG. stim test <kind>... runs the
+  named kinds in the given order. Runs continue after
   failures and return the first failure's exit code. js runs the nearest
   package.json's test script (pnpm, yarn, bun or npm, by lockfile); rust runs
   cargo nextest run when .config/nextest.toml exists and cargo-nextest is on

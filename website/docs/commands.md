@@ -574,9 +574,10 @@ Runs the project's tests under a machine-wide test slot, so parallel agents
 queue instead of each starting one worker per core. Plain `stim test` runs
 `js` (the package's `test` script) then `rust` (`cargo nextest run` when
 `.config/nextest.toml` exists and `cargo-nextest` is on `PATH`, else `cargo test`,
-from the nearest `Cargo.toml`), when detected. Plain runs skip `rust` if the
-test script already invokes Cargo or if `cargo` is missing locally; naming
-`rust` explicitly requires it. Named kinds run in the order given. A failure
+from the nearest `Cargo.toml`), when detected. Plain runs skip `rust` if the test script already invokes Cargo, or if `cargo`
+is missing locally while another detected kind can run; on a Rust-only project
+or when `rust` is named explicitly, missing local `cargo` fails with
+`STIM_BAD_ARG`. Named kinds run in the order given. A failure
 does not stop later kinds, and the first failure determines the exit status.
 
 Stim sizes Cargo compilation and test threads for `cargo test` (via

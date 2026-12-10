@@ -380,19 +380,42 @@ function workspaceExcludesMember(workspaceManifest: string, relMember: string): 
   return excluded.some((pattern) => workspaceGlobMatches(pattern, relMember));
 }
 
+const CARGO_PACKAGE_TABLE = /^\s*\[\s*(?:package|"package"|'package')\s*\](?:\s*(?:#.*)?)?$/m;
+const CARGO_PACKAGE_WORKSPACE = /^\s*(?:workspace|"workspace"|'workspace')\s*=\s*["']([^"']+)["']/m;
+const CARGO_DOTTED_PACKAGE_WORKSPACE =
+  /^\s*(?:package|"package"|'package')\s*\.\s*(?:workspace|"workspace"|'workspace')\s*=\s*["']([^"']+)["']/m;
+
+function explicitPackageWorkspace(manifestText: string): string | null {
+  const dotted = CARGO_DOTTED_PACKAGE_WORKSPACE.exec(manifestText);
+  if (dotted?.[1]) return dotted[1];
+  const pkg = manifestText.split(/(?=^[ \t]*\[)/m).find((section) => CARGO_PACKAGE_TABLE.test(section));
+  return pkg ? (CARGO_PACKAGE_WORKSPACE.exec(pkg)?.[1] ?? null) : null;
+}
+
 /**
- * The Cargo workspace root for `startDir`: the nearest ancestor `Cargo.toml` declaring `[workspace]` that does not
- * exclude the crate (covering explicit `members` and implicit path-dependency members), or the nearest `Cargo.toml`
- * itself when standalone or excluded. Bounded by `topDir` when given.
+ * The Cargo workspace root for `startDir`: an explicit `package.workspace` target, or the nearest ancestor `Cargo.toml`
+ * declaring `[workspace]` that does not exclude the crate (covering explicit `members` and implicit path-dependency
+ * members), or the nearest `Cargo.toml` itself when standalone or excluded. Bounded by `topDir` when given.
  */
 export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | null {
   let nearest: string | null = null;
   for (let dir = startDir; ; dir = dirname(dir)) {
     const manifest = join(dir, 'Cargo.toml');
     if (existsSync(manifest)) {
+      const isNearest = nearest === null;
       nearest ??= dir;
       try {
         const text = readFileSync(manifest, 'utf8');
+        if (isNearest) {
+          const explicit = explicitPackageWorkspace(text);
+          if (explicit) {
+            const target = resolve(dir, explicit);
+            if (!topDir || target === topDir || target.startsWith(`${topDir}${sep}`)) {
+              return existsSync(join(target, 'Cargo.toml')) ? target : dir;
+            }
+            return dir;
+          }
+        }
         if (CARGO_WORKSPACE_TABLE.test(text)) {
           if (dir === nearest) return dir;
           const rel = relative(dir, nearest).split(sep).join('/');

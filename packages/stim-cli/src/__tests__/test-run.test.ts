@@ -273,6 +273,20 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
   const excludedPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: excluded });
   expect(excludedPlan.argv).toEqual(['cargo', 'nextest', 'run']);
   expect(excludedPlan.env).toBeUndefined();
+
+  // Explicit `package.workspace = "../ws"` resolves to the sibling workspace's `.config/nextest.toml`.
+  const siblingBase = mkdtempSync(join(tmpdir(), 'stim-cargo-sibling-ws-'));
+  onTestFinished(() => rmSync(siblingBase, { recursive: true, force: true }));
+  const siblingWs = join(siblingBase, 'ws');
+  const siblingPkg = join(siblingBase, 'pkg');
+  mkdirSync(join(siblingWs, '.config'), { recursive: true });
+  mkdirSync(siblingPkg, { recursive: true });
+  writeFileSync(join(siblingWs, 'Cargo.toml'), '[workspace]\nmembers = ["../pkg"]\n');
+  writeFileSync(join(siblingWs, '.config', 'nextest.toml'), '[profile.default]\ntest-threads = 1\n');
+  writeFileSync(join(siblingPkg, 'Cargo.toml'), '[package]\nname = "pkg"\nversion = "0.1.0"\nworkspace = "../ws"\n');
+  const siblingPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: siblingPkg });
+  expect(siblingPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(siblingPlan.env).toBeUndefined();
 });
 
 test('Cargo keeps build.jobs from the invocation directory even when --manifest-path points elsewhere', () => {

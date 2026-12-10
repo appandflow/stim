@@ -165,11 +165,11 @@ Stim runs `js` when the nearest `package.json` has a `test` script and `rust`
 when it finds a `Cargo.toml` in the current directory or an ancestor. The
 Rust kind runs `cargo nextest run` when `.config/nextest.toml` exists alongside
 that manifest or an ancestor `Cargo.toml` and `cargo-nextest` is on `PATH`,
-else `cargo test`, from the nearest manifest's directory. Plain `stim test`
-runs JS then Rust under one test slot per kind, skipping Rust when the JS
-script already names Cargo or when a local run has no `cargo` on `PATH`.
-Naming kinds bypasses the duplicate check, runs them in the given order, and
-refuses an unavailable local kind with `STIM_BAD_ARG`. A multi-kind run
+else `cargo test`, from the nearest manifest's directory. Plain `stim test` runs JS then Rust under one test slot per kind, skipping Rust
+when the JS script already names Cargo or when a local run has no `cargo` on
+`PATH` while another kind can run. On a Rust-only project or when kinds are
+named explicitly, missing local `cargo` is refused with `STIM_BAD_ARG`. Naming
+kinds bypasses the duplicate check and runs them in the given order. A multi-kind run
 continues after a failure, reports each result, and returns the first failure's
 status. Unimplemented kinds are refused with `STIM_BAD_ARG`. `stim test <kind>
 -- <args>` passes arguments to one kind, and `stim test --list [--json]` lists
