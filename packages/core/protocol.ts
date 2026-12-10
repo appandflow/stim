@@ -2240,7 +2240,7 @@ export interface Methods {
     result: CachedBuildArtifact | null;
   };
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
-  'test.offer': { params: { repo: string }; result: TestOfferResult };
+  'test.offer': { params: { repo: string; kind?: string; runner?: 'cargo' | 'nextest' }; result: TestOfferResult };
   'test.start': { params: TestStartParams; result: BuildJobParams };
   'test.cancel': { params: BuildJobParams; result: Record<string, never> };
   'job.start': { params: JobStartParams; result: JobStartResult };

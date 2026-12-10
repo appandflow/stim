@@ -2489,7 +2489,11 @@ export function protocolJsonSchema(): JsonSchema {
             type: 'object',
             required: ['repo'],
             additionalProperties: false,
-            properties: { repo: buildRepo },
+            properties: {
+              repo: buildRepo,
+              kind: { type: 'string', minLength: 1, maxLength: 32 },
+              runner: { enum: ['cargo', 'nextest'] },
+            },
           }),
           request('test.start', {
             type: 'object',

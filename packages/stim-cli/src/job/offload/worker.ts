@@ -2175,7 +2175,9 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   }
   const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
   const workers = testWorkerCount({ cores: job.cores, slots: job.slots, load1, fixed: job.fixed });
-  const argv = job.kind === 'rust' ? rustCommandFor(root, workerFindExecutable, realSrc) : job.argv;
+  // Keep the client's runner when extra runner-specific arguments were passed (e.g. `stim test rust -- --doc`).
+  const argv =
+    job.kind === 'rust' && job.extra.length === 0 ? rustCommandFor(root, workerFindExecutable, realSrc) : job.argv;
   const plan = planTestRun({
     argv,
     workers,
