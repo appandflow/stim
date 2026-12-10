@@ -173,8 +173,6 @@ const SHELL_CONTROL_WORDS = new Set([
 const CARGO_BENIGN_BOOL_FLAGS = new Set([
   '--workspace',
   '--all',
-  '--release',
-  '--debug',
   '--locked',
   '--frozen',
   '--offline',
@@ -198,7 +196,6 @@ const CARGO_BENIGN_VALUE_FLAGS = new Set([
   '--message-format',
   '--test-threads',
   '--build-jobs',
-  '--retries',
   '--status-level',
   '--final-status-level',
   '--failure-output',
@@ -280,7 +277,12 @@ const CARGO_BENIGN_ENV_VARS = new Set(['CARGO_BUILD_JOBS', 'CARGO_TERM_COLOR', '
 function envAssignmentNarrowsCargo(word: string): boolean {
   const eq = word.indexOf('=');
   const name = eq === -1 ? word : word.slice(0, eq);
-  return (name.startsWith('NEXTEST_') || name.startsWith('CARGO_')) && !CARGO_BENIGN_ENV_VARS.has(name);
+  return (
+    ((name.startsWith('NEXTEST_') || name.startsWith('CARGO_')) && !CARGO_BENIGN_ENV_VARS.has(name)) ||
+    name === 'RUSTFLAGS' ||
+    name === 'RUSTDOCFLAGS' ||
+    name === 'RUSTUP_TOOLCHAIN'
+  );
 }
 
 function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null {
@@ -343,7 +345,6 @@ function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null 
       continue;
     }
     idx += 1;
-    if (words[idx]?.startsWith('+')) idx += 1;
     const sub = words[idx];
     let restStart = -1;
     let runner: 'cargo' | 'cargo-nextest' = 'cargo';

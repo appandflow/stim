@@ -47,6 +47,11 @@ test.each([
     why: '--all-targets omits doctests in cargo test',
   },
   {
+    script: 'vitest run && cargo test --release',
+    expected: {},
+    why: 'a release profile changes cfg(debug_assertions) and does not cover the default test profile',
+  },
+  {
     script: 'vitest run && cargo test -p smoke',
     expected: {},
     why: 'package-filtered cargo test does not cover the workspace',
