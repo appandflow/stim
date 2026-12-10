@@ -199,6 +199,34 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
     }),
   );
 
+  // Relative Cargo [env] paths must preserve `..` segments for OS symlink traversal (like Rust Path::join),
+  // and daemon bootstrap must forward non-SCCACHE_* Cargo [env] values such as forced AWS_PROFILE.
+  const symProjectDir = join(cwd, 'rel-symlink-sccache');
+  mkdirSync(join(symProjectDir, '.cargo'), { recursive: true });
+  writeFileSync(
+    join(symProjectDir, '.cargo', 'config.toml'),
+    '[env]\nSCCACHE_DIR = { value = "volume/../cache", relative = true }\nAWS_PROFILE = { value = "project-cache", force = true }\n',
+  );
+  exec.mockClear();
+  exec.mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }));
+  const ambientProfile = { ...env, AWS_PROFILE: 'ambient-default' };
+  expect(await withSccache(symProjectDir, ambientProfile, received)).toEqual({
+    ...ambientProfile,
+    RUSTC_WRAPPER: bin,
+  });
+  expect(exec).toHaveBeenNthCalledWith(
+    2,
+    bin,
+    ['--start-server'],
+    expect.objectContaining({
+      env: expect.objectContaining({
+        SCCACHE_DIR: `${symProjectDir}${process.platform === 'win32' ? '\\' : '/'}volume/../cache`,
+        AWS_PROFILE: 'project-cache',
+        RUSTC_WRAPPER: bin,
+      }),
+    }),
+  );
+
   // Respect sccache's own standard config file instead of overriding it with Stim's SCCACHE_DIR.
   const customHome = join(cwd, 'sccache-std-config-home');
   const stdConfigPath =

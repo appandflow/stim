@@ -12,7 +12,6 @@ import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
 
 const SCCACHE_STORAGE_ENV =
   /^SCCACHE_(?:DIR|CONF|CACHED_CONF|BUCKET|S3_|REDIS|MEMCACHED|GCS_|AZURE_|WEBDAV_|GHA_|OSS_|COS_|MULTILEVEL_|DIST_)/;
-const SCCACHE_DAEMON_ENV = /^SCCACHE_/;
 
 function defaultSccacheConfigFile(env: NodeJS.ProcessEnv): string | null {
   // Matches sccache 0.21 (`directories::ProjectDirs::from("Mozilla", "Mozilla", "sccache")`).
@@ -116,7 +115,8 @@ export async function withSccache<T>(
     return run(env);
   const binary = findSccache(cwd, env);
   if (!binary) return run(env);
-  const cargoSccacheEnv = cargoConfigEnvMatching(cwd, env, SCCACHE_DAEMON_ENV);
+  const cargoEnv = cargoConfigEnvMatching(cwd, env, /.*/);
+  const cargoSccacheEnv = Object.fromEntries(Object.entries(cargoEnv).filter(([key]) => key.startsWith('SCCACHE_')));
   const defaultStorage = !customStorageConfigured(env, cargoSccacheEnv);
   const defaultServer =
     defaultStorage &&
@@ -144,11 +144,11 @@ export async function withSccache<T>(
       ...(defaultServer ? defaultServerEnv(cacheDir) : {}),
       RUSTC_WRAPPER: binary,
     };
-    // Forward Cargo `[env]` `SCCACHE_*` settings when bootstrapping the daemon so it inherits
-    // the same cache directory and backend configuration that Cargo will later pass to `rustc`.
+    // Forward Cargo `[env]` settings (including cloud backend credentials like AWS_PROFILE as well as
+    // SCCACHE_* overrides) when bootstrapping the daemon so it inherits the exact environment Cargo passes.
     const daemonEnv: NodeJS.ProcessEnv = {
       ...configured,
-      ...cargoSccacheEnv,
+      ...cargoEnv,
     };
     const exec = getExecutor();
     const options = {

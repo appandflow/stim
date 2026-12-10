@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { userHome } from '@stim-cli/core/state';
 import { isTomlTable, parseToml, type TomlTable } from './toml.ts';
 
@@ -143,9 +143,12 @@ function resolveCargoConfigEnv(cwd: string, env: NodeJS.ProcessEnv, key: string)
   }
   if (merged.value === undefined) return env[key];
   if (!(merged.force === true || env[key] === undefined)) return env[key];
-  // Cargo resolves `relative = true` against the parent of the directory containing the defining config file.
+  // Cargo resolves `relative = true` with Path::join against the parent of the config file's directory,
+  // preserving `..` segments so symlinks are traversed by the OS rather than collapsed lexically.
   if (merged.relative === true && merged.valueFile) {
-    return resolve(dirname(dirname(merged.valueFile)), merged.value);
+    if (isAbsolute(merged.value)) return merged.value;
+    const base = dirname(dirname(merged.valueFile));
+    return base.endsWith(sep) ? `${base}${merged.value}` : `${base}${sep}${merged.value}`;
   }
   return merged.value;
 }
