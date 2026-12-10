@@ -210,6 +210,86 @@ describe('single-app row platforms', () => {
     expect(screen.queryByText('macOS')).toBeNull();
     expect(screen.queryByText('Web')).toBeNull();
   });
+
+  it('shows a concise test indicator for active and failed Rust test runs on a device-less workspace', async () => {
+    const running = await renderRow(
+      single({
+        live: false,
+        tests: [
+          {
+            id: 't1',
+            kind: 'rust',
+            runner: 'nextest',
+            command: 'cargo nextest run',
+            status: 'running',
+            placement: 'remote',
+            machine: 'build-mac:7869',
+            startedAt: '2026-10-05T11:59:40Z',
+            finishedAt: null,
+            durationMs: null,
+            exitCode: null,
+          },
+        ],
+      }),
+    );
+    expect(running.getByText('Rust \u00B7 nextest running')).toBeTruthy();
+
+    const failed = await renderRow(
+      single({
+        live: false,
+        tests: [
+          {
+            id: 't2',
+            kind: 'rust',
+            runner: 'cargo',
+            command: 'cargo test',
+            status: 'failed',
+            placement: 'local',
+            machine: null,
+            startedAt: '2026-10-05T11:55:00Z',
+            finishedAt: '2026-10-05T11:55:04Z',
+            durationMs: 4000,
+            exitCode: 101,
+          },
+        ],
+      }),
+    );
+    expect(failed.getByText('Rust \u00B7 cargo failed')).toBeTruthy();
+
+    const concurrentBuild = await renderRow(
+      single({
+        live: false,
+        build: {
+          platform: 'ios',
+          slot: 'default',
+          state: 'running',
+          phase: 'pods',
+          startedAt: '2026-10-05T11:59:30Z',
+          phaseStartedAt: '2026-10-05T11:59:30Z',
+          outcome: 'cold',
+          expectedMs: null,
+          expectedPhaseMs: null,
+          basis: 0,
+        },
+        tests: [
+          {
+            id: 't3',
+            kind: 'rust',
+            runner: 'nextest',
+            command: 'cargo nextest run',
+            status: 'running',
+            placement: 'local',
+            machine: null,
+            startedAt: '2026-10-05T11:59:40Z',
+            finishedAt: null,
+            durationMs: null,
+            exitCode: null,
+          },
+        ],
+      }),
+    );
+    expect(concurrentBuild.queryByText('Rust \u00B7 nextest running')).toBeNull();
+  });
 });
 
 it('announces source-only git work without workspace controls and shows last seen when its machine is offline', async () => {

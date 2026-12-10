@@ -36,6 +36,7 @@ import { createBuildHeadroom } from '../engine/build-headroom-run.ts';
 import { macosDir } from './state.ts';
 import { reidentifyBundle } from './stage.ts';
 import { validateMacosArtifactPlatform } from './artifact-platform.ts';
+import { COMPILATION_CACHE_CORRUPT } from '../cache/compilation-cache-corruption.ts';
 
 export async function buildMacosBundle({
   context,
@@ -132,7 +133,7 @@ export async function buildMacosBundle({
     let choice: OffloadChoice | null = null;
     let retainStaging = false;
     let identity: { hash: string; key: string } | null = null;
-    const save = async (path: string) => {
+    const save = async (path: string, prefixMapped?: boolean) => {
       if (!recipe.cache || !identity) return;
       try {
         if ((await recipe.cache.identity()).hash !== identity.hash) {
@@ -145,7 +146,7 @@ export async function buildMacosBundle({
         }
         const directory = join(staging, 'cache-store');
         await fs.mkdir(directory);
-        await recipe.cache.store(identity.key, path, directory);
+        await recipe.cache.store(identity.key, path, directory, prefixMapped);
       } catch (error) {
         if (error instanceof Error && 'reportCleanup' in error) {
           retainStaging = true;
@@ -261,6 +262,12 @@ export async function buildMacosBundle({
             });
             progress.place(null);
             if (!outcome.ok) {
+              if (outcome.compilationCacheCorrupt !== undefined && (namedBuildMachine(buildMachine) || !localEnabled)) {
+                throw Object.assign(new Error(`${choice.machine}: ${outcome.compilationCacheCorrupt}`), {
+                  code: COMPILATION_CACHE_CORRUPT,
+                  remedy: `Run the same command again. If the message says Stim did not empty the cache on ${choice.machine}, rerun with --remote-build local to build here.`,
+                });
+              }
               refusalReason = outcome.refusalReason;
               failedMachine = outcome.machine ?? failedMachine;
               workerReason = outcome.reason;
@@ -311,6 +318,7 @@ export async function buildMacosBundle({
             throw error;
           }
           throwIfCancelled(signal, 'macOS build');
+          if (error instanceof Error && 'code' in error && error.code === COMPILATION_CACHE_CORRUPT) throw error;
           if (cacheOnly) write(`placement: here (no reusable peer artifact)`);
           else fallBack(error instanceof Error ? error.message : String(error));
         } finally {
@@ -337,9 +345,9 @@ export async function buildMacosBundle({
         await headroom.begin();
         if (record) record.builtOn = 'here';
         progress.step('compile');
-        let bin: Awaited<ReturnType<typeof recipe.compile>>;
+        let compiled: Awaited<ReturnType<typeof recipe.compile>>;
         try {
-          bin = await recipe.compile({ scratch, writer, note });
+          compiled = await recipe.compile({ scratch, writer, note });
           await headroom.finish();
         } finally {
           markBuildEnded(root);
@@ -347,11 +355,11 @@ export async function buildMacosBundle({
         progress.step('install');
         ({ bundleId, displayName } = identify(recipe));
         const staged = join(staging, `${recipe.product}.app`);
-        await recipe.stage(bin, staged, bundleId, displayName);
+        await recipe.stage(compiled.bin, staged, bundleId, displayName);
         throwIfCancelled(signal, 'macOS build');
         releaseBuildSlot(slot);
         slot = undefined;
-        await save(staged);
+        await save(staged, compiled.prefixMapped);
         promote(staged);
         return { bundleId, displayName, offloadedTo: null, offloadFallback, handoff: null };
       } finally {

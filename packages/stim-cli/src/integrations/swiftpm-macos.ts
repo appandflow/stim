@@ -6,9 +6,11 @@ import { swiftpmArtifactCache } from '../macos/artifact-cache.ts';
 import { resolveBundleExtras, setBundleName, stageBundle, validateInfoPlist } from '../macos/stage.ts';
 import { logLines, type NdjsonWriter } from '../ndjson.ts';
 import { macosToolchainAsync } from '../engine/toolchain.ts';
+import { resolveOptimizations } from '../optimizations.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
 import { configDir, type StimContext } from '@stim-cli/core';
+import { compileSwiftpm } from './swiftpm-compilation-cache.ts';
 
 export function swiftpmMacosProject(root: string): MacosProject {
   return {
@@ -28,20 +30,22 @@ export function swiftpmMacosProject(root: string): MacosProject {
         (await repoRootAsync(root, { env: context.env, signal: context.signal })) ?? root,
       );
       const extras = resolveBundleExtras(root, repository, macos.resources, macos.assetCatalog);
+      const optimizations = resolveOptimizations(settings, context.env).ios;
       const recipe: MacosArtifactRecipe = {
         outputPath: configDir(),
         product,
         arguments: macos.arguments ?? [],
         bundleId,
         async compile({ scratch, writer, note }) {
-          await tool(
+          const args = ['build', '-c', 'debug', '--product', product, '--scratch-path', scratch, '--jobs', '2'];
+          const prefixMapped = await compileSwiftpm({
             context,
             root,
-            ['build', '-c', 'debug', '--product', product, '--scratch-path', scratch, '--jobs', '2'],
-            writer,
             note,
-          );
-          return tool(
+            optimizations,
+            build: (cacheArgs, onLine) => tool(context, root, [...args, ...cacheArgs], writer, note, false, onLine),
+          });
+          const bin = await tool(
             context,
             root,
             ['build', '-c', 'debug', '--scratch-path', scratch, '--show-bin-path'],
@@ -49,6 +53,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
             () => {},
             true,
           );
+          return { bin, prefixMapped };
         },
         stage: (bin, bundle, id, displayName) =>
           stageBundle(context, root, product, infoPlist, bin, bundle, id, extras, displayName),
@@ -94,6 +99,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
           request: (id) => ({
             platform: 'macos',
             product,
+            optimizations,
             infoPlist: relative(root, resolve(root, infoPlist)),
             bundleId: id,
             resources: Object.fromEntries(
@@ -126,6 +132,7 @@ async function tool(
   writer: NdjsonWriter,
   note: (line: string) => void,
   capture = false,
+  onLine?: (line: string) => void,
 ): Promise<string> {
   const child = spawnDeclared(context, () =>
     getExecutor().spawn('swift', args, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }),
@@ -136,6 +143,7 @@ async function tool(
   });
   const write = (msg: string) => {
     writer.write({ src: 'build', platform: 'macos', level: 'debug', msg });
+    onLine?.(msg);
     note(msg);
   };
   if (child.stdout) logLines(child.stdout, write);

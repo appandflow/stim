@@ -113,6 +113,12 @@ export function resolveOptimizations(
   };
 }
 
+export function allowsSwiftpmPrefixMapping(options?: Optimizations['ios'] | null): boolean {
+  return (
+    options?.prefixMapping !== false && options?.compilationCache !== false && options?.swiftCompilationCache !== false
+  );
+}
+
 export function artifactCachePolicy(
   options: Optimizations,
   reuse: boolean,

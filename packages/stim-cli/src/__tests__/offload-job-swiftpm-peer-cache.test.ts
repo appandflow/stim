@@ -29,6 +29,8 @@ if (mode === 'offer') {
   const identity = { hash, key: 'swiftpm-peer-' + hash };
   if (mode === 'swiftpm-artifact') console.log(JSON.stringify({ identity }));
   else if (mode === 'build') {
+    if (process.env.STIM_HOME !== join(input.area, 'home') || input.swiftpmCompilationCacheHome !== undefined)
+      throw new Error('SwiftPM compilation must use the checkout home, not the host home');
     appendFileSync(join(area, 'compiler-called'), 'compile\\n');
     mkdirSync(join(area, 'src'), { recursive: true });
     const output = join(area, 'out', input.job);
@@ -37,7 +39,7 @@ if (mode === 'offer') {
     writeFileSync(join(output, 'app.tgz'), bytes);
     console.log(JSON.stringify({ type: 'result', ok: true, fingerprintSettled: true, fingerprint: input.expectedFingerprint,
       swiftpmArtifact: { identity, receipt: { query, identity } },
-      artifact: { name: 'App.app', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }, compilationCache: {}, timings: {} }));
+      artifact: { name: 'App.app', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), prefixMapped: true }, compilationCache: {}, timings: {} }));
   } else throw new Error('Unexpected worker mode ' + mode);
 }
 `,
@@ -78,6 +80,7 @@ if (mode === 'offer') {
         stimBuild: 'b1',
         compat: query.compat,
         cacheArtifact: true,
+        optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping: true },
         macos: { ...query.build, bundleId: 'dev.example.App', artifactInputs: query.inputs },
       },
     });
@@ -95,6 +98,7 @@ if (mode === 'offer') {
     const response = await host.offer('builder', { repo: 'app-1', swiftpmArtifact: query });
     if ('error' in response || !response.result.artifact) throw new Error('Expected the retained SwiftPM artifact.');
     const artifact = response.result.artifact;
+    expect(artifact.prefixMapped).toBe(true);
     expect(response.result.capacity.declined).toMatch(/server.buildsPaused/);
     expect(host.running()).toBe(0);
     for (const [client, repo, changed] of [

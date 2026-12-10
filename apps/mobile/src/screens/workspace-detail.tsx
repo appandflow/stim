@@ -31,6 +31,7 @@ import {
   LogsCard,
   MacosBuildCard,
   StatusCard,
+  TestsCard,
   WorkCard,
   type BuildCardLine,
 } from '@/components/workspace-cards';
@@ -64,6 +65,7 @@ import {
   worktreeMetro,
   worktreePage,
   worktreeSessions,
+  worktreeTests,
   worktreeUsage,
 } from '@/lib/worktree-page';
 import { workspaceAgentSessions } from '@/lib/agents';
@@ -633,6 +635,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
   const failed = lines.find((line) => line.tone === 'error')?.platform;
   const health = metroHealth(env);
   const reportsBundles = status?.environments.some((e) => e.metro?.bundle) ?? false;
+  const tests = env.tests ?? [];
   const buildTarget = build
     ? devices.find((d) => d.platform === build.platform && d.slot === build.slot && !d.physical)
     : undefined;
@@ -717,6 +720,12 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
                 {tildeHome(warning, home)}
               </Text>
             ))}
+            {tests.length ? (
+              <>
+                <SectionHeader title={t`Tests`} />
+                <TestsCard runs={tests} />
+              </>
+            ) : null}
             {devices.length || env.remoteDevices?.length || stage.kind === 'warming' ? (
               <SectionHeader title={t`Devices`} />
             ) : null}
@@ -738,7 +747,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
               </View>
             ) : null}
             {devices.length === 0 && stage.kind === 'warming' ? <WarmingPlaceholder subtitle={stage.subtitle} /> : null}
-            {devices.length === 0 && !env.remoteDevices?.length && stage.kind !== 'warming' ? (
+            {devices.length === 0 && !env.remoteDevices?.length && stage.kind !== 'warming' && tests.length === 0 ? (
               <Text variant="footnote" tone="secondary" style={styles.none}>
                 {stage.kind === 'stopped'
                   ? t`Nothing is running. Ask your agent to run the app.`
@@ -824,6 +833,7 @@ function WorktreeContent({
   });
   const chosenBuild = entries[lines.findIndex((line) => line.tone === 'error')] ?? entries[0];
   const metro = worktreeMetro(apps);
+  const tests = worktreeTests(apps);
   const remote = apps.flatMap((env) => (env.remoteDevices ?? []).map((session) => ({ env, session })));
   const firstRemote = remote.findIndex(({ env }) => env.path === path);
   const scrollsToDevice = firstRemote < 0 && (remote.length > 0 || firstDevice > 0);
@@ -884,6 +894,12 @@ function WorktreeContent({
           </Text>
         )),
       )}
+      {tests.length ? (
+        <>
+          <SectionHeader title={t`Tests`} />
+          <TestsCard runs={tests} />
+        </>
+      ) : null}
       {devices.length || remote.length || stage.kind === 'warming' ? <SectionHeader title={t`Devices`} /> : null}
       {remote.map(({ env, session }, i) => (
         <View
@@ -915,7 +931,7 @@ function WorktreeContent({
         </View>
       ) : stage.kind === 'warming' ? (
         <WarmingPlaceholder subtitle={stage.subtitle} />
-      ) : remote.length ? null : (
+      ) : remote.length || tests.length ? null : (
         <Text variant="footnote" tone="secondary" style={styles.none}>
           {stage.kind === 'stopped'
             ? t`Nothing is running. Ask your agent to run the app.`

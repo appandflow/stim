@@ -17,7 +17,7 @@ The folders Stim fills with regenerable churn are named `*.noindex`, on every
 platform, so there is one layout:
 
 - `$STIM_HOME/metro-cache.noindex`, the Metro transform caches;
-- `$STIM_HOME/compilation-cache.noindex`, the shared Xcode compilation cache;
+- `$STIM_HOME/compilation-cache.noindex`, the shared Xcode and SwiftPM compilation cache;
 - `$STIM_HOME/ccache.noindex`, the shared Android ccache;
 - `$STIM_HOME/cache/sccache.noindex`, the shared Rust compiler cache;
 - `$STIM_HOME/workspaces/<id>/agent-device.noindex`, each workspace's
@@ -63,8 +63,8 @@ a copy, and only when:
   name; a link stays where the user put it;
 - for the compilation cache and ccache: no build slot or build lock is live or
   unresolved, and the exclusive emptying claim of both names is free, the
-  claim `gc` takes to empty them. Only xcodebuild claims the compilation
-  cache; no build claims ccache, so the slots and locks are what show a
+  claim `gc` takes to empty them. Stim's Xcode and SwiftPM builds claim the
+  compilation cache; no build claims ccache, so the slots and locks are what show a
   Gradle build using it;
 - for the Metro cache root: no workspace's `metro.claim` is live or
   unresolved, and neither `caches.metroCache` nor `STIM_METRO_CACHE` names the

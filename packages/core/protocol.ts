@@ -1540,6 +1540,7 @@ export interface CachedBuildArtifact extends BuildArtifactIdentity {
   size: number;
   sha256: string;
   androidPackage?: string;
+  prefixMapped?: boolean;
 }
 
 /** The toolchain a build must match exactly on both machines. */
@@ -1887,6 +1888,8 @@ export interface BuildArtifactResult {
   name: string;
   size: number;
   sha256: string;
+  /** True when SwiftPM built the macOS app with prefix mapping. Absent on older unmapped artifacts. */
+  prefixMapped?: boolean;
   /**
    * For a macOS job, a single-use token for the staged bundle this machine keeps for a while, which a hosted session of a
    * device-host client on the same tailnet node can take with `device-host.app.handoff`.

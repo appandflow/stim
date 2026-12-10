@@ -1,7 +1,7 @@
 import { plural, t } from '@lingui/core/macro';
 import { Plural, Trans } from '@lingui/react/macro';
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { AgentSessionLine } from '@/components/agent-sessions';
@@ -16,12 +16,24 @@ import { Text, type TextTone } from '@/components/text';
 import type { TextVariant } from '@/design/tokens';
 import { withAlpha } from '@/design/color';
 import type { Theme } from '@/design/theme';
+import { toneColor } from '@/design/tone';
 import { useBuildOutput } from '@/hooks/workspace-logs';
 import { useNow } from '@/hooks/use-now';
 import { formatDuration } from '@/intl/format';
 import type { ArchivedPage } from '@/lib/archived-page';
 import { agentLabel } from '@/lib/agents';
 import { buildKey, buildTiming, macosBuildLabel, recheckNote } from '@/lib/format';
+import {
+  testRunAge,
+  testRunDuration,
+  testRunErrorTail,
+  testRunExitCodeLabel,
+  testRunHost,
+  testRunPlacement,
+  testRunStatusLabel,
+  testRunTitle,
+  testRunTone,
+} from '@/lib/test-runs';
 import {
   barSteps,
   currentPhaseLabel,
@@ -38,7 +50,14 @@ import {
   usageParts,
 } from '@/lib/workspace-view';
 import { platformName } from '@/lib/workspaces';
-import type { AgentSession, BuildReport, EnvironmentState, MacosAppState, DevicePlatform } from '@/protocol/types';
+import type {
+  AgentSession,
+  BuildReport,
+  EnvironmentState,
+  MacosAppState,
+  DevicePlatform,
+  TestRunEntry,
+} from '@/protocol/types';
 
 const STACK_FONT_SCALE = 1.3;
 const CardColumns = createContext(2);
@@ -512,6 +531,111 @@ export function BuildInProgressCard({
   );
 }
 
+export function TestsCard({ runs }: { runs: readonly TestRunEntry[] }) {
+  const hasRunning = runs.some((run) => run.status === 'running');
+  return hasRunning ? <TickingTestsCard runs={runs} /> : <StaticTestsCard runs={runs} />;
+}
+
+function TickingTestsCard({ runs }: { runs: readonly TestRunEntry[] }) {
+  const now = useNow(1000);
+  return <TestsCardBody runs={runs} now={now} />;
+}
+
+function StaticTestsCard({ runs }: { runs: readonly TestRunEntry[] }) {
+  const now = useNow(30_000);
+  return <TestsCardBody runs={runs} now={now} />;
+}
+
+function TestsCardBody({ runs, now }: { runs: readonly TestRunEntry[]; now: number }) {
+  return (
+    <Card style={styles.testsCard}>
+      {runs.map((run, index) => (
+        <View key={run.id} style={index > 0 ? styles.testDivider : undefined}>
+          <TestRunItem run={run} now={now} />
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+function TestRunItem({ run, now }: { run: TestRunEntry; now: number }) {
+  const { theme } = useUnistyles();
+  const { fontScale } = useWindowDimensions();
+  const stackedHeader = fontScale > STACK_FONT_SCALE;
+  const title = testRunTitle(run);
+  const status = testRunStatusLabel(run);
+  const tone = testRunTone(run);
+  const duration = testRunDuration(run, now);
+  const age = testRunAge(run, now);
+  const exitCode = testRunExitCodeLabel(run);
+  const host = run.placement === 'remote' ? testRunHost(run) : null;
+  const placement = testRunPlacement(run);
+  const command = run.command.trim();
+  const errorTail = testRunErrorTail(run);
+  const running = run.status === 'running';
+  const statusText = exitCode ? `${status} (${exitCode})` : status;
+  return (
+    <View
+      style={[styles.testRow, running && styles.testRowRunning]}
+      accessibilityLabel={[title, statusText, duration, placement, command || null].filter(Boolean).join(', ')}
+    >
+      <View style={[styles.testHeader, stackedHeader && styles.testHeaderStacked]}>
+        <View style={styles.testHeaderTitle}>
+          {running ? (
+            <ActivityIndicator size="small" color={theme.colors.primary} style={styles.testSpinner} />
+          ) : (
+            <StatusDot color={toneColor(theme, tone)} filled />
+          )}
+          <Text variant="callout" weight="semibold" numberOfLines={stackedHeader ? 2 : 1} style={styles.shrink}>
+            {title}
+          </Text>
+        </View>
+        <View style={styles.testHeaderDetails}>
+          <Text variant="caption" weight={running || run.status === 'failed' ? 'semibold' : 'medium'} tone={tone}>
+            {statusText}
+          </Text>
+          {duration ? (
+            <Text variant="footnote" tone={running ? 'brand' : 'secondary'} style={styles.tabular}>
+              {duration}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {command ? (
+        <Text variant="caption" tone="secondary" mono numberOfLines={2}>
+          {command}
+        </Text>
+      ) : null}
+      <View style={styles.testMeta}>
+        {host ? (
+          <View style={styles.stat}>
+            <Icon name="desktopcomputer" size={12} color={theme.colors.secondary} />
+            <Text variant="caption" tone="secondary" numberOfLines={1}>
+              {placement}
+            </Text>
+          </View>
+        ) : (
+          <Text variant="caption" tone="tertiary" numberOfLines={1}>
+            {placement}
+          </Text>
+        )}
+        {age ? (
+          <Text variant="caption" tone="tertiary">
+            {`\u00B7 ${age}`}
+          </Text>
+        ) : null}
+      </View>
+      {errorTail ? (
+        <View style={styles.errorTail}>
+          <Text variant="caption2" tone="error" mono selectable>
+            {errorTail}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
   shrink: { flexShrink: 1 },
   spacer: { flex: 1 },
@@ -542,4 +666,22 @@ const styles = StyleSheet.create((theme) => ({
     rowGap: theme.space.xxs,
   },
   phaseLine: { flexDirection: 'row', alignItems: 'baseline', gap: theme.space.sm },
+  testsCard: { overflow: 'hidden' },
+  testDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.separator },
+  testRow: { padding: theme.space.lg, gap: theme.space.xs + 1 },
+  testRowRunning: { backgroundColor: withAlpha(theme.colors.primary, 0.05) },
+  testHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space.sm },
+  testHeaderStacked: { flexDirection: 'column', alignItems: 'flex-start', gap: theme.space.xxs },
+  testHeaderTitle: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm, flexShrink: 1 },
+  testHeaderDetails: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space.sm },
+  testSpinner: { transform: [{ scale: 0.7 }], width: 14, height: 14 },
+  testMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space.xs + 1 },
+  errorTail: {
+    marginTop: theme.space.xs,
+    padding: theme.space.md,
+    borderRadius: theme.radius.control,
+    borderWidth: 1,
+    borderColor: withAlpha(theme.colors.error, 0.3),
+    backgroundColor: theme.colors.background,
+  },
 }));

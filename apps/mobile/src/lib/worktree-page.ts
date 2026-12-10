@@ -15,6 +15,7 @@ import type {
   MachineUsageState,
   StatusUsage,
   Platform,
+  TestRunEntry,
 } from '@/protocol/types';
 
 export interface WorktreeEntry {
@@ -178,6 +179,19 @@ export function worktreeSessions(apps: EnvironmentState[]): AgentSession[] {
 export function worktreeMetro(apps: EnvironmentState[]): EnvironmentState | null {
   const rank = { unhealthy: 0, healthy: 1, stopped: 2 };
   return apps.filter((env) => env.metro).sort((a, b) => rank[metroHealth(a)!] - rank[metroHealth(b)!])[0] ?? null;
+}
+
+export function worktreeTests(apps: EnvironmentState[]): TestRunEntry[] {
+  const seen = new Set<string>();
+  return apps
+    .flatMap((env) => env.tests ?? [])
+    .filter((run) => !seen.has(run.id) && Boolean(seen.add(run.id)))
+    .sort((a, b) => {
+      const aRunning = a.status === 'running' ? 0 : 1;
+      const bRunning = b.status === 'running' ? 0 : 1;
+      if (aRunning !== bRunning) return aRunning - bRunning;
+      return b.startedAt.localeCompare(a.startedAt);
+    });
 }
 
 export function worktreeHistory(usage: StatusUsage | null, apps: EnvironmentState[]): StatusUsage | null {

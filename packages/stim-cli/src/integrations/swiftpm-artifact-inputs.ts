@@ -109,6 +109,7 @@ export async function swiftpmArtifactSnapshot(
   toolchain: SwiftpmArtifactToolchain,
   env: NodeJS.ProcessEnv,
   signal?: AbortSignal,
+  compilationCachePrefixMapping = false,
 ): Promise<{ hash: string; key: string }> {
   signal?.throwIfAborted();
   const declaration = swiftpmArtifactInputs(value);
@@ -199,6 +200,7 @@ export async function swiftpmArtifactSnapshot(
           resources: Object.fromEntries(Object.entries(build.resources).toSorted(([a], [b]) => a.localeCompare(b))),
         },
         toolchain,
+        ...(compilationCachePrefixMapping ? { compilationCachePrefixMapping: true } : {}),
       }),
     )
     .digest('hex');

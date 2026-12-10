@@ -180,6 +180,8 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
   public var lastBuilds: LastBuilds?
   /// Each platform's last runs, newest first.
   public var builds: BuildHistory?
+  /// Active and recent `stim test` runs in this workspace, newest first; absent when none.
+  public var tests: [TestRun]?
   /// Verified Git checkout identity, including primary checkouts without linked-worktree ownership facts.
   public var checkout: String?
   public var worktree: WorktreeInfo?
@@ -202,7 +204,7 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
       android,
       web, metro
     case pathMissing, macos, supervisor, logs, slots, remoteDevices, physicalDevices, build
-    case lastBuilds, builds, checkout, worktree, recording
+    case lastBuilds, builds, tests, checkout, worktree, recording
     case agents, endedAgents, disk, tutorial, doctorRuns, agentDevice
     case stageFacts = "stage"
   }

@@ -52,6 +52,13 @@ stim stop`}
   `stim worktree remove` stop every copy running from the workspace.
 - App output is in `stim logs`. A failed build keeps the compiler output there
   and launches nothing.
+- SwiftPM 6.5 and later reuse compiler outputs across local worktrees even
+  when no completed app is cached. Offloaded builds use a separate cache in
+  each worker checkout. Disable Stim's use of the compilation cache with
+  `optimizations.ios.compilationCache: false` or
+  `optimizations.ios.swiftCompilationCache: false` in settings. To cache
+  without mapping checkout paths, set `optimizations.ios.prefixMapping: false`.
+  Use that setting if the app needs original absolute paths from `#filePath`.
 - Xcode projects, packaging scripts and release distribution are out of scope.
   `--slot` and `reload` are not supported.
 

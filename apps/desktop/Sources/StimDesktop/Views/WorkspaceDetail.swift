@@ -436,10 +436,19 @@ struct WorkspaceDetail: View {
   }
 
   private func canvas(devices: [DeviceRef], focused: DeviceRef?) -> some View {
-    GeometryReader { geo in
+    let tests = workspace.tests ?? []
+    return GeometryReader { geo in
       ScrollView {
         if devices.isEmpty {
-          emptyCanvas.frame(maxWidth: .infinity).padding(Space.xxxl)
+          if !tests.isEmpty {
+            TestRunsSection(runs: tests, prominent: true)
+              .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
+              .frame(maxWidth: .infinity, alignment: .center)
+              .padding(.horizontal, PageInset.horizontal)
+              .padding(.vertical, Space.xxxl)
+          } else {
+            emptyCanvas.frame(maxWidth: .infinity).padding(Space.xxxl)
+          }
         } else {
           let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
           let cardWidth = min(Self.maximumCardWidth, availableWidth)
@@ -458,6 +467,7 @@ struct WorkspaceDetail: View {
   private var unifiedCanvas: some View {
     let devices = page.orderedDevices
     let entries = page.canvasEntries
+    let tests = page.testRuns
     let target = page.canvasScrollTarget(selectedPath: selectedPath, focusedID: focusedID, devices: devices).map {
       $0 == devices.first?.id ? "devices" : $0
     }
@@ -465,9 +475,17 @@ struct WorkspaceDetail: View {
       ScrollViewReader { reader in
         ScrollView {
           if entries.isEmpty {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-              emptyCanvas(stage: page.lead(now: context.date).stage(now: context.date))
-            }.frame(maxWidth: .infinity).padding(Space.xxxl)
+            if !tests.isEmpty {
+              TestRunsSection(runs: tests, prominent: true)
+                .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, PageInset.horizontal)
+                .padding(.vertical, Space.xxxl)
+            } else {
+              TimelineView(.periodic(from: .now, by: 30)) { context in
+                emptyCanvas(stage: page.lead(now: context.date).stage(now: context.date))
+              }.frame(maxWidth: .infinity).padding(Space.xxxl)
+            }
           } else if !devices.isEmpty {
             let cardWidth = min(Self.maximumCardWidth, max(0, geo.size.width - PageInset.horizontal * 2))
             let cardHeight = max(0, geo.size.height - Space.xxxl * 2)

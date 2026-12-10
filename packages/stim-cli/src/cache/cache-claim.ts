@@ -72,11 +72,13 @@ export function claimForEmptying(dir: string): ClaimHandle | string {
 export async function shareCompilationCache({
   dir,
   projectRoot,
+  platform = 'ios',
   note,
   signal,
 }: {
   dir: string;
   projectRoot: string;
+  platform?: 'ios' | 'macos';
   note: (line: string) => void;
   signal?: AbortSignal;
 }): Promise<{ claim: ClaimHandle } | { failure: ClaimFailure }> {
@@ -89,7 +91,7 @@ export async function shareCompilationCache({
     try {
       mkdirSync(dirname(dir), { recursive: true });
       root = cacheClaimRoot(dir);
-      attempt = tryAcquireClaim({ root, mode: 'shared', label: LABEL, details: { platform: 'ios', projectRoot } });
+      attempt = tryAcquireClaim({ root, mode: 'shared', label: LABEL, details: { platform, projectRoot } });
     } catch (error) {
       return {
         failure: claimFailure(error, null) ?? {

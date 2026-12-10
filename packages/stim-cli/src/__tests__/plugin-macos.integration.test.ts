@@ -264,7 +264,7 @@ test.skipIf(process.platform !== 'darwin')(
     const writer = createNdjsonWriter(join(dir, 'build.ndjson'));
     const stage = async (bundle: string) => {
       const recipe = await pluginMacosProject(root, plugin, target).prepare(context, {});
-      const bin = await recipe.compile({ scratch: join(dir, 'scratch'), writer, note: () => {} });
+      const { bin } = await recipe.compile({ scratch: join(dir, 'scratch'), writer, note: () => {} });
       await recipe.stage(bin, bundle, 'dev.stim.fixturegame.stim.test', 'Fixture Game (test)');
     };
     const entitlements = (bundle: string) =>
