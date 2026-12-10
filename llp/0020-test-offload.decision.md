@@ -265,6 +265,55 @@ loaded, the candidate list, the fallback rules, the nested and services rules
 and the reuse of the build job timeout are proposals in the pull request, not
 quoted decisions.
 
+## Per-workspace test run history
+
+Each `stim test` run records its active and recent state under `tests` in the
+workspace's `state.json`, newest first, and `stim status --json` exposes the
+public view as `tests` on the workspace entry (omitted when empty), capped at
+`TEST_HISTORY_LIMIT` (10) with live `running` entries prioritized ahead of
+completed runs.
+
+- `stim test` resolves the canonical workspace root within the current Git
+  checkout boundary when inside one (nearest registered project inside that
+  checkout, Stim workspace/app root, Cargo workspace/manifest root, or the Git
+  checkout root itself), so nested linked worktrees never resolve to their
+  parent main checkout. Registration in `$STIM_HOME/config.json` and writing
+  the `running` record are deferred until the run actually starts: locally
+  after availability checks and slot acquisition succeed, and remotely once
+  `test.start` succeeds and test execution begins on the worker (never at
+  `test.offer`). `--list`, `--help`, and pre-start refusals (including declined
+  offers, sync failures, `test.start` refusals, and pre-start worker setup
+  failures such as `deps-failed` without fallback) neither register the
+  workspace nor write a test run record.
+- On start, the run writes a `running` record atomically under the workspace
+  state lock with the CLI process's captured `{ pid, processToken }` identity
+  on disk. Before pruning on write, provably dead `running` owners are
+  downgraded to `cancelled` (clearing `owner`, `finishedAt: null`,
+  `durationMs: null`) so crashed runs never outrank newer completed results; on
+  disk, all genuinely active `running` records are preserved alongside up to
+  `TEST_HISTORY_LIMIT` completed records so concurrent live runs are never
+  evicted.
+- Persisted `command` labels are safe fixed summaries (`cargo test`,
+  `cargo nextest run`, `<manager> test`, `vitest`, `jest`, `node --test`, or
+  only the sanitized executable basename for custom commands) so arbitrary CLI
+  argument values and inline secrets are never written to state, and all
+  persisted display fields (`command`, `runner`, `kind`, `machine`,
+  `errorTail`) strip ANSI/OSC escape sequences and control characters.
+- On completion, cancellation, or failure, the run clears its on-disk `owner`
+  and writes `status` (`passed`, `failed`, or `cancelled`), `finishedAt`,
+  `durationMs`, and `exitCode`. Failed remote runs also keep a bounded
+  sanitized `errorTail` (at most 12 non-empty lines and 2048 bytes) from
+  streamed `test.output`; local runs keep stdio inherited so interactive TTY
+  output is unchanged.
+- `status` strips `owner` from every reported entry and checks each `running`
+  entry's `owner` with `inspectProcessIdentity` (or PID liveness when no token
+  was captured), reporting a provably gone process as `cancelled` with null
+  `finishedAt` and `durationMs`.
+
+Maintainer decision: "Lets do both!", 2026-12-09, approving both machine-capacity
+test slot visibility and per-workspace test run history in Stim Desktop and Stim
+Mobile ([#7274](https://github.com/appandflow/stim/issues/7274)).
+
 ## What the first version leaves out
 
 These gaps are deliberate in the first version; each call site points here.
@@ -293,6 +342,6 @@ These gaps are deliberate in the first version; each call site points here.
 
 ## Code
 
-- [The test command](../packages/stim-cli/src/commands/test.ts), [its kinds](../packages/stim-cli/src/engine/test-kinds.ts) and [its runner plan](../packages/stim-cli/src/engine/test-run.ts).
+- [The test command](../packages/stim-cli/src/commands/test.ts), [its kinds](../packages/stim-cli/src/engine/test-kinds.ts), [its runner plan](../packages/stim-cli/src/engine/test-run.ts) and [its workspace history](../packages/stim-cli/src/engine/test-history.ts).
 - [The remote run](../packages/stim-cli/src/offload/test-client.ts) and [the worker's job](../packages/stim-cli/src/job/offload/test-host.ts).
 - [Test records](../packages/server/src/registry.ts), [approval](../packages/server/src/setup.ts), [hello](../packages/server/src/handlers/hello.ts) and [listing](../packages/server/src/cli.ts).

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,7 +16,14 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeSecret, newSecret } from '@stim-cli/core/noise-session';
-import { stimBuildId, type Endpoint, type MachineCredential } from '@stim-cli/core/state';
+import {
+  loadConfig,
+  readWorkspaceState,
+  readWorkspaceTests,
+  stimBuildId,
+  type Endpoint,
+  type MachineCredential,
+} from '@stim-cli/core/state';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { protocolJsonSchema } from '../src/protocol.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
@@ -381,6 +389,16 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(stderr).toContain(`running on ${machine}`);
     await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
     expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+    const recorded = readWorkspaceTests(readWorkspaceState(realpathSync(app)));
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      placement: 'remote',
+      machine,
+      status: 'failed',
+      exitCode: 3,
+      errorTail: expect.stringContaining('err-line'),
+    });
+    expect(Buffer.byteLength(recorded[0]?.errorTail ?? '', 'utf8')).toBeLessThanOrEqual(2048);
   }, 180_000);
 
   test('a local network worker that approved only test runs gets its key pinned once confirmed, and takes the run test.remote sends', async () => {
@@ -460,12 +478,49 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
       }),
     );
     const script = "console.log('out-line', require('node:path').basename(process.cwd())); process.exit(3)";
+    const canonicalApp = realpathSync(app);
+    const refusedBefore = await stimTest(app, machine, script).exited;
+    expect(refusedBefore).toMatchObject({ code: 1, stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
+    expect(refusedBefore.stdout).not.toContain('out-line');
+    expect(loadConfig()?.projects?.[canonicalApp]).toBeUndefined();
+    expect(readWorkspaceTests(readWorkspaceState(canonicalApp))).toEqual([]);
+
     const fellBack = await stimTest(app, 'remote', script).exited;
     expect(fellBack).toMatchObject({ code: 3, stdout: expect.stringContaining('out-line app') });
     expect(fellBack.stderr).toMatch(/deps-failed.*running here/);
+    expect(loadConfig()?.projects?.[canonicalApp]).toBeDefined();
+    const afterFallback = readWorkspaceTests(readWorkspaceState(canonicalApp));
+    expect(afterFallback).toHaveLength(1);
+    expect(afterFallback[0]).toMatchObject({
+      placement: 'local',
+      machine: null,
+      status: 'failed',
+      exitCode: 3,
+    });
     const refused = await stimTest(app, machine, script).exited;
     expect(refused).toMatchObject({ code: 1, stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
     expect(refused.stdout).not.toContain('out-line');
+    expect(readWorkspaceTests(readWorkspaceState(canonicalApp))).toEqual(afterFallback);
+  }, 180_000);
+
+  test('a remote spawn failure with no fallback neither registers the workspace nor records a test run', async () => {
+    const { machine } = await testWorker();
+    const app = checkout();
+    const canonicalApp = realpathSync(app);
+    const child = spawn(
+      process.execPath,
+      [stimCli, 'test', '--remote', machine, '--', 'stim-nonexistent-test-runner-xyz'],
+      { cwd: app, env: { ...process.env, STIM_HOME: home } },
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    expect({ code, stderr }).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/STIM_OFFLOAD_REFUSED[\s\S]*spawn-failed/),
+    });
+    expect(loadConfig()?.projects?.[canonicalApp]).toBeUndefined();
+    expect(readWorkspaceTests(readWorkspaceState(canonicalApp))).toEqual([]);
   }, 180_000);
 
   test('a project with only bun.lock stays here when npm launches its test script', async () => {
@@ -488,6 +543,8 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     const refused = await stimTest(app, machine, "console.log('ran')").exited;
     expect(refused).toMatchObject({ code: 1, stderr: expect.stringContaining('concurrency.testWorkers') });
     expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+    expect(loadConfig()?.projects?.[realpathSync(app)]).toBeUndefined();
+    expect(readWorkspaceTests(readWorkspaceState(realpathSync(app)))).toEqual([]);
     writeFileSync(join(home, 'config.json'), JSON.stringify(IDLE_CONFIG));
     expect(await stimTest(app, machine, "console.log('ran')").exited).toMatchObject({ code: 0, stdout: 'ran\n' });
   }, 180_000);

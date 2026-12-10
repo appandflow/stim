@@ -192,6 +192,27 @@ export interface BuildCause {
   line: number | null;
 }
 
+/** Every state a recorded `stim test` run can report. */
+export const TEST_RUN_STATUSES = ['running', 'passed', 'failed', 'cancelled'] as const;
+
+export type TestRunStatus = (typeof TEST_RUN_STATUSES)[number];
+
+/** One `stim test` run recorded in a workspace's state. */
+export interface TestRunEntry {
+  id: string;
+  kind: string | null;
+  runner: string | null;
+  command: string;
+  status: TestRunStatus;
+  placement: 'local' | 'remote';
+  machine: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  exitCode: number | null;
+  errorTail?: string | null;
+}
+
 /** How a recorded build ended. `interrupted` is a run whose process ended without recording a result. */
 export const BUILD_RESULTS = ['succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 
@@ -764,6 +785,8 @@ export interface EnvironmentState {
   lastBuilds?: Partial<Record<StatsPlatform, LastBuildReport>>;
   /** Each platform's recent runs, newest first, at most `BUILD_HISTORY_LIMIT` each. */
   builds?: Partial<Record<BuildPlatform, BuildHistoryEntry[]>>;
+  /** Active and recent `stim test` runs in this workspace, newest first, capped at `TEST_HISTORY_LIMIT`; absent when none. */
+  tests?: TestRunEntry[];
   disk?: EnvironmentDisk;
   /** The coding-agent sessions working in the environment, most recently active first; absent when none. */
   agents?: AgentSession[];

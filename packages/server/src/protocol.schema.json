@@ -17358,6 +17358,13 @@
             }
           ]
         },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestRunEntry"
+          },
+          "description": "Active and recent `stim test` runs in this workspace, newest first, capped at `TEST_HISTORY_LIMIT`; absent when none."
+        },
         "disk": {
           "$ref": "#/$defs/EnvironmentDisk"
         },
@@ -19199,6 +19206,96 @@
       ],
       "additionalProperties": false
     },
+    "TestRunEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runner": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/TestRunStatus"
+        },
+        "placement": {
+          "type": "string",
+          "enum": [
+            "local",
+            "remote"
+          ]
+        },
+        "machine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exitCode": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "errorTail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "runner",
+        "command",
+        "status",
+        "placement",
+        "machine",
+        "startedAt",
+        "finishedAt",
+        "durationMs",
+        "exitCode"
+      ],
+      "additionalProperties": false,
+      "description": "One `stim test` run recorded in a workspace's state."
+    },
+    "TestRunStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "passed",
+        "failed",
+        "cancelled"
+      ]
+    },
     "EnvironmentDisk": {
       "type": "object",
       "properties": {
@@ -20035,6 +20132,13 @@
           },
           "additionalProperties": false,
           "description": "Each platform's recent runs, newest first, at most `BUILD_HISTORY_LIMIT` each."
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestRunEntry"
+          },
+          "description": "Active and recent `stim test` runs in this workspace, newest first, capped at `TEST_HISTORY_LIMIT`; absent when none."
         },
         "disk": {
           "$ref": "#/$defs/EnvironmentDisk"
