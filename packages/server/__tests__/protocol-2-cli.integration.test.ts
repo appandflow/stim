@@ -200,7 +200,7 @@ if (process.argv[2] === 'offer-native-gradle') {
   if (paired.state !== 'approved') throw new Error(`Pairing failed: ${paired.state}`);
   const connection = await BuildConnection.open(endpoint, paired.credential.serverKey!, 5000);
   if (!(connection instanceof BuildConnection)) throw new Error(connection.failure);
-  const job = { kind: 'offload-build', stim: '9.9.9', build: stimBuildId(home), repo: 'app-1' };
+  const job = { kind: 'offload-build', stim: '9.9.9', build: stimBuildId(home, join(home, 'engine')), repo: 'app-1' };
   expect(await connection.request('job.start', job, 5000)).toHaveProperty('result.job');
   try {
     const query = {
