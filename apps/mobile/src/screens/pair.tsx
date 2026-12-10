@@ -132,6 +132,24 @@ export function Pair() {
     setStep(step.from.kind === 'scan' ? { kind: 'scan' } : { kind: 'manual', mode: step.from.mode });
   };
 
+  const switchStep = (next: Step) => {
+    busy.current = false;
+    setError(null);
+    setCode('');
+    if (step.kind === 'manual' && step.mode === 'fields') {
+      const hadToken = token !== '';
+      tokenInput.current?.clear();
+      setToken('');
+      if (hadToken) {
+        requestAnimationFrame(() => setStep(next));
+        return;
+      }
+    } else {
+      setToken('');
+    }
+    setStep(next);
+  };
+
   const onSave = async () => {
     if (step.kind !== 'name') return;
     if (name.trim() && name.trim() !== step.name) await renameMac(step.id, name.trim());
@@ -246,32 +264,27 @@ export function Pair() {
             }}
           />
         ) : null}
-        {step.kind === 'manual' ? (
-          <Touch
-            onPress={() => {
-              setError(null);
-              setStep({ kind: 'manual', mode: step.mode === 'code' ? 'fields' : 'code' });
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text variant="body" weight="medium" tone="brand" style={styles.centered}>
-              {step.mode === 'code' ? t`Enter Endpoint and Token Manually` : t`Paste Pairing Code Instead`}
-            </Text>
-          </Touch>
-        ) : null}
         {step.kind === 'scan' || step.kind === 'manual' ? (
-          <Touch
-            onPress={() => {
-              busy.current = false;
-              setError(null);
-              setStep(step.kind === 'scan' ? { kind: 'manual', mode: 'code' } : { kind: 'scan' });
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text variant="body" weight="medium" tone="brand" style={styles.centered}>
-              {step.kind === 'scan' ? t`Paste Pairing Code Instead` : t`Scan a QR Code Instead`}
-            </Text>
-          </Touch>
+          <View style={styles.switchLinks}>
+            {step.kind === 'manual' ? (
+              <Touch
+                onPress={() => switchStep({ kind: 'manual', mode: step.mode === 'code' ? 'fields' : 'code' })}
+                style={styles.switchLink}
+              >
+                <Text variant="body" weight="medium" tone="brand" style={styles.centered}>
+                  {step.mode === 'code' ? t`Enter Endpoint and Token Manually` : t`Paste Pairing Code Instead`}
+                </Text>
+              </Touch>
+            ) : null}
+            <Touch
+              onPress={() => switchStep(step.kind === 'scan' ? { kind: 'manual', mode: 'code' } : { kind: 'scan' })}
+              style={styles.switchLink}
+            >
+              <Text variant="body" weight="medium" tone="brand" style={styles.centered}>
+                {step.kind === 'scan' ? t`Paste Pairing Code Instead` : t`Scan a QR Code Instead`}
+              </Text>
+            </Touch>
+          </View>
         ) : null}
         <Text variant="footnote" tone="tertiary" style={styles.centered}>
           <Trans>
@@ -408,6 +421,8 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: multiline ? 112 : undefined,
   }),
   reveal: { paddingHorizontal: theme.space.lg },
+  switchLinks: { gap: theme.space.xs },
+  switchLink: { minHeight: 44, justifyContent: 'center' },
   connecting: { alignItems: 'center', gap: theme.space.lg, paddingVertical: 40 },
   centered: { textAlign: 'center' },
 }));

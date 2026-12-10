@@ -280,3 +280,40 @@ test('invalid JSON or a plain URL in the pairing code field shows an error, keep
   expect(screen.getByLabelText('Pairing code')).toBeTruthy();
   expect(screen.queryByLabelText('Pairing token')).toBeNull();
 });
+
+test('switching modes clears pasted codes and manual tokens instead of retaining credentials', async () => {
+  await render(
+    <GestureHandlerRootView>
+      <I18nProvider i18n={i18n}>
+        <Pair />
+      </I18nProvider>
+    </GestureHandlerRootView>,
+  );
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  await fireEvent.changeText(screen.getByLabelText('Pairing code'), scanned.data);
+
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  expect(screen.getByLabelText('Pairing code').props.value).toBe('');
+
+  await fireEvent.changeText(screen.getByLabelText('Pairing code'), scanned.data);
+  await fireEvent.press(screen.getByText('Scan a QR Code Instead'));
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  expect(screen.getByLabelText('Pairing code').props.value).toBe('');
+
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  await fireEvent.changeText(screen.getByLabelText('Endpoint'), 'wss://mac.tail1234.ts.net:7443');
+  await fireEvent.changeText(screen.getByLabelText('Pairing token'), 'kp7CvKCHww1rpbHjqsuHFhKCp0yAlBBLVKNdFQ0ngI4');
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  await screen.findByLabelText('Pairing code');
+
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  expect(screen.getByLabelText('Pairing token').props.defaultValue).toBe('');
+
+  await fireEvent.changeText(screen.getByLabelText('Pairing token'), 'kp7CvKCHww1rpbHjqsuHFhKCp0yAlBBLVKNdFQ0ngI4');
+  await fireEvent.press(screen.getByText('Scan a QR Code Instead'));
+  await screen.findByTestId('camera');
+  await fireEvent.press(screen.getByText('Paste Pairing Code Instead'));
+  await fireEvent.press(screen.getByText('Enter Endpoint and Token Manually'));
+  expect(screen.getByLabelText('Pairing token').props.defaultValue).toBe('');
+});
