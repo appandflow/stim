@@ -72,47 +72,82 @@ export function cargoWrapperConfigured(cwd: string, env: NodeJS.ProcessEnv): boo
   return false;
 }
 
+type MergedCargoEnvEntry = {
+  value?: string;
+  valueFile?: string;
+  force?: boolean;
+  relative?: boolean;
+  stopped?: boolean;
+};
+
 function resolveCargoConfigEnv(cwd: string, env: NodeJS.ProcessEnv, key: string): string | undefined {
   const seen = new Set<string>();
-  const readEntry = (file: string, doc: ReturnType<typeof parseToml>): { value: string; force: boolean } | null => {
+  const merged: MergedCargoEnvEntry = {};
+  const mergeFile = (file: string, doc: ReturnType<typeof parseToml>): void => {
+    if (merged.stopped) return;
     let real: string;
     try {
       real = realpathSync(file);
     } catch {
-      return null;
+      return;
     }
-    if (seen.has(real)) return null;
+    if (seen.has(real)) return;
     seen.add(real);
     const configuredEnv = doc.env;
     if (isTomlTable(configuredEnv) && configuredEnv[key] !== undefined) {
       const entry = configuredEnv[key];
-      if (typeof entry === 'string') return { value: entry, force: false };
-      if (isTomlTable(entry) && typeof entry.value === 'string') {
-        return { value: entry.value, force: entry.force === true };
+      if (typeof entry === 'string') {
+        if (merged.value === undefined) {
+          merged.value = entry;
+          merged.valueFile = file;
+        }
+        // Cargo treats a bare string entry as a complete definition rather than a mergeable table.
+        merged.stopped = true;
+        return;
+      }
+      if (isTomlTable(entry)) {
+        if (merged.value === undefined && typeof entry.value === 'string') {
+          merged.value = entry.value;
+          merged.valueFile = file;
+        }
+        if (merged.force === undefined && typeof entry.force === 'boolean') {
+          merged.force = entry.force;
+        }
+        if (merged.relative === undefined && typeof entry.relative === 'boolean') {
+          merged.relative = entry.relative;
+        }
+        if (merged.value !== undefined && merged.force !== undefined && merged.relative !== undefined) {
+          merged.stopped = true;
+          return;
+        }
       }
     }
     const includes = Array.isArray(doc.include) ? doc.include : [doc.include];
     // Cargo gives later includes precedence over earlier ones.
     for (let i = includes.length - 1; i >= 0; i -= 1) {
+      if (merged.stopped) return;
       const entry = includes[i];
       const path = isTomlTable(entry) ? entry.path : entry;
       if (typeof path !== 'string') continue;
       const included = resolve(dirname(file), path);
       try {
-        const found = readEntry(included, parseToml(readFileSync(included, 'utf8')));
-        if (found) return found;
+        mergeFile(included, parseToml(readFileSync(included, 'utf8')));
       } catch {}
     }
-    return null;
   };
-  // cargoConfigs already yields files from highest precedence (nearest project dir) to lowest (CARGO_HOME).
+  // cargoConfigs yields files from highest precedence (nearest project dir) to lowest (CARGO_HOME).
+  // Cargo merges table fields for the same [env] key across layers instead of replacing the whole table.
   for (const { file, doc } of cargoConfigs(cwd, env)) {
-    const found = readEntry(file, doc);
-    if (!found) continue;
-    if (found.force || env[key] === undefined) return found.value;
-    return env[key];
+    mergeFile(file, doc);
+    if (merged.stopped) break;
   }
-  return env[key];
+  if (merged.value === undefined) return env[key];
+  if (!(merged.force === true || env[key] === undefined)) return env[key];
+  // Cargo resolves `relative = true` against the parent of the directory containing the defining config file.
+  if (merged.relative === true && merged.valueFile) {
+    return resolve(dirname(dirname(merged.valueFile)), merged.value);
+  }
+  return merged.value;
 }
 
 export function cargoConfigEnvValue(cwd: string, env: NodeJS.ProcessEnv, key: string): string | undefined {

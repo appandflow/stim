@@ -162,6 +162,43 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   writeFileSync(join(childCfgDir, '.cargo', 'config.toml'), '[env]\nSCCACHE_ALLOW_INCREMENTAL = "0"\n');
   expect(await withSccache(childCfgDir, env, received)).toEqual(env);
 
+  // Cargo merges table fields across config layers (e.g. parent `force = true` + nearer `value = "1"`).
+  const mergedForceParent = join(cwd, 'merged-force');
+  const mergedForceChild = join(mergedForceParent, 'sub');
+  mkdirSync(join(mergedForceParent, '.cargo'), { recursive: true });
+  mkdirSync(join(mergedForceChild, '.cargo'), { recursive: true });
+  writeFileSync(
+    join(mergedForceParent, '.cargo', 'config.toml'),
+    '[env]\nCARGO_INCREMENTAL = { value = "0", force = true }\n',
+  );
+  writeFileSync(join(mergedForceChild, '.cargo', 'config.toml'), '[env]\nCARGO_INCREMENTAL = { value = "1" }\n');
+  const ambientDisabled = { ...env, CARGO_INCREMENTAL: '0' };
+  expect(await withSccache(mergedForceChild, ambientDisabled, received)).toEqual(ambientDisabled);
+
+  // Cargo resolves `relative = true` relative to the parent of the config file's directory.
+  const relProjectDir = join(cwd, 'rel-sccache');
+  const relSubdir = join(relProjectDir, 'crates', 'app');
+  mkdirSync(join(relProjectDir, '.cargo'), { recursive: true });
+  mkdirSync(relSubdir, { recursive: true });
+  writeFileSync(
+    join(relProjectDir, '.cargo', 'config.toml'),
+    '[env]\nSCCACHE_DIR = { value = "rust-cache", relative = true }\n',
+  );
+  exec.mockClear();
+  exec.mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }));
+  expect(await withSccache(relSubdir, env, received)).toEqual({ ...env, RUSTC_WRAPPER: bin });
+  expect(exec).toHaveBeenNthCalledWith(
+    2,
+    bin,
+    ['--start-server'],
+    expect.objectContaining({
+      env: expect.objectContaining({
+        SCCACHE_DIR: join(relProjectDir, 'rust-cache'),
+        RUSTC_WRAPPER: bin,
+      }),
+    }),
+  );
+
   // Respect sccache's own standard config file instead of overriding it with Stim's SCCACHE_DIR.
   const customHome = join(cwd, 'sccache-std-config-home');
   const stdConfigPath =
