@@ -30,7 +30,7 @@ import { detectAppIds } from '../workspace/app-id.ts';
 import { remoteCliInvocation } from '../engine/node-cli.ts';
 import { writeAgentDeviceBootHook } from '../engine/agent-device.ts';
 import { migrateWorkspaceAgentDeviceDir } from '../workspace/noindex-folders.ts';
-import { readOutputTail } from '../stimd/metro/child-server.ts';
+import { readOutputTail, truncateOutputLine } from '../stimd/metro/child-server.ts';
 import { MODE_EXPO, detectDevServer, devServerProbeAt, readMetroTunnel } from '../stimd/metro/state.ts';
 import { repackReachRefusal } from '../stimd/metro/server-repack.ts';
 import {
@@ -255,7 +255,7 @@ function startError({
 }
 
 export function readLogTail(file: string, n: number = LOG_TAIL_LINES): string[] {
-  return readOutputTail(file, n);
+  return readOutputTail(file, n).map(truncateOutputLine);
 }
 
 interface StartCommandDeps {
@@ -1508,7 +1508,7 @@ export function failureEvidence({
   const fellBack = recent.length === 0;
   if (fellBack) recent = since(all);
   for (const r of recent) {
-    lines.push(`${String(r.src ?? '?')}: ${String(r.msg ?? '').split('\n')[0] ?? ''}`);
+    lines.push(`${String(r.src ?? '?')}: ${truncateOutputLine(String(r.msg ?? '').split('\n')[0] ?? '')}`);
   }
   if (recent.length > 0) lines.push(fellBack ? 'Full records: `stim logs`' : 'Full records: `stim logs --errors`');
   return lines;

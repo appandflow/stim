@@ -44,8 +44,14 @@ export const METRO_RUN_ACCEPT = 'metro-run-accept';
 
 const TAIL_MS = 200;
 const OUTPUT_TAIL_BYTES = 64 * 1024;
-const OUTPUT_TAIL_MAX_BYTES = 1024 * 1024;
+const OUTPUT_TAIL_MAX_BYTES = 8 * 1024 * 1024;
+export const OUTPUT_LINE_MAX_CHARS = 2000;
 const STREAMS: ('stdout' | 'stderr')[] = ['stdout', 'stderr'];
+
+export function truncateOutputLine(line: string): string {
+  if (line.length <= OUTPUT_LINE_MAX_CHARS) return line;
+  return `${line.slice(0, OUTPUT_LINE_MAX_CHARS)} ... [truncated, ${line.length} characters]`;
+}
 
 interface TailChunk {
   bytes: Buffer;
