@@ -112,6 +112,12 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
       PhoneApp.Copy.screenPermissionRequest(phoneApp: false),
       PhoneApp.Copy.screenPermissionDone(allowed: true, phoneApp: false),
       PhoneApp.Copy.screenPermissionDone(allowed: false, phoneApp: false),
+      PhoneApp.Copy.stimHostPermissionsBanner(hostName: "Stim Host", phoneApp: false),
+      PhoneApp.Copy.stimHostScreenPermissionUse(hostName: "Stim Host", phoneApp: false),
+      PhoneApp.Copy.stimHostControlPermissionUse(hostName: "Stim Host", phoneApp: false),
+      PhoneApp.Copy.stimHostPermissionDone(allowed: true, phoneApp: false),
+      PhoneApp.Copy.stimHostPermissionDone(allowed: false, phoneApp: false),
+      PhoneApp.Copy.stimHostPermissionWarning(hostName: "Stim Host", permission: "Screen Recording", phoneApp: false),
       PhoneApp.Copy.viewerAppError(phoneApp: false),
       PhoneApp.Copy.notificationRulesPrefix(phoneApp: false),
       PhoneApp.Copy.recordingFooter(phoneApp: false),
@@ -119,4 +125,12 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
   }
   for text in offCopy() { #expect(!text.lowercased().contains("phone"), "\(text)") }
   #expect(PhoneApp.Copy.screenPermissionUse(phoneApp: true).contains("phone"))
+  #expect(PhoneApp.Copy.stimHostPermissionsBanner(hostName: "Stim Host", phoneApp: true).lowercased().contains("phone"))
+  #expect(PhoneApp.Copy.stimHostScreenPermissionUse(hostName: "Stim Host", phoneApp: true).contains("phone"))
+  #expect(PhoneApp.Copy.stimHostControlPermissionUse(hostName: "Stim Host", phoneApp: true).contains("phone"))
+  #expect(PhoneApp.Copy.stimHostPermissionDone(allowed: true, phoneApp: true).contains("phone"))
+  #expect(PhoneApp.Copy.stimHostPermissionDone(allowed: false, phoneApp: true).contains("phone"))
+  #expect(
+    PhoneApp.Copy.stimHostPermissionWarning(hostName: "Stim Host", permission: "Screen Recording", phoneApp: true)
+      .contains("phone"))
 }

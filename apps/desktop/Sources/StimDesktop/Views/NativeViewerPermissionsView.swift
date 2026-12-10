@@ -27,11 +27,14 @@ struct NativeViewerPermissionsView: View {
 
   private var step: Int { (0..<2).first { !granted($0) && !skipped.contains($0) } ?? 2 }
   private var allGranted: Bool { granted(0) && granted(1) }
+  private var isStimHost: Bool { permissions.target.isStimHost }
 
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: Space.sm) {
-        Text("Native App Viewer").font(.stim(.headline)).padding(.bottom, Space.xl)
+        Text(isStimHost ? "\(permissions.targetDisplayName) Permissions" : "Native App Viewer")
+          .font(.stim(.headline))
+          .padding(.bottom, Space.xl)
         ForEach(Array(Self.titles.enumerated()), id: \.offset) { index, title in
           let done = index < 2 ? granted(index) : allGranted
           let current = index == step
@@ -61,6 +64,7 @@ struct NativeViewerPermissionsView: View {
     .frame(width: 740, height: 520)
     .font(.stim(.body)).foregroundStyle(Palette.text).tint(Palette.primary)
     .background(Palette.background)
+    .onChange(of: permissions.target) { skipped = [] }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
       if polls { permissions.poll() }
     }
@@ -80,18 +84,24 @@ struct NativeViewerPermissionsView: View {
         ViewerScreenArt()
         permissionContent(
           title: permissions.screenPermissionTitle,
-          use: PhoneApp.Copy.screenPermissionUse(phoneApp: FeatureFlags.isEnabled(.phoneApp)),
+          use: screenPermissionUse,
           alias: permissions.screenPermissionAlias, pane: "Privacy_ScreenCapture")
       case 1:
         ViewerControlArt()
         permissionContent(
           title: permissions.controlPermissionTitle,
-          use: "Lets you click, scroll and type in the app's window, and bring it forward.",
+          use: controlPermissionUse,
           alias: permissions.controlPermissionAlias, pane: "Privacy_Accessibility")
       default:
         doneContent
       }
-      if permissions.serverOwned == false {
+      if isStimHost {
+        Banner(tone: .info, icon: "info.circle") {
+          Text(
+            PhoneApp.Copy.stimHostPermissionsBanner(
+              hostName: permissions.targetDisplayName, phoneApp: FeatureFlags.isEnabled(.phoneApp)))
+        }
+      } else if permissions.serverOwner == .external {
         Banner(tone: .warning, icon: "exclamationmark.triangle") {
           Text(
             "This server was started outside this Desktop app. Grant permissions to the app that started the server, or start it from Stim Desktop."
@@ -99,6 +109,22 @@ struct NativeViewerPermissionsView: View {
         }
       }
     }
+  }
+
+  private var screenPermissionUse: String {
+    let phoneApp = FeatureFlags.isEnabled(.phoneApp)
+    if isStimHost {
+      return PhoneApp.Copy.stimHostScreenPermissionUse(hostName: permissions.targetDisplayName, phoneApp: phoneApp)
+    }
+    return PhoneApp.Copy.screenPermissionUse(phoneApp: phoneApp)
+  }
+
+  private var controlPermissionUse: String {
+    if isStimHost {
+      return PhoneApp.Copy.stimHostControlPermissionUse(
+        hostName: permissions.targetDisplayName, phoneApp: FeatureFlags.isEnabled(.phoneApp))
+    }
+    return "Lets you click, scroll and type in the app's window, and bring it forward."
   }
 
   private func permissionContent(title: String, use: String, alias: String?, pane: String) -> some View {
@@ -120,14 +146,29 @@ struct NativeViewerPermissionsView: View {
   private var doneContent: some View {
     VStack(alignment: .leading, spacing: Space.lg) {
       ViewerReadyArt(complete: allGranted).id(allGranted)
-      Text(allGranted ? "The Viewer Is Ready" : "The Viewer Is Set Up With Limits").font(.stim(.title))
+      Text(doneTitle).font(.stim(.title))
       VStack(alignment: .leading, spacing: Space.sm) {
         resultLine(permissions.screenPermissionTitle, granted: permissions.screenRecording)
         resultLine(permissions.controlPermissionTitle, granted: permissions.accessibility)
       }
-      Text(PhoneApp.Copy.screenPermissionDone(allowed: allGranted, phoneApp: FeatureFlags.isEnabled(.phoneApp)))
+      Text(doneDetail)
         .font(.stim(.footnote)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
     }
+  }
+
+  private var doneTitle: String {
+    if isStimHost {
+      return allGranted ? "\(permissions.targetDisplayName) Is Ready" : "\(permissions.targetDisplayName) Is Set Up With Limits"
+    }
+    return allGranted ? "The Viewer Is Ready" : "The Viewer Is Set Up With Limits"
+  }
+
+  private var doneDetail: String {
+    let phoneApp = FeatureFlags.isEnabled(.phoneApp)
+    if isStimHost {
+      return PhoneApp.Copy.stimHostPermissionDone(allowed: allGranted, phoneApp: phoneApp)
+    }
+    return PhoneApp.Copy.screenPermissionDone(allowed: allGranted, phoneApp: phoneApp)
   }
 
   private func resultLine(_ title: String, granted: Bool) -> some View {
@@ -159,7 +200,7 @@ struct NativeViewerPermissionsView: View {
         if !allGranted {
           Button("Finish Setup") { skipped = [] }.buttonStyle(.stim())
         }
-        if let relaunch {
+        if !isStimHost, let relaunch {
           Button("Relaunch Stim", action: relaunch).buttonStyle(.stim())
         }
         Button("Done") { permissions.showsSetup = false }

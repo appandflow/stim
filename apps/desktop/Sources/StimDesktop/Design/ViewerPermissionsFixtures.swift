@@ -1,9 +1,13 @@
 #if DEBUG
+  import Foundation
+  import StimKit
   import SwiftUI
 
   enum ViewerPermissionsFixture: String, CaseIterable, Identifiable {
-    case screenRecording, deviceControl, ready, readyWithLimits, otherServer
+    case screenRecording, deviceControl, ready, readyWithLimits, otherServer, stimHost
     var id: Self { self }
+
+    private static let stimHostURL = URL(fileURLWithPath: "/Applications/Stim Host.app")
 
     @MainActor func make() -> NativeViewerPermissions {
       switch self {
@@ -11,7 +15,12 @@
       case .deviceControl: NativeViewerPermissions(screenRecording: true, accessibility: false)
       case .ready: NativeViewerPermissions(screenRecording: true, accessibility: true)
       case .readyWithLimits: NativeViewerPermissions(screenRecording: true, accessibility: false)
-      case .otherServer: NativeViewerPermissions(screenRecording: false, accessibility: false, serverOwned: false)
+      case .otherServer: NativeViewerPermissions(screenRecording: false, accessibility: false, serverOwner: .external)
+      case .stimHost:
+        NativeViewerPermissions(
+          screenRecording: false, accessibility: false,
+          target: .stimHost(name: "Stim Host", appURL: Self.stimHostURL),
+          serverOwner: .stimHost(name: "Stim Host", appURL: Self.stimHostURL))
       }
     }
   }

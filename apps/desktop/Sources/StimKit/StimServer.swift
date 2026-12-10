@@ -39,6 +39,19 @@ public struct ServeRoute: Decodable, Equatable, Sendable {
 
 /// `GET /health` on the server's loopback port.
 public struct ServerHealth: Decodable, Equatable, Sendable {
+  /// The host app (`Stim Host` or `Stim Host Dev`) running `stim-server` and its macOS TCC grants.
+  public struct HostApp: Codable, Equatable, Sendable {
+    public var name: String
+    public var screenRecording: Bool
+    public var accessibility: Bool
+
+    public init(name: String, screenRecording: Bool, accessibility: Bool) {
+      self.name = name
+      self.screenRecording = screenRecording
+      self.accessibility = accessibility
+    }
+  }
+
   public var server: String
   public var name: String
   public var version: String
@@ -52,9 +65,11 @@ public struct ServerHealth: Decodable, Equatable, Sendable {
   public var nativeViewerOpened: Bool?
   /// True when the server serves this Mac only, so phones and other Macs cannot connect through it.
   public var loopbackOnly: Bool?
+  /// The host app running `stim-server` and its current macOS TCC grants, when launched under Stim Host.
+  public var host: HostApp?
 
   enum CodingKeys: String, CodingKey {
-    case server, name, version, stim, stimHome, tailscale, route, nativeViewerOpened, loopbackOnly
+    case server, name, version, stim, stimHome, tailscale, route, nativeViewerOpened, loopbackOnly, host
     case protocolVersion = "protocol"
   }
 
@@ -68,6 +83,7 @@ public struct ServerHealth: Decodable, Equatable, Sendable {
     self.stimHome = stimHome
     tailscale = TailscaleState(state: "unavailable", reason: "the network listener is not running")
     loopbackOnly = true
+    host = nil
   }
 
   /// Whether `stimHome` is `~/.stim`, compared after resolving symlinks.
