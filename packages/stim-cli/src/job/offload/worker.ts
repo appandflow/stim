@@ -1,3 +1,4 @@
+import { withSccache } from '../../engine/sccache.ts';
 import { dependencyInstall, reusableDependencies, type StimContext, withAmbientContext } from '@stim-cli/core';
 import { processContext } from '../../cli-operation.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -74,6 +75,7 @@ import { pathNodeVersion, projectNodeLine, unmetNodePin, withProjectNode } from 
 import {
   configuredWorkers,
   packageScripts,
+  allowsTestSccache,
   planTestRun,
   testWorkerCount,
   vitestVersionFor,
@@ -180,6 +182,7 @@ interface WorkerJob extends Pick<
     artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
   } | null;
   swiftpmCache: string;
+  sccacheDir?: string;
   project: string;
   isExpo: boolean;
   configuration: string | null;
@@ -1733,6 +1736,8 @@ async function buildPlugin(
         estimateMs: null,
         // @ref LLP 0009#repository-ownership-and-cleanup -- the compiler stays in the worker's own process group
         checkExit: true,
+        signal: cancelled.signal,
+        sccacheDir: job.sccacheDir,
       }),
     );
   } finally {
@@ -2159,7 +2164,7 @@ async function compileAndroid(
 }
 
 /** What the job host hands a test run's worker on stdin: the synced checkout, the run, and the host's sizing inputs. */
-interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest'> {
+interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest' | 'sccacheDir'> {
   dir: string;
   argv: string[];
   script: string | null;
@@ -2223,25 +2228,29 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   const workerNote = plan.applied
     ? `${workers} workers (${job.fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
     : `no worker count passed: ${plan.skipped}`;
-  const [file = '', ...args] = plan.argv;
-  const child = getExecutor().spawn(file, args, {
-    cwd: root,
-    env: { ...process.env, ...plan.env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.once('spawn', () => note('test', workerNote));
-  const closed = new Promise((resolve) => child.once('close', resolve));
-  const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
-    emit({ type: 'output', stream, data: chunk.toString('base64') });
-  child.stdout?.on('data', relay('stdout'));
-  child.stderr?.on('data', relay('stderr'));
-  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | Error>((resolve) => {
-    child.once('error', resolve);
-    child.once('exit', (code, signal) => resolve({ code, signal }));
-  });
-  if (exit instanceof Error) return testFailure('spawn-failed', `${basename(file)} could not start: ${exit.message}`);
-  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, groupExitBudgetMs()).unref())]);
-  return { ok: true, ...exit };
+  const run = async (env: NodeJS.ProcessEnv) => {
+    const [file = '', ...args] = plan.argv;
+    const child = getExecutor().spawn(file, args, {
+      cwd: root,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.once('spawn', () => note('test', workerNote));
+    const closed = new Promise((resolve) => child.once('close', resolve));
+    const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
+      emit({ type: 'output', stream, data: chunk.toString('base64') });
+    child.stdout?.on('data', relay('stdout'));
+    child.stderr?.on('data', relay('stderr'));
+    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | Error>((resolve) => {
+      child.once('error', resolve);
+      child.once('exit', (code, signal) => resolve({ code, signal }));
+    });
+    if (exit instanceof Error) return testFailure('spawn-failed', `${basename(file)} could not start: ${exit.message}`);
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, groupExitBudgetMs()).unref())]);
+    return { ok: true, ...exit };
+  };
+  const env = { ...process.env, ...plan.env };
+  return allowsTestSccache(plan.argv) ? withSccache(root, env, run, { cacheDir: job.sccacheDir }) : run(env);
 }
 
 /**

@@ -6,7 +6,9 @@ holds `exact.mjs` next to `app.json`, and `stim ios` runs Exact's own build on
 the workspace's simulator and launches the app without Metro.
 
 Exact builds in the checkout's `target/` folder, so Stim keeps no artifact
-cache for it, and a new worktree's first build compiles in full.
+cache for it. When `sccache` is installed on the build host, Stim can reuse
+Rust compilation artifacts across Exact builds. Explicit Cargo wrappers and
+sccache storage settings are preserved.
 
 Install it once on each machine that runs Exact apps, including CI hosts and
 build machines. `stim plugin add` installs the package into a folder Stim

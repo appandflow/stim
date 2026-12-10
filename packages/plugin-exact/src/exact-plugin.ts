@@ -36,6 +36,7 @@ function exactIos(host: ProjectPluginHost): ProjectPluginIos {
   return {
     cacheIneligible: 'Exact builds incrementally in its own target/ directory',
     buildTool: EXACT_CLI,
+    compilerCache: 'sccache',
     configurationProblem(scheme, configuration) {
       if (scheme !== undefined || (configuration && configuration !== 'Debug' && configuration !== 'Release'))
         return {

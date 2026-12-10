@@ -2481,15 +2481,13 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
                             capacity.tests and a "tests" status line.
 
   STIM TEST: stim test runs detected kinds (js, then rust), skipping rust if
-  the test script names cargo or if cargo is absent locally and another kind
-  runs; a Rust-only or explicit rust run without cargo refuses with
-  STIM_BAD_ARG. stim test <kind>... runs named kinds in order, continues past
-  failures, and returns the first failure's exit code. js runs the nearest
-  package.json test script (pnpm, yarn, bun or npm); rust runs cargo nextest
-  run when .config/nextest.toml and cargo-nextest exist, else cargo test, from
-  the nearest Cargo.toml. Extra args follow -- (one kind, or a whole command
-  with no kind, no shell or stdin). stim test --list [--json] prints kinds
-  without running. A run takes a slot
+  the test script names cargo or cargo is absent locally and js can run.
+  Explicit rust or Rust-only without cargo refuses with STIM_BAD_ARG.
+  stim test <kind>... runs named kinds in order and returns the first failure.
+  js uses the nearest package.json test script; rust uses cargo nextest run
+  when .config/nextest.toml and cargo-nextest exist, else cargo test, from
+  the nearest Cargo.toml. After --, pass args to one kind or a whole command
+  (no shell or stdin). stim test --list [--json] lists kinds. A run takes a slot
   (--wait <seconds> bounds the wait, else at most 90 minutes; --no-wait
   refuses a full cap with STIM_AT_CAPACITY), then picks a worker count:
 
@@ -2516,7 +2514,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   sets it. cargo test gets CARGO_BUILD_JOBS and RUST_TEST_THREADS (no arg
   changes); cargo nextest run gets CARGO_BUILD_JOBS and --test-threads. Explicit
   flags, env, build.jobs or nextest test-threads leave it unchanged, as do
-  unrecognized commands.
+  unknown commands. Cargo uses sccache unless wrapped, incremental, or
+  no matching daemon is available.
 
   The command runs in its own process group, with no stdin, so a watch run has
   no prompt and holds its slot until stopped. SIGINT, SIGTERM and SIGHUP reach

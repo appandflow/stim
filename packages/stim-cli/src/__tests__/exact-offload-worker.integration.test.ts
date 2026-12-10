@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -106,6 +106,7 @@ beforeEach(() => {
     STIM_HOME: join(root, 'stim-home'),
     BUN: '/elsewhere/bun',
     CARGO_TARGET_DIR: '/elsewhere/target',
+    RUSTC_WRAPPER: '',
     EXACT_SIM: 'SOMEONE-ELSES-SIM',
     EXACT_PORT: '9999',
     API_URL: 'worker-value',
@@ -161,6 +162,7 @@ async function build(
     platform: 'ios',
     macos: null,
     swiftpmCache: join(root, 'swiftpm'),
+    sccacheDir: join(root, 'host-home', 'cache', 'sccache.noindex'),
     project,
     isExpo: false,
     configuration: null,
@@ -241,6 +243,17 @@ test('the worker runs Exact without the simulator, the worker caches or Exact se
   expect(seen).toMatchObject({ API_URL: 'client-value', EXACT2: join(home, '.exact', 'exact2', sha) });
   for (const name of ['BUN', 'CARGO_TARGET_DIR', 'EXACT_SIM', 'EXACT_PORT', 'STORE_ID'])
     expect(seen).not.toHaveProperty(name);
+});
+
+test.skipIf(process.platform === 'win32')('offloaded Exact uses the worker compiler cache', async () => {
+  const bin = join(home, 'bin');
+  write(join(bin, 'sccache'), '#!/bin/sh\n[ "$1" = "--start-server" ]\n', 0o755);
+  process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+  delete process.env.RUSTC_WRAPPER;
+  const { area } = await build({ 'exact.mjs': LAUNCHER, 'app.json': '{}' });
+  const env = readFileSync(join(area, 'checkout', 'shop-app', 'env-seen.txt'), 'utf8').split('\n');
+  expect(env).toContain(`RUSTC_WRAPPER=${join(bin, 'sccache')}`);
+  expect(env).toContain(`SCCACHE_DIR=${join(root, 'host-home', 'cache', 'sccache.noindex')}`);
 });
 
 test('an Exact app that declares native modules builds next to a simulator the build owns, deleted after', async () => {

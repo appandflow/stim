@@ -2,11 +2,12 @@ import { readdir, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'path';
 import chalk from 'chalk';
 import { cacheDirRefusal, isScopedHome, type StimContext } from '@stim-cli/core';
-import { sharedCompilationCache } from '@stim-cli/core/state';
+import { sharedCompilationCache, sharedSccache } from '@stim-cli/core/state';
 import { resolveMaintenanceSettings } from '../../stimd/passes/settings.ts';
 import { getConfigDir } from '../../workspace/config.ts';
 import { formatBytes } from '../../fs-util.ts';
 import { pruneCacheAsync, type CacheDescriptor } from '../../cache/caches.ts';
+import { sccacheCacheBusy } from '../../engine/sccache.ts';
 import { claimForEmptying } from '../../cache/cache-claim.ts';
 import { releaseClaim } from '../../ownership-claim.ts';
 import { canonicalPath } from './paths.ts';
@@ -116,6 +117,11 @@ async function emptyCache(
   const claim = claimForEmptying(cache.dir);
   if (typeof claim === 'string') return { removed: 0, bytes: 0, skipped: claim };
   try {
+    if (canonicalPath(cache.dir) === canonicalPath(sharedSccache())) {
+      const busy = await sccacheCacheBusy(signal);
+      signal?.throwIfAborted();
+      if (busy) return { removed: 0, bytes: 0, skipped: busy };
+    }
     let names: string[];
     try {
       names = await readdir(cache.dir);

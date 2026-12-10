@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { execFileSync } from 'node:child_process';
@@ -38,6 +38,7 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-exact-')));
   home = mkdtempSync(join(tmpdir(), 'stim-exact-home-'));
   process.env.STIM_HOME = home;
+  vi.stubEnv('RUSTC_WRAPPER', '');
   installKnownPlugin('exact');
   writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   writeFileSync(join(root, 'exact.mjs'), '');
@@ -55,6 +56,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
   delete process.env.STIM_HOME;
+  vi.unstubAllEnvs();
 });
 
 function exactScript(body: string): void {
@@ -101,6 +103,24 @@ function context(
 }
 
 const compile = (ctx: IosArtifactContext) => withExact((project) => project.artifact(ctx).compile());
+
+test.skipIf(process.platform === 'win32')(
+  'the installed Exact plugin uses host sccache for a local build',
+  async () => {
+    const sccache = join(root, 'sccache');
+    writeFileSync(sccache, '#!/bin/sh\n[ "$1" = "--start-server" ]\n', { mode: 0o755 });
+    exactScript('printf "%s\\n" "$RUSTC_WRAPPER" "$SCCACHE_DIR" > cache-env.txt\nexit 1');
+    const ctx = context(null);
+    const env = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH}` };
+    Reflect.deleteProperty(env, 'RUSTC_WRAPPER');
+    ctx.operation = testContext({ env });
+    await compile(ctx);
+    expect(readFileSync(join(root, 'cache-env.txt'), 'utf8').trim().split('\n')).toEqual([
+      sccache,
+      join(home, 'cache', 'sccache.noindex'),
+    ]);
+  },
+);
 
 test.skipIf(process.platform !== 'darwin')(
   'installs the app Exact reports, building on the booted simulator',

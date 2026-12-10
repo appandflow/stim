@@ -143,6 +143,8 @@ export interface ExecOptions {
   cwd?: string;
   env?: Record<string, string>;
   omitEnv?: readonly string[];
+  /** runFileAsync only: pass env as a complete environment instead of merging the caller's. */
+  inheritEnv?: false;
   /** Text written to the child's stdin. */
   input?: string;
   /** `runFileAsync` only: called with the child right after it starts; a throw kills the child and rejects the call. */
@@ -820,6 +822,7 @@ const defaultExecutor: Executor = {
       cwd,
       env,
       omitEnv,
+      inheritEnv,
       input,
       untrimmed,
       rejectStderr,
@@ -847,8 +850,8 @@ const defaultExecutor: Executor = {
       if ((report || ownProcessGroup) && process.platform !== 'win32') opts.detached = true;
       const childCwd = cwd ?? context?.cwd;
       if (childCwd) opts.cwd = childCwd;
-      if (env || omitEnv?.length || context) {
-        const childEnv = { ...(context?.env ?? ambientEnv()), ...env };
+      if (inheritEnv === false || env || omitEnv?.length || context) {
+        const childEnv = { ...(inheritEnv === false ? {} : (context?.env ?? ambientEnv())), ...env };
         for (const key of omitEnv ?? []) delete childEnv[key];
         opts.env = childEnv;
       }
@@ -865,7 +868,9 @@ const defaultExecutor: Executor = {
             })
           : undefined;
       const listing = cleanupOnExit ? undefined : listingPath(file, claims, report);
-      const contained = startsInReportJob(file, opts, containProcessTree || Boolean(report), context);
+      // A Windows kill-on-close Job Object would kill the daemon when its detached bootstrap exits.
+      const contained =
+        !detachedSilent && startsInReportJob(file, opts, containProcessTree || Boolean(report), context);
       const base =
         contained && timeout !== undefined ? join(tmpdir(), `stim-report-${process.pid}-${randomUUID()}`) : null;
       const markers = base ? { started: `${base}.started`, closed: `${base}.closed` } : undefined;

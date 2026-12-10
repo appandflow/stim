@@ -1,3 +1,5 @@
+import { nearestCargoDir } from '../engine/cargo-config.ts';
+import { missingSccacheFinding } from '../engine/sccache.ts';
 import { lstatSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -609,6 +611,7 @@ async function openPluginIos(
     version,
     ...(integrity === null ? {} : { integrity }),
     buildTool: worker.project?.buildTool ?? module,
+    ...(worker.project?.compilerCache ? { compilerCache: worker.project.compilerCache } : {}),
     ios: checkedIos(
       keepsCodes,
       worker.project?.cacheIneligible ??
@@ -948,8 +951,16 @@ function pluginIosDoctorFor(
           // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a top-level doctor that ends the worker leaves the iOS checks to a new one
           if (source.ended()) source = await loadPluginIos(plugin, root, scope, lexicalStart, deadline);
           findings.push(...(await source.ios.doctor()));
-          if (late()) return findings;
           const { operation, remoteEnv } = context.options;
+          if (
+            source.compilerCache === 'sccache' &&
+            !nearestCargoDir(operation?.cwd ?? root) &&
+            !nearestCargoDir(root)
+          ) {
+            const missing = missingSccacheFinding(root, operation?.env ?? remoteEnv ?? scope.context.env);
+            if (missing) findings.push(missing);
+          }
+          if (late()) return findings;
           try {
             const plan = await pluginOffloadPlan(source, root, operation?.env ?? remoteEnv ?? {});
             if (!('unsupported' in plan)) planned = { source, plan };

@@ -41,6 +41,17 @@ test('an explicit async execution context wins over a different ambient operatio
   }
 });
 
+test('a complete child environment does not inherit the operation environment', async () => {
+  resetExecutor();
+  const context = testContext({ env: { ...process.env, STIM_EXEC_CONTEXT: 'parent-only' } });
+  const output = await getExecutor().runFileAsync(
+    process.execPath,
+    ['-e', 'console.log(JSON.stringify([process.env.STIM_EXEC_CONTEXT, process.env.STIM_EXEC_CHILD]))'],
+    { context, timeoutMs: 5000, inheritEnv: false, env: { STIM_EXEC_CHILD: 'child-only' } },
+  );
+  expect(JSON.parse(output)).toEqual([null, 'child-only']);
+});
+
 test('executable selection resolves a relative PATH against the supplied project directory', () => {
   resetExecutor();
   const root = mkdtempSync(join(tmpdir(), 'stim-executable-cwd-'));

@@ -1075,6 +1075,9 @@ Stim bundles no Exact integration. Exact apps are served by the npm package
 headroom of 20 GB; its module gives every `ProjectPluginIos` member, `buildTool`
 (`exact.mjs`), `ios.offload`, coded doctor findings (`exact-tools`),
 `outputUse` and `cleanOutput`, so the plugin does everything the built-in did.
+The module's optional `ios.compilerCache: 'sccache'` opts its build into
+Stim's Rust compiler cache. Stim handles process startup, cache ownership and
+host-local lookup after placement. An older host ignores the opt-in.
 An Exact folder is no longer a built-in project folder.
 
 Maintainer decision: "Move in one step", 2026-11-30

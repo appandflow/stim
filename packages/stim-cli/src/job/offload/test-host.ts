@@ -18,7 +18,13 @@ import type {
   TestOfferResult,
   TestOutputEvent,
 } from '@stim-cli/core/protocol';
-import { isJsonObject, testSlotLimit, testWorkersSetting, tryAcquireTestSlotClaim } from '@stim-cli/core/state';
+import {
+  isJsonObject,
+  sharedSccache,
+  testSlotLimit,
+  testWorkersSetting,
+  tryAcquireTestSlotClaim,
+} from '@stim-cli/core/state';
 import { recordAreaUse } from '@stim-cli/server/build';
 import { testSaturation } from '../../engine/test-slots.ts';
 import { getExecutor } from '../../exec.ts';
@@ -195,6 +201,7 @@ export class TestRuns {
       JSON.stringify({
         area,
         blobs: join(clientDir, 'blobs'),
+        sccacheDir: sharedSccache(),
         manifest,
         dir: params.dir,
         argv: params.argv,

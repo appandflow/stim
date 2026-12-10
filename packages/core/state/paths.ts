@@ -140,6 +140,10 @@ export function sharedCcache(): string {
   return noindexDir(sharedNoindexCaches()[1]);
 }
 
+export function sharedSccache(): string {
+  return join(configDir(), 'cache', `sccache${NOINDEX_SUFFIX}`);
+}
+
 export function sharedGradle(): string {
   return join(configDir(), 'gradle');
 }

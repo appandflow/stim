@@ -1,3 +1,4 @@
+import { sccacheDescriptor, sizeCaches } from '../cache/caches.ts';
 import { formatBytes } from '../fs-util.ts';
 import { getSwiftpmCacheUsage } from '../devices/swiftpm-cache-usage.ts';
 import { swiftpmCacheLines } from '../devices/swiftpm-cache-usage-output.ts';
@@ -22,6 +23,8 @@ const statsOp: Op = defineOp({
     'cache, and an estimate of the time that cache saved.',
   options: { json: { flags: '--json', description: 'print the aggregates as JSON' } },
   async run({ options: opts }) {
+    const rustCache = sccacheDescriptor();
+    const sccache = rustCache ? (await sizeCaches([rustCache]))[0] : undefined;
     const agentDevice = await getAgentDeviceUsage();
     const swiftpmCache = await getSwiftpmCacheUsage();
     const { report, note } = await readProjectStats(findProjectRoot(process.cwd()), process.env);
@@ -30,7 +33,9 @@ const statsOp: Op = defineOp({
     if (note) console.error(chalk.dim(note));
     const { machine, project, offload } = report;
     if (opts.json) {
-      console.log(JSON.stringify(report));
+      console.log(
+        JSON.stringify(sccache ? { ...report, sccache: { dir: sccache.dir, bytes: sccache.bytes ?? null } } : report),
+      );
       return;
     }
 
@@ -58,6 +63,10 @@ const statsOp: Op = defineOp({
         ),
       );
     lines.push(...swiftpmCacheLines(report.swiftpmCache));
+    if (sccache)
+      lines.push(
+        `sccache: ${sccache.bytes === undefined ? 'size unavailable' : formatBytes(sccache.bytes)} (${sccache.dir})`,
+      );
     for (const line of lines) console.log(line);
   },
 });
