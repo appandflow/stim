@@ -69,13 +69,18 @@ input files and environment values stay local. Other Stim home directories are
 not automatically synchronized.
 
 Build archives are gzip-compressed tarballs stored under
-`<prefix>/builds/<platform>/<key>.tgz`. Readers still fall back to older
-uncompressed entries under `<prefix>/builds/<platform>/<key>`, while older Stim
-versions sharing the bucket do not see `.tgz` entries and rebuild. Native Gradle
-APKs use `<prefix>/native-android/v1/<key>`. A prefix defaults to `stim/v1`. Keep
-incompatible snapshot formats in separate key namespaces. Retention belongs to
-the bucket lifecycle configuration; local GC never removes shared objects.
-Uploads use a single-object S3 PUT, so entries larger than S3's 5 GiB limit are
-not supported. A connection reset retries the completed file with a fresh stream,
-up to three PUT attempts with short, cancellable delays. Conditional writes still
-preserve an existing entry if the first upload committed but its reply was lost.
+`<prefix>/builds/<platform>/.tgz/<key>`. Readers still fall back to older
+uncompressed entries under `<prefix>/builds/<platform>/<key>` and prefer the
+compressed entry when both exist, while older Stim versions sharing the bucket
+do not see `.tgz` entries and rebuild. Overwriting a build also removes the
+legacy uncompressed entry when the credentials allow deleting it. With
+`overwrite: false`, a write-only principal that cannot `HEAD` cannot see a
+legacy entry, so a new entry is written next to it and readers prefer the new
+name. Native Gradle APKs use `<prefix>/native-android/v1/<key>`. A prefix
+defaults to `stim/v1`. Keep incompatible snapshot formats in separate key
+namespaces. Retention belongs to the bucket lifecycle configuration; local GC
+never removes shared objects. Uploads use a single-object S3 PUT, so entries
+larger than S3's 5 GiB limit are not supported. A connection reset retries the
+completed file with a fresh stream, up to three PUT attempts with short,
+cancellable delays. Conditional writes still preserve an existing entry if the
+first upload committed but its reply was lost.
