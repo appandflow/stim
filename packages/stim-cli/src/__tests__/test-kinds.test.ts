@@ -37,12 +37,23 @@ test.each([
     why: 'doctest-only cargo test does not run unit or integration tests',
   },
   {
+    script: 'vitest run && cargo test -p smoke',
+    expected: {},
+    why: 'package-filtered cargo test does not cover the workspace',
+  },
+  {
+    script: 'vitest run && cargo test smoke',
+    expected: {},
+    why: 'positional filter does not run the full suite',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
   },
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
   { script: 'vitest run && if command -v cargo >/dev/null; then cargo test; fi', expected: { rust: 'cargo' } },
+  { script: 'vitest run && if cargo test; then :; else exit 1; fi', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
   {
     script: 'playwright test && maestro test .maestro',

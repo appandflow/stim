@@ -118,7 +118,103 @@ function splitShellSegments(script: string): string[][] {
   return segments;
 }
 
-const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time', 'then', 'else', 'do', '!']);
+const SHELL_PREFIX_COMMANDS = new Set([
+  'env',
+  'command',
+  'exec',
+  'time',
+  'if',
+  'elif',
+  'then',
+  'else',
+  'while',
+  'until',
+  'do',
+  '!',
+]);
+
+const CARGO_VALUE_FLAGS = new Set([
+  '--manifest-path',
+  '--profile',
+  '-P',
+  '--features',
+  '-F',
+  '--target',
+  '--target-dir',
+  '--jobs',
+  '-j',
+  '--color',
+  '--message-format',
+  '--config',
+  '-Z',
+  '--test-threads',
+  '--build-jobs',
+  '--retries',
+  '--status-level',
+  '--final-status-level',
+  '--failure-output',
+  '--success-output',
+  '--config-file',
+  '--tool-config-file',
+  '--user-config-file',
+  '--max-fail',
+]);
+
+const CARGO_NARROW_FLAGS = new Set([
+  '-p',
+  '--package',
+  '--exclude',
+  '--lib',
+  '--bin',
+  '--bins',
+  '--example',
+  '--examples',
+  '--test',
+  '--tests',
+  '--bench',
+  '--benches',
+  '--doc',
+  '-E',
+  '--filter-expr',
+  '--filterset',
+  '--no-run',
+  '--list',
+  '--help',
+  '-h',
+  '--version',
+  '-V',
+]);
+
+function isFullCargoTestRun(before: readonly string[], after: readonly string[]): boolean {
+  for (let i = 0; i < before.length; i += 1) {
+    const arg = before[i] ?? '';
+    const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+    if (
+      CARGO_NARROW_FLAGS.has(flag) ||
+      (arg.startsWith('-p') && arg.length > 2) ||
+      (arg.startsWith('-E') && arg.length > 2)
+    )
+      return false;
+    if (!arg.startsWith('-')) return false;
+    if (!arg.includes('=') && CARGO_VALUE_FLAGS.has(flag)) i += 1;
+  }
+  for (let i = 0; i < after.length; i += 1) {
+    const arg = after[i] ?? '';
+    const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+    if (
+      !arg.startsWith('-') ||
+      flag === '--list' ||
+      flag === '--help' ||
+      flag === '-h' ||
+      flag === '--ignored' ||
+      flag === '--exact' ||
+      flag === '--skip'
+    )
+      return false;
+    if (!arg.includes('=') && (flag === '--test-threads' || flag === '--color' || flag === '--format')) i += 1;
+  }
+  return true;
+}
 
 function scriptRunsCargoTests(script: string): boolean {
   for (const words of splitShellSegments(script)) {
@@ -147,13 +243,7 @@ function scriptRunsCargoTests(script: string): boolean {
     const dash = rest.indexOf('--');
     const before = dash === -1 ? rest : rest.slice(0, dash);
     const after = dash === -1 ? [] : rest.slice(dash + 1);
-    if (
-      before.some(
-        (arg) => arg === '--no-run' || arg === '--list' || arg === '--doc' || arg === '--help' || arg === '-h',
-      )
-    )
-      continue;
-    if (after.some((arg) => arg === '--list' || arg === '--help' || arg === '-h')) continue;
+    if (!isFullCargoTestRun(before, after)) continue;
     return true;
   }
   return false;
