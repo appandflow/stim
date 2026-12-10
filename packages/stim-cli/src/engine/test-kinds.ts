@@ -118,7 +118,7 @@ function splitShellSegments(script: string): string[][] {
   return segments;
 }
 
-const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time']);
+const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time', 'then', 'else', 'do', '!']);
 
 function scriptRunsCargoTests(script: string): boolean {
   for (const words of splitShellSegments(script)) {
@@ -147,7 +147,12 @@ function scriptRunsCargoTests(script: string): boolean {
     const dash = rest.indexOf('--');
     const before = dash === -1 ? rest : rest.slice(0, dash);
     const after = dash === -1 ? [] : rest.slice(dash + 1);
-    if (before.some((arg) => arg === '--no-run' || arg === '--list' || arg === '--help' || arg === '-h')) continue;
+    if (
+      before.some(
+        (arg) => arg === '--no-run' || arg === '--list' || arg === '--doc' || arg === '--help' || arg === '-h',
+      )
+    )
+      continue;
     if (after.some((arg) => arg === '--list' || arg === '--help' || arg === '-h')) continue;
     return true;
   }

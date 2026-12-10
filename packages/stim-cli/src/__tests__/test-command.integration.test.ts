@@ -428,11 +428,11 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
   test('plain stim test skips Rust when the test script already invokes Cargo, but naming Rust still runs it', async () => {
     fakeCargo();
     writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
-    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test --doc' } }));
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test --workspace' } }));
     const plain = await start([]).done;
     expect(plain.code).toBe(0);
     expect(plain.stderr).toContain('rust: skipped, the test script runs cargo');
-    expect(JSON.parse(plain.stdout.trim().split('\n').at(-1) ?? '').argv).toEqual(['test', '--doc']);
+    expect(JSON.parse(plain.stdout.trim().split('\n').at(-1) ?? '').argv).toEqual(['test', '--workspace']);
     const explicit = await start(['rust'], { STIM_TEST_WORKERS: '2' }).done;
     expect(explicit.code).toBe(0);
     expect(JSON.parse(explicit.stdout)).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });

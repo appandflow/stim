@@ -32,11 +32,17 @@ test.each([
   },
   { script: 'vitest run && cargo test -- --list', expected: {}, why: 'listing tests does not execute them' },
   {
+    script: 'vitest run && cargo test --doc',
+    expected: {},
+    why: 'doctest-only cargo test does not run unit or integration tests',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
   },
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
+  { script: 'vitest run && if command -v cargo >/dev/null; then cargo test; fi', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
   {
     script: 'playwright test && maestro test .maestro',
