@@ -372,6 +372,7 @@
 [project] interface ProjectPluginIos { @@1 bundleId?(root: string): Awaitable<string | null>;
 [project] interface ProjectPluginIos { @@1 cache?(input: Parameters<ProjectPluginIos["build"]>[0]): Awaitable<ProjectPluginCachePlan>;
 [project] interface ProjectPluginIos { @@1 cacheIneligible?: string;
+[project] interface ProjectPluginIos { @@1 compilerCache?: "sccache";
 [project] interface ProjectPluginIos { @@1 configurationProblem?(scheme: string | undefined, configuration: string | null | undefined): Awaitable<{
 [project] interface ProjectPluginIos { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
 [project] interface ProjectPluginIos { @@1 incremental?(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
