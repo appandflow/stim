@@ -23,6 +23,9 @@ test.each([
     expected: { android: 'gradlew', 'android-device': 'gradlew' },
   },
   { script: 'jest --testPathIgnorePatterns=e2e-cargo-test', expected: {}, why: 'only whole runner words count' },
+  { script: 'cargo fmt --check && vitest run', expected: {}, why: 'non-test Cargo subcommands do not run Rust tests' },
+  { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
+  { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
   {
     script: 'playwright test && maestro test .maestro',
     expected: { web: 'playwright', 'e2e-ios': 'maestro', 'e2e-android': 'maestro' },

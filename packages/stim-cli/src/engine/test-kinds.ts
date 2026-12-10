@@ -53,11 +53,17 @@ const SCRIPT_RUNNERS: readonly [string, readonly TestKind[]][] = [
   ['maestro', ['e2e-ios', 'e2e-android']],
 ];
 
+const CARGO_TEST_INVOCATION = /(?:^|[\s;&|()'"/=])cargo(?:\s+\+\S+)?\s+(?:test|t|nextest\s+(?:run|r))(?=$|[\s;&|()'"])/;
+
 /** The other kinds whose runner the `test` script names as a word, each with that runner, in run order. */
 export function scriptRunsKinds(script: string): Map<TestKind, string> {
   const found = new Map<TestKind, string>();
   for (const [runner, kinds] of SCRIPT_RUNNERS) {
-    if (!new RegExp(`(?:^|[\\s;&|()'"/=])${runner}(?=$|[\\s;&|()'"])`).test(script)) continue;
+    const matched =
+      runner === 'cargo'
+        ? CARGO_TEST_INVOCATION.test(script)
+        : new RegExp(`(?:^|[\\s;&|()'"/=])${runner}(?=$|[\\s;&|()'"])`).test(script);
+    if (!matched) continue;
     for (const kind of kinds) if (!found.has(kind)) found.set(kind, runner);
   }
   return new Map(TEST_KINDS.flatMap((kind) => (found.has(kind) ? [[kind, found.get(kind) ?? '']] : [])));
