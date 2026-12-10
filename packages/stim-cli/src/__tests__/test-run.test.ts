@@ -339,6 +339,7 @@ test.each([
   { args: ['test', '--', '--test-threads=1'], env: {}, why: 'libtest already limits threads' },
   { args: ['test'], env: { CARGO_BUILD_JOBS: '1' }, why: 'the caller sets build jobs in its environment' },
   { args: ['nextest', 'run', '--build-jobs=1'], env: {}, why: 'nextest already limits build jobs' },
+  { args: ['nextest', 'run', '--tool-config-file', 'custom.toml'], env: {}, why: 'nextest loads an extra tool config' },
 ])('leaves cargo $args unchanged when $why', ({ args, env }) => {
   const argv = ['cargo', ...args];
   const plan = planTestRun({ argv, workers: 3, env });
@@ -352,6 +353,7 @@ test.each([
   { label: 'quoted keys', content: '["build"]\n"jobs" = 1\n' },
   { label: 'quoted dotted keys', content: '\'build\'."jobs" = 1\n' },
   { label: 'inline table', content: 'build = { jobs = 1 }\n' },
+  { label: '[env] RUST_TEST_THREADS', content: '[env]\nRUST_TEST_THREADS = "1"\n' },
 ])('Cargo keeps build.jobs configured with $label in an ancestor directory', ({ content }) => {
   const root = mkdtempSync(join(tmpdir(), 'stim-cargo-config-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));

@@ -312,7 +312,9 @@ export function scriptRunner(script: string): Exclude<Runner, 'cargo'> | null {
 }
 
 const TOML_BUILD_KEY = `(?:build|"build"|'build')`;
+const TOML_ENV_KEY = `(?:env|"env"|'env')`;
 const TOML_JOBS_KEY = `(?:jobs|"jobs"|'jobs')`;
+const TOML_CARGO_ENV_VAR = `(?:CARGO_BUILD_JOBS|"CARGO_BUILD_JOBS"|'CARGO_BUILD_JOBS'|RUST_TEST_THREADS|"RUST_TEST_THREADS"|'RUST_TEST_THREADS'|NEXTEST_TEST_THREADS|"NEXTEST_TEST_THREADS"|'NEXTEST_TEST_THREADS')`;
 const CARGO_BUILD_DOTTED_JOBS = new RegExp(`^\\s*${TOML_BUILD_KEY}\\s*\\.\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
 const CARGO_BUILD_INLINE_JOBS = new RegExp(
   `^\\s*${TOML_BUILD_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_JOBS_KEY}\\s*=`,
@@ -320,6 +322,17 @@ const CARGO_BUILD_INLINE_JOBS = new RegExp(
 );
 const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
 const CARGO_JOBS_KEY = new RegExp(`^\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
+const CARGO_ENV_DOTTED_LIMIT = new RegExp(`^\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*=`, 'm');
+const CARGO_ENV_INLINE_LIMIT = new RegExp(
+  `^\\s*${TOML_ENV_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_CARGO_ENV_VAR}\\s*=`,
+  'm',
+);
+const CARGO_ENV_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_ENV_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
+const CARGO_ENV_SUBTABLE = new RegExp(
+  `^\\s*\\[\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*\\](?:\\s*(?:#.*)?)?$`,
+  'm',
+);
+const CARGO_ENV_VAR_KEY = new RegExp(`^\\s*${TOML_CARGO_ENV_VAR}\\s*=`, 'm');
 const NEXTEST_TEST_THREADS_KEY = `(?:test-threads|"test-threads"|'test-threads')`;
 const NEXTEST_TEST_THREADS = new RegExp(`(?:^\\s*|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
 
@@ -346,10 +359,18 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
     const legacy = join(dir, 'config');
     try {
       const text = readFileSync(existsSync(legacy) ? legacy : join(dir, 'config.toml'), 'utf8');
+      const tables = text.split(/(?=^[ \t]*\[)/m);
       return (
         CARGO_BUILD_DOTTED_JOBS.test(text) ||
         CARGO_BUILD_INLINE_JOBS.test(text) ||
-        text.split(/(?=^[ \t]*\[)/m).some((table) => CARGO_BUILD_TABLE.test(table) && CARGO_JOBS_KEY.test(table))
+        CARGO_ENV_DOTTED_LIMIT.test(text) ||
+        CARGO_ENV_INLINE_LIMIT.test(text) ||
+        CARGO_ENV_SUBTABLE.test(text) ||
+        tables.some(
+          (table) =>
+            (CARGO_BUILD_TABLE.test(table) && CARGO_JOBS_KEY.test(table)) ||
+            (CARGO_ENV_TABLE.test(table) && CARGO_ENV_VAR_KEY.test(table)),
+        )
       );
     } catch {
       return false;
@@ -524,7 +545,7 @@ function planCargoRun(
   const nextestDir = manifestDir === undefined ? cwd : manifestDir;
   if (
     nextest &&
-    (options.some((word) => /^--config-file(?:=|$)/.test(word)) ||
+    (options.some((word) => /^--(?:config-file|tool-config-file)(?:=|$)/.test(word)) ||
       manifestDir === null ||
       (nextestDir && nextestConfigSetsThreads(nextestDir, nextestProfile(options, env))))
   )
