@@ -53,8 +53,13 @@ const SCRIPT_RUNNERS: readonly [string, readonly TestKind[]][] = [
   ['maestro', ['e2e-ios', 'e2e-android']],
 ];
 
-function splitShellSegments(script: string): { words: string[]; afterOr: boolean }[] {
-  const segments: { words: string[]; afterOr: boolean }[] = [];
+type ShellSegment =
+  | { kind: 'cmd'; words: string[]; afterOr: boolean }
+  | { kind: 'enter-subshell' }
+  | { kind: 'exit-subshell' };
+
+function splitShellSegments(script: string): ShellSegment[] {
+  const segments: ShellSegment[] = [];
   let words: string[] = [];
   let current = '';
   let hasWord = false;
@@ -71,7 +76,7 @@ function splitShellSegments(script: string): { words: string[]; afterOr: boolean
   const pushSegment = (isOr = false) => {
     pushWord();
     if (words.length > 0) {
-      segments.push({ words, afterOr: afterOr || inOrGroup() });
+      segments.push({ kind: 'cmd', words, afterOr: afterOr || inOrGroup() });
       words = [];
       afterOr = isOr;
     } else if (isOr) {
@@ -111,11 +116,13 @@ function splitShellSegments(script: string): { words: string[]; afterOr: boolean
     if (ch === '(' || (ch === '{' && !hasWord)) {
       pushSegment(false);
       groupOrStack.push(afterOr || inOrGroup());
+      if (ch === '(') segments.push({ kind: 'enter-subshell' });
       afterOr = false;
       continue;
     }
     if (ch === ')' || (ch === '}' && !hasWord)) {
       pushSegment(false);
+      if (ch === ')') segments.push({ kind: 'exit-subshell' });
       groupOrStack.pop();
       afterOr = false;
       continue;
@@ -274,13 +281,69 @@ function stripRedirections(words: readonly string[]): string[] {
   return out;
 }
 
+function isCargoAvailabilityCheck(words: readonly string[]): boolean {
+  const [first, second, third] = words;
+  if (first === 'command' && second === '-v' && third === 'cargo') return true;
+  if (first === 'which' && second === 'cargo') return true;
+  if (first === 'type' && (second === 'cargo' || (second === '-P' && third === 'cargo'))) return true;
+  return false;
+}
+
 function scriptRunsCargoTests(script: string): boolean {
   let changedDir = false;
-  for (const { words: rawWords, afterOr } of splitShellSegments(script)) {
-    const words = stripRedirections(rawWords);
+  const dirStack: boolean[] = [];
+  // Each active `if` block tracks whether its `then` branch is an unconditional cargo-availability guard.
+  const ifStack: { branch: 'cond' | 'elif' | 'then' | 'else'; cargoGuard: boolean }[] = [];
+  const inConditionalBranch = () =>
+    ifStack.some(
+      (frame) => frame.branch === 'elif' || frame.branch === 'else' || (frame.branch === 'then' && !frame.cargoGuard),
+    );
+
+  for (const segment of splitShellSegments(script)) {
+    if (segment.kind === 'enter-subshell') {
+      dirStack.push(changedDir);
+      continue;
+    }
+    if (segment.kind === 'exit-subshell') {
+      changedDir = dirStack.pop() ?? false;
+      continue;
+    }
+    const words = stripRedirections(segment.words);
     let idx = 0;
     while (idx < words.length) {
       const word = words[idx] ?? '';
+      if (word === 'if') {
+        const condWords = words.slice(idx + 1);
+        ifStack.push({ branch: 'cond', cargoGuard: isCargoAvailabilityCheck(condWords) });
+        idx += 1;
+        continue;
+      }
+      if (word === 'elif') {
+        const top = ifStack.at(-1);
+        if (top) {
+          top.branch = 'elif';
+          top.cargoGuard = false;
+        }
+        idx += 1;
+        continue;
+      }
+      if (word === 'then') {
+        const top = ifStack.at(-1);
+        if (top) top.branch = 'then';
+        idx += 1;
+        continue;
+      }
+      if (word === 'else') {
+        const top = ifStack.at(-1);
+        if (top) top.branch = 'else';
+        idx += 1;
+        continue;
+      }
+      if (word === 'fi') {
+        ifStack.pop();
+        idx += 1;
+        continue;
+      }
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || SHELL_PREFIX_COMMANDS.has(word)) {
         idx += 1;
         continue;
@@ -297,7 +360,7 @@ function scriptRunsCargoTests(script: string): boolean {
       changedDir = false;
       continue;
     }
-    if (changedDir || afterOr) continue;
+    if (changedDir || segment.afterOr || inConditionalBranch()) continue;
     if (!cmd || (cmd !== 'cargo' && !cmd.endsWith('/cargo') && !cmd.endsWith('\\cargo'))) continue;
     idx += 1;
     if (words[idx]?.startsWith('+')) idx += 1;

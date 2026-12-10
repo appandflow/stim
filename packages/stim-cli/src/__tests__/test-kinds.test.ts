@@ -82,11 +82,17 @@ test.each([
     why: 'a braced fallback after || does not run when JS passes',
   },
   {
+    script: 'vitest run && if [ "$RUN_RUST" = 1 ]; then cargo test; fi',
+    expected: {},
+    why: 'an env-gated if branch does not unconditionally run Rust tests',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
   },
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
+  { script: 'vitest run && (cd tools && npm test) && cargo test', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo test >/dev/null 2>&1', expected: { rust: 'cargo' } },
   { script: 'vitest run && if command -v cargo >/dev/null; then cargo test; fi', expected: { rust: 'cargo' } },
   { script: 'vitest run && if cargo test; then :; else exit 1; fi', expected: { rust: 'cargo' } },
