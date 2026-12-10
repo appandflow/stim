@@ -220,6 +220,10 @@ function suppressEndedRecorded(
     if (directByWorkspace[i]?.has(key)) return;
     const endedEntry = endedRecords[i]?.find((record) => agentKey(record.session) === key);
     if (!endedEntry) return;
+    if (!endedEntry.observedAt) {
+      workspace.recorded = null;
+      return;
+    }
     const recordedAt = Date.parse(effective.lastActiveAt ?? '');
     const observedAt = Date.parse(endedEntry.observedAt);
     if (!Number.isFinite(recordedAt) || recordedAt <= observedAt) workspace.recorded = null;
@@ -273,10 +277,10 @@ function recordEndedAgents(
     if (!ended.length || !existsSync(workspaceMetadataFile(root))) return;
     try {
       withDirLock(workspaceEndedAgentsLock(root), () => {
-        const kept = new Map<string, EndedAgentSession & { observedAt: string }>(
+        const kept = new Map<string, EndedAgentSession & { observedAt?: string }>(
           readEndedAgentRecords(root, now).map(({ session, observedAt: seenAt }) => [
             agentKey(session),
-            { ...session, observedAt: seenAt },
+            seenAt ? { ...session, observedAt: seenAt } : session,
           ]),
         );
         for (const { pid: _pid, ...session } of ended) kept.set(agentKey(session), { ...session, endedAt, observedAt });

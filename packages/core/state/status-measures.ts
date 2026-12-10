@@ -403,10 +403,10 @@ export function endedAgentSessionOf(value: unknown): EndedAgentSession | null {
   return { ...ended, endedAt };
 }
 
-/** One ended session record on disk, pairing the public payload with the poll time that first observed the ending. */
+/** One ended session record on disk, pairing the public payload with the poll time that observed the ending when recorded. */
 export interface EndedAgentRecord {
   session: EndedAgentSession;
-  observedAt: string;
+  observedAt?: string;
 }
 
 /** The workspace's ended agent records within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
@@ -418,8 +418,8 @@ export function readEndedAgentRecords(root: string, now: number): EndedAgentReco
     const session = endedAgentSessionOf(item);
     if (!session || now - Date.parse(session.endedAt) > ENDED_AGENT_RETENTION_MS) continue;
     const rawObserved = isJsonObject(item) ? optionalString(item.observedAt) : undefined;
-    const observedAt = rawObserved && Number.isFinite(Date.parse(rawObserved)) ? rawObserved : session.endedAt;
-    records.push({ session, observedAt });
+    const observedAt = rawObserved && Number.isFinite(Date.parse(rawObserved)) ? rawObserved : undefined;
+    records.push(observedAt ? { session, observedAt } : { session });
   }
   return records.toSorted((a, b) => Date.parse(b.session.endedAt) - Date.parse(a.session.endedAt));
 }

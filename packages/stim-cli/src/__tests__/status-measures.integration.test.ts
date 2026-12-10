@@ -706,6 +706,22 @@ test('a command recorded between discovery ticks does not mask a session exiting
   expect(state.endedAgents?.map((a) => a.sessionId)).toEqual(['between-ticks']);
 });
 
+test('a legacy ended-agents record without observedAt still suppresses an older between-ticks command', () => {
+  const now = Date.now();
+  const endedAt = new Date(now - 20_000).toISOString();
+  recordWorkspaceUse(app, new Date(now - 15_000), { CLAUDE_CODE_SESSION_ID: 'legacy-ended' });
+  writeFileSync(
+    join(workspaceDir(app), 'ended-agents.json'),
+    JSON.stringify({
+      sessions: [{ tool: 'claude-code', sessionId: 'legacy-ended', cwd: realpathSync(app), endedAt }],
+    }),
+  );
+  const state = environment();
+  applyStatusMeasures([state], []);
+  expect(state.agents).toBeUndefined();
+  expect(state.endedAgents?.map((a) => a.sessionId)).toEqual(['legacy-ended']);
+});
+
 test('a T3-owned recorded Codex command stays reconciled or suppressed past the 2-minute session cache TTL', () => {
   const now = Date.now();
   recordWorkspaceUse(app, new Date(now), { CODEX_THREAD_ID: 'codex-hosted' });
