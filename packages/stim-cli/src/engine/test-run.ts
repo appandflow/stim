@@ -321,7 +321,20 @@ const CARGO_BUILD_INLINE_JOBS = new RegExp(
 const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
 const CARGO_JOBS_KEY = new RegExp(`^\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
 const NEXTEST_TEST_THREADS_KEY = `(?:test-threads|"test-threads"|'test-threads')`;
-const NEXTEST_TEST_THREADS = new RegExp(`(?:^|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
+const NEXTEST_TEST_THREADS = new RegExp(`(?:^\\s*|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
+
+function cargoManifestDir(options: readonly string[], cwd: string | undefined): string | null | undefined {
+  for (let i = 0; i < options.length; i += 1) {
+    const word = options[i] ?? '';
+    const value = word.startsWith('--manifest-path=')
+      ? word.slice('--manifest-path='.length)
+      : word === '--manifest-path'
+        ? options[i + 1]
+        : undefined;
+    if (value !== undefined) return cwd ? dirname(resolve(cwd, value)) : null;
+  }
+  return undefined;
+}
 
 function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
   const dirs = [resolve(cwd, env.CARGO_HOME || join(env.HOME || homedir(), '.cargo'))];
@@ -380,9 +393,18 @@ function planCargoRun(
     testOptions.some((word) => /^--test-threads(?:=|$)/.test(word))
   )
     return unchanged('the command or environment already sets Cargo jobs or test threads');
-  if (options.some((word) => /^--config(?:=|$)/.test(word)) || (cwd && cargoConfigSetsJobs(cwd, env)))
+  const manifestDir = cargoManifestDir(options, cwd);
+  const configDir = manifestDir === undefined ? cwd : manifestDir;
+  if (
+    options.some((word) => /^--config(?:=|$)/.test(word)) ||
+    manifestDir === null ||
+    (configDir && cargoConfigSetsJobs(configDir, env))
+  )
     return unchanged('a Cargo config may set build.jobs');
-  if (nextest && (options.some((word) => /^--config-file(?:=|$)/.test(word)) || (cwd && nextestConfigSetsThreads(cwd))))
+  if (
+    nextest &&
+    (options.some((word) => /^--config-file(?:=|$)/.test(word)) || (configDir && nextestConfigSetsThreads(configDir)))
+  )
     return unchanged('a nextest config may set test-threads');
 
   if (!nextest) {

@@ -224,16 +224,21 @@ test('nextest receives its thread limit before the test arguments', () => {
   expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3' });
 });
 
-test('nextest keeps profile test-threads configured in .config/nextest.toml', () => {
+test('nextest keeps indented profile test-threads configured in .config/nextest.toml, including via --manifest-path', () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-nextest-config-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\n');
-  mkdirSync(join(root, '.config'));
-  writeFileSync(join(root, '.config', 'nextest.toml'), '[profile.default]\ntest-threads = 1\n');
-  const argv = ['cargo', 'nextest', 'run'];
-  const plan = planTestRun({ argv, workers: 3, cwd: root });
-  expect(plan.argv).toEqual(argv);
-  expect(plan.env).toBeUndefined();
+  const sub = join(root, 'crates', 'tool');
+  mkdirSync(join(sub, '.config'), { recursive: true });
+  writeFileSync(join(sub, 'Cargo.toml'), '[package]\nname = "tool"\nversion = "0.1.0"\n');
+  writeFileSync(join(sub, '.config', 'nextest.toml'), '[profile.default]\n  test-threads = 1\n');
+  const direct = ['cargo', 'nextest', 'run'];
+  const directPlan = planTestRun({ argv: direct, workers: 3, cwd: sub });
+  expect(directPlan.argv).toEqual(direct);
+  expect(directPlan.env).toBeUndefined();
+  const viaManifest = ['cargo', 'nextest', 'run', '--manifest-path', 'crates/tool/Cargo.toml'];
+  const manifestPlan = planTestRun({ argv: viaManifest, workers: 3, cwd: root });
+  expect(manifestPlan.argv).toEqual(viaManifest);
+  expect(manifestPlan.env).toBeUndefined();
 });
 
 test.each([
