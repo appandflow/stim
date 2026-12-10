@@ -124,6 +124,13 @@ final class NativeViewerPermissions: ObservableObject {
     return nil
   }
 
+  func updateServerNetPort(_ netPort: Int?) {
+    guard netPort != liveNetPort || liveHostPermissions != nil || pollTask != nil else { return }
+    cancelPoll()
+    liveNetPort = netPort
+    liveHostPermissions = nil
+  }
+
   func updateServerHealth(_ health: ServerHealth?, owned: Bool, netPort: Int?) {
     guard let health else {
       if serverOwner != .desktop || liveHostPermissions != nil || liveNetPort != nil || pollTask != nil {
