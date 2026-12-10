@@ -1811,12 +1811,12 @@ msgid "Ended session, {duration} duration"
 msgstr "Ended session, {duration} duration"
 
 #: src/screens/pair.tsx
-msgid "Endpoint or pairing code"
-msgstr "Endpoint or pairing code"
+msgid "Endpoint"
+msgstr "Endpoint"
 
 #: src/screens/pair.tsx
-msgid "Enter the Endpoint or Pairing Code Instead"
-msgstr "Enter the Endpoint or Pairing Code Instead"
+msgid "Enter Endpoint and Token Manually"
+msgstr "Enter Endpoint and Token Manually"
 
 #: src/lib/pairing.ts
 msgid "Enter the pairing token Stim Desktop shows."
@@ -3101,6 +3101,7 @@ msgid "Page failed to load"
 msgstr "Page failed to load"
 
 #: src/screens/pair.tsx
+#: src/screens/pair.tsx
 msgid "Pair"
 msgstr "Pair"
 
@@ -3134,6 +3135,10 @@ msgid "Paired"
 msgstr "Paired"
 
 #: src/screens/pair.tsx
+msgid "Pairing code"
+msgstr "Pairing code"
+
+#: src/screens/pair.tsx
 msgid "Pairing token"
 msgstr "Pairing token"
 
@@ -3160,6 +3165,11 @@ msgstr "Paste Failed"
 #: src/screens/device-view.tsx
 msgid "Paste from Phone"
 msgstr "Paste from Phone"
+
+#: src/screens/pair.tsx
+#: src/screens/pair.tsx
+msgid "Paste Pairing Code Instead"
+msgstr "Paste Pairing Code Instead"
 
 #: src/screens/device-view.tsx
 msgid "Pasted from the phone."
