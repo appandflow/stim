@@ -370,26 +370,20 @@ function workspaceGlobMatches(pattern: string, path: string): boolean {
   return new RegExp(`^${escaped}(?:/.*)?$`).test(path);
 }
 
-function workspaceArray(workspaceSection: string, key: 'members' | 'exclude'): string[] | null {
-  const match = new RegExp(`^\\s*(?:${key}|"${key}"|'${key}')\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm').exec(workspaceSection);
-  if (!match?.[1]) return null;
-  const clean = match[1].replace(/#[^\n]*/g, '');
-  return [...clean.matchAll(/["']([^"']+)["']/g)].map((m) => m[1] ?? '').filter(Boolean);
-}
-
-function workspaceContainsMember(workspaceManifest: string, relMember: string): boolean {
+function workspaceExcludesMember(workspaceManifest: string, relMember: string): boolean {
   const table = workspaceManifest.split(/(?=^[ \t]*\[)/m).find((section) => CARGO_WORKSPACE_TABLE.test(section));
   if (!table) return false;
-  const excluded = workspaceArray(table, 'exclude');
-  if (excluded?.some((pattern) => workspaceGlobMatches(pattern, relMember))) return false;
-  const members = workspaceArray(table, 'members');
-  if (members && !members.some((pattern) => workspaceGlobMatches(pattern, relMember))) return false;
-  return true;
+  const match = /^\s*(?:exclude|"exclude"|'exclude')\s*=\s*\[([\s\S]*?)\]/m.exec(table);
+  if (!match?.[1]) return false;
+  const clean = match[1].replace(/#[^\n]*/g, '');
+  const excluded = [...clean.matchAll(/["']([^"']+)["']/g)].map((m) => m[1] ?? '').filter(Boolean);
+  return excluded.some((pattern) => workspaceGlobMatches(pattern, relMember));
 }
 
 /**
- * The Cargo workspace root for `startDir`: the nearest ancestor `Cargo.toml` declaring `[workspace]` that includes the
- * crate, or the nearest `Cargo.toml` itself when standalone or excluded. Bounded by `topDir` when given.
+ * The Cargo workspace root for `startDir`: the nearest ancestor `Cargo.toml` declaring `[workspace]` that does not
+ * exclude the crate (covering explicit `members` and implicit path-dependency members), or the nearest `Cargo.toml`
+ * itself when standalone or excluded. Bounded by `topDir` when given.
  */
 export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | null {
   let nearest: string | null = null;
@@ -402,7 +396,7 @@ export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | 
         if (CARGO_WORKSPACE_TABLE.test(text)) {
           if (dir === nearest) return dir;
           const rel = relative(dir, nearest).split(sep).join('/');
-          return workspaceContainsMember(text, rel) ? dir : nearest;
+          return workspaceExcludesMember(text, rel) ? nearest : dir;
         }
       } catch {
         // Ignore unreadable manifest and keep walking.

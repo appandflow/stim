@@ -251,6 +251,14 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
   expect(manifestPlan.argv).toEqual(viaManifest);
   expect(manifestPlan.env).toBeUndefined();
 
+  // An implicit path-dependency member (unlisted in `members`, not in `exclude`) still uses the workspace root config.
+  const shared = join(root, 'shared');
+  mkdirSync(shared, { recursive: true });
+  writeFileSync(join(shared, 'Cargo.toml'), '[package]\nname = "shared"\nversion = "0.1.0"\n');
+  const sharedPlan = planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: shared });
+  expect(sharedPlan.argv).toEqual(['cargo', 'nextest', 'run']);
+  expect(sharedPlan.env).toBeUndefined();
+
   // An excluded crate keeps its own root and its own `.config/nextest.toml` rather than inheriting the parent workspace.
   writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["crates/tool"]\nexclude = ["standalone"]\n');
   const excluded = join(root, 'standalone');
