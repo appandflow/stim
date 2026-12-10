@@ -1751,6 +1751,27 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       expect(getProject(root)?.metroPort).toBe(takenPort);
     });
 
+    test('a bind error past 2000 characters in a stdout record still moves to a free port', async () => {
+      const exec = racingExecutor((port) => {
+        mkdirSync(workspaceLogsDir(root), { recursive: true });
+        const msg = `${'m'.repeat(OUTPUT_LINE_MAX_CHARS + 500)} listen EADDRINUSE: address already in use :::${port}`;
+        writeFileSync(
+          join(workspaceLogsDir(root), 'metro.ndjson'),
+          `${JSON.stringify({ ts: Date.now(), level: 'error', src: 'metro', msg })}\n`,
+        );
+        return 'Stim supervisor: dev server exited\n';
+      });
+      setExecutor(exec);
+      upsertProject(root, { metroPort: takenPort });
+
+      const result = await runAction({ json: true, wait: '30' });
+
+      expect(result.exitCode).toBe(null);
+      const facts = JSON.parse(result.logs.at(-1) ?? '');
+      expect(facts.port).not.toBe(takenPort);
+      expect(exec.calls.spawn).toHaveLength(2);
+    });
+
     test('a supervisor that exits for another reason is not retried', async () => {
       const exec = racingExecutor(
         () => 'Stim supervisor: failed to start the bare-inproc dev server: STIM_BARE_DEPS\n',

@@ -498,6 +498,17 @@ function portBindRace(lines: readonly string[], port: number): boolean {
   return lines.some((line) => bind.test(line));
 }
 
+/** The untruncated message lines of the structured records written since `sinceTs`, for the port-bind check. */
+function sinceRecordLines(logsDir: string, sinceTs: number): string[] {
+  try {
+    return queryLogs({ dir: logsDir })
+      .filter((record) => typeof record.ts === 'number' && record.ts >= sinceTs)
+      .flatMap((record) => String(record.msg ?? '').split('\n'));
+  } catch {
+    return [];
+  }
+}
+
 export interface StartDevServerRequest {
   onReclaim?: ReclaimObserver;
   root: string;
@@ -1081,7 +1092,14 @@ export async function startDevServer(
           const retryable = exited && !remote && metroPortSetting(settings, ambientEnv()).port === null;
           if (
             retryable &&
-            portBindRace([...(failure.lines ?? []), ...readOutputTail(metroOutput, LOG_TAIL_LINES)], port)
+            portBindRace(
+              [
+                ...(failure.lines ?? []),
+                ...readOutputTail(metroOutput, LOG_TAIL_LINES),
+                ...sinceRecordLines(logsDir, request.since),
+              ],
+              port,
+            )
           )
             throw new MetroPortRace(failure, port);
           return fail(failure);
