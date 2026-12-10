@@ -1,0 +1,132 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import type { StimContext } from '@stim-cli/core';
+import { sharedSccache } from '@stim-cli/core/state';
+import type { Finding } from '../diagnostics/doctor.ts';
+import { cacheClaimRoot } from '../cache/cache-claim.ts';
+import { getExecutor, windowsSystemExecutable } from '../exec.ts';
+import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '../ownership-claim.ts';
+import { cargoWrapperConfigured } from './cargo-config.ts';
+import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
+
+const SCCACHE_BACKENDS = [
+  'SCCACHE_BUCKET',
+  'SCCACHE_REDIS',
+  'SCCACHE_MEMCACHED',
+  'SCCACHE_GCS_BUCKET',
+  'SCCACHE_AZURE_CONNECTION_STRING',
+  'SCCACHE_WEBDAV_ENDPOINT',
+  'SCCACHE_GHA_ENABLED',
+  'SCCACHE_S3_KEY_PREFIX',
+];
+
+const TIMEOUT_MS = 12_000;
+
+function findSccache(cwd: string, env: NodeJS.ProcessEnv): string | null {
+  return getExecutor().findExecutable('sccache', { cwd, env });
+}
+
+export function missingSccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Finding | null {
+  return !cargoWrapperConfigured(cwd, env) && !findSccache(cwd, env)
+    ? {
+        code: 'sccache-missing',
+        level: 'note',
+        title: 'sccache is not on PATH',
+        detail: 'Rust runs on this machine do not use the shared compiler cache.',
+        fix: 'Install sccache on PATH so worktrees can reuse Rust compilation artifacts.',
+      }
+    : null;
+}
+
+function defaultServerEnv(cache: string): NodeJS.ProcessEnv {
+  const socket = join(dirname(cache), 'sccache.sock');
+  const hash = createHash('sha256').update(cache).digest().readUInt16BE(0);
+  return {
+    // sccache before UDS support and Windows use the loopback port. Darwin's sun_path holds 104 bytes.
+    ...(process.platform !== 'win32' && Buffer.byteLength(socket) < 104 ? { SCCACHE_SERVER_UDS: socket } : {}),
+    SCCACHE_SERVER_PORT: String(49152 + (hash % 16384)),
+  };
+}
+
+export async function withSccache<T>(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  run: (env: NodeJS.ProcessEnv) => Promise<T>,
+  {
+    context,
+    signal = context?.signal,
+    cacheDir = sharedSccache(),
+  }: { context?: StimContext; signal?: AbortSignal; cacheDir?: string } = {},
+): Promise<T> {
+  if (env.SCCACHE_NO_DAEMON === '1' || cargoWrapperConfigured(cwd, env)) return run(env);
+  const binary = findSccache(cwd, env);
+  if (!binary) return run(env);
+  const defaultStorage = env.SCCACHE_DIR === undefined && !SCCACHE_BACKENDS.some((key) => env[key] !== undefined);
+  const defaultServer = defaultStorage && env.SCCACHE_SERVER_PORT === undefined && env.SCCACHE_SERVER_UDS === undefined;
+  let claim: ClaimHandle | undefined;
+  try {
+    if (defaultStorage) {
+      try {
+        mkdirSync(dirname(cacheDir), { recursive: true, mode: 0o700 });
+        const attempt = tryAcquireClaim({
+          root: cacheClaimRoot(cacheDir),
+          mode: 'shared',
+          label: 'cache',
+          details: { platform: 'Rust', projectRoot: cwd },
+        });
+        claim = attempt.acquired ?? undefined;
+        if (attempt.pending) releaseClaim(attempt.pending);
+      } catch {}
+      if (!claim) return await run(env);
+    }
+    const configured: NodeJS.ProcessEnv = {
+      ...env,
+      ...(defaultStorage ? { SCCACHE_DIR: cacheDir } : {}),
+      ...(defaultServer ? defaultServerEnv(cacheDir) : {}),
+      RUSTC_WRAPPER: binary,
+    };
+    const exec = getExecutor();
+    const options = {
+      cwd,
+      env: Object.fromEntries(
+        Object.entries(configured).filter((pair): pair is [string, string] => pair[1] !== undefined),
+      ),
+      inheritEnv: false as const,
+      context,
+      signal,
+      timeoutMs: TIMEOUT_MS,
+    };
+    const running = () => exec.runFileQuietAsync(binary, ['--show-stats'], options);
+    const ready =
+      (await running()) !== null ||
+      // sccache may leave its own daemon behind. The bootstrap must not share the runner's group or pipes.
+      (!signal?.aborted &&
+        (await exec.runFileQuietAsync(binary, ['--start-server'], { ...options, detachedSilent: true })) !== null) ||
+      (await running()) !== null;
+    signal?.throwIfAborted();
+    if (claim) declareSpawnsOn(context, claim);
+    return await run(ready ? configured : env);
+  } finally {
+    if (claim) {
+      stopDeclaringSpawnsOn(context, claim);
+      releaseClaim(claim);
+    }
+  }
+}
+
+export async function sccacheCacheBusy(signal?: AbortSignal): Promise<string | null> {
+  const windows = process.platform === 'win32';
+  const processes = await getExecutor().runFileQuietAsync(
+    windows ? windowsSystemExecutable('tasklist.exe') : 'ps',
+    windows ? ['/FO', 'CSV', '/NH'] : ['-ax', '-o', 'comm='],
+    { timeoutMs: 5000, signal },
+  );
+  if (!processes?.trim()) return 'running sccache processes cannot be ruled out';
+  return processes.split(/\r?\n/).some((line) => {
+    const name = windows ? /^"([^"]+)"/.exec(line)?.[1] : basename(line.trim());
+    return /^sccache(?:\.exe)?$/i.test(name ?? '');
+  })
+    ? 'a sccache process is running'
+    : null;
+}

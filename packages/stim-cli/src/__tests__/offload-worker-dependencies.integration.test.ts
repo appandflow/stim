@@ -43,7 +43,8 @@ async function testJob(
   project = '.',
   ok = true,
   links: Record<string, string> = {},
-): Promise<void> {
+  testKind?: 'rust',
+): Promise<string> {
   const client = join(root, 'client');
   rmSync(client, { recursive: true, force: true });
   for (const [path, text] of Object.entries(files)) write(join(client, path), text);
@@ -62,7 +63,9 @@ async function testJob(
     blobs,
     manifest,
     dir: project,
-    argv: [process.execPath, '-e', ''],
+    argv: testKind === 'rust' ? ['/client/cargo', 'test'] : [process.execPath, '-e', ''],
+    kind: testKind,
+    sccacheDir: join(root, 'host-home', 'cache', 'sccache.noindex'),
     script: null,
     manager: 'yarn',
     extra: [],
@@ -82,8 +85,13 @@ async function testJob(
   });
   await runOffloadWorker('test');
   spy.mockRestore();
-  const result = lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result');
+  const records = lines.map((line) => JSON.parse(line));
+  const result = records.find((each) => each.type === 'result');
   expect(result).toMatchObject(ok ? { ok } : { ok, code: 'deps-failed' });
+  return records
+    .filter((each) => each.type === 'output' && each.stream === 'stdout')
+    .map((each) => Buffer.from(each.data, 'base64').toString())
+    .join('');
 }
 
 beforeEach(() => {
@@ -226,5 +234,27 @@ test.skipIf(process.platform === 'win32')(
     expect(installs().at(-1)).toMatch(/ fresh$/);
     expect(existsSync(join(root, 'area', 'src', 'fixture', 'node_modules', 'dep', 'index.js'))).toBe(true);
     expect(lstatSync(join(root, 'area', 'src', 'linked', 'node_modules')).isSymbolicLink()).toBe(true);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'the remote Rust runner finds nextest and sccache on the worker',
+  async () => {
+    const bin = join(root, 'bin');
+    write(join(bin, 'sccache'), '#!/bin/sh\n[ "$1" = "--show-stats" ]\n', 0o755);
+    write(join(bin, 'cargo-nextest'), '#!/bin/sh\nexit 0\n', 0o755);
+    write(join(bin, 'cargo'), '#!/bin/sh\nprintf "%s\\n" "$*" "$RUSTC_WRAPPER" "$SCCACHE_DIR"\n', 0o755);
+    const output = await testJob(
+      { 'Cargo.toml': '[workspace]\n', '.config/nextest.toml': '[profile.default]\n' },
+      '.',
+      true,
+      {},
+      'rust',
+    );
+    expect(output.trim().split('\n')).toEqual([
+      'nextest run --test-threads 1',
+      join(bin, 'sccache'),
+      join(root, 'host-home', 'cache', 'sccache.noindex'),
+    ]);
   },
 );

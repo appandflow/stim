@@ -44,6 +44,7 @@ import {
   saturation,
   stimBuildId,
   tryAcquireBuildSlotClaim,
+  sharedSccache,
 } from '@stim-cli/core/state';
 import {
   reactNativeArtifactQuery,
@@ -1372,6 +1373,7 @@ export class BuildHost {
         fingerprintTemp,
         blobs: join(clientDir, 'blobs'),
         swiftpmCache: join(clientDir, 'cache', 'swiftpm'),
+        sccacheDir: sharedSccache(),
         artifactCache: this.artifactCacheDir(client, repo),
       }),
     );

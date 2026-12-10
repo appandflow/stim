@@ -20,6 +20,7 @@ import {
 } from '../commands/ios/support.ts';
 import type { FailArgs, IosCommandOptions } from '../commands/ios/types.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
+import { withSccache } from '../engine/sccache.ts';
 import { runCaptured } from '../engine/deps.ts';
 import { statsProjectKey } from '../engine/stats.ts';
 import { COMPILATION_CACHE_UNAVAILABLE, HEARTBEAT_INTERVAL_MS, readBundleId } from '../engine/xcode.ts';
@@ -123,6 +124,7 @@ export interface IosPluginOffload<
 }
 
 export interface IosPluginSource {
+  compilerCache?: 'sccache';
   id: string;
   name: string;
   package: string;
@@ -175,7 +177,13 @@ export async function pluginOffloadTarget(
 }
 
 export async function runPluginIosBuild(
-  { id, ios }: { id: string; ios: Pick<IosPlugin, 'build' | 'result'> },
+  {
+    id,
+    ios,
+    compilerCache,
+  }: Pick<IosPluginSource, 'id' | 'compilerCache'> & {
+    ios: Pick<IosPlugin, 'build' | 'result'>;
+  },
   {
     root,
     scheme,
@@ -187,6 +195,8 @@ export async function runPluginIosBuild(
     onHeartbeat,
     estimateMs,
     scope,
+    signal = scope?.context.signal,
+    sccacheDir,
     checkExit = scope !== undefined,
   }: {
     root: string;
@@ -199,26 +209,33 @@ export async function runPluginIosBuild(
     onHeartbeat: (line: string) => void;
     estimateMs: number | null;
     scope?: IosOperationScope;
+    signal?: AbortSignal;
+    sccacheDir?: string;
     /** Whether a build that exits nonzero, on a signal or with a spawn error fails even when `result` names an app. */
     checkExit?: boolean;
   },
 ): Promise<IosCompileResult> {
   const { argv, env: buildEnv } = await ios.build({ root, scheme, configuration, simulator, arch, env });
-  const run = await runCaptured({
-    cmd: argv[0],
-    args: argv.slice(1),
-    cwd: root,
-    env: buildEnv,
-    spawn: (file, args, opts) => getExecutor().spawn(file, args, opts),
-    managedContext: scope?.context,
-    now: Date.now,
-    heartbeatMs: HEARTBEAT_INTERVAL_MS,
-    onHeartbeat,
-    logWriter,
-    event: `${id}_build`,
-    label: 'build',
-    estimateMs,
-  });
+  const capture = (childEnv: NodeJS.ProcessEnv) =>
+    runCaptured({
+      cmd: argv[0],
+      args: argv.slice(1),
+      cwd: root,
+      env: childEnv,
+      spawn: (file, args, opts) => getExecutor().spawn(file, args, opts),
+      managedContext: scope?.context,
+      now: Date.now,
+      heartbeatMs: HEARTBEAT_INTERVAL_MS,
+      onHeartbeat,
+      logWriter,
+      event: `${id}_build`,
+      label: 'build',
+      estimateMs,
+    });
+  const run =
+    compilerCache === 'sccache'
+      ? await withSccache(root, buildEnv, capture, { context: scope?.context, signal, cacheDir: sccacheDir })
+      : await capture(buildEnv);
   const common = {
     durationMs: run.durationMs,
     transcriptLines: run.transcript.length,

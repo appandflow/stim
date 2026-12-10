@@ -4,6 +4,7 @@ import {
   CAPACITY_REFUSAL_LIMIT,
   CAPACITY_REFUSAL_MAX_AGE_MS,
   statsFile,
+  sharedSccache,
 } from '@stim-cli/core/state';
 import { getSwiftpmCacheUsage } from '../devices/swiftpm-cache-usage.ts';
 import { getAgentDeviceUsage } from '../devices/agent-device-usage.ts';
@@ -23,7 +24,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import statsOp from '../commands/stats.ts';
 import { runCli } from '../cli/define-op.ts';
 import {
@@ -612,4 +613,20 @@ describe('capacity waits', () => {
     expect(json.capacityWaits).toHaveLength(CAPACITY_REFUSAL_LIMIT);
     expect(readStatsReport(null, T0 + 55 + CAPACITY_REFUSAL_MAX_AGE_MS + 1).report).not.toHaveProperty('capacityWaits');
   });
+});
+
+test('stats reports the size of the Stim-owned sccache directory', async () => {
+  const dir = sharedSccache();
+  mkdirSync(dir, { recursive: true });
+  const real = getExecutor();
+  setExecutor({
+    ...real,
+    runFileAsync: (file, args, options) =>
+      file === 'du' ? Promise.resolve(`16\t${dir}`) : real.runFileAsync(file, args, options),
+  });
+  const json = await inDir(root, () => runStats(['--json']));
+  assert(json.out[0]);
+  expect(JSON.parse(json.out[0]).sccache).toEqual({ dir, bytes: process.platform === 'win32' ? 0 : 16 * 1024 });
+  const plain = await inDir(root, () => runStats());
+  expect(plain.out.at(-1)).toContain(`(${dir})`);
 });

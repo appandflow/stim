@@ -98,6 +98,7 @@ function start(args: string[], env: NodeJS.ProcessEnv = {}, cwd = app): Run {
     STIM_HOME: home,
     STIM_DAEMON: 'off',
     STIM_MAX_TESTS: '1',
+    RUSTC_WRAPPER: '',
     PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`,
     ...env,
   });
@@ -121,7 +122,7 @@ function fakeCargo() {
   writeFileSync(
     join(bin, 'cargo'),
     `#!/usr/bin/env node
-console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS, threads: process.env.RUST_TEST_THREADS }));
+console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS, threads: process.env.RUST_TEST_THREADS, wrapper: process.env.RUSTC_WRAPPER || undefined, cache: process.env.SCCACHE_DIR }));
 process.exit(Number(process.env.CARGO_EXIT ?? 0));
 `,
     { mode: 0o755 },
@@ -448,6 +449,26 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       .filter((line) => line.startsWith('{'));
     expect(cargoRuns).toHaveLength(1);
     expect(JSON.parse(cargoRuns[0] ?? '').argv).toEqual(['test']);
+  }, 60_000);
+
+  test('Cargo gets the compiler cache independently of the worker-count planner', async () => {
+    fakeCargo();
+    const sccache = join(bin, 'sccache');
+    writeFileSync(sccache, '#!/bin/sh\n[ "$1" = "--show-stats" ]\n', { mode: 0o755 });
+    const { code, stdout } = await start(['--remote', 'local', '--', 'cargo', 'test', '-j1'], {
+      RUSTC_WRAPPER: undefined,
+    }).done;
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({
+      argv: ['test', '-j1'],
+      wrapper: sccache,
+      cache: join(home, 'cache', 'sccache.noindex'),
+    });
+    const overridden = await start(['--remote', 'local', '--', 'cargo', 'test', '--config', 'build.rustc-wrapper=""'], {
+      RUSTC_WRAPPER: undefined,
+    }).done;
+    expect(overridden.code).toBe(0);
+    expect(JSON.parse(overridden.stdout)).not.toHaveProperty('wrapper');
   }, 60_000);
 
   test('detects cargo nextest run when .config/nextest.toml exists and cargo-nextest is on PATH', async () => {

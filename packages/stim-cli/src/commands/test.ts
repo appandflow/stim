@@ -8,6 +8,7 @@ import { exitCli, processContext, runProcessOperation } from '../cli-operation.t
 import { formatElapsed, phaseLine } from '../command-output.ts';
 import { debugLog } from '../debug-log.ts';
 import { operationState } from '../engine/operation-state.ts';
+import { withSccache } from '../engine/sccache.ts';
 import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { serviceRecords } from '../services.ts';
 import { findProjectRoot, findServerWorkspace } from '../workspace/project.ts';
@@ -22,6 +23,7 @@ import {
   type TestKind,
 } from '../engine/test-kinds.ts';
 import {
+  allowsTestSccache,
   configuredWorkers,
   packageScripts,
   bunLockfileOnly,
@@ -560,11 +562,17 @@ async function runResolvedTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
-    const result = await runCommand(context, plan.argv, dir, { ...runnerEnv, ...plan.env }, slot !== undefined);
+    const buildEnv = { ...runnerEnv, ...plan.env };
+    const runCargoOrTest = (childEnv: NodeJS.ProcessEnv) =>
+      runCommand(context, plan.argv, dir, childEnv, slot !== undefined);
+    const result = allowsTestSccache(plan.argv)
+      ? await withSccache(dir, buildEnv, runCargoOrTest, { context })
+      : await runCargoOrTest(buildEnv);
     retain = result.survivors;
     signal = result.signal;
     exit = signal ? 128 + (constants.signals[signal] ?? 0) : (result.code ?? 1);
   } catch (error) {
+    if (context.signal.aborted && error === context.signal.reason) return { status: 'ran', exit: 1 };
     if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (!error.code.startsWith('STIM_')) throw error;
     const remedy =

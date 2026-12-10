@@ -9,12 +9,13 @@ import {
   realpathSync,
   symlinkSync,
 } from 'node:fs';
-import { daemonNdjsonFile } from '@stim-cli/core/state';
+import { daemonNdjsonFile, sharedSccache } from '@stim-cli/core/state';
 import { cacheUser } from '../cache/cache-claim.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getExecutor, setExecutor, resetExecutor } from '../exec.ts';
 import { discoverCaches, jestCacheDir, pruneCache, pruneCacheAsync, sizeCaches } from '../cache/caches.ts';
+import type { GcOutput } from '../commands/gc/results.ts';
 import { emptyCaches, planCacheEmptying } from '../commands/gc/caches.ts';
 import { register } from '../cache/cache-manifest.ts';
 import { makeCacheDescriptor } from './_factories.ts';
@@ -58,6 +59,34 @@ afterEach(() => {
   cacheIo.beforeRemove = undefined;
   rmSync(tmpHome, { recursive: true, force: true });
   delete process.env.STIM_HOME;
+});
+
+test('critical cache emptying discovers the shared sccache directory and keeps it while its server lives', async () => {
+  const dir = sharedSccache();
+  mkdirSync(dir, { recursive: true });
+  const artifact = join(dir, 'artifact');
+  writeFileSync(artifact, 'rust artifact');
+  const real = getExecutor();
+  const processList = vi.fn<ReturnType<typeof getExecutor>['runFileQuietAsync']>();
+  setExecutor({ ...real, runFileQuietAsync: processList });
+  const rust = discoverCaches().filter((cache) => cache.dir === dir);
+  expect(rust).toEqual([expect.objectContaining({ prune: 'atomic' })]);
+  const output = { log: () => {}, error: () => {}, record: vi.fn<GcOutput['record']>(), fail: () => {} };
+  const plan = planCacheEmptying(rust, true);
+  processList.mockResolvedValueOnce(process.platform === 'win32' ? '"sccache.exe","123","Console"' : '/tools/sccache');
+  await emptyCaches(plan, output);
+  expect(existsSync(artifact)).toBe(true);
+  expect(output.record).toHaveBeenCalledWith(
+    'cache',
+    'kept',
+    'sccache',
+    expect.objectContaining({
+      detail: 'a sccache process is running',
+    }),
+  );
+  processList.mockResolvedValueOnce(process.platform === 'win32' ? '"node.exe","123","Console"' : '/tools/node');
+  await emptyCaches(plan, output);
+  expect(existsSync(artifact)).toBe(false);
 });
 
 test('cache emptying yields during directory measurement and cancellation preserves the entry', async () => {

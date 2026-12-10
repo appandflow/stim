@@ -509,6 +509,24 @@ delay than ship what we have", 2026-11-20 (#6025), whose list of decisions says
 to release the disk reserve once up front. The 64 MiB threshold was chosen by
 the lane of #6025, not by the maintainer.
 
+## The shared Rust compiler cache
+
+`stim test` and the Exact plugin can use `sccache` on the host that executes
+the run (#7270). Stim skips the optimization when a Cargo wrapper is already
+configured or when it cannot start the sccache server. It preserves explicit
+sccache storage and server settings. For default local storage it uses the
+Stim home cache (LLP 0028) and a separate endpoint so a server using ordinary
+sccache defaults does not take precedence over the Stim cache. Offload jobs
+use the host's shared cache, not their area's disposable Stim home.
+
+The bootstrap has its own process group and no inherited output. The server
+belongs to sccache, not to Stim or the test slot, and may outlive either
+(LLP 0007, LLP 0018). Stim never stops it. The local cache is emptied whole
+at critical pressure (rung 3), only when no Stim run holds its claim and no
+sccache process can be found. An unrelated sccache server can therefore
+defer cleanup too. Cache accounting does not include a caller's custom
+storage.
+
 ## Links
 
 - Issues: #5512, #5516, #5523, #5528, #5530, #5979, #6012, #6016, #6024, #6025. Pull requests: #5518, #5519,

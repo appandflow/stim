@@ -8,7 +8,7 @@ import { directorySize, measuredDirectorySizeAsync } from '../fs-util.ts';
 import { getExecutor } from '../exec.ts';
 import { registeredCaches } from './cache-manifest.ts';
 import { mapLimited, sizeConcurrency } from '../commands/gc/limited.ts';
-import { userHome } from '@stim-cli/core/state';
+import { sharedSccache, userHome } from '@stim-cli/core/state';
 
 export interface CacheDescriptor {
   name: string;
@@ -28,6 +28,21 @@ export interface CacheDescriptor {
   lastUse?: (entry: string, reread?: boolean) => number;
   /** Why no entry may go in this pass, or null; read once when it is pruned. */
   inUse?: () => string | null;
+}
+
+export function sccacheDescriptor(): CacheDescriptor | null {
+  const dir = sharedSccache();
+  try {
+    if (!lstatSync(dirname(dir)).isDirectory() || !lstatSync(dir).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  return {
+    name: 'sccache',
+    dir,
+    prune: 'atomic',
+    note: 'Rust compiler artifacts; emptied whole at critical pressure only when sccache is stopped',
+  };
 }
 
 function xcodeDerivedDataRoot(env: NodeJS.ProcessEnv): string {
@@ -225,7 +240,7 @@ function cachesWith(env: NodeJS.ProcessEnv, cwd: string, ...tmp: (CacheDescripto
       ),
     ),
   );
-  const detected = [compilationCache(env), gradle, ...tmp]
+  const detected = [sccacheDescriptor(), compilationCache(env), gradle, ...tmp]
     .filter((c): c is CacheDescriptor => Boolean(c))
     .map((c): CacheDescriptor => Object.assign({}, c, { source: 'detected' as const }));
   return distinguishSharedNames(mergeCacheDescriptors([...registered, ...detected], gradleDir));

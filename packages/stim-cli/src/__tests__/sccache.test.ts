@@ -1,0 +1,127 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { sharedSccache } from '@stim-cli/core/state';
+import { claimForEmptying } from '../cache/cache-claim.ts';
+import { withSccache } from '../engine/sccache.ts';
+import { releaseClaim } from '../ownership-claim.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+
+let home: string;
+let cwd: string;
+let env: NodeJS.ProcessEnv;
+let bin: string;
+const find = vi.fn<ReturnType<typeof getExecutor>['findExecutable']>();
+const exec = vi.fn<ReturnType<typeof getExecutor>['runFileQuietAsync']>();
+
+function write(relative: string, text: string): void {
+  const file = join(home, relative);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'stim-sccache-'));
+  cwd = join(home, 'repo', 'crate');
+  mkdirSync(cwd, { recursive: true });
+  bin = join(home, 'bin', 'sccache');
+  env = { PATH: dirname(bin), CARGO_HOME: join(home, 'cargo') };
+  vi.stubEnv('STIM_HOME', home);
+  find.mockReset().mockReturnValue(bin);
+  exec.mockReset().mockResolvedValue('');
+  setExecutor({ ...getExecutor(), findExecutable: find, runFileQuietAsync: exec });
+});
+
+afterEach(() => {
+  resetExecutor();
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true });
+});
+
+const received = async (value: NodeJS.ProcessEnv) => value;
+
+test('missing sccache leaves Cargo unchanged and only resolves it on the runner PATH', async () => {
+  find.mockReturnValue(null);
+  expect(await withSccache(cwd, env, received)).toEqual(env);
+  expect(find).toHaveBeenCalledWith('sccache', { cwd, env });
+  expect(exec).not.toHaveBeenCalled();
+});
+
+test.each([
+  'RUSTC_WRAPPER',
+  'CARGO_BUILD_RUSTC_WRAPPER',
+  'RUSTC_WORKSPACE_WRAPPER',
+  'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER',
+])('an empty %s still opts out', async (key) => {
+  const explicit = { ...env, [key]: '' };
+  expect(await withSccache(cwd, explicit, received)).toEqual(explicit);
+  expect(find).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['repo/.cargo/config.toml', '[build]\nrustc-wrapper = ""'],
+  ['cargo/config', 'build."rustc-wrapper" = "wrapper"'],
+  ['repo/crate/.cargo/config.toml', '[env]\nRUSTC_WRAPPER = { value = "wrapper", force = true }'],
+] as const)('Cargo settings in %s win', async (file, config) => {
+  write(file, config);
+  expect(await withSccache(cwd, env, received)).toEqual(env);
+  expect(exec).not.toHaveBeenCalled();
+});
+
+test('follows Cargo includes relative to the declaring config, without looping', async () => {
+  write('repo/.cargo/config.toml', 'include = ["loop.toml", { path = "wrapper.toml", optional = true }]');
+  write('repo/.cargo/loop.toml', 'include = "config.toml"');
+  write('repo/.cargo/wrapper.toml', '[build]\nrustc-wrapper = "wrapper"');
+  expect(await withSccache(cwd, env, received)).toEqual(env);
+  expect(exec).not.toHaveBeenCalled();
+});
+
+test('prefers Cargo legacy config over its unused TOML neighbor', async () => {
+  write('repo/.cargo/config.toml', '[build]\nrustc-wrapper = "wrapper"');
+  write('repo/.cargo/config', '[build]\njobs = 2');
+  expect(await withSccache(cwd, env, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+});
+
+test.each([
+  { SCCACHE_DIR: '' },
+  { SCCACHE_BUCKET: 'bucket' },
+  { SCCACHE_REDIS: 'redis://server', SCCACHE_SERVER_PORT: '4567' },
+])('preserves explicit sccache storage and endpoint configuration (%j)', async (custom) => {
+  const configured = await withSccache(cwd, { ...env, ...custom }, received);
+  expect(configured).toEqual({ ...env, ...custom, RUSTC_WRAPPER: bin });
+});
+
+test('a cold daemon starts without the runner group or pipes and prevents cleanup during the run', async () => {
+  exec.mockResolvedValueOnce(null);
+  const cache = sharedSccache();
+  const result = await withSccache(cwd, env, async (configured) => {
+    expect(claimForEmptying(cache)).toEqual(expect.stringContaining('may be using it'));
+    return configured;
+  });
+  const empty = claimForEmptying(cache);
+  expect(typeof empty).toBe('object');
+  if (typeof empty !== 'string') releaseClaim(empty);
+  expect(result).toMatchObject({ RUSTC_WRAPPER: bin, SCCACHE_DIR: cache });
+  expect(exec).toHaveBeenNthCalledWith(2, bin, ['--start-server'], {
+    cwd,
+    env: result,
+    inheritEnv: false,
+    context: undefined,
+    signal: undefined,
+    timeoutMs: expect.any(Number),
+    detachedSilent: true,
+  });
+});
+
+test('uses the daemon another run started, but never injects a broken wrapper', async () => {
+  exec.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  expect(await withSccache(cwd, env, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  exec.mockResolvedValue(null);
+  expect(await withSccache(cwd, env, received)).toEqual(env);
+});
+
+test('does not turn a user-configured foreground server into a daemon', async () => {
+  const foreground = { ...env, SCCACHE_NO_DAEMON: '1' };
+  expect(await withSccache(cwd, foreground, received)).toEqual(foreground);
+  expect(exec).not.toHaveBeenCalled();
+});

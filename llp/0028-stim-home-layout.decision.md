@@ -19,6 +19,7 @@ platform, so there is one layout:
 - `$STIM_HOME/metro-cache.noindex`, the Metro transform caches;
 - `$STIM_HOME/compilation-cache.noindex`, the shared Xcode compilation cache;
 - `$STIM_HOME/ccache.noindex`, the shared Android ccache;
+- `$STIM_HOME/cache/sccache.noindex`, the shared Rust compiler cache;
 - `$STIM_HOME/workspaces/<id>/agent-device.noindex`, each workspace's
   agent-device state directory;
 - `$STIM_HOME/workspaces/<id>/input-memos.noindex`, the file digests a

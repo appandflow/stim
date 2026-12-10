@@ -187,6 +187,13 @@ uses that host's environment, as it does for JS, except when extra arguments
 are passed after `--`, in which case the worker preserves the runner selected
 by the client so runner-specific flags (such as `--doc`) stay compatible.
 
+Direct Cargo and nextest runs use the execution host's `sccache` from
+`PATH`, if available. Explicit Cargo wrapper settings, including an empty
+`RUSTC_WRAPPER`, take precedence. This also applies to the Exact plugin's
+Rust builds ([LLP 0023](./0023-public-api.decision.md#exact-is-a-plugin)).
+The shared cache and daemon are separate from each workspace's Cargo target
+and test process group ([LLP 0005](./0005-cargo-target.decision.md#the-shared-rust-compiler-cache)).
+
 ## Test runs on a worker
 
 `stim test --remote <local|auto|remote|remote-only|machine>`, or the

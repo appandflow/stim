@@ -333,6 +333,8 @@ export type ProjectPluginCachePlan =
  * default for any other member the object leaves out.
  */
 export interface ProjectPluginIos {
+  /** Opt in to Stim's optional Rust compiler cache on the machine that executes the build. */
+  compilerCache?: 'sccache';
   /** Why Stim never caches this project's builds. Default: a sentence naming the plugin and the project type. */
   cacheIneligible?: string;
   /**

@@ -79,7 +79,7 @@ export type KitReply =
       moduleId: string | null;
       members: string[];
       moduleMembers: string[];
-      project?: { cacheIneligible?: string; buildTool?: string };
+      project?: { cacheIneligible?: string; buildTool?: string; compilerCache?: 'sccache' };
     }
   | { type: 'failed'; message: string }
   | { type: 'result'; seq: number; value: unknown }
@@ -218,7 +218,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     return post({ type: 'failed', message: `the module did not load: ${reason(error)}` });
   }
   let instance: Record<string, unknown>;
-  let projectMetadata: { cacheIneligible?: string; buildTool?: string } | undefined;
+  let projectMetadata: { cacheIneligible?: string; buildTool?: string; compilerCache?: 'sccache' } | undefined;
   const projectMethods = new Map<string, Member>();
   try {
     const factoryInput = project
@@ -273,12 +273,13 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         else if (REQUIRED_OFFLOAD_MEMBERS.includes(name)) throw new Error(`ios.offload has no ${name}() function`);
         else if (method !== undefined) throw new Error(`ios.offload.${name} is not a function`);
       }
-      const { cacheIneligible } = ios;
+      const { cacheIneligible, compilerCache } = ios;
       if (cacheIneligible !== undefined && typeof cacheIneligible !== 'string')
         throw new Error('ios.cacheIneligible is not a string');
       projectMetadata = {
         ...(cacheIneligible === undefined ? {} : { cacheIneligible }),
         ...buildToolMetadata('ios', ios.buildTool),
+        ...(compilerCache === 'sccache' ? { compilerCache } : {}),
       };
       instance = ios;
     } else {

@@ -1,5 +1,6 @@
+import { nearestCargoDir } from './cargo-config.ts';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   cargoWorkspaceRoot,
   nearestPackageDir,
@@ -422,13 +423,6 @@ export function rustCommandFor(
 export interface DetectKindsOptions {
   /** PATH lookup used to check whether `cargo-nextest` is available when `.config/nextest.toml` exists. */
   findExecutable?: (file: string, cwd: string) => string | null;
-}
-
-function nearestCargoDir(cwd: string): string | null {
-  for (let at = cwd; ; at = dirname(at)) {
-    if (existsSync(join(at, 'Cargo.toml'))) return at;
-    if (dirname(at) === at || existsSync(join(at, '.git'))) return null;
-  }
 }
 
 /**

@@ -21,7 +21,7 @@ export interface KitWorker {
   members: string[];
   /** The module-level capabilities the module has, of those asked for, as dotted paths such as `client.access`. */
   moduleMembers: string[];
-  project?: { cacheIneligible?: string; buildTool?: string };
+  project?: { cacheIneligible?: string; buildTool?: string; compilerCache?: 'sccache' };
   /** Calls an instance member. A rejection keeps the thrown error's message and its string `code`. */
   call(member: string, ...args: unknown[]): Promise<unknown>;
   /** Calls a module-level member by its dotted path. */

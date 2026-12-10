@@ -143,6 +143,8 @@ export interface ExecOptions {
   cwd?: string;
   env?: Record<string, string>;
   omitEnv?: readonly string[];
+  /** runFileAsync only: pass env as a complete environment instead of merging the caller's. */
+  inheritEnv?: false;
   /** Text written to the child's stdin. */
   input?: string;
   /** `runFileAsync` only: called with the child right after it starts; a throw kills the child and rejects the call. */
@@ -820,6 +822,7 @@ const defaultExecutor: Executor = {
       cwd,
       env,
       omitEnv,
+      inheritEnv,
       input,
       untrimmed,
       rejectStderr,
@@ -847,8 +850,8 @@ const defaultExecutor: Executor = {
       if ((report || ownProcessGroup) && process.platform !== 'win32') opts.detached = true;
       const childCwd = cwd ?? context?.cwd;
       if (childCwd) opts.cwd = childCwd;
-      if (env || omitEnv?.length || context) {
-        const childEnv = { ...(context?.env ?? ambientEnv()), ...env };
+      if (inheritEnv === false || env || omitEnv?.length || context) {
+        const childEnv = { ...(inheritEnv === false ? {} : (context?.env ?? ambientEnv())), ...env };
         for (const key of omitEnv ?? []) delete childEnv[key];
         opts.env = childEnv;
       }

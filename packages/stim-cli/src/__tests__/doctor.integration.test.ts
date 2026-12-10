@@ -69,6 +69,22 @@ async function runDoctor(root: string, options: DoctorInspectionOptions = {}) {
   return (await inspectDoctor(root, options, [reactNativeDoctorFindings])).findings;
 }
 
+test('doctor reports missing sccache only for a Cargo project without a configured wrapper', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-rust-doctor-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const env: NodeJS.ProcessEnv = { PATH: root, HOME: root };
+  const options: DoctorInspectionOptions = { host: 'linux', platforms: [], remoteEnv: env };
+  const findings = async () =>
+    (await inspectDoctor(root, options)).findings.filter((value) => value.code === 'sccache-missing');
+  expect(await findings()).toEqual([]);
+  writeFileSync(join(root, 'Cargo.toml'), '[workspace]\n');
+  expect(await findings()).toEqual([
+    expect.objectContaining({ level: 'note', fix: expect.stringContaining('Install sccache') }),
+  ]);
+  env.RUSTC_WRAPPER = '';
+  expect(await findings()).toEqual([]);
+});
+
 async function runProjectDoctor(root: string, options: DoctorInspectionOptions = {}) {
   const { findings, context } = await inspectDoctor(root, options, [reactNativeDoctorFindings]);
   const doctor = reactNativeProjectDoctor(root);

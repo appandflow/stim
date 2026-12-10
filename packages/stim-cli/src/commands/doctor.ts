@@ -1,3 +1,4 @@
+import { nearestCargoDir } from '../engine/cargo-config.ts';
 import { linkedWorktreeFindings } from '../diagnostics/doctor-worktrees.ts';
 import { trashHealthFindings } from '../diagnostics/doctor-trash.ts';
 import { gcMarkHealthFindings } from '../diagnostics/doctor-gc-marks.ts';
@@ -617,10 +618,9 @@ export async function repairDoctorReport(
   beforeRepair?: (workspace: string) => void,
   lexicalStart?: string | null,
 ): Promise<{ report: DoctorReport; exitCode: 0 | 1 }> {
-  const root = projectRegistry.findProjectRoot(
-    operation.projectRoot,
-    platform === 'android' ? undefined : lexicalStart,
-  );
+  const root =
+    projectRegistry.findProjectRoot(operation.projectRoot, platform === 'android' ? undefined : lexicalStart) ??
+    nearestCargoDir(operation.projectRoot);
   if (!root) {
     const refusal = noProjectRefusal(operation.projectRoot);
     throw Object.assign(new Error(refusal.message), refusal);
@@ -665,10 +665,9 @@ export async function readDoctorReport(
   requestAccess = false,
   lexicalStart?: string | null,
 ): Promise<DoctorReport> {
-  const found = projectRegistry.findProjectRoot(
-    operation.projectRoot,
-    platform === 'android' ? undefined : lexicalStart,
-  );
+  const found =
+    projectRegistry.findProjectRoot(operation.projectRoot, platform === 'android' ? undefined : lexicalStart) ??
+    nearestCargoDir(operation.projectRoot);
   if (!found) {
     const refusal = noProjectRefusal(operation.projectRoot);
     throw Object.assign(new Error(refusal.message), refusal);
@@ -726,7 +725,15 @@ async function assembleDoctorReport(
   );
   findings.unshift(...(await checkWorktreeStorageLayout(context)));
   findings.push(...(await claudeHooksFindings(root, env, operation)));
-  if (selected.problem)
+  if (
+    selected.problem &&
+    !(
+      selected.problem.kind === 'not-an-app' &&
+      !selected.problem.unsupported &&
+      !opts.platform &&
+      nearestCargoDir(root)
+    )
+  )
     findings.unshift({
       level: selected.problem.unsupported ? 'note' : 'cost',
       ...(selected.problem.kind === 'not-an-app' ? { code: 'not-an-app' } : {}),
@@ -933,7 +940,8 @@ export function doctorOp(
     run: async ({ options: opts, version }) => {
       const cwd = process.cwd();
       const lexicalStart = verifiedProjectPwd(cwd);
-      const root = registry.findProjectRoot(cwd, opts.platform === 'android' ? undefined : lexicalStart);
+      const root =
+        registry.findProjectRoot(cwd, opts.platform === 'android' ? undefined : lexicalStart) ?? nearestCargoDir(cwd);
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;
