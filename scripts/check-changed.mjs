@@ -46,6 +46,16 @@ export function planChecks(files, base, platform, exists = () => true) {
   if (broad || touches('packages/core/') || touches('packages/server/') || touches('apps/mobile/src/protocol/')) {
     pnpm('run', 'rpc:check');
   }
+  if (
+    broad ||
+    touches('packages/core/') ||
+    touches('packages/server/') ||
+    touches('apps/mobile/src/protocol/') ||
+    code.includes('scripts/generate-protocol-schema.mjs') ||
+    code.includes('scripts/protocol-tsconfig.json')
+  ) {
+    pnpm('run', 'protocol:check');
+  }
   for (const [stage, integration] of [
     ['test:unit', false],
     ['test:integration', true],

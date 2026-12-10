@@ -5,7 +5,14 @@ import { isJsonObject } from './json-file.ts';
 import { logFiles } from './logs-query.ts';
 import { parseNdjsonText, type NdjsonRecord } from './ndjson.ts';
 
-export type HostedLogsCursor = Record<string, number>;
+/**
+ * @asType integer
+ * @minimum 0
+ */
+type NonNegativeInteger = number;
+
+/** @maxProperties 16 */
+export type HostedLogsCursor = Record<string, NonNegativeInteger>;
 
 export interface HostedLogsPage {
   records: NdjsonRecord[];

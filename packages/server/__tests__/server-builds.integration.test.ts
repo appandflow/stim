@@ -1979,7 +1979,7 @@ describe('offloaded builds', () => {
         if (reason === 'worker-crashed') {
           await client.request('build.sync', { repo: 'app-1', files: [file('a', 'x')], done: true });
           const refused = await client.request('build.start', ANDROID_START);
-          assert('error' in refused && refused.error.code === 'build-busy');
+          assert('error' in refused && refused.error?.code === 'build-busy');
           const stimHome = process.env.STIM_HOME;
           assert(stimHome);
           const area = join(stimHome, 'build-worker', id, 'repos', 'app-1');

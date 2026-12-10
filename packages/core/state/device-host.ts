@@ -61,24 +61,74 @@ export interface HostedAndroidChoice {
   architecture: 'arm64-v8a' | 'x86_64';
 }
 
+/**
+ * @asType integer
+ * @minimum 0
+ */
+type NonNegativeInteger = number;
+
+/** @minimum 0 */
+type NonNegativeNumber = number;
+
+/** @minLength 1 */
+type NonEmptyString = string;
+
+/**
+ * @minLength 1
+ * @maxLength 4000
+ */
+type UnknownDeviceCountReason = string;
+
+type HostedLocalDeviceCount = NonNegativeInteger | { unknown: UnknownDeviceCountReason };
+
 export interface HostedAndroidDevice extends HostedAndroidChoice {
   avdName: string;
   serial: string;
+  /**
+   * @asType integer
+   * @minimum 5554
+   * @maximum 5584
+   * @multipleOf 2
+   */
   consolePort: number;
 }
 
 export type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice;
 
 export interface HostedDeviceSelectors {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   deviceType?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   runtime?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   systemImage?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   deviceProfile?: string;
 }
 
 export interface HostedIosDeviceOfferRequest {
   platform: 'ios';
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   deviceType?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   runtime?: string;
   systemImage?: never;
   deviceProfile?: never;
@@ -86,7 +136,15 @@ export interface HostedIosDeviceOfferRequest {
 
 export interface HostedAndroidDeviceOfferRequest {
   platform: 'android';
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   systemImage?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   deviceProfile?: string;
   deviceType?: never;
   runtime?: never;
@@ -108,25 +166,37 @@ export type HostedDeviceOfferRequest =
 
 export type HostedNativeOffer = {
   resources: {
+    /**
+     * @asType integer
+     * @minimum 1
+     */
     cpus: number;
-    /** Five-minute system load divided by available CPU count. */
+    /**
+     * Five-minute system load divided by available CPU count.
+     * @minimum 0
+     */
     loadPerCore: number;
+    /** @exclusiveMinimum 0 */
     maxLoadPerCore?: number;
+    /** @minimum 0 */
     memoryFreeBytes: number;
     memoryPressure: 'normal' | 'warning' | 'critical' | null;
     /** Available bytes on the Stim home volume, not necessarily the Android AVD volume. */
-    workerDiskFreeBytes: number | null;
-    localDevices?: number | { unknown: string };
+    workerDiskFreeBytes: NonNegativeNumber | null;
+    localDevices?: HostedLocalDeviceCount;
     /** Local owned simulators and emulators by platform; `localDevices` is their sum. Read by the server, never sent to clients. */
-    localPlatforms?: HostedLocalPlatformCounts | { unknown: string };
+    localPlatforms?: HostedLocalPlatformCounts | { unknown: UnknownDeviceCountReason };
   };
-  declined: string | null;
+  declined: NonEmptyString | null;
 } & (
   | { platform: 'ios'; choice: HostedIosChoice | null }
   | {
       platform: 'android';
       choice: HostedAndroidChoice | null;
-      /** The system image the host installs before it creates the AVD; absent when the chosen image is installed. */
+      /**
+       * The system image the host installs before it creates the AVD; absent when the chosen image is installed.
+       * @pattern ^system-images;
+       */
       installImage?: string;
     }
   | { platform: 'macos'; choice: HostedMacosChoice | null }
@@ -141,17 +211,44 @@ export function hostedMemoryRefusal(pressure: unknown): string | null {
 }
 
 export interface HostedLocalPlatformCounts {
+  /**
+   * @asType integer
+   * @minimum 0
+   */
   ios: number;
+  /**
+   * @asType integer
+   * @minimum 0
+   */
   android: number;
 }
 
 export type HostedDeviceOffer = HostedNativeOffer & {
-  capacity: { running: number; max: number; available: number | null; local?: number | { unknown: string } };
+  capacity: {
+    /**
+     * @asType integer
+     * @minimum 0
+     */
+    running: number;
+    /**
+     * @asType integer
+     * @minimum 0
+     */
+    max: number;
+    available: NonNegativeInteger | null;
+    local?: HostedLocalDeviceCount;
+  };
 };
 
 export interface HostedDeviceRequestBase {
+  /**
+   * @minLength 1
+   * @maxLength 4096
+   */
   workspace: string;
+  /** @pattern ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ */
   slot: string;
+  /** @pattern ^[a-zA-Z0-9_-]{1,128}$ */
   attempt: string;
 }
 
@@ -171,7 +268,18 @@ export interface HostedDeviceSessionFields {
   client: string;
   state: HostedDevicePhase;
   device: HostedDevice | null;
+  /**
+   * @asType integer
+   * @minimum 5554
+   * @maximum 5584
+   * @multipleOf 2
+   */
   consolePort?: number;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @stimMaximum HOSTED_MACOS_APP_SLOTS
+   */
   appSlot?: number;
   createdAt: string;
   parked?: { at: string };
@@ -184,7 +292,17 @@ export interface HostedDeviceSessionFields {
   notice?: string;
   appAttempt?: string;
   agent?: HostedAgentGrant;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 65535
+   */
   metroPort?: number;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 65535
+   */
   clientMetroPort?: number;
   reverses?: Record<string, number>;
 }

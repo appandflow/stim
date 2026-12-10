@@ -393,9 +393,12 @@
           "startedAt": "2026-09-25T04:21:57.012Z",
           "phaseStartedAt": "2026-09-25T04:22:22.012Z",
           "outcome": "cold",
+          "outcomeKnown": true,
           "expectedMs": 160000,
           "expectedPhaseMs": 94000,
           "basis": 3,
+          "plannedPhases": null,
+          "placement": "local",
           "detail": {
             "step": "compile",
             "unit": "targets",
@@ -674,6 +677,7 @@
           "expectedPhaseMs": 94000,
           "basis": 3,
           "outcomeKnown": true,
+          "plannedPhases": null,
           "missProvisional": true,
           "missReason": {
             "kind": "changed",
