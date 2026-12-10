@@ -133,7 +133,30 @@ const SHELL_PREFIX_COMMANDS = new Set([
   '!',
 ]);
 
-const CARGO_VALUE_FLAGS = new Set([
+const CARGO_BENIGN_BOOL_FLAGS = new Set([
+  '--workspace',
+  '--all',
+  '--all-targets',
+  '--all-features',
+  '--no-default-features',
+  '--release',
+  '--debug',
+  '--locked',
+  '--frozen',
+  '--offline',
+  '-q',
+  '--quiet',
+  '-v',
+  '--verbose',
+  '-vv',
+  '--no-fail-fast',
+  '--fail-fast',
+  '--timings',
+  '--no-capture',
+  '--nocapture',
+]);
+
+const CARGO_BENIGN_VALUE_FLAGS = new Set([
   '--profile',
   '-P',
   '--features',
@@ -157,61 +180,57 @@ const CARGO_VALUE_FLAGS = new Set([
   '--tool-config-file',
   '--user-config-file',
   '--max-fail',
+  '--timings',
 ]);
 
-const CARGO_NARROW_FLAGS = new Set([
-  '--manifest-path',
-  '-p',
-  '--package',
-  '--exclude',
-  '--lib',
-  '--bin',
-  '--bins',
-  '--example',
-  '--examples',
-  '--test',
-  '--tests',
-  '--bench',
-  '--benches',
-  '--doc',
-  '-E',
-  '--filter-expr',
-  '--filterset',
-  '--no-run',
-  '--list',
-  '--help',
-  '-h',
-  '--version',
-  '-V',
+const LIBTEST_BENIGN_BOOL_FLAGS = new Set([
+  '--nocapture',
+  '--show-output',
+  '--include-ignored',
+  '-q',
+  '--quiet',
+  '--report-time',
+  '--ensure-time',
+  '--shuffle',
 ]);
+
+const LIBTEST_BENIGN_VALUE_FLAGS = new Set(['--test-threads', '--color', '--format', '--shuffle-seed', '--logfile']);
 
 function isFullCargoTestRun(before: readonly string[], after: readonly string[]): boolean {
   for (let i = 0; i < before.length; i += 1) {
     const arg = before[i] ?? '';
-    const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
-    if (
-      CARGO_NARROW_FLAGS.has(flag) ||
-      (arg.startsWith('-p') && arg.length > 2) ||
-      (arg.startsWith('-E') && arg.length > 2)
-    )
-      return false;
     if (!arg.startsWith('-')) return false;
-    if (!arg.includes('=') && CARGO_VALUE_FLAGS.has(flag)) i += 1;
+    const eq = arg.indexOf('=');
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
+    if (eq !== -1) {
+      if (!CARGO_BENIGN_VALUE_FLAGS.has(flag)) return false;
+      continue;
+    }
+    if (CARGO_BENIGN_VALUE_FLAGS.has(flag)) {
+      if (i + 1 >= before.length) return false;
+      i += 1;
+      continue;
+    }
+    if (CARGO_BENIGN_BOOL_FLAGS.has(flag)) continue;
+    if (/^-(?:j\d+|F.+|P.+|[qv]+)$/.test(arg)) continue;
+    return false;
   }
   for (let i = 0; i < after.length; i += 1) {
     const arg = after[i] ?? '';
-    const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
-    if (
-      !arg.startsWith('-') ||
-      flag === '--list' ||
-      flag === '--help' ||
-      flag === '-h' ||
-      flag === '--ignored' ||
-      flag === '--exact' ||
-      flag === '--skip'
-    )
-      return false;
-    if (!arg.includes('=') && (flag === '--test-threads' || flag === '--color' || flag === '--format')) i += 1;
+    if (!arg.startsWith('-')) return false;
+    const eq = arg.indexOf('=');
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
+    if (eq !== -1) {
+      if (!LIBTEST_BENIGN_VALUE_FLAGS.has(flag)) return false;
+      continue;
+    }
+    if (LIBTEST_BENIGN_VALUE_FLAGS.has(flag)) {
+      if (i + 1 >= after.length) return false;
+      i += 1;
+      continue;
+    }
+    if (LIBTEST_BENIGN_BOOL_FLAGS.has(flag)) continue;
+    return false;
   }
   return true;
 }
@@ -364,13 +383,13 @@ export function skipScriptKinds(kinds: readonly DetectedKind[]): {
   run: DetectedKind[];
   skipped: { kind: TestKind; reason: string }[];
 } {
-  const script = kinds.find((each) => each.kind === 'js')?.script;
-  const covered = scriptRunsKinds(script ?? '');
+  const js = kinds.find((each) => each.kind === 'js');
+  const covered = scriptRunsKinds(js?.script ?? '');
+  const covers = (each: DetectedKind) => covered.has(each.kind) && (each.kind !== 'rust' || js?.cwd === each.cwd);
   return {
-    run: kinds.filter((each) => !covered.has(each.kind)),
-    skipped: kinds.flatMap((each) => {
-      const runner = covered.get(each.kind);
-      return runner === undefined ? [] : [{ kind: each.kind, reason: `the test script runs ${runner}` }];
-    }),
+    run: kinds.filter((each) => !covers(each)),
+    skipped: kinds.flatMap((each) =>
+      covers(each) ? [{ kind: each.kind, reason: `the test script runs ${covered.get(each.kind) ?? ''}` }] : [],
+    ),
   };
 }

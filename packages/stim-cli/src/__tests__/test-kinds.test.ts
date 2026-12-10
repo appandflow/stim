@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { detectKinds, namedKinds, scriptRunsKinds } from '../engine/test-kinds.ts';
+import { detectKinds, namedKinds, scriptRunsKinds, skipScriptKinds } from '../engine/test-kinds.ts';
 
 test.each([
   { words: ['js'], expected: { kinds: ['js'] } },
@@ -57,6 +57,16 @@ test.each([
     why: 'changing directory narrows cargo test to a subdirectory',
   },
   {
+    script: 'vitest run && cargo nextest run --partition=hash:1/2',
+    expected: {},
+    why: 'partitioned nextest runs only a shard',
+  },
+  {
+    script: 'vitest run && cargo nextest run --run-ignored=only',
+    expected: {},
+    why: 'ignored-only nextest skips regular tests',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
@@ -91,6 +101,26 @@ test('detectKinds stops walking for Cargo.toml at the current repository root', 
       { kind: 'js', cwd: nested },
       { kind: 'rust', cwd: nested },
     ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('skipScriptKinds does not skip a member Rust crate when the JS test script runs Cargo from a different directory', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-skip-kinds-'));
+  try {
+    const member = join(root, 'b', 'src');
+    mkdirSync(member, { recursive: true });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'root', scripts: { test: 'cargo test' } }));
+    writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["a", "b"]\ndefault-members = ["a"]\n');
+    writeFileSync(join(root, 'b', 'Cargo.toml'), '[package]\nname = "b"\nversion = "0.1.0"\n');
+
+    const detected = detectKinds(member);
+    expect(detected.map((each) => ({ kind: each.kind, cwd: each.cwd }))).toEqual([
+      { kind: 'js', cwd: root },
+      { kind: 'rust', cwd: join(root, 'b') },
+    ]);
+    expect(skipScriptKinds(detected)).toEqual({ run: detected, skipped: [] });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
