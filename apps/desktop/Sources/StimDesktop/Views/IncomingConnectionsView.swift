@@ -14,6 +14,7 @@ struct IncomingConnectionsView: View {
   var shares: WebSharesModel = .shared
   @AppStorage(AppPreferences.Key.servesPhones) private var allowsConnections = false
   @ObservedObject private var flags = FeatureFlagStore.shared
+  @ObservedObject private var nativePermissions = NativeViewerPermissions.shared
   @State private var hosted = HostedSessionsModel()
   @State private var pairing = false
   @State private var pairingModel: PairPhoneModel?
@@ -26,7 +27,15 @@ struct IncomingConnectionsView: View {
 
   var body: some View {
     IncomingConnectionsContent(
-      allowsConnections: $allowsConnections, problem: problem, phoneApp: flags.phoneApp,
+      allowsConnections: $allowsConnections, problem: problem,
+      stimHostPermissionProblem: stimHostPermissionMessage,
+      fixStimHostPermissions: missingStimHostURL.map { appURL in
+        {
+          MainWindow.show()
+          nativePermissions.openStimHostSetup(appURL: appURL)
+        }
+      },
+      phoneApp: flags.phoneApp,
       connections: Connections.incoming(server.devices), unreadablePairings: server.unreadablePairings, stimHome: stimHome,
       changing: Set(server.pendingGrants.keys), errors: [server.devicesError, server.changeError].compactMap { $0 },
       keepsAwake: keepsAwake, shares: shares.shares, stopsOneShare: shares.stopsOneShare, stoppingShares: shares.stopping,
@@ -47,12 +56,18 @@ struct IncomingConnectionsView: View {
     .task {
       while !Task.isCancelled {
         server.refresh()
+        refreshStimHostPermissions()
         async let sessions: Void = hosted.refresh()
         async let listed: Void = shares.refresh()
         _ = await (sessions, listed)
         try? await Task.sleep(for: .seconds(5))
       }
     }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      refreshStimHostPermissions()
+    }
+    .onChange(of: allowsConnections) { _, _ in refreshStimHostPermissions() }
+    .onChange(of: server.record?.pid) { _, _ in refreshStimHostPermissions() }
     .sheet(isPresented: $pairing, onDismiss: server.reloadDevices) {
       if let pairingModel { PairPhoneSheet(model: pairingModel) }
     }
@@ -148,6 +163,35 @@ struct IncomingConnectionsView: View {
     }
   }
 
+  private var serverOwned: Bool {
+    switch server.state {
+    case .running(_, let owned), .notReady(_, let owned): return owned
+    case .off, .starting, .failed: return false
+    }
+  }
+
+  private func refreshStimHostPermissions() {
+    guard allowsConnections || !server.devices.isEmpty, let pid = server.record?.pid else { return }
+    nativePermissions.refreshHostPermissions(serverOwned: serverOwned, stimdPid: pid)
+  }
+
+  private var missingStimHostURL: URL? {
+    guard allowsConnections || !server.devices.isEmpty else { return nil }
+    guard case .stimHost(let appURL) = nativePermissions.serverOwner,
+      nativePermissions.hostPermissions?.screenRecording == false
+    else { return nil }
+    return appURL
+  }
+
+  private var stimHostPermissionMessage: String? {
+    guard let appURL = missingStimHostURL else { return nil }
+    let name = StimHostPermissions.displayName(for: appURL)
+    let permission = nativePermissions.screenPermissionTitle
+    return flags.phoneApp
+      ? "\(name) needs \(permission) to stream macOS apps to phones and remote viewers."
+      : "\(name) needs \(permission) to stream macOS apps to remote viewers."
+  }
+
   private var problem: ConnectionProblem? {
     guard allowsConnections else { return server.devices.isEmpty ? nil : .connectionsOff }
     guard case .running(let health, _) = server.state else { return nil }
@@ -198,6 +242,8 @@ enum AddExplanation: Identifiable {
 struct IncomingConnectionsContent<Server: View>: View {
   @Binding var allowsConnections: Bool
   var problem: ConnectionProblem?
+  var stimHostPermissionProblem: String? = nil
+  var fixStimHostPermissions: (() -> Void)? = nil
   var phoneApp: Bool
   var connections: [IncomingConnection]
   var unreadablePairings: [UnreadablePairing]
@@ -228,6 +274,9 @@ struct IncomingConnectionsContent<Server: View>: View {
       Section {
         allowRow
         if let problem { problemRow(problem) }
+        if let stimHostPermissionProblem, let fixStimHostPermissions {
+          stimHostPermissionRow(stimHostPermissionProblem, action: fixStimHostPermissions)
+        }
         if let keepsAwake {
           VStack(alignment: .leading, spacing: Space.xxs) {
             Toggle("Keep this machine awake", isOn: keepsAwake)
@@ -305,6 +354,14 @@ struct IncomingConnectionsContent<Server: View>: View {
       case .tailscaleOff, .funneled:
         if phoneApp { Button("Fix\u{2026}") { fix(problem) }.buttonStyle(.stim()) }
       }
+    }
+  }
+
+  private func stimHostPermissionRow(_ message: String, action: @escaping () -> Void) -> some View {
+    HStack(spacing: Space.md) {
+      Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
+      Spacer()
+      Button("Allow Permissions\u{2026}", action: action).buttonStyle(.stim()).fixedSize()
     }
   }
 

@@ -443,6 +443,7 @@ final class ServerController: ObservableObject {
 
   private func use(_ record: StimdRecord, owned: Bool) {
     self.record = record
+    NativeViewerPermissions.shared.updateServerOwner(serverOwned: owned, stimdPid: record.pid)
     state = .running(ServerHealth(record: record, stimHome: stimHome), owned: owned)
     guard !owned, !(EngineLaunch.resolve(environment: settingsEnvironment)?.isDevelopment ?? false) else { return }
     engine = EngineNeed.decide(
@@ -553,7 +554,9 @@ final class ServerController: ObservableObject {
       switch probe {
       case .ready(let health):
         state = .running(health, owned: owned)
-        if health.nativeViewerOpened == true { NativeViewerPermissions.shared.viewerOpened(serverOwned: owned) }
+        if health.nativeViewerOpened == true {
+          NativeViewerPermissions.shared.remoteViewerOpened(serverOwned: owned, stimdPid: found.pid)
+        }
       case .notReady(let startup, _):
         state = .notReady(startup, owned: owned)
       case nil:
