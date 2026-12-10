@@ -616,18 +616,44 @@ test('worker runtime identity changes when the resolved evaluator package change
   temps.push(root);
   const cli = join(root, 'node_modules', '@react-native-community', 'cli');
   const config = join(cli, 'node_modules', '@react-native-community', 'cli-config');
+  const ios = join(cli, 'node_modules', '@react-native-community', 'cli-platform-ios');
+  const android = join(cli, 'node_modules', '@react-native-community', 'cli-platform-android');
   write(join(cli, 'package.json'), JSON.stringify({ name: '@react-native-community/cli', version: '15.0.0' }));
   write(
     join(config, 'package.json'),
     JSON.stringify({ name: '@react-native-community/cli-config', version: '15.1.0' }),
   );
   const first = fingerprintRuntime(root, baseEnv());
+  expect(first).toMatchObject({
+    packages: {
+      '@react-native-community/cli-platform-ios': null,
+      '@react-native-community/cli-platform-android': null,
+    },
+  });
   write(
     join(config, 'package.json'),
     JSON.stringify({ name: '@react-native-community/cli-config', version: '16.0.0' }),
   );
   const second = fingerprintRuntime(root, baseEnv());
   expect(first).not.toEqual(second);
+  write(
+    join(ios, 'package.json'),
+    JSON.stringify({ name: '@react-native-community/cli-platform-ios', version: '21.0.0' }),
+  );
+  const third = fingerprintRuntime(root, baseEnv());
+  expect(third).not.toEqual(second);
+  write(
+    join(android, 'package.json'),
+    JSON.stringify({ name: '@react-native-community/cli-platform-android', version: '21.0.0' }),
+  );
+  const fourth = fingerprintRuntime(root, baseEnv());
+  expect(fourth).not.toEqual(third);
+  expect(fourth).toMatchObject({
+    packages: {
+      '@react-native-community/cli-platform-ios': '21.0.0',
+      '@react-native-community/cli-platform-android': '21.0.0',
+    },
+  });
 });
 
 /** A bare app whose community CLI is a stand-in exporting only the sync `loadConfig`, under pnpm's isolated layout. */
@@ -1092,20 +1118,16 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     expect(result.inputs.map((input) => input.name)).toContain('autolinking:rn');
   });
 
-  test(
-    'refuses a loadConfigAsync result without the platform when bundled platform packages are absent',
-    SLOW,
-    async () => {
-      const root = bareApp({}, {}, '21.0.0');
-      write(
-        join(root, 'node_modules/@react-native-community/cli/node_modules/@react-native-community/cli-config/index.js'),
-        'exports.loadConfigAsync = async ({ projectRoot, platforms }) => ({ root: projectRoot, platforms: platforms ?? {}, project: {}, dependencies: {} });\n',
-      );
-      const result = await refusal(root);
-      expect(result.evaluator).toBe('rnConfig');
-      expect(result.stderrTail?.join('\n')).toMatch(/no ios platform/);
-    },
-  );
+  test('refuses cli-config 21 evaluation when bundled platform packages are absent', SLOW, async () => {
+    const root = bareApp({}, {}, '21.0.0');
+    write(
+      join(root, 'node_modules/@react-native-community/cli/node_modules/@react-native-community/cli-config/index.js'),
+      'exports.loadConfigAsync = async ({ projectRoot, platforms }) => ({ root: projectRoot, platforms: platforms ?? {}, project: {}, dependencies: {} });\n',
+    );
+    const result = await refusal(root);
+    expect(result.evaluator).toBe('rnConfig');
+    expect(result.stderrTail?.join('\n')).toMatch(/Cannot find module.*@react-native-community\/cli-platform-ios/);
+  });
 
   test('surfaces a missing dependency thrown inside an installed bundled platform package', SLOW, async () => {
     const root = bareApp({}, {}, '21.0.0');

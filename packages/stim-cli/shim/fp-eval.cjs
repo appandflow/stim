@@ -114,14 +114,7 @@ function bundledPlatforms(cliDir) {
     ['ios', '@react-native-community/cli-platform-ios'],
     ['android', '@react-native-community/cli-platform-android'],
   ]) {
-    let resolved;
-    try {
-      resolved = fromCli.resolve(id);
-    } catch (error) {
-      if (error?.code === 'MODULE_NOT_FOUND') continue;
-      throw error;
-    }
-    const mod = require(resolved);
+    const mod = require(fromCli.resolve(id));
     platforms[name] = { projectConfig: mod.projectConfig, dependencyConfig: mod.dependencyConfig };
   }
   return platforms;
