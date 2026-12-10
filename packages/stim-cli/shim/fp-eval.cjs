@@ -105,6 +105,21 @@ function embed() {
   return { config: getConfig(root, { isPublicConfig: true, skipSDKVersionRequirement: true }).exp };
 }
 
+// @react-native-community/cli 21 (PR #2817) bundles iOS and Android as core platforms instead of loading them from
+// react-native's react-native.config.js, passing them to cli-config via `options.platforms`.
+function bundledPlatforms(cliDir) {
+  const fromCli = createRequire(path.join(cliDir, 'package.json'));
+  const platforms = {};
+  for (const [name, id] of [
+    ['ios', '@react-native-community/cli-platform-ios'],
+    ['android', '@react-native-community/cli-platform-android'],
+  ]) {
+    const mod = require(fromCli.resolve(id));
+    platforms[name] = { projectConfig: mod.projectConfig, dependencyConfig: mod.dependencyConfig };
+  }
+  return platforms;
+}
+
 // cli-config's lazy getters run platform code only when serialized, so the result goes through JSON.stringify.
 async function rn() {
   const cliDir = packageDir(fromRoot, '@react-native-community/cli');
@@ -112,10 +127,11 @@ async function rn() {
   const options = { projectRoot: root, selectedPlatform: platform };
   // cli-config 13 (React Native 0.74) takes the project root as its only argument; 14 and later take options.
   const { version } = requireFrom(cliDir, '@react-native-community/cli-config/package.json');
+  const major = Number.parseInt(version, 10);
   const loaded =
     typeof cliConfig.loadConfigAsync === 'function'
-      ? await cliConfig.loadConfigAsync(options)
-      : (cliConfig.default ?? cliConfig.loadConfig)(Number.parseInt(version, 10) < 14 ? root : options);
+      ? await cliConfig.loadConfigAsync(major >= 21 ? { ...options, platforms: bundledPlatforms(cliDir) } : options)
+      : (cliConfig.default ?? cliConfig.loadConfig)(major < 14 ? root : options);
   const config = JSON.parse(JSON.stringify(loaded));
   const project = config.project?.[platform];
   if (!config.platforms?.[platform] || !project || Object.keys(project).length === 0)
