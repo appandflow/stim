@@ -268,27 +268,43 @@ quoted decisions.
 ## Per-workspace test run history
 
 Each `stim test` run records its active and recent state under `tests` in the
-workspace's `state.json`, newest first and capped at `TEST_HISTORY_LIMIT` (10),
-and `stim status --json` exposes that list as `tests` on the workspace entry
-(omitted when empty).
+workspace's `state.json`, newest first, and `stim status --json` exposes the
+public view as `tests` on the workspace entry (omitted when empty), capped at
+`TEST_HISTORY_LIMIT` (10) with live `running` entries prioritized ahead of
+completed runs.
 
-- Before starting a test run, `stim test` resolves the canonical workspace root
-  (nearest registered project, Stim workspace/app root, Cargo workspace/manifest
-  root, or Git checkout root) and registers it in `$STIM_HOME/config.json` when
-  not yet registered, so standalone Rust repositories appear in `stim status`,
-  Stim Desktop and Stim Mobile without requiring another command first.
-  `--list`, `--help`, and refused invocations do not register or record.
+- `stim test` resolves the canonical workspace root within the current Git
+  checkout boundary when inside one (nearest registered project inside that
+  checkout, Stim workspace/app root, Cargo workspace/manifest root, or the Git
+  checkout root itself), so nested linked worktrees never resolve to their
+  parent main checkout. Registration in `$STIM_HOME/config.json` and writing
+  the `running` record are deferred until the run actually starts: locally
+  after availability checks and slot acquisition succeed, and remotely once
+  `test.start` succeeds and test execution begins on the worker (never at
+  `test.offer`). `--list`, `--help`, and pre-start refusals (including declined
+  offers, sync failures, `test.start` refusals, and pre-start worker setup
+  failures such as `deps-failed` without fallback) neither register the
+  workspace nor write a test run record.
 - On start, the run writes a `running` record atomically under the workspace
-  state lock with the CLI process's captured `{ pid, processToken }` identity on
-  disk. Remote runs record `placement: 'remote'` and the selected `machine` name
-  once a worker accepts the offer, and update the same entry back to
-  `placement: 'local'` if the run falls back locally before starting there.
+  state lock with the CLI process's captured `{ pid, processToken }` identity
+  on disk. Before pruning on write, provably dead `running` owners are
+  downgraded to `cancelled` (clearing `owner`, `finishedAt: null`,
+  `durationMs: null`) so crashed runs never outrank newer completed results; on
+  disk, all genuinely active `running` records are preserved alongside up to
+  `TEST_HISTORY_LIMIT` completed records so concurrent live runs are never
+  evicted.
+- Persisted `command` labels are safe fixed summaries (`cargo test`,
+  `cargo nextest run`, `<manager> test`, `vitest`, `jest`, `node --test`, or
+  only the sanitized executable basename for custom commands) so arbitrary CLI
+  argument values and inline secrets are never written to state, and all
+  persisted display fields (`command`, `runner`, `kind`, `machine`,
+  `errorTail`) strip ANSI/OSC escape sequences and control characters.
 - On completion, cancellation, or failure, the run clears its on-disk `owner`
   and writes `status` (`passed`, `failed`, or `cancelled`), `finishedAt`,
-  `durationMs`, and `exitCode`. Failed remote runs also keep a bounded ANSI-free
-  `errorTail` (at most 12 non-empty lines and 2048 bytes) from streamed
-  `test.output`; local runs keep stdio inherited so interactive TTY output is
-  unchanged.
+  `durationMs`, and `exitCode`. Failed remote runs also keep a bounded
+  sanitized `errorTail` (at most 12 non-empty lines and 2048 bytes) from
+  streamed `test.output`; local runs keep stdio inherited so interactive TTY
+  output is unchanged.
 - `status` strips `owner` from every reported entry and checks each `running`
   entry's `owner` with `inspectProcessIdentity` (or PID liveness when no token
   was captured), reporting a provably gone process as `cancelled` with null

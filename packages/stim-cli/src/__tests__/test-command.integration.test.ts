@@ -449,7 +449,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       expect.objectContaining({
         kind: 'rust',
         runner: 'cargo',
-        command: 'cargo test --lib -- --nocapture',
+        command: 'cargo test',
         status: 'passed',
         placement: 'local',
         machine: null,
@@ -461,7 +461,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       expect.objectContaining({
         kind: 'rust',
         runner: 'cargo',
-        command: 'cargo test --lib -- --nocapture',
+        command: 'cargo test',
         status: 'passed',
         exitCode: 0,
       }),
@@ -531,7 +531,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       expect.objectContaining({
         kind: 'rust',
         runner: 'nextest',
-        command: 'cargo nextest run --no-fail-fast',
+        command: 'cargo nextest run',
         status: 'passed',
         exitCode: 0,
       }),

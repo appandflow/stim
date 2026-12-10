@@ -455,23 +455,37 @@ function testRunRecord(value: unknown): TestRunRecord | null {
   return record;
 }
 
-/** On-disk `stim test` run records for a workspace, newest first, capped at `TEST_HISTORY_LIMIT`. */
+/** On-disk `stim test` run records for a workspace, newest first, without dropping active running records. */
 export function readWorkspaceTestRecords(state: WorkspaceState | null | undefined): TestRunRecord[] {
   const list = state?.[TEST_RUNS_KEY];
   if (!Array.isArray(list)) return [];
   const entries: TestRunRecord[] = [];
   for (const item of list) {
     const parsed = testRunRecord(item);
-    if (!parsed) continue;
-    entries.push(parsed);
-    if (entries.length >= TEST_HISTORY_LIMIT) break;
+    if (parsed) entries.push(parsed);
   }
   return entries;
 }
 
+/**
+ * Caps public test entries at `TEST_HISTORY_LIMIT`, keeping `running` entries before completed ones while preserving
+ * newest-first order.
+ */
+export function selectPublicTestEntries<T extends { status: TestRunStatus }>(entries: readonly T[]): T[] {
+  if (entries.length <= TEST_HISTORY_LIMIT) return [...entries];
+  const keep = new Set<number>();
+  for (let i = 0; i < entries.length && keep.size < TEST_HISTORY_LIMIT; i += 1) {
+    if (entries[i]?.status === 'running') keep.add(i);
+  }
+  for (let i = 0; i < entries.length && keep.size < TEST_HISTORY_LIMIT; i += 1) {
+    if (entries[i]?.status !== 'running') keep.add(i);
+  }
+  return entries.filter((_, index) => keep.has(index));
+}
+
 /** Public `stim test` run entries for a workspace, newest first, capped at `TEST_HISTORY_LIMIT`, without `owner`. */
 export function readWorkspaceTests(state: WorkspaceState | null | undefined): TestRunEntry[] {
-  return readWorkspaceTestRecords(state).map(({ owner: _owner, ...entry }) => entry);
+  return selectPublicTestEntries(readWorkspaceTestRecords(state)).map(({ owner: _owner, ...entry }) => entry);
 }
 
 const MISS_KINDS: ReadonlySet<string> = new Set([

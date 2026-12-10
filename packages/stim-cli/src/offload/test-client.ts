@@ -151,7 +151,7 @@ export async function runRemoteTest(
   run: RemoteTestRun,
   note: (text: string) => void,
   lead: string | null,
-  onMachine?: (machine: string) => void | Promise<void>,
+  onStarted?: (machine: string) => void | Promise<void>,
 ): Promise<RemoteOutcome> {
   const machines = testMachines(selected);
   if (!machines.length)
@@ -193,7 +193,7 @@ export async function runRemoteTest(
   const { connection, machine } = opened;
   try {
     // @ref LLP 0020#what-the-first-version-leaves-out -- a refusal after the offer does not move on to the next machine
-    return await runOn(context, connection, machine, identity, run, note, lead, onMachine);
+    return await runOn(context, connection, machine, identity, run, note, lead, onStarted);
   } finally {
     connection.close();
   }
@@ -207,9 +207,8 @@ async function runOn(
   run: RemoteTestRun,
   note: (text: string) => void,
   lead: string | null,
-  onMachine?: (machine: string) => void | Promise<void>,
+  onStarted?: (machine: string) => void | Promise<void>,
 ): Promise<RemoteOutcome> {
-  await onMachine?.(machine);
   if (lead) note(lead);
   note(`running on ${machine}`);
   note(
@@ -217,12 +216,19 @@ async function runOn(
   );
   const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
   const outputTail = createTestOutputTail();
+  let startSent = false;
+  let startedPromise: Promise<void> | null = null;
+  const notifyStarted = () => {
+    startedPromise ??= Promise.resolve(onStarted?.(machine)).catch(() => {});
+    return startedPromise;
+  };
   let settle!: (exit: TestExit) => void;
   const exited = new Promise<TestExit>((resolve) => (settle = resolve));
   connection.onProgress((event) => {
-    if (typeof event.phase === 'string' && typeof event.msg === 'string')
+    if (typeof event.phase === 'string' && typeof event.msg === 'string') {
+      if (startSent && event.phase === 'test') void notifyStarted();
       note(remotePhaseText(event.phase, event.msg, machine));
-    else if (event.outcome?.ok === false)
+    } else if (event.outcome?.ok === false)
       settle({
         code: null,
         signal: null,
@@ -232,6 +238,7 @@ async function runOn(
   });
   connection.onEvent((event) => {
     if (event.event === 'test.output' && (event.stream === 'stdout' || event.stream === 'stderr')) {
+      if (startSent) void notifyStarted();
       const text = decoders[event.stream].write(Buffer.from(String(event.data), 'base64'));
       outputTail.push(text);
       context.output(event.stream, text);
@@ -282,10 +289,14 @@ async function runOn(
   context.signal.addEventListener('abort', cancel, { once: true });
   try {
     if (context.signal.aborted) return { failure: 'cancelled', machine };
+    startSent = true;
     const reply = await connection.request('test.start', params);
     if ('error' in reply) {
-      if (reply.error.code !== 'closed' && reply.error.code !== 'timeout')
+      if (reply.error.code !== 'closed' && reply.error.code !== 'timeout') {
+        if (startedPromise) await startedPromise;
         return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}`, machine };
+      }
+      await notifyStarted();
       note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);
       return { exit: 1, machine, errorTail: formatTestErrorTail(reply.error.message) };
     }
@@ -300,7 +311,11 @@ async function runOn(
         context.output(stream, rest);
       }
     }
-    if (!exit.started) return { failure: `${machine}: ${exit.error ?? 'the run did not start'}`, machine };
+    if (!exit.started) {
+      if (startedPromise) await startedPromise;
+      return { failure: `${machine}: ${exit.error ?? 'the run did not start'}`, machine };
+    }
+    await notifyStarted();
     if (exit.error) {
       note(`${machine}: ${exit.error}`);
       return { exit: 1, machine, errorTail: outputTail.tail() ?? formatTestErrorTail(exit.error) };

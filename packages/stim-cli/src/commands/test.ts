@@ -44,7 +44,6 @@ import {
 import {
   ensureTestWorkspaceRegistered,
   formatTestCommand,
-  formatTestErrorTail,
   inferTestRunner,
   removeWorkspaceTestRun,
   resolveTestWorkspaceRoot,
@@ -482,9 +481,10 @@ async function runResolvedTest(
   if (placement.where === 'local' && placement.note) note(context, placement.note);
   const workspaceRoot = resolveTestWorkspaceRoot(cwd, dir);
   const runId = randomUUID();
-  const startedAt = new Date(started).toISOString();
+  let runStartedMs = started;
+  let startedAt = new Date(started).toISOString();
   const runner = inferTestRunner(argv, script);
-  const command = formatTestCommand(argv, extra);
+  const command = formatTestCommand(argv, { script, manager, kind });
   const owner = { pid: process.pid, processToken: captureProcessToken(process.pid) };
   let recorded = false;
   let finalized = false;
@@ -495,6 +495,8 @@ async function runResolvedTest(
     if (!workspaceRoot) return;
     currentPlacement = mode;
     currentMachine = machine;
+    runStartedMs = Date.now();
+    startedAt = new Date(runStartedMs).toISOString();
     try {
       await ensureTestWorkspaceRegistered(workspaceRoot, context.signal);
       await upsertWorkspaceTestRunAsync(
@@ -537,7 +539,7 @@ async function runResolvedTest(
         machine: currentMachine,
         startedAt,
         finishedAt: new Date().toISOString(),
-        durationMs: Math.max(0, Date.now() - started),
+        durationMs: Math.max(0, Date.now() - runStartedMs),
         exitCode,
         ...(errorTail !== null ? { errorTail } : {}),
       });
@@ -573,8 +575,8 @@ async function runResolvedTest(
       note(context, `${program} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
       return { status: 'ran', exit: remote.exit };
     }
+    clearPending();
     if (!placement.fallback) {
-      markFinished('failed', 1, formatTestErrorTail(remote.failure));
       return {
         status: 'ran',
         exit: refusal(
@@ -589,7 +591,6 @@ async function runResolvedTest(
       note(context, `no remote machine took the test run (${remote.failure}); running here`);
   }
   if (unavailable && kind) {
-    clearPending();
     if (!allowLocalSkip) {
       return {
         status: 'ran',
@@ -653,6 +654,7 @@ async function runResolvedTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
+    if (context.signal.aborted) return { status: 'ran', exit: 1 };
     await markRunning('local', null);
     if (context.signal.aborted) {
       markFinished('cancelled', 1);
