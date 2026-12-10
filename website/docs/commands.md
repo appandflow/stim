@@ -588,7 +588,8 @@ command, environment, Cargo config or `.config/nextest.toml`. When `sccache` is
 on `PATH` and neither the environment nor Cargo config sets a wrapper (and
 incremental compilation is not requested without `SCCACHE_ALLOW_INCREMENTAL`),
 Stim wraps Rust compilation with `sccache` backed by `$STIM_HOME/cache/sccache.noindex`
-unless custom `SCCACHE_*` storage or `SCCACHE_CONF` is configured. Set
+unless custom `SCCACHE_*` storage or `SCCACHE_CONF` is configured. If the running
+daemon's storage does not match, Stim runs Cargo without adding a wrapper. Set
 `RUSTC_WRAPPER=""`, `build.rustc-wrapper`, or `SCCACHE_NO_DAEMON=1` to opt out.
 
 When this machine is loaded, or when a detected kind is unavailable locally

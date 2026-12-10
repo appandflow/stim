@@ -868,7 +868,9 @@ const defaultExecutor: Executor = {
             })
           : undefined;
       const listing = cleanupOnExit ? undefined : listingPath(file, claims, report);
-      const contained = startsInReportJob(file, opts, containProcessTree || Boolean(report), context);
+      // A Windows kill-on-close Job Object would kill the daemon when its detached bootstrap exits.
+      const contained =
+        !detachedSilent && startsInReportJob(file, opts, containProcessTree || Boolean(report), context);
       const base =
         contained && timeout !== undefined ? join(tmpdir(), `stim-report-${process.pid}-${randomUUID()}`) : null;
       const markers = base ? { started: `${base}.started`, closed: `${base}.closed` } : undefined;

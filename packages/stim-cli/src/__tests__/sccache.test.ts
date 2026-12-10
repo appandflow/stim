@@ -14,6 +14,13 @@ let bin: string;
 const find = vi.fn<ReturnType<typeof getExecutor>['findExecutable']>();
 const exec = vi.fn<ReturnType<typeof getExecutor>['runFileQuietAsync']>();
 
+function stats(dir: string, running = true): string {
+  return JSON.stringify({
+    cache_location: `Local disk: ${JSON.stringify(dir)}`,
+    effective_cache_mode: running ? 'ReadWrite' : null,
+  });
+}
+
 function write(relative: string, text: string): void {
   const file = join(home, relative);
   mkdirSync(dirname(file), { recursive: true });
@@ -28,7 +35,13 @@ beforeEach(() => {
   env = { PATH: dirname(bin), CARGO_HOME: join(home, 'cargo') };
   vi.stubEnv('STIM_HOME', home);
   find.mockReset().mockReturnValue(bin);
-  exec.mockReset().mockResolvedValue(JSON.stringify({ effective_cache_mode: 'ReadWrite' }));
+  exec
+    .mockReset()
+    .mockImplementation(async (_file, [command], options) =>
+      command === '--start-server'
+        ? ''
+        : stats(options.env?.SCCACHE_DIR || join(home, 'custom-cache'), options.env?.SCCACHE_SERVER_PORT !== '0'),
+    );
   setExecutor({ ...getExecutor(), findExecutable: find, runFileQuietAsync: exec });
 });
 
@@ -93,6 +106,30 @@ test.each([
 ])('preserves explicit sccache storage and endpoint configuration (%j)', async (custom) => {
   const configured = await withSccache(cwd, { ...env, ...custom }, received);
   expect(configured).toEqual({ ...env, ...custom, RUSTC_WRAPPER: bin });
+});
+
+test.each([undefined, '4567'])('does not reuse another project cache at port %s', async (port) => {
+  const firstDir = join(home, 'cache-one');
+  const secondDir = join(home, 'cache-two');
+  const secondProject = join(home, 'second-project');
+  write('second-project/.cargo/config.toml', `[env]\nSCCACHE_DIR = ${JSON.stringify(secondDir)}\n`);
+  const endpoint = port ? { SCCACHE_SERVER_PORT: port } : {};
+  const first = { ...env, ...endpoint, SCCACHE_DIR: firstDir };
+  const second = { ...env, ...endpoint };
+  let daemonDir: string | undefined;
+  exec.mockImplementation(async (_file, [command], options) => {
+    const dir = options.env?.SCCACHE_DIR ?? '';
+    if (command === '--start-server') {
+      if (daemonDir) return null;
+      daemonDir = dir;
+      return '';
+    }
+    return stats(daemonDir ?? dir, daemonDir !== undefined);
+  });
+  expect(await withSccache(cwd, first, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(await withSccache(secondProject, second, received)).toEqual(second);
+  expect(await withSccache(cwd, first, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(exec.mock.calls.filter(([, [command]]) => command === '--start-server')).toHaveLength(1);
 });
 
 test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE_ALLOW_INCREMENTAL', async () => {
@@ -269,11 +306,25 @@ test('a cold daemon starts without the runner group or pipes and prevents cleanu
   });
 });
 
-test('uses the daemon another run started, even before its first compile', async () => {
+test.each([true, false])('reuses the daemon that won startup only if storage matches (%s)', async (matches) => {
+  const cache = sharedSccache();
   exec
-    .mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }))
-    .mockResolvedValueOnce(null);
-  expect(await withSccache(cwd, env, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+    .mockResolvedValueOnce(stats(cache, false))
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(stats(matches ? cache : join(home, 'other-cache')));
+  const result = await withSccache(cwd, env, received);
+  expect(result.RUSTC_WRAPPER).toBe(matches ? bin : undefined);
+});
+
+test('checks the requested storage when it comes from sccache configuration', async () => {
+  const configured = { ...env, SCCACHE_CONF: join(home, 'custom.toml'), SCCACHE_SERVER_UDS: join(home, 'custom.sock') };
+  exec.mockImplementation(async (_file, [command], options) => {
+    expect(command).toBe('--show-stats');
+    return options.env?.SCCACHE_SERVER_UDS
+      ? stats(join(home, 'other-cache'))
+      : stats(join(home, 'custom-cache'), false);
+  });
+  expect(await withSccache(cwd, configured, received)).toEqual(configured);
 });
 
 test('falls back to plain Cargo on a startup failure even when stats succeeds', async () => {
@@ -283,7 +334,12 @@ test('falls back to plain Cargo on a startup failure even when stats succeeds', 
 });
 
 test('positive legacy statistics prove a pre-existing server answered', async () => {
-  exec.mockResolvedValue(JSON.stringify({ stats: { compile_requests: 1 } }));
+  exec.mockResolvedValue(
+    JSON.stringify({
+      stats: { compile_requests: 1 },
+      cache_location: `Local disk: ${JSON.stringify(sharedSccache())}`,
+    }),
+  );
   expect(await withSccache(cwd, env, received)).toMatchObject({ RUSTC_WRAPPER: bin });
   expect(exec).toHaveBeenCalledTimes(1);
 });

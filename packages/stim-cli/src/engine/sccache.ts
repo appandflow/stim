@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { isJsonObject, sharedSccache, userHome } from '@stim-cli/core/state';
 import type { Finding } from '../diagnostics/doctor.ts';
@@ -77,18 +77,21 @@ function defaultServerEnv(cache: string): NodeJS.ProcessEnv {
   };
 }
 
-function serverAnswered(stdout: string | null): boolean {
-  if (stdout === null) return false;
+function serverStats(stdout: string | null): { running: boolean; location: string | null } | null {
+  if (stdout === null) return null;
   try {
     const info: unknown = JSON.parse(stdout);
-    if (!isJsonObject(info)) return false;
+    if (!isJsonObject(info)) return null;
     // sccache returns empty stats on connection errors; older releases have no effective_cache_mode field.
-    if ('effective_cache_mode' in info) return typeof info.effective_cache_mode === 'string';
-    return (
-      isJsonObject(info.stats) && typeof info.stats.compile_requests === 'number' && info.stats.compile_requests > 0
-    );
+    const running =
+      'effective_cache_mode' in info
+        ? typeof info.effective_cache_mode === 'string'
+        : isJsonObject(info.stats) &&
+          typeof info.stats.compile_requests === 'number' &&
+          info.stats.compile_requests > 0;
+    return { running, location: typeof info.cache_location === 'string' ? info.cache_location : null };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -157,14 +160,26 @@ export async function withSccache<T>(
       signal,
       timeoutMs: TIMEOUT_MS,
     };
-    const running = async () =>
-      serverAnswered(await exec.runFileQuietAsync(binary, ['--show-stats', '--stats-format=json'], options));
-    const ready =
-      (await running()) ||
-      // sccache may leave its own daemon behind. The bootstrap must not share the runner's group or pipes.
-      (!signal?.aborted &&
-        (await exec.runFileQuietAsync(binary, ['--start-server'], { ...options, detachedSilent: true })) !== null) ||
-      (!signal?.aborted && (await running()));
+    const stats = async (probeEnv = options.env) =>
+      serverStats(
+        await exec.runFileQuietAsync(binary, ['--show-stats', '--stats-format=json'], { ...options, env: probeEnv }),
+      );
+    const matchesStorage = async (server: ReturnType<typeof serverStats>) => {
+      if (!server?.running || !server.location) return false;
+      const dir = daemonEnv.SCCACHE_DIR;
+      if (dir) return isAbsolute(dir) && server.location === `Local disk: ${JSON.stringify(dir)}`;
+      // With no listening server, sccache reports the storage from its local configuration.
+      const { SCCACHE_SERVER_UDS: _uds, ...probeEnv } = options.env;
+      const expected = await stats({ ...probeEnv, SCCACHE_SERVER_PORT: '0' });
+      return expected?.running === false && expected.location === server.location;
+    };
+    const current = await stats();
+    const ready = current?.running
+      ? await matchesStorage(current)
+      : !signal?.aborted &&
+        // sccache may leave its own daemon behind. The bootstrap must not share the runner's group or pipes.
+        ((await exec.runFileQuietAsync(binary, ['--start-server'], { ...options, detachedSilent: true })) !== null ||
+          (!signal?.aborted && (await matchesStorage(await stats()))));
     signal?.throwIfAborted();
     if (claim) declareSpawnsOn(context, claim);
     return await run(ready ? configured : env);

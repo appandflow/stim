@@ -4,13 +4,15 @@ import { withAmbientContext, type StimContext } from '@stim-cli/core';
 import { getExecutor } from '../exec.ts';
 import { operationState } from '../engine/operation-state.ts';
 import type { ClaimHandle } from '../ownership-claim.ts';
+import { inspectProcessIdentity } from '../process-identity.ts';
 import { setReportChildLog } from '../report-child-log.ts';
 import { runReport } from '../report-runtime.ts';
+import which from 'which';
 
 const spawned = vi.hoisted((): { file: string; child: EventEmitter & { stderr: PassThrough } }[] => []);
 vi.mock('../process-identity.ts', () => ({
   captureProcessIdentity: () => ({ ok: true, token: 'fixture' }),
-  inspectProcessIdentity: () => 'unknown',
+  inspectProcessIdentity: vi.fn<typeof inspectProcessIdentity>(() => 'unknown'),
 }));
 vi.mock('../engine/spawn-claims.ts', () => ({
   spawnDeclared: (_context: unknown, start: () => unknown, options?: { until?: 'exit' | 'close' | Promise<void> }) => {
@@ -101,6 +103,28 @@ test('successful stderr preserves a UTF-8 character split across chunks', async 
   child?.emit('close', 0, null);
   await expect(result).resolves.toBe('');
   expect(onStderr).toHaveBeenCalledExactlyOnceWith('€');
+});
+
+test('a cancellable Windows daemon bootstrap runs outside the kill-on-close job', async () => {
+  const binary = 'C:\\tools\\sccache.exe';
+  const executable = vi.spyOn(which, 'sync').mockReturnValue(binary);
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
+  vi.mocked(inspectProcessIdentity).mockReturnValueOnce('gone');
+  try {
+    const result = getExecutor().runFileAsync(binary, ['--start-server'], {
+      detachedSilent: true,
+      signal: new AbortController().signal,
+      timeoutMs: 12_000,
+    });
+    spawned[0]?.child.emit('close', 0, null);
+    await expect(result).resolves.toBe('');
+    expect(spawned.map(({ file }) => file)).toEqual([binary]);
+  } finally {
+    executable.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 describe.skipIf(process.platform !== 'darwin')('a macOS ps listing whose cleanup cannot be verified', () => {

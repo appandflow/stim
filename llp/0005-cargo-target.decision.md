@@ -516,7 +516,9 @@ the run (#7270). Stim skips the optimization when a Cargo wrapper is already
 configured or when it cannot start the sccache server. It preserves explicit
 sccache storage and server settings. For default local storage it uses the
 Stim home cache (LLP 0028) and a separate endpoint so a server using ordinary
-sccache defaults does not take precedence over the Stim cache. Offload jobs
+sccache defaults does not take precedence over the Stim cache. Before
+reusing a daemon, Stim checks the reported storage. If it differs or cannot
+be verified, the build runs without Stim's wrapper. Offload jobs
 use the host's shared cache, not their area's disposable Stim home.
 Old sccache releases cannot distinguish a live server with zero requests from
 a disconnected statistics query, so a run can skip caching if startup loses
