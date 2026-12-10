@@ -170,7 +170,6 @@ const SHELL_CONTROL_WORDS = new Set([
 const CARGO_BENIGN_BOOL_FLAGS = new Set([
   '--workspace',
   '--all',
-  '--all-features',
   '--release',
   '--debug',
   '--locked',
@@ -189,18 +188,11 @@ const CARGO_BENIGN_BOOL_FLAGS = new Set([
 ]);
 
 const CARGO_BENIGN_VALUE_FLAGS = new Set([
-  '--profile',
-  '-P',
-  '--features',
-  '-F',
-  '--target',
   '--target-dir',
   '--jobs',
   '-j',
   '--color',
   '--message-format',
-  '--config',
-  '-Z',
   '--test-threads',
   '--build-jobs',
   '--retries',
@@ -208,10 +200,6 @@ const CARGO_BENIGN_VALUE_FLAGS = new Set([
   '--final-status-level',
   '--failure-output',
   '--success-output',
-  '--config-file',
-  '--tool-config-file',
-  '--user-config-file',
-  '--max-fail',
   '--timings',
 ]);
 
@@ -244,7 +232,7 @@ function isFullCargoTestRun(before: readonly string[], after: readonly string[])
       i += 1;
       continue;
     }
-    if (/^-(?:j\d+|F.+|P.+|[qv]+)$/.test(arg)) continue;
+    if (/^-(?:j\d+|[qv]+)$/.test(arg)) continue;
     return false;
   }
   for (let i = 0; i < after.length; i += 1) {

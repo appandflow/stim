@@ -77,6 +77,11 @@ test.each([
     why: 'ignored-only nextest skips regular tests',
   },
   {
+    script: 'vitest run && cargo nextest run --profile smoke',
+    expected: {},
+    why: 'named nextest profiles can set a narrower default-filter',
+  },
+  {
     script: 'vitest run || cargo test',
     expected: {},
     why: 'a fallback after || does not run when JS passes',
