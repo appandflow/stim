@@ -241,7 +241,7 @@ async function runOn(
     if (event.event === 'test.output' && (event.stream === 'stdout' || event.stream === 'stderr')) {
       if (startSent) void notifyStarted();
       const text = decoders[event.stream].write(Buffer.from(String(event.data), 'base64'));
-      outputTail.push(text);
+      outputTail.push(text, event.stream);
       context.output(event.stream, text);
     } else if (event.event === 'test.exit') {
       const error = isJsonObject(event.error)
@@ -312,7 +312,7 @@ async function runOn(
     for (const stream of ['stdout', 'stderr'] as const) {
       const rest = decoders[stream].end();
       if (rest) {
-        outputTail.push(rest);
+        outputTail.push(rest, stream);
         context.output(stream, rest);
       }
     }

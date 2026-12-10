@@ -126,6 +126,29 @@ describe('formatTestErrorTail', () => {
     expect(Buffer.byteLength(oversized ?? '', 'utf8')).toBeLessThanOrEqual(TEST_ERROR_TAIL_MAX_BYTES);
     expect((oversized ?? '').endsWith('b'.repeat(100))).toBe(true);
   });
+
+  test('keeps stderr when more stdout arrives after it, with stderr lines last', () => {
+    const flooded = createTestOutputTail();
+    flooded.push('err-line\n', 'stderr');
+    flooded.push(`${'x'.repeat(300000)}\nout-line src\n`, 'stdout');
+    expect(flooded.tail()).toBe('out-line src\nerr-line');
+
+    const stderrOnly = createTestOutputTail();
+    stderrOnly.push('err-line\n', 'stderr');
+    expect(stderrOnly.tail()).toBe('err-line');
+
+    const stderrFull = createTestOutputTail();
+    stderrFull.push('out-line\n');
+    for (let i = 1; i <= 20; i += 1) stderrFull.push(`err ${i}\n`, 'stderr');
+    expect(stderrFull.tail()).toBe(
+      Array.from({ length: TEST_ERROR_TAIL_MAX_LINES }, (_, i) => `err ${i + 9}`).join('\n'),
+    );
+
+    const stderrHuge = createTestOutputTail();
+    stderrHuge.push('out-line\n');
+    stderrHuge.push(`${'e'.repeat(5000)}\n`, 'stderr');
+    expect(stderrHuge.tail()).toBe('e'.repeat(TEST_ERROR_TAIL_MAX_BYTES));
+  });
 });
 
 describe('mergeTestRunRecord', () => {

@@ -241,19 +241,23 @@ export function formatTestErrorTail(raw: string): string | null {
   return bounded.length > 0 ? bounded : null;
 }
 
-/** Rolling bounded tail collector for streamed remote test output. */
-export function createTestOutputTail(): { push(chunk: string): void; tail(): string | null } {
-  let buffer = '';
+/** Rolling bounded tail collector for streamed remote test output; stderr lines follow stdout lines in the tail. */
+export function createTestOutputTail(): {
+  push(chunk: string, stream?: 'stdout' | 'stderr'): void;
+  tail(): string | null;
+} {
+  const buffers = { stdout: '', stderr: '' };
   return {
-    push(chunk: string) {
+    push(chunk: string, stream: 'stdout' | 'stderr' = 'stdout') {
       if (!chunk) return;
-      buffer += chunk;
-      if (buffer.length > ROLLING_TAIL_MAX_CHARS) {
-        buffer = buffer.slice(-ROLLING_TAIL_MAX_CHARS);
+      buffers[stream] += chunk;
+      if (buffers[stream].length > ROLLING_TAIL_MAX_CHARS) {
+        buffers[stream] = buffers[stream].slice(-ROLLING_TAIL_MAX_CHARS);
       }
     },
     tail() {
-      return formatTestErrorTail(buffer);
+      const parts = [formatTestErrorTail(buffers.stdout), formatTestErrorTail(buffers.stderr)];
+      return formatTestErrorTail(parts.filter(Boolean).join('\n'));
     },
   };
 }
