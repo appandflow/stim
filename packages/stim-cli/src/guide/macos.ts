@@ -120,12 +120,11 @@ basis is 0.
 
 COMPILATION CACHE
 
-SwiftPM 6.5+ shares compiler outputs across local worktrees via
-STIM_HOME/compilation-cache.noindex; offloaded builds use only their worker
-checkout's cache. Older SwiftPM keeps incremental builds. Disable with
-optimizations.ios.compilationCache or swiftCompilationCache=false, or set
-prefixMapping=false for real checkout paths (#filePath). Opt-outs skip mapped
-cache entries but can still reuse unmapped apps.
+SwiftPM 6.5+ shares compiler outputs via STIM_HOME/compilation-cache.noindex.
+Workers use their own cache. Older SwiftPM keeps incremental builds. Set
+optimizations.ios.compilationCache or swiftCompilationCache=false to opt out,
+or prefixMapping=false to keep checkout paths (#filePath). Opt-outs skip apps
+that may be mapped. Unmapped peer receipts still need matching build compat.
 
 COMPLETED APP CACHE
 

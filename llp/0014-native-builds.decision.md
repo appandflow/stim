@@ -134,12 +134,14 @@ compiler flags to the default Swift Build backend fails on Swift 6.4
 On supported toolchains the existing `optimizations.ios.compilationCache` and
 `optimizations.ios.swiftCompilationCache` opt-outs disable Stim's SwiftPM
 caching. Use `optimizations.ios.prefixMapping` to control path mapping for
-compilation reuse across worktrees. Mapped paths also appear in `#filePath`. Opt out of mapping
-if the app reads from its source paths. The local completed-app key distinguishes
-mapped builds, and artifact metadata records when SwiftPM applied mapping.
-An explicit opt-out of caching or mapping rejects mapped apps from local,
-provider and peer caches, even on older SwiftPM clients. Unmapped apps remain
-eligible for reuse.
+compilation reuse across worktrees. Mapped paths also appear in `#filePath`. Opt
+out of mapping if the app reads from its source paths. Stim passes advertised
+disable flags to override SwiftPM package and global settings. When Stim
+cannot rule out mapping, it treats the output as mapped for artifact reuse.
+An opt-out rejects mapped apps from local, provider and peer caches, even on
+older SwiftPM clients. Unmapped apps remain eligible, but peer receipts must
+match the current build compatibility version: compat 13 receipts miss on
+compat 14, even when unmapped.
 
 Maintainer decision: "Can u file and build the feats", 2026-12-09
 ([#7272](https://github.com/appandflow/stim/issues/7272)). The capability gate,

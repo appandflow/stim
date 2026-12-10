@@ -10,13 +10,11 @@ import { getExecutor } from '../exec.ts';
 import type { Optimizations } from '../optimizations.ts';
 import { releaseClaim } from '../ownership-claim.ts';
 
-export async function swiftpmSupportsCompilationCache(
-  context: StimContext,
-  root: string,
-  prefixMapping: boolean,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  // SwiftPM before 6.5 has no build-cache options, even when swiftc itself can cache jobs.
+const enableBuildCache = '--enable-build-caching';
+const enablePrefixMapping = '--enable-build-cache-prefix-mapping';
+const disablePrefixMapping = '--disable-build-cache-prefix-mapping';
+
+async function swiftpmBuildHelp(context: StimContext, root: string, signal?: AbortSignal): Promise<string | null> {
   const help = await getExecutor().runFileQuietAsync('swift', ['build', '--help'], {
     cwd: root,
     signal,
@@ -24,8 +22,21 @@ export async function swiftpmSupportsCompilationCache(
     declareFor: context,
   });
   signal?.throwIfAborted();
-  const flag = prefixMapping ? '--enable-build-cache-prefix-mapping' : '--disable-build-cache-prefix-mapping';
-  return Boolean(help && ['--enable-build-caching', '--build-cache-path ', flag].every((arg) => help.includes(arg)));
+  return help;
+}
+
+function supportsSharedCache(help: string | null, mappingFlag: string): boolean {
+  return help !== null && [enableBuildCache, '--build-cache-path ', mappingFlag].every((flag) => help.includes(flag));
+}
+
+export async function swiftpmSupportsCompilationCache(
+  context: StimContext,
+  root: string,
+  prefixMapping: boolean,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const help = await swiftpmBuildHelp(context, root, signal);
+  return supportsSharedCache(help, prefixMapping ? enablePrefixMapping : disablePrefixMapping);
 }
 
 export async function compileSwiftpm({
@@ -41,16 +52,25 @@ export async function compileSwiftpm({
   note: (line: string) => void;
   build: (args: string[], onLine?: (line: string) => void) => Promise<unknown>;
 }): Promise<boolean> {
-  if (optimizations?.compilationCache !== true || optimizations.swiftCompilationCache === false) {
-    await build([]);
-    return false;
-  }
   const signal = runCancellationSignal(context) ?? context.signal;
+  const help = await swiftpmBuildHelp(context, root, signal);
+  const cacheDisabled = optimizations?.compilationCache === false || optimizations?.swiftCompilationCache === false;
   const mapPrefixes = optimizations?.prefixMapping !== false;
-  const prefixMapping = mapPrefixes ? '--enable-build-cache-prefix-mapping' : '--disable-build-cache-prefix-mapping';
-  if (!(await swiftpmSupportsCompilationCache(context, root, mapPrefixes, signal))) {
-    await build([]);
-    return false;
+  const mappingFlag = mapPrefixes ? enablePrefixMapping : disablePrefixMapping;
+  if (cacheDisabled || optimizations?.compilationCache !== true || !supportsSharedCache(help, mappingFlag)) {
+    const cacheOff = ['--disable-build-caching', '--disable-experimental-build-caching'].find((flag) =>
+      help?.includes(flag),
+    );
+    const mappingOff = [disablePrefixMapping, '--disable-experimental-build-cache-prefix-mapping'].find((flag) =>
+      help?.includes(flag),
+    );
+    const disable = cacheDisabled ? (cacheOff ?? mappingOff) : mapPrefixes ? undefined : (mappingOff ?? cacheOff);
+    await build(disable ? [disable] : []);
+    // SwiftPM can enable mapping through package or global config when no CLI flag overrides it.
+    return (
+      !disable &&
+      (help === null || help.includes(enableBuildCache) || help.includes('--enable-experimental-build-caching'))
+    );
   }
 
   const dir = sharedCompilationCache();
@@ -68,7 +88,7 @@ export async function compileSwiftpm({
         prune: 'atomic',
         note: 'shared Xcode compilation cache',
       });
-      await build(['--enable-build-caching', '--build-cache-path', dir, prefixMapping], (line) => {
+      await build([enableBuildCache, '--build-cache-path', dir, mappingFlag], (line) => {
         if (!corruption && COMPILATION_CACHE_CORRUPTION.test(line)) corruption = line.trim();
       });
     } finally {

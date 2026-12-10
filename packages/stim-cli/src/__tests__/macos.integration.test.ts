@@ -949,12 +949,13 @@ describe('macOS build placement and promotion', () => {
     ['supported', swiftHelpWithCache, {}, '--enable-build-cache-prefix-mapping'],
     ['unmapped', swiftHelpWithCache, { prefixMapping: false }, '--disable-build-cache-prefix-mapping'],
     ['unsupported SwiftPM', '', {}, null],
-    ['compilation cache off', swiftHelpWithCache, { compilationCache: false }, null],
-    ['Swift cache off', swiftHelpWithCache, { swiftCompilationCache: false }, null],
-  ] as const)('local SwiftPM build with %s', async (_name, help, compilerSettings, mapping) => {
+    ['compilation cache off', swiftHelpWithCache, { compilationCache: false }, '--disable-build-caching'],
+    ['Swift cache off', swiftHelpWithCache, { swiftCompilationCache: false }, '--disable-build-caching'],
+  ] as const)('local SwiftPM build with %s', async (_name, help, compilerSettings, cacheFlag) => {
     swiftHelp = help;
     await build({ buildMachine: 'local', compilerSettings });
     const scratch = join(dir, 'scratch');
+    const usesSharedCache = cacheFlag?.endsWith('-prefix-mapping') ?? false;
     expect(compilerCalls.map((call) => call.args)).toEqual([
       [
         'build',
@@ -966,11 +967,12 @@ describe('macOS build placement and promotion', () => {
         scratch,
         '--jobs',
         '2',
-        ...(mapping ? ['--enable-build-caching', '--build-cache-path', sharedCompilationCache(), mapping] : []),
+        ...(usesSharedCache ? ['--enable-build-caching', '--build-cache-path', sharedCompilationCache()] : []),
+        ...(cacheFlag ? [cacheFlag] : []),
       ],
       ['build', '-c', 'debug', '--scratch-path', scratch, '--show-bin-path'],
     ]);
-    expect(cacheClaimedDuringBuild).toBe(Boolean(mapping));
+    expect(cacheClaimedDuringBuild).toBe(usesSharedCache);
     expect(readClaimSet(cacheClaimRoot(sharedCompilationCache())).live).toEqual([]);
   });
 
