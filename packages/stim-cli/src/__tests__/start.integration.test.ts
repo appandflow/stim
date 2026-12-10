@@ -443,7 +443,8 @@ describe('failureEvidence (issue #24)', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
+    const rotated = rotatedLogPath(logFile);
+    writeFileSync(rotated, 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
     writeFileSync(logFile, '');
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
       'old-2',
@@ -451,7 +452,7 @@ describe('failureEvidence (issue #24)', () => {
       'old-4',
       'old-5',
       'old-6',
-      `Metro output: ${logFile}`,
+      `Metro output: ${rotated}, ${logFile}`,
     ]);
     writeFileSync(logFile, 'cur-1\ncur-2\n');
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
@@ -460,7 +461,7 @@ describe('failureEvidence (issue #24)', () => {
       'old-6',
       'cur-1',
       'cur-2',
-      `Metro output: ${logFile}`,
+      `Metro output: ${rotated}, ${logFile}`,
     ]);
   });
 
@@ -468,14 +469,15 @@ describe('failureEvidence (issue #24)', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nError: cannot ');
+    const rotated = rotatedLogPath(logFile);
+    writeFileSync(rotated, 'old-1\nold-2\nError: cannot ');
     writeFileSync(logFile, 'resolve module\ncur-2\n');
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
       'old-1',
       'old-2',
       'Error: cannot resolve module',
       'cur-2',
-      `Metro output: ${logFile}`,
+      `Metro output: ${rotated}, ${logFile}`,
     ]);
     writeFileSync(logFile, 'resolve module\n');
     expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
