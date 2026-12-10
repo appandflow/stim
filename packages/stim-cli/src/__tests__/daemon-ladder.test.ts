@@ -3925,7 +3925,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     expect(existsSync(idle)).toBe(true);
   });
 
-  test('keeps trees at or below the private cutoff, clones, unknown sizes, and unmarked trees', async () => {
+  test('keeps trees at or below the private cutoff, clones, and unknown sizes', async () => {
     const kept = [
       tree('old', 3 * GIB, 'node_modules', GIB),
       tree('old', 3 * GIB, 'ios/Pods', GIB / 2),
@@ -3933,10 +3933,138 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
       tree('unknown', 3 * GIB, 'node_modules', null),
     ];
     await mark();
-    kept.push(tree('unmarked', 2 * GIB));
 
     expect((await run('critical')).actions).toEqual([]);
     expect(kept.every(existsSync)).toBe(true);
+  });
+
+  test('refreshes a stale keep reason on a short volume and takes the tree when now idle', async () => {
+    const modules = tree('was-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const root = join(projects, 'was-busy');
+    const claim = tryAcquireClaim({
+      root: workspaceNativeRunClaim(root),
+      mode: 'exclusive',
+      label: 'stale run',
+    }).acquired;
+    if (!claim) throw new Error('live claim not acquired');
+    try {
+      await mark();
+      expect(readGcMark(root)?.dependencies?.candidates[0]?.keep?.reason).toMatch(/in use/);
+    } finally {
+      releaseClaim(claim);
+    }
+    vi.setSystemTime(Date.now() + MINUTE_MS);
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: modules, outcome: 'done' })]);
+    expect(existsSync(modules)).toBe(false);
+    expect(readGcMark(root)?.dependencies?.candidates[0]?.keep).toBeUndefined();
+  });
+
+  test('keeps a still-busy worktree and rewrites its dependency mark with the fresh keep reason', async () => {
+    const modules = tree('still-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const root = join(projects, 'still-busy');
+    const first = tryAcquireClaim({
+      root: workspaceNativeRunClaim(root),
+      mode: 'exclusive',
+      label: 'first run',
+    }).acquired;
+    if (!first) throw new Error('first live claim not acquired');
+    try {
+      await mark();
+    } finally {
+      releaseClaim(first);
+    }
+    const before = readGcMark(root)?.dependencies;
+    expect(before?.candidates[0]?.keep?.reason).toMatch(/in use/);
+    vi.setSystemTime(Date.now() + MINUTE_MS);
+    const second = tryAcquireClaim({
+      root: workspaceNativeRunClaim(root),
+      mode: 'exclusive',
+      label: 'second run',
+    }).acquired;
+    if (!second) throw new Error('second live claim not acquired');
+    try {
+      expect((await run('critical')).actions).toEqual([]);
+    } finally {
+      releaseClaim(second);
+    }
+    const after = readGcMark(root)?.dependencies;
+    expect(existsSync(modules)).toBe(true);
+    expect(after?.markedAt).not.toBe(before?.markedAt);
+    expect(after?.candidates[0]?.keep?.reason).toMatch(/in use/);
+    expect(after?.candidates[0]?.keep?.at).toBe(after?.markedAt);
+  });
+
+  test('refreshes missing and due dependency marks and takes those trees when idle', async () => {
+    const due = tree('due-mark', 3 * GIB, 'node_modules', 3 * GIB, 5 * MINUTE_MS);
+    const dueRoot = join(projects, 'due-mark');
+    await mark();
+    const dueBefore = readGcMark(dueRoot)?.dependencies?.markedAt;
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    const missing = tree('missing-mark', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const missingRoot = join(projects, 'missing-mark');
+    expect(readGcMark(missingRoot)).toBeNull();
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([
+      expect.objectContaining({ rung: 10, target: due, outcome: 'done' }),
+      expect.objectContaining({ rung: 10, target: missing, outcome: 'done' }),
+    ]);
+    expect(existsSync(due)).toBe(false);
+    expect(existsSync(missing)).toBe(false);
+    expect(readGcMark(dueRoot)?.dependencies?.markedAt).not.toBe(dueBefore);
+    expect(readGcMark(missingRoot)?.dependencies?.candidates).toHaveLength(1);
+  });
+
+  test('does not rank a nested-app worktree dormant when its unregistered root is not dormant', async () => {
+    const nested = tree('nested', 3 * GIB, 'node_modules', 3 * GIB, 2 * DAY_MS);
+    const root = join(projects, 'nested');
+    const app = join(root, 'apps', 'mobile');
+    mkdirSync(app, { recursive: true });
+    ensureWorkspaceStorage(root);
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    delete config.projects[root];
+    config.projects[app] = { metroPort: null };
+    saveConfig(config);
+    recordWorkspaceUse(app, new Date(Date.now() - 2 * DAY_MS));
+    const dormant = tree('dormant', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    await mark();
+    const logs = workspaceLogsDir(root);
+    mkdirSync(logs, { recursive: true });
+    const recentLog = `${JSON.stringify({ ts: Date.now() - 60 * MINUTE_MS, event: 'info' })}\n`;
+    writeFileSync(join(logs, 'metro.ndjson'), recentLog);
+    writeFileSync(join(logs, 'metro.ndjson.1'), recentLog);
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([
+      expect.objectContaining({ rung: 10, target: dormant, outcome: 'done' }),
+      expect.objectContaining({ rung: 10, target: nested, outcome: 'done' }),
+    ]);
+    expect(existsSync(dormant)).toBe(false);
+    expect(existsSync(nested)).toBe(false);
+  });
+
+  test('shares one reads scope and caches dormancy checks across two trees of one worktree', async () => {
+    const modules = tree('old', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    const pods = tree('old', 3 * GIB, 'ios/Pods', 3 * GIB, 2 * DAY_MS);
+    const other = tree('other', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    await mark();
+    const idleCheck = vi.spyOn(stages, 'sourceCheckoutIdle');
+    const reader = vi.spyOn(runningFrom, 'processReader');
+
+    const { actions } = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
+
+    expect(actions.map(({ target }) => target)).toEqual([pods, modules, other]);
+    const dormantCalls = idleCheck.mock.calls.filter(([, , setting]) => setting === 'idle.dormantDays');
+    expect(dormantCalls.map(([path]) => path)).toEqual([join(projects, 'old'), join(projects, 'other')]);
+    expect(dormantCalls[0]?.[3]?.reads).toBeDefined();
+    expect(dormantCalls[0]?.[3]?.reads).toBe(dormantCalls[1]?.[3]?.reads);
+    expect(reader).toHaveBeenCalledTimes(2);
   });
 
   test('keeps old private measurements only while the clone group is unchanged and the measurement is under a day old', async () => {

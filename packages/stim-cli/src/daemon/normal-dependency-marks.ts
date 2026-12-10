@@ -19,7 +19,11 @@ export function normalDependencySelection(
   operation: StimContext | undefined,
   between: () => Promise<void>,
   idleMs: number,
-  { source = false, safeOnly = false }: { source?: boolean; safeOnly?: boolean } = {},
+  {
+    source = false,
+    safeOnly = false,
+    refreshKeep,
+  }: { source?: boolean; safeOnly?: boolean; refreshKeep?: (path: string) => boolean } = {},
 ) {
   const role = source ? 'source' : 'linked';
   const threshold = source ? sourceDormantAfterMs : dormantAfterMs;
@@ -40,8 +44,14 @@ export function normalDependencySelection(
       const mark = await read(root);
       const config = loadConfig();
       if (!config || threshold(config, operation?.env) !== idleMs) return [];
-      if (dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env))) return safeOnly ? [] : undefined;
+      if (dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env)))
+        return safeOnly && !refreshKeep ? [] : undefined;
       if (!mark?.dependencies || mark.dependencies.role !== role) return [];
+      if (
+        refreshKeep &&
+        mark.dependencies.candidates.some((candidate) => candidate.keep && refreshKeep(candidate.path))
+      )
+        return undefined;
       return mark.dependencies.candidates
         .filter((candidate) => !safeOnly || !candidate.keep)
         .map((candidate) => candidate.path);

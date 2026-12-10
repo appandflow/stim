@@ -282,7 +282,7 @@ export async function planCriticalDependencies(
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
-  const saved = normalDependencySelection(operation, between, dormantMs, { safeOnly: true });
+  const saved = normalDependencySelection(operation, between, dormantMs, { safeOnly: true, refreshKeep: onShort });
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
   const inventory = await collectArtifactsAsync(
@@ -293,15 +293,19 @@ export async function planCriticalDependencies(
       protectedRoot,
       pinned: maintenancePinnedReader(operation),
       discovered,
-      dependencyPaths: async (worktree) =>
-        ((await saved.paths(worktree)) ?? []).filter(
-          (path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes,
-        ),
+      onInventory: dependencyMarkObserver(config, input, between, { force: true }),
+      dependencyPaths: async (worktree) => {
+        const paths = await saved.paths(worktree);
+        return paths?.filter((path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes);
+      },
     },
     signal,
     operation,
   );
-  const holders = new Set(inventory.candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
+  const candidates = inventory.candidates.filter(
+    (candidate) => onShort(candidate.path) && (knownPrivateBytes(candidate.path) ?? 0) > minBytes,
+  );
+  const holders = new Set(candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
   if (!holders.size) return { take: [], problem: saved.problem };
   const idle = await idleStageCandidates(config, input, idleMs, {
     full: true,
@@ -318,7 +322,7 @@ export async function planCriticalDependencies(
     if (key !== null) eligible.set(key, entry.idleMs);
   }
   const take: CriticalDependency[] = [];
-  for (const candidate of inventory.candidates) {
+  for (const candidate of candidates) {
     const registered = candidate.keys.filter((key) => getProject(key));
     const registeredIdleMs: number[] = [];
     for (const key of registered) {

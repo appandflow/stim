@@ -28,6 +28,7 @@ export function dependencyMarkObserver(
   config: Config,
   reading: DeviceReading,
   between: () => Promise<void>,
+  { force = false }: { force?: boolean } = {},
 ): (inventory: ArtifactInventory) => Promise<void> {
   return async (inventory) => {
     await between();
@@ -44,7 +45,7 @@ export function dependencyMarkObserver(
         return;
       }
       const previous = readGcMark(root);
-      if (!dependencyMarkDue(previous, inventory.at, dormantAfterMs(config, reading.operation?.env))) return;
+      if (!force && !dependencyMarkDue(previous, inventory.at, dormantAfterMs(config, reading.operation?.env))) return;
       const device = (await answered(root, () => stat(root), 3_000, signal)).dev;
       if (!previous || previous.device !== device) {
         const current = await readCheckout(root, config.projects[root] ?? {}, scoped, PRESSURE_IDLE_MS);
