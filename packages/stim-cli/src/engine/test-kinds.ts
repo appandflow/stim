@@ -272,15 +272,24 @@ function stripRedirections(words: readonly string[]): string[] {
   return out;
 }
 
+const CARGO_BENIGN_ENV_VARS = new Set(['CARGO_BUILD_JOBS', 'CARGO_TERM_COLOR', 'NEXTEST_TEST_THREADS']);
+
+function envAssignmentNarrowsCargo(word: string): boolean {
+  const name = word.slice(0, word.indexOf('='));
+  return (name.startsWith('NEXTEST_') || name.startsWith('CARGO_')) && !CARGO_BENIGN_ENV_VARS.has(name);
+}
+
 function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null {
   const commands = splitLinearShellCommands(script);
   if (!commands) return null;
   let changedDir = false;
+  let exportedNarrowEnv = false;
   let matched: 'cargo-nextest' | null = null;
   for (const rawWords of commands) {
     const words = stripRedirections(rawWords);
     let idx = 0;
     let isExec = false;
+    let narrowsEnv = false;
     while (idx < words.length) {
       const word = words[idx] ?? '';
       if (word === 'exec') {
@@ -288,7 +297,12 @@ function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null 
         idx += 1;
         continue;
       }
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || SHELL_PREFIX_COMMANDS.has(word)) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+        if (envAssignmentNarrowsCargo(word)) narrowsEnv = true;
+        idx += 1;
+        continue;
+      }
+      if (SHELL_PREFIX_COMMANDS.has(word)) {
         idx += 1;
         continue;
       }
@@ -296,6 +310,12 @@ function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null 
     }
     const cmd = words[idx];
     if (cmd !== undefined && SHELL_CONTROL_WORDS.has(cmd)) return null;
+    if (cmd === 'export') {
+      if (words.slice(idx + 1).some((arg) => arg.includes('=') && envAssignmentNarrowsCargo(arg))) {
+        exportedNarrowEnv = true;
+      }
+      continue;
+    }
     if (cmd === 'cd' || cmd === 'pushd') {
       const target = words[idx + 1];
       if (target && target !== '.' && target !== '-') changedDir = true;
@@ -310,7 +330,7 @@ function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null 
       if (isExec) return null;
       continue;
     }
-    if (changedDir) {
+    if (changedDir || narrowsEnv || exportedNarrowEnv) {
       if (isExec) return null;
       continue;
     }

@@ -82,6 +82,11 @@ test.each([
     why: 'named nextest profiles can set a narrower default-filter',
   },
   {
+    script: 'vitest run && NEXTEST_PROFILE=smoke cargo nextest run',
+    expected: {},
+    why: 'env-selected nextest profiles can set a narrower default-filter',
+  },
+  {
     script: 'vitest run || cargo test',
     expected: {},
     why: 'a fallback after || does not run when JS passes',
