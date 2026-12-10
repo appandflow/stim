@@ -300,5 +300,44 @@ import Testing
     let unified = page.rowSummary(now: Self.now, subtitle: nil, showsGit: false)
     #expect(unified.visibleTestSummary == nil)
     #expect(!unified.label.contains("Rust \u{00B7} cargo failed"))
+
+    let webFailedJson = #"""
+      {
+        "path": "/dev/web-app",
+        "live": true,
+        "warnings": [],
+        "web": {
+          "running": true,
+          "url": "http://localhost:8081",
+          "headless": true,
+          "viewport": "1280x800",
+          "profile": "default",
+          "page": {
+            "state": "failed",
+            "url": "http://localhost:8081",
+            "error": "ERR_CONNECTION_REFUSED"
+          }
+        },
+        "tests": [
+          {
+            "id": "t-running",
+            "kind": "rust",
+            "runner": "nextest",
+            "command": "cargo nextest run",
+            "status": "running",
+            "placement": "local",
+            "machine": null,
+            "startedAt": "2026-12-10T12:00:10.000Z",
+            "finishedAt": null,
+            "durationMs": null,
+            "exitCode": null
+          }
+        ]
+      }
+      """#
+    let webFailed = try JSONDecoder().decode(Workspace.self, from: Data(webFailedJson.utf8))
+    #expect(webFailed.platformStates(now: Self.now).contains { $0.platform == "web" && $0.kind == .failed })
+    #expect(webFailed.visibleTestSummary(now: Self.now)?.text == "Rust \u{00B7} nextest running")
+    #expect(webFailed.rowLabel(now: Self.now, folder: nil, showsGit: false).contains("Rust \u{00B7} nextest running"))
   }
 }

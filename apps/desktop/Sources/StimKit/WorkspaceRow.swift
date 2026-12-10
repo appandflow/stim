@@ -250,7 +250,6 @@ extension Workspace {
     let hasBuildState =
       rowStatus(now: now).kind == .building
       || rowProblems(now: now).contains { $0.kind == .buildFailed }
-      || platformStates(now: now).contains { $0.kind == .building || $0.kind == .failed }
     return hasBuildState ? nil : summary
   }
 
