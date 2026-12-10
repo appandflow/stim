@@ -79,6 +79,8 @@ function splitLinearShellCommands(script: string): string[][] | null {
       if (quote === '"' && ch === '\\' && i + 1 < script.length) {
         if (parenDepth === 0) current += script[i + 1] ?? '';
         i += 1;
+      } else if (quote === '"' && (ch === '$' || ch === '`')) {
+        return null;
       } else if (ch === quote) {
         quote = null;
       } else if (parenDepth === 0) {
@@ -95,13 +97,14 @@ function splitLinearShellCommands(script: string): string[][] | null {
       i += 1;
       continue;
     }
+    if (ch === '$' || ch === '`') return null;
     if (ch === "'" || ch === '"') {
       quote = ch;
       if (parenDepth === 0) hasWord = true;
       continue;
     }
     if (ch === '(') {
-      if (parenDepth === 0) pushCommand();
+      if (parenDepth === 0 && (hasWord || words.length > 0)) return null;
       parenDepth += 1;
       continue;
     }
@@ -275,7 +278,8 @@ function stripRedirections(words: readonly string[]): string[] {
 const CARGO_BENIGN_ENV_VARS = new Set(['CARGO_BUILD_JOBS', 'CARGO_TERM_COLOR', 'NEXTEST_TEST_THREADS']);
 
 function envAssignmentNarrowsCargo(word: string): boolean {
-  const name = word.slice(0, word.indexOf('='));
+  const eq = word.indexOf('=');
+  const name = eq === -1 ? word : word.slice(0, eq);
   return (name.startsWith('NEXTEST_') || name.startsWith('CARGO_')) && !CARGO_BENIGN_ENV_VARS.has(name);
 }
 
@@ -309,16 +313,20 @@ function scriptRunsCargoTests(script: string): 'cargo' | 'cargo-nextest' | null 
       break;
     }
     const cmd = words[idx];
-    if (cmd !== undefined && SHELL_CONTROL_WORDS.has(cmd)) return null;
+    if (cmd === undefined) {
+      if (narrowsEnv) exportedNarrowEnv = true;
+      continue;
+    }
+    if (SHELL_CONTROL_WORDS.has(cmd) || cmd === 'eval' || cmd === '.' || cmd === 'source') return null;
     if (cmd === 'export') {
-      if (words.slice(idx + 1).some((arg) => arg.includes('=') && envAssignmentNarrowsCargo(arg))) {
+      if (words.slice(idx + 1).some((arg) => !arg.startsWith('-') && envAssignmentNarrowsCargo(arg))) {
         exportedNarrowEnv = true;
       }
       continue;
     }
     if (cmd === 'cd' || cmd === 'pushd') {
       const target = words[idx + 1];
-      if (target && target !== '.' && target !== '-') changedDir = true;
+      if (target !== '.') changedDir = true;
       continue;
     }
     if (cmd === 'popd') {

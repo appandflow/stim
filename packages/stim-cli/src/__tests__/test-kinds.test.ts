@@ -87,6 +87,16 @@ test.each([
     why: 'env-selected nextest profiles can set a narrower default-filter',
   },
   {
+    script: 'vitest run && NEXTEST_PROFILE=$(printf smoke) cargo nextest run',
+    expected: {},
+    why: 'command substitution can compute a narrower profile or flags',
+  },
+  {
+    script: 'vitest run && NEXTEST_PROFILE=smoke && export NEXTEST_PROFILE && cargo nextest run',
+    expected: {},
+    why: 'exported narrowing env vars affect subsequent cargo runs',
+  },
+  {
     script: 'vitest run || cargo test',
     expected: {},
     why: 'a fallback after || does not run when JS passes',
