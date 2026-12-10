@@ -403,17 +403,30 @@ export function endedAgentSessionOf(value: unknown): EndedAgentSession | null {
   return { ...ended, endedAt };
 }
 
-/** The workspace's agent sessions that ended within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
-export function readEndedAgentSessions(root: string, now: number): EndedAgentSession[] {
+/** One ended session record on disk, pairing the public payload with the poll time that first observed the ending. */
+export interface EndedAgentRecord {
+  session: EndedAgentSession;
+  observedAt: string;
+}
+
+/** The workspace's ended agent records within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
+export function readEndedAgentRecords(root: string, now: number): EndedAgentRecord[] {
   const entry = readJsonObject(workspaceEndedAgentsFile(root));
   if (!entry || !Array.isArray(entry.sessions)) return [];
-  return entry.sessions
-    .map(endedAgentSessionOf)
-    .filter(
-      (session): session is EndedAgentSession =>
-        session !== null && now - Date.parse(session.endedAt) <= ENDED_AGENT_RETENTION_MS,
-    )
-    .toSorted((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
+  const records: EndedAgentRecord[] = [];
+  for (const item of entry.sessions) {
+    const session = endedAgentSessionOf(item);
+    if (!session || now - Date.parse(session.endedAt) > ENDED_AGENT_RETENTION_MS) continue;
+    const rawObserved = isJsonObject(item) ? optionalString(item.observedAt) : undefined;
+    const observedAt = rawObserved && Number.isFinite(Date.parse(rawObserved)) ? rawObserved : session.endedAt;
+    records.push({ session, observedAt });
+  }
+  return records.toSorted((a, b) => Date.parse(b.session.endedAt) - Date.parse(a.session.endedAt));
+}
+
+/** The workspace's agent sessions that ended within `ENDED_AGENT_RETENTION_MS` of `now`, most recently ended first. */
+export function readEndedAgentSessions(root: string, now: number): EndedAgentSession[] {
+  return readEndedAgentRecords(root, now).map((record) => record.session);
 }
 
 function aliasesOf(value: unknown): Record<string, string> | undefined {

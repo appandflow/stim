@@ -16,7 +16,7 @@ const T3_SESSION_ID = /^[A-Za-z0-9._:%-]{1,256}$/;
 const T3_ENV_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const ACTIVE_WINDOW_MS = 30 * 60_000;
 const SQLITE_QUERY_TIMEOUT_MS = 5000;
-const COMMAND_ATTRIBUTION_MS = 30 * 60_000;
+export const COMMAND_ATTRIBUTION_MS: number = 30 * 60_000;
 
 /**
  * Claude desktop opens a Claude Code session with `claude://code/continue?session=<id>`, and accepts only its own

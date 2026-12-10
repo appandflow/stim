@@ -15,7 +15,7 @@ import {
   readDiskUsageFailure,
   readDiskUsageFailureSignature,
   readDiskUsageWalkMs,
-  readEndedAgentSessions,
+  readEndedAgentRecords,
   readPullRequestCache,
   readStatusWalkRest,
   statusWalkRestFile,
@@ -26,12 +26,14 @@ import {
   workspaceMetadataFile,
   type AgentSession,
   type DiskMeasure,
+  type EndedAgentRecord,
   type EnvironmentDisk,
   type EndedAgentSession,
   type EnvironmentState,
   type WorktreeFacts,
 } from '@stim-cli/core/state';
 import {
+  COMMAND_ATTRIBUTION_MS,
   agentKey,
   attributeAgentSessions,
   discoverAgentSessionSnapshot,
@@ -200,18 +202,12 @@ function agentWorkspaces(states: EnvironmentState[]): AgentWorkspace[] {
   }));
 }
 
-function applyAgentSessions(states: EnvironmentState[], now: number): void {
-  const cache = readAgentSessionsCache();
-  const fresh = cache && now - Date.parse(cache.discoveredAt) <= AGENT_CACHE_MAX_AGE_MS ? cache : null;
-  const sessions = fresh?.sessions ?? [];
-  const aliases = fresh?.aliases;
-  const ended = states.map((state) => readEndedAgentSessions(state.path, now));
-  const workspaces = agentWorkspaces(states);
-  const directByWorkspace = attributeAgentSessions(
-    workspaces.map((workspace) => ({ ...workspace, recorded: null })),
-    sessions,
-    now,
-  ).map((list) => new Set(list.map(agentKey)));
+function suppressEndedRecorded(
+  workspaces: AgentWorkspace[],
+  endedRecords: EndedAgentRecord[][],
+  directByWorkspace: Set<string>[],
+  aliases: Readonly<Record<string, string>> | undefined,
+): void {
   workspaces.forEach((workspace, i) => {
     const { recorded } = workspace;
     if (!recorded) return;
@@ -222,16 +218,33 @@ function applyAgentSessions(states: EnvironmentState[], now: number): void {
     }
     const key = agentKey(effective);
     if (directByWorkspace[i]?.has(key)) return;
-    const endedEntry = ended[i]?.find((session) => agentKey(session) === key);
+    const endedEntry = endedRecords[i]?.find((record) => agentKey(record.session) === key);
     if (!endedEntry) return;
     const recordedAt = Date.parse(effective.lastActiveAt ?? '');
-    const endedAt = Date.parse(endedEntry.endedAt);
-    if (!Number.isFinite(recordedAt) || recordedAt <= endedAt) workspace.recorded = null;
+    const observedAt = Date.parse(endedEntry.observedAt);
+    if (!Number.isFinite(recordedAt) || recordedAt <= observedAt) workspace.recorded = null;
   });
+}
+
+function applyAgentSessions(states: EnvironmentState[], now: number): void {
+  const cache = readAgentSessionsCache();
+  const cacheAge = cache ? now - Date.parse(cache.discoveredAt) : Infinity;
+  const sessions = cache && cacheAge <= AGENT_CACHE_MAX_AGE_MS ? cache.sessions : [];
+  const aliases = cache && cacheAge <= COMMAND_ATTRIBUTION_MS ? cache.aliases : undefined;
+  const endedRecords = states.map((state) => readEndedAgentRecords(state.path, now));
+  const workspaces = agentWorkspaces(states);
+  const directByWorkspace = attributeAgentSessions(
+    workspaces.map((workspace) => ({ ...workspace, recorded: null })),
+    sessions,
+    now,
+  ).map((list) => new Set(list.map(agentKey)));
+  suppressEndedRecorded(workspaces, endedRecords, directByWorkspace, aliases);
   attributeAgentSessions(workspaces, sessions, now, aliases).forEach((agents, i) => {
     if (agents.length) states[i]!.agents = agents;
     const running = new Set(agents.map(agentKey));
-    const endedAgents = ended[i]!.filter((session) => !running.has(agentKey(session)));
+    const endedAgents = endedRecords[i]!.map((record) => record.session).filter(
+      (session) => !running.has(agentKey(session)),
+    );
     if (endedAgents.length) states[i]!.endedAgents = endedAgents;
   });
 }
@@ -253,16 +266,20 @@ function recordEndedAgents(
   endedAt: string,
   now: number,
 ): { changed: boolean; failed: boolean } {
+  const observedAt = new Date(now).toISOString();
   const result = { changed: false, failed: false };
   endedByWorkspace.forEach((ended, i) => {
     const root = states[i]!.path;
     if (!ended.length || !existsSync(workspaceMetadataFile(root))) return;
     try {
       withDirLock(workspaceEndedAgentsLock(root), () => {
-        const kept = new Map<string, EndedAgentSession>(
-          readEndedAgentSessions(root, now).map((session) => [agentKey(session), session]),
+        const kept = new Map<string, EndedAgentSession & { observedAt: string }>(
+          readEndedAgentRecords(root, now).map(({ session, observedAt: seenAt }) => [
+            agentKey(session),
+            { ...session, observedAt: seenAt },
+          ]),
         );
-        for (const { pid: _pid, ...session } of ended) kept.set(agentKey(session), { ...session, endedAt });
+        for (const { pid: _pid, ...session } of ended) kept.set(agentKey(session), { ...session, endedAt, observedAt });
         writeFileAtomic(workspaceEndedAgentsFile(root), { sessions: [...kept.values()] });
       });
       result.changed = true;
@@ -537,10 +554,12 @@ export function createStatusMeasurer({
     if (previous && at - lastFound <= ENDED_AGENT_RETENTION_MS) {
       const workspaces = agentWorkspaces(states);
       const directWorkspaces = workspaces.map((workspace) => ({ ...workspace, recorded: null }));
-      const prevAttributed = attributeAgentSessions(workspaces, previous.sessions, at, previous.aliases);
       const prevDirectKeys = attributeAgentSessions(directWorkspaces, previous.sessions, at).map(
         (list) => new Set(list.map(agentKey)),
       );
+      const endedRecords = states.map((state) => readEndedAgentRecords(state.path, at));
+      suppressEndedRecorded(workspaces, endedRecords, prevDirectKeys, previous.aliases);
+      const prevAttributed = attributeAgentSessions(workspaces, previous.sessions, at, previous.aliases);
       const currDirectKeys = attributeAgentSessions(directWorkspaces, sessions, at).map(
         (list) => new Set(list.map(agentKey)),
       );
