@@ -44,6 +44,7 @@ struct SidebarWorktreeRow: View {
       summary.agents = []
       summary.git = nil
       summary.problems = []
+      summary.testSummary = nil
       summary.subtitle = "\(archives[0].removedLabel(now: now)), \(Format.fileSize(archives.reduce(0) { $0 + $1.bytes.total }))"
       for index in summary.apps.indices {
         summary.apps[index].name = (WorktreePage.project(page.apps[index]) as NSString).lastPathComponent
@@ -71,6 +72,9 @@ struct SidebarWorktreeRow: View {
             SessionLine(session: session, others: summary.agents.count - 1)
           }
           AppBadges(apps: summary.apps)
+          if archives.isEmpty, let test = visibleTestSummary(summary) {
+            TestSummaryLine(summary: test)
+          }
           if let archive = archives.first {
             let adapted = ArchivedPage(archive: archive, now: now)
             RowDetailLine(
@@ -113,6 +117,15 @@ struct SidebarWorktreeRow: View {
     }
     if let subtitle = summary.subtitle { parts.append(Text(subtitle).foregroundStyle(Palette.tertiary)) }
     return RowDetailLine.joined(parts)
+  }
+
+  private func visibleTestSummary(_ summary: WorktreeRowSummary) -> TestRunSummary? {
+    guard let test = summary.testSummary else { return nil }
+    if test.run.isRunning { return test }
+    let hasBuildBadge =
+      summary.status.kind == .building
+      || summary.apps.contains { $0.platforms.contains { $0.kind == .building || $0.kind == .failed } }
+    return hasBuildBadge ? nil : test
   }
 }
 

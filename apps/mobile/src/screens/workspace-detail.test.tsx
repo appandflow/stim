@@ -261,3 +261,88 @@ describe('Reload for apps without a dev server', () => {
     expect(screen.queryByText('Reload')).toBeNull();
   });
 });
+
+describe('Workspace test runs', () => {
+  it('renders a Rust-only workspace with active remote and failed local test runs without an empty-device notice', async () => {
+    mockEnvironments = [
+      {
+        path: '/checkout/crates/engine',
+        live: false,
+        memoryMb: 0,
+        warnings: [],
+        platforms: [],
+        devServer: false,
+        stage: { kind: 'stopped', since: null, platform: null, closedApps: [] },
+        worktree: { path: '/checkout', branch: 'feat/rust-crate' },
+        tests: [
+          {
+            id: 'rust-run-1',
+            kind: 'rust',
+            runner: 'nextest',
+            command: 'cargo nextest run --workspace',
+            status: 'running',
+            placement: 'remote',
+            machine: 'build-mac:7869',
+            startedAt: '2026-10-05T11:59:40Z',
+            finishedAt: null,
+            durationMs: null,
+            exitCode: null,
+            errorTail: null,
+          },
+          {
+            id: 'rust-run-2',
+            kind: 'rust',
+            runner: 'cargo',
+            command: 'cargo test --lib',
+            status: 'failed',
+            placement: 'local',
+            machine: null,
+            startedAt: '2026-10-05T11:55:00Z',
+            finishedAt: '2026-10-05T11:55:04Z',
+            durationMs: 4250,
+            exitCode: 101,
+            errorTail: 'test engine::tests::parses_header ... FAILED',
+          },
+        ],
+      },
+    ];
+    const screen = await render(body('/checkout/crates/engine'));
+    expect(screen.getByText('Tests')).toBeTruthy();
+    expect(screen.getByText('Rust \u00B7 nextest')).toBeTruthy();
+    expect(screen.getByText('cargo nextest run --workspace')).toBeTruthy();
+    expect(screen.getByText('on build-mac')).toBeTruthy();
+    expect(screen.getByText('Rust \u00B7 cargo')).toBeTruthy();
+    expect(screen.getByText('Failed (exit 101)')).toBeTruthy();
+    expect(screen.getByText('test engine::tests::parses_header ... FAILED')).toBeTruthy();
+    expect(screen.queryByText('Nothing is running. Ask your agent to run the app.')).toBeNull();
+    expect(screen.queryByText('No device in this workspace yet.')).toBeNull();
+  });
+
+  it('shows Tests alongside Devices on a device-backed workspace', async () => {
+    mockEnvironments = [
+      {
+        ...mobile(),
+        tests: [
+          {
+            id: 'js-run-1',
+            kind: 'js',
+            runner: 'vitest',
+            command: 'pnpm test',
+            status: 'passed',
+            placement: 'local',
+            machine: null,
+            startedAt: '2026-10-05T11:58:00Z',
+            finishedAt: '2026-10-05T11:58:03Z',
+            durationMs: 3100,
+            exitCode: 0,
+            errorTail: null,
+          },
+        ],
+      },
+    ];
+    const screen = await render(body());
+    expect(screen.getByText('Tests')).toBeTruthy();
+    expect(screen.getByText('JS \u00B7 vitest')).toBeTruthy();
+    expect(screen.getByText('Devices')).toBeTruthy();
+  });
+});

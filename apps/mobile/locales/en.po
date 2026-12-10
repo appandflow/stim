@@ -176,6 +176,10 @@ msgstr "{days}d ago"
 msgid "{done} of {total} {unit}"
 msgstr "{done} of {total} {unit}"
 
+#: src/lib/test-runs.ts
+msgid "{duration} ago"
+msgstr "{duration} ago"
+
 #: src/screens/mac-status.tsx
 msgid "{duration} saved"
 msgstr "{duration} saved"
@@ -615,9 +619,21 @@ msgstr "{time}, {msg}"
 msgid "{title} — {remedy}"
 msgstr "{title} — {remedy}"
 
+#: src/lib/test-runs.ts
+msgid "{title} failed"
+msgstr "{title} failed"
+
 #: src/lib/spoken-status.ts
 msgid "{title} on {host}"
 msgstr "{title} on {host}"
+
+#: src/lib/test-runs.ts
+msgid "{title} running on {host}{extra}"
+msgstr "{title} running on {host}{extra}"
+
+#: src/lib/test-runs.ts
+msgid "{title} running{extra}"
+msgstr "{title} running{extra}"
 
 #: src/screens/inbox.tsx
 msgid "{title}, {body}, {detail}, {ago} ago"
@@ -877,6 +893,7 @@ msgid "and {more} more"
 msgstr "and {more} more"
 
 #: src/lib/logs.ts
+#: src/lib/test-runs.ts
 #: src/lib/workspace-view.ts
 #: src/lib/workspaces.ts
 #: src/screens/mac-status.tsx
@@ -1263,6 +1280,7 @@ msgid "Cancel"
 msgstr "Cancel"
 
 #: src/lib/format.ts
+#: src/lib/test-runs.ts
 msgid "Cancelled"
 msgstr "Cancelled"
 
@@ -1848,6 +1866,10 @@ msgstr "est."
 msgid "est. {cache}"
 msgstr "est. {cache}"
 
+#: src/lib/test-runs.ts
+msgid "exit {code}"
+msgstr "exit {code}"
+
 #: src/screens/device-view.tsx
 msgid "Exit Full Screen"
 msgstr "Exit Full Screen"
@@ -1882,6 +1904,7 @@ msgid "failed"
 msgstr "failed"
 
 #: src/lib/logs.ts
+#: src/lib/test-runs.ts
 #: src/lib/workspace-view.ts
 #: src/screens/build-details.tsx
 msgid "Failed"
@@ -2198,11 +2221,16 @@ msgstr "JDK differs"
 msgid "JPEG{asked}"
 msgstr "JPEG{asked}"
 
+#: src/lib/test-runs.ts
+msgid "JS"
+msgstr "JS"
+
 #: src/screens/logs.tsx
 msgid "Jump to Latest"
 msgstr "Jump to Latest"
 
 #: src/lib/machine-report.ts
+#: src/lib/test-runs.ts
 msgid "just now"
 msgstr "just now"
 
@@ -2347,6 +2375,10 @@ msgstr "Loading changes..."
 #: src/screens/workspace-detail.tsx
 msgid "Loading..."
 msgstr "Loading..."
+
+#: src/lib/test-runs.ts
+msgid "Local"
+msgstr "Local"
 
 #: src/screens/filters.tsx
 msgid "Local or offloaded builds"
@@ -2952,6 +2984,7 @@ msgid "OK"
 msgstr "OK"
 
 #: src/lib/format.ts
+#: src/lib/test-runs.ts
 msgid "on {host}"
 msgstr "on {host}"
 
@@ -3157,6 +3190,10 @@ msgstr "Parked emulator, kept for reuse"
 #: src/lib/machine-report.ts
 msgid "Parked simulator, kept for reuse"
 msgstr "Parked simulator, kept for reuse"
+
+#: src/lib/test-runs.ts
+msgid "Passed"
+msgstr "Passed"
 
 #: src/components/viewer-keyboard.tsx
 msgid "Paste"
@@ -3438,6 +3475,11 @@ msgstr "Reloading the {name} app"
 msgid "Reloading the web page"
 msgstr "Reloading the web page"
 
+#: src/lib/test-runs.ts
+#: src/lib/test-runs.ts
+msgid "Remote"
+msgstr "Remote"
+
 #: src/screens/mac-status.tsx
 msgid "Remote Machines"
 msgstr "Remote Machines"
@@ -3596,6 +3638,7 @@ msgstr "running"
 #: src/lib/device-tile.ts
 #: src/lib/home-list.ts
 #: src/lib/home-list.ts
+#: src/lib/test-runs.ts
 #: src/lib/workspace-view.ts
 msgid "Running"
 msgstr "Running"
@@ -3621,6 +3664,10 @@ msgstr "Runtime"
 #: src/screens/mac-status.tsx
 msgid "Runtimes and System Images"
 msgstr "Runtimes and System Images"
+
+#: src/lib/test-runs.ts
+msgid "Rust"
+msgstr "Rust"
 
 #: src/screens/mac-status.tsx
 msgid "Safe to Free Now"
@@ -4108,6 +4155,9 @@ msgid "Tap a prompt to copy it for your coding agent."
 msgstr "Tap a prompt to copy it for your coding agent."
 
 #: src/lib/capacity.ts
+#: src/lib/test-runs.ts
+#: src/screens/workspace-detail.tsx
+#: src/screens/workspace-detail.tsx
 msgid "Tests"
 msgstr "Tests"
 
@@ -4417,6 +4467,7 @@ msgstr "unknown"
 #: src/lib/replay.ts
 #: src/lib/settings-options.ts
 #: src/lib/settings-options.ts
+#: src/lib/test-runs.ts
 #: src/lib/workspace-view.ts
 #: src/lib/workspace-view.ts
 #: src/lib/workspace-view.ts

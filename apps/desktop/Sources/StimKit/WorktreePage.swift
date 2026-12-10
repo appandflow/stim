@@ -173,6 +173,18 @@ public struct WorktreePage: Hashable, Sendable {
     ).filter { seen.insert($0.id).inserted }
   }
 
+  public var testRuns: [TestRun] {
+    var seen = Set<String>()
+    return
+      apps
+      .flatMap { $0.tests ?? [] }
+      .filter { seen.insert($0.id).inserted }
+      .sorted { a, b in
+        if a.isRunning != b.isRunning { return a.isRunning }
+        return a.startedAt > b.startedAt
+      }
+  }
+
   public func usage(machine: MachineUsage?, sampled: [String: WorkspaceUsage] = [:]) -> WorkspaceUsage {
     let values = apps.map { app in
       app.usage(machine: machine).filling(cpuPercent: sampled[app.path]?.cpuPercent, footprintMb: sampled[app.path]?.memoryMb)

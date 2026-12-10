@@ -312,11 +312,13 @@ public struct WorktreeRowSummary: Sendable {
   public var remote: Int
   public var git: GitChip?
   public var subtitle: String?
+  public var testSummary: TestRunSummary?
 
   public var label: String {
     var parts = [title, status.label] + apps.compactMap(\.spoken)
     if let first = agents.first { parts.append(first.label + (agents.count > 1 ? " +\(agents.count - 1)" : "")) }
     parts += problems
+    if let testSummary { parts.append(testSummary.label) }
     if let drivers { parts.append("driven by \(drivers)") }
     if remote > 0 { parts.append(countLabel(remote, "EAS session")) }
     if let git { parts.append(git.label) }
@@ -353,7 +355,8 @@ extension WorktreePage {
       },
       agents: agents, problems: problems, drivers: tools.isEmpty ? nil : tools.joined(separator: ", "),
       remote: Format.sum(apps.map { $0.remoteDevices?.count ?? 0 }),
-      git: showsGit ? GitChip(apps[0].worktree) : nil, subtitle: subtitle)
+      git: showsGit ? GitChip(apps[0].worktree) : nil, subtitle: subtitle,
+      testSummary: TestRunSummary.summarize(testRuns))
   }
 
   private func statusLead(now: Date) -> Workspace {

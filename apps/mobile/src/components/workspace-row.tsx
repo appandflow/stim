@@ -1,7 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { Fragment, memo, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { AgentSessionLine } from '@/components/agent-sessions';
@@ -30,6 +30,8 @@ import {
   type HomeWorkspace,
 } from '@/lib/home-list';
 import { worktreeRowLabel, worktreeRowSummary, type PlatformState } from '@/lib/worktree-row';
+import { worktreeTests } from '@/lib/worktree-page';
+import { workspaceTestSummary } from '@/lib/test-runs';
 import { barSteps, currentPhaseLabel, gitChip, phaseSteps, remoteBuild } from '@/lib/workspace-view';
 import { isSettingUp, isShownLive, platformName, runningBuild } from '@/lib/workspaces';
 import type { BuildReport, EnvironmentState, WorktreeFacts } from '@/protocol/types';
@@ -116,6 +118,13 @@ const WorkspaceRow = memo(function WorkspaceRow({
   const devices = rowDevices(env, at);
   const sessions = summary?.sessions ?? workspaceAgentSessions(env);
   const build = runningBuild(env);
+  const rawTestSummary = archive ? null : workspaceTestSummary(apps ? worktreeTests(apps.map((app) => app.env)) : env);
+  const hasBuildState =
+    build !== null ||
+    problems.some((problem) => problem.kind === 'build-failed') ||
+    (rowSummary?.platforms.some((platform) => platform.kind === 'building' || platform.kind === 'failed') ?? false);
+  const testSummary =
+    rawTestSummary && (rawTestSummary.run.status === 'running' || !hasBuildState) ? rawTestSummary : null;
   const title = groupTitle ?? item.title;
   const live = apps ? apps.some((app) => isShownLive(app.env)) : isShownLive(env);
   const errorApp = apps?.find((app) => (app.env.logs?.errorsSinceMarker ?? 0) > 0) ?? shown;
@@ -186,27 +195,27 @@ const WorkspaceRow = memo(function WorkspaceRow({
     );
   }
 
+  const baseLabel = summary
+    ? worktreeRowLabel(title, summary, showsMachine ? item.macName : null)
+    : archive
+      ? [title, archive.prLabel, archive.removed, archive.size, expiryLabel, showsMachine ? item.macName : null]
+          .filter(Boolean)
+          .join(', ')
+      : rowLabel({
+          item: { ...item, title },
+          now: at,
+          status,
+          problems,
+          sessions,
+          folder: !apps && folder,
+          showsMachine,
+        });
+
   return (
     <Touch
       feedback="row"
       onPress={() => (apps ? onOpen(shown, false, true) : onOpen(shown, false))}
-      accessibilityLabel={
-        summary
-          ? worktreeRowLabel(title, summary, showsMachine ? item.macName : null)
-          : archive
-            ? [title, archive.prLabel, archive.removed, archive.size, expiryLabel, showsMachine ? item.macName : null]
-                .filter(Boolean)
-                .join(', ')
-            : rowLabel({
-                item: { ...item, title },
-                now: at,
-                status,
-                problems,
-                sessions,
-                folder: !apps && folder,
-                showsMachine,
-              })
-      }
+      accessibilityLabel={testSummary ? `${baseLabel}, ${testSummary.label}` : baseLabel}
       accessibilityHint={apps ? t`Opens every app in this checkout` : t`Opens the workspace`}
       accessibilityActions={!archive && errors > 0 ? [{ name: 'errors', label: t`Show Errors` }] : undefined}
       onAccessibilityAction={(event) => {
@@ -253,6 +262,35 @@ const WorkspaceRow = memo(function WorkspaceRow({
         ) : null}
         {!archive && sessions.length ? (
           <AgentSessionLine sessions={sessions} variant="callout" tone="secondary" />
+        ) : null}
+        {testSummary ? (
+          <View style={styles.inline}>
+            {testSummary.run.status === 'running' ? (
+              <ActivityIndicator
+                size="small"
+                color={offline ? theme.colors.tertiary : theme.colors.primary}
+                style={styles.testSpinner}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.platformDot,
+                  {
+                    borderColor: toneColor(theme, offline ? 'tertiary' : testSummary.tone),
+                    backgroundColor: offline ? 'transparent' : toneColor(theme, testSummary.tone),
+                  },
+                ]}
+              />
+            )}
+            <Text
+              variant="footnote"
+              weight="medium"
+              tone={offline ? 'tertiary' : testSummary.tone}
+              numberOfLines={lines}
+            >
+              {testSummary.text}
+            </Text>
+          </View>
         ) : null}
         {!archive && problems.length ? (
           <View style={styles.pills}>
@@ -525,6 +563,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1.5,
   },
   inline: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs },
+  testSpinner: { transform: [{ scale: 0.65 }], width: 12, height: 12 },
   line: {
     flexDirection: 'row',
     flexWrap: 'wrap',
