@@ -10,6 +10,24 @@ import { getExecutor } from '../exec.ts';
 import type { Optimizations } from '../optimizations.ts';
 import { releaseClaim } from '../ownership-claim.ts';
 
+export async function swiftpmSupportsCompilationCache(
+  context: StimContext,
+  root: string,
+  prefixMapping: boolean,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  // SwiftPM before 6.5 has no build-cache options, even when swiftc itself can cache jobs.
+  const help = await getExecutor().runFileQuietAsync('swift', ['build', '--help'], {
+    cwd: root,
+    signal,
+    timeoutMs: 10_000,
+    declareFor: context,
+  });
+  signal?.throwIfAborted();
+  const flag = prefixMapping ? '--enable-build-cache-prefix-mapping' : '--disable-build-cache-prefix-mapping';
+  return Boolean(help && ['--enable-build-caching', '--build-cache-path ', flag].every((arg) => help.includes(arg)));
+}
+
 export async function compileSwiftpm({
   context,
   root,
@@ -28,19 +46,9 @@ export async function compileSwiftpm({
     return;
   }
   const signal = runCancellationSignal(context) ?? context.signal;
-  // SwiftPM before 6.5 has no build-cache options, even when swiftc itself can cache jobs.
-  const help = await getExecutor().runFileQuietAsync('swift', ['build', '--help'], {
-    cwd: root,
-    signal,
-    timeoutMs: 10_000,
-    declareFor: context,
-  });
-  signal.throwIfAborted();
-  const prefixMapping =
-    optimizations?.prefixMapping === false
-      ? '--disable-build-cache-prefix-mapping'
-      : '--enable-build-cache-prefix-mapping';
-  if (!help || !['--enable-build-caching', '--build-cache-path ', prefixMapping].every((arg) => help.includes(arg))) {
+  const mapPrefixes = optimizations?.prefixMapping !== false;
+  const prefixMapping = mapPrefixes ? '--enable-build-cache-prefix-mapping' : '--disable-build-cache-prefix-mapping';
+  if (!(await swiftpmSupportsCompilationCache(context, root, mapPrefixes, signal))) {
     await build([]);
     return;
   }

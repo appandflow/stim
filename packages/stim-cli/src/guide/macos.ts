@@ -167,9 +167,11 @@ Mac has capacity. remote and remote-only, and auto on a busy Mac, rank the
 approved machines that accept the build by what they hold: the exact completed
 artifact first, then this checkout's last build, then another checkout's build
 of the project; remote.machines order breaks ties. remote builds here when none
-accepts, remote-only refuses, and with auto or remote every offload failure
-falls back to a local build. A named machine ignores this Mac's capacity, and
-never falls back. On named or remote-only builds, a corrupt worker CAS reports
+accepts, remote-only refuses, and with auto or remote offload failures fall back
+to a local build while local stays enabled in remote.buildPoolDisabled. A named
+machine ignores this Mac's capacity, and never falls back. When no local
+fallback is allowed (named, remote-only, or local excluded by
+remote.buildPoolDisabled), a corrupt worker CAS reports
 STIM_COMPILATION_CACHE_CORRUPT.
 Invalid, unlisted or unpaired selections report STIM_OFFLOAD_REFUSED before
 stopping the app or changing its build record.

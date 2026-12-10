@@ -63,22 +63,54 @@ test('disabling remote artifact caching keeps local reuse and disables peer inve
   expect(cache?.peer?.()).toBeNull();
 });
 
-test('turning off SwiftPM path mapping skips completed app reuse so local unmapped builds run', async () => {
+test('SwiftPM prefix mapping splits completed app keys only when compilation caching maps paths', async () => {
   const executor = getExecutor();
+  let swiftHelp = 'USAGE: swift build';
   setExecutor({
     ...executor,
     runFileAsync: async (file, args, options) =>
       file === 'plutil'
         ? JSON.stringify({ CFBundleIdentifier: 'dev.proof', CFBundleExecutable: 'App' })
         : executor.runFileAsync(file, args, options),
+    runFileQuietAsync: async (file, args, options) =>
+      file === 'swift' && args?.[0] === 'build' && args?.[1] === '--help'
+        ? swiftHelp
+        : executor.runFileQuietAsync(file, args, options),
   });
   const project = swiftpmMacosProject(root);
   const macos = { ...settings.macos, product: build.product, infoPlist: build.infoPlist };
+
+  // Swift 6.4 (no compilation caching flags): prefixMapping: false keeps completed-app and peer reuse with the same key.
+  const preCacheMapped = (await project.prepare(testContext(), { macos })).cache;
+  const preCacheUnmapped = (
+    await project.prepare(testContext(), { macos, optimizations: { ios: { prefixMapping: false } } })
+  ).cache;
+  assert(preCacheMapped && preCacheUnmapped);
+  const preCacheKey = (await preCacheMapped.identity()).key;
+  expect(preCacheUnmapped.peer?.()).not.toBeNull();
+  expect((await preCacheUnmapped.identity()).key).toBe(preCacheKey);
+
+  // Swift 6.5+ with compilation caching enabled: mapped and unmapped builds use distinct keys and unmapped skips peer reuse.
+  swiftHelp =
+    'USAGE: swift build --enable-build-caching --build-cache-path <path> --enable-build-cache-prefix-mapping --disable-build-cache-prefix-mapping';
   const mapped = (await project.prepare(testContext(), { macos })).cache;
   const unmapped = (await project.prepare(testContext(), { macos, optimizations: { ios: { prefixMapping: false } } }))
     .cache;
-  expect(mapped).toBeDefined();
-  expect(unmapped).toBeUndefined();
+  assert(mapped && unmapped);
+  expect((await unmapped.identity()).key).not.toBe((await mapped.identity()).key);
+  expect((await unmapped.identity()).key).toBe(preCacheKey);
+  expect(unmapped.peer?.()).toBeNull();
+
+  // Swift 6.5+ with compilation caching disabled: prefixMapping: false keeps completed-app and peer reuse.
+  const disabledCacheUnmapped = (
+    await project.prepare(testContext(), {
+      macos,
+      optimizations: { ios: { compilationCache: false, prefixMapping: false } },
+    })
+  ).cache;
+  assert(disabledCacheUnmapped);
+  expect(disabledCacheUnmapped.peer?.()).not.toBeNull();
+  expect((await disabledCacheUnmapped.identity()).key).toBe(preCacheKey);
 });
 
 test.skipIf(process.platform === 'win32')('a provider hit becomes a managed reusable local cache entry', async () => {

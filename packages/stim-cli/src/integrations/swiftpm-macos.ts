@@ -10,7 +10,7 @@ import { resolveOptimizations } from '../optimizations.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
 import { configDir, type StimContext } from '@stim-cli/core';
-import { compileSwiftpm } from './swiftpm-compilation-cache.ts';
+import { compileSwiftpm, swiftpmSupportsCompilationCache } from './swiftpm-compilation-cache.ts';
 
 export function swiftpmMacosProject(root: string): MacosProject {
   return {
@@ -111,14 +111,26 @@ export function swiftpmMacosProject(root: string): MacosProject {
           }),
         },
       };
-      recipe.cache = swiftpmArtifactCache(context, root, settings, recipe, {
-        product,
-        infoPlist,
-        resources: Object.fromEntries(
-          Object.entries(extras.resources).map(([destination, source]) => [destination, relative(root, source)]),
-        ),
-        assetCatalog: extras.assetCatalog ? relative(root, extras.assetCatalog) : null,
-      });
+      const unmappedPeerBlocked =
+        optimizations.compilationCache === true &&
+        optimizations.swiftCompilationCache !== false &&
+        !optimizations.prefixMapping &&
+        (await swiftpmSupportsCompilationCache(context, root, true, context.signal));
+      recipe.cache = swiftpmArtifactCache(
+        context,
+        root,
+        settings,
+        recipe,
+        {
+          product,
+          infoPlist,
+          resources: Object.fromEntries(
+            Object.entries(extras.resources).map(([destination, source]) => [destination, relative(root, source)]),
+          ),
+          assetCatalog: extras.assetCatalog ? relative(root, extras.assetCatalog) : null,
+        },
+        { unmappedPeerBlocked },
+      );
       return recipe;
     },
   };

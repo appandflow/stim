@@ -29,6 +29,7 @@ import {
 import { packMacosArtifact, unpackMacosArtifact } from './artifact-file.ts';
 import { reidentifyBundle } from './stage.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
+import { swiftpmSupportsCompilationCache } from '../integrations/swiftpm-compilation-cache.ts';
 import { trackReportResource } from '../report-runtime.ts';
 
 async function providerCall<T>(
@@ -119,12 +120,15 @@ export function swiftpmArtifactCache(
   settings: SettingsObject,
   recipe: Pick<MacosArtifactRecipe, 'product' | 'bundleId' | 'validateFetched'>,
   build: Parameters<typeof swiftpmArtifactSnapshot>[2],
+  options?: { unmappedPeerBlocked?: boolean },
 ): MacosArtifactCache | undefined {
   const declaration = settingValueAt(settings, 'macos.artifactInputs');
   if (!declaration) return undefined;
   const optimizations = resolveOptimizations(settings, context.env);
   const policy = artifactCachePolicy(optimizations, true, false);
-  if (!policy.read || !optimizations.ios.prefixMapping) return undefined;
+  if (!policy.read) return undefined;
+  const compilationCacheRequested =
+    optimizations.ios.compilationCache === true && optimizations.ios.swiftCompilationCache !== false;
   const activeSignal = () => runCancellationSignal(context) ?? context.signal;
   const localRoot = cacheRoot();
   const local = createFilesystemFileCache(join(localRoot, 'macos'));
@@ -167,6 +171,10 @@ export function swiftpmArtifactCache(
   };
   const identity = async () => {
     const signal = activeSignal();
+    const compilationCachePrefixMapping =
+      compilationCacheRequested &&
+      optimizations.ios.prefixMapping &&
+      (await swiftpmSupportsCompilationCache(context, root, true, signal));
     return swiftpmArtifactSnapshot(
       root,
       declaration,
@@ -174,10 +182,14 @@ export function swiftpmArtifactCache(
       await readSwiftpmArtifactToolchain(context, signal, root),
       context.env,
       signal,
+      compilationCachePrefixMapping,
     );
   };
   return {
-    peer: () => (policy.remote ? { inputs: swiftpmArtifactInputs(declaration), write: policy.write } : null),
+    peer: () =>
+      policy.remote && !options?.unmappedPeerBlocked
+        ? { inputs: swiftpmArtifactInputs(declaration), write: policy.write }
+        : null,
     identity,
     async has(key) {
       const signal = activeSignal();
