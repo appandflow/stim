@@ -584,7 +584,12 @@ Stim sizes Cargo compilation and test threads for `cargo test` (via
 `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`, leaving arguments intact for custom
 harnesses) and `cargo nextest run` (via `CARGO_BUILD_JOBS` and
 `--test-threads`). It respects existing jobs and thread settings in the
-command, environment, Cargo config or `.config/nextest.toml`.
+command, environment, Cargo config or `.config/nextest.toml`. When `sccache` is
+on `PATH` and neither the environment nor Cargo config sets a wrapper (and
+incremental compilation is not requested without `SCCACHE_ALLOW_INCREMENTAL`),
+Stim wraps Rust compilation with `sccache` backed by `<STIM_HOME>/cache/sccache`
+unless custom `SCCACHE_*` storage or `SCCACHE_CONF` is configured. Set
+`RUSTC_WRAPPER=""`, `build.rustc-wrapper`, or `SCCACHE_NO_DAEMON=1` to opt out.
 
 When this machine is loaded, or when a detected kind is unavailable locally
 (such as `rust` without `cargo` on `PATH`), an `auto` run first asks a paired

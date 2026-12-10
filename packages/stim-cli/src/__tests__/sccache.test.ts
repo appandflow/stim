@@ -84,11 +84,25 @@ test('prefers Cargo legacy config over its unused TOML neighbor', async () => {
 
 test.each([
   { SCCACHE_DIR: '' },
+  { SCCACHE_CONF: '/tmp/custom-sccache.toml' },
   { SCCACHE_BUCKET: 'bucket' },
+  { SCCACHE_REDIS_ENDPOINT: 'redis://server' },
   { SCCACHE_REDIS: 'redis://server', SCCACHE_SERVER_PORT: '4567' },
 ])('preserves explicit sccache storage and endpoint configuration (%j)', async (custom) => {
   const configured = await withSccache(cwd, { ...env, ...custom }, received);
   expect(configured).toEqual({ ...env, ...custom, RUSTC_WRAPPER: bin });
+});
+
+test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE_ALLOW_INCREMENTAL', async () => {
+  const incremental = { ...env, CARGO_INCREMENTAL: '1' };
+  expect(await withSccache(cwd, incremental, received)).toEqual(incremental);
+  expect(find).not.toHaveBeenCalled();
+
+  const allowed = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: '1' };
+  expect(await withSccache(cwd, allowed, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+
+  const disabled = { ...env, CARGO_INCREMENTAL: '0' };
+  expect(await withSccache(cwd, disabled, received)).toMatchObject({ RUSTC_WRAPPER: bin });
 });
 
 test('a cold daemon starts without the runner group or pipes and prevents cleanup during the run', async () => {

@@ -618,9 +618,10 @@ export async function repairDoctorReport(
   beforeRepair?: (workspace: string) => void,
   lexicalStart?: string | null,
 ): Promise<{ report: DoctorReport; exitCode: 0 | 1 }> {
-  const root =
-    projectRegistry.findProjectRoot(operation.projectRoot, platform === 'android' ? undefined : lexicalStart) ??
-    nearestCargoDir(operation.projectRoot);
+  const root = projectRegistry.findProjectRoot(
+    operation.projectRoot,
+    platform === 'android' ? undefined : lexicalStart,
+  );
   if (!root) {
     const refusal = noProjectRefusal(operation.projectRoot);
     throw Object.assign(new Error(refusal.message), refusal);
@@ -941,7 +942,8 @@ export function doctorOp(
       const cwd = process.cwd();
       const lexicalStart = verifiedProjectPwd(cwd);
       const root =
-        registry.findProjectRoot(cwd, opts.platform === 'android' ? undefined : lexicalStart) ?? nearestCargoDir(cwd);
+        registry.findProjectRoot(cwd, opts.platform === 'android' ? undefined : lexicalStart) ??
+        (opts.fix ? null : nearestCargoDir(cwd));
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;

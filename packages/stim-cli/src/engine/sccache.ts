@@ -10,16 +10,18 @@ import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '../ownership-cl
 import { cargoWrapperConfigured } from './cargo-config.ts';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
 
-const SCCACHE_BACKENDS = [
-  'SCCACHE_BUCKET',
-  'SCCACHE_REDIS',
-  'SCCACHE_MEMCACHED',
-  'SCCACHE_GCS_BUCKET',
-  'SCCACHE_AZURE_CONNECTION_STRING',
-  'SCCACHE_WEBDAV_ENDPOINT',
-  'SCCACHE_GHA_ENABLED',
-  'SCCACHE_S3_KEY_PREFIX',
-];
+const SCCACHE_STORAGE_ENV =
+  /^SCCACHE_(?:DIR|CONF|CACHED_CONF|BUCKET|S3_|REDIS|MEMCACHED|GCS_|AZURE_|WEBDAV_|GHA_|OSS_|DIST_)/;
+
+function envEnabled(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized !== '' && normalized !== '0' && normalized !== 'false';
+}
+
+function customStorageConfigured(env: NodeJS.ProcessEnv): boolean {
+  return Object.keys(env).some((key) => env[key] !== undefined && SCCACHE_STORAGE_ENV.test(key));
+}
 
 const TIMEOUT_MS = 12_000;
 
@@ -74,10 +76,15 @@ export async function withSccache<T>(
     cacheDir = sharedSccache(),
   }: { context?: StimContext; signal?: AbortSignal; cacheDir?: string } = {},
 ): Promise<T> {
-  if (env.SCCACHE_NO_DAEMON === '1' || cargoWrapperConfigured(cwd, env)) return run(env);
+  if (
+    env.SCCACHE_NO_DAEMON === '1' ||
+    (envEnabled(env.CARGO_INCREMENTAL) && !envEnabled(env.SCCACHE_ALLOW_INCREMENTAL)) ||
+    cargoWrapperConfigured(cwd, env)
+  )
+    return run(env);
   const binary = findSccache(cwd, env);
   if (!binary) return run(env);
-  const defaultStorage = env.SCCACHE_DIR === undefined && !SCCACHE_BACKENDS.some((key) => env[key] !== undefined);
+  const defaultStorage = !customStorageConfigured(env);
   const defaultServer = defaultStorage && env.SCCACHE_SERVER_PORT === undefined && env.SCCACHE_SERVER_UDS === undefined;
   let claim: ClaimHandle | undefined;
   try {

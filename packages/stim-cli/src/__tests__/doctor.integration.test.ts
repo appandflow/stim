@@ -45,7 +45,13 @@ import { parseCmakeCacheLauncher } from '../diagnostics/doctor-cxx.ts';
 import { runCli } from '../cli/define-op.ts';
 import { holdDaemonClaim, serveStimdSocket } from './_stimd-socket.ts';
 import * as historyHelper from '../fsevents-helper.ts';
-import { doctorOp, doctorSuccessLines, parseDoctorPlatform, shadowedStimFinding } from '../commands/doctor.ts';
+import {
+  doctorOp,
+  doctorSuccessLines,
+  parseDoctorPlatform,
+  repairDoctorReport,
+  shadowedStimFinding,
+} from '../commands/doctor.ts';
 import { daemonDir, daemonSnapshotFile, statsFile, type StatsPlacement } from '@stim-cli/core/state';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import type { EasAuthResult } from '../engine/remote-cache.ts';
@@ -83,6 +89,10 @@ test('doctor reports missing sccache only for a Cargo project without a configur
   ]);
   env.RUSTC_WRAPPER = '';
   expect(await findings()).toEqual([]);
+
+  await expect(repairDoctorReport(processContext(root), undefined, '0.0.0')).rejects.toMatchObject({
+    code: 'STIM_NO_PROJECT',
+  });
 });
 
 async function runProjectDoctor(root: string, options: DoctorInspectionOptions = {}) {
