@@ -141,13 +141,41 @@ describe('formatTestErrorTail', () => {
     stderrFull.push('out-line\n');
     for (let i = 1; i <= 20; i += 1) stderrFull.push(`err ${i}\n`, 'stderr');
     expect(stderrFull.tail()).toBe(
-      Array.from({ length: TEST_ERROR_TAIL_MAX_LINES }, (_, i) => `err ${i + 9}`).join('\n'),
+      ['out-line', ...Array.from({ length: TEST_ERROR_TAIL_MAX_LINES - 1 }, (_, i) => `err ${i + 10}`)].join('\n'),
     );
 
     const stderrHuge = createTestOutputTail();
     stderrHuge.push('out-line\n');
     stderrHuge.push(`${'e'.repeat(5000)}\n`, 'stderr');
     expect(stderrHuge.tail()).toBe('e'.repeat(TEST_ERROR_TAIL_MAX_BYTES));
+  });
+
+  test('keeps stdout failure lines when cargo test fills stderr with Compiling lines', () => {
+    const cargo = createTestOutputTail();
+    for (let i = 1; i <= 20; i += 1) cargo.push(`   Compiling crate-${i} v0.1.0\n`, 'stderr');
+    cargo.push('running 2 tests\ntest ok_case ... ok\ntest bad_case ... FAILED\n\nfailures:\n');
+    cargo.push("---- bad_case stdout ----\nthread 'bad_case' panicked at src/lib.rs:9:5\n");
+    cargo.push('test result: FAILED. 1 passed; 1 failed\n');
+    cargo.push('error: test failed, to rerun pass `--lib`\n', 'stderr');
+    const tail = cargo.tail() ?? '';
+    expect(tail.split('\n')).toEqual([
+      'test ok_case ... ok',
+      'test bad_case ... FAILED',
+      'failures:',
+      '---- bad_case stdout ----',
+      "thread 'bad_case' panicked at src/lib.rs:9:5",
+      'test result: FAILED. 1 passed; 1 failed',
+      ...Array.from({ length: 5 }, (_, i) => `   Compiling crate-${i + 16} v0.1.0`),
+      'error: test failed, to rerun pass `--lib`',
+    ]);
+
+    const wide = createTestOutputTail();
+    for (let i = 1; i <= 12; i += 1) wide.push(`out ${i} ${'o'.repeat(300)}\n`);
+    for (let i = 1; i <= 12; i += 1) wide.push(`err ${i} ${'e'.repeat(300)}\n`, 'stderr');
+    const wideLines = (wide.tail() ?? '').split('\n');
+    expect(Buffer.byteLength(wideLines.join('\n'), 'utf8')).toBeLessThanOrEqual(TEST_ERROR_TAIL_MAX_BYTES);
+    expect(wideLines.findLast((line) => line.startsWith('out '))).toMatch(/^out 12 /);
+    expect(wideLines.at(-1)).toMatch(/^err 12 /);
   });
 });
 

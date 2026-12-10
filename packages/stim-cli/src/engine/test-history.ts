@@ -241,7 +241,27 @@ export function formatTestErrorTail(raw: string): string | null {
   return bounded.length > 0 ? bounded : null;
 }
 
-/** Rolling bounded tail collector for streamed remote test output; stderr lines follow stdout lines in the tail. */
+function joinedBytes(lines: readonly string[]): number {
+  return Buffer.byteLength(lines.join('\n'), 'utf8');
+}
+
+function joinStreamTails(stdoutTail: string, stderrTail: string): string {
+  const sLines = stdoutTail.split('\n').filter((line) => line.length > 0);
+  const eLines = stderrTail.split('\n').filter((line) => line.length > 0);
+  const halfLines = Math.floor(TEST_ERROR_TAIL_MAX_LINES / 2);
+  const eKeep = Math.min(eLines.length, Math.max(halfLines, TEST_ERROR_TAIL_MAX_LINES - sLines.length));
+  const sKeep = Math.min(sLines.length, TEST_ERROR_TAIL_MAX_LINES - eKeep);
+  const sKept = sLines.slice(sLines.length - sKeep);
+  const eKept = eLines.slice(eLines.length - eKeep);
+  while (joinedBytes([...sKept, ...eKept]) > TEST_ERROR_TAIL_MAX_BYTES) {
+    if (sKept.length > 0 && (eKept.length <= 1 || joinedBytes(sKept) >= joinedBytes(eKept))) sKept.shift();
+    else if (eKept.length > 1) eKept.shift();
+    else break;
+  }
+  return truncateUtf8Suffix([...sKept, ...eKept].join('\n'), TEST_ERROR_TAIL_MAX_BYTES);
+}
+
+/** Rolling bounded tail collector for streamed remote test output; stderr lines follow stdout lines in the tail, and when both streams have output each keeps at least half the line budget it can fill. */
 export function createTestOutputTail(): {
   push(chunk: string, stream?: 'stdout' | 'stderr'): void;
   tail(): string | null;
@@ -256,8 +276,10 @@ export function createTestOutputTail(): {
       }
     },
     tail() {
-      const parts = [formatTestErrorTail(buffers.stdout), formatTestErrorTail(buffers.stderr)];
-      return formatTestErrorTail(parts.filter(Boolean).join('\n'));
+      const stdoutTail = formatTestErrorTail(buffers.stdout);
+      const stderrTail = formatTestErrorTail(buffers.stderr);
+      if (!stdoutTail || !stderrTail) return stdoutTail ?? stderrTail;
+      return joinStreamTails(stdoutTail, stderrTail);
     },
   };
 }
