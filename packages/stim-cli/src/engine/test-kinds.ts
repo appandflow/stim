@@ -134,7 +134,6 @@ const SHELL_PREFIX_COMMANDS = new Set([
 ]);
 
 const CARGO_VALUE_FLAGS = new Set([
-  '--manifest-path',
   '--profile',
   '-P',
   '--features',
@@ -161,6 +160,7 @@ const CARGO_VALUE_FLAGS = new Set([
 ]);
 
 const CARGO_NARROW_FLAGS = new Set([
+  '--manifest-path',
   '-p',
   '--package',
   '--exclude',
@@ -216,8 +216,27 @@ function isFullCargoTestRun(before: readonly string[], after: readonly string[])
   return true;
 }
 
+const SHELL_REDIR_OP = /^(?:\d*|&)(?:>>|<<-?|>&|<&|<>|[><])$/;
+const SHELL_REDIR_INLINE = /^(?:\d*|&)(?:>>|<<-?|>&|<&|<>|[><]).+/;
+
+function stripRedirections(words: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i] ?? '';
+    if (SHELL_REDIR_OP.test(word)) {
+      i += 1;
+      continue;
+    }
+    if (SHELL_REDIR_INLINE.test(word)) continue;
+    out.push(word);
+  }
+  return out;
+}
+
 function scriptRunsCargoTests(script: string): boolean {
-  for (const words of splitShellSegments(script)) {
+  let changedDir = false;
+  for (const rawWords of splitShellSegments(script)) {
+    const words = stripRedirections(rawWords);
     let idx = 0;
     while (idx < words.length) {
       const word = words[idx] ?? '';
@@ -228,6 +247,16 @@ function scriptRunsCargoTests(script: string): boolean {
       break;
     }
     const cmd = words[idx];
+    if (cmd === 'cd' || cmd === 'pushd') {
+      const target = words[idx + 1];
+      if (target && target !== '.' && target !== '-') changedDir = true;
+      continue;
+    }
+    if (cmd === 'popd') {
+      changedDir = false;
+      continue;
+    }
+    if (changedDir) continue;
     if (!cmd || (cmd !== 'cargo' && !cmd.endsWith('/cargo') && !cmd.endsWith('\\cargo'))) continue;
     idx += 1;
     if (words[idx]?.startsWith('+')) idx += 1;

@@ -47,11 +47,22 @@ test.each([
     why: 'positional filter does not run the full suite',
   },
   {
+    script: 'vitest run && cargo test --manifest-path smoke/Cargo.toml',
+    expected: {},
+    why: 'manifest-path targets a single crate rather than the full workspace',
+  },
+  {
+    script: 'cd smoke && cargo test',
+    expected: {},
+    why: 'changing directory narrows cargo test to a subdirectory',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
   },
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
+  { script: 'vitest run && cargo test >/dev/null 2>&1', expected: { rust: 'cargo' } },
   { script: 'vitest run && if command -v cargo >/dev/null; then cargo test; fi', expected: { rust: 'cargo' } },
   { script: 'vitest run && if cargo test; then :; else exit 1; fi', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
