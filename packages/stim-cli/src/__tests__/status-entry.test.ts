@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,7 +184,7 @@ test('--json sends the same build id as stimBuildId for a manifest-less tree and
   expect(requests[0]).toMatchObject({ kind: 'cli', build: stimBuildId(join(sealed, 'dist'), engine) });
 });
 
-test('--json hashes dist when a tree named by its recorded build sits outside STIM_ENGINE_ROOT', async () => {
+test('--json hashes dist when a tree sits outside STIM_ENGINE_ROOT or is symlinked there', async () => {
   const engine = join(home, 'engine');
   mkdirSync(engine);
   vi.stubEnv('STIM_ENGINE_ROOT', engine);
@@ -213,5 +213,14 @@ test('--json hashes dist when a tree named by its recorded build sits outside ST
   requests = [];
   stdout = [];
   await main(['node', 'stim', 'status', '--json']);
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: after });
+
+  const linked = join(engine, recorded);
+  symlinkSync(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  entry.path = join(linked, 'dist', 'status.mjs');
+  requests = [];
+  stdout = [];
+  await main(['node', 'stim', 'status', '--json']);
+  expect(after).not.toBe(recorded);
   expect(requests[0]).toMatchObject({ kind: 'cli', build: after });
 });

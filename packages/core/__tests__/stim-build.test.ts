@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stimBuildDigest, stimBuildId } from '../state/stim-build.ts';
@@ -47,6 +47,31 @@ test('hashes dist when a tree named by its recorded build sits outside the engin
   expect(after).toBe(stimBuildDigest(dist)?.slice(0, 12));
   expect(after).not.toBe(before);
   expect(stimBuildId(dist, join(temp, 'missing'))).toBe(after);
+});
+
+test('hashes dist when a store entry is a symlink to a tree outside the engine root', () => {
+  const recorded = '0123456789ab';
+  const root = join(temp, 'engine');
+  const outside = join(temp, 'outside', recorded);
+  const outsideDist = join(outside, 'dist');
+  mkdirSync(root);
+  mkdirSync(outsideDist, { recursive: true });
+  writeFileSync(join(outsideDist, 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(
+    join(outside, '.stim-manifest.json'),
+    JSON.stringify({ format: 1, build: recorded, version: '1.0.0', engines: '>=22.12.0', schema: 1 }),
+  );
+  const linked = join(root, recorded);
+  symlinkSync(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  const dist = join(linked, 'dist');
+
+  const before = stimBuildId(dist, root);
+  expect(before).toBe(stimBuildDigest(dist)?.slice(0, 12));
+  expect(before).not.toBe(recorded);
+  writeFileSync(join(outsideDist, 'cli.mjs'), 'export const v = 2;\n');
+  const after = stimBuildId(dist, root);
+  expect(after).toBe(stimBuildDigest(dist)?.slice(0, 12));
+  expect(after).not.toBe(before);
 });
 
 test('hashes dist when the manifest sits in a tree that is not stored under its build id', () => {

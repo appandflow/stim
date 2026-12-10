@@ -21,15 +21,16 @@ const BUILD_ID = /^[0-9a-f]{12}$/;
 function buildId(dir: string, engineRoot: string): string | null {
   if (!statSync(dir).isDirectory()) return null;
   try {
-    const manifest: unknown = JSON.parse(readFileSync(join(dir, '..', '.stim-manifest.json'), 'utf8'));
+    const tree = dirname(realpathSync.native(dir));
+    const manifest: unknown = JSON.parse(readFileSync(join(tree, '.stim-manifest.json'), 'utf8'));
     if (
       typeof manifest === 'object' &&
       manifest !== null &&
       'build' in manifest &&
       typeof manifest.build === 'string' &&
       BUILD_ID.test(manifest.build) &&
-      basename(join(dir, '..')) === manifest.build &&
-      realpathSync(join(dir, '..', '..')) === realpathSync(engineRoot)
+      basename(tree) === manifest.build &&
+      dirname(tree) === realpathSync.native(engineRoot)
     ) {
       return manifest.build;
     }
