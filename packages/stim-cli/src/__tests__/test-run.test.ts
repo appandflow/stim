@@ -354,6 +354,7 @@ test.each([
   { label: 'quoted dotted keys', content: '\'build\'."jobs" = 1\n' },
   { label: 'inline table', content: 'build = { jobs = 1 }\n' },
   { label: '[env] RUST_TEST_THREADS', content: '[env]\nRUST_TEST_THREADS = "1"\n' },
+  { label: '[env] RUST_TEST_THREADS.value', content: '[env]\nRUST_TEST_THREADS.value = "1"\n' },
 ])('Cargo keeps build.jobs configured with $label in an ancestor directory', ({ content }) => {
   const root = mkdtempSync(join(tmpdir(), 'stim-cargo-config-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));

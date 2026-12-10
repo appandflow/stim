@@ -322,9 +322,9 @@ const CARGO_BUILD_INLINE_JOBS = new RegExp(
 );
 const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
 const CARGO_JOBS_KEY = new RegExp(`^\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
-const CARGO_ENV_DOTTED_LIMIT = new RegExp(`^\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*=`, 'm');
+const CARGO_ENV_DOTTED_LIMIT = new RegExp(`^\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`, 'm');
 const CARGO_ENV_INLINE_LIMIT = new RegExp(
-  `^\\s*${TOML_ENV_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_CARGO_ENV_VAR}\\s*=`,
+  `^\\s*${TOML_ENV_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`,
   'm',
 );
 const CARGO_ENV_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_ENV_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
@@ -332,7 +332,7 @@ const CARGO_ENV_SUBTABLE = new RegExp(
   `^\\s*\\[\\s*${TOML_ENV_KEY}\\s*\\.\\s*${TOML_CARGO_ENV_VAR}\\s*\\](?:\\s*(?:#.*)?)?$`,
   'm',
 );
-const CARGO_ENV_VAR_KEY = new RegExp(`^\\s*${TOML_CARGO_ENV_VAR}\\s*=`, 'm');
+const CARGO_ENV_VAR_KEY = new RegExp(`^\\s*${TOML_CARGO_ENV_VAR}\\s*(?:=|\\.)`, 'm');
 const NEXTEST_TEST_THREADS_KEY = `(?:test-threads|"test-threads"|'test-threads')`;
 const NEXTEST_TEST_THREADS = new RegExp(`(?:^\\s*|[.{,]\\s*)${NEXTEST_TEST_THREADS_KEY}\\s*=`);
 

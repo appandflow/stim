@@ -418,6 +418,7 @@ async function runResolvedTest(
   const parent = env.STIM_TEST_RUN;
   const nested = parent !== undefined && heldTestRun(parent);
   const root = findServerWorkspace(cwd)?.root ?? null;
+  const unavailable = localUnavailability(context, run);
   // @ref LLP 0020#test-runs-on-a-worker -- loaded means no free test slot or load at server.maxLoadPerCore
   const placement = testPlacement({
     selected,
@@ -425,7 +426,10 @@ async function runResolvedTest(
     nested,
     services: root !== null && Object.keys(serviceRecords(root)).length > 0,
     bun: () => manager === 'bun' || bunLockfileOnly(dir),
-    saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
+    saturation:
+      placementWord(selected) === 'auto'
+        ? (testSaturation() ?? (unavailable && kind ? `${kind} (${unavailable})` : null))
+        : null,
   });
   if (placement.where === 'refused')
     return {
@@ -460,7 +464,6 @@ async function runResolvedTest(
     if (!(remote.unapproved && placementWord(selected) === 'auto'))
       note(context, `no remote machine took the test run (${remote.failure}); running here`);
   }
-  const unavailable = localUnavailability(context, run);
   if (unavailable && kind) {
     if (!allowLocalSkip) {
       return {
