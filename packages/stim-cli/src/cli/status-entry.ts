@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -16,9 +16,9 @@ const BUILD_ID = /^[0-9a-f]{12}$/;
 
 /**
  * This dist's build id, as `stimBuildId` computes it: the 12-hex build recorded in its engine-store manifest when
- * sealed, else the first 12 hex of the sha256 over its `*.mjs` names and bytes.
+ * sealed directly under `engineRoot`, else the first 12 hex of the sha256 over its `*.mjs` names and bytes.
  */
-function buildId(dir: string): string | null {
+function buildId(dir: string, engineRoot: string): string | null {
   if (!statSync(dir).isDirectory()) return null;
   try {
     const manifest: unknown = JSON.parse(readFileSync(join(dir, '..', '.stim-manifest.json'), 'utf8'));
@@ -28,7 +28,8 @@ function buildId(dir: string): string | null {
       'build' in manifest &&
       typeof manifest.build === 'string' &&
       BUILD_ID.test(manifest.build) &&
-      basename(join(dir, '..')) === manifest.build
+      basename(join(dir, '..')) === manifest.build &&
+      realpathSync(join(dir, '..', '..')) === realpathSync(engineRoot)
     ) {
       return manifest.build;
     }
@@ -65,7 +66,8 @@ function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
     socketPath = JSON.parse(
       readFileSync(join(configured || join(homedir(), '.stim'), 'run', 'stimd.json'), 'utf8'),
     ).socket;
-    build = buildId(dirname(fileURLToPath(import.meta.url)));
+    const engineRoot = process.env.STIM_ENGINE_ROOT || join(homedir(), '.stim', 'engine');
+    build = buildId(dirname(fileURLToPath(import.meta.url)), engineRoot);
   } catch {
     return Promise.resolve(null);
   }

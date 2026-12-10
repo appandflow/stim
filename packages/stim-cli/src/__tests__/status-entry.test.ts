@@ -151,6 +151,10 @@ test('--json runs the CLI when no stimd runs or a stimd of another build refuses
 });
 
 test('--json sends the same build id as stimBuildId for a manifest-less tree and a sealed tree', async () => {
+  const engine = join(home, 'engine');
+  mkdirSync(engine);
+  vi.stubEnv('STIM_ENGINE_ROOT', engine);
+
   const tree = join(home, 'tree');
   const dist = join(tree, 'dist');
   mkdirSync(dist, { recursive: true });
@@ -159,12 +163,12 @@ test('--json sends the same build id as stimBuildId for a manifest-less tree and
   entry.path = join(dist, 'status.mjs');
   await stimd({ op: 'status', ageMs: 1, status: { environments: [] } });
 
-  const hashed = stimBuildId(dist);
+  const hashed = stimBuildId(dist, engine);
   await main(['node', 'stim', 'status', '--json']);
   expect(requests[0]).toMatchObject({ kind: 'cli', build: hashed });
 
   const recorded = '0123456789ab';
-  const sealed = join(home, recorded);
+  const sealed = join(engine, recorded);
   mkdirSync(join(sealed, 'dist'), { recursive: true });
   writeFileSync(join(sealed, 'dist', 'cli.mjs'), 'export const v = 1;\n');
   writeFileSync(join(sealed, 'dist', 'status.mjs'), 'export {};\n');
@@ -177,5 +181,37 @@ test('--json sends the same build id as stimBuildId for a manifest-less tree and
   stdout = [];
   await main(['node', 'stim', 'status', '--json']);
   expect(requests[0]).toMatchObject({ kind: 'cli', build: recorded });
-  expect(requests[0]).toMatchObject({ kind: 'cli', build: stimBuildId(join(sealed, 'dist')) });
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: stimBuildId(join(sealed, 'dist'), engine) });
+});
+
+test('--json hashes dist when a tree named by its recorded build sits outside STIM_ENGINE_ROOT', async () => {
+  const engine = join(home, 'engine');
+  mkdirSync(engine);
+  vi.stubEnv('STIM_ENGINE_ROOT', engine);
+
+  const recorded = '0123456789ab';
+  const outside = join(home, 'outside', recorded);
+  const dist = join(outside, 'dist');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(join(dist, 'status.mjs'), 'export {};\n');
+  writeFileSync(
+    join(outside, '.stim-manifest.json'),
+    JSON.stringify({ format: 1, build: recorded, version: '1.0.0', engines: '>=22.12.0', schema: 1 }),
+  );
+  entry.path = join(dist, 'status.mjs');
+  await stimd({ op: 'status', ageMs: 1, status: { environments: [] } });
+
+  const before = stimBuildId(dist, engine);
+  expect(before).not.toBe(recorded);
+  await main(['node', 'stim', 'status', '--json']);
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: before });
+
+  writeFileSync(join(dist, 'cli.mjs'), 'export const v = 2;\n');
+  const after = stimBuildId(dist, engine);
+  expect(after).not.toBe(before);
+  requests = [];
+  stdout = [];
+  await main(['node', 'stim', 'status', '--json']);
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: after });
 });
