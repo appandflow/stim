@@ -423,12 +423,43 @@ export function cargoWorkspaceRoot(startDir: string, topDir?: string): string | 
   }
 }
 
-function nextestConfigSetsThreads(startDir: string): boolean {
+function nextestProfile(options: readonly string[], env: NodeJS.ProcessEnv): string {
+  for (let i = 0; i < options.length; i += 1) {
+    const word = options[i] ?? '';
+    if (word.startsWith('--profile=')) return word.slice('--profile='.length) || 'default';
+    if (word === '--profile' || word === '-P') return options[i + 1] || 'default';
+    if (word.startsWith('-P') && word.length > 2) return word.slice(2);
+  }
+  return env.NEXTEST_PROFILE || 'default';
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function nextestConfigSetsThreads(startDir: string, profile: string): boolean {
   const root = cargoWorkspaceRoot(startDir);
   if (!root) return false;
   try {
     const text = readFileSync(join(root, '.config', 'nextest.toml'), 'utf8');
-    return text.split('\n').some((line) => !/^\s*#/.test(line) && NEXTEST_TEST_THREADS.test(line));
+    const active = profile === 'default' ? ['default'] : [profile, 'default'];
+    const profileKey = `(?:${active.map((name) => `${escapeRegExp(name)}|"${escapeRegExp(name)}"|'${escapeRegExp(name)}'`).join('|')})`;
+    const dotted = new RegExp(
+      `^\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*${profileKey}\\s*\\.\\s*${NEXTEST_TEST_THREADS_KEY}\\s*=`,
+    );
+    const header = new RegExp(
+      `^\\s*\\[{1,2}\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*${profileKey}(?:\\s*\\.\\s*(?:overrides|"overrides"|'overrides'))?\\s*\\]{1,2}(?:\\s*(?:#.*)?)?$`,
+      'm',
+    );
+    if (text.split('\n').some((line) => !/^\s*#/.test(line) && dotted.test(line))) return true;
+    return text.split(/(?=^[ \t]*\[)/m).some(
+      (table) =>
+        header.test(table) &&
+        table
+          .split('\n')
+          .slice(1)
+          .some((line) => !/^\s*#/.test(line) && NEXTEST_TEST_THREADS.test(line)),
+    );
   } catch {
     return false;
   }
@@ -465,7 +496,7 @@ function planCargoRun(
     nextest &&
     (options.some((word) => /^--config-file(?:=|$)/.test(word)) ||
       manifestDir === null ||
-      (nextestDir && nextestConfigSetsThreads(nextestDir)))
+      (nextestDir && nextestConfigSetsThreads(nextestDir, nextestProfile(options, env))))
   )
     return unchanged('a nextest config may set test-threads');
 
