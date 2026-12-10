@@ -63,6 +63,7 @@ import {
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { planCriticalDependencies } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
+import { discoveredReads } from '../workspace/discovered-reads.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   clearStoppedOutputs,
@@ -1109,14 +1110,28 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   const pressureIdleMs = Math.min(PRESSURE_IDLE_MS, afterMs);
   const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
     idleMs: pressureIdleMs,
+    refresh: act,
   });
   const dormantTrees = new Set<string>();
+  const reads = discoveredReads(operation?.signal);
+  const dormantByPath = new Map<string, boolean>();
+  const isDormant = async (path: string): Promise<boolean> => {
+    const key = canonicalOrNull(path) ?? path;
+    const cached = dormantByPath.get(key);
+    if (cached !== undefined) return cached;
+    const verdict = !('kept' in (await sourceCheckoutIdle(path, afterMs, 'idle.dormantDays', { operation, reads })));
+    dormantByPath.set(key, verdict);
+    return verdict;
+  };
   for (const { candidate, idleMs } of take) {
     if (idleMs < afterMs) continue;
     await between();
     let dormant = true;
-    for (const key of candidate.keys.filter((entry) => getProject(entry))) {
-      if ('kept' in (await sourceCheckoutIdle(key, afterMs, 'idle.dormantDays', { operation }))) dormant = false;
+    for (const key of new Set([candidate.worktree, ...candidate.keys.filter((entry) => getProject(entry))])) {
+      if (!(await isDormant(key))) {
+        dormant = false;
+        break;
+      }
     }
     if (dormant) dormantTrees.add(candidate.path);
   }

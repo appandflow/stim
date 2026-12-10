@@ -705,7 +705,7 @@ After updating Stim Host, unregister and register the helper again.`,
   Idle linked worktrees' node_modules and ios/Pods
     rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)
     first, then idle 2 minutes, largest private size first in each tier.
-    Kept: main checkout, in use, idle under 2 minutes, no safe saved mark,
+    Kept: main checkout, in use, idle under 2 minutes, no safe dependency mark after the rung refreshed it,
     or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
     Setting idle.dormantDays to 0 turns off rung 10 entirely (both tiers,
