@@ -261,6 +261,8 @@ function localUnavailability(context: StimContext, run: TestRun): string | null 
   return null;
 }
 
+type PlannedRun = TestRun | { kind: TestKind; missing: true };
+
 /**
  * The run that `stim test` asked for: the operands before `--` name kinds, and with no kind named, the words after `--`
  * are the whole command. Without either, the project's detected kinds run.
@@ -269,7 +271,7 @@ function resolveRuns(
   context: StimContext,
   kindWords: string[],
   after: string[],
-): { runs: TestRun[]; explicitKinds: boolean } | { refused: number } {
+): { runs: PlannedRun[]; explicitKinds: boolean } | { refused: number } {
   const { cwd } = context;
   const refuse = (message: string, remedy: string) => ({ refused: refusal(context, 'STIM_BAD_ARG', message, remedy) });
   const named = namedKinds(kindWords);
@@ -305,11 +307,15 @@ function resolveRuns(
       `No test kinds found from ${cwd}: looked for a package.json with a test script or a Cargo.toml.`,
       'Pass the test command after --, for example: stim test -- npx jest',
     );
-  const runs: TestRun[] = [];
+  const runs: PlannedRun[] = [];
   for (const kind of selected) {
     const entry = run.find((each) => each.kind === kind);
-    if (!entry)
-      return refuse(`No ${kind} test kind found from ${cwd}.`, 'Run stim test --list to see the detected kinds.');
+    if (!entry) {
+      if (selected.length === 1)
+        return refuse(`No ${kind} test kind found from ${cwd}.`, 'Run stim test --list to see the detected kinds.');
+      runs.push({ kind, missing: true });
+      continue;
+    }
     runs.push({ kind, argv: entry.argv, dir: entry.cwd, script: entry.script, manager: entry.manager, extra: after });
   }
   for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
@@ -386,9 +392,24 @@ async function runTest(
   const multiple = runs.length > 1;
   const summary: string[] = [];
   let firstFailure = 0;
-  if (multiple) note(context, `plan: ${runs.map(({ kind, argv }) => `${kind} (${argv.join(' ')})`).join(', ')}`);
+  if (multiple)
+    note(
+      context,
+      `plan: ${runs.map((run) => ('missing' in run ? `${run.kind} (not found)` : `${run.kind} (${run.argv.join(' ')})`)).join(', ')}`,
+    );
   for (const run of runs) {
     if (context.signal.aborted) break;
+    if ('missing' in run) {
+      const code = refusal(
+        context,
+        'STIM_BAD_ARG',
+        `No ${run.kind} test kind found from ${context.cwd}.`,
+        'Run stim test --list to see the detected kinds.',
+      );
+      firstFailure ||= code;
+      if (multiple) summary.push(`${run.kind}: failed (not found)`);
+      continue;
+    }
     const started = Date.now();
     if (multiple) note(context, `${run.kind}: starting`);
     const outcome = await runResolvedTest(context, run, !explicitKinds && multiple, ceilingMs, where);

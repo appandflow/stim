@@ -483,6 +483,24 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(rustOnly.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
   }, 60_000);
 
+  test('continues running detected kinds when another named kind is missing from the project', async () => {
+    fakeCargo();
+    rmSync(join(app, 'package.json'));
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+
+    for (const args of [
+      ['js', 'rust'],
+      ['rust', 'js'],
+    ]) {
+      const { code, stdout, stderr } = await start(args, { STIM_TEST_WORKERS: '2' }).done;
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout.trim())).toMatchObject({ argv: ['test'], jobs: '2', threads: '2' });
+      expect(stderr).toContain('STIM_BAD_ARG: No js test kind found');
+      expect(stderr).toContain('js: failed (not found)');
+      expect(stderr).toContain('rust: passed');
+    }
+  }, 60_000);
+
   test.each([
     { args: ['android'], message: 'Stim cannot run the android test kind yet' },
     { args: ['e2e'], message: 'Stim cannot run the e2e-ios, e2e-android test kinds yet' },

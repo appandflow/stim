@@ -183,7 +183,9 @@ same slot formula without altering its arguments, so custom test harnesses
 flags, environment settings, visible Cargo configs that set `build.jobs`, and
 nextest configs that set `test-threads` leave the Rust command unchanged.
 Worker placement resolves the detected Rust runner on the execution host and
-uses that host's environment, as it does for JS.
+uses that host's environment, as it does for JS, except when extra arguments
+are passed after `--`, in which case the worker preserves the runner selected
+by the client so runner-specific flags (such as `--doc`) stay compatible.
 
 ## Test runs on a worker
 
