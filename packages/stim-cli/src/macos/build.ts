@@ -36,6 +36,7 @@ import { createBuildHeadroom } from '../engine/build-headroom-run.ts';
 import { macosDir } from './state.ts';
 import { reidentifyBundle } from './stage.ts';
 import { validateMacosArtifactPlatform } from './artifact-platform.ts';
+import { COMPILATION_CACHE_CORRUPT } from '../cache/compilation-cache-corruption.ts';
 
 export async function buildMacosBundle({
   context,
@@ -261,6 +262,12 @@ export async function buildMacosBundle({
             });
             progress.place(null);
             if (!outcome.ok) {
+              if (outcome.compilationCacheCorrupt !== undefined && namedBuildMachine(buildMachine)) {
+                throw Object.assign(new Error(`${choice.machine}: ${outcome.compilationCacheCorrupt}`), {
+                  code: COMPILATION_CACHE_CORRUPT,
+                  remedy: `Run the same command again. If the message says Stim did not empty the cache on ${choice.machine}, rerun with --remote-build local to build here.`,
+                });
+              }
               refusalReason = outcome.refusalReason;
               failedMachine = outcome.machine ?? failedMachine;
               workerReason = outcome.reason;
@@ -311,6 +318,7 @@ export async function buildMacosBundle({
             throw error;
           }
           throwIfCancelled(signal, 'macOS build');
+          if (error instanceof Error && 'code' in error && error.code === COMPILATION_CACHE_CORRUPT) throw error;
           if (cacheOnly) write(`placement: here (no reusable peer artifact)`);
           else fallBack(error instanceof Error ? error.message : String(error));
         } finally {

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as providers from '@stim-cli/cache';
 import { swiftpmArtifactCache } from '../macos/artifact-cache.ts';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { swiftpmMacosProject } from '../integrations/swiftpm-macos.ts';
 import { makeExecutor } from './_factories.ts';
 import { testContext } from './_context.ts';
 import { runReport } from '../report-runtime.ts';
@@ -60,6 +61,24 @@ test('disabling remote artifact caching keeps local reuse and disables peer inve
   );
   expect(cache).toBeDefined();
   expect(cache?.peer?.()).toBeNull();
+});
+
+test('turning off SwiftPM path mapping does not restore a completed mapped app', async () => {
+  const executor = getExecutor();
+  setExecutor({
+    ...executor,
+    runFileAsync: async (file, args, options) =>
+      file === 'plutil'
+        ? JSON.stringify({ CFBundleIdentifier: 'dev.proof', CFBundleExecutable: 'App' })
+        : executor.runFileAsync(file, args, options),
+  });
+  const project = swiftpmMacosProject(root);
+  const macos = { ...settings.macos, product: build.product, infoPlist: build.infoPlist };
+  const mapped = (await project.prepare(testContext(), { macos })).cache;
+  const unmapped = (await project.prepare(testContext(), { macos, optimizations: { ios: { prefixMapping: false } } }))
+    .cache;
+  assert(mapped && unmapped);
+  expect((await mapped.identity()).key).not.toBe((await unmapped.identity()).key);
 });
 
 test.skipIf(process.platform === 'win32')('a provider hit becomes a managed reusable local cache entry', async () => {

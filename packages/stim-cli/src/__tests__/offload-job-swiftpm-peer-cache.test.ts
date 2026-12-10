@@ -24,7 +24,7 @@ if (mode === 'offer') {
   const area = process.cwd();
   const privateFile = join(area, 'worker-private');
   if (mode === 'build' && !existsSync(privateFile)) writeFileSync(privateFile, 'private-pinned-value');
-  const query = mode === 'build' ? { project: input.project, sourceDigest: input.expectedFingerprint, compat: input.compat, inputs: input.macos.artifactInputs, build: { product: input.macos.product, infoPlist: input.macos.infoPlist, resources: {}, assetCatalog: null } } : input.query;
+  const query = mode === 'build' ? { project: input.project, sourceDigest: input.expectedFingerprint, compat: input.compat, inputs: input.macos.artifactInputs, build: { product: input.macos.product, infoPlist: input.macos.infoPlist, resources: {}, assetCatalog: null, ...(input.optimizations?.prefixMapping ? { prefixMapping: true } : {}) } } : input.query;
   const hash = createHash('sha256').update(JSON.stringify([query, readFileSync(privateFile, 'utf8')])).digest('hex');
   const identity = { hash, key: 'swiftpm-peer-' + hash };
   if (mode === 'swiftpm-artifact') console.log(JSON.stringify({ identity }));
@@ -65,7 +65,7 @@ if (mode === 'offer') {
     sourceDigest: 'a'.repeat(64),
     compat: 1,
     inputs: { complete: true, ignored: [], outputs: [], localFiles: [], environment: [] },
-    build: { product: 'App', infoPlist: 'Info.plist', resources: {}, assetCatalog: null },
+    build: { product: 'App', infoPlist: 'Info.plist', resources: {}, assetCatalog: null, prefixMapping: true },
   };
   try {
     const job = await host.launch({
@@ -80,6 +80,7 @@ if (mode === 'offer') {
         stimBuild: 'b1',
         compat: query.compat,
         cacheArtifact: true,
+        optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping: true },
         macos: { ...query.build, bundleId: 'dev.example.App', artifactInputs: query.inputs },
       },
     });
@@ -104,6 +105,7 @@ if (mode === 'offer') {
       ['builder', 'other-repo', query],
       ['builder', 'app-1', { ...query, sourceDigest: 'b'.repeat(64) }],
       ['builder', 'app-1', { ...query, build: { ...query.build, product: 'Other' } }],
+      ['builder', 'app-1', { ...query, build: { ...query.build, prefixMapping: undefined } }],
     ] as const)
       expect(await host.offer(client, { repo, swiftpmArtifact: changed })).toHaveProperty('result.artifact', null);
     expect(await session.cachedArtifact({ repo: 'app-1', artifact })).toHaveProperty('error.code', 'bad-request');

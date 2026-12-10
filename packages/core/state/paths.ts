@@ -291,12 +291,12 @@ export function discoveryCensusFile(): string {
   return join(maintenanceDir(), 'discovery-census.json');
 }
 
-export function gcLogDir(): string {
-  return join(configDir(), 'gc');
+export function gcLogDir(home: string = configDir()): string {
+  return join(home, 'gc');
 }
 
-export function gcLogFile(): string {
-  return join(gcLogDir(), 'gc.ndjson');
+export function gcLogFile(home?: string): string {
+  return join(gcLogDir(home), 'gc.ndjson');
 }
 
 /** The gc mark of the checkout at the canonical path `root`, one file per root. */

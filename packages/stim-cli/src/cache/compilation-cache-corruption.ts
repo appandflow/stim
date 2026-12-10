@@ -1,5 +1,5 @@
-import { mkdirSync } from 'node:fs';
-import { maintenanceDir } from '@stim-cli/core/state';
+import { dirname } from 'node:path';
+import { gcLogFile, loadConfig } from '@stim-cli/core/state';
 import { emptyCaches, planCacheEmptying } from '../commands/gc/caches.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import type { GcResult } from '../commands/gc/results.ts';
@@ -36,10 +36,15 @@ function recordInMaintenanceLog(
   msg: string,
   fields: Record<string, unknown>,
   cleared: boolean,
+  home?: string,
 ) {
   try {
-    mkdirSync(maintenanceDir(), { recursive: true });
-    const logger = maintenanceLogger(resolveMaintenanceSettings(), `build-${process.pid}`, `${platform} build`);
+    const logger = maintenanceLogger(
+      resolveMaintenanceSettings(loadConfig(home)),
+      `build-${process.pid}`,
+      `${platform} build`,
+      gcLogFile(home),
+    );
     try {
       logger.write(cleared ? 'maintenance_action' : 'maintenance_failure', cleared ? 'info' : 'warn', msg, {
         ...fields,
@@ -61,6 +66,7 @@ export async function clearCorruptCompilationCache(
   { platform = 'ios', manifest }: { platform?: 'ios' | 'macos'; manifest?: string } = {},
 ): Promise<{ code: typeof COMPILATION_CACHE_CORRUPT; message: string; remedy: string }> {
   const { dir, line } = corruption;
+  const home = manifest === undefined ? undefined : dirname(manifest);
   let blocked: string | null;
   try {
     blocked = await emptyCompilationCache(dir, manifest);
@@ -70,7 +76,7 @@ export async function clearCorruptCompilationCache(
   const fields = { target: dir, category: 'compilation-cache', reason: line, ...(blocked ? { blocked } : {}) };
   if (blocked) {
     const message = `The shared compilation cache at ${dir} is corrupt (the compiler reported: ${line}). Stim did not empty it: ${blocked}.`;
-    recordInMaintenanceLog(workspace, platform, message, fields, false);
+    recordInMaintenanceLog(workspace, platform, message, fields, false, home);
     return {
       code: COMPILATION_CACHE_CORRUPT,
       message,
@@ -79,7 +85,7 @@ export async function clearCorruptCompilationCache(
     };
   }
   const message = `The shared compilation cache at ${dir} was corrupt (the compiler reported: ${line}). Stim emptied it.`;
-  recordInMaintenanceLog(workspace, platform, message, fields, true);
+  recordInMaintenanceLog(workspace, platform, message, fields, true, home);
   return {
     code: COMPILATION_CACHE_CORRUPT,
     message,

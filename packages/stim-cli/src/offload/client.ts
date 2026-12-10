@@ -58,7 +58,7 @@ import {
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
 import { configuredProjectPlugins } from '../integrations/projects.ts';
-import type { Optimizations } from '../optimizations.ts';
+import { swiftpmArtifactPrefixMapping, type Optimizations } from '../optimizations.ts';
 import type { Uncertain } from '../fingerprint/key.ts';
 import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
@@ -1209,6 +1209,7 @@ export async function chooseBuildMachine({
           infoPlist: swiftpmArtifact.infoPlist,
           resources: swiftpmArtifact.resources ?? {},
           assetCatalog: swiftpmArtifact.assetCatalog ?? null,
+          ...swiftpmArtifactPrefixMapping(swiftpmArtifact.optimizations),
         },
       })
     : null;
@@ -1424,6 +1425,7 @@ async function peerArtifact(
             infoPlist: request.infoPlist,
             resources: request.resources ?? {},
             assetCatalog: request.assetCatalog ?? null,
+            ...swiftpmArtifactPrefixMapping(request.optimizations),
           },
         }),
       )

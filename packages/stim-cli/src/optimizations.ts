@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
-import { machineSettingValue, type SettingsObject } from '@stim-cli/core/state';
+import { isJsonObject, machineSettingValue, type SettingsObject } from '@stim-cli/core/state';
 
 export interface Optimizations {
   buildCache: boolean;
@@ -17,6 +17,15 @@ export interface Optimizations {
     gradleBuildCache: boolean;
     targetAbiOnly: boolean;
   };
+}
+
+export function swiftpmArtifactPrefixMapping(optimizations: unknown): { prefixMapping?: true } {
+  return isJsonObject(optimizations) &&
+    optimizations.compilationCache === true &&
+    optimizations.swiftCompilationCache !== false &&
+    optimizations.prefixMapping !== false
+    ? { prefixMapping: true }
+    : {};
 }
 
 export interface CompilerCacheFallback {

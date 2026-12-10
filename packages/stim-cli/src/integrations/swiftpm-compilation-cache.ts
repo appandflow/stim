@@ -26,7 +26,7 @@ export async function compileSwiftpm({
   note: (line: string) => void;
   build: (args: string[], onLine?: (line: string) => void) => Promise<unknown>;
 }): Promise<void> {
-  if (optimizations?.compilationCache === false || optimizations?.swiftCompilationCache === false) {
+  if (optimizations?.compilationCache !== true || optimizations.swiftCompilationCache === false) {
     await build([]);
     return;
   }

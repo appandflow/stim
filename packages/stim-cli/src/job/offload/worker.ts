@@ -80,7 +80,7 @@ import {
   type PackageManager,
 } from '../../engine/test-run.ts';
 import { logLines, parseNdjsonText, type NdjsonWriter } from '../../ndjson.ts';
-import type { Optimizations } from '../../optimizations.ts';
+import { swiftpmArtifactPrefixMapping, type Optimizations } from '../../optimizations.ts';
 import { isReleaseConfiguration, podAction } from '../../commands/ios/support.ts';
 import type { AndroidBuildOptions } from '../../offload/client.ts';
 import { workerToolchain } from '../../offload/toolchain.ts';
@@ -1977,6 +1977,7 @@ async function compileMacos(
               infoPlist: options.infoPlist,
               resources: options.resources ?? {},
               assetCatalog: options.assetCatalog ?? null,
+              ...swiftpmArtifactPrefixMapping(job.optimizations),
             },
           }
         : null;

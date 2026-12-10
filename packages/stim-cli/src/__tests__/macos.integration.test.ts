@@ -1646,6 +1646,23 @@ describe('macOS build placement and promotion', () => {
     expect(readFileSync(join(bundle, 'previous'), 'utf8')).toBe('old');
   });
 
+  test('a named worker with a corrupt SwiftPM CAS reports recovery, not pairing instructions', async () => {
+    writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
+    const corruption = 'The shared compilation cache was corrupt. Stim emptied it.';
+    vi.spyOn(offload, 'offloadBuild').mockResolvedValue({
+      ok: false,
+      machine: 'mini',
+      reason: `STIM_COMPILATION_CACHE_CORRUPT: ${corruption}`,
+      compilationCacheCorrupt: corruption,
+    });
+    await expect(build({ buildMachine: 'mini' })).rejects.toMatchObject({
+      code: 'STIM_COMPILATION_CACHE_CORRUPT',
+      message: `mini: ${corruption}`,
+      remedy: expect.stringContaining('Run the same command again'),
+    });
+    expect(localBuilds).toBe(0);
+  });
+
   it.each(['no-machine', 'worker-failed', 'bad-bundle', 'verification-failed'])(
     'falls back after %s, retaining the previous bundle until local staging succeeds',
     async (failure) => {

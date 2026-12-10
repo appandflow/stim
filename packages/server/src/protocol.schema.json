@@ -6297,6 +6297,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "prefixMapping": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -6409,6 +6413,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "prefixMapping": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

@@ -84,6 +84,26 @@ test('a cache path Stim never registered is left alone', async () => {
   expect(readdirSync(other)).toEqual(['keep']);
 });
 
+test('worker recovery records a cleared shared cache in the host GC log', async () => {
+  const workerHostHome = join(home, 'worker-host');
+  const workerCache = sharedCompilationCache(workerHostHome);
+  const manifest = join(workerHostHome, 'caches.json');
+  mkdirSync(workerCache, { recursive: true });
+  writeFileSync(join(workerCache, 'damaged'), 'x');
+  register({ dir: workerCache, prune: 'atomic' }, manifest);
+
+  const result = await clearCorruptCompilationCache({ dir: workerCache, line: LINE }, project, {
+    platform: 'macos',
+    manifest,
+  });
+
+  expect(result.message).toContain('Stim emptied it');
+  expect(readdirSync(workerCache)).toEqual([]);
+  expect(records(gcLogFile(workerHostHome))).toEqual([
+    expect.objectContaining({ target: workerCache, event: 'maintenance_action', via: 'macos build' }),
+  ]);
+});
+
 test.skipIf(process.platform === 'win32')(
   'worker recovery cannot empty the host home via a registered cache symlink',
   async () => {

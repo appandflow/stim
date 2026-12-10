@@ -20,8 +20,14 @@ test('malformed and escaping queries cannot reach a worker private-input check',
     { ...query, build: { ...query.build, infoPlist: '/outside' } },
     { ...query, build: { ...query.build, resources: { '../outside': 'assets' } } },
     { ...query, build: { ...query.build, assetCatalog: '../../outside' } },
+    { ...query, build: { ...query.build, prefixMapping: false } },
   ])
     expect(swiftpmArtifactQuery(invalid)).toBeNull();
+});
+
+test('a peer query preserves the mapped build choice', () => {
+  const mapped = { ...query, build: { ...query.build, prefixMapping: true } };
+  expect(swiftpmArtifactQuery(mapped)).toEqual(mapped);
 });
 
 test('a query with a build compatibility version carries it instead of the Stim build', () => {

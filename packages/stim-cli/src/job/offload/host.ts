@@ -117,6 +117,7 @@ import { foreignDescendants } from './descendants.ts';
 import { groupProcesses, jobLog, keepTail, serviceLine, type CancelReason } from './job-record.ts';
 import { outputLine, silenceText } from '../../offload/output-silence.ts';
 import { COMPILATION_CACHE_CORRUPT } from '../../cache/compilation-cache-corruption.ts';
+import { swiftpmArtifactPrefixMapping } from '../../optimizations.ts';
 
 const DIGEST_BYTES = 32;
 const MAX_MANIFEST_FILES = 200_000;
@@ -392,6 +393,7 @@ function macosBuildOptions(
             infoPlist: options.infoPlist,
             resources: options.resources ?? {},
             assetCatalog: options.assetCatalog ?? null,
+            ...swiftpmArtifactPrefixMapping(params.optimizations),
           },
         });
   if (options.artifactInputs !== undefined && !artifactQuery)
@@ -1024,6 +1026,7 @@ export class BuildHost {
         infoPlist: options.infoPlist,
         resources: options.resources ?? {},
         assetCatalog: options.assetCatalog ?? null,
+        ...swiftpmArtifactPrefixMapping(job.optimizations),
       },
     });
     const identity = { fingerprint: metadata.identity.hash, cacheKey: metadata.identity.key };
