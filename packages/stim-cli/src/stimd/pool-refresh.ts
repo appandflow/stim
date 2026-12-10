@@ -118,11 +118,13 @@ export function refreshPoolWaiters(
     checks = 0;
     reported = false;
     awake = 0;
+    lastBeat = now();
     postPoolBurst(threads, () => {
       left--;
       checks = 0;
       reported = false;
       awake = 0;
+      lastBeat = now();
     });
   }, intervalMs);
   timer.unref();
