@@ -3,48 +3,32 @@ import StimKit
 import Testing
 
 struct StimHostPermissionsTests {
-  @Test func parsesValidPermissionJSONAndRejectsInvalidPayloads() {
-    #expect(
-      StimHostPermissions.parsePermissions(Data(#"{"screenRecording":true,"accessibility":true}"#.utf8))
-        == .init(screenRecording: true, accessibility: true))
-    #expect(
-      StimHostPermissions.parsePermissions(Data(#"{"screenRecording":false,"accessibility":true}"#.utf8))
-        == .init(screenRecording: false, accessibility: true))
-    #expect(
-      StimHostPermissions.parsePermissions(Data(#"{"screenRecording":true,"accessibility":false}"#.utf8))
-        == .init(screenRecording: true, accessibility: false))
-    #expect(
-      StimHostPermissions.parsePermissions(Data(#"{"screenRecording":false,"accessibility":false}"#.utf8))
-        == .init(screenRecording: false, accessibility: false))
-    #expect(StimHostPermissions.parsePermissions(Data(#"{"screenRecording":true}"#.utf8)) == nil)
-    #expect(StimHostPermissions.parsePermissions(Data(#"{"screenRecording":"yes","accessibility":false}"#.utf8)) == nil)
-    #expect(StimHostPermissions.parsePermissions(Data("not json".utf8)) == nil)
-    #expect(StimHostPermissions.parsePermissions(Data()) == nil)
-  }
+  @Test func classifiesServerPermissionOwnerFromHealthHostAndOwnership() {
+    let releaseApp = URL(fileURLWithPath: "/Users/me/Applications/Stim Host.app")
+    let devApp = URL(fileURLWithPath: "/Applications/Stim Host Dev.app")
+    let lookup: (String) -> URL? = { name in
+      switch name {
+      case "Stim Host": return releaseApp
+      case "Stim Host Dev": return devApp
+      default: return nil
+      }
+    }
 
-  @Test func classifiesServerPermissionOwner() {
-    let releaseExec = "/Users/me/Applications/Stim Host.app/Contents/MacOS/stim-host"
-    let devExec = "/Applications/Stim Host Dev.app/Contents/MacOS/stim-host"
-
-    #expect(ServerPermissionOwner.classify(serverOwned: true, parentExecutablePath: nil) == .desktop)
-    #expect(ServerPermissionOwner.classify(serverOwned: true, parentExecutablePath: releaseExec) == .desktop)
+    let releaseHost = ServerHealth.HostApp(name: "Stim Host", screenRecording: false, accessibility: false)
+    let devHost = ServerHealth.HostApp(name: "Stim Host Dev", screenRecording: true, accessibility: false)
+    let missingHost = ServerHealth.HostApp(name: "Other Host", screenRecording: false, accessibility: false)
 
     #expect(
-      ServerPermissionOwner.classify(serverOwned: false, parentExecutablePath: releaseExec)
-        == .stimHost(appURL: URL(fileURLWithPath: "/Users/me/Applications/Stim Host.app")))
+      ServerPermissionOwner.classify(serverOwned: false, host: releaseHost, appURL: lookup)
+        == .stimHost(name: "Stim Host", appURL: releaseApp))
     #expect(
-      ServerPermissionOwner.classify(serverOwned: false, parentExecutablePath: devExec)
-        == .stimHost(appURL: URL(fileURLWithPath: "/Applications/Stim Host Dev.app")))
-
-    #expect(ServerPermissionOwner.classify(serverOwned: false, parentExecutablePath: nil) == .external)
-    #expect(ServerPermissionOwner.classify(serverOwned: false, parentExecutablePath: "") == .external)
-    #expect(ServerPermissionOwner.classify(serverOwned: false, parentExecutablePath: "/usr/local/bin/node") == .external)
+      ServerPermissionOwner.classify(serverOwned: true, host: devHost, appURL: lookup)
+        == .stimHost(name: "Stim Host Dev", appURL: devApp))
     #expect(
-      ServerPermissionOwner.classify(
-        serverOwned: false, parentExecutablePath: "/Applications/Other.app/Contents/MacOS/stim-host") == .external)
-    #expect(
-      ServerPermissionOwner.classify(
-        serverOwned: false, parentExecutablePath: "/Applications/Stim Host.app/Contents/MacOS/other") == .external)
+      ServerPermissionOwner.classify(serverOwned: false, host: missingHost, appURL: lookup)
+        == .stimHost(name: "Other Host", appURL: nil))
+    #expect(ServerPermissionOwner.classify(serverOwned: true, host: nil, appURL: lookup) == .desktop)
+    #expect(ServerPermissionOwner.classify(serverOwned: false, host: nil, appURL: lookup) == .external)
   }
 
   @Test func buildsOpenLaunchRequestSoStimHostHasLaunchdParent() {
@@ -54,35 +38,45 @@ struct StimHostPermissionsTests {
     #expect(request.arguments == ["-n", "-a", appURL.path, "--args", "request-permissions"])
   }
 
-  @Test func locatesInstalledAppAndProbesExecutable() async throws {
+  @Test func locatesOnlyAllowlistedExecutableStimHostBundles() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("stim-host-tests-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let userApps = root.appendingPathComponent("user-apps")
     let systemApps = root.appendingPathComponent("system-apps")
-    let devApp = userApps.appendingPathComponent("Stim Host Dev.app")
-    let releaseApp = systemApps.appendingPathComponent("Stim Host.app")
+    let userRelease = userApps.appendingPathComponent("Stim Host.app")
+    let systemRelease = systemApps.appendingPathComponent("Stim Host.app")
+    let userDev = userApps.appendingPathComponent("Stim Host Dev.app")
+    let arbitraryApp = userApps.appendingPathComponent("Other Host.app")
 
-    func writeHost(at appURL: URL, script: String, executable: Bool = true) throws {
+    func writeHost(at appURL: URL, executable: Bool = true) throws {
       let binary = StimHostPermissions.executableURL(for: appURL)
       try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(script.utf8).write(to: binary)
+      try Data("#!/bin/sh\nexit 0\n".utf8).write(to: binary)
       try FileManager.default.setAttributes([.posixPermissions: executable ? 0o755 : 0o644], ofItemAtPath: binary.path)
     }
 
-    try writeHost(at: releaseApp, script: "#!/bin/sh\nprintf '{\"screenRecording\":false,\"accessibility\":true}\\n'\n")
-    #expect(StimHostPermissions.installedAppURL(searchDirectories: [userApps, systemApps]) == releaseApp)
+    try writeHost(at: systemRelease)
+    try writeHost(at: userDev, executable: false)
+    try writeHost(at: arbitraryApp)
 
-    try writeHost(
-      at: devApp, script: "#!/bin/sh\nprintf '{\"screenRecording\":true,\"accessibility\":false}\\n'\n", executable: false)
-    #expect(StimHostPermissions.installedAppURL(searchDirectories: [userApps, systemApps]) == releaseApp)
+    #expect(
+      StimHostPermissions.installedAppURL(named: "Stim Host", searchDirectories: [userApps, systemApps])
+        == systemRelease)
+    #expect(
+      StimHostPermissions.installedAppURL(named: "Stim Host Dev", searchDirectories: [userApps, systemApps]) == nil)
 
-    try writeHost(
-      at: devApp, script: "#!/bin/sh\nprintf '{\"screenRecording\":true,\"accessibility\":false}\\n'\n", executable: true)
-    #expect(StimHostPermissions.installedAppURL(searchDirectories: [userApps, systemApps]) == devApp)
+    try writeHost(at: userRelease)
+    try writeHost(at: userDev, executable: true)
+    #expect(
+      StimHostPermissions.installedAppURL(named: "Stim Host", searchDirectories: [userApps, systemApps])
+        == userRelease)
+    #expect(
+      StimHostPermissions.installedAppURL(named: "Stim Host Dev", searchDirectories: [userApps, systemApps]) == userDev)
 
-    let status = await StimHostPermissions.probe(appURL: devApp)
-    #expect(status == .init(screenRecording: true, accessibility: false))
-    #expect(StimHostPermissions.displayName(for: devApp) == "Stim Host Dev")
-    #expect(StimHostPermissions.displayName(for: releaseApp) == "Stim Host")
+    #expect(
+      StimHostPermissions.installedAppURL(named: "Other Host", searchDirectories: [userApps, systemApps]) == nil)
+    #expect(
+      StimHostPermissions.installedAppURL(named: "../Stim Host", searchDirectories: [userApps, systemApps]) == nil)
+    #expect(StimHostPermissions.installedAppURL(named: "", searchDirectories: [userApps, systemApps]) == nil)
   }
 }

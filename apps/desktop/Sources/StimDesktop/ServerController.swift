@@ -79,6 +79,7 @@ final class ServerController: ObservableObject {
         if case .running = oldValue {} else { reloadDevices() }
       } else {
         hasDeviceList = false
+        NativeViewerPermissions.shared.updateServerHealth(nil, owned: false, netPort: nil)
       }
     }
   }
@@ -443,7 +444,7 @@ final class ServerController: ObservableObject {
 
   private func use(_ record: StimdRecord, owned: Bool) {
     self.record = record
-    NativeViewerPermissions.shared.updateServerOwner(serverOwned: owned, stimdPid: record.pid)
+    NativeViewerPermissions.shared.updateServerHealth(nil, owned: owned, netPort: nil)
     state = .running(ServerHealth(record: record, stimHome: stimHome), owned: owned)
     guard !owned, !(EngineLaunch.resolve(environment: settingsEnvironment)?.isDevelopment ?? false) else { return }
     engine = EngineNeed.decide(
@@ -555,13 +556,16 @@ final class ServerController: ObservableObject {
       case .ready(let health):
         state = .running(health, owned: owned)
         if health.nativeViewerOpened == true {
-          NativeViewerPermissions.shared.remoteViewerOpened(serverOwned: owned, stimdPid: found.pid)
+          NativeViewerPermissions.shared.remoteViewerOpened(health: health, owned: owned, netPort: port)
+        } else {
+          NativeViewerPermissions.shared.updateServerHealth(health, owned: owned, netPort: port)
         }
       case .notReady(let startup, _):
         state = .notReady(startup, owned: owned)
       case nil:
         netPort = nil
         state = .running(ServerHealth(record: found, stimHome: stimHome), owned: owned)
+        NativeViewerPermissions.shared.updateServerHealth(nil, owned: owned, netPort: nil)
       }
     }
   }

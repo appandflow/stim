@@ -98,8 +98,8 @@ struct NativeViewerPermissionsView: View {
       if isStimHost {
         Banner(tone: .info, icon: "info.circle") {
           Text(
-            "Phone and remote viewing runs through \(permissions.targetDisplayName), which needs its own macOS permissions separately from Stim Desktop."
-          )
+            PhoneApp.Copy.stimHostPermissionsBanner(
+              hostName: permissions.targetDisplayName, phoneApp: FeatureFlags.isEnabled(.phoneApp)))
         }
       } else if permissions.serverOwner == .external {
         Banner(tone: .warning, icon: "exclamationmark.triangle") {
@@ -112,17 +112,17 @@ struct NativeViewerPermissionsView: View {
   }
 
   private var screenPermissionUse: String {
+    let phoneApp = FeatureFlags.isEnabled(.phoneApp)
     if isStimHost {
-      return
-        "Lets \(permissions.targetDisplayName) stream macOS app windows to your paired phone and remote viewers."
+      return PhoneApp.Copy.stimHostScreenPermissionUse(hostName: permissions.targetDisplayName, phoneApp: phoneApp)
     }
-    return PhoneApp.Copy.screenPermissionUse(phoneApp: FeatureFlags.isEnabled(.phoneApp))
+    return PhoneApp.Copy.screenPermissionUse(phoneApp: phoneApp)
   }
 
   private var controlPermissionUse: String {
     if isStimHost {
-      return
-        "Lets \(permissions.targetDisplayName) click, scroll and type in the app's window, and bring it forward for phone and remote viewers."
+      return PhoneApp.Copy.stimHostControlPermissionUse(
+        hostName: permissions.targetDisplayName, phoneApp: FeatureFlags.isEnabled(.phoneApp))
     }
     return "Lets you click, scroll and type in the app's window, and bring it forward."
   }
@@ -164,12 +164,11 @@ struct NativeViewerPermissionsView: View {
   }
 
   private var doneDetail: String {
+    let phoneApp = FeatureFlags.isEnabled(.phoneApp)
     if isStimHost {
-      return allGranted
-        ? "Reconnect the phone or remote viewer to start streaming."
-        : "Allow the missing access any time from Settings > Connections or System Settings, then reconnect the phone or remote viewer."
+      return PhoneApp.Copy.stimHostPermissionDone(allowed: allGranted, phoneApp: phoneApp)
     }
-    return PhoneApp.Copy.screenPermissionDone(allowed: allGranted, phoneApp: FeatureFlags.isEnabled(.phoneApp))
+    return PhoneApp.Copy.screenPermissionDone(allowed: allGranted, phoneApp: phoneApp)
   }
 
   private func resultLine(_ title: String, granted: Bool) -> some View {

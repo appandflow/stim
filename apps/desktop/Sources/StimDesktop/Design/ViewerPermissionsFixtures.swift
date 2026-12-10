@@ -19,8 +19,8 @@
       case .stimHost:
         NativeViewerPermissions(
           screenRecording: false, accessibility: false,
-          target: .stimHost(Self.stimHostURL),
-          serverOwner: .stimHost(appURL: Self.stimHostURL))
+          target: .stimHost(name: "Stim Host", appURL: Self.stimHostURL),
+          serverOwner: .stimHost(name: "Stim Host", appURL: Self.stimHostURL))
       }
     }
   }
