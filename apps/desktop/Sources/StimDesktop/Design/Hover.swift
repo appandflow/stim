@@ -5,9 +5,11 @@ struct HoverFill: View {
   var radius: CGFloat = Radius.chip
   var hovering: Bool
   var selected = false
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    RoundedRectangle(cornerRadius: radius).fill(selected ? Palette.selection : HoverTint.color(hovering: hovering))
+    RoundedRectangle(cornerRadius: radius)
+      .fill(selected ? Palette.selection : HoverTint.color(hovering: hovering, dark: scheme == .dark))
   }
 }
 

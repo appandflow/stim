@@ -59,6 +59,7 @@ struct PairedSidebarSection: View {
             ) {
               PairedProjectRow(summary: tree.summary, selected: selection == projectItem)
             }
+            .id(projectItem)
             if projectExpanded.wrappedValue {
               rows(tree.entries, subtitle: nil, indent: SidebarLayout.nestedIndent)
             }
@@ -90,7 +91,7 @@ struct PairedSidebarSection: View {
     }
   }
 
-  private static func workspaces(_ entry: SidebarEntry) -> [Workspace] {
+  static func workspaces(_ entry: SidebarEntry) -> [Workspace] {
     switch entry {
     case .workspace(let env): return [env]
     case .worktreeGroup(let page): return page.apps

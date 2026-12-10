@@ -27,12 +27,7 @@ struct SidebarWorktreeRow: View {
           .contextMenu { menu }
       }
     } else {
-      let isHidden = prefs.hiddenWorkspaces.contains(.archivedGroup(archives))
-      row.contextMenu {
-        Button(isHidden ? "Unhide" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
-          prefs.setHidden(!isHidden, archives: archives.map(\.id))
-        }
-      }
+      row
     }
   }
 
