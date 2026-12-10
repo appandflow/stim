@@ -1061,7 +1061,7 @@ describe('macOS build placement and promotion', () => {
       });
     });
 
-    test('local stim macos emits the argent note on stderr and keeps --json stdout pure JSON', async () => {
+    test('local stim macos prints the native agent-device command and the argent note on stderr', async () => {
       const mocked = getExecutor();
       resetExecutor();
       const app = await ownedProcess();
@@ -1116,7 +1116,12 @@ describe('macOS build placement and promotion', () => {
         stderr.length = 0;
         await runCli(macosCommand, ['--remote-build', 'local', '--json'], { version: '0.0.0' });
         expect(stdout).toHaveLength(1);
-        expect(JSON.parse(stdout[0] ?? '')).toMatchObject({ platform: 'macos', product: 'Sample' });
+        const payload = JSON.parse(stdout[0] ?? '');
+        expect(payload).toMatchObject({ platform: 'macos', product: 'Sample' });
+        const hint = stderr.find((line) => line.includes('agent-device open'));
+        expect(hint).toContain('AGENT_DEVICE_MACOS_APP_BACKEND=native');
+        expect(hint).toContain(`AGENT_DEVICE_STATE_DIR='${payload.agentDevice.stateDir}'`);
+        expect(hint).toContain(`agent-device open '${payload.bundleId}' --platform macos --surface app`);
         expect(stderr.join('\n')).toContain(
           'iOS and Android devices only; macOS apps use agent-device (stim guide macos)',
         );

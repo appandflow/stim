@@ -1,5 +1,5 @@
 export default {
-  summary: 'Swift Package macOS Debug apps: owned bundle, logs, local window viewing, and --remote on another Mac',
+  summary: 'macOS apps (SwiftPM or plugin): owned bundles, local control, and --remote',
   body: () => `MACOS: SWIFT PACKAGE DEVELOPMENT PROTOTYPE
 
 If Stim is not installed globally, replace stim with npx stim.
@@ -12,10 +12,10 @@ Package.swift:
   stim macos              # SwiftPM Debug build, then launch
   stim stop               # stop this workspace's owned app
 
-Success prints "Started <product> (pid <n>)." and an agent-device line with
-AGENT_DEVICE_STATE_DIR. With --json it prints one launch record: platform,
-product, launchId, build, bundleId, displayName and agentDevice.stateDir. A
-failed build launches nothing; read it with stim logs --source build. Do not
+A local launch prints "Started <product> (pid <n>)." and an agent-device
+command. --json prints one launch record: platform, product, launchId, build,
+bundleId, displayName and agentDevice.stateDir. A failed build launches nothing;
+read it with stim logs --source build. Do not
 build or launch the app with swift build, swift run, xcodebuild or open: they
 skip the owned bundle, its logs and stim stop. When .stim.json lacks
 macos.product or macos.infoPlist, stim macos refuses; set them as below.
@@ -61,12 +61,11 @@ directory when there is no git root, so ../ can reach other files in the
 repository. A source directory cannot contain symbolic links. Custom packaging
 scripts are not run and extra executables are not built.
 
-A folder a project plugin builds for macOS (plugins setting; stim guide api),
-such as a Godot game with the godot plugin on, builds with the plugin's declared
-export instead: stim macos takes the .app it wrote, renames and signs it as
-above and launches it with the same logs and stop. It builds here, uncached
-(--remote-build remote-only or a machine refuses); --remote places the app (ON
-ANOTHER MAC), where it runs without its entitlements and hardened runtime.
+For a macOS project plugin (stim guide api), stim macos renames and signs the
+.app it exports, then launches it with the same logs and stop. For Godot export
+setup, read stim guide lifecycle godot before building. Plugin builds run here,
+uncached; --remote-build remote-only or a named machine refuses. --remote runs
+the app without its entitlements or hardened runtime (ON ANOTHER MAC).
 
 EACH RUN
 
@@ -198,17 +197,16 @@ here. Placement and failure reasons are in build logs.
 
 AGENT ACTIONS
 
-Launch through stim macos first. For a local launch, use the printed agent-device
-command once LaunchServices lists the app. If Stim warns the app is still unlisted,
-wait before opening it. Use agentDevice.stateDir and the isolated bundleId from
-the launch JSON or status --json if assembling the command yourself.
+After a local stim macos launch, use the printed agent-device command. If
+LaunchServices has not listed the app yet, wait before opening it. To assemble
+the command, use agentDevice.stateDir and the isolated bundleId from the launch
+or status JSON.
 
-Use the same AGENT_DEVICE_STATE_DIR for every action, and keep the same --session
-if you specify one. A state directory assignment in front of a command applies
-only to that invocation:
+For every local action, set AGENT_DEVICE_MACOS_APP_BACKEND=native to avoid
+XCTest. Use the same AGENT_DEVICE_STATE_DIR and any --session throughout:
 
-  AGENT_DEVICE_STATE_DIR='<stateDir>' agent-device open <bundleId> --platform macos --surface app --foreground
-  AGENT_DEVICE_STATE_DIR='<stateDir>' agent-device click <ref> --settle
+  AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='<stateDir>' agent-device open <bundleId> --platform macos --surface app --foreground
+  AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='<stateDir>' agent-device click <ref> --settle
   stim logs --source agent
 
 For a --remote launch, use the command and connection settings in ON ANOTHER

@@ -61,17 +61,17 @@ diagnose a toolchain problem. A worktree check belongs in the linked worktree.
 Warm, start and native builds run project code. If stim on PATH is not the
 installation you intend to use, fix PATH.
 
-Then choose the guide for the app or task. Read only the matching route.
+Read the route for your app or task.
 
 | App or task | Read |
 | --- | --- |
 | Expo or bare React Native | stim guide agent react-native |
 | Native iOS Xcode project or workspace | stim guide lifecycle native-ios |
 | Native Android Gradle app | stim guide lifecycle native-android |
-| Swift Package macOS app | stim guide macos |
+| macOS app (SwiftPM or plugin) | stim guide macos |
 | Exact iOS app (exact.mjs next to app.json) | stim guide lifecycle exact-ios |
 | NitroUI app (nitro-ui-core in package.json) | stim guide lifecycle nitro-ui |
-| Godot game (project.godot) | stim guide lifecycle godot |
+| Godot setup or Android (project.godot) | stim guide lifecycle godot |
 | Web app in owned Chrome, or drive its page | stim guide web |
 | Drive a mobile app, choose a slot, or resume a session | stim guide agent device |
 | Hosted iOS simulator | stim guide lifecycle hosted-ios |
