@@ -144,7 +144,11 @@ struct CapacitySection: View {
       VStack(alignment: .leading, spacing: Space.xxs) {
         switch holder.owner {
         case .workspace(let path):
-          Text(status.names(ofPath: path).title).font(.stim(.body, weight: .semibold)).lineLimit(1)
+          let resolved = BuildSlotHolder.resolvedWorkspacePath(
+            path,
+            in: status.payload?.environments ?? [],
+            unprovisioned: status.payload?.unprovisionedWorktrees ?? [])
+          Text(status.names(ofPath: resolved).title).font(.stim(.body, weight: .semibold)).lineLimit(1)
         case .client(let client):
           Text("Offloaded for \(client)").font(.stim(.body, weight: .semibold)).lineLimit(1)
         case .unresolved:

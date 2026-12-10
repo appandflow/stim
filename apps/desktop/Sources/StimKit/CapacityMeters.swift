@@ -121,6 +121,35 @@ extension BuildSlotHolder {
     if let client { return .client(client) }
     return .unresolved
   }
+
+  /// The exact registered workspace or deepest registered ancestor containing `path`, else `path` itself.
+  public static func resolvedWorkspacePath(
+    _ path: String, in environments: [Workspace], unprovisioned: [UnprovisionedWorktree] = []
+  ) -> String {
+    let target = trimTrailingSeparators(path)
+    var best: (path: String, length: Int)?
+    for candidate in environments.map(\.path) + unprovisioned.map(\.path) {
+      let normalized = trimTrailingSeparators(candidate)
+      if pathMatchesOrContains(target, ancestor: normalized), best == nil || normalized.count > best!.length {
+        best = (candidate, normalized.count)
+      }
+    }
+    return best?.path ?? path
+  }
+
+  private static func trimTrailingSeparators(_ path: String) -> String {
+    var result = path
+    while result.count > 1, result.hasSuffix("/") || result.hasSuffix("\\") {
+      result.removeLast()
+    }
+    return result
+  }
+
+  private static func pathMatchesOrContains(_ path: String, ancestor: String) -> Bool {
+    if path == ancestor { return true }
+    if ancestor == "/" { return path.hasPrefix("/") }
+    return path.hasPrefix(ancestor + "/") || path.hasPrefix(ancestor + "\\")
+  }
 }
 
 extension DeviceSlots {

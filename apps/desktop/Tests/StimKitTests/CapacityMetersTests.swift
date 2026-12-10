@@ -104,4 +104,31 @@ import Testing
     #expect(full.meters == [CapacityMeter(kind: .tests, label: "Tests", value: "2 / 2", isFull: true, reason: nil)])
     #expect(full.tests?.holders.map(\.owner) == [.workspace("/Users/dev/app"), .client("dev-macbook")])
   }
+
+  @Test func slotHolderResolvesDeepestRegisteredAncestorForSubdirectoryRuns() throws {
+    let status = try JSONDecoder().decode(
+      StatusPayload.self,
+      from: Data(
+        #"{"environments":[{"path":"/Users/dev/my-app","live":false,"memoryMb":0,"warnings":[],"issues":[]},{"path":"/Users/dev/my-app/packages/core","live":false,"memoryMb":0,"warnings":[],"issues":[]}],"unprovisionedWorktrees":[{"path":"/Users/dev/other/.worktrees/feat-rust","branch":"feat/rust"}]}"#
+          .utf8))
+    let envs = status.environments
+    let unprovisioned = status.unprovisionedWorktrees ?? []
+
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app/tests", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/my-app")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app/tests/", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/my-app")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath(
+        "/Users/dev/my-app/packages/core/src", in: envs, unprovisioned: unprovisioned) == "/Users/dev/my-app/packages/core")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath(
+        "/Users/dev/other/.worktrees/feat-rust/crates/cli", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/other/.worktrees/feat-rust")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app-other/tests", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/my-app-other/tests")
+  }
 }

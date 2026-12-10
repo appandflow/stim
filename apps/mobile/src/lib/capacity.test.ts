@@ -172,4 +172,40 @@ describe('testHolderRows', () => {
       { platform: null, title: 'Unresolved claim', subtitle: 'Slot 3' },
     ]);
   });
+
+  it('resolves the deepest registered ancestor when stim test runs from a subdirectory', () => {
+    const baseEnv = status.environments[0]!;
+    const subStatus: StatusPayload = {
+      ...status,
+      environments: [
+        { ...baseEnv, path: '/dev/my-app', checkout: '/dev/my-app', worktree: null },
+        { ...baseEnv, path: '/dev/my-app/packages/core', checkout: '/dev/my-app/packages/core', worktree: null },
+      ],
+      unprovisionedWorktrees: [
+        { path: '/dev/other/.worktrees/feat-rust', branch: 'feat/rust', repository: '/dev/other' },
+      ],
+    };
+    const rows = testHolderRows(
+      {
+        ...capacity,
+        tests: {
+          max: 4,
+          inUse: 4,
+          holders: [
+            { slot: 0, workspace: '/dev/my-app/tests', client: null, since: null },
+            { slot: 1, workspace: '/dev/my-app/packages/core/src/', client: null, since: null },
+            { slot: 2, workspace: '/dev/other/.worktrees/feat-rust/crates/cli', client: null, since: null },
+            { slot: 3, workspace: '/dev/my-app-other/tests', client: null, since: null },
+          ],
+        },
+      },
+      subStatus,
+    );
+    expect(rows).toMatchObject([
+      { title: 'my-app', subtitle: 'Slot 0' },
+      { title: 'core', subtitle: 'Slot 1' },
+      { title: 'feat/rust', subtitle: 'Slot 2' },
+      { title: 'tests', subtitle: 'Slot 3' },
+    ]);
+  });
 });

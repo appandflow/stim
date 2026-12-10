@@ -112,12 +112,49 @@ export function deviceHolderRows(capacity: Capacity, status: StatusPayload, now:
   });
 }
 
+function trimTrailingSeparators(path: string): string {
+  let end = path.length;
+  while (end > 1 && (path[end - 1] === '/' || path[end - 1] === '\\')) end -= 1;
+  return path.slice(0, end);
+}
+
+function pathMatchesOrContains(path: string, ancestor: string): boolean {
+  if (path === ancestor) return true;
+  if (ancestor === '/') return path.startsWith('/');
+  return path.startsWith(`${ancestor}/`) || path.startsWith(`${ancestor}\\`);
+}
+
+function testWorkspaceTitle(path: string, status: StatusPayload): string {
+  const target = trimTrailingSeparators(path);
+  let bestPath: string | null = null;
+  let bestLength = -1;
+  let bestBranch: string | null = null;
+  for (const env of status.environments) {
+    const normalized = trimTrailingSeparators(env.path);
+    if (pathMatchesOrContains(target, normalized) && normalized.length > bestLength) {
+      bestPath = env.path;
+      bestLength = normalized.length;
+      bestBranch = null;
+    }
+  }
+  for (const worktree of status.unprovisionedWorktrees ?? []) {
+    const normalized = trimTrailingSeparators(worktree.path);
+    if (pathMatchesOrContains(target, normalized) && normalized.length > bestLength) {
+      bestPath = worktree.path;
+      bestLength = normalized.length;
+      bestBranch = worktree.branch ?? null;
+    }
+  }
+  if (bestBranch) return bestBranch;
+  return workspaceTitleAt(bestPath ?? path, status);
+}
+
 /** The runs holding active test slots: a local workspace, an offloaded client, or an unresolved claim. */
 export function testHolderRows(capacity: Capacity, status: StatusPayload): SlotHolderRow[] {
   return (capacity.tests?.holders ?? []).map((holder, index) => {
     const { client, slot } = holder;
     const title = holder.workspace
-      ? workspaceTitleAt(holder.workspace, status)
+      ? testWorkspaceTitle(holder.workspace, status)
       : client
         ? t`Offloaded for ${client}`
         : t`Unresolved claim`;
