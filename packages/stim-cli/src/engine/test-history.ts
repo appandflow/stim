@@ -248,6 +248,11 @@ function joinedBytes(lines: readonly string[]): number {
 function joinStreamTails(stdoutTail: string, stderrTail: string): string {
   const sLines = stdoutTail.split('\n').filter((line) => line.length > 0);
   const eLines = stderrTail.split('\n').filter((line) => line.length > 0);
+  const lastStdout = sLines[sLines.length - 1] ?? '';
+  const lastStderr = eLines[eLines.length - 1] ?? '';
+  if (joinedBytes([lastStdout, lastStderr]) > TEST_ERROR_TAIL_MAX_BYTES) {
+    return stderrTail;
+  }
   const halfLines = Math.floor(TEST_ERROR_TAIL_MAX_LINES / 2);
   const eKeep = Math.min(eLines.length, Math.max(halfLines, TEST_ERROR_TAIL_MAX_LINES - sLines.length));
   const sKeep = Math.min(sLines.length, TEST_ERROR_TAIL_MAX_LINES - eKeep);
@@ -259,17 +264,8 @@ function joinStreamTails(stdoutTail: string, stderrTail: string): string {
       else eKept.shift();
     } else if (sKept.length > 1) {
       sKept.shift();
-    } else if (eKept.length > 1) {
-      const lastStderr = eKept[eKept.length - 1] ?? '';
-      if (sKept.length === 1 && joinedBytes([sKept[0] ?? '', lastStderr]) > TEST_ERROR_TAIL_MAX_BYTES) {
-        sKept.shift();
-      } else {
-        eKept.shift();
-      }
-    } else if (sKept.length === 1 && eKept.length === 1) {
-      sKept.shift();
     } else {
-      break;
+      eKept.shift();
     }
   }
   return truncateUtf8Suffix([...sKept, ...eKept].join('\n'), TEST_ERROR_TAIL_MAX_BYTES);

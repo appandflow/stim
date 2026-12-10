@@ -220,6 +220,22 @@ describe('formatTestErrorTail', () => {
     output.push(stderr, 'stderr');
     expect(output.tail()).toBe(stderr);
   });
+
+  test('keeps older stderr lines when both newest lines cannot fit together', () => {
+    const output = createTestOutputTail();
+    const stderr = [...['a', 'b', 'c', 'd', 'e'].map((letter) => letter.repeat(50)), 'e'.repeat(1100)].join('\n');
+    output.push(`x\n${'o'.repeat(1000)}\n`);
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe(stderr);
+  });
+
+  test('uses the full stderr line budget when the newest stdout line cannot fit', () => {
+    const output = createTestOutputTail();
+    const stderr = Array.from({ length: 12 }, (_, i) => `${i % 10}${'e'.repeat(99)}`).join('\n');
+    output.push(`${'o'.repeat(2000)}\n`);
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe(stderr);
+  });
 });
 
 describe('mergeTestRunRecord', () => {
