@@ -229,6 +229,76 @@ import Testing
     #expect(page.testRuns.map(\.id) == ["t-running", "t-passed"])
     let summary = page.rowSummary(now: Self.now, subtitle: nil, showsGit: false)
     #expect(summary.testSummary?.text == "Rust \u{00B7} nextest running")
+    #expect(summary.visibleTestSummary?.text == "Rust \u{00B7} nextest running")
     #expect(summary.label.contains("Rust \u{00B7} nextest running"))
+  }
+
+  @Test func singleWorkspaceAndUnifiedRowsRespectBuildPrecedenceInSummaryAndVoiceOver() throws {
+    let rustOnlyJson = #"""
+      {
+        "path": "/dev/rust-crate",
+        "live": false,
+        "warnings": [],
+        "tests": [
+          {
+            "id": "t-running",
+            "kind": "rust",
+            "runner": "nextest",
+            "command": "cargo nextest run",
+            "status": "running",
+            "placement": "local",
+            "machine": null,
+            "startedAt": "2026-12-10T12:00:10.000Z",
+            "finishedAt": null,
+            "durationMs": null,
+            "exitCode": null
+          }
+        ]
+      }
+      """#
+    let rustOnly = try JSONDecoder().decode(Workspace.self, from: Data(rustOnlyJson.utf8))
+    #expect(rustOnly.visibleTestSummary(now: Self.now)?.text == "Rust \u{00B7} nextest running")
+    #expect(rustOnly.rowLabel(now: Self.now, folder: nil, showsGit: false).contains("Rust \u{00B7} nextest running"))
+
+    let buildingJson = #"""
+      {
+        "path": "/dev/app",
+        "live": false,
+        "warnings": [],
+        "build": {
+          "platform": "ios",
+          "slot": "default",
+          "state": "running",
+          "phase": "pods",
+          "startedAt": "2026-12-10T12:00:00.000Z",
+          "phaseStartedAt": "2026-12-10T12:00:00.000Z",
+          "basis": 0
+        },
+        "tests": [
+          {
+            "id": "t-failed",
+            "kind": "rust",
+            "runner": "cargo",
+            "command": "cargo test",
+            "status": "failed",
+            "placement": "local",
+            "machine": null,
+            "startedAt": "2026-12-10T11:55:00.000Z",
+            "finishedAt": "2026-12-10T11:55:03.000Z",
+            "durationMs": 3000,
+            "exitCode": 101
+          }
+        ]
+      }
+      """#
+    let building = try JSONDecoder().decode(Workspace.self, from: Data(buildingJson.utf8))
+    #expect(building.testSummary?.text == "Rust \u{00B7} cargo failed")
+    #expect(building.visibleTestSummary(now: Self.now) == nil)
+    #expect(!building.rowLabel(now: Self.now, folder: nil, showsGit: false).contains("Rust \u{00B7} cargo failed"))
+
+    let page = try #require(WorktreePage(path: "/dev/app", environments: [building]))
+    let unified = page.rowSummary(now: Self.now, subtitle: nil, showsGit: false)
+    #expect(unified.visibleTestSummary == nil)
+    #expect(!unified.label.contains("Rust \u{00B7} cargo failed"))
   }
 }

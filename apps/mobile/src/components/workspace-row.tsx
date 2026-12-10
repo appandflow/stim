@@ -123,8 +123,7 @@ const WorkspaceRow = memo(function WorkspaceRow({
     build !== null ||
     problems.some((problem) => problem.kind === 'build-failed') ||
     (rowSummary?.platforms.some((platform) => platform.kind === 'building' || platform.kind === 'failed') ?? false);
-  const testSummary =
-    rawTestSummary && (rawTestSummary.run.status === 'running' || !hasBuildState) ? rawTestSummary : null;
+  const testSummary = rawTestSummary && !hasBuildState ? rawTestSummary : null;
   const title = groupTitle ?? item.title;
   const live = apps ? apps.some((app) => isShownLive(app.env)) : isShownLive(env);
   const errorApp = apps?.find((app) => (app.env.logs?.errorsSinceMarker ?? 0) > 0) ?? shown;

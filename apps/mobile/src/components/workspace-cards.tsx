@@ -560,6 +560,8 @@ function TestsCardBody({ runs, now }: { runs: readonly TestRunEntry[]; now: numb
 
 function TestRunItem({ run, now }: { run: TestRunEntry; now: number }) {
   const { theme } = useUnistyles();
+  const { fontScale } = useWindowDimensions();
+  const stackedHeader = fontScale > STACK_FONT_SCALE;
   const title = testRunTitle(run);
   const status = testRunStatusLabel(run);
   const tone = testRunTone(run);
@@ -577,24 +579,27 @@ function TestRunItem({ run, now }: { run: TestRunEntry; now: number }) {
       style={[styles.testRow, running && styles.testRowRunning]}
       accessibilityLabel={[title, statusText, duration, placement, command || null].filter(Boolean).join(', ')}
     >
-      <View style={styles.testHeader}>
-        {running ? (
-          <ActivityIndicator size="small" color={theme.colors.primary} style={styles.testSpinner} />
-        ) : (
-          <StatusDot color={toneColor(theme, tone)} filled />
-        )}
-        <Text variant="callout" weight="semibold" numberOfLines={1} style={styles.shrink}>
-          {title}
-        </Text>
-        <Text variant="caption" weight={running || run.status === 'failed' ? 'semibold' : 'medium'} tone={tone}>
-          {statusText}
-        </Text>
-        <View style={styles.spacer} />
-        {duration ? (
-          <Text variant="footnote" tone={running ? 'brand' : 'secondary'} style={styles.tabular}>
-            {duration}
+      <View style={[styles.testHeader, stackedHeader && styles.testHeaderStacked]}>
+        <View style={styles.testHeaderTitle}>
+          {running ? (
+            <ActivityIndicator size="small" color={theme.colors.primary} style={styles.testSpinner} />
+          ) : (
+            <StatusDot color={toneColor(theme, tone)} filled />
+          )}
+          <Text variant="callout" weight="semibold" numberOfLines={stackedHeader ? 2 : 1} style={styles.shrink}>
+            {title}
           </Text>
-        ) : null}
+        </View>
+        <View style={styles.testHeaderDetails}>
+          <Text variant="caption" weight={running || run.status === 'failed' ? 'semibold' : 'medium'} tone={tone}>
+            {statusText}
+          </Text>
+          {duration ? (
+            <Text variant="footnote" tone={running ? 'brand' : 'secondary'} style={styles.tabular}>
+              {duration}
+            </Text>
+          ) : null}
+        </View>
       </View>
       {command ? (
         <Text variant="caption" tone="secondary" mono numberOfLines={2}>
@@ -665,7 +670,10 @@ const styles = StyleSheet.create((theme) => ({
   testDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.separator },
   testRow: { padding: theme.space.lg, gap: theme.space.xs + 1 },
   testRowRunning: { backgroundColor: withAlpha(theme.colors.primary, 0.05) },
-  testHeader: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm },
+  testHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space.sm },
+  testHeaderStacked: { flexDirection: 'column', alignItems: 'flex-start', gap: theme.space.xxs },
+  testHeaderTitle: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm, flexShrink: 1 },
+  testHeaderDetails: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space.sm },
   testSpinner: { transform: [{ scale: 0.7 }], width: 14, height: 14 },
   testMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space.xs + 1 },
   errorTail: {

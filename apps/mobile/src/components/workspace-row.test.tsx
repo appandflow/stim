@@ -255,6 +255,40 @@ describe('single-app row platforms', () => {
       }),
     );
     expect(failed.getByText('Rust \u00B7 cargo failed')).toBeTruthy();
+
+    const concurrentBuild = await renderRow(
+      single({
+        live: false,
+        build: {
+          platform: 'ios',
+          slot: 'default',
+          state: 'running',
+          phase: 'pods',
+          startedAt: '2026-10-05T11:59:30Z',
+          phaseStartedAt: '2026-10-05T11:59:30Z',
+          outcome: 'cold',
+          expectedMs: null,
+          expectedPhaseMs: null,
+          basis: 0,
+        },
+        tests: [
+          {
+            id: 't3',
+            kind: 'rust',
+            runner: 'nextest',
+            command: 'cargo nextest run',
+            status: 'running',
+            placement: 'local',
+            machine: null,
+            startedAt: '2026-10-05T11:59:40Z',
+            finishedAt: null,
+            durationMs: null,
+            exitCode: null,
+          },
+        ],
+      }),
+    );
+    expect(concurrentBuild.queryByText('Rust \u00B7 nextest running')).toBeNull();
   });
 });
 

@@ -72,7 +72,7 @@ struct SidebarWorktreeRow: View {
             SessionLine(session: session, others: summary.agents.count - 1)
           }
           AppBadges(apps: summary.apps)
-          if archives.isEmpty, let test = visibleTestSummary(summary) {
+          if archives.isEmpty, let test = summary.visibleTestSummary {
             TestSummaryLine(summary: test)
           }
           if let archive = archives.first {
@@ -117,15 +117,6 @@ struct SidebarWorktreeRow: View {
     }
     if let subtitle = summary.subtitle { parts.append(Text(subtitle).foregroundStyle(Palette.tertiary)) }
     return RowDetailLine.joined(parts)
-  }
-
-  private func visibleTestSummary(_ summary: WorktreeRowSummary) -> TestRunSummary? {
-    guard let test = summary.testSummary else { return nil }
-    if test.run.isRunning { return test }
-    let hasBuildBadge =
-      summary.status.kind == .building
-      || summary.apps.contains { $0.platforms.contains { $0.kind == .building || $0.kind == .failed } }
-    return hasBuildBadge ? nil : test
   }
 }
 

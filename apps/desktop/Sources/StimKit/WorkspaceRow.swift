@@ -244,6 +244,16 @@ extension Workspace {
 }
 
 extension Workspace {
+  /// The test summary shown in the sidebar row: hidden when an overriding build state is shown.
+  public func visibleTestSummary(now: Date) -> TestRunSummary? {
+    guard let summary = testSummary else { return nil }
+    let hasBuildState =
+      rowStatus(now: now).kind == .building
+      || rowProblems(now: now).contains { $0.kind == .buildFailed }
+      || platformStates(now: now).contains { $0.kind == .building || $0.kind == .failed }
+    return hasBuildState ? nil : summary
+  }
+
   /// Everything the sidebar row shows, spoken, since the row is one accessibility element: the state, the agent
   /// session, what is wrong, the build step, each running device and who drives it, EAS sessions, git and the folder.
   /// A driven workspace is spoken through its devices only, so the driver is not said twice.
@@ -260,6 +270,7 @@ extension Workspace {
     let sessions = AgentSession.associated(agents: agents, endedAgents: endedAgents)
     if let first = sessions.first { parts.append(first.label + (sessions.count > 1 ? " +\(sessions.count - 1)" : "")) }
     parts += rowProblems(now: now).map(\.text)
+    if let test = visibleTestSummary(now: now) { parts.append(test.label) }
     for device in orderedDevices where device.isRunning {
       if case .remote = device { continue }
       let kind = platformName(device.platform) + (device.isPhysical ? " device" : "")
@@ -314,11 +325,20 @@ public struct WorktreeRowSummary: Sendable {
   public var subtitle: String?
   public var testSummary: TestRunSummary?
 
+  /// The test summary shown in the unified worktree row: hidden when an overriding build state is shown.
+  public var visibleTestSummary: TestRunSummary? {
+    guard let testSummary else { return nil }
+    let hasBuildBadge =
+      status.kind == .building
+      || apps.contains { $0.platforms.contains { $0.kind == .building || $0.kind == .failed } }
+    return hasBuildBadge ? nil : testSummary
+  }
+
   public var label: String {
     var parts = [title, status.label] + apps.compactMap(\.spoken)
     if let first = agents.first { parts.append(first.label + (agents.count > 1 ? " +\(agents.count - 1)" : "")) }
     parts += problems
-    if let testSummary { parts.append(testSummary.label) }
+    if let testSummary = visibleTestSummary { parts.append(testSummary.label) }
     if let drivers { parts.append("driven by \(drivers)") }
     if remote > 0 { parts.append(countLabel(remote, "EAS session")) }
     if let git { parts.append(git.label) }
