@@ -53,11 +53,13 @@ const SCRIPT_RUNNERS: readonly [string, readonly TestKind[]][] = [
   ['maestro', ['e2e-ios', 'e2e-android']],
 ];
 
-function splitShellSegments(script: string): string[][] {
-  const segments: string[][] = [];
+function splitShellSegments(script: string): { words: string[]; afterOr: boolean }[] {
+  const segments: { words: string[]; afterOr: boolean }[] = [];
   let words: string[] = [];
   let current = '';
   let hasWord = false;
+  let afterOr = false;
+  let nextAfterOr = false;
   let quote: "'" | '"' | null = null;
   const pushWord = () => {
     if (!hasWord) return;
@@ -65,12 +67,14 @@ function splitShellSegments(script: string): string[][] {
     current = '';
     hasWord = false;
   };
-  const pushSegment = () => {
+  const pushSegment = (isOr = false) => {
     pushWord();
     if (words.length > 0) {
-      segments.push(words);
+      segments.push({ words, afterOr });
       words = [];
     }
+    afterOr = isOr;
+    nextAfterOr = false;
   };
   for (let i = 0; i < script.length; i += 1) {
     const ch = script[i] ?? '';
@@ -99,12 +103,15 @@ function splitShellSegments(script: string): string[][] {
     }
     if (ch === '#' && !hasWord) {
       while (i < script.length && script[i] !== '\n') i += 1;
-      pushSegment();
+      pushSegment(false);
       continue;
     }
     if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
-      if ((ch === '|' || ch === '&') && script[i + 1] === ch) i += 1;
-      pushSegment();
+      if ((ch === '|' || ch === '&') && script[i + 1] === ch) {
+        nextAfterOr = ch === '|';
+        i += 1;
+      }
+      pushSegment(nextAfterOr);
       continue;
     }
     if (/\s/.test(ch)) {
@@ -114,7 +121,7 @@ function splitShellSegments(script: string): string[][] {
     current += ch;
     hasWord = true;
   }
-  pushSegment();
+  pushSegment(false);
   return segments;
 }
 
@@ -254,7 +261,7 @@ function stripRedirections(words: readonly string[]): string[] {
 
 function scriptRunsCargoTests(script: string): boolean {
   let changedDir = false;
-  for (const rawWords of splitShellSegments(script)) {
+  for (const { words: rawWords, afterOr } of splitShellSegments(script)) {
     const words = stripRedirections(rawWords);
     let idx = 0;
     while (idx < words.length) {
@@ -275,7 +282,7 @@ function scriptRunsCargoTests(script: string): boolean {
       changedDir = false;
       continue;
     }
-    if (changedDir) continue;
+    if (changedDir || afterOr) continue;
     if (!cmd || (cmd !== 'cargo' && !cmd.endsWith('/cargo') && !cmd.endsWith('\\cargo'))) continue;
     idx += 1;
     if (words[idx]?.startsWith('+')) idx += 1;

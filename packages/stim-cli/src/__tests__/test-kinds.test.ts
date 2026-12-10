@@ -67,6 +67,11 @@ test.each([
     why: 'ignored-only nextest skips regular tests',
   },
   {
+    script: 'vitest run || cargo test',
+    expected: {},
+    why: 'a fallback after || does not run when JS passes',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',
