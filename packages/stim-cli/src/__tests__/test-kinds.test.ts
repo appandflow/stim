@@ -185,21 +185,34 @@ test('detectKinds stops walking for Cargo.toml at the current repository root', 
   }
 });
 
-test('skipScriptKinds does not skip a member Rust crate when the JS test script runs Cargo from a different directory', () => {
+test('skipScriptKinds matches the manifest Cargo resolves from the JS directory rather than raw cwd equality', () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-skip-kinds-'));
   try {
     const member = join(root, 'b', 'src');
+    const frontend = join(root, 'frontend');
     mkdirSync(member, { recursive: true });
+    mkdirSync(frontend, { recursive: true });
     writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'root', scripts: { test: 'cargo test' } }));
     writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = ["a", "b"]\ndefault-members = ["a"]\n');
     writeFileSync(join(root, 'b', 'Cargo.toml'), '[package]\nname = "b"\nversion = "0.1.0"\n');
+    writeFileSync(
+      join(frontend, 'package.json'),
+      JSON.stringify({ name: 'frontend', scripts: { test: 'true && cargo test' } }),
+    );
 
-    const detected = detectKinds(member);
-    expect(detected.map((each) => ({ kind: each.kind, cwd: each.cwd }))).toEqual([
+    const detectedMember = detectKinds(member);
+    expect(detectedMember.map((each) => ({ kind: each.kind, cwd: each.cwd }))).toEqual([
       { kind: 'js', cwd: root },
       { kind: 'rust', cwd: join(root, 'b') },
     ]);
-    expect(skipScriptKinds(detected)).toEqual({ run: detected, skipped: [] });
+    expect(skipScriptKinds(detectedMember)).toEqual({ run: detectedMember, skipped: [] });
+
+    const detectedFrontend = detectKinds(frontend);
+    expect(detectedFrontend.map((each) => ({ kind: each.kind, cwd: each.cwd }))).toEqual([
+      { kind: 'js', cwd: frontend },
+      { kind: 'rust', cwd: root },
+    ]);
+    expect(skipScriptKinds(detectedFrontend).skipped).toEqual([{ kind: 'rust', reason: 'the test script runs cargo' }]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

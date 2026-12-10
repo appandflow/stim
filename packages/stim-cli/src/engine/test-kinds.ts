@@ -423,6 +423,13 @@ export interface DetectKindsOptions {
   findExecutable?: (file: string, cwd: string) => string | null;
 }
 
+function nearestCargoDir(cwd: string): string | null {
+  for (let at = cwd; ; at = dirname(at)) {
+    if (existsSync(join(at, 'Cargo.toml'))) return at;
+    if (dirname(at) === at || existsSync(join(at, '.git'))) return null;
+  }
+}
+
 /**
  * The kinds the project at `cwd` has, in run order, and the working directory for each runner.
  */
@@ -434,19 +441,16 @@ export function detectKinds(cwd: string, options: DetectKindsOptions = {}): Dete
     const manager = packageManagerFor(cwd);
     kinds.push({ kind: 'js', argv: [manager, 'run', 'test'], cwd: dir, manager, script, runner: scriptRunner(script) });
   }
-  for (let at = cwd; ; at = dirname(at)) {
-    if (existsSync(join(at, 'Cargo.toml'))) {
-      kinds.push({
-        kind: 'rust',
-        argv: rustCommandFor(at, options.findExecutable),
-        cwd: at,
-        manager: packageManagerFor(at),
-        script: null,
-        runner: 'cargo',
-      });
-      break;
-    }
-    if (dirname(at) === at || existsSync(join(at, '.git'))) break;
+  const cargoDir = nearestCargoDir(cwd);
+  if (cargoDir !== null) {
+    kinds.push({
+      kind: 'rust',
+      argv: rustCommandFor(cargoDir, options.findExecutable),
+      cwd: cargoDir,
+      manager: packageManagerFor(cargoDir),
+      script: null,
+      runner: 'cargo',
+    });
   }
   return kinds;
 }
@@ -465,7 +469,8 @@ export function skipScriptKinds(kinds: readonly DetectedKind[]): {
     const runner = covered.get(each.kind);
     if (runner === undefined) return false;
     if (each.kind !== 'rust') return true;
-    return js?.cwd === each.cwd && (runner === 'cargo' || each.argv[1] === 'nextest');
+    const jsCargoDir = js ? (js.cwd === each.cwd ? js.cwd : nearestCargoDir(js.cwd)) : null;
+    return jsCargoDir === each.cwd && (runner === 'cargo' || each.argv[1] === 'nextest');
   };
   return {
     run: kinds.filter((each) => !covers(each)),
