@@ -178,15 +178,24 @@
       let count = sidebarStatusCounts(
         environments: environments, unprovisioned: worktrees, project: project, options: options, archived: archives)
       return VStack(spacing: 0) {
-        List {
-          ForEach(trees, id: \.summary.project) { tree in
-            DisclosureGroup(tree.summary.project.name, isExpanded: .constant(true)) {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: Space.xxs) {
+            ForEach(trees, id: \.summary.project) { tree in
+              SidebarDisclosureRow(isExpanded: .constant(true), title: tree.summary.project.name, item: nil, selection: nil) {
+                Text(tree.summary.project.name)
+                  .font(.stim(.callout, weight: .medium))
+                  .foregroundStyle(Palette.secondary)
+              }
               ForEach(tree.entries) { entry in
-                EntryRow(entry: entry, subtitle: nil, showsFolder: true, showsGit: true, selection: nil, openLogs: { _ in })
+                EntryRow(
+                  entry: entry, subtitle: nil, showsFolder: true, showsGit: true, selection: nil,
+                  indent: SidebarLayout.nestedIndent, openLogs: { _ in })
               }
             }
           }
-        }.scrollContentBackground(.hidden)
+          .padding(.horizontal, Space.md)
+          .padding(.vertical, Space.md)
+        }
         HiddenWorkspacesFooter(count: count[.hidden] ?? 0, showing: scenario != .empty) {}
       }.background(Palette.sidebar)
     }
@@ -228,24 +237,33 @@
     @ViewBuilder private func content(_ fixtures: PlaygroundFixtures) -> some View {
       switch screen {
       case .archivedSidebar, .realArchiveSidebar:
-        List {
-          let archives = sidebarArchives(fixtures)
-          var options: SidebarOptions {
-            var value = SidebarOptions()
-            value.statuses = [.archived]
-            return value
-          }
-          let trees = sidebarTrees(
-            environments: [], unprovisioned: [], project: { Project(fallbackFor: $0) },
-            options: options, archived: archives)
-          ForEach(trees, id: \.summary.project) { tree in
-            DisclosureGroup(tree.summary.project.name, isExpanded: .constant(true)) {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: Space.xxs) {
+            let archives = sidebarArchives(fixtures)
+            var options: SidebarOptions {
+              var value = SidebarOptions()
+              value.statuses = [.archived]
+              return value
+            }
+            let trees = sidebarTrees(
+              environments: [], unprovisioned: [], project: { Project(fallbackFor: $0) },
+              options: options, archived: archives)
+            ForEach(trees, id: \.summary.project) { tree in
+              SidebarDisclosureRow(isExpanded: .constant(true), title: tree.summary.project.name, item: nil, selection: nil) {
+                Text(tree.summary.project.name)
+                  .font(.stim(.callout, weight: .medium))
+                  .foregroundStyle(Palette.secondary)
+              }
               ForEach(tree.entries) { entry in
-                EntryRow(entry: entry, subtitle: nil, showsFolder: true, showsGit: true, selection: nil, openLogs: { _ in })
+                EntryRow(
+                  entry: entry, subtitle: nil, showsFolder: true, showsGit: true, selection: nil,
+                  indent: SidebarLayout.nestedIndent, openLogs: { _ in })
               }
             }
           }
-        }.scrollContentBackground(.hidden).background(Palette.sidebar)
+          .padding(.horizontal, Space.md)
+          .padding(.vertical, Space.md)
+        }.background(Palette.sidebar)
       case .hiddenSidebar:
         hiddenSidebar(fixtures)
       case .viewOptions:
