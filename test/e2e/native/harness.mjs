@@ -820,6 +820,14 @@ export function lastLines(s, n) {
     .join('\n');
 }
 
+export function lastLogLines(file, n) {
+  let text = '';
+  for (const candidate of [`${file}.1`, file]) {
+    if (existsSync(candidate)) text += readFileSync(candidate, 'utf-8');
+  }
+  return text ? lastLines(text, n) : '';
+}
+
 export function quote(s) {
   return /[^\w./@:{}-]/.test(s) ? `'${String(s).replace(/'/g, "'\\''")}'` : String(s);
 }

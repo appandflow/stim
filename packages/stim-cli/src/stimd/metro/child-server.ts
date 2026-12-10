@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
-import { rotatedLogPath } from '@stim-cli/core';
+import { LOG_ROTATE_BYTES, rotatedLogPath } from '@stim-cli/core';
 import type { NdjsonRecord, NdjsonWriter } from '../../ndjson.ts';
 import { createLineReader } from '../../process-output.ts';
 import { cancellableSleep } from '../../cancellation.ts';
@@ -44,7 +44,7 @@ export const METRO_RUN_ACCEPT = 'metro-run-accept';
 
 const TAIL_MS = 200;
 const OUTPUT_TAIL_BYTES = 64 * 1024;
-const OUTPUT_TAIL_MAX_BYTES = 1024 * 1024;
+const OUTPUT_TAIL_MAX_BYTES = LOG_ROTATE_BYTES;
 const STREAMS: ('stdout' | 'stderr')[] = ['stdout', 'stderr'];
 
 interface TailChunk {

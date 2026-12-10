@@ -2,7 +2,7 @@ import { CliExit } from '../cli-operation.ts';
 import * as portProbes from '../ports.ts';
 import * as listeningPorts from '../listening-ports.ts';
 import assert from 'node:assert';
-import { rotatedLogPath, workspaceId } from '@stim-cli/core';
+import { LOG_ROTATE_BYTES, rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -443,7 +443,8 @@ describe('failureEvidence (issue #24)', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
+    const rotated = rotatedLogPath(logFile);
+    writeFileSync(rotated, 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
     writeFileSync(logFile, '');
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
       'old-2',
@@ -451,7 +452,7 @@ describe('failureEvidence (issue #24)', () => {
       'old-4',
       'old-5',
       'old-6',
-      `Metro output: ${logFile}`,
+      `Metro output: ${rotated}, ${logFile}`,
     ]);
     writeFileSync(logFile, 'cur-1\ncur-2\n');
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
@@ -460,7 +461,7 @@ describe('failureEvidence (issue #24)', () => {
       'old-6',
       'cur-1',
       'cur-2',
-      `Metro output: ${logFile}`,
+      `Metro output: ${rotated}, ${logFile}`,
     ]);
   });
 
@@ -468,24 +469,25 @@ describe('failureEvidence (issue #24)', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nError: cannot ');
+    const rotated = rotatedLogPath(logFile);
+    writeFileSync(rotated, 'old-1\nold-2\nError: cannot ');
     writeFileSync(logFile, 'resolve module\ncur-2\n');
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
       'old-1',
       'old-2',
       'Error: cannot resolve module',
       'cur-2',
-      `Metro output: ${logFile}`,
+      `Metro output: ${rotated}, ${logFile}`,
     ]);
     writeFileSync(logFile, 'resolve module\n');
     expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
   });
 
-  test('preserves complete lines at the 1 MiB tail window cap and drops only partial first segments', () => {
+  test('preserves complete lines at the log rotation tail window cap and drops only partial first segments', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    const windowBytes = 1024 * 1024;
+    const windowBytes = LOG_ROTATE_BYTES;
 
     const afterNewline = 'first-complete';
     const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
@@ -501,6 +503,19 @@ describe('failureEvidence (issue #24)', () => {
     const fillerMidLine = 'w'.repeat(windowBytes - partial.length - 2);
     writeFileSync(logFile, `prefix${partial}\n${fillerMidLine}\n`);
     expect(readOutputTail(logFile, 5)).toEqual([fillerMidLine]);
+  });
+
+  test('keeps an error line longer than 1 MiB followed by a short shutdown line', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const longError = `Error: ${'e'.repeat(1024 * 1024 + 1024)}`;
+
+    writeFileSync(logFile, `${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([longError, 'shutdown']);
+
+    writeFileSync(logFile, `prefix\n${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 2)).toEqual([longError, 'shutdown']);
   });
 
   test('widens the tail window past 64 KiB so a long error line before a short shutdown line is kept', () => {

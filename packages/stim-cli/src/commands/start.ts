@@ -3,6 +3,7 @@ import { exitCli, runProcessOperation } from '../cli-operation.ts';
 import { restoreLightenedDependencies } from '../workspace/lightened.ts';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
 import type { ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, stepTimer } from '../command-output.ts';
@@ -84,7 +85,7 @@ import type { ReclaimObserver } from '../stimd/passes/budget.ts';
 import { diskFloorGate, recordDiskFloorRefusal } from '../daemon/floor.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { groupExitBudgetMs } from '../process-group-exit.ts';
-import { ambientContext, ambientEnv } from '@stim-cli/core';
+import { ambientContext, ambientEnv, rotatedLogPath } from '@stim-cli/core';
 
 const DEFAULT_WAIT_SECONDS = 60;
 const POLL_MS = 500;
@@ -1435,8 +1436,17 @@ async function waitForExpoTunnel({
   return !aborted() && readMetroTunnel(root)?.kind === 'expo';
 }
 
+function metroOutputLabel(logFile: string, tail: readonly string[]): string {
+  const rotated = rotatedLogPath(logFile);
+  if (tail.length > 0 && existsSync(rotated)) {
+    return `Metro output: ${rotated}, ${logFile}`;
+  }
+  return `Metro output: ${logFile}`;
+}
+
 function logTailLines(logFile: string): string[] {
-  return [...readLogTail(logFile), `Metro output: ${logFile}`];
+  const tail = readLogTail(logFile);
+  return [...tail, metroOutputLabel(logFile, tail)];
 }
 
 interface MetroRequest {
@@ -1485,7 +1495,7 @@ export function failureEvidence({
   sinceTs: number;
 }): string[] {
   const tail = readLogTail(logFile);
-  const lines = tail.length > 0 ? [...tail, `Metro output: ${logFile}`] : [];
+  const lines = tail.length > 0 ? [...tail, metroOutputLabel(logFile, tail)] : [];
   let errors: ReturnType<typeof queryLogs> = [];
   let all: ReturnType<typeof queryLogs> = [];
   try {
