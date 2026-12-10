@@ -501,9 +501,6 @@ export function fingerprintRuntime(root: string, env: NodeJS.ProcessEnv): Finger
     'react-native': findPackage(root, 'react-native'),
     '@react-native-community/cli': rnCli,
     '@react-native-community/cli-config': rnCli && findPackage(rnCli, '@react-native-community/cli-config'),
-    '@react-native-community/cli-platform-ios': rnCli && findPackage(rnCli, '@react-native-community/cli-platform-ios'),
-    '@react-native-community/cli-platform-android':
-      rnCli && findPackage(rnCli, '@react-native-community/cli-platform-android'),
   };
   const packages: Record<string, string | null> = {};
   for (const [name, dir] of Object.entries(dirs)) {

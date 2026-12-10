@@ -616,44 +616,18 @@ test('worker runtime identity changes when the resolved evaluator package change
   temps.push(root);
   const cli = join(root, 'node_modules', '@react-native-community', 'cli');
   const config = join(cli, 'node_modules', '@react-native-community', 'cli-config');
-  const ios = join(cli, 'node_modules', '@react-native-community', 'cli-platform-ios');
-  const android = join(cli, 'node_modules', '@react-native-community', 'cli-platform-android');
   write(join(cli, 'package.json'), JSON.stringify({ name: '@react-native-community/cli', version: '15.0.0' }));
   write(
     join(config, 'package.json'),
     JSON.stringify({ name: '@react-native-community/cli-config', version: '15.1.0' }),
   );
   const first = fingerprintRuntime(root, baseEnv());
-  expect(first).toMatchObject({
-    packages: {
-      '@react-native-community/cli-platform-ios': null,
-      '@react-native-community/cli-platform-android': null,
-    },
-  });
   write(
     join(config, 'package.json'),
     JSON.stringify({ name: '@react-native-community/cli-config', version: '16.0.0' }),
   );
   const second = fingerprintRuntime(root, baseEnv());
   expect(first).not.toEqual(second);
-  write(
-    join(ios, 'package.json'),
-    JSON.stringify({ name: '@react-native-community/cli-platform-ios', version: '21.0.0' }),
-  );
-  const third = fingerprintRuntime(root, baseEnv());
-  expect(third).not.toEqual(second);
-  write(
-    join(android, 'package.json'),
-    JSON.stringify({ name: '@react-native-community/cli-platform-android', version: '21.0.0' }),
-  );
-  const fourth = fingerprintRuntime(root, baseEnv());
-  expect(fourth).not.toEqual(third);
-  expect(fourth).toMatchObject({
-    packages: {
-      '@react-native-community/cli-platform-ios': '21.0.0',
-      '@react-native-community/cli-platform-android': '21.0.0',
-    },
-  });
 });
 
 /** A bare app whose community CLI is a stand-in exporting only the sync `loadConfig`, under pnpm's isolated layout. */
