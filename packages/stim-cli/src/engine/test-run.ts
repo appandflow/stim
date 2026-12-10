@@ -437,12 +437,42 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function nextestInheritedProfile(text: string, profile: string): string | null {
+  const name = `${escapeRegExp(profile)}|"${escapeRegExp(profile)}"|'${escapeRegExp(profile)}'`;
+  const dotted = new RegExp(
+    `^\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*(?:${name})\\s*\\.\\s*(?:inherits|"inherits"|'inherits')\\s*=\\s*["']([^"']+)["']`,
+  );
+  for (const line of text.split('\n')) {
+    if (/^\s*#/.test(line)) continue;
+    const hit = dotted.exec(line);
+    if (hit?.[1]) return hit[1];
+  }
+  const header = new RegExp(
+    `^\\s*\\[\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*(?:${name})\\s*\\](?:\\s*(?:#.*)?)?$`,
+    'm',
+  );
+  const inheritsKey = /^\s*(?:inherits|"inherits"|'inherits')\s*=\s*["']([^"']+)["']/;
+  for (const table of text.split(/(?=^[ \t]*\[)/m)) {
+    if (!header.test(table)) continue;
+    for (const line of table.split('\n').slice(1)) {
+      if (/^\s*#/.test(line)) continue;
+      const hit = inheritsKey.exec(line);
+      if (hit?.[1]) return hit[1];
+    }
+  }
+  return null;
+}
+
 function nextestConfigSetsThreads(startDir: string, profile: string): boolean {
   const root = cargoWorkspaceRoot(startDir);
   if (!root) return false;
   try {
     const text = readFileSync(join(root, '.config', 'nextest.toml'), 'utf8');
-    const active = profile === 'default' ? ['default'] : [profile, 'default'];
+    const active: string[] = [];
+    for (let current: string | null = profile; current && !active.includes(current);) {
+      active.push(current);
+      current = current === 'default' ? null : (nextestInheritedProfile(text, current) ?? 'default');
+    }
     const profileKey = `(?:${active.map((name) => `${escapeRegExp(name)}|"${escapeRegExp(name)}"|'${escapeRegExp(name)}'`).join('|')})`;
     const dotted = new RegExp(
       `^\\s*(?:profile|"profile"|'profile')\\s*\\.\\s*${profileKey}\\s*\\.\\s*${NEXTEST_TEST_THREADS_KEY}\\s*=`,

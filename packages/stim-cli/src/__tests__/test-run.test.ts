@@ -304,7 +304,10 @@ test('nextest reads .config/nextest.toml from the Cargo workspace root, ignoring
   onTestFinished(() => rmSync(profRoot, { recursive: true, force: true }));
   mkdirSync(join(profRoot, '.config'), { recursive: true });
   writeFileSync(join(profRoot, 'Cargo.toml'), '[workspace]\n');
-  writeFileSync(join(profRoot, '.config', 'nextest.toml'), '[profile.ci]\ntest-threads = 1\n');
+  writeFileSync(
+    join(profRoot, '.config', 'nextest.toml'),
+    '[profile.serial]\ntest-threads = 1\n[profile.ci]\ninherits = "serial"\n',
+  );
   expect(planTestRun({ argv: ['cargo', 'nextest', 'run'], workers: 3, cwd: profRoot })).toMatchObject({
     argv: ['cargo', 'nextest', 'run', '--test-threads', '3'],
     env: { CARGO_BUILD_JOBS: '3' },
