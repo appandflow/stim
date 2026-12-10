@@ -30,9 +30,6 @@ struct Inspector: View {
         }
 
         if archive == nil {
-          if let tests = env.tests, !tests.isEmpty {
-            TestRunsSection(runs: tests)
-          }
           if access.isLocal || !env.usage(machine: nil).isEmpty {
             ResourcesSection(env: env, machine: machine, history: history, sampled: usage)
           }
@@ -388,9 +385,6 @@ struct WorktreeInspector: View {
               }
             }
           }
-        }
-        if !page.testRuns.isEmpty {
-          TestRunsSection(runs: page.testRuns)
         }
         ResourcesSection(env: page.apps[0], machine: machine, history: history, sampled: nil, page: page, samples: sampled)
         if page.apps.contains(where: { $0.devServer != false }) {
