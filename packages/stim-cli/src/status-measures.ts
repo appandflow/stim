@@ -206,6 +206,7 @@ function suppressEndedRecorded(
   workspaces: AgentWorkspace[],
   endedRecords: EndedAgentRecord[][],
   directByWorkspace: Set<string>[],
+  discovered: Set<string>,
   aliases: Readonly<Record<string, string>> | undefined,
 ): void {
   workspaces.forEach((workspace, i) => {
@@ -221,7 +222,7 @@ function suppressEndedRecorded(
     const endedEntry = endedRecords[i]?.find((record) => agentKey(record.session) === key);
     if (!endedEntry) return;
     if (!endedEntry.observedAt) {
-      workspace.recorded = null;
+      if (!discovered.has(key)) workspace.recorded = null;
       return;
     }
     const recordedAt = Date.parse(effective.lastActiveAt ?? '');
@@ -235,6 +236,7 @@ function applyAgentSessions(states: EnvironmentState[], now: number): void {
   const cacheAge = cache ? now - Date.parse(cache.discoveredAt) : Infinity;
   const sessions = cache && cacheAge <= AGENT_CACHE_MAX_AGE_MS ? cache.sessions : [];
   const aliases = cache && cacheAge <= COMMAND_ATTRIBUTION_MS ? cache.aliases : undefined;
+  const discovered = new Set(sessions.map(agentKey));
   const endedRecords = states.map((state) => readEndedAgentRecords(state.path, now));
   const workspaces = agentWorkspaces(states);
   const directByWorkspace = attributeAgentSessions(
@@ -242,7 +244,7 @@ function applyAgentSessions(states: EnvironmentState[], now: number): void {
     sessions,
     now,
   ).map((list) => new Set(list.map(agentKey)));
-  suppressEndedRecorded(workspaces, endedRecords, directByWorkspace, aliases);
+  suppressEndedRecorded(workspaces, endedRecords, directByWorkspace, discovered, aliases);
   attributeAgentSessions(workspaces, sessions, now, aliases).forEach((agents, i) => {
     if (agents.length) states[i]!.agents = agents;
     const running = new Set(agents.map(agentKey));
@@ -561,13 +563,13 @@ export function createStatusMeasurer({
       const prevDirectKeys = attributeAgentSessions(directWorkspaces, previous.sessions, at).map(
         (list) => new Set(list.map(agentKey)),
       );
+      const prevKeys = new Set(previous.sessions.map(agentKey));
       const endedRecords = states.map((state) => readEndedAgentRecords(state.path, at));
-      suppressEndedRecorded(workspaces, endedRecords, prevDirectKeys, previous.aliases);
+      suppressEndedRecorded(workspaces, endedRecords, prevDirectKeys, prevKeys, previous.aliases);
       const prevAttributed = attributeAgentSessions(workspaces, previous.sessions, at, previous.aliases);
       const currDirectKeys = attributeAgentSessions(directWorkspaces, sessions, at).map(
         (list) => new Set(list.map(agentKey)),
       );
-      const prevKeys = new Set(previous.sessions.map(agentKey));
       const currKeys = new Set(sessions.map(agentKey));
       endedByWorkspace = prevAttributed.map((list, i) =>
         list.filter((session) => {

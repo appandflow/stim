@@ -706,7 +706,7 @@ test('a command recorded between discovery ticks does not mask a session exiting
   expect(state.endedAgents?.map((a) => a.sessionId)).toEqual(['between-ticks']);
 });
 
-test('a legacy ended-agents record without observedAt still suppresses an older between-ticks command', () => {
+test('a legacy ended-agents record without observedAt suppresses an unrunning command but yields when discovered elsewhere', () => {
   const now = Date.now();
   const endedAt = new Date(now - 20_000).toISOString();
   recordWorkspaceUse(app, new Date(now - 15_000), { CLAUDE_CODE_SESSION_ID: 'legacy-ended' });
@@ -716,10 +716,31 @@ test('a legacy ended-agents record without observedAt still suppresses an older 
       sessions: [{ tool: 'claude-code', sessionId: 'legacy-ended', cwd: realpathSync(app), endedAt }],
     }),
   );
-  const state = environment();
-  applyStatusMeasures([state], []);
-  expect(state.agents).toBeUndefined();
-  expect(state.endedAgents?.map((a) => a.sessionId)).toEqual(['legacy-ended']);
+  const stopped = environment();
+  applyStatusMeasures([stopped], []);
+  expect(stopped.agents).toBeUndefined();
+  expect(stopped.endedAgents?.map((a) => a.sessionId)).toEqual(['legacy-ended']);
+
+  const otherDir = join(home, 'tools');
+  mkdirSync(otherDir, { recursive: true });
+  writeFileSync(
+    join(home, 'agent-sessions.json'),
+    JSON.stringify({
+      discoveredAt: new Date(now).toISOString(),
+      sessions: [
+        {
+          tool: 'claude-code',
+          sessionId: 'legacy-ended',
+          cwd: realpathSync(otherDir),
+          lastActiveAt: new Date(now - 2_000).toISOString(),
+        },
+      ],
+    }),
+  );
+  const resumed = environment();
+  applyStatusMeasures([resumed], []);
+  expect(resumed.agents?.map((a) => a.sessionId)).toEqual(['legacy-ended']);
+  expect(resumed.endedAgents).toBeUndefined();
 });
 
 test('a T3-owned recorded Codex command stays reconciled or suppressed past the 2-minute session cache TTL', () => {
