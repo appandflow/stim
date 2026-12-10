@@ -117,6 +117,17 @@ be verified. Module iOS compilation runs locally on macOS, and a plan that
 requires module compilation on another OS refuses even when an approved build
 Mac is available.
 
+## Local macOS agent actions use the native backend
+
+`stim guide agent` routes both SwiftPM and plugin-built macOS apps to
+`stim guide macos` so agents find the workspace's isolated bundle ID, state
+directory, placement and stop instructions. The macOS guide and the local
+launch hint set `AGENT_DEVICE_MACOS_APP_BACKEND=native` to avoid the XCTest
+runner, which can bring the app to the foreground during interaction.
+
+Maintainer decision: "can we also update stim guide to say to use native backend, also doesnt the main agent guide not route agents working on macos to stim guide macos? I feel like we shouldnt need to tell them explicitly to read it", 2026-12-10.
+[Issue #7293](https://github.com/appandflow/stim/issues/7293).
+
 ## SwiftPM compilation cache
 
 Local and offloaded `stim macos` builds use SwiftPM's build-cache options when

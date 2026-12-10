@@ -487,7 +487,9 @@ test('the agent guide routes each situation to a topic or section that renders',
   expect(agent).toContain('stim guide lifecycle exact-ios');
   expect(agent).toContain('stim guide lifecycle nitro-ui');
   expect(agent).toContain('stim guide lifecycle godot');
-  expect(agent).toContain('stim guide macos');
+  const macosRoute = rows.find((row) => row.split('|')[2]?.trim() === 'stim guide macos');
+  expect(macosRoute?.split('|')[1]).toMatch(/macOS/i);
+  expect(macosRoute?.split('|')[1]).toMatch(/plugin/i);
   expect(agent).toContain('stim guide lifecycle hosted-ios');
   expect(agent).toContain('stim guide lifecycle hosted-android');
   expect(agent).not.toContain('stim start');
@@ -797,9 +799,13 @@ test('the macos guide covers the declared command flags and project settings', (
   assert(flags.length);
   const keys = SETTINGS.filter((setting) => setting.key.startsWith('macos.')).map((setting) => setting.key);
   expect([...keys, ...flags].filter((name) => !body.includes(name!))).toEqual([]);
-  expect(renderTopic('agent')).toContain('stim guide macos');
-  const agentActions = body.slice(body.indexOf('AGENT ACTIONS'));
-  expect(agentActions).toContain('agent-device open <bundleId>');
+  const agentActions = body.slice(body.indexOf('AGENT ACTIONS'), body.indexOf('ON ANOTHER MAC\n'));
+  const localCommands = agentActions.split('\n').filter((line) => /^  .*agent-device /.test(line));
+  expect(localCommands).toEqual(expect.arrayContaining([expect.stringContaining('agent-device open <bundleId>')]));
+  for (const command of localCommands) {
+    expect(command.split(' agent-device ')[0]).toContain('AGENT_DEVICE_MACOS_APP_BACKEND=native');
+    expect(command.split(' agent-device ')[0]).toContain('AGENT_DEVICE_STATE_DIR=');
+  }
   expect(agentActions).not.toContain('lsappinfo find');
   expect(body).toContain('<bundleId> --remote-config <path> --session <name>');
   expect(body).toContain('agent-device disconnect --session <your-name>');

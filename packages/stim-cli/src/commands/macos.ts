@@ -198,7 +198,7 @@ export async function runMacos(
                 note(
                   phaseLine(
                     'agent-device',
-                    `AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))} agent-device open ${quotedPath(here.bundleId)} --platform macos --surface app --foreground`,
+                    `AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))} agent-device open ${quotedPath(here.bundleId)} --platform macos --surface app --foreground`,
                   ),
                 );
                 if (

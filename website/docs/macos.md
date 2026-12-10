@@ -70,9 +70,11 @@ In Stim Desktop, the app card has **Build and Run**, **Open app** and
 **Device Control and Data Access**. A [paired phone](./phone-app.md) shows the
 window, build status and logs. Native windows have no replay.
 
-An agent can drive the app with
-[agent-device](https://github.com/callstack/agent-device) 0.21.23 or later,
-using the `bundleId` that `stim macos --json` prints, and its actions show in
+For local automation, use the [agent-device](https://github.com/callstack/agent-device)
+command printed by `stim macos`. It selects the native backend and targets the
+workspace's bundle ID and agent-device state directory. Keep
+`AGENT_DEVICE_MACOS_APP_BACKEND=native` and the same state directory for each
+action. With agent-device 0.21.23 or later, app actions appear in
 `stim logs --source agent`.
 
 ## Run it on another Mac
