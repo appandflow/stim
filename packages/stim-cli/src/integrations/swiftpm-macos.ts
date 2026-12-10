@@ -112,9 +112,9 @@ export function swiftpmMacosProject(root: string): MacosProject {
         },
       };
       const unmappedPeerBlocked =
-        optimizations.compilationCache === true &&
-        optimizations.swiftCompilationCache !== false &&
-        !optimizations.prefixMapping &&
+        (!optimizations.prefixMapping ||
+          optimizations.compilationCache === false ||
+          optimizations.swiftCompilationCache === false) &&
         (await swiftpmSupportsCompilationCache(context, root, true, context.signal));
       recipe.cache = swiftpmArtifactCache(
         context,

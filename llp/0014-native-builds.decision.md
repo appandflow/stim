@@ -135,9 +135,9 @@ On supported toolchains the existing `optimizations.ios.compilationCache` and
 `optimizations.ios.swiftCompilationCache` opt-outs disable Stim's SwiftPM
 caching. Use `optimizations.ios.prefixMapping` to control path mapping for
 compilation reuse across worktrees. Mapped paths also appear in `#filePath`. Opt out of mapping
-if the app reads from its source paths. The completed app key does not include
-mapping because completed app reuse already excludes apps that need their
-original source paths.
+if the app reads from its source paths. When SwiftPM 6.5+ compilation caching is active with
+prefix mapping, the completed-app key records that mapping state and unmapped SwiftPM 6.5+
+requests skip peer artifact reuse so opt-out builds never receive mapped `#filePath` bundles.
 
 Maintainer decision: "Can u file and build the feats", 2026-12-09
 ([#7272](https://github.com/appandflow/stim/issues/7272)). The capability gate,

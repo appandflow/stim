@@ -101,7 +101,8 @@ test('SwiftPM prefix mapping splits completed app keys only when compilation cac
   expect((await unmapped.identity()).key).toBe(preCacheKey);
   expect(unmapped.peer?.()).toBeNull();
 
-  // Swift 6.5+ with compilation caching disabled: prefixMapping: false keeps completed-app and peer reuse.
+  // Swift 6.5+ with compilation caching disabled: prefixMapping: false keeps completed-app reuse under the unmapped key,
+  // and skips peer reuse so a mapped peer artifact cannot be returned.
   const disabledCacheUnmapped = (
     await project.prepare(testContext(), {
       macos,
@@ -109,7 +110,7 @@ test('SwiftPM prefix mapping splits completed app keys only when compilation cac
     })
   ).cache;
   assert(disabledCacheUnmapped);
-  expect(disabledCacheUnmapped.peer?.()).not.toBeNull();
+  expect(disabledCacheUnmapped.peer?.()).toBeNull();
   expect((await disabledCacheUnmapped.identity()).key).toBe(preCacheKey);
 });
 

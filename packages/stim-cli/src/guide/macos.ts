@@ -122,10 +122,10 @@ COMPILATION CACHE
 
 SwiftPM 6.5+ shares compiler outputs across local worktrees via
 STIM_HOME/compilation-cache.noindex; offloaded builds use only their worker
-checkout's cache. Older SwiftPM keeps incremental builds. Set
-optimizations.ios.compilationCache or swiftCompilationCache to false to opt out,
-or prefixMapping to false to keep real checkout paths (including #filePath) and
-skip completed-app reuse.
+checkout's cache. Older SwiftPM keeps incremental builds. Disable with
+optimizations.ios.compilationCache or swiftCompilationCache=false, or set
+prefixMapping=false for real checkout paths (#filePath); on SwiftPM 6.5+,
+opting out splits the completed-app key and skips peer reuse.
 
 COMPLETED APP CACHE
 
@@ -166,12 +166,11 @@ and the machine setting remote.build (default auto). auto builds here while this
 Mac has capacity. remote and remote-only, and auto on a busy Mac, rank the
 approved machines that accept the build by what they hold: the exact completed
 artifact first, then this checkout's last build, then another checkout's build
-of the project; remote.machines order breaks ties. remote builds here when none
-accepts, remote-only refuses, and with auto or remote offload failures fall back
-to a local build while local stays enabled in remote.buildPoolDisabled. A named
-machine ignores this Mac's capacity, and never falls back. When no local
-fallback is allowed (named, remote-only, or local excluded by
-remote.buildPoolDisabled), a corrupt worker CAS reports
+of the project; remote.machines order breaks ties. remote builds locally when
+none accepts, and auto or remote fall back locally on offload failure, only
+while local stays enabled in remote.buildPoolDisabled (otherwise they refuse).
+remote-only and named machines never fall back; a named machine ignores local
+capacity. Without local fallback, a corrupt worker CAS reports
 STIM_COMPILATION_CACHE_CORRUPT.
 Invalid, unlisted or unpaired selections report STIM_OFFLOAD_REFUSED before
 stopping the app or changing its build record.
