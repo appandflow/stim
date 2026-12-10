@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { sharedSccache } from '@stim-cli/core/state';
+import { isJsonObject, sharedSccache } from '@stim-cli/core/state';
 import type { Finding } from '../diagnostics/doctor.ts';
 import { cacheClaimRoot } from '../cache/cache-claim.ts';
 import { getExecutor, windowsSystemExecutable } from '../exec.ts';
@@ -47,6 +47,21 @@ function defaultServerEnv(cache: string): NodeJS.ProcessEnv {
     ...(process.platform !== 'win32' && Buffer.byteLength(socket) < 104 ? { SCCACHE_SERVER_UDS: socket } : {}),
     SCCACHE_SERVER_PORT: String(49152 + (hash % 16384)),
   };
+}
+
+function serverAnswered(stdout: string | null): boolean {
+  if (stdout === null) return false;
+  try {
+    const info: unknown = JSON.parse(stdout);
+    if (!isJsonObject(info)) return false;
+    // sccache returns empty stats on connection errors; older releases have no effective_cache_mode field.
+    if ('effective_cache_mode' in info) return typeof info.effective_cache_mode === 'string';
+    return (
+      isJsonObject(info.stats) && typeof info.stats.compile_requests === 'number' && info.stats.compile_requests > 0
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function withSccache<T>(
@@ -97,13 +112,14 @@ export async function withSccache<T>(
       signal,
       timeoutMs: TIMEOUT_MS,
     };
-    const running = () => exec.runFileQuietAsync(binary, ['--show-stats'], options);
+    const running = async () =>
+      serverAnswered(await exec.runFileQuietAsync(binary, ['--show-stats', '--stats-format=json'], options));
     const ready =
-      (await running()) !== null ||
+      (await running()) ||
       // sccache may leave its own daemon behind. The bootstrap must not share the runner's group or pipes.
       (!signal?.aborted &&
         (await exec.runFileQuietAsync(binary, ['--start-server'], { ...options, detachedSilent: true })) !== null) ||
-      (await running()) !== null;
+      (!signal?.aborted && (await running()));
     signal?.throwIfAborted();
     if (claim) declareSpawnsOn(context, claim);
     return await run(ready ? configured : env);

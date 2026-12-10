@@ -108,7 +108,7 @@ test.skipIf(process.platform === 'win32')(
   'the installed Exact plugin uses host sccache for a local build',
   async () => {
     const sccache = join(root, 'sccache');
-    writeFileSync(sccache, '#!/bin/sh\n[ "$1" = "--show-stats" ]\n', { mode: 0o755 });
+    writeFileSync(sccache, '#!/bin/sh\n[ "$1" = "--start-server" ]\n', { mode: 0o755 });
     exactScript('printf "%s\\n" "$RUSTC_WRAPPER" "$SCCACHE_DIR" > cache-env.txt\nexit 1');
     const ctx = context(null);
     const env = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH}` };

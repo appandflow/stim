@@ -28,7 +28,7 @@ beforeEach(() => {
   env = { PATH: dirname(bin), CARGO_HOME: join(home, 'cargo') };
   vi.stubEnv('STIM_HOME', home);
   find.mockReset().mockReturnValue(bin);
-  exec.mockReset().mockResolvedValue('');
+  exec.mockReset().mockResolvedValue(JSON.stringify({ effective_cache_mode: 'ReadWrite' }));
   setExecutor({ ...getExecutor(), findExecutable: find, runFileQuietAsync: exec });
 });
 
@@ -92,7 +92,7 @@ test.each([
 });
 
 test('a cold daemon starts without the runner group or pipes and prevents cleanup during the run', async () => {
-  exec.mockResolvedValueOnce(null);
+  exec.mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }));
   const cache = sharedSccache();
   const result = await withSccache(cwd, env, async (configured) => {
     expect(claimForEmptying(cache)).toEqual(expect.stringContaining('may be using it'));
@@ -113,11 +113,23 @@ test('a cold daemon starts without the runner group or pipes and prevents cleanu
   });
 });
 
-test('uses the daemon another run started, but never injects a broken wrapper', async () => {
-  exec.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+test('uses the daemon another run started, even before its first compile', async () => {
+  exec
+    .mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }))
+    .mockResolvedValueOnce(null);
   expect(await withSccache(cwd, env, received)).toMatchObject({ RUSTC_WRAPPER: bin });
-  exec.mockResolvedValue(null);
+});
+
+test('falls back to plain Cargo on a startup failure even when stats succeeds', async () => {
+  const emptyStats = JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null });
+  exec.mockResolvedValueOnce(emptyStats).mockResolvedValueOnce(null).mockResolvedValueOnce(emptyStats);
   expect(await withSccache(cwd, env, received)).toEqual(env);
+});
+
+test('positive legacy statistics prove a pre-existing server answered', async () => {
+  exec.mockResolvedValue(JSON.stringify({ stats: { compile_requests: 1 } }));
+  expect(await withSccache(cwd, env, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(exec).toHaveBeenCalledTimes(1);
 });
 
 test('does not turn a user-configured foreground server into a daemon', async () => {

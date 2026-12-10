@@ -518,6 +518,9 @@ sccache storage and server settings. For default local storage it uses the
 Stim home cache (LLP 0028) and a separate endpoint so a server using ordinary
 sccache defaults does not take precedence over the Stim cache. Offload jobs
 use the host's shared cache, not their area's disposable Stim home.
+Old sccache releases cannot distinguish a live server with zero requests from
+a disconnected statistics query, so a run can skip caching if startup loses
+the race with another run and there are still no recorded requests.
 
 The bootstrap has its own process group and no inherited output. The server
 belongs to sccache, not to Stim or the test slot, and may outlive either

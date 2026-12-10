@@ -247,7 +247,7 @@ test('the worker runs Exact without the simulator, the worker caches or Exact se
 
 test.skipIf(process.platform === 'win32')('offloaded Exact uses the worker compiler cache', async () => {
   const bin = join(home, 'bin');
-  write(join(bin, 'sccache'), '#!/bin/sh\n[ "$1" = "--show-stats" ]\n', 0o755);
+  write(join(bin, 'sccache'), '#!/bin/sh\n[ "$1" = "--start-server" ]\n', 0o755);
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
   delete process.env.RUSTC_WRAPPER;
   const { area } = await build({ 'exact.mjs': LAUNCHER, 'app.json': '{}' });

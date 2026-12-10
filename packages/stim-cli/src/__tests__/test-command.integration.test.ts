@@ -454,7 +454,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
   test('Cargo gets the compiler cache independently of the worker-count planner', async () => {
     fakeCargo();
     const sccache = join(bin, 'sccache');
-    writeFileSync(sccache, '#!/bin/sh\n[ "$1" = "--show-stats" ]\n', { mode: 0o755 });
+    writeFileSync(sccache, '#!/bin/sh\n[ "$1" = "--start-server" ]\n', { mode: 0o755 });
     const { code, stdout } = await start(['--remote', 'local', '--', 'cargo', 'test', '-j1'], {
       RUSTC_WRAPPER: undefined,
     }).done;

@@ -241,7 +241,7 @@ test.skipIf(process.platform === 'win32')(
   'the remote Rust runner finds nextest and sccache on the worker',
   async () => {
     const bin = join(root, 'bin');
-    write(join(bin, 'sccache'), '#!/bin/sh\n[ "$1" = "--show-stats" ]\n', 0o755);
+    write(join(bin, 'sccache'), '#!/bin/sh\n[ "$1" = "--start-server" ]\n', 0o755);
     write(join(bin, 'cargo-nextest'), '#!/bin/sh\nexit 0\n', 0o755);
     write(join(bin, 'cargo'), '#!/bin/sh\nprintf "%s\\n" "$*" "$RUSTC_WRAPPER" "$SCCACHE_DIR"\n', 0o755);
     const output = await testJob(
