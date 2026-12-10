@@ -120,15 +120,12 @@ basis is 0.
 
 COMPILATION CACHE
 
-SwiftPM 6.5+ reuses compiler outputs across local worktrees, even without a
-completed app hit. Local builds share STIM_HOME/compilation-cache.noindex.
-Offloaded builds use only their worker checkout's cache. Older SwiftPM keeps
-its incremental build path.
-Set optimizations.ios.compilationCache or optimizations.ios.swiftCompilationCache
-to false to opt out, or optimizations.ios.prefixMapping to false to cache
-without mapping checkout paths. Mapped paths also appear in #filePath, so turn
-mapping off if the app needs its original absolute source paths; doing so also
-skips completed-app cache reuse so SwiftPM builds with original checkout paths.
+SwiftPM 6.5+ shares compiler outputs across local worktrees via
+STIM_HOME/compilation-cache.noindex; offloaded builds use only their worker
+checkout's cache. Older SwiftPM keeps incremental builds. Set
+optimizations.ios.compilationCache or swiftCompilationCache to false to opt out,
+or prefixMapping to false to keep real checkout paths (including #filePath) and
+skip completed-app reuse.
 
 COMPLETED APP CACHE
 
@@ -172,8 +169,8 @@ artifact first, then this checkout's last build, then another checkout's build
 of the project; remote.machines order breaks ties. remote builds here when none
 accepts, remote-only refuses, and with auto or remote every offload failure
 falls back to a local build. A named machine ignores this Mac's capacity, and
-never falls back. When local fallback is unavailable (a named machine or
-remote-only), a corrupt worker CAS reports STIM_COMPILATION_CACHE_CORRUPT.
+never falls back. On named or remote-only builds, a corrupt worker CAS reports
+STIM_COMPILATION_CACHE_CORRUPT.
 Invalid, unlisted or unpaired selections report STIM_OFFLOAD_REFUSED before
 stopping the app or changing its build record.
 remote.buildPoolDisabled excludes members from automatic placement, including
