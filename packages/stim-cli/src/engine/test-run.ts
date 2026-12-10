@@ -315,7 +315,7 @@ const TOML_BUILD_KEY = `(?:build|"build"|'build')`;
 const TOML_JOBS_KEY = `(?:jobs|"jobs"|'jobs')`;
 const CARGO_BUILD_DOTTED_JOBS = new RegExp(`^\\s*${TOML_BUILD_KEY}\\s*\\.\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
 const CARGO_BUILD_INLINE_JOBS = new RegExp(
-  `^\\s*${TOML_BUILD_KEY}\\s*=\\s*\\{[^\\n}]*[{,]\\s*${TOML_JOBS_KEY}\\s*=`,
+  `^\\s*${TOML_BUILD_KEY}\\s*=\\s*\\{(?:[^\\n}]*,)?\\s*${TOML_JOBS_KEY}\\s*=`,
   'm',
 );
 const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');

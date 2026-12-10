@@ -476,6 +476,11 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     const explicit = await start(['rust'], { PATH: pathWithoutCargo }).done;
     expect(explicit.code).toBe(1);
     expect(explicit.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
+
+    rmSync(join(app, 'package.json'));
+    const rustOnly = await start([], { PATH: pathWithoutCargo }).done;
+    expect(rustOnly.code).toBe(1);
+    expect(rustOnly.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
   }, 60_000);
 
   test.each([

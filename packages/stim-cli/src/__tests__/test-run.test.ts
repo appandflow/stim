@@ -307,6 +307,7 @@ test.each([
   { label: 'bare keys', content: '[build]\njobs = 1\n' },
   { label: 'quoted keys', content: '["build"]\n"jobs" = 1\n' },
   { label: 'quoted dotted keys', content: '\'build\'."jobs" = 1\n' },
+  { label: 'inline table', content: 'build = { jobs = 1 }\n' },
 ])('Cargo keeps build.jobs configured with $label in an ancestor directory', ({ content }) => {
   const root = mkdtempSync(join(tmpdir(), 'stim-cargo-config-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));

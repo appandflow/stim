@@ -380,7 +380,7 @@ async function runTest(
     if (context.signal.aborted) break;
     const started = Date.now();
     if (multiple) note(context, `${run.kind}: starting`);
-    const outcome = await runResolvedTest(context, run, explicitKinds, ceilingMs, where);
+    const outcome = await runResolvedTest(context, run, !explicitKinds && multiple, ceilingMs, where);
     if (outcome.status === 'skipped') {
       if (multiple) summary.push(`${run.kind}: skipped (${outcome.reason})`);
       continue;
@@ -400,7 +400,7 @@ type RunOutcome = { status: 'ran'; exit: number } | { status: 'skipped'; reason:
 async function runResolvedTest(
   context: StimContext,
   run: TestRun,
-  explicitKinds: boolean,
+  allowLocalSkip: boolean,
   ceilingMs: number | undefined,
   where: { selected: string; source: string },
 ): Promise<RunOutcome> {
@@ -462,7 +462,7 @@ async function runResolvedTest(
   }
   const unavailable = localUnavailability(context, run);
   if (unavailable && kind) {
-    if (explicitKinds) {
+    if (!allowLocalSkip) {
       return {
         status: 'ran',
         exit: refusal(
