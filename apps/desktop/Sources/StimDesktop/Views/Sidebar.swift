@@ -798,6 +798,7 @@ struct SidebarDisclosureRow<Label: View>: View {
           .padding(.leading, indent)
           .padding(.trailing, Space.xs)
           .padding(.vertical, Space.sm)
+          .frame(maxHeight: .infinity, alignment: .top)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
@@ -815,6 +816,7 @@ struct SidebarDisclosureRow<Label: View>: View {
       .buttonStyle(.plain)
       .accessibilityAddTraits(selected ? .isSelected : [])
     }
+    .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background {
       HoverFill(hovering: hovering, selected: selected)
