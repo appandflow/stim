@@ -256,14 +256,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
   optimization('releaseBundleSwap', 'Swap current JS into cached release builds'),
   optimization('metroSharedCache', "Append Stim's shared Metro cache store"),
   optimization('metroWarmup', 'Prefetch the development bundle during ios and android'),
-  optimization('ios.compilationCache', 'Xcode compilation caching'),
+  optimization('ios.compilationCache', 'Apple compilation caching (Xcode 26+ and SwiftPM 6.5+)'),
   {
     key: 'optimizations.ios.swiftCompilationCache',
     type: BOOLEAN,
     scopes: EVERY,
     description: 'Swift compilation caching; unset detects toolchain support',
   },
-  optimization('ios.prefixMapping', 'Clang source and DerivedData prefix mapping'),
+  optimization('ios.prefixMapping', 'Clang and Swift source and build prefix mapping'),
   {
     ...optimization('android.compilerCache', 'Android compiler cache backend', {
       kind: 'choice',

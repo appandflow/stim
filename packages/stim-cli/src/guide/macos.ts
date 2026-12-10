@@ -127,7 +127,8 @@ its incremental build path.
 Set optimizations.ios.compilationCache or optimizations.ios.swiftCompilationCache
 to false to opt out, or optimizations.ios.prefixMapping to false to cache
 without mapping checkout paths. Mapped paths also appear in #filePath, so turn
-mapping off if the app needs its original absolute source paths.
+mapping off if the app needs its original absolute source paths; doing so also
+skips completed-app cache reuse so SwiftPM builds with original checkout paths.
 
 COMPLETED APP CACHE
 
@@ -171,7 +172,8 @@ artifact first, then this checkout's last build, then another checkout's build
 of the project; remote.machines order breaks ties. remote builds here when none
 accepts, remote-only refuses, and with auto or remote every offload failure
 falls back to a local build. A named machine ignores this Mac's capacity, and
-never falls back. A corrupt worker CAS reports STIM_COMPILATION_CACHE_CORRUPT.
+never falls back. When local fallback is unavailable (a named machine or
+remote-only), a corrupt worker CAS reports STIM_COMPILATION_CACHE_CORRUPT.
 Invalid, unlisted or unpaired selections report STIM_OFFLOAD_REFUSED before
 stopping the app or changing its build record.
 remote.buildPoolDisabled excludes members from automatic placement, including

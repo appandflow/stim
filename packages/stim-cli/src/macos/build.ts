@@ -262,7 +262,10 @@ export async function buildMacosBundle({
             });
             progress.place(null);
             if (!outcome.ok) {
-              if (outcome.compilationCacheCorrupt !== undefined && namedBuildMachine(buildMachine)) {
+              if (
+                outcome.compilationCacheCorrupt !== undefined &&
+                (namedBuildMachine(buildMachine) || buildMachine === 'remote-only')
+              ) {
                 throw Object.assign(new Error(`${choice.machine}: ${outcome.compilationCacheCorrupt}`), {
                   code: COMPILATION_CACHE_CORRUPT,
                   remedy: `Run the same command again. If the message says Stim did not empty the cache on ${choice.machine}, rerun with --remote-build local to build here.`,

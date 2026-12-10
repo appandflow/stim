@@ -1305,11 +1305,12 @@ The example shows the defaults. Full setting names and behavior:
     native builds still run. Applies on the next ios/android command; no Metro
     restart is needed.
   optimizations.ios.compilationCache
-    controls Xcode compilation caching (Xcode 26+).
+    controls Xcode compilation caching (Xcode 26+) and macOS SwiftPM compilation
+    caching (SwiftPM 6.5+, --enable-build-caching).
   optimizations.ios.swiftCompilationCache
-    unset by default: Swift caching turns on, with Swift prefix mapping, when
-    xcrun swift reports Swift 6.4 or newer (Xcode 27), where swift-frontend no
-    longer crashes on prefix-mapped batches, and the project's react-native is
+    unset by default: on Xcode, Swift caching turns on with Swift prefix mapping
+    when xcrun swift reports Swift 6.4 or newer (Xcode 27), where swift-frontend
+    no longer crashes on prefix-mapped batches, and the project's react-native is
     0.87 or newer. Older toolchains leave it off. React Native before 0.87
     sets SWIFT_ENABLE_EXPLICIT_MODULES=NO on every target for its prebuilt
     core, and Xcode refuses Swift caching without explicit modules, so those
@@ -1319,9 +1320,15 @@ The example shows the defaults. Full setting names and behavior:
     Requires compilationCache=true. A project that still disables explicit
     modules itself sees the excluded target count on the post-build cache
     line. Stim does not override that project setting.
+    On macOS SwiftPM 6.5+, compilation caching is capability-gated on SwiftPM
+    flag support and turns on automatically unless compilationCache or
+    swiftCompilationCache is false. Older SwiftPM keeps its incremental build.
   optimizations.ios.prefixMapping
-    controls Clang source/DerivedData prefix mapping. false clears Stim's
-    mappings. The existing Xcode version and project-ccache guards still apply.
+    controls Clang source/DerivedData prefix mapping on Xcode and Swift/Clang
+    source path prefix mapping (--enable-build-cache-prefix-mapping, including
+    #filePath) on macOS SwiftPM 6.5+. false clears Stim's mappings and skips
+    macOS completed-app reuse so SwiftPM builds with original checkout paths.
+    The existing Xcode version and project-ccache guards still apply.
   optimizations.android.compilerCache
     auto uses a CAS manifest if supplied, otherwise the normal ccache setup.
     ccache explicitly selects that setup; none stops Stim injecting it and

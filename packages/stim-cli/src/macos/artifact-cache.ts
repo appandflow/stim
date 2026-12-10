@@ -122,8 +122,9 @@ export function swiftpmArtifactCache(
 ): MacosArtifactCache | undefined {
   const declaration = settingValueAt(settings, 'macos.artifactInputs');
   if (!declaration) return undefined;
-  const policy = artifactCachePolicy(resolveOptimizations(settings, context.env), true, false);
-  if (!policy.read) return undefined;
+  const optimizations = resolveOptimizations(settings, context.env);
+  const policy = artifactCachePolicy(optimizations, true, false);
+  if (!policy.read || !optimizations.ios.prefixMapping) return undefined;
   const activeSignal = () => runCancellationSignal(context) ?? context.signal;
   const localRoot = cacheRoot();
   const local = createFilesystemFileCache(join(localRoot, 'macos'));
