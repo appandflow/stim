@@ -218,10 +218,23 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
     const path = /^[^:]+:\s*['"]?([^'"]+\.patch)['"]?$/.exec(line)?.[1];
     if (path) files.add(resolve(roots.install, path));
   }
+  const bunLock = readText(join(roots.install, 'bun.lock'));
+  if (bunLock) {
+    try {
+      const bunPatched = field(JSON.parse(bunLock.replace(/,(\s*[}\]])/g, '$1')), 'patchedDependencies');
+      for (const path of Object.values(bunPatched && typeof bunPatched === 'object' ? bunPatched : {}))
+        if (typeof path === 'string') files.add(resolve(roots.install, path));
+    } catch {}
+  }
   for (const dir of new Set([roots.project, roots.install])) {
     const manifest = readJson(join(dir, 'package.json'));
     const pnpm = field(field(manifest, 'pnpm'), 'patchedDependencies');
     for (const path of Object.values(pnpm && typeof pnpm === 'object' ? pnpm : {}))
+      if (typeof path === 'string') files.add(resolve(dir, path));
+    const bunPatchedManifest = field(manifest, 'patchedDependencies');
+    for (const path of Object.values(
+      bunPatchedManifest && typeof bunPatchedManifest === 'object' ? bunPatchedManifest : {},
+    ))
       if (typeof path === 'string') files.add(resolve(dir, path));
     for (const key of ['dependencies', 'devDependencies', 'optionalDependencies', 'resolutions']) {
       const specs = field(manifest, key);

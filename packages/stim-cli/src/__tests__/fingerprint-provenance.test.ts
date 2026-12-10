@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { patches } from '../fingerprint/inputs.ts';
 import { lockfileClassifier } from '../fingerprint/provenance.ts';
 
 const temps: string[] = [];
@@ -107,10 +108,17 @@ const yarnBerryLock = `__metadata:
 
 const bunLock = `{
   "lockfileVersion": 1,
+  "patchedDependencies": {
+    "pat@1.0.0": "vendor-patches/pat@1.0.0.patch",
+  },
   "packages": {
     "reg": ["reg@1.0.0", "", {}, "sha512-reg"],
+    "@scope/pkg": ["@scope/pkg@1.2.3", "", {}, "sha512-scoped"],
+    "pat": ["pat@1.0.0", "", {}, "sha512-pat"],
     "gh": ["gh@github:a/gh#abc", {}, "a-gh-abc"],
     "parent/reg": ["reg@2.0.0", "", {}, "sha512-reg2"],
+    "conflict-a": ["dup@1.0.0", "", {}, "sha512-one"],
+    "conflict-b": ["dup@1.0.0", "", {}, "sha512-two"],
   },
 }
 `;
@@ -279,6 +287,78 @@ describe('package provenance from the lockfile', () => {
       { mode: 'identity', integrity: 'sha512-reg2' },
     ],
     [
+      'bun isolated store registry tuple with peer hash',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/reg@1.0.0+0a57719f75d98280/node_modules/reg',
+      'reg',
+      '1.0.0',
+      { mode: 'identity', integrity: 'sha512-reg' },
+    ],
+    [
+      'bun isolated store registry tuple without peer hash',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/reg@1.0.0/node_modules/reg',
+      'reg',
+      '1.0.0',
+      { mode: 'identity', integrity: 'sha512-reg' },
+    ],
+    [
+      'bun isolated store scoped registry tuple',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/@scope+pkg@1.2.3+1f69be95411c325d/node_modules/@scope/pkg',
+      '@scope/pkg',
+      '1.2.3',
+      { mode: 'identity', integrity: 'sha512-scoped' },
+    ],
+    [
+      'bun isolated store nested version tuple',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/reg@2.0.0+abcd1234/node_modules/reg',
+      'reg',
+      '2.0.0',
+      { mode: 'identity', integrity: 'sha512-reg2' },
+    ],
+    [
+      'bun globalStore link outside install root',
+      { 'bun.lock': bunLock },
+      '../.bun/install/cache/links/reg@1.0.0+0a57719f75d98280-30f1804eac11bd72/node_modules/reg',
+      'reg',
+      '1.0.0',
+      { mode: 'identity', integrity: 'sha512-reg' },
+    ],
+    [
+      'bun globalStore scoped link without peer hash',
+      { 'bun.lock': bunLock },
+      '../.bun/install/cache/links/@scope+pkg@1.2.3-0dfdd7e27f28bf16/node_modules/@scope/pkg',
+      '@scope/pkg',
+      '1.2.3',
+      { mode: 'identity', integrity: 'sha512-scoped' },
+    ],
+    [
+      'bun patched registry tuple in isolated store',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat',
+      'pat',
+      '1.0.0',
+      { mode: 'identity', integrity: 'sha512-pat', patch: 'vendor-patches/pat@1.0.0.patch' },
+    ],
+    [
+      'bun isolated store directory of another version',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/reg@1.0.0-beta/node_modules/reg',
+      'reg',
+      '1.0.0',
+      { mode: 'content' },
+    ],
+    [
+      'bun isolated store tuple with conflicting integrities',
+      { 'bun.lock': bunLock },
+      'node_modules/.bun/dup@1.0.0+abcd1234/node_modules/dup',
+      'dup',
+      '1.0.0',
+      { mode: 'content' },
+    ],
+    [
       'yarn link of a registry name and version',
       { 'yarn.lock': yarnClassicLock },
       'packages/reg',
@@ -308,5 +388,25 @@ describe('package provenance from the lockfile', () => {
     const root = install(files);
     const provenance = lockfileClassifier(root).classify(join(root, dir), { name, version });
     expect(provenance).toEqual(expected);
+  });
+
+  test('patches() reads Bun patchedDependencies from bun.lock and package.json', () => {
+    const root = install({
+      'bun.lock': bunLock,
+      'package.json': JSON.stringify({
+        name: 'root',
+        patchedDependencies: { 'extra@2.0.0': 'custom-patches/extra@2.0.0.patch' },
+      }),
+    });
+    const result = patches({ project: root, install: root });
+    expect('uncertain' in result).toBe(false);
+    if ('uncertain' in result) return;
+    expect(result.files).toEqual(
+      expect.arrayContaining([
+        join(root, 'vendor-patches/pat@1.0.0.patch'),
+        join(root, 'custom-patches/extra@2.0.0.patch'),
+      ]),
+    );
+    expect(result.row).not.toBeNull();
   });
 });
