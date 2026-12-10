@@ -983,8 +983,9 @@ SWEEPING FINISHED WORKTREES
   clean state, except a finished one whose changes are archived;
   a worktree is kept when it is the source checkout, bare, locked, pinned by maintenance.keep, holds
   another worktree (worktree remove refuses it too), in use (the sweep also
-  counts a running Claude Code session, or a Codex thread active in the last
-  30 minutes, whose working directory is in the worktree),
+  counts a running Claude Code session, a Codex or T3 Code thread active in
+  the last 30 minutes, or a running or recent Antigravity conversation whose
+  working directory is in the worktree),
   not known to this Stim home (not-registered: no project, workspace.json root
   or discovery source of this Stim home names it),
   dirty and not finished, or dirty and finished when its changes cannot be

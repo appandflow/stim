@@ -11,7 +11,8 @@ import { getExecutor } from './exec.ts';
 import { inspectProcessStart } from './process-identity.ts';
 
 const TITLE_MAX_LENGTH = 120;
-const SESSION_ID = /^[A-Za-z0-9._:%-]{1,256}$/;
+const SESSION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const T3_SESSION_ID = /^[A-Za-z0-9._:%-]{1,256}$/;
 const T3_ENV_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const ACTIVE_WINDOW_MS = 30 * 60_000;
 const SQLITE_QUERY_TIMEOUT_MS = 5000;
@@ -34,7 +35,12 @@ export interface AgentApps {
   claude: boolean;
   codex: boolean;
   t3: boolean;
-  antigravity: boolean;
+}
+
+/** A discovered agent session list together with native-to-T3 ownership aliases for recorded command attribution. */
+export interface AgentSessionSnapshot {
+  sessions: AgentSession[];
+  aliases: Record<string, string>;
 }
 
 /** A T3 Code thread that owns an underlying provider session (Codex, Claude Code, or Antigravity). */
@@ -97,7 +103,7 @@ function withOptional(session: AgentSession, fields: Partial<AgentSession>): Age
  */
 export function agentFromEnv(env: NodeJS.ProcessEnv): { tool: AgentTool; sessionId: string } | null {
   const t3 = env.T3CODE_THREAD_ID?.trim();
-  if (t3 && SESSION_ID.test(t3)) return { tool: 't3-code', sessionId: t3 };
+  if (t3 && T3_SESSION_ID.test(t3)) return { tool: 't3-code', sessionId: t3 };
   const claude = env.CLAUDE_CODE_SESSION_ID?.trim();
   if (claude && SESSION_ID.test(claude)) return { tool: 'claude-code', sessionId: claude };
   const codex = env.CODEX_THREAD_ID?.trim();
@@ -165,7 +171,7 @@ export function parseCodexThreads(rows: unknown, apps: AgentApps): AgentSession[
           title: shortTitle(row.name),
           startedAt: isoFromMs(row.created_at_ms),
           lastActiveAt: isoFromMs(row.updated_at_ms),
-          openUrl: apps.codex ? `codex://threads/${row.id}` : undefined,
+          openUrl: apps.codex ? `codex://threads/${encodeURIComponent(row.id)}` : undefined,
         },
       ),
     ];
@@ -179,9 +185,21 @@ function t3ProviderTool(value: unknown): AgentTool | null {
   return null;
 }
 
+function isValidT3EnvId(value: string | null): value is string {
+  return value !== null && value !== '.' && value !== '..' && T3_ENV_ID.test(value);
+}
+
 function t3OpenUrl(threadId: string, environmentId: string | null, apps: AgentApps): string | undefined {
-  if (!apps.t3 || !environmentId || !T3_ENV_ID.test(environmentId)) return undefined;
+  if (!apps.t3 || !isValidT3EnvId(environmentId)) return undefined;
   return `t3code://threads/${environmentId}/${encodeURIComponent(threadId)}`;
+}
+
+// T3 CLI initializes an untitled thread with the first line of the user's prompt; emit a title only when T3 records
+// an explicit user rename or generated summary rename so raw prompt text is never exposed.
+function verifiedT3Title(row: Record<string, unknown>): string | undefined {
+  const renamed = row.title_renamed === true || row.title_renamed === 1;
+  const regenerated = row.title_regen_status === 'renamed';
+  return renamed || regenerated ? shortTitle(row.title) : undefined;
 }
 
 /**
@@ -202,7 +220,7 @@ export function parseT3State(
   if (Array.isArray(data.threads)) {
     for (const row of data.threads) {
       if (!isJsonObject(row)) continue;
-      if (typeof row.thread_id !== 'string' || !SESSION_ID.test(row.thread_id)) continue;
+      if (typeof row.thread_id !== 'string' || !T3_SESSION_ID.test(row.thread_id)) continue;
       const hasWorktreePath = typeof row.worktree_path === 'string' && isAbsolute(row.worktree_path);
       const cwd = hasWorktreePath
         ? row.worktree_path
@@ -218,7 +236,7 @@ export function parseT3State(
         withOptional(
           { tool: 't3-code', sessionId: row.thread_id, cwd },
           {
-            title: shortTitle(row.title),
+            title: verifiedT3Title(row),
             startedAt: isoFromString(row.created_at),
             lastActiveAt,
             openUrl: t3OpenUrl(row.thread_id, environmentId, apps),
@@ -234,7 +252,7 @@ export function parseT3State(
       const tool = t3ProviderTool(row.native_driver) ?? t3ProviderTool(row.provider);
       if (!tool) continue;
       if (typeof row.native_id !== 'string' || !SESSION_ID.test(row.native_id)) continue;
-      if (typeof row.thread_id !== 'string' || !SESSION_ID.test(row.thread_id)) continue;
+      if (typeof row.thread_id !== 'string' || !T3_SESSION_ID.test(row.thread_id)) continue;
       const key = `${tool}:${row.native_id}`;
       if (owners.has(key)) continue;
       const hasWorktreePath = typeof row.worktree_path === 'string' && isAbsolute(row.worktree_path);
@@ -243,7 +261,7 @@ export function parseT3State(
         : typeof row.workspace_root === 'string' && isAbsolute(row.workspace_root)
           ? row.workspace_root
           : undefined;
-      const title = shortTitle(row.title);
+      const title = verifiedT3Title(row);
       const startedAt = isoFromString(row.created_at);
       const lastActiveAt = isoFromString(row.updated_at);
       const openUrl = t3OpenUrl(row.thread_id, environmentId, apps);
@@ -297,7 +315,7 @@ export function parseAntigravityConversations(rows: unknown, now?: number): Agen
   for (const row of rows) {
     if (!isJsonObject(row)) continue;
     if (typeof row.conversation_id !== 'string' || !SESSION_ID.test(row.conversation_id)) continue;
-    if (row.killed !== 0 && row.killed !== false && row.killed !== undefined) continue;
+    if (row.killed != null && row.killed !== 0 && row.killed !== false) continue;
     if (typeof row.parent_conversation_id === 'string' && row.parent_conversation_id.trim()) continue;
     if (typeof row.nesting_depth === 'number' && row.nesting_depth > 0) continue;
     const running = row.status === 'CASCADE_RUN_STATUS_RUNNING';
@@ -385,7 +403,6 @@ const APP_BUNDLES: Record<keyof AgentApps, { names: string[]; bundleId: string }
   claude: { names: ['Claude'], bundleId: 'com.anthropic.claudefordesktop' },
   codex: { names: ['ChatGPT', 'Codex'], bundleId: 'com.openai.codex' },
   t3: { names: ['T3 Code', 'T3 Code (Beta)'], bundleId: 'com.t3tools.t3code' },
-  antigravity: { names: ['Antigravity'], bundleId: 'com.google.antigravity' },
 };
 
 function bundleInstalled(home: string, { names, bundleId }: { names: string[]; bundleId: string }): boolean {
@@ -402,12 +419,11 @@ function bundleInstalled(home: string, { names, bundleId }: { names: string[]; b
 }
 
 function installedAgentApps(home: string = homedir()): AgentApps {
-  if (process.platform !== 'darwin') return { claude: false, codex: false, t3: false, antigravity: false };
+  if (process.platform !== 'darwin') return { claude: false, codex: false, t3: false };
   return {
     claude: bundleInstalled(home, APP_BUNDLES.claude),
     codex: bundleInstalled(home, APP_BUNDLES.codex),
     t3: bundleInstalled(home, APP_BUNDLES.t3),
-    antigravity: bundleInstalled(home, APP_BUNDLES.antigravity),
   };
 }
 
@@ -529,9 +545,9 @@ if (tables.has('orchestration_v2_projection_threads')) {
   const hasProjects = tables.has('projection_projects');
   const projectJoin = hasProjects ? 'LEFT JOIN projection_projects p ON p.project_id = t.project_id' : '';
   const workspaceCol = hasProjects ? 'p.workspace_root' : 'NULL AS workspace_root';
-  threads = db.prepare(\`SELECT t.thread_id, t.title, t.created_at, t.updated_at, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.worktreePath') END AS worktree_path, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END AS relationship, \${workspaceCol} FROM orchestration_v2_projection_threads t \${projectJoin} WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND t.updated_at >= ? ORDER BY t.updated_at DESC LIMIT 200\`).all(process.argv[2]);
+  threads = db.prepare(\`SELECT t.thread_id, t.title, t.created_at, t.updated_at, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.worktreePath') END AS worktree_path, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END AS relationship, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.titleRenamed') END AS title_renamed, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lastTitleRegeneration.status') END AS title_regen_status, \${workspaceCol} FROM orchestration_v2_projection_threads t \${projectJoin} WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND julianday(t.updated_at) >= julianday(?) ORDER BY julianday(t.updated_at) DESC LIMIT 200\`).all(process.argv[2]);
   if (tables.has('orchestration_v2_projection_provider_threads')) {
-    providerLinks = db.prepare(\`SELECT pt.provider, CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.driver') END AS native_driver, CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END AS native_id, t.thread_id, t.title, t.created_at, t.updated_at, t.deleted_at, t.archived_at, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.worktreePath') END AS worktree_path, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END AS relationship, \${workspaceCol} FROM orchestration_v2_projection_provider_threads pt JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id \${projectJoin} WHERE CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END IS NOT NULL ORDER BY t.updated_at DESC LIMIT 1000\`).all();
+    providerLinks = db.prepare(\`SELECT pt.provider, CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.driver') END AS native_driver, CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END AS native_id, t.thread_id, t.title, t.created_at, t.updated_at, t.deleted_at, t.archived_at, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.worktreePath') END AS worktree_path, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END AS relationship, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.titleRenamed') END AS title_renamed, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lastTitleRegeneration.status') END AS title_regen_status, \${workspaceCol} FROM orchestration_v2_projection_provider_threads pt JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id \${projectJoin} WHERE CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END IS NOT NULL ORDER BY (t.deleted_at IS NULL AND t.archived_at IS NULL) DESC, julianday(t.updated_at) DESC LIMIT 1000\`).all();
   }
 }
 db.close();
@@ -544,7 +560,7 @@ async function readT3EnvironmentId(t3Home: string, operation?: StimContext): Pro
       ? await answered(file, () => readFile(file, 'utf8'), 3_000, operation.signal)
       : await readFile(file, 'utf8');
     const id = raw.trim();
-    return T3_ENV_ID.test(id) ? id : null;
+    return isValidT3EnvId(id) ? id : null;
   } catch {
     operation?.signal.throwIfAborted();
     return null;
@@ -592,7 +608,7 @@ const ANTIGRAVITY_QUERY = `const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync(process.argv[1], { readOnly: true });
 const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_summaries'").get();
 const rows = hasTable
-  ? db.prepare("SELECT conversation_id, title, last_modified_time, workspace_uris, status, parent_conversation_id, nesting_depth, killed FROM conversation_summaries WHERE killed = 0 AND (parent_conversation_id IS NULL OR parent_conversation_id = '') AND (nesting_depth IS NULL OR nesting_depth = 0) ORDER BY CASE WHEN status = 'CASCADE_RUN_STATUS_RUNNING' THEN 0 ELSE 1 END, last_modified_time DESC LIMIT 50").all()
+  ? db.prepare("SELECT conversation_id, title, last_modified_time, workspace_uris, status, parent_conversation_id, nesting_depth, killed FROM conversation_summaries WHERE (killed IS NULL OR killed = 0) AND (parent_conversation_id IS NULL OR parent_conversation_id = '') AND (nesting_depth IS NULL OR nesting_depth = 0) ORDER BY CASE WHEN status = 'CASCADE_RUN_STATUS_RUNNING' THEN 0 ELSE 1 END, last_modified_time DESC LIMIT 50").all()
   : [];
 db.close();
 process.stdout.write(JSON.stringify(rows));`;
@@ -630,14 +646,19 @@ async function antigravitySessions(
   }
 }
 
+function ownerAliases(owners: Map<string, T3ProviderOwner>): Record<string, string> {
+  const aliases: Record<string, string> = {};
+  for (const [key, owner] of owners) {
+    aliases[key] = owner.active ? agentKey({ tool: 't3-code', sessionId: owner.threadId }) : '';
+  }
+  return aliases;
+}
+
 /**
- * The Claude Code sessions whose process runs, Codex and T3 Code threads updated in the last 30 minutes, and
- * Antigravity conversations running or updated in the last 30 minutes, with canonical working directories. Native
- * sessions owned by a T3 Code thread are attributed to `t3-code`. Without an operation, missing or unreadable sources
- * yield no sessions. An operation bounds filesystem and subprocess reads, and unreadable evidence rejects so cleanup
- * reports can keep uncertain roots.
+ * Discovers running/recent coding-agent sessions together with T3 provider-ownership aliases so recorded command
+ * attribution does not restore a native provider session that T3 Code owns.
  */
-export async function discoverAgentSessions({
+export async function discoverAgentSessionSnapshot({
   home = homedir(),
   codexHome = process.env.CODEX_HOME || join(home, '.codex'),
   t3Home = join(home, '.t3', 'userdata'),
@@ -653,7 +674,7 @@ export async function discoverAgentSessions({
   apps?: AgentApps;
   now?: number;
   operation?: StimContext;
-} = {}): Promise<AgentSession[]> {
+} = {}): Promise<AgentSessionSnapshot> {
   if (operation) {
     const claude = await claudeSessions(home, apps, operation);
     operation.signal.throwIfAborted();
@@ -662,7 +683,10 @@ export async function discoverAgentSessions({
     const t3 = await t3Sessions(t3Home, apps, now, operation);
     operation.signal.throwIfAborted();
     const antigravity = await antigravitySessions(antigravityHome, now, operation);
-    return reconcileAgentSessions(t3.sessions, [...claude, ...codex, ...antigravity], t3.owners);
+    return {
+      sessions: reconcileAgentSessions(t3.sessions, [...claude, ...codex, ...antigravity], t3.owners),
+      aliases: ownerAliases(t3.owners),
+    };
   }
   const [claude, codex, t3, antigravity] = await Promise.all([
     claudeSessions(home, apps),
@@ -670,7 +694,23 @@ export async function discoverAgentSessions({
     t3Sessions(t3Home, apps, now),
     antigravitySessions(antigravityHome, now),
   ]);
-  return reconcileAgentSessions(t3.sessions, [...claude, ...codex, ...antigravity], t3.owners);
+  return {
+    sessions: reconcileAgentSessions(t3.sessions, [...claude, ...codex, ...antigravity], t3.owners),
+    aliases: ownerAliases(t3.owners),
+  };
+}
+
+/**
+ * The Claude Code sessions whose process runs, Codex and T3 Code threads updated in the last 30 minutes, and
+ * Antigravity conversations running or updated in the last 30 minutes, with canonical working directories. Native
+ * sessions owned by a T3 Code thread are attributed to `t3-code`. Without an operation, missing or unreadable sources
+ * yield no sessions. An operation bounds filesystem and subprocess reads, and unreadable evidence rejects so cleanup
+ * reports can keep uncertain roots.
+ */
+export async function discoverAgentSessions(
+  options?: Parameters<typeof discoverAgentSessionSnapshot>[0],
+): Promise<AgentSession[]> {
+  return (await discoverAgentSessionSnapshot(options)).sessions;
 }
 
 function within(directory: string, candidate: string): boolean {
@@ -695,15 +735,36 @@ function activeAt(session: AgentSession): number {
 }
 
 /**
+ * Rewrites or drops a recorded command session when T3 Code ownership maps that native provider session to a T3 Code
+ * thread (or suppresses it because the owning T3 thread is deleted or archived).
+ */
+export function resolveRecordedSession(
+  recorded: AgentSession,
+  aliases?: Readonly<Record<string, string>>,
+): AgentSession | null {
+  if (!aliases) return recorded;
+  const key = agentKey(recorded);
+  if (!Object.hasOwn(aliases, key)) return recorded;
+  const target = aliases[key];
+  if (!target) return null;
+  if (target.startsWith('t3-code:')) {
+    const threadId = target.slice('t3-code:'.length);
+    if (T3_SESSION_ID.test(threadId)) return { ...recorded, tool: 't3-code', sessionId: threadId };
+  }
+  return null;
+}
+
+/**
  * The sessions working in each workspace, most recently active first. A session belongs to the deepest workspace
  * whose path holds its cwd, and to every workspace whose git worktree root is its cwd. A workspace's recorded session
  * is added with the discovered session's details when it is running, or on its own for `COMMAND_ATTRIBUTION_MS`
- * after the command.
+ * after the command, after applying any known T3 Code provider-ownership aliases.
  */
 export function attributeAgentSessions(
   workspaces: AgentWorkspace[],
   sessions: AgentSession[],
   now: number,
+  aliases?: Readonly<Record<string, string>>,
 ): AgentSession[][] {
   const found = workspaces.map(() => new Map<string, AgentSession>());
   for (const session of sessions) {
@@ -716,13 +777,15 @@ export function attributeAgentSessions(
   }
   workspaces.forEach(({ recorded }, i) => {
     if (!recorded) return;
-    const running =
-      found[i]!.get(agentKey(recorded)) ?? sessions.find((session) => agentKey(session) === agentKey(recorded));
+    const effective = resolveRecordedSession(recorded, aliases);
+    if (!effective) return;
+    const key = agentKey(effective);
+    const running = found[i]!.get(key) ?? sessions.find((session) => agentKey(session) === key);
     if (running) {
-      const newer = activeAt(recorded) > activeAt(running);
-      found[i]!.set(agentKey(recorded), newer ? { ...running, lastActiveAt: recorded.lastActiveAt } : running);
-    } else if (now - activeAt(recorded) <= COMMAND_ATTRIBUTION_MS) {
-      found[i]!.set(agentKey(recorded), recorded);
+      const newer = activeAt(effective) > activeAt(running);
+      found[i]!.set(key, newer ? { ...running, lastActiveAt: effective.lastActiveAt } : running);
+    } else if (now - activeAt(effective) <= COMMAND_ATTRIBUTION_MS) {
+      found[i]!.set(key, effective);
     }
   });
   return found.map((map) => [...map.values()].toSorted((a, b) => activeAt(b) - activeAt(a)));

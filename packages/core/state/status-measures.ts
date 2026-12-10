@@ -362,6 +362,8 @@ export function readBuildDetail(root: string, claimId: string): BuildDetail | nu
 export interface AgentSessionsCache {
   discoveredAt: string;
   sessions: AgentSession[];
+  /** Native provider `tool:sessionId` keys owned by a T3 Code thread (`t3-code:<id>`, or `""` when suppressed). */
+  aliases?: Record<string, string>;
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -414,12 +416,27 @@ export function readEndedAgentSessions(root: string, now: number): EndedAgentSes
     .toSorted((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
 }
 
+function aliasesOf(value: unknown): Record<string, string> | undefined {
+  if (!isJsonObject(value)) return undefined;
+  const aliases: Record<string, string> = {};
+  let count = 0;
+  for (const [key, target] of Object.entries(value)) {
+    if (key && typeof target === 'string') {
+      aliases[key] = target;
+      count += 1;
+    }
+  }
+  return count > 0 ? aliases : undefined;
+}
+
 /** The agent sessions `status --watch` last cached, or null before it cached any. */
 export function readAgentSessionsCache(): AgentSessionsCache | null {
   const entry = readJsonObject(agentSessionsCacheFile());
   if (!entry || typeof entry.discoveredAt !== 'string' || !Array.isArray(entry.sessions)) return null;
+  const aliases = aliasesOf(entry.aliases);
   return {
     discoveredAt: entry.discoveredAt,
     sessions: entry.sessions.map(agentSessionOf).filter((session): session is AgentSession => session !== null),
+    ...(aliases ? { aliases } : {}),
   };
 }

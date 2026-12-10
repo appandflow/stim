@@ -31,7 +31,13 @@ import {
   type EnvironmentState,
   type WorktreeFacts,
 } from '@stim-cli/core/state';
-import { agentKey, attributeAgentSessions, discoverAgentSessions, type AgentWorkspace } from './agent-sessions.ts';
+import {
+  agentKey,
+  attributeAgentSessions,
+  discoverAgentSessionSnapshot,
+  resolveRecordedSession,
+  type AgentWorkspace,
+} from './agent-sessions.ts';
 import { withDirLock } from './dir-lock.ts';
 import { ownedAvdDirectory } from './devices/android.ts';
 import { gitAsync } from './workspace/git.ts';
@@ -196,16 +202,33 @@ function agentWorkspaces(states: EnvironmentState[]): AgentWorkspace[] {
 
 function applyAgentSessions(states: EnvironmentState[], now: number): void {
   const cache = readAgentSessionsCache();
-  const sessions = cache && now - Date.parse(cache.discoveredAt) <= AGENT_CACHE_MAX_AGE_MS ? cache.sessions : [];
-  const discovered = new Set(sessions.map(agentKey));
+  const fresh = cache && now - Date.parse(cache.discoveredAt) <= AGENT_CACHE_MAX_AGE_MS ? cache : null;
+  const sessions = fresh?.sessions ?? [];
+  const aliases = fresh?.aliases;
   const ended = states.map((state) => readEndedAgentSessions(state.path, now));
   const workspaces = agentWorkspaces(states);
+  const directByWorkspace = attributeAgentSessions(
+    workspaces.map((workspace) => ({ ...workspace, recorded: null })),
+    sessions,
+    now,
+  ).map((list) => new Set(list.map(agentKey)));
   workspaces.forEach((workspace, i) => {
     const { recorded } = workspace;
-    if (!recorded || discovered.has(agentKey(recorded))) return;
-    if (ended[i]!.some((session) => agentKey(session) === agentKey(recorded))) workspace.recorded = null;
+    if (!recorded) return;
+    const effective = resolveRecordedSession(recorded, aliases);
+    if (!effective) {
+      workspace.recorded = null;
+      return;
+    }
+    const key = agentKey(effective);
+    if (directByWorkspace[i]?.has(key)) return;
+    const endedEntry = ended[i]?.find((session) => agentKey(session) === key);
+    if (!endedEntry) return;
+    const recordedAt = Date.parse(effective.lastActiveAt ?? '');
+    const endedAt = Date.parse(endedEntry.endedAt);
+    if (!Number.isFinite(recordedAt) || recordedAt <= endedAt) workspace.recorded = null;
   });
-  attributeAgentSessions(workspaces, sessions, now).forEach((agents, i) => {
+  attributeAgentSessions(workspaces, sessions, now, aliases).forEach((agents, i) => {
     if (agents.length) states[i]!.agents = agents;
     const running = new Set(agents.map(agentKey));
     const endedAgents = ended[i]!.filter((session) => !running.has(agentKey(session)));
@@ -226,15 +249,13 @@ function writeFileAtomic(file: string, entry: object): void {
 
 function recordEndedAgents(
   states: EnvironmentState[],
-  gone: AgentSession[],
+  endedByWorkspace: AgentSession[][],
   endedAt: string,
   now: number,
 ): { changed: boolean; failed: boolean } {
-  const goneKeys = new Set(gone.map(agentKey));
   const result = { changed: false, failed: false };
-  attributeAgentSessions(agentWorkspaces(states), gone, now).forEach((sessions, i) => {
+  endedByWorkspace.forEach((ended, i) => {
     const root = states[i]!.path;
-    const ended = sessions.filter((session) => goneKeys.has(agentKey(session)));
     if (!ended.length || !existsSync(workspaceMetadataFile(root))) return;
     try {
       withDirLock(workspaceEndedAgentsLock(root), () => {
@@ -509,21 +530,51 @@ export function createStatusMeasurer({
 
   async function discoverAgents(states: EnvironmentState[]): Promise<void> {
     const at = now();
-    const sessions = await discoverAgentSessions({ now: at });
+    const { sessions, aliases } = await discoverAgentSessionSnapshot({ now: at });
     const previous = readAgentSessionsCache();
-    const running = new Set(sessions.map(agentKey));
     const lastFound = previous ? Date.parse(previous.discoveredAt) : -Infinity;
-    const gone =
-      at - lastFound <= ENDED_AGENT_RETENTION_MS
-        ? previous!.sessions.filter((session) => !running.has(agentKey(session)))
-        : [];
-    const ended = gone.length
-      ? recordEndedAgents(states, gone, previous!.discoveredAt, at)
-      : { changed: false, failed: false };
+    let endedByWorkspace: AgentSession[][] = [];
+    if (previous && at - lastFound <= ENDED_AGENT_RETENTION_MS) {
+      const workspaces = agentWorkspaces(states);
+      const directWorkspaces = workspaces.map((workspace) => ({ ...workspace, recorded: null }));
+      const prevAttributed = attributeAgentSessions(workspaces, previous.sessions, at, previous.aliases);
+      const prevDirectKeys = attributeAgentSessions(directWorkspaces, previous.sessions, at).map(
+        (list) => new Set(list.map(agentKey)),
+      );
+      const currDirectKeys = attributeAgentSessions(directWorkspaces, sessions, at).map(
+        (list) => new Set(list.map(agentKey)),
+      );
+      const prevKeys = new Set(previous.sessions.map(agentKey));
+      const currKeys = new Set(sessions.map(agentKey));
+      endedByWorkspace = prevAttributed.map((list, i) =>
+        list.filter((session) => {
+          const key = agentKey(session);
+          if (!prevKeys.has(key)) return false;
+          return !currKeys.has(key) || (Boolean(prevDirectKeys[i]?.has(key)) && !currDirectKeys[i]?.has(key));
+        }),
+      );
+    }
+    const hasEnded = endedByWorkspace.some((list) => list.length > 0);
+    const ended =
+      hasEnded && previous
+        ? recordEndedAgents(states, endedByWorkspace, previous.discoveredAt, at)
+        : { changed: false, failed: false };
     if (ended.failed && at - lastFound <= AGENT_CACHE_MAX_AGE_MS) return;
-    writeCacheFile(agentSessionsCacheFile(), { discoveredAt: new Date(at).toISOString(), sessions });
+    const nextAliases = Object.keys(aliases).length ? aliases : undefined;
+    writeCacheFile(agentSessionsCacheFile(), {
+      discoveredAt: new Date(at).toISOString(),
+      sessions,
+      ...(nextAliases ? { aliases: nextAliases } : {}),
+    });
     const shown = previous && at - Date.parse(previous.discoveredAt) <= AGENT_CACHE_MAX_AGE_MS;
-    if (ended.changed || !shown || JSON.stringify(previous.sessions) !== JSON.stringify(sessions)) updated();
+    if (
+      ended.changed ||
+      !shown ||
+      JSON.stringify(previous.sessions) !== JSON.stringify(sessions) ||
+      JSON.stringify(previous.aliases ?? null) !== JSON.stringify(nextAliases ?? null)
+    ) {
+      updated();
+    }
   }
 
   return {

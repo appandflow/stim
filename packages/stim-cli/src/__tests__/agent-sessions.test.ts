@@ -7,6 +7,7 @@ import {
   agentFromEnv,
   attributeAgentSessions,
   discoverAgentSessions,
+  discoverAgentSessionSnapshot,
   parseAntigravityConversations,
   parseClaudeSession,
   parseCodexThreads,
@@ -22,8 +23,8 @@ const CLAUDE = JSON.parse(
 const CODEX = JSON.parse(
   readFileSync(new URL('./fixtures/agent-sessions/codex-threads.json', import.meta.url), 'utf-8'),
 ) as Record<string, unknown>[];
-const APPS = { claude: true, codex: true, t3: true, antigravity: true };
-const NO_APPS = { claude: false, codex: false, t3: false, antigravity: false };
+const APPS = { claude: true, codex: true, t3: true };
+const NO_APPS = { claude: false, codex: false, t3: false };
 
 let home: string;
 
@@ -213,7 +214,7 @@ test('agentFromEnv prefers T3CODE_THREAD_ID over underlying providers and accept
   });
 });
 
-test('T3 Code parser emits top-level and worktree-owning subagent threads, builds t3code links, and maps provider owners', () => {
+test('T3 Code parser emits verified titles only, supports worktree subagents, validates env ids, and maps provider owners', () => {
   const now = Date.parse('2026-12-10T15:30:00.000Z');
   const delegatedId = 'thread:delegated-task:command%3Amcp%3A123%3Aworker';
   const parsed = parseT3State(
@@ -222,6 +223,8 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
         {
           thread_id: '33ada382-94c9-4921-bd80-708d87251ae6',
           title: 'Add T3 attribution',
+          title_renamed: 1,
+          title_regen_status: null,
           created_at: '2026-12-10T14:00:00.000Z',
           updated_at: '2026-12-10T15:25:00.000Z',
           worktree_path: null,
@@ -231,6 +234,8 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
         {
           thread_id: delegatedId,
           title: 'Worktree worker',
+          title_renamed: 0,
+          title_regen_status: 'renamed',
           created_at: '2026-12-10T15:10:00.000Z',
           updated_at: '2026-12-10T15:28:00.000Z',
           worktree_path: '/Users/dev/stim-wt',
@@ -238,8 +243,20 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
           workspace_root: '/Users/dev/stim',
         },
         {
+          thread_id: 'unverified-prompt-thread',
+          title: 'first line of raw user prompt',
+          title_renamed: 0,
+          title_regen_status: null,
+          created_at: '2026-12-10T15:12:00.000Z',
+          updated_at: '2026-12-10T15:27:00.000Z',
+          worktree_path: null,
+          relationship: null,
+          workspace_root: '/Users/dev/stim',
+        },
+        {
           thread_id: 'thread:delegated-task:no-wt',
           title: 'In-place subagent',
+          title_renamed: 1,
           created_at: '2026-12-10T15:10:00.000Z',
           updated_at: '2026-12-10T15:29:00.000Z',
           worktree_path: null,
@@ -249,6 +266,7 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
         {
           thread_id: 'stale-thread',
           title: 'Stale',
+          title_renamed: 1,
           created_at: '2026-12-10T10:00:00.000Z',
           updated_at: '2026-12-10T14:00:00.000Z',
           worktree_path: null,
@@ -263,6 +281,7 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
           native_id: 'codex-native-1',
           thread_id: '33ada382-94c9-4921-bd80-708d87251ae6',
           title: 'Add T3 attribution',
+          title_renamed: 1,
           created_at: '2026-12-10T14:00:00.000Z',
           updated_at: '2026-12-10T15:25:00.000Z',
           deleted_at: null,
@@ -277,6 +296,7 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
           native_id: 'claude-native-1',
           thread_id: 'archived-thread',
           title: 'Archived',
+          title_renamed: 1,
           created_at: '2026-12-10T14:00:00.000Z',
           updated_at: '2026-12-10T15:20:00.000Z',
           deleted_at: null,
@@ -310,25 +330,36 @@ test('T3 Code parser emits top-level and worktree-owning subagent threads, build
       lastActiveAt: '2026-12-10T15:28:00.000Z',
       openUrl: `t3code://threads/env-123/${encodeURIComponent(delegatedId)}`,
     },
+    {
+      tool: 't3-code',
+      sessionId: 'unverified-prompt-thread',
+      cwd: '/Users/dev/stim',
+      startedAt: '2026-12-10T15:12:00.000Z',
+      lastActiveAt: '2026-12-10T15:27:00.000Z',
+      openUrl: 't3code://threads/env-123/unverified-prompt-thread',
+    },
   ]);
   expect(parsed.owners.get('codex:codex-native-1')?.active).toBe(true);
   expect(parsed.owners.get('claude-code:claude-native-1')?.active).toBe(false);
-  expect(
-    parseT3State(
-      {
-        threads: [
-          {
-            thread_id: 't1',
-            updated_at: '2026-12-10T15:25:00.000Z',
-            workspace_root: '/Users/dev/stim',
-          },
-        ],
-      },
-      NO_APPS,
-      'env-123',
-      now,
-    ).sessions[0],
-  ).not.toHaveProperty('openUrl');
+  for (const envId of ['..', '.', 'env-123']) {
+    const apps = envId === 'env-123' ? NO_APPS : APPS;
+    expect(
+      parseT3State(
+        {
+          threads: [
+            {
+              thread_id: 't1',
+              updated_at: '2026-12-10T15:25:00.000Z',
+              workspace_root: '/Users/dev/stim',
+            },
+          ],
+        },
+        apps,
+        envId,
+        now,
+      ).sessions[0],
+    ).not.toHaveProperty('openUrl');
+  }
 });
 
 test('Antigravity parser uses title only, decodes file URIs, keeps running conversations, and filters killed or nested rows', () => {
@@ -356,7 +387,7 @@ test('Antigravity parser uses title only, decodes file URIs, keeps running conve
       status: 'CASCADE_RUN_STATUS_IDLE',
       parent_conversation_id: '',
       nesting_depth: 0,
-      killed: 0,
+      killed: null,
     },
     {
       conversation_id: 'ag-stale',
@@ -366,7 +397,7 @@ test('Antigravity parser uses title only, decodes file URIs, keeps running conve
       status: 'CASCADE_RUN_STATUS_IDLE',
       parent_conversation_id: '',
       nesting_depth: 0,
-      killed: 0,
+      killed: null,
     },
     {
       conversation_id: 'ag-killed',
@@ -554,25 +585,49 @@ test('discovery reads T3 Code and Antigravity SQLite stores and deduplicates T3-
     );
   `);
   t3Db.prepare('INSERT INTO projection_projects VALUES (?, ?)').run('proj-1', project);
+  t3Db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)').run(
+    't3-main',
+    'proj-1',
+    'Main T3 Session',
+    '2026-12-10T15:00:00.000Z',
+    '2026-12-10T10:25:00.000-05:00',
+    JSON.stringify({
+      worktreePath: null,
+      titleRenamed: true,
+      lineage: { parentThreadId: null, relationshipToParent: null },
+    }),
+  );
+  t3Db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)').run(
+    'thread:delegated-task:wt-review',
+    'proj-1',
+    'Codex Worktree Review',
+    '2026-12-10T15:20:00.000Z',
+    '2026-12-10T15:28:00.000Z',
+    JSON.stringify({
+      worktreePath: null,
+      titleRenamed: false,
+      lastTitleRegeneration: { status: 'renamed' },
+      lineage: { parentThreadId: 't3-main', relationshipToParent: 'subagent' },
+    }),
+  );
   t3Db
-    .prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)')
+    .prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, ?, ?, NULL, ?)')
     .run(
-      't3-main',
+      't3-archived-shadow',
       'proj-1',
-      'Main T3 Session',
-      '2026-12-10T15:00:00.000Z',
-      '2026-12-10T15:25:00.000Z',
-      JSON.stringify({ worktreePath: null, lineage: { parentThreadId: null, relationshipToParent: null } }),
+      'Archived Shadow',
+      '2026-12-10T15:20:00.000Z',
+      '2026-12-10T15:29:00.000Z',
+      '2026-12-10T15:29:00.000Z',
+      JSON.stringify({ worktreePath: null, titleRenamed: true }),
     );
   t3Db
-    .prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)')
+    .prepare('INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?, ?)')
     .run(
-      'thread:delegated-task:wt-review',
-      'proj-1',
-      'Codex Worktree Review',
-      '2026-12-10T15:20:00.000Z',
-      '2026-12-10T15:28:00.000Z',
-      JSON.stringify({ worktreePath: null, lineage: { parentThreadId: 't3-main', relationshipToParent: 'subagent' } }),
+      'pt-archived',
+      't3-archived-shadow',
+      'codex',
+      JSON.stringify({ nativeThreadRef: { driver: 'codex', nativeId: 'codex-hosted', strength: 'strong' } }),
     );
   t3Db
     .prepare('INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?, ?)')
@@ -611,12 +666,12 @@ test('discovery reads T3 Code and Antigravity SQLite stores and deduplicates T3-
       'CASCADE_RUN_STATUS_IDLE',
       '',
       0,
-      0,
+      null,
     );
   agDb.close();
 
-  const found = await discoverAgentSessions({ home, codexHome, t3Home, antigravityHome, apps: APPS, now });
-  expect(found).toEqual([
+  const snapshot = await discoverAgentSessionSnapshot({ home, codexHome, t3Home, antigravityHome, apps: APPS, now });
+  expect(snapshot.sessions).toEqual([
     {
       tool: 't3-code',
       sessionId: 't3-main',
@@ -642,5 +697,39 @@ test('discovery reads T3 Code and Antigravity SQLite stores and deduplicates T3-
       title: 'Debug build',
       lastActiveAt: '2026-12-10T15:24:00.000Z',
     },
+  ]);
+  expect(snapshot.aliases).toEqual({
+    'codex:codex-hosted': 't3-code:thread:delegated-task:wt-review',
+  });
+  expect(
+    attributeAgentSessions(
+      [
+        {
+          path: worktree,
+          root: worktree,
+          recorded: {
+            tool: 'codex',
+            sessionId: 'codex-hosted',
+            cwd: worktree,
+            lastActiveAt: '2026-12-10T15:29:55.000Z',
+          },
+        },
+      ],
+      snapshot.sessions,
+      now,
+      snapshot.aliases,
+    ),
+  ).toEqual([
+    [
+      {
+        tool: 't3-code',
+        sessionId: 'thread:delegated-task:wt-review',
+        cwd: worktree,
+        title: 'Codex Worktree Review',
+        startedAt: '2026-12-10T15:20:00.000Z',
+        lastActiveAt: '2026-12-10T15:29:55.000Z',
+        openUrl: 't3code://threads/env-local-1/thread%3Adelegated-task%3Awt-review',
+      },
+    ],
   ]);
 });
