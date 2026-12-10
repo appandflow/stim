@@ -3925,7 +3925,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     expect(existsSync(idle)).toBe(true);
   });
 
-  test('keeps trees at or below the private cutoff, clones, and unknown sizes', async () => {
+  test('keeps trees at or below the private cutoff, clones, unknown sizes, and unmarked trees', async () => {
     const kept = [
       tree('old', 3 * GIB, 'node_modules', GIB),
       tree('old', 3 * GIB, 'ios/Pods', GIB / 2),
@@ -3933,6 +3933,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
       tree('unknown', 3 * GIB, 'node_modules', null),
     ];
     await mark();
+    kept.push(tree('unmarked', 2 * GIB));
 
     expect((await run('critical')).actions).toEqual([]);
     expect(kept.every(existsSync)).toBe(true);
@@ -3997,7 +3998,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     expect(after?.candidates[0]?.keep?.at).toBe(after?.markedAt);
   });
 
-  test('refreshes missing and due dependency marks and takes those trees when idle', async () => {
+  test('refreshes a due dependency mark and takes the tree when idle, and leaves an unmarked worktree alone', async () => {
     const due = tree('due-mark', 3 * GIB, 'node_modules', 3 * GIB, 5 * MINUTE_MS);
     const dueRoot = join(projects, 'due-mark');
     await mark();
@@ -4005,18 +4006,38 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
     const missing = tree('missing-mark', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const missingRoot = join(projects, 'missing-mark');
-    expect(readGcMark(missingRoot)).toBeNull();
 
     const { actions } = await run('critical');
 
-    expect(actions).toEqual([
-      expect.objectContaining({ rung: 10, target: due, outcome: 'done' }),
-      expect.objectContaining({ rung: 10, target: missing, outcome: 'done' }),
-    ]);
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: due, outcome: 'done' })]);
     expect(existsSync(due)).toBe(false);
-    expect(existsSync(missing)).toBe(false);
+    expect(existsSync(missing)).toBe(true);
     expect(readGcMark(dueRoot)?.dependencies?.markedAt).not.toBe(dueBefore);
-    expect(readGcMark(missingRoot)?.dependencies?.candidates).toHaveLength(1);
+    expect(readGcMark(missingRoot)).toBeNull();
+  });
+
+  test('a dry run reads saved marks and writes none', async () => {
+    const modules = tree('was-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const root = join(projects, 'was-busy');
+    const claim = tryAcquireClaim({
+      root: workspaceNativeRunClaim(root),
+      mode: 'exclusive',
+      label: 'stale run',
+    }).acquired;
+    if (!claim) throw new Error('live claim not acquired');
+    try {
+      await mark();
+    } finally {
+      releaseClaim(claim);
+    }
+    const before = readGcMark(root)?.dependencies;
+    vi.setSystemTime(Date.now() + MINUTE_MS);
+
+    const { actions } = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
+
+    expect(actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+    expect(readGcMark(root)?.dependencies).toEqual(before);
   });
 
   test('does not rank a nested-app worktree dormant when its unregistered root is not dormant', async () => {

@@ -1110,6 +1110,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   const pressureIdleMs = Math.min(PRESSURE_IDLE_MS, afterMs);
   const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
     idleMs: pressureIdleMs,
+    refresh: act,
   });
   const dormantTrees = new Set<string>();
   const reads = discoveredReads(operation?.signal);

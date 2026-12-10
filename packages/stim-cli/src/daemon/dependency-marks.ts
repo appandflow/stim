@@ -47,6 +47,7 @@ export function dependencyMarkObserver(
       const previous = readGcMark(root);
       if (!force && !dependencyMarkDue(previous, inventory.at, dormantAfterMs(config, reading.operation?.env))) return;
       const device = (await answered(root, () => stat(root), 3_000, signal)).dev;
+      if (force && (!previous || previous.device !== device)) return;
       if (!previous || previous.device !== device) {
         const current = await readCheckout(root, config.projects[root] ?? {}, scoped, PRESSURE_IDLE_MS);
         await markWriter(config, signal)(current);

@@ -464,15 +464,18 @@ Maintainer decision: "I think we should still delete them at critical if bigger 
 Maintainer decision: "yes", 2026-12-09, choosing that critical pressure takes dependencies from idle, not yet dormant, linked worktrees (#7222).
 
 Chosen by the implementer of #7243: the rung does not trust a saved dependency
-mark that is due or that records a keep reason on a short volume, because the
+mark that records a keep reason on a short volume, or is due, because the
 daemon's dependency pass runs at most hourly and the worktree may have gone idle
-since. Before reading marks it runs a complete dependency inventory of those
-worktrees, which recomputes each tree's keep reason from live evidence, and
-writes the result as the new mark whether or not the mark was due. Worktrees
-whose mark is current and has no keep reason on a short volume are not read
-again. The checks under the deletion claim are unchanged. Ranking reads one
-shared process and agent-session scope, checks each workspace once, and checks
-the Git worktree root as well as its registered workspaces.
+since. In an acting run it first runs a complete dependency inventory of those
+worktrees (a due mark whose saved trees include one on a short volume above the
+minimum, or a current mark with a keep reason on such a tree), which recomputes
+each tree's keep reason from live evidence, and rewrites only the dependency
+section of the mark whether or not it was due. A worktree with no mark is not
+refreshed, since writing one would also publish output marks, and a dry run
+reads saved marks only and writes none. The checks under the deletion claim are
+unchanged. Ranking reads one shared process and agent-session scope, checks
+each workspace once, and checks the Git worktree root as well as its registered
+workspaces.
 
 Chosen by the implementer of #6962, not the maintainer: the remaining rungs
 keep their numbers, and 5 and 7 are not reused.

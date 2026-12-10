@@ -278,11 +278,15 @@ export async function planCriticalDependencies(
   minBytes: number,
   onShort: (path: string) => boolean,
   between: () => Promise<void>,
-  { idleMs = dormantMs, setting }: { idleMs?: number; setting?: string } = {},
+  { idleMs = dormantMs, setting, refresh = true }: { idleMs?: number; setting?: string; refresh?: boolean } = {},
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
-  const saved = normalDependencySelection(operation, between, dormantMs, { safeOnly: true, refreshKeep: onShort });
+  const worthRefreshing = (path: string) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes;
+  const saved = normalDependencySelection(operation, between, dormantMs, {
+    safeOnly: true,
+    ...(refresh ? { refreshable: worthRefreshing } : {}),
+  });
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
   const inventory = await collectArtifactsAsync(
@@ -293,7 +297,7 @@ export async function planCriticalDependencies(
       protectedRoot,
       pinned: maintenancePinnedReader(operation),
       discovered,
-      onInventory: dependencyMarkObserver(config, input, between, { force: true }),
+      ...(refresh ? { onInventory: dependencyMarkObserver(config, input, between, { force: true }) } : {}),
       dependencyPaths: async (worktree) => {
         const paths = await saved.paths(worktree);
         return paths?.filter((path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes);

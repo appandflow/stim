@@ -22,8 +22,8 @@ export function normalDependencySelection(
   {
     source = false,
     safeOnly = false,
-    refreshKeep,
-  }: { source?: boolean; safeOnly?: boolean; refreshKeep?: (path: string) => boolean } = {},
+    refreshable,
+  }: { source?: boolean; safeOnly?: boolean; refreshable?: (path: string) => boolean } = {},
 ) {
   const role = source ? 'source' : 'linked';
   const threshold = source ? sourceDormantAfterMs : dormantAfterMs;
@@ -44,14 +44,14 @@ export function normalDependencySelection(
       const mark = await read(root);
       const config = loadConfig();
       if (!config || threshold(config, operation?.env) !== idleMs) return [];
-      if (dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env)))
-        return safeOnly && !refreshKeep ? [] : undefined;
+      const due = dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env));
+      if (refreshable && mark?.dependencies?.role === role) {
+        const stale = due ? mark.dependencies.candidates : mark.dependencies.candidates.filter(({ keep }) => keep);
+        if (stale.some(({ path }) => refreshable(path))) return undefined;
+        if (due) return [];
+      }
+      if (due) return safeOnly ? [] : undefined;
       if (!mark?.dependencies || mark.dependencies.role !== role) return [];
-      if (
-        refreshKeep &&
-        mark.dependencies.candidates.some((candidate) => candidate.keep && refreshKeep(candidate.path))
-      )
-        return undefined;
       return mark.dependencies.candidates
         .filter((candidate) => !safeOnly || !candidate.keep)
         .map((candidate) => candidate.path);
