@@ -24,6 +24,12 @@ test.each([
   },
   { script: 'jest --testPathIgnorePatterns=e2e-cargo-test', expected: {}, why: 'only whole runner words count' },
   { script: 'cargo fmt --check && vitest run', expected: {}, why: 'non-test Cargo subcommands do not run Rust tests' },
+  { script: 'vitest run && cargo test --no-run', expected: {}, why: 'compile-only cargo test does not execute tests' },
+  {
+    script: 'vitest run && cargo nextest run --no-run',
+    expected: {},
+    why: 'compile-only nextest does not execute tests',
+  },
   { script: 'vitest run && cargo test --workspace', expected: { rust: 'cargo' } },
   { script: 'vitest run && cargo nextest run', expected: { rust: 'cargo' } },
   {

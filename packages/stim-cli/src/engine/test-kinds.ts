@@ -55,13 +55,25 @@ const SCRIPT_RUNNERS: readonly [string, readonly TestKind[]][] = [
 
 const CARGO_TEST_INVOCATION = /(?:^|[\s;&|()'"/=])cargo(?:\s+\+\S+)?\s+(?:test|t|nextest\s+(?:run|r))(?=$|[\s;&|()'"])/;
 
+function scriptRunsCargoTests(script: string): boolean {
+  for (const segment of script.split(/&&|\|\||[;|\n]/)) {
+    const match = CARGO_TEST_INVOCATION.exec(segment);
+    if (!match) continue;
+    const rest = segment.slice(match.index + match[0].length);
+    const beforeDash = rest.split(/\s+--(?:\s|$)/, 1)[0] ?? '';
+    if (/(?:^|\s)(?:--no-run|--list)(?=$|\s)/.test(beforeDash)) continue;
+    return true;
+  }
+  return false;
+}
+
 /** The other kinds whose runner the `test` script names as a word, each with that runner, in run order. */
 export function scriptRunsKinds(script: string): Map<TestKind, string> {
   const found = new Map<TestKind, string>();
   for (const [runner, kinds] of SCRIPT_RUNNERS) {
     const matched =
       runner === 'cargo'
-        ? CARGO_TEST_INVOCATION.test(script)
+        ? scriptRunsCargoTests(script)
         : new RegExp(`(?:^|[\\s;&|()'"/=])${runner}(?=$|[\\s;&|()'"])`).test(script);
     if (!matched) continue;
     for (const kind of kinds) if (!found.has(kind)) found.set(kind, runner);
