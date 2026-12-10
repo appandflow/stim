@@ -17,7 +17,7 @@ import Testing
 
   @Test func aPayloadFromAnOlderStimHasNoLoadOrMeters() throws {
     let capacity = try #require(payload(capacity: #""x":1"#).capacity)
-    #expect(capacity.load == nil && capacity.builds == nil && capacity.devices == nil)
+    #expect(capacity.load == nil && capacity.builds == nil && capacity.tests == nil && capacity.devices == nil)
     #expect(capacity.meters.isEmpty)
   }
 
@@ -80,5 +80,58 @@ import Testing
     #expect(holders.map(\.owner) == [.workspace("/Users/dev/app/.worktrees/wide-insets/apps/mobile"), .client("dev-macbook")])
     let unresolved = BuildSlotHolder(slot: 2, workspace: nil, client: nil, since: nil, unresolved: true)
     #expect(unresolved.owner == .unresolved)
+  }
+
+  @Test func testSlotsDecodeAndEmitATestsMeterAfterBuilds() throws {
+    let partial = try #require(
+      payload(
+        capacity:
+          #""builds":{"max":2,"inUse":1,"holders":[]},"tests":{"max":2,"inUse":1,"holders":[{"slot":0,"workspace":"/Users/dev/app","client":null,"since":"2026-09-25T00:00:00.000Z"}]}"#
+      ).capacity)
+    #expect(
+      partial.meters == [
+        CapacityMeter(kind: .builds, label: "Builds", value: "1 / 2", isFull: false, reason: nil),
+        CapacityMeter(kind: .tests, label: "Tests", value: "1 / 2", isFull: false, reason: nil),
+      ])
+    #expect(partial.meters.map(\.kind.countsDevices) == [false, false])
+    #expect(partial.tests?.holders.map(\.owner) == [.workspace("/Users/dev/app")])
+
+    let full = try #require(
+      payload(
+        capacity:
+          #""tests":{"max":2,"inUse":2,"holders":[{"slot":0,"workspace":"/Users/dev/app","client":null,"since":null},{"slot":1,"workspace":null,"client":"dev-macbook","since":null}]}"#
+      ).capacity)
+    #expect(full.meters == [CapacityMeter(kind: .tests, label: "Tests", value: "2 / 2", isFull: true, reason: nil)])
+    #expect(full.tests?.holders.map(\.owner) == [.workspace("/Users/dev/app"), .client("dev-macbook")])
+  }
+
+  @Test func slotHolderResolvesDeepestRegisteredAncestorForSubdirectoryRuns() throws {
+    let status = try JSONDecoder().decode(
+      StatusPayload.self,
+      from: Data(
+        #"{"environments":[{"path":"/Users/dev/my-app","live":false,"memoryMb":0,"warnings":[],"issues":[]},{"path":"/Users/dev/my-app/packages/core","live":false,"memoryMb":0,"warnings":[],"issues":[]}],"unprovisionedWorktrees":[{"path":"/Users/dev/other/.worktrees/feat-rust","branch":"feat/rust"}]}"#
+          .utf8))
+    let envs = status.environments
+    let unprovisioned = status.unprovisionedWorktrees ?? []
+
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app/tests", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/my-app")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app/tests/", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/my-app")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath(
+        "/Users/dev/my-app/packages/core/src", in: envs, unprovisioned: unprovisioned) == "/Users/dev/my-app/packages/core")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath(
+        "/Users/dev/other/.worktrees/feat-rust/crates/cli", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/other/.worktrees/feat-rust")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath("/Users/dev/my-app-other/tests", in: envs, unprovisioned: unprovisioned)
+        == "/Users/dev/my-app-other/tests")
+    #expect(
+      BuildSlotHolder.resolvedWorkspacePath(#"/Users/dev/my-app\other/tests"#, in: envs, unprovisioned: unprovisioned)
+        == #"/Users/dev/my-app\other/tests"#)
   }
 }
