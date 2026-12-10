@@ -20,24 +20,17 @@ import { LOG_ROTATE_BYTES, withDirLockTransaction, workspaceId } from '@stim-cli
 import {
   agentActionGesture,
   agentSnapshotFile,
-  hostedNativeRecords,
   parseAgentSnapshot,
-  parseHostedNativePlacement,
   readAgentSnapshot,
-  readDeviceIdleShutdowns,
-  readIdleStop,
   workspaceAgentDeviceDir,
   workspaceAgentDeviceWebDir,
   workspaceLogsDir,
-  type WorkspaceState,
 } from '@stim-cli/core/state';
 import type { PresencePublishParams } from '@stim-cli/core/protocol';
 import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { migrateWorkspaceAgentDeviceDir } from '../workspace/noindex-folders.ts';
 import { hostedAgentSessionName } from '../hosted-names.ts';
-import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
-import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
-import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
+import { deviceSlotKey } from '../devices/device-slots.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
 import { liveWebRecord, readWebRecord } from '../web/state.ts';
 import { publishPresence } from '../daemon/client.ts';
@@ -47,33 +40,20 @@ import { createNdjsonWriter } from '../ndjson.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
 import { getSessionArgs, inspectSessionForTeardown, remoteDaemonFrom } from '../engine/eas-simulator.ts';
 import { resolveEasCliBin } from '../engine/remote-cache.ts';
-import { parseRemoteSession, readWorkspaceLaunches } from '../stimd/metro/state.ts';
-import { getProject, type ProjectRecord } from '../workspace/config.ts';
+import { readWorkspaceLaunches } from '../stimd/metro/state.ts';
+import { getProject } from '../workspace/config.ts';
 import { findCommandWorkspaceAsync } from '../workspace/project.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
+import {
+  needsRevive,
+  resolveWorkspaceDevices,
+  reviveWorkspaceDevice,
+  workspaceDevices,
+  type WorkspaceDevice,
+} from './workspace-device.ts';
 
-type Platform = 'ios' | 'android';
-
-/**
- * A device this workspace may drive: its owned simulator or emulator, a leased phone, a hosted session, or the page
- * of its owned Chrome.
- */
-export interface WorkspaceDevice {
-  platform: Platform | 'web';
-  slot: string;
-  kind: 'owned' | 'physical' | 'hosted' | 'eas';
-  /** The UDID or serial; null for a hosted session, and for an owned emulator that is not running. */
-  id: string | null;
-  name: string | null;
-  /** The owned emulator's AVD, which revive names it by. */
-  avdName?: string;
-  /** A hosted session's agent-device remote config; null when its host offers no agent control. */
-  remoteConfig?: string | null;
-  sessionId?: string;
-  /** The owned Chrome's DevTools port, while the page is live. */
-  cdpPort?: number;
-}
+export { needsRevive, workspaceDevices, type WorkspaceDevice };
 
 export interface AgentDeviceRefusal {
   code: string;
@@ -416,107 +396,6 @@ export function agentDeviceArgs(
   };
 }
 
-function liveLease(platform: Platform, id: string, token: string, now: number): { name: string | null } | null {
-  try {
-    const lease = parseLease(readFileSync(deviceLeasePath(platform, id), 'utf8'));
-    return lease && lease.token === token && !leaseIsExpired(lease, now) ? { name: lease.deviceName } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** This workspace's devices from its config and state alone, without asking simctl or adb. */
-export function workspaceDevices(
-  project: ProjectRecord | null,
-  state: WorkspaceState | null,
-  now: number = Date.now(),
-): WorkspaceDevice[] {
-  const devices: WorkspaceDevice[] = [];
-  for (const { slot, platforms } of projectDeviceSlots(project)) {
-    const ios = platforms.ios;
-    if (ios?.owned && typeof ios.deviceUdid === 'string') {
-      devices.push({ platform: 'ios', slot, kind: 'owned', id: ios.deviceUdid, name: ios.deviceName ?? null });
-    }
-    const android = platforms.android;
-    if (android?.owned && typeof android.avdName === 'string') {
-      devices.push({
-        platform: 'android',
-        slot,
-        kind: 'owned',
-        id: null,
-        name: android.avdName,
-        avdName: android.avdName,
-      });
-    }
-  }
-  for (const platform of ['ios', 'android'] as const) {
-    for (const [slot, raw] of Object.entries(hostedNativeRecords(state, platform))) {
-      const placement = parseHostedNativePlacement(raw, platform);
-      if (!placement) continue;
-      const remoteConfig = 'remoteConfig' in placement.agent ? placement.agent.remoteConfig : null;
-      const local = devices.filter((device) => device.platform === platform && device.slot === slot);
-      for (const device of local) devices.splice(devices.indexOf(device), 1);
-      devices.push({ platform, slot, kind: 'hosted', id: null, name: null, remoteConfig });
-    }
-  }
-  const remote = parseRemoteSession(state);
-  if (remote?.platform) {
-    const index = devices.findIndex((device) => device.platform === remote.platform && device.slot === 'default');
-    if (index !== -1) devices.splice(index, 1);
-    devices.push({
-      platform: remote.platform,
-      slot: 'default',
-      kind: 'eas',
-      id: null,
-      name: null,
-      sessionId: remote.sessionId,
-    });
-  }
-  for (const [key, record] of Object.entries(parseWorkspaceLeases(state?.deviceLeases))) {
-    const parsed = parseDeviceSlotKey(key);
-    if (!parsed) continue;
-    const lease = liveLease(parsed.platform, record.id, record.token, now);
-    if (lease) devices.push({ ...parsed, kind: 'physical', id: record.id, name: lease.name });
-  }
-  return devices;
-}
-
-/** Whether the selected device needs `stim revive` first: Metro or the device itself was stopped for being idle. */
-export function needsRevive(
-  project: ProjectRecord | null,
-  state: WorkspaceState | null,
-  device: WorkspaceDevice,
-): boolean {
-  if (device.kind !== 'owned' || device.platform === 'web') return false;
-  if (readIdleStop(state) && typeof project?.metroPort === 'number') return true;
-  return deviceSlotKey(device.platform, device.slot) in readDeviceIdleShutdowns(state);
-}
-
-async function resolveDevices(root: string, project: ProjectRecord | null, state: WorkspaceState | null) {
-  const devices = workspaceDevices(project, state);
-  for (const device of devices) if (device.kind === 'eas') device.remoteConfig = remoteProfilePath(root);
-  const launches = readWorkspaceLaunches(root);
-  for (const device of devices) {
-    if (device.platform !== 'android' || device.kind !== 'owned' || !device.avdName) continue;
-    const recorded = launches[deviceSlotKey('android', device.slot)]?.deviceId;
-    const resolved = await resolveOwnedAvdSerialAsync(device.avdName, recorded ? { preferredSerial: recorded } : {});
-    device.id = resolved.serial ?? null;
-  }
-  const browser = readWebRecord(root);
-  if (browser) {
-    const live = liveWebRecord(browser);
-    devices.push({
-      platform: 'web',
-      slot: 'default',
-      kind: 'owned',
-      id: live?.targetId ?? null,
-      name: null,
-      ...(live ? { cdpPort: live.cdpPort } : {}),
-    });
-  }
-  return devices;
-}
-
 interface EventsCursor {
   [path: string]: number;
 }
@@ -631,7 +510,10 @@ function refuse(found: AgentDeviceRefusal, json: boolean, exitCode = 1): void {
 }
 
 function publish(params: PresencePublishParams): Promise<void> {
-  return publishPresence(params, PUBLISH_TIMEOUT_MS).catch(() => undefined);
+  return publishPresence(params, PUBLISH_TIMEOUT_MS).then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 /** The terminal already sends SIGINT to agent-device, in the same foreground process group; Stim only outlives it. */
@@ -687,14 +569,19 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   }
   let project = getProject(root);
   let state = readWorkspaceState(root);
-  let plan = planAgentDevice(await resolveDevices(root, project, state), argv);
+  let plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
   if ('refusal' in plan) return refuse(plan.refusal, json);
   if (needsRevive(project, state, plan.device)) {
-    const failed = await revive(root, plan.device);
+    const failed = await reviveWorkspaceDevice(root, plan.device, {
+      commandName: 'stim agent-device',
+      binaryName: 'agent-device',
+      env: process.env,
+      note: (line) => console.error(line),
+    });
     if (failed) return refuse(failed.refusal, json, failed.exitCode);
     project = getProject(root);
     state = readWorkspaceState(root);
-    plan = planAgentDevice(await resolveDevices(root, project, state), argv);
+    plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
     if ('refusal' in plan) return refuse(plan.refusal, json);
   }
   const built = agentDeviceArgs(plan, root);
@@ -851,45 +738,6 @@ async function verifyOwnedChrome(
     };
   }
   return { endpoint };
-}
-
-async function revive(
-  root: string,
-  device: WorkspaceDevice,
-): Promise<{ refusal: AgentDeviceRefusal; exitCode: number } | null> {
-  console.error(
-    `stim agent-device: reviving this workspace's ${device.platform === 'ios' ? 'simulator' : 'emulator'} after its idle stop.`,
-  );
-  try {
-    const { runOperation } = await import('../run-operation.ts');
-    const entered = await runOperation({ caller: 'cli', command: 'revive', plan: false, cwd: root, env: process.env });
-    if ('refusal' in entered) return { refusal: entered.refusal, exitCode: 1 };
-  } catch {}
-  const { reviveInProcess, reviveLines } = await import('./revive.ts');
-  const { result, interrupted } = await reviveInProcess(root, {
-    note: (line) => console.error(line),
-    requestedDevice: device.platform === 'ios' ? device.id : (device.avdName ?? null),
-  });
-  if (!result.ok)
-    return {
-      refusal: {
-        code: result.error.code,
-        message: result.error.message,
-        remedy: result.error.remedy ?? 'Run `stim revive` and follow its remedy.',
-      },
-      exitCode: interrupted ?? 1,
-    };
-  if (interrupted !== null)
-    return {
-      refusal: {
-        code: 'STIM_CANCELLED',
-        message: 'stim agent-device was interrupted after the revive, so agent-device did not run.',
-        remedy: 'Run the stim agent-device command again.',
-      },
-      exitCode: interrupted,
-    };
-  for (const line of reviveLines(result.facts, Date.now())) console.error(line);
-  return null;
 }
 
 interface Run {

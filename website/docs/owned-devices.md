@@ -111,8 +111,11 @@ Set `agentDriver` (`auto`, `agent-device`, or `argent`; default `auto`,
 overridden by `STIM_AGENT_DRIVER`) to choose which local automation tool Stim's
 launch output points a coding agent to. With `auto`, Stim selects `argent` when
 Argent is on `PATH` or installed in the project and `agent-device` is not
-installed, and `agent-device` otherwise. Argent applies only to local owned iOS
-simulators; Android emulators, macOS apps, web pages, physical phones and EAS
+installed, and `agent-device` otherwise. When `argent` is resolved, local owned
+iOS simulators and Android emulators print `stim argent describe` (a scoped
+wrapper around `argent run` that binds this workspace's device, blocks foreign
+devices and lifecycle tools, revives idle workspaces, publishes live presence,
+and logs actions to `stim logs --source agent`). macOS apps, web pages, and EAS
 simulators keep `agent-device`, and hosted devices keep the host's advertised
 driver.
 

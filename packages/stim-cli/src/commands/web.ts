@@ -79,7 +79,10 @@ export async function runWeb({
     verdict.launched === true &&
     resolveLocalAgentDriver(agentDriverSetting(settings, env), localAgentDriverLookups(env, { projectRoot: root })) ===
       'argent'
-      ? phaseLine('argent', 'iOS simulators only; web pages use stim agent-device --platform web (stim guide web)')
+      ? phaseLine(
+          'argent',
+          'iOS and Android devices only; web pages use stim agent-device --platform web (stim guide web)',
+        )
       : null;
   return {
     ok: true,

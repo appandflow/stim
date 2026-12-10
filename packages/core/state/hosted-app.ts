@@ -2,8 +2,15 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { deviceHostArea } from './device-host.ts';
+import type { HostedAgentGrant } from './hosted-macos.ts';
 import { isJsonObject } from './json-file.ts';
 import { validRunId } from './run-id.ts';
+
+/**
+ * @maxLength 1024
+ * @pattern ^[^\u0000\r\n]*$
+ */
+type HostedAppArgument = string;
 
 export interface HostedAppFile {
   path: string;
@@ -14,21 +21,37 @@ export interface HostedAppFile {
 
 export interface HostedAppOffer {
   session: string;
+  /** @pattern ^[a-zA-Z0-9_-]{1,128}$ */
   attempt: string;
   bundleId: string;
   mode: 'development' | 'release' | 'process';
+  /** @pattern ^[a-zA-Z][a-zA-Z0-9+.-]{0,127}$ */
   devClientScheme?: string;
-  arguments?: string[];
-  manifest: { sha256: string; size: number };
+  /** @maxItems 32 */
+  arguments?: HostedAppArgument[];
+  manifest: {
+    /** @pattern ^[0-9a-f]{64}$ */
+    sha256: string;
+    /**
+     * @asType integer
+     * @minimum 1
+     * @maximum 8388608
+     */
+    size: number;
+  };
 }
 
 export interface HostedAppDelivery extends Omit<HostedAppOffer, 'manifest'> {
   state: 'receiving' | 'installing' | 'installed' | 'unknown';
   launched: true | 'unverified' | null;
   notice?: string;
+  agent?: HostedAgentGrant;
 }
 
-export interface HostedAppRecord extends HostedAppDelivery {
+/** `app.launch` and `app.attach` results; a host includes `agent` once the app is installed. */
+export type HostedAppLaunch = HostedAppDelivery;
+
+export interface HostedAppRecord extends Omit<HostedAppDelivery, 'agent'> {
   runId?: string;
   manifest: HostedAppOffer['manifest'];
   files: HostedAppFile[];

@@ -207,7 +207,9 @@ export async function runMacos(
                     localAgentDriverLookups(context.env, { projectRoot: root }),
                   ) === 'argent'
                 )
-                  note(phaseLine('argent', 'iOS simulators only; macOS apps use agent-device (stim guide macos)'));
+                  note(
+                    phaseLine('argent', 'iOS and Android devices only; macOS apps use agent-device (stim guide macos)'),
+                  );
               }
               return here;
             } catch (error) {

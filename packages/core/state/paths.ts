@@ -28,6 +28,19 @@ export function workspaceAgentDeviceWebDir(projectRoot: string): string {
 }
 
 /**
+ * Scoped Argent home directory for Android calls targeting one loopback ADB server host and port.
+ * Keeping one directory per ADB endpoint prevents Argent's tool-server reuse from mixing devices across ADB servers.
+ */
+export function argentAdbHomeDir(host: string, port: number): string {
+  const normalized = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, '$1');
+  const hostKey = normalized === '::1' ? 'ipv6-loopback' : '127.0.0.1';
+  return join(configDir(), 'argent-adb-homes', `${hostKey}-${port}`);
+}
+
+/**
  * Both agent-device state directories a workspace directory can hold, `agent-device.noindex` first: an agent that kept
  * the path Stim printed before the rename can still start a daemon under the old name.
  */

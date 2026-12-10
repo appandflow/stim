@@ -396,7 +396,7 @@ export type PhoneNotificationEntry = Omit<Wire.NotificationEntry, 'category' | '
 export type PhoneNotificationsListResult = Omit<Wire.NotificationsListResult, 'notifications'> & {
   notifications: PhoneNotificationEntry[];
 };
-export type PhoneProtocolError = Omit<Wire.ProtocolError, 'code'> & { code: string };
+export type PhoneProtocolError = { code: string; message: string; reason?: string };
 export type PhoneLogsEndedEvent = Wire.LogsEndedEvent;
 export type PhoneLogsEvent = Omit<Wire.LogsEvent, 'records'> & { records: PhoneLogRecord[] };
 export type PhoneDeviceFrameArtwork = Wire.DeviceFrameArtwork;
@@ -419,6 +419,8 @@ export type PhoneServerEvent =
   | Exclude<
       Wire.ServerEvent,
       | Wire.BuildProgressEvent
+      | Wire.TestOutputEvent
+      | Wire.TestExitEvent
       | Wire.WorkspacesEvent
       | Wire.WorkspaceEvent
       | Wire.MachineEvent

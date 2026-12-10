@@ -4,6 +4,7 @@
     "live": true,
     "memoryMb": 0,
     "warnings": [],
+    "issues": [],
     "ios": {
       "udid": "",
       "owned": false,
@@ -62,6 +63,7 @@
     "live": false,
     "memoryMb": 0,
     "warnings": [],
+    "issues": [],
     "ios": {
       "udid": "",
       "owned": false,
@@ -94,6 +96,7 @@
     "live": true,
     "memoryMb": 0,
     "warnings": ["janics-mac-mini is unavailable."],
+    "issues": [],
     "ios": {
       "udid": "",
       "owned": false,

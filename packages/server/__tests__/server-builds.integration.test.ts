@@ -839,7 +839,12 @@ describe('offloaded builds', () => {
   beforeEach(() => configure({ server: { maxLoadPerCore: 100_000 } }));
 
   const startJob = (client: Client) =>
-    client.request('job.start', { kind: 'offload-build', stim: '9.9.9', build: stimBuildId(root), repo: 'app-1' });
+    client.request('job.start', {
+      kind: 'offload-build',
+      stim: '9.9.9',
+      build: stimBuildId(root, join(root, 'engine')),
+      repo: 'app-1',
+    });
 
   async function buildClient(
     port: number,
@@ -1979,7 +1984,7 @@ describe('offloaded builds', () => {
         if (reason === 'worker-crashed') {
           await client.request('build.sync', { repo: 'app-1', files: [file('a', 'x')], done: true });
           const refused = await client.request('build.start', ANDROID_START);
-          assert('error' in refused && refused.error.code === 'build-busy');
+          assert('error' in refused && refused.error?.code === 'build-busy');
           const stimHome = process.env.STIM_HOME;
           assert(stimHome);
           const area = join(stimHome, 'build-worker', id, 'repos', 'app-1');

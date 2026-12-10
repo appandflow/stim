@@ -1832,10 +1832,12 @@ function send(message: Record<string, unknown>): void {
 
 /**
  * Hands one agent action's presence to this home's stimd, which forwards it to the clients that show presence. Never
- * starts a stimd and never fails the action.
+ * starts a stimd and never fails the action. Returns true only when stimd confirmed forwarding the event.
  */
-export async function publishPresence(params: PresencePublishParams, timeoutMs: number): Promise<void> {
-  if (stimdLive()) await askStimd('presence.publish', timeoutMs, { params });
+export async function publishPresence(params: PresencePublishParams, timeoutMs: number): Promise<boolean> {
+  if (!stimdLive()) return false;
+  const reply = await askStimd('presence.publish', timeoutMs, { params });
+  return reply?.forwarded === true;
 }
 
 const OBSERVE_MS = 30_000;

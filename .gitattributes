@@ -1,2 +1,3 @@
 patches/*.patch text eol=lf
+packages/server/src/protocol.schema.json text eol=lf
 .github/actions/stim-ci/dist/** linguist-generated=true

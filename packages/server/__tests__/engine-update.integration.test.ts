@@ -151,7 +151,7 @@ it('an exact engine.update prerelease passes promotion without changing the work
   const source = fileURLToPath(new URL('../../stim-cli', import.meta.url));
   try {
     const copy = machineCopy(source, join(home, 'copy'));
-    const build = stimBuildId(join(copy, 'dist'));
+    const build = stimBuildId(join(copy, 'dist'), root);
     assert(build);
     const version = '99.0.0-next.1';
     const pkg = JSON.parse(readFileSync(join(copy, 'package.json'), 'utf8'));

@@ -557,11 +557,13 @@ export async function reviveInProcess(
     requestedDevice,
     overrides = {},
     lexicalStart,
+    env,
   }: {
     note: (line: string) => void;
     requestedDevice: string | null;
     overrides?: Partial<ReviveDeps>;
     lexicalStart?: string;
+    env?: NodeJS.ProcessEnv;
   },
 ): Promise<{ result: ReviveResult; interrupted: number | null }> {
   const { value: result, interrupted } = await runProcessOperation(
@@ -579,7 +581,7 @@ export async function reviveInProcess(
           ? failure(claim.code, claim.message, claim.remedy)
           : failure('STIM_CANCELLED', 'The revive was cancelled.', null);
       }),
-    { output: reviveOutput },
+    { output: reviveOutput, ...(env ? { env } : {}) },
   );
   return { result, interrupted };
 }

@@ -81,6 +81,8 @@ describe('the shared phone protocol', () => {
       Exclude<
         Server.ServerEvent['event'],
         | Server.BuildProgressEvent['event']
+        | Server.TestOutputEvent['event']
+        | Server.TestExitEvent['event']
         | Server.DesktopReportEvent['event']
         | Server.DesktopStopProgressEvent['event']
         | Server.DesktopStopEndedEvent['event']

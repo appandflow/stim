@@ -17,6 +17,7 @@
     "apps/desktop/Tests/StimKitTests/Fixtures/oversight-vectors.json",
     "apps/desktop/Tests/StimKitTests/Fixtures/live-views.json",
     "packages/core/receive-validators.mjs",
+    "packages/server/src/protocol.schema.json",
     "packages/stim-cli/src/__tests__/__snapshots__/**"
   ]
 }

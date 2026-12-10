@@ -124,11 +124,34 @@ function label(text: unknown): string {
   return line.length > MARKER_LABEL_CHARS ? `${line.slice(0, MARKER_LABEL_CHARS - 1)}...` : line;
 }
 
+function normalizedPoint(value: unknown): { x: number; y: number } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const x = 'x' in value ? value.x : undefined;
+  const y = 'y' in value ? value.y : undefined;
+  if (typeof x !== 'number' || typeof y !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { x, y };
+}
+
+function normalizedGesturePoints(
+  gesture: unknown,
+): { from: { x: number; y: number }; to?: { x: number; y: number } } | null {
+  if (!gesture || typeof gesture !== 'object' || Array.isArray(gesture)) return null;
+  const from = 'from' in gesture ? gesture.from : undefined;
+  const to = 'to' in gesture ? gesture.to : undefined;
+  const start = normalizedPoint(from);
+  if (!start) return null;
+  if (to === undefined) return { from: start };
+  const end = normalizedPoint(to);
+  return end ? { from: start, to: end } : null;
+}
+
 /**
  * Timeline markers for one device slot from workspace log records: agent actions on it (agent-device's, and the
  * owned Chrome page's agent input), and errors. An error that names no platform or slot, like most Metro and
  * client errors, belongs to every device of the workspace. Keeps the newest 400 actions and 100 errors at or after `since`.
- * An action whose agent-device session has a measured screen (`viewport`) carries where it landed.
+ * An action whose agent-device session has a measured screen (`viewport`), or that records normalized `gesture`
+ * coordinates, carries where it landed.
  */
 export function timelineMarkers(
   records: readonly NdjsonRecord[],
@@ -148,7 +171,8 @@ export function timelineMarkers(
       if (record.platform !== platform || (record.event !== 'agent_action' && record.event !== 'agent_failed'))
         continue;
       const points =
-        typeof record.session === 'string' ? agentActionPoints(record.details, viewport(record.session)) : null;
+        (typeof record.session === 'string' ? agentActionPoints(record.details, viewport(record.session)) : null) ??
+        normalizedGesturePoints(record.gesture);
       markers.push({
         at,
         kind: 'action',
