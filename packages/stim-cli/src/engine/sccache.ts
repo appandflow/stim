@@ -7,7 +7,7 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import { cacheClaimRoot } from '../cache/cache-claim.ts';
 import { getExecutor, windowsSystemExecutable } from '../exec.ts';
 import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '../ownership-claim.ts';
-import { cargoConfigEnvValue, cargoWrapperConfigured } from './cargo-config.ts';
+import { cargoConfigEnvValue, cargoConfigHasEnvMatching, cargoWrapperConfigured } from './cargo-config.ts';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
 
 const SCCACHE_STORAGE_ENV =
@@ -20,13 +20,15 @@ function envEnabled(value: string | undefined): boolean {
 }
 
 function sccacheAllowsIncremental(value: string | undefined): boolean {
-  if (value === undefined) return false;
-  const normalized = value.trim();
-  return normalized === '1' || normalized === 'cache';
+  // sccache 0.21 matches exact `"1"` or `"cache"` without trimming whitespace.
+  return value === '1' || value === 'cache';
 }
 
-function customStorageConfigured(env: NodeJS.ProcessEnv): boolean {
-  return Object.keys(env).some((key) => env[key] !== undefined && SCCACHE_STORAGE_ENV.test(key));
+function customStorageConfigured(cwd: string, env: NodeJS.ProcessEnv): boolean {
+  return (
+    Object.keys(env).some((key) => env[key] !== undefined && SCCACHE_STORAGE_ENV.test(key)) ||
+    cargoConfigHasEnvMatching(cwd, env, SCCACHE_STORAGE_ENV)
+  );
 }
 
 const TIMEOUT_MS = 12_000;
@@ -82,17 +84,22 @@ export async function withSccache<T>(
     cacheDir = sharedSccache(),
   }: { context?: StimContext; signal?: AbortSignal; cacheDir?: string } = {},
 ): Promise<T> {
+  const incrementalRequested =
+    envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL')) ||
+    envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_BUILD_INCREMENTAL'));
   if (
     env.SCCACHE_NO_DAEMON === '1' ||
-    (envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL')) &&
-      !sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'))) ||
+    (incrementalRequested && !sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'))) ||
     cargoWrapperConfigured(cwd, env)
   )
     return run(env);
   const binary = findSccache(cwd, env);
   if (!binary) return run(env);
-  const defaultStorage = !customStorageConfigured(env);
-  const defaultServer = defaultStorage && env.SCCACHE_SERVER_PORT === undefined && env.SCCACHE_SERVER_UDS === undefined;
+  const defaultStorage = !customStorageConfigured(cwd, env);
+  const defaultServer =
+    defaultStorage &&
+    cargoConfigEnvValue(cwd, env, 'SCCACHE_SERVER_PORT') === undefined &&
+    cargoConfigEnvValue(cwd, env, 'SCCACHE_SERVER_UDS') === undefined;
   let claim: ClaimHandle | undefined;
   try {
     if (defaultStorage) {

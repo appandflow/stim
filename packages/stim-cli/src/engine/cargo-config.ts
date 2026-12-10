@@ -90,7 +90,9 @@ function resolveCargoConfigEnv(cwd: string, env: NodeJS.ProcessEnv, key: string)
       }
     }
     const includes = Array.isArray(doc.include) ? doc.include : [doc.include];
-    for (const entry of includes) {
+    // Cargo gives later includes precedence over earlier ones.
+    for (let i = includes.length - 1; i >= 0; i -= 1) {
+      const entry = includes[i];
       const path = isTomlTable(entry) ? entry.path : entry;
       if (typeof path !== 'string') continue;
       const included = resolve(dirname(file), path);
@@ -115,4 +117,40 @@ function resolveCargoConfigEnv(cwd: string, env: NodeJS.ProcessEnv, key: string)
 
 export function cargoConfigEnvValue(cwd: string, env: NodeJS.ProcessEnv, key: string): string | undefined {
   return resolveCargoConfigEnv(cwd, env, key);
+}
+
+export function cargoConfigHasEnvMatching(cwd: string, env: NodeJS.ProcessEnv, pattern: RegExp): boolean {
+  const seen = new Set<string>();
+  const matches = (file: string, doc: ReturnType<typeof parseToml>): boolean => {
+    let real: string;
+    try {
+      real = realpathSync(file);
+    } catch {
+      return false;
+    }
+    if (seen.has(real)) return false;
+    seen.add(real);
+    const configuredEnv = doc.env;
+    if (isTomlTable(configuredEnv)) {
+      for (const [key, entry] of Object.entries(configuredEnv)) {
+        if (!pattern.test(key)) continue;
+        if (typeof entry === 'string' || (isTomlTable(entry) && typeof entry.value === 'string')) return true;
+      }
+    }
+    const includes = Array.isArray(doc.include) ? doc.include : [doc.include];
+    return includes.some((entry) => {
+      const path = isTomlTable(entry) ? entry.path : entry;
+      if (typeof path !== 'string') return false;
+      const included = resolve(dirname(file), path);
+      try {
+        return matches(included, parseToml(readFileSync(included, 'utf8')));
+      } catch {
+        return false;
+      }
+    });
+  };
+  for (const { file, doc } of cargoConfigs(cwd, env)) {
+    if (matches(file, doc)) return true;
+  }
+  return false;
 }
