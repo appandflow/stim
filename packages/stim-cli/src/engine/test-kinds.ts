@@ -122,7 +122,7 @@ export function detectKinds(cwd: string, options: DetectKindsOptions = {}): Dete
       });
       break;
     }
-    if (dirname(at) === at) break;
+    if (dirname(at) === at || existsSync(join(at, '.git'))) break;
   }
   return kinds;
 }

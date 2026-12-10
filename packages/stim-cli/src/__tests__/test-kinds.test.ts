@@ -1,4 +1,7 @@
-import { namedKinds, scriptRunsKinds } from '../engine/test-kinds.ts';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { detectKinds, namedKinds, scriptRunsKinds } from '../engine/test-kinds.ts';
 
 test.each([
   { words: ['js'], expected: { kinds: ['js'] } },
@@ -26,4 +29,26 @@ test.each([
   },
 ])('the test script $script also runs $expected', ({ script, expected }) => {
   expect(Object.fromEntries(scriptRunsKinds(script))).toEqual(expected);
+});
+
+test('detectKinds stops walking for Cargo.toml at the current repository root', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-detect-kinds-'));
+  try {
+    writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = []\n');
+    const nested = join(root, 'js-app');
+    const sub = join(nested, 'src');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(nested, 'package.json'), JSON.stringify({ name: 'js-app', scripts: { test: 'vitest run' } }));
+
+    expect(detectKinds(sub).map((each) => each.kind)).toEqual(['js']);
+
+    writeFileSync(join(nested, 'Cargo.toml'), '[package]\nname = "in-repo"\nversion = "0.1.0"\n');
+    expect(detectKinds(sub).map((each) => ({ kind: each.kind, cwd: each.cwd }))).toEqual([
+      { kind: 'js', cwd: nested },
+      { kind: 'rust', cwd: nested },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
