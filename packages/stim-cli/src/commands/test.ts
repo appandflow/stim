@@ -16,6 +16,7 @@ import {
   AVAILABLE_KINDS,
   detectKinds,
   namedKinds,
+  scriptRunsCargoUnconditionally,
   scriptRunsKinds,
   skipScriptKinds,
   TEST_KINDS,
@@ -301,6 +302,7 @@ function resolveRuns(
     };
   }
   const detected = detectProjectKinds(context);
+  const jsScript = detected.find((each) => each.kind === 'js')?.script ?? '';
   const skipByKind = new Map(
     named.kinds.length ? [] : skipScriptKinds(detected).skipped.map((each) => [each.kind, each.reason]),
   );
@@ -311,6 +313,7 @@ function resolveRuns(
       'Pass the test command after --, for example: stim test -- npx jest',
     );
   const runs: PlannedRun[] = [];
+  const skippedNow: { kind: TestKind; reason: string }[] = [];
   for (const kind of selected) {
     const entry = detected.find((each) => each.kind === kind);
     if (!entry) {
@@ -319,7 +322,11 @@ function resolveRuns(
       runs.push({ kind, missing: true });
       continue;
     }
-    const skipIfJsPasses = skipByKind.get(kind);
+    const skipReason = skipByKind.get(kind);
+    if (skipReason && kind === 'rust' && scriptRunsCargoUnconditionally(jsScript, entry.argv)) {
+      skippedNow.push({ kind, reason: skipReason });
+      continue;
+    }
     runs.push({
       kind,
       argv: entry.argv,
@@ -327,9 +334,10 @@ function resolveRuns(
       script: entry.script,
       manager: entry.manager,
       extra: after,
-      ...(skipIfJsPasses ? { skipIfJsPasses } : {}),
+      ...(skipReason ? { skipIfJsPasses: skipReason } : {}),
     });
   }
+  for (const each of skippedNow) note(context, `${each.kind}: skipped, ${each.reason}`);
   return { runs, explicitKinds: named.kinds.length > 0 };
 }
 

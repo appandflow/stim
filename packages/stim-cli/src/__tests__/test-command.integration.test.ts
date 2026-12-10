@@ -448,6 +448,17 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       jobs: '2',
       threads: '2',
     });
+
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test && false' } }));
+    const failedAfterCargo = await start([], { STIM_TEST_WORKERS: '2' }).done;
+    expect(failedAfterCargo.code).toBe(1);
+    expect(failedAfterCargo.stderr).toContain('rust: skipped, the test script runs cargo');
+    const cargoRuns = failedAfterCargo.stdout
+      .trim()
+      .split('\n')
+      .filter((line) => line.startsWith('{'));
+    expect(cargoRuns).toHaveLength(1);
+    expect(JSON.parse(cargoRuns[0] ?? '').argv).toEqual(['test']);
   }, 60_000);
 
   test('detects cargo nextest run when .config/nextest.toml exists and cargo-nextest is on PATH', async () => {
