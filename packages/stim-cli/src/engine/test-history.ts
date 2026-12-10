@@ -254,8 +254,23 @@ function joinStreamTails(stdoutTail: string, stderrTail: string): string {
   const sKept = sLines.slice(sLines.length - sKeep);
   const eKept = eLines.slice(eLines.length - eKeep);
   while (joinedBytes([...sKept, ...eKept]) > TEST_ERROR_TAIL_MAX_BYTES) {
-    if (joinedBytes(sKept) >= joinedBytes(eKept)) sKept.shift();
-    else eKept.shift();
+    if (sKept.length > 1 && eKept.length > 1) {
+      if (joinedBytes(sKept) >= joinedBytes(eKept)) sKept.shift();
+      else eKept.shift();
+    } else if (sKept.length > 1) {
+      sKept.shift();
+    } else if (eKept.length > 1) {
+      const lastStderr = eKept[eKept.length - 1] ?? '';
+      if (sKept.length === 1 && joinedBytes([sKept[0] ?? '', lastStderr]) > TEST_ERROR_TAIL_MAX_BYTES) {
+        sKept.shift();
+      } else {
+        eKept.shift();
+      }
+    } else if (sKept.length === 1 && eKept.length === 1) {
+      sKept.shift();
+    } else {
+      break;
+    }
   }
   return truncateUtf8Suffix([...sKept, ...eKept].join('\n'), TEST_ERROR_TAIL_MAX_BYTES);
 }

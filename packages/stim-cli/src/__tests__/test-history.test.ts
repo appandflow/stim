@@ -152,6 +152,7 @@ describe('formatTestErrorTail', () => {
     );
 
     const stderrHuge = createTestOutputTail();
+    stderrHuge.push('out-line\n');
     stderrHuge.push(`${'e'.repeat(5000)}\n`, 'stderr');
     expect(stderrHuge.tail()).toBe('e'.repeat(TEST_ERROR_TAIL_MAX_BYTES));
   });
@@ -184,12 +185,40 @@ describe('formatTestErrorTail', () => {
     wide.push(`out 1 ${text}\nout 2 ${text}\n`);
     wide.push(`err 1 ${text}\nerr 2 ${text}\n`, 'stderr');
     expect(wide.tail()).toBe(`out 2 ${text}\nerr 1 ${text}\nerr 2 ${text}`);
+  });
 
+  test('keeps stderr when the last line of each stream cannot fit together', () => {
     const longStderr = createTestOutputTail();
-    const stdout = 'o'.repeat(400);
-    longStderr.push(`${stdout}\n`);
-    longStderr.push(`${'e'.repeat(1700)}\n`, 'stderr');
-    expect(longStderr.tail()).toBe(stdout);
+    const stderr = 'e'.repeat(1700);
+    longStderr.push('o'.repeat(400));
+    longStderr.push(stderr, 'stderr');
+    expect(longStderr.tail()).toBe(stderr);
+  });
+
+  test('trims two older stdout lines to keep a single stderr error', () => {
+    const output = createTestOutputTail();
+    const stdout = Array.from({ length: 10 }, (_, i) => `${i}${'o'.repeat(99)}`);
+    const stderr = 'e'.repeat(1200);
+    output.push(stdout.join('\n'));
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe([...stdout.slice(2), stderr].join('\n'));
+  });
+
+  test('trims the oldest stderr line when the stdout failure still fits', () => {
+    const output = createTestOutputTail();
+    const stdout = 'o'.repeat(1800);
+    const stderr = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(80));
+    output.push(stdout);
+    output.push(stderr.join('\n'), 'stderr');
+    expect(output.tail()).toBe([stdout, ...stderr.slice(1)].join('\n'));
+  });
+
+  test('keeps all stderr lines when the stdout failure cannot fit with the last one', () => {
+    const output = createTestOutputTail();
+    const stderr = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(100)).join('\n');
+    output.push('o'.repeat(2000));
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe(stderr);
   });
 });
 
