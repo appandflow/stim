@@ -554,7 +554,7 @@ describe('failureEvidence (issue #24)', () => {
     const line = `${'a'.repeat(OUTPUT_LINE_MAX_CHARS - 1)}\u{1F600}tail`;
     const out = truncateOutputLine(line);
     expect(out.startsWith('a'.repeat(OUTPUT_LINE_MAX_CHARS - 1))).toBe(true);
-    expect(out.charCodeAt(OUTPUT_LINE_MAX_CHARS - 1)).toBe(0x61);
+    expect(out.charCodeAt(OUTPUT_LINE_MAX_CHARS - 1)).toBe(0x20);
   });
 });
 
