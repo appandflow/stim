@@ -24,7 +24,7 @@ import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-
 import { readMetroTunnel } from '../stimd/metro/state.ts';
 import * as supervisorState from '../stimd/metro/state.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
-import { readOutputTail } from '../stimd/metro/child-server.ts';
+import { OUTPUT_LINE_MAX_CHARS, readOutputTail, truncateOutputLine } from '../stimd/metro/child-server.ts';
 import { liveSupervisor, failureEvidence, startOp } from '../commands/start.ts';
 import { asProcessExit } from './_factories.ts';
 
@@ -483,11 +483,11 @@ describe('failureEvidence (issue #24)', () => {
     expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
   });
 
-  test('preserves complete lines at the 1 MiB tail window cap and drops only partial first segments', () => {
+  test('preserves complete lines at the 8 MiB tail window cap and drops only partial first segments', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    const windowBytes = 1024 * 1024;
+    const windowBytes = 8 * 1024 * 1024;
 
     const afterNewline = 'first-complete';
     const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
@@ -514,13 +514,47 @@ describe('failureEvidence (issue #24)', () => {
     writeFileSync(logFile, `${longError}\nshutdown\n`);
     expect(readOutputTail(logFile, 5)).toEqual([longError, 'shutdown']);
     expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
-      longError,
+      truncateOutputLine(longError),
       'shutdown',
       `Metro output: ${logFile}`,
     ]);
 
     writeFileSync(logFile, `${'p'.repeat(128 * 1024)}\n${longError}\nshutdown\n`);
     expect(readOutputTail(logFile, 2)).toEqual([longError, 'shutdown']);
+  });
+
+  test('keeps a >1 MiB stderr line in readOutputTail and truncates it and log records in failureEvidence', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const longError = `Error: ${'e'.repeat(1536 * 1024)}`;
+    const exactLine = 'x'.repeat(OUTPUT_LINE_MAX_CHARS);
+    const longRecord = `BundlerError: ${'m'.repeat(OUTPUT_LINE_MAX_CHARS + 500)}`;
+
+    writeFileSync(logFile, `${longError}\n${exactLine}\nshutdown\n`);
+    writeFileSync(
+      join(logsDir, 'metro.ndjson'),
+      `${JSON.stringify({ ts: 5000, level: 'error', src: 'metro', msg: `${longRecord}\nsecond line` })}\n`,
+    );
+
+    expect(readOutputTail(logFile, 5)).toEqual([longError, exactLine, 'shutdown']);
+    const tailPrefix = longError.slice(0, OUTPUT_LINE_MAX_CHARS);
+    const recordPrefix = longRecord.slice(0, OUTPUT_LINE_MAX_CHARS);
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      `${tailPrefix} ... [truncated, ${longError.length} characters]`,
+      exactLine,
+      'shutdown',
+      `Metro output: ${logFile}`,
+      `metro: ${recordPrefix} ... [truncated, ${longRecord.length} characters]`,
+      'Full records: `stim logs --errors`',
+    ]);
+  });
+
+  test('truncation does not split a surrogate pair', () => {
+    const line = `${'a'.repeat(OUTPUT_LINE_MAX_CHARS - 1)}\u{1F600}tail`;
+    const out = truncateOutputLine(line);
+    expect(out.startsWith('a'.repeat(OUTPUT_LINE_MAX_CHARS - 1))).toBe(true);
+    expect(out.charCodeAt(OUTPUT_LINE_MAX_CHARS - 1)).toBe(0x20);
   });
 });
 

@@ -2943,6 +2943,10 @@ msgstr "Offline"
 msgid "Offline · retrying in {seconds}s"
 msgstr "Offline · retrying in {seconds}s"
 
+#: src/lib/capacity.ts
+msgid "Offloaded for {client}"
+msgstr "Offloaded for {client}"
+
 #: src/components/read-only.tsx
 msgid "OK"
 msgstr "OK"
@@ -3841,6 +3845,10 @@ msgstr "Simulators and emulators appear here while they run, on every paired mac
 msgid "slot {slot}"
 msgstr "slot {slot}"
 
+#: src/lib/capacity.ts
+msgid "Slot {slot}"
+msgstr "Slot {slot}"
+
 #: src/screens/device-view.tsx
 msgid "Slow Animations"
 msgstr "Slow Animations"
@@ -4098,6 +4106,10 @@ msgstr "Take Over"
 #: src/screens/home.tsx
 msgid "Tap a prompt to copy it for your coding agent."
 msgstr "Tap a prompt to copy it for your coding agent."
+
+#: src/lib/capacity.ts
+msgid "Tests"
+msgstr "Tests"
 
 #: src/lib/format.ts
 msgid "the cache provider"
@@ -4433,6 +4445,10 @@ msgstr "Unreachable"
 #: src/screens/inbox.tsx
 msgid "Unread, {title}, {body}, {detail}, {ago} ago"
 msgstr "Unread, {title}, {body}, {detail}, {ago} ago"
+
+#: src/lib/capacity.ts
+msgid "Unresolved claim"
+msgstr "Unresolved claim"
 
 #: src/screens/workspace-diff.tsx
 #: src/screens/workspace-diff.tsx

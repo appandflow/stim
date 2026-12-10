@@ -12,7 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { upsertProject } from '../workspace/config.ts';
+import { readWorkspaceState, readWorkspaceTestRecords, readWorkspaceTests } from '@stim-cli/core/state';
+import { loadConfig, upsertProject } from '../workspace/config.ts';
 import { listTestSlots, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting } from '../engine/wait-queue.ts';
 import { signalLedGroup, stopGroupLeftovers } from '../commands/test.ts';
@@ -260,6 +261,15 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
   };
   const runnerPid = (hold: string) => Number(readFileSync(`${hold}.started`, 'utf8'));
 
+  function runStatusJson(cwd = app): { environments: Array<{ path: string; tests?: Array<Record<string, unknown>> }> } {
+    const out = execFileSync(process.execPath, [cli, 'status', '--json'], {
+      cwd,
+      env: { ...process.env, STIM_HOME: home, STIM_DAEMON: 'off' },
+      encoding: 'utf8',
+    });
+    return JSON.parse(out);
+  }
+
   test.each([
     { signal: 'SIGTERM' as const, exit: 143 },
     { signal: 'SIGINT' as const, exit: 130 },
@@ -275,6 +285,13 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       expect((await run.done).code).toBe(exit);
       expect(alive(pid)).toBe(false);
       expect(liveSlots()).toEqual([]);
+      expect(readWorkspaceTests(readWorkspaceState(app))[0]).toMatchObject({
+        kind: 'js',
+        runner: 'jest',
+        status: 'cancelled',
+        finishedAt: expect.any(String),
+        durationMs: expect.any(Number),
+      });
     },
     60_000,
   );
@@ -284,9 +301,27 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     const run = start(['--', 'jest'], { FAKE_HOLD: hold });
     await vi.waitFor(() => expect(existsSync(`${hold}.started`)).toBe(true), { timeout: 20_000 });
     const pid = runnerPid(hold);
+    const activeOnDisk = readWorkspaceTestRecords(readWorkspaceState(app));
+    expect(activeOnDisk).toHaveLength(1);
+    expect(activeOnDisk[0]).toMatchObject({
+      runner: 'jest',
+      status: 'running',
+      owner: { pid: run.child.pid },
+    });
+    const runningStatus = runStatusJson().environments.find((env) => env.path === app);
+    expect(runningStatus?.tests?.[0]).toMatchObject({ runner: 'jest', status: 'running' });
+    expect(runningStatus?.tests?.[0]).not.toHaveProperty('owner');
     const exited = new Promise((resolve) => run.child.once('exit', resolve));
     run.child.kill('SIGKILL');
     await exited;
+    const degradedStatus = runStatusJson().environments.find((env) => env.path === app);
+    expect(degradedStatus?.tests?.[0]).toMatchObject({
+      runner: 'jest',
+      status: 'cancelled',
+      finishedAt: null,
+      durationMs: null,
+    });
+    expect(degradedStatus?.tests?.[0]).not.toHaveProperty('owner');
     expect(alive(pid)).toBe(true);
     expect(liveSlots()).toHaveLength(1);
     writeFileSync(`${hold}.go`, '');
@@ -400,6 +435,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       kinds: [{ kind: 'rust', command: ['cargo', 'test'], cwd: crate, runner: 'cargo', runnable: true }],
       skipped: [],
     });
+    expect(loadConfig()?.projects?.[app]).toBeUndefined();
     const { code, stdout } = await start(['rust', '--', '--lib', '--', '--nocapture'], { STIM_TEST_WORKERS: '2' }, src)
       .done;
     expect(code).toBe(0);
@@ -409,6 +445,28 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       jobs: '2',
       threads: '2',
     });
+    expect(loadConfig()?.projects?.[app]).toBeDefined();
+    expect(readWorkspaceTests(readWorkspaceState(app))).toEqual([
+      expect.objectContaining({
+        kind: 'rust',
+        runner: 'cargo',
+        command: 'cargo test',
+        status: 'passed',
+        placement: 'local',
+        machine: null,
+        exitCode: 0,
+      }),
+    ]);
+    const statusEnv = runStatusJson(src).environments.find((env) => env.path === app);
+    expect(statusEnv?.tests).toEqual([
+      expect.objectContaining({
+        kind: 'rust',
+        runner: 'cargo',
+        command: 'cargo test',
+        status: 'passed',
+        exitCode: 0,
+      }),
+    ]);
   }, 60_000);
 
   test('plain stim test runs Rust after JS, even if JS fails, and returns the first failure', async () => {
@@ -490,6 +548,15 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
       argv: ['nextest', 'run', '--no-fail-fast', '--test-threads', '2'],
       jobs: '2',
     });
+    expect(readWorkspaceTests(readWorkspaceState(app))).toEqual([
+      expect.objectContaining({
+        kind: 'rust',
+        runner: 'nextest',
+        command: 'cargo nextest run',
+        status: 'passed',
+        exitCode: 0,
+      }),
+    ]);
   }, 60_000);
 
   test('skips missing Cargo on a plain default-placement run and refuses when rust is named explicitly', async () => {

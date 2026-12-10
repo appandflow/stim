@@ -76,9 +76,10 @@ final class ServerController: ObservableObject {
         if case .failed = state { Diagnostics.shared.report(.server(failure ?? .exited)) }
       }
       if case .running = state {
-        if case .running = oldValue {} else { reloadDevices() }
+        if case .running = oldValue {} else if reloadsDevices { reloadDevices() }
       } else {
         hasDeviceList = false
+        permissions.updateServerHealth(nil, owned: false, netPort: nil)
       }
     }
   }
@@ -107,11 +108,31 @@ final class ServerController: ObservableObject {
   private var settingsEnvironment = ProcessInfo.processInfo.environment
   private var process: Process?
   private var generation = 0
+  private var netGeneration = 0
   private var devicesEpoch = 0
   private var failedAt: Date?
   private var failureKind: ServerFailureKind?
   private var retriesFailure = true
+  private let permissions: NativeViewerPermissions
+  private let stimdReader: (String) -> EngineRead<StimdRecord>
+  private let stimdAlive: (StimdRecord) -> Bool
+  private let healthProbe: @Sendable (Int) async -> ServerHealthProbe?
+  private let reloadsDevices: Bool
   static let retryAfter: TimeInterval = 30
+
+  init(
+    permissions: NativeViewerPermissions? = nil,
+    stimdReader: @escaping (String) -> EngineRead<StimdRecord> = { EngineFiles.stimd(stimHome: $0) },
+    stimdAlive: @escaping (StimdRecord) -> Bool = { EngineFiles.isAlive($0) },
+    healthProbe: @escaping @Sendable (Int) async -> ServerHealthProbe? = { await StimServerCLI.health(port: $0) },
+    reloadsDevices: Bool = true
+  ) {
+    self.permissions = permissions ?? .shared
+    self.stimdReader = stimdReader
+    self.stimdAlive = stimdAlive
+    self.healthProbe = healthProbe
+    self.reloadsDevices = reloadsDevices
+  }
 
   static let devicesInterval: Duration = .seconds(10)
   static let inactiveDevicesInterval: Duration = .seconds(60)
@@ -259,6 +280,7 @@ final class ServerController: ObservableObject {
     engineUpdateResult = nil
     retriesFailure = true
     netPort = nil
+    netGeneration += 1
     record = nil
     Task {
       switch StartupAction.decide(
@@ -443,6 +465,9 @@ final class ServerController: ObservableObject {
 
   private func use(_ record: StimdRecord, owned: Bool) {
     self.record = record
+    netPort = nil
+    netGeneration += 1
+    permissions.updateServerHealth(nil, owned: owned, netPort: nil)
     state = .running(ServerHealth(record: record, stimHome: stimHome), owned: owned)
     guard !owned, !(EngineLaunch.resolve(environment: settingsEnvironment)?.isDevelopment ?? false) else { return }
     engine = EngineNeed.decide(
@@ -451,18 +476,30 @@ final class ServerController: ObservableObject {
     if case .moveForward(_, automatic: true) = engine { Task { await updateEngine() } }
   }
 
+  func adoptRunningForTesting(_ record: StimdRecord, owned: Bool) {
+    self.record = record
+    netPort = nil
+    netGeneration += 1
+    permissions.updateServerHealth(nil, owned: owned, netPort: nil)
+    state = .running(ServerHealth(record: record, stimHome: stimHome), owned: owned)
+  }
+
   func stop() {
     DebugLog.info(.server, "stop requested")
     generation += 1
+    netPort = nil
+    netGeneration += 1
     state = .off
   }
 
   /// stimd's network listener answered `net.ensure` on `port` for Desktop's connection; its `/health` gives Tailscale
   /// and route state.
-  func netListening(_ port: Int) {
-    guard netPort != port else { return }
+  @discardableResult func netListening(_ port: Int) -> Task<Void, Never>? {
+    guard netPort != port else { return nil }
     netPort = port
-    refresh()
+    netGeneration += 1
+    permissions.updateServerNetPort(port)
+    return refresh()
   }
 
   func setUpConnection() async -> String? {
@@ -524,12 +561,14 @@ final class ServerController: ObservableObject {
 
   /// Checks that the recorded stimd still runs, starting again when it is gone, and reads its network listener's
   /// health when it has one.
-  func refresh() {
-    if case .notReady = state {} else { reloadDevices() }
+  @discardableResult func refresh() -> Task<Void, Never>? {
+    if reloadsDevices {
+      if case .notReady = state {} else { reloadDevices() }
+    }
     let owned: Bool
     switch state {
     case .running(_, let value), .notReady(_, let value): owned = value
-    case .off, .starting, .failed: return
+    case .off, .starting, .failed: return nil
     }
     if engineUpdateResult == .staged,
       let need = EngineNeed.afterStagedUpdate(engineRoot, wanted: EngineInstall.wanted)
@@ -538,27 +577,37 @@ final class ServerController: ObservableObject {
       engineUpdateResult = nil
     }
     let current = generation
-    Task {
-      guard case .found(let found) = EngineFiles.stimd(stimHome: stimHome), EngineFiles.isAlive(found), found == record else {
+    let currentNet = netGeneration
+    let currentPort = netPort
+    return Task {
+      guard case .found(let found) = stimdReader(stimHome), stimdAlive(found), found == record else {
         guard current == generation else { return }
         DebugLog.info(.server, "stimd exited; starting again")
         generation += 1
+        netPort = nil
+        netGeneration += 1
         state = .off
         start()
         return
       }
-      guard let port = netPort else { return }
-      let probe = await StimServerCLI.health(port: port)
-      guard current == generation, isResponding else { return }
+      guard let port = currentPort, currentNet == netGeneration, netPort == port else { return }
+      let probe = await healthProbe(port)
+      guard current == generation, currentNet == netGeneration, netPort == port, isResponding else { return }
       switch probe {
       case .ready(let health):
         state = .running(health, owned: owned)
-        if health.nativeViewerOpened == true { NativeViewerPermissions.shared.viewerOpened(serverOwned: owned) }
+        if health.nativeViewerOpened == true {
+          permissions.remoteViewerOpened(health: health, owned: owned, netPort: port)
+        } else {
+          permissions.updateServerHealth(health, owned: owned, netPort: port)
+        }
       case .notReady(let startup, _):
         state = .notReady(startup, owned: owned)
       case nil:
         netPort = nil
+        netGeneration += 1
         state = .running(ServerHealth(record: found, stimHome: stimHome), owned: owned)
+        permissions.updateServerHealth(nil, owned: owned, netPort: nil)
       }
     }
   }

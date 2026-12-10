@@ -172,9 +172,12 @@ in the app and point it at an S3-compatible bucket, such as Cloudflare R2:
 - Bucket lifecycle rules own remote retention. Local `gc` never deletes shared
   objects. One entry uploads at most 5 GiB.
 - Build archives are stored as gzip-compressed tarballs under
-  `<prefix>/builds/<platform>/<key>.tgz`. Older entries stored without the
-  `.tgz` extension are still read; older Stim versions sharing the bucket do not
-  see `.tgz` entries and rebuild instead.
+  `<prefix>/builds/<platform>/.tgz/<key>`. Legacy uncompressed entries under
+  `<prefix>/builds/<platform>/<key>` are still read, and overwriting a build
+  removes the legacy entry when permitted; older Stim versions sharing the
+  bucket do not see `.tgz` entries and rebuild instead. With `overwrite: false`,
+  a write-only principal that cannot `HEAD` cannot see a legacy entry, so a new
+  entry is written next to it and readers prefer the new name.
 - Machines that share a bucket should use matching native toolchains.
 
 Only complete app artifacts and Metro values are shared, never compiler caches

@@ -25,94 +25,79 @@ struct IncomingConnectionsView: View {
   @State private var approving: ApproveMachineModel?
 
   var body: some View {
-    IncomingConnectionsContent(
-      allowsConnections: $allowsConnections, problem: problem, phoneApp: flags.phoneApp,
-      connections: Connections.incoming(server.devices), unreadablePairings: server.unreadablePairings, stimHome: stimHome,
-      changing: Set(server.pendingGrants.keys), errors: [server.devicesError, server.changeError].compactMap { $0 },
-      keepsAwake: keepsAwake, shares: shares.shares, stopsOneShare: shares.stopsOneShare, stoppingShares: shares.stopping,
-      workspaceTitle: { store.names(ofPath: $0).title }, sessions: hosted.sessions ?? [], stoppingSessions: hosted.stopping,
-      addPhone: { pair(fixing: false) }, addMachine: { approving = ApproveMachineModel() },
-      explain: { explaining = $0 }, fix: fix,
-      setAccess: { record, control in server.grant(record, control: control) },
-      rename: { connection in
-        newName = connection.name
-        renaming = connection
-      },
-      revoke: { revoking = $0 },
-      stopShare: { share in Task { await shares.stop(share: share) } },
-      stopWorkspaceShares: { workspace in Task { await shares.stop(workspace: workspace) } },
-      stopSession: { stoppingSession = $0 },
-      server: ServerStatusRows(server: server, stimHome: stimHome)
-    )
-    .task {
-      while !Task.isCancelled {
+    content
+      .task {
+        while !Task.isCancelled {
+          server.refresh()
+          async let sessions: Void = hosted.refresh()
+          async let listed: Void = shares.refresh()
+          _ = await (sessions, listed)
+          try? await Task.sleep(for: .seconds(5))
+        }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
         server.refresh()
-        async let sessions: Void = hosted.refresh()
-        async let listed: Void = shares.refresh()
-        _ = await (sessions, listed)
-        try? await Task.sleep(for: .seconds(5))
       }
-    }
-    .sheet(isPresented: $pairing, onDismiss: server.reloadDevices) {
-      if let pairingModel { PairPhoneSheet(model: pairingModel) }
-    }
-    .sheet(
-      isPresented: .init(get: { approving != nil }, set: { if !$0 { approving = nil } }),
-      onDismiss: server.reloadDevices
-    ) {
-      if let approving { ApproveMachineSheet(model: approving, machineEntry: machineEntry) }
-    }
-    .onQuitRequested { pairing = false }
-    .onReceive(OpenRequests.shared.$pairsPhone) { pairs in
-      guard pairs else { return }
-      OpenRequests.shared.pairsPhone = false
-      guard flags.phoneApp else { return }
-      pair(fixing: false)
-    }
-    .confirmationDialog(
-      revoking.map { "Revoke \($0.name)'s access?" } ?? "",
-      isPresented: .init(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
-      presenting: revoking
-    ) { connection in
-      Button("Revoke Access", role: .destructive) {
-        server.revoke(connection.records)
+      .sheet(isPresented: $pairing, onDismiss: server.reloadDevices) {
+        if let pairingModel { PairPhoneSheet(model: pairingModel) }
       }
-    } message: { connection in
-      Text(
-        connection.kind == .device
-          ? "It disconnects and must pair again to reconnect."
-          : "It can no longer use this machine and must be set up here again.")
-    }
-    .alert(
-      "Rename \(renaming?.name ?? "")", isPresented: .init(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
-      presenting: renaming
-    ) { connection in
-      TextField("Name", text: $newName)
-      Button("Rename") {
-        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty, name != connection.name { server.rename(connection.records, to: name) }
+      .sheet(
+        isPresented: .init(get: { approving != nil }, set: { if !$0 { approving = nil } }),
+        onDismiss: server.reloadDevices
+      ) {
+        if let approving { ApproveMachineSheet(model: approving, machineEntry: machineEntry) }
       }
-      Button("Cancel", role: .cancel) {}
-    } message: { _ in
-      Text("It sees the new name the next time it connects.")
-    }
-    .confirmationDialog(
-      stoppingSession.map { "Stop \($0.client.name)'s \($0.device ?? $0.app ?? "session")?" } ?? "",
-      isPresented: .init(get: { stoppingSession != nil }, set: { if !$0 { stoppingSession = nil } }),
-      presenting: stoppingSession
-    ) { session in
-      Button("Stop", role: .destructive) { Task { await hosted.stop(session) } }
-    } message: { _ in
-      Text("This ends the session and deletes or parks its device on this machine.")
-    }
-    .alert(
-      explaining?.title ?? "", isPresented: .init(get: { explaining != nil }, set: { if !$0 { explaining = nil } }),
-      presenting: explaining
-    ) { _ in
-      Button("OK", role: .cancel) {}
-    } message: { explanation in
-      Text(explanation.message)
-    }
+      .onQuitRequested { pairing = false }
+      .onReceive(OpenRequests.shared.$pairsPhone) { pairs in
+        guard pairs else { return }
+        OpenRequests.shared.pairsPhone = false
+        guard flags.phoneApp else { return }
+        pair(fixing: false)
+      }
+      .confirmationDialog(
+        revoking.map { "Revoke \($0.name)'s access?" } ?? "",
+        isPresented: .init(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+        presenting: revoking
+      ) { connection in
+        Button("Revoke Access", role: .destructive) {
+          server.revoke(connection.records)
+        }
+      } message: { connection in
+        Text(
+          connection.kind == .device
+            ? "It disconnects and must pair again to reconnect."
+            : "It can no longer use this machine and must be set up here again.")
+      }
+      .alert(
+        "Rename \(renaming?.name ?? "")", isPresented: .init(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+        presenting: renaming
+      ) { connection in
+        TextField("Name", text: $newName)
+        Button("Rename") {
+          let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+          if !name.isEmpty, name != connection.name { server.rename(connection.records, to: name) }
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: { _ in
+        Text("It sees the new name the next time it connects.")
+      }
+      .confirmationDialog(
+        stoppingSession.map { "Stop \($0.client.name)'s \($0.device ?? $0.app ?? "session")?" } ?? "",
+        isPresented: .init(get: { stoppingSession != nil }, set: { if !$0 { stoppingSession = nil } }),
+        presenting: stoppingSession
+      ) { session in
+        Button("Stop", role: .destructive) { Task { await hosted.stop(session) } }
+      } message: { _ in
+        Text("This ends the session and deletes or parks its device on this machine.")
+      }
+      .alert(
+        explaining?.title ?? "", isPresented: .init(get: { explaining != nil }, set: { if !$0 { explaining = nil } }),
+        presenting: explaining
+      ) { _ in
+        Button("OK", role: .cancel) {}
+      } message: { explanation in
+        Text(explanation.message)
+      }
   }
 
   private static let keepAwakeKey = "server.keepAwake"
@@ -145,6 +130,55 @@ struct IncomingConnectionsView: View {
     case .connectionsOff: allowsConnections = true
     case .noRoute where !flags.phoneApp: Task { _ = await server.setUpConnection() }
     case .tailscaleOff, .funneled, .noRoute: pair(fixing: true)
+    }
+  }
+
+  @ViewBuilder private var content: some View {
+    IncomingConnectionsContent(
+      allowsConnections: $allowsConnections, problem: problem,
+      stimHostPermissionProblem: stimHostPermissionMessage,
+      fixStimHostPermissions: fixStimHostPermissions,
+      phoneApp: flags.phoneApp,
+      connections: Connections.incoming(server.devices), unreadablePairings: server.unreadablePairings, stimHome: stimHome,
+      changing: Set(server.pendingGrants.keys), errors: [server.devicesError, server.changeError].compactMap { $0 },
+      keepsAwake: keepsAwake, shares: shares.shares, stopsOneShare: shares.stopsOneShare, stoppingShares: shares.stopping,
+      workspaceTitle: { store.names(ofPath: $0).title }, sessions: hosted.sessions ?? [], stoppingSessions: hosted.stopping,
+      addPhone: { pair(fixing: false) }, addMachine: { approving = ApproveMachineModel() },
+      explain: { explaining = $0 }, fix: fix,
+      setAccess: { record, control in server.grant(record, control: control) },
+      rename: { connection in
+        newName = connection.name
+        renaming = connection
+      },
+      revoke: { revoking = $0 },
+      stopShare: { share in Task { await shares.stop(share: share) } },
+      stopWorkspaceShares: { workspace in Task { await shares.stop(workspace: workspace) } },
+      stopSession: { stoppingSession = $0 },
+      server: ServerStatusRows(server: server, stimHome: stimHome)
+    )
+  }
+
+  private var missingStimHost: ServerHealth.HostApp? {
+    guard allowsConnections, case .running(let health, _) = server.state,
+      let host = health.host, !host.screenRecording
+    else { return nil }
+    return host
+  }
+
+  private var stimHostPermissionMessage: String? {
+    guard let host = missingStimHost else { return nil }
+    return PhoneApp.Copy.stimHostPermissionWarning(
+      hostName: host.name, permission: NativeViewerPermissions.shared.screenPermissionTitle, phoneApp: flags.phoneApp)
+  }
+
+  private var fixStimHostPermissions: (() -> Void)? {
+    guard let host = missingStimHost else { return nil }
+    let appURL = StimHostPermissions.installedAppURL(named: host.name)
+    let permissions = StimHostPermissions.Status(
+      screenRecording: host.screenRecording, accessibility: host.accessibility)
+    return {
+      MainWindow.show()
+      NativeViewerPermissions.shared.openStimHostSetup(name: host.name, appURL: appURL, permissions: permissions)
     }
   }
 
@@ -198,6 +232,8 @@ enum AddExplanation: Identifiable {
 struct IncomingConnectionsContent<Server: View>: View {
   @Binding var allowsConnections: Bool
   var problem: ConnectionProblem?
+  var stimHostPermissionProblem: String? = nil
+  var fixStimHostPermissions: (() -> Void)? = nil
   var phoneApp: Bool
   var connections: [IncomingConnection]
   var unreadablePairings: [UnreadablePairing]
@@ -228,6 +264,9 @@ struct IncomingConnectionsContent<Server: View>: View {
       Section {
         allowRow
         if let problem { problemRow(problem) }
+        if let stimHostPermissionProblem, let fixStimHostPermissions {
+          stimHostPermissionRow(stimHostPermissionProblem, action: fixStimHostPermissions)
+        }
         if let keepsAwake {
           VStack(alignment: .leading, spacing: Space.xxs) {
             Toggle("Keep this machine awake", isOn: keepsAwake)
@@ -305,6 +344,14 @@ struct IncomingConnectionsContent<Server: View>: View {
       case .tailscaleOff, .funneled:
         if phoneApp { Button("Fix\u{2026}") { fix(problem) }.buttonStyle(.stim()) }
       }
+    }
+  }
+
+  private func stimHostPermissionRow(_ message: String, action: @escaping () -> Void) -> some View {
+    HStack(spacing: Space.md) {
+      Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
+      Spacer()
+      Button("Allow Permissions\u{2026}", action: action).buttonStyle(.stim()).fixedSize()
     }
   }
 

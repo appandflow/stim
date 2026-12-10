@@ -7,6 +7,9 @@ import {
   lastUseFrom,
   readBuildHistory,
   readLastBuilds,
+  readWorkspaceTestRecords,
+  readWorkspaceTests,
+  TEST_HISTORY_LIMIT,
   workspaceLastUsed,
 } from '../state/workspace-state.ts';
 
@@ -133,5 +136,76 @@ describe('build history per platform', () => {
       buildHistory: { ios: [entry('2026-09-20T00:00:00Z', { status: 'failed', result: 'exploded' })] },
     });
     expect(history.ios![0]!.result).toBe('failed');
+  });
+});
+
+describe('workspace test run records', () => {
+  const valid = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    kind: 'rust',
+    runner: 'nextest',
+    command: 'cargo nextest run',
+    status: 'passed',
+    placement: 'local',
+    machine: null,
+    startedAt: '2026-12-09T10:00:00.000Z',
+    finishedAt: '2026-12-09T10:00:04.000Z',
+    durationMs: 4000,
+    exitCode: 0,
+    ...over,
+  });
+
+  test('validates fields defensively, keeps all records on disk, and caps public entries prioritizing running runs', () => {
+    const state = {
+      tests: [
+        'not-an-object',
+        valid('', {}),
+        valid('bad-status', { status: 'bogus' }),
+        valid('bad-placement', { placement: 'cloud' }),
+        valid('bad-date', { startedAt: 'not-a-date' }),
+        ...Array.from({ length: TEST_HISTORY_LIMIT }, (_, i) => valid(`run-${i}`)),
+        valid('bad-owner', {
+          status: 'failed',
+          exitCode: 101,
+          errorTail: 'assertion failed',
+          owner: { pid: -1, processToken: 99 },
+        }),
+        valid('running-late', {
+          status: 'running',
+          finishedAt: null,
+          durationMs: null,
+          exitCode: null,
+          owner: { pid: 4242, processToken: 'tok-1' },
+          errorTail: 123,
+        }),
+      ],
+    };
+
+    const records = readWorkspaceTestRecords(state);
+    expect(records).toHaveLength(TEST_HISTORY_LIMIT + 2);
+    expect(records.at(-2)).toMatchObject({ id: 'bad-owner', errorTail: 'assertion failed' });
+    expect(records.at(-2)).not.toHaveProperty('owner');
+    expect(records.at(-1)).toEqual({
+      id: 'running-late',
+      kind: 'rust',
+      runner: 'nextest',
+      command: 'cargo nextest run',
+      status: 'running',
+      placement: 'local',
+      machine: null,
+      startedAt: '2026-12-09T10:00:00.000Z',
+      finishedAt: null,
+      durationMs: null,
+      exitCode: null,
+      owner: { pid: 4242, processToken: 'tok-1' },
+    });
+
+    const pub = readWorkspaceTests(state);
+    expect(pub).toHaveLength(TEST_HISTORY_LIMIT);
+    expect(pub.map((entry) => entry.id)).toEqual([
+      ...Array.from({ length: TEST_HISTORY_LIMIT - 1 }, (_, i) => `run-${i}`),
+      'running-late',
+    ]);
+    for (const entry of pub) expect(entry).not.toHaveProperty('owner');
   });
 });

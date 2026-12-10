@@ -13,6 +13,7 @@ import { basename, dirname, join } from 'path';
 import { admissionLimits, getPlatformDeviceLimits, loadConfig } from './workspace/config.ts';
 import { buildSlotUsage } from './engine/build-slots.ts';
 import { testSlotUsage } from './engine/test-slots.ts';
+import { workspaceTestEntries } from './engine/test-history.ts';
 import { deviceSlotUsages, readFreshDeviceListing } from './engine/device-capacity.ts';
 import type { ProjectRecord, SupervisorRecord } from './workspace/config.ts';
 import { getExecutor } from './exec.ts';
@@ -335,6 +336,11 @@ function applyStages(state: EnvironmentState, saved: WorkspaceState | null): voi
   if (dormant) state.dormantStage = dormant;
 }
 
+function applyWorkspaceTests(state: EnvironmentState, saved: WorkspaceState | null): void {
+  const tests = workspaceTestEntries(saved);
+  if (tests.length) state.tests = tests;
+}
+
 function heldTestSlots(): Pick<StatusCapacity, 'tests'> {
   const tests = testSlotUsage();
   return tests.inUse > 0 ? { tests } : {};
@@ -541,6 +547,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
       if (tutorial) state.tutorial = tutorial;
       const doctorRuns = doctorRunTimes(records, path, mainCheckouts);
       if (doctorRuns) state.doctorRuns = doctorRuns;
+      applyWorkspaceTests(state, saved);
     }
     const physicalDevices = physicalDeviceStates(leaseFiles, parseWorkspaceLeases(saved?.deviceLeases), {
       root: path,
