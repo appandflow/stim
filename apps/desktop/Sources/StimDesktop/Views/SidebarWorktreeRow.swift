@@ -6,6 +6,7 @@ struct SidebarWorktreeRow: View {
   var subtitle: String?
   var showsGit: Bool
   var selection: SidebarItem?
+  var indent: CGFloat = SidebarLayout.topIndent
   var openLogs: (String) -> Void
   var archives: [ArchivedWorkspace] = []
   @Environment(\.tutorialHint) private var tutorialHint
@@ -21,17 +22,12 @@ struct SidebarWorktreeRow: View {
     if archives.isEmpty {
       WorktreeActions(page: page, openLogs: showLogs) { menu in
         row
+          .sidebarRow(.environment(page.id), selection: selection, indent: indent)
           .tutorialGlowInPlace(tutorialHint, .sidebarRow, workspaces: page.apps.map(\.path))
-          .sidebarTag(.environment(page.id), selection: selection)
           .contextMenu { menu }
       }
     } else {
-      let isHidden = prefs.hiddenWorkspaces.contains(.archivedGroup(archives))
-      row.contextMenu {
-        Button(isHidden ? "Unhide" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
-          prefs.setHidden(!isHidden, archives: archives.map(\.id))
-        }
-      }
+      row
     }
   }
 

@@ -617,6 +617,19 @@ import Testing
     }
   }
 
+  @Test func stepsSidebarSelectionAcrossVisibleItemsAndClampsAtEnds() {
+    let items = ["a", "b", "c"]
+    #expect(SidebarSelectionStep.next(from: nil, in: items, forward: true) == "a")
+    #expect(SidebarSelectionStep.next(from: nil, in: items, forward: false) == "c")
+    #expect(SidebarSelectionStep.next(from: "missing", in: items, forward: true) == "a")
+    #expect(SidebarSelectionStep.next(from: "missing", in: items, forward: false) == "c")
+    #expect(SidebarSelectionStep.next(from: "a", in: items, forward: true) == "b")
+    #expect(SidebarSelectionStep.next(from: "c", in: items, forward: true) == "c")
+    #expect(SidebarSelectionStep.next(from: "b", in: items, forward: false) == "a")
+    #expect(SidebarSelectionStep.next(from: "a", in: items, forward: false) == "a")
+    #expect(SidebarSelectionStep.next(from: "a", in: [String](), forward: true) == nil)
+  }
+
   @Test func statusSelectionsRoundTripAndRejectUnreadableStorage() {
     let statuses: Set<StatusFilter> = [.archived, .live, .notSetUp]
     #expect(StatusFilter.encode(statuses) == #"["live","notSetUp","archived"]"#)

@@ -23,35 +23,59 @@ struct PairedSidebarSection: View {
     }
   }
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   private var section: some View {
     let expanded = !state.collapsedServers.contains(id)
-    return Section {
+    return VStack(alignment: .leading, spacing: Space.xxs) {
+      PairedServerHeader(
+        name: name, entry: entry, active: environments.filter(\.isActive).count, expanded: expanded,
+        toggle: {
+          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            if expanded { state.collapsedServers.insert(id) } else { state.collapsedServers.remove(id) }
+          }
+        }
+      )
+      .padding(.horizontal, Space.md)
+      .padding(.top, Space.lg)
+      .padding(.bottom, Space.xs)
       if expanded {
-        if let line = connectionLine { line }
+        if let line = connectionLine {
+          line
+            .padding(.horizontal, Space.md)
+            .padding(.vertical, Space.xs)
+        }
         let trees = pairedSidebarTrees(environments: environments, options: options, hidden: hiddenPaths)
         switch options.grouping {
         case .project:
           ForEach(trees, id: \.summary.project) { tree in
-            DisclosureGroup(isExpanded: isExpanded(tree)) {
-              rows(tree.entries, subtitle: nil)
-            } label: {
-              PairedProjectRow(summary: tree.summary, selected: selection == .pairedProject(owner, tree.summary.project))
-                .sidebarTag(.pairedProject(owner, tree.summary.project), selection: selection)
+            let projectExpanded = isExpanded(tree)
+            let projectItem = SidebarItem.pairedProject(owner, tree.summary.project)
+            SidebarDisclosureRow(
+              isExpanded: projectExpanded,
+              title: tree.summary.project.name,
+              item: projectItem,
+              selection: selection
+            ) {
+              PairedProjectRow(summary: tree.summary, selected: selection == projectItem)
+            }
+            .id(projectItem)
+            if projectExpanded.wrappedValue {
+              rows(tree.entries, subtitle: nil, indent: SidebarLayout.nestedIndent)
             }
           }
         case .none:
-          ForEach(trees, id: \.summary.project) { tree in rows(tree.entries, subtitle: tree.summary.project.name) }
+          ForEach(trees, id: \.summary.project) { tree in
+            rows(tree.entries, subtitle: tree.summary.project.name, indent: SidebarLayout.topIndent)
+          }
         }
         if trees.isEmpty, status?.payload != nil {
-          InlineEmpty("No workspaces").font(.stim(.callout))
+          InlineEmpty("No workspaces")
+            .font(.stim(.callout))
+            .padding(.horizontal, Space.md)
+            .padding(.vertical, Space.xs)
         }
       }
-    } header: {
-      PairedServerHeader(
-        name: name, entry: entry, active: environments.filter(\.isActive).count, expanded: expanded,
-        toggle: {
-          if expanded { state.collapsedServers.insert(id) } else { state.collapsedServers.remove(id) }
-        })
     }
   }
 
@@ -59,15 +83,15 @@ struct PairedSidebarSection: View {
     Set(state.hidden.filter { $0.owner == owner }.map(\.path))
   }
 
-  @ViewBuilder private func rows(_ entries: [SidebarEntry], subtitle: String?) -> some View {
+  @ViewBuilder private func rows(_ entries: [SidebarEntry], subtitle: String?, indent: CGFloat) -> some View {
     ForEach(entries.flatMap(Self.workspaces), id: \.path) { env in
       PairedWorkspaceRow(
         env: env, key: WorkspaceKey(owner: owner, path: env.path), place: subtitle.map { [$0] } ?? [],
-        showsGit: options.showsGitStatus, selection: selection, session: session, state: state)
+        showsGit: options.showsGitStatus, selection: selection, indent: indent, session: session, state: state)
     }
   }
 
-  private static func workspaces(_ entry: SidebarEntry) -> [Workspace] {
+  static func workspaces(_ entry: SidebarEntry) -> [Workspace] {
     switch entry {
     case .workspace(let env): return [env]
     case .worktreeGroup(let page): return page.apps
@@ -92,7 +116,11 @@ struct PairedSidebarSection: View {
     let key = owner.scoped(tree.summary.project.root)
     return Binding(
       get: { state.expandedProjects[key] ?? tree.summary.hasActive },
-      set: { state.expandedProjects[key] = $0 })
+      set: { expanded in
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+          state.expandedProjects[key] = expanded
+        }
+      })
   }
 }
 
@@ -154,7 +182,10 @@ private struct PairedProjectRow: View {
       Image(systemName: "folder")
         .foregroundStyle(selected || summary.hasActive ? Palette.primary : Palette.tertiary)
         .accessibilityHidden(true)
-      Text(verbatim: summary.project.name).lineLimit(1).truncationMode(.middle)
+      Text(verbatim: summary.project.name)
+        .font(.stim(.callout, weight: .medium))
+        .lineLimit(1)
+        .truncationMode(.middle)
       Spacer()
       if summary.live == 0 {
         Text("\(summary.total)").font(.stim(.caption)).foregroundStyle(Palette.tertiary).fixedSize()
@@ -169,6 +200,7 @@ private struct PairedWorkspaceRow: View {
   var place: [String]
   var showsGit: Bool
   var selection: SidebarItem?
+  var indent: CGFloat = SidebarLayout.topIndent
   var session: ServerSession?
   @ObservedObject var state: PairedViewState
   @State private var running = false
@@ -181,7 +213,7 @@ private struct PairedWorkspaceRow: View {
       WorkspaceRowContent(
         env: env, now: Date(), place: place, showsGit: showsGit, openLogs: nil, isHidden: isHidden, owner: key.owner)
     }
-    .sidebarTag(.pairedWorkspace(key), selection: selection)
+    .sidebarRow(.pairedWorkspace(key), selection: selection, indent: indent)
     .contextMenu {
       if let session {
         ForEach(PairedAccess.known, id: \.self) { action in

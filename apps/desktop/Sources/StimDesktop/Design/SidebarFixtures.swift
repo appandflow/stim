@@ -172,29 +172,35 @@
     private func sidebar(_ store: StatusStore, width: CGFloat) -> some View {
       let options = SidebarOptions()
       let paired = PairedStatus(payload: pairedPayload, updatedAt: now, delivering: true)
-      return List(selection: $selection) {
-        if !hideLocalProjects {
-          Section {
+      return ScrollView {
+        LazyVStack(alignment: .leading, spacing: Space.xxs) {
+          if !hideLocalProjects {
+            SectionLabel(title: "Projects")
+              .padding(.horizontal, Space.md)
+              .padding(.top, Space.md)
+              .padding(.bottom, Space.xs)
             ForEach(store.sidebarTrees(options), id: \.summary.project) { tree in
-              DisclosureGroup(isExpanded: .constant(true)) {
-                ForEach(tree.entries) { entry in
-                  EntryRow(
-                    entry: entry, subtitle: nil, showsFolder: false, showsGit: true, selection: selection, openLogs: { _ in })
-                }
-              } label: {
-                ProjectRow(store: store, summary: tree.summary, selected: false)
-                  .sidebarTag(.project(tree.summary.project), selection: selection)
+              let projectItem = SidebarItem.project(tree.summary.project)
+              SidebarDisclosureRow(
+                isExpanded: .constant(true), title: store.title(of: tree.summary.project), item: projectItem,
+                selection: selection
+              ) {
+                ProjectRow(store: store, summary: tree.summary, selected: selection == projectItem)
+              }
+              ForEach(tree.entries) { entry in
+                EntryRow(
+                  entry: entry, subtitle: nil, showsFolder: false, showsGit: true, selection: selection,
+                  indent: SidebarLayout.nestedIndent, openLogs: { _ in })
               }
             }
-          } header: {
-            SectionLabel(title: "Projects").background(PlainSelectionHighlight())
           }
+          PairedSidebarSection(entry: entry, session: nil, status: paired, options: options, selection: selection, state: state)
         }
-        PairedSidebarSection(entry: entry, session: nil, status: paired, options: options, selection: selection, state: state)
+        .padding(.horizontal, Space.md)
+        .padding(.bottom, Space.lg)
       }
-      .listStyle(.sidebar)
+      .environment(\.sidebarSelect) { selection = $0 }
       .frame(width: width)
-      .scrollContentBackground(.hidden)
       .background(Palette.sidebar)
     }
 

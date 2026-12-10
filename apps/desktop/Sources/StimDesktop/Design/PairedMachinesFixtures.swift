@@ -103,13 +103,16 @@
         }
         Divider()
         HStack(spacing: 0) {
-          List {
-            PairedSidebarSection(
-              entry: entry, session: nil, status: status, options: SidebarOptions(),
-              selection: .pairedWorkspace(key), state: state)
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: Space.xxs) {
+              PairedSidebarSection(
+                entry: entry, session: nil, status: status, options: SidebarOptions(),
+                selection: .pairedWorkspace(key), state: state)
+            }
+            .padding(.horizontal, Space.md)
+            .padding(.bottom, Space.lg)
           }
           .frame(width: 300)
-          .scrollContentBackground(.hidden)
           .background(Palette.sidebar)
           Divider()
           ScrollView {
