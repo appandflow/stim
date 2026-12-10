@@ -39,7 +39,7 @@ if (mode === 'offer') {
     writeFileSync(join(output, 'app.tgz'), bytes);
     console.log(JSON.stringify({ type: 'result', ok: true, fingerprintSettled: true, fingerprint: input.expectedFingerprint,
       swiftpmArtifact: { identity, receipt: { query, identity } },
-      artifact: { name: 'App.app', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }, compilationCache: {}, timings: {} }));
+      artifact: { name: 'App.app', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), prefixMapped: true }, compilationCache: {}, timings: {} }));
   } else throw new Error('Unexpected worker mode ' + mode);
 }
 `,
@@ -98,6 +98,7 @@ if (mode === 'offer') {
     const response = await host.offer('builder', { repo: 'app-1', swiftpmArtifact: query });
     if ('error' in response || !response.result.artifact) throw new Error('Expected the retained SwiftPM artifact.');
     const artifact = response.result.artifact;
+    expect(artifact.prefixMapped).toBe(true);
     expect(response.result.capacity.declined).toMatch(/server.buildsPaused/);
     expect(host.running()).toBe(0);
     for (const [client, repo, changed] of [

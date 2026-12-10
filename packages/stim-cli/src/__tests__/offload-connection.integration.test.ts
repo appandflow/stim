@@ -26,7 +26,14 @@ import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { acceptNoiseConnections, FAKE_SERVER_PUBLIC } from './_noise-server.ts';
 import type { BuildMachineCredential, MachineCapacity } from '@stim-cli/core/state';
-import { chooseBuildMachine, offloadBuild, pickOffer, type BuildOffer, type BuildRequest } from '../offload/client.ts';
+import {
+  chooseBuildMachine,
+  closeOffload,
+  offloadBuild,
+  pickOffer,
+  type BuildOffer,
+  type BuildRequest,
+} from '../offload/client.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { nativeGradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import { fingerprintNativeInputs } from '../integrations/native-inputs.ts';
@@ -1358,8 +1365,18 @@ test.each([
 });
 
 describe('exact peer artifacts', () => {
-  test.each(['hit', 'miss', 'corrupt', 'changed-source', 'changed-during-fetch', 'crlf-listing'] as const)(
-    'SwiftPM cache-only %s never uploads sources or starts a compiler job',
+  const swiftpmScenarios = [
+    'hit',
+    'miss',
+    'corrupt',
+    'changed-source',
+    'changed-during-fetch',
+    'crlf-listing',
+    'swift-6.4-unmapped-peer',
+    'swift-6.4-mapped-peer',
+  ] as const;
+  test.each(swiftpmScenarios)(
+    'SwiftPM cache-only %s rejects incompatible apps without uploading sources or starting a compiler job',
     async (scenario) => {
       const app = join(repo, 'archive-source', 'Sample.app');
       mkdirSync(join(app, 'Contents/MacOS'), { recursive: true });
@@ -1372,12 +1389,18 @@ describe('exact peer artifacts', () => {
       const archive = readFileSync(archivePath);
       const digest = createHash('sha256').update(archive).digest('hex');
       const fingerprint = 'f'.repeat(64);
+      const optedOut = scenario.startsWith('swift-6.4-');
+      const mapped = scenario === 'swift-6.4-mapped-peer';
+      const hit = scenario === 'hit' || scenario === 'crlf-listing' || scenario === 'swift-6.4-unmapped-peer';
       const request: Extract<BuildRequest, { platform: 'macos' }> = {
         platform: 'macos',
         product: 'App',
         infoPlist: 'Info.plist',
         bundleId: 'dev.example.App',
         cacheArtifact: true,
+        ...(optedOut
+          ? { optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping: false } }
+          : {}),
         artifactInputs: { complete: true, ignored: [], outputs: [], localFiles: ['.env'], environment: ['FLAVOR'] },
       };
       const target: BuildTarget = {
@@ -1395,6 +1418,7 @@ describe('exact peer artifacts', () => {
             name: 'Sample.app',
             size: archive.length,
             sha256: digest,
+            ...(mapped ? { prefixMapped: true } : {}),
           },
         },
         { result: { job: 'unused' } },
@@ -1414,10 +1438,13 @@ describe('exact peer artifacts', () => {
         cacheOnly: true,
         note: () => {},
       });
-      expect(typeof choice).toBe('object');
       const offered = machine.requests.find((entry) => entry.method === 'build.offer')?.params.swiftpmArtifact;
       expect(Boolean(offered)).toBe(true);
       expect(JSON.stringify(offered ?? {})).not.toContain('private-worker-value');
+      if (mapped && typeof choice !== 'string') closeOffload(choice);
+      expect(typeof choice === 'string' ? choice : null).toBe(
+        mapped ? 'swiftpm: no matching completed artifact' : null,
+      );
       if (typeof choice === 'string') return;
       if (scenario === 'changed-source') writeFileSync(join(repo, 'package.json'), '{"changed":true}');
       const executor = getExecutor();
@@ -1450,7 +1477,7 @@ describe('exact peer artifacts', () => {
       }
       const outcome = await pending;
       tarSpy?.mockRestore();
-      expect(outcome.ok).toBe(scenario === 'hit' || scenario === 'crlf-listing');
+      expect(outcome.ok).toBe(hit);
       const observed = outcome.ok
         ? {
             cacheHit: outcome.cacheHit,
@@ -1461,7 +1488,7 @@ describe('exact peer artifacts', () => {
           }
         : { stagingRemoved: !existsSync(join(home, 'staging')) };
       expect(observed).toEqual(
-        scenario === 'hit' || scenario === 'crlf-listing'
+        hit
           ? { cacheHit: true, syncMs: 0, uploadedBytes: 0, workerMs: 0, contents: 'SwiftPM executable' }
           : { stagingRemoved: true },
       );

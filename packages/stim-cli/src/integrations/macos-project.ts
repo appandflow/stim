@@ -12,7 +12,11 @@ export interface MacosArtifactRecipe {
   /** The bundle id before Stim re-identifies the app. A recipe whose build decides it sets it in `compile`. */
   bundleId: string;
   cache?: MacosArtifactCache;
-  compile(context: { scratch: string; writer: NdjsonWriter; note: (line: string) => void }): Promise<string>;
+  compile(context: {
+    scratch: string;
+    writer: NdjsonWriter;
+    note: (line: string) => void;
+  }): Promise<{ bin: string; prefixMapped?: boolean }>;
   stage(bin: string, bundle: string, bundleId: string, displayName?: string): Promise<void>;
   validateFetched(bundle: string, bundleId: string, displayName?: string): Promise<void>;
   /** How a build goes to a build machine, or why every build of this project runs here. */

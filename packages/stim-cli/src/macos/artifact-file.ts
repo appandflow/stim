@@ -42,9 +42,10 @@ export async function packMacosArtifact(
   key: string,
   output: string,
   signal: AbortSignal,
+  prefixMapped = false,
 ): Promise<void> {
   const { files, directories } = await bundleFiles(bundle, signal);
-  const metadata = Buffer.from(JSON.stringify({ key, files, directories }));
+  const metadata = Buffer.from(JSON.stringify({ key, files, directories, ...(prefixMapped ? { prefixMapped } : {}) }));
   if (metadata.length > MAX_HEADER_BYTES) throw new Error('The cached macOS bundle receipt is too large.');
   const header = Buffer.alloc(MAGIC.length + 4);
   MAGIC.copy(header);
@@ -87,6 +88,7 @@ export async function unpackMacosArtifact(
   key: string,
   bundle: string,
   signal: AbortSignal,
+  allowPrefixMapping = true,
 ): Promise<void> {
   signal.throwIfAborted();
   const file = await open(source, 'r');
@@ -99,6 +101,10 @@ export async function unpackMacosArtifact(
     const files = parseHostedAppManifest(metadata?.files);
     if (metadata?.key !== key || !files)
       throw new Error('The cached macOS entry has an invalid identity or inventory.');
+    if (metadata.prefixMapped !== undefined && typeof metadata.prefixMapped !== 'boolean')
+      throw new Error('The cached macOS entry has an invalid prefix mapping state.');
+    if (metadata.prefixMapped === true && !allowPrefixMapping)
+      throw new Error('The cached macOS app was built with SwiftPM prefix mapping.');
     const directories: unknown = metadata.directories;
     if (
       !Array.isArray(directories) ||

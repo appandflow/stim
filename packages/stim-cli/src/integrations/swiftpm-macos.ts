@@ -10,7 +10,7 @@ import { resolveOptimizations } from '../optimizations.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
 import { configDir, type StimContext } from '@stim-cli/core';
-import { compileSwiftpm, swiftpmSupportsCompilationCache } from './swiftpm-compilation-cache.ts';
+import { compileSwiftpm } from './swiftpm-compilation-cache.ts';
 
 export function swiftpmMacosProject(root: string): MacosProject {
   return {
@@ -38,14 +38,14 @@ export function swiftpmMacosProject(root: string): MacosProject {
         bundleId,
         async compile({ scratch, writer, note }) {
           const args = ['build', '-c', 'debug', '--product', product, '--scratch-path', scratch, '--jobs', '2'];
-          await compileSwiftpm({
+          const prefixMapped = await compileSwiftpm({
             context,
             root,
             note,
             optimizations,
             build: (cacheArgs, onLine) => tool(context, root, [...args, ...cacheArgs], writer, note, false, onLine),
           });
-          return tool(
+          const bin = await tool(
             context,
             root,
             ['build', '-c', 'debug', '--scratch-path', scratch, '--show-bin-path'],
@@ -53,6 +53,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
             () => {},
             true,
           );
+          return { bin, prefixMapped };
         },
         stage: (bin, bundle, id, displayName) =>
           stageBundle(context, root, product, infoPlist, bin, bundle, id, extras, displayName),
@@ -111,26 +112,14 @@ export function swiftpmMacosProject(root: string): MacosProject {
           }),
         },
       };
-      const unmappedPeerBlocked =
-        (!optimizations.prefixMapping ||
-          optimizations.compilationCache === false ||
-          optimizations.swiftCompilationCache === false) &&
-        (await swiftpmSupportsCompilationCache(context, root, true, context.signal));
-      recipe.cache = swiftpmArtifactCache(
-        context,
-        root,
-        settings,
-        recipe,
-        {
-          product,
-          infoPlist,
-          resources: Object.fromEntries(
-            Object.entries(extras.resources).map(([destination, source]) => [destination, relative(root, source)]),
-          ),
-          assetCatalog: extras.assetCatalog ? relative(root, extras.assetCatalog) : null,
-        },
-        { unmappedPeerBlocked },
-      );
+      recipe.cache = swiftpmArtifactCache(context, root, settings, recipe, {
+        product,
+        infoPlist,
+        resources: Object.fromEntries(
+          Object.entries(extras.resources).map(([destination, source]) => [destination, relative(root, source)]),
+        ),
+        assetCatalog: extras.assetCatalog ? relative(root, extras.assetCatalog) : null,
+      });
       return recipe;
     },
   };

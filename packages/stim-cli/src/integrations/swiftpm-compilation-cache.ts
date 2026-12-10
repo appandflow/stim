@@ -40,17 +40,17 @@ export async function compileSwiftpm({
   optimizations?: Optimizations['ios'] | null;
   note: (line: string) => void;
   build: (args: string[], onLine?: (line: string) => void) => Promise<unknown>;
-}): Promise<void> {
+}): Promise<boolean> {
   if (optimizations?.compilationCache !== true || optimizations.swiftCompilationCache === false) {
     await build([]);
-    return;
+    return false;
   }
   const signal = runCancellationSignal(context) ?? context.signal;
   const mapPrefixes = optimizations?.prefixMapping !== false;
   const prefixMapping = mapPrefixes ? '--enable-build-cache-prefix-mapping' : '--disable-build-cache-prefix-mapping';
   if (!(await swiftpmSupportsCompilationCache(context, root, mapPrefixes, signal))) {
     await build([]);
-    return;
+    return false;
   }
 
   const dir = sharedCompilationCache();
@@ -82,4 +82,5 @@ export async function compileSwiftpm({
     const report = await clearCorruptCompilationCache({ dir, line }, root, { platform: 'macos' });
     throw Object.assign(new Error(report.message), report);
   }
+  return mapPrefixes;
 }

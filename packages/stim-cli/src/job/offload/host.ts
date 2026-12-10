@@ -1748,7 +1748,7 @@ function workerOutcome(value: Record<string, unknown>, native?: 'xcode' | 'gradl
       ? value.androidPackage
       : undefined;
   if (value.ok === true && isJsonObject(value.artifact)) {
-    const { name, size, sha256 } = value.artifact;
+    const { name, size, sha256, prefixMapped } = value.artifact;
     if (
       typeof name === 'string' &&
       typeof size === 'number' &&
@@ -1757,7 +1757,7 @@ function workerOutcome(value: Record<string, unknown>, native?: 'xcode' | 'gradl
     ) {
       return {
         ok: true,
-        artifact: { name, size, sha256 },
+        artifact: { name, size, sha256, ...(prefixMapped === true ? { prefixMapped } : {}) },
         fingerprint: native === 'gradle' ? null : String(value.fingerprint),
         ...(value.reused === true ? { reused: true } : {}),
         ...(androidPackage ? { androidPackage } : {}),

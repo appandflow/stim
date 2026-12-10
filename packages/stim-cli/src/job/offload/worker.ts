@@ -221,7 +221,7 @@ interface WorkerTimings {
 type WorkerResult =
   | {
       ok: true;
-      artifact: { path: string; name: string; size: number; sha256: string };
+      artifact: { path: string; name: string; size: number; sha256: string; prefixMapped?: boolean };
       fingerprint: string | null;
       reused?: true;
       androidPackage?: string;
@@ -1282,7 +1282,13 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
     const sha256 = await time('packageMs', () => sha256Of(archive));
     return {
       ok: true,
-      artifact: { path: archive, name, size: statSync(archive).size, sha256 },
+      artifact: {
+        path: archive,
+        name,
+        size: statSync(archive).size,
+        sha256,
+        prefixMapped: compiled.prefixMapped,
+      },
       fingerprint,
       ...(compiled.androidPackage ? { androidPackage: compiled.androidPackage } : {}),
       ...(job.native ? { sourceDigest: job.native.sourceDigest } : {}),
@@ -1323,6 +1329,7 @@ type Compiled =
   | {
       ok: true;
       path: string;
+      prefixMapped?: boolean;
       cache: CompilationCacheActivity | CcacheActivity | Record<string, never>;
       temporary?: string;
       androidPackage?: string;
@@ -1991,7 +1998,7 @@ async function compileMacos(
       note('build', `SwiftPM artifact inventory unavailable: ${String(error)}`);
     }
     return await time('buildMs', async () => {
-      await compileSwiftpm({
+      const prefixMapped = await compileSwiftpm({
         context,
         root,
         optimizations: job.optimizations,
@@ -2031,7 +2038,7 @@ async function compileMacos(
           note('build', `SwiftPM artifact inventory skipped: ${String(error)}`);
         }
       }
-      return { ok: true, path: bundle, cache: {}, ...(swiftpmArtifact ? { swiftpmArtifact } : {}) };
+      return { ok: true, path: bundle, prefixMapped, cache: {}, ...(swiftpmArtifact ? { swiftpmArtifact } : {}) };
     });
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === COMPILATION_CACHE_CORRUPT) {

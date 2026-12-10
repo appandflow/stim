@@ -1325,10 +1325,9 @@ The example shows the defaults. Full setting names and behavior:
   optimizations.ios.prefixMapping
     controls Clang prefix mapping on Xcode and Swift/Clang path mapping
     (--enable-build-cache-prefix-mapping, including #filePath) on SwiftPM 6.5+.
-    false clears mappings; on SwiftPM 6.5+, opting out of compilation caching
-    or prefix mapping splits the completed-app cache key and skips peer
-    artifact reuse so real checkout paths stay separate. Existing Xcode version
-    and project-ccache guards still apply.
+    false clears mappings. On macOS, opting out of compilation caching or
+    mapping skips mapped completed apps, not unmapped ones. Xcode version and
+    project-ccache guards still apply.
   optimizations.android.compilerCache
     auto uses a CAS manifest if supplied, otherwise the normal ccache setup.
     ccache explicitly selects that setup; none stops Stim injecting it and

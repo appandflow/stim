@@ -103,7 +103,8 @@ export class BuildArtifactCache {
         !Number.isSafeInteger(record.size) ||
         record.size <= 0 ||
         typeof record.sha256 !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(record.sha256)
+        !/^[a-f0-9]{64}$/.test(record.sha256) ||
+        (record.prefixMapped !== undefined && typeof record.prefixMapped !== 'boolean')
       )
         return null;
       const info = await this.files.stat({ key: record.sha256, signal });
@@ -113,6 +114,7 @@ export class BuildArtifactCache {
         name: record.name,
         size: record.size,
         sha256: record.sha256,
+        ...(record.prefixMapped === true ? { prefixMapped: true } : {}),
         ...(record.name.endsWith('.apk') && androidPackage(record.androidPackage)
           ? { androidPackage: record.androidPackage }
           : {}),

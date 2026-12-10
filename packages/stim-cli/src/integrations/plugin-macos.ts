@@ -147,7 +147,7 @@ export function pluginMacosProject(
             );
           recipe.product = product;
           recipe.bundleId = bundleId;
-          return output;
+          return { bin: output };
         },
         async stage(bin, bundle, bundleId, displayName) {
           await fs.rm(bundle, { recursive: true, force: true });

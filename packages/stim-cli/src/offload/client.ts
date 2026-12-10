@@ -58,7 +58,7 @@ import {
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
 import { configuredProjectPlugins } from '../integrations/projects.ts';
-import type { Optimizations } from '../optimizations.ts';
+import { allowsSwiftpmPrefixMapping, type Optimizations } from '../optimizations.ts';
 import type { Uncertain } from '../fingerprint/key.ts';
 import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
@@ -270,7 +270,11 @@ export interface BuildOffer {
 
 type ArtifactLookup = BuildArtifactIdentity | 'swiftpm' | 'native-gradle' | 'react-native-ios' | 'react-native-android';
 
-function matchingArtifact(offer: BuildOffer, identity?: ArtifactLookup): CachedBuildArtifact | null {
+function matchingArtifact(
+  offer: BuildOffer,
+  identity?: ArtifactLookup,
+  allowSwiftpmPrefixMapping = true,
+): CachedBuildArtifact | null {
   const cached = offer.artifact;
   if (
     !identity ||
@@ -296,7 +300,8 @@ function matchingArtifact(offer: BuildOffer, identity?: ArtifactLookup): CachedB
     return cached.name.endsWith('.app') &&
       typeof cached.fingerprint === 'string' &&
       /^[a-f0-9]{64}$/.test(cached.fingerprint) &&
-      cached.cacheKey === `swiftpm-peer-${cached.fingerprint}`
+      cached.cacheKey === `swiftpm-peer-${cached.fingerprint}` &&
+      (allowSwiftpmPrefixMapping || cached.prefixMapped !== true)
       ? cached
       : null;
   if (identity === 'native-gradle')
@@ -374,6 +379,7 @@ export function pickOffer({
   localEnabled = true,
   selected = 'auto',
   artifact,
+  allowSwiftpmPrefixMapping = true,
   cacheOnly = false,
 }: {
   here: MachineCapacity;
@@ -382,6 +388,7 @@ export function pickOffer({
   offers: Array<{ machine: string; offer: BuildOffer | null; failure?: string; refusalReason?: BuildRefusalReason }>;
   target: BuildTarget;
   artifact?: ArtifactLookup;
+  allowSwiftpmPrefixMapping?: boolean;
   cacheOnly?: boolean;
 }): { order: number[]; reasons: string[]; candidates: PlacementCandidate[] } {
   const slotsFull = here.maxBuilds > 0 && here.builds >= here.maxBuilds;
@@ -396,7 +403,7 @@ export function pickOffer({
     if (namedBuildMachine(selected) && machine !== selected) return;
     if (!offer) return skip(machine, 'unreachable', failure ?? 'no offer', undefined, refusalReason);
     if (
-      matchingArtifact(offer, artifact) &&
+      matchingArtifact(offer, artifact, allowSwiftpmPrefixMapping) &&
       (artifact !== 'swiftpm' || toolchainMismatches(target, offer.toolchain).length === 0)
     ) {
       ranked.push({ index, rank: WARMTH_RANK.artifact });
@@ -1244,6 +1251,7 @@ export async function chooseBuildMachine({
         : gradleQuery
           ? 'native-gradle'
           : artifact,
+    allowSwiftpmPrefixMapping: allowsSwiftpmPrefixMapping(swiftpmArtifact?.optimizations),
     cacheOnly,
     offers: asked.map((each) => ({
       machine: each.credential.machine,
@@ -1405,6 +1413,20 @@ function validArtifactIdentity(request: BuildRequest, fingerprint: string | null
 
 const ARTIFACT_NAME = { ios: /^[^/]+\.app$/, android: /^[^/]+\.apk$/, macos: /^[^/]+\.app$/ } as const;
 
+function reportedArtifact(request: BuildRequest, value: unknown) {
+  const artifact = value as { name?: unknown; size?: unknown; sha256?: unknown; prefixMapped?: unknown };
+  if (
+    request.platform === 'macos' &&
+    artifact?.prefixMapped === true &&
+    !allowsSwiftpmPrefixMapping(request.optimizations)
+  )
+    return 'The worker used SwiftPM prefix mapping, which this request disables.';
+  const name = typeof artifact?.name === 'string' ? artifact.name : '';
+  if (!ARTIFACT_NAME[request.platform].test(name) || typeof artifact.sha256 !== 'string')
+    return `the machine reported no .${request.platform === 'android' ? 'apk' : 'app'} artifact`;
+  return { name, size: artifact.size, sha256: artifact.sha256 };
+}
+
 async function peerArtifact(
   choice: OffloadChoice,
   request: BuildRequest,
@@ -1439,7 +1461,7 @@ async function peerArtifact(
       ) !== swiftpm.sourceDigest
     )
       return null;
-    return matchingArtifact(choice.offer, 'swiftpm');
+    return matchingArtifact(choice.offer, 'swiftpm', allowsSwiftpmPrefixMapping(request.optimizations));
   }
   const reactNative = choice.reactNativeArtifact;
   if (reactNative) {
@@ -2180,11 +2202,8 @@ export async function offloadBuild(
     if (rebuilt === null) return fail('The worker returned a different fingerprint.');
     if (native?.provider === 'gradle' && !ANDROID_PACKAGE.test(String(result.androidPackage ?? '')))
       return fail('The worker returned no verified native APK package.');
-    const artifact = result.artifact as { name?: unknown; size?: unknown; sha256?: unknown };
-    const name = typeof artifact?.name === 'string' ? artifact.name : '';
-    if (!ARTIFACT_NAME[request.platform].test(name) || typeof artifact.sha256 !== 'string') {
-      return fail(`the machine reported no .${request.platform === 'android' ? 'apk' : 'app'} artifact`);
-    }
+    const artifact = reportedArtifact(request, result.artifact);
+    if (typeof artifact === 'string') return fail(artifact);
 
     onEnter('fetch');
     checkCancelled();
@@ -2193,7 +2212,7 @@ export async function offloadBuild(
     mkdirSync(stagingDir, { recursive: true });
     const downloaded = await fetchArtifact({
       connection,
-      artifact: { name, size: artifact.size, sha256: artifact.sha256 },
+      artifact,
       request,
       stagingDir,
       machine,

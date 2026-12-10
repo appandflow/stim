@@ -13397,6 +13397,9 @@
         },
         "androidPackage": {
           "type": "string"
+        },
+        "prefixMapped": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -13435,6 +13438,10 @@
         },
         "sha256": {
           "type": "string"
+        },
+        "prefixMapped": {
+          "type": "boolean",
+          "description": "True when SwiftPM built the macOS app with prefix mapping. Absent on older unmapped artifacts."
         },
         "handoff": {
           "type": "string",

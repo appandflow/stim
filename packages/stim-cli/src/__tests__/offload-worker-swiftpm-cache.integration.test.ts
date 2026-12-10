@@ -8,7 +8,7 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 
-async function buildOnWorker(corrupt = false) {
+async function buildOnWorker({ corrupt = false, prefixMapping = false } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'stim-worker-swiftpm-')));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const area = join(root, 'area');
@@ -33,7 +33,7 @@ async function buildOnWorker(corrupt = false) {
     swiftpmCache,
     project: '',
     expectedFingerprint: manifestDigest(manifest),
-    optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping: false },
+    optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping },
   };
   const stdin = Object.getOwnPropertyDescriptor(process, 'stdin');
   if (!stdin) throw new Error('Expected process.stdin to have a descriptor.');
@@ -106,34 +106,38 @@ async function buildOnWorker(corrupt = false) {
 }
 
 describe.skipIf(process.platform === 'win32')('offloaded SwiftPM compilation', () => {
-  test('uses the worker checkout CAS and keeps its scratch and dependency paths', async () => {
-    const { calls, result, home, cas, scratch, swiftpmCache } = await buildOnWorker();
-    expect(result).toMatchObject({ ok: true });
-    expect(calls).toEqual([
-      [
-        'build',
-        '-c',
-        'debug',
-        '--product',
-        'App',
-        '--scratch-path',
-        scratch,
-        '--cache-path',
-        swiftpmCache,
-        '--enable-build-caching',
-        '--build-cache-path',
-        cas,
-        '--disable-build-cache-prefix-mapping',
-      ],
-      ['build', '-c', 'debug', '--scratch-path', scratch, '--cache-path', swiftpmCache, '--show-bin-path'],
-    ]);
-    expect(JSON.parse(await readFile(join(home, 'caches.json'), 'utf8')).caches).toContainEqual(
-      expect.objectContaining({ dir: cas, prune: 'atomic' }),
-    );
-  });
+  test.each([false, true])(
+    'uses the checkout CAS and reports prefix mapping=%s in the artifact',
+    async (prefixMapping) => {
+      const { calls, result, home, cas, scratch, swiftpmCache } = await buildOnWorker({ prefixMapping });
+      expect(result).toMatchObject({ ok: true });
+      expect(result.artifact.prefixMapped).toBe(prefixMapping);
+      expect(calls).toEqual([
+        [
+          'build',
+          '-c',
+          'debug',
+          '--product',
+          'App',
+          '--scratch-path',
+          scratch,
+          '--cache-path',
+          swiftpmCache,
+          '--enable-build-caching',
+          '--build-cache-path',
+          cas,
+          prefixMapping ? '--enable-build-cache-prefix-mapping' : '--disable-build-cache-prefix-mapping',
+        ],
+        ['build', '-c', 'debug', '--scratch-path', scratch, '--cache-path', swiftpmCache, '--show-bin-path'],
+      ]);
+      expect(JSON.parse(await readFile(join(home, 'caches.json'), 'utf8')).caches).toContainEqual(
+        expect.objectContaining({ dir: cas, prune: 'atomic' }),
+      );
+    },
+  );
 
   test('empties only the worker checkout CAS after compiler corruption', async () => {
-    const { result, home, cas, ownerCas } = await buildOnWorker(true);
+    const { result, home, cas, ownerCas } = await buildOnWorker({ corrupt: true });
     expect(result).toMatchObject({
       ok: false,
       code: 'STIM_COMPILATION_CACHE_CORRUPT',
