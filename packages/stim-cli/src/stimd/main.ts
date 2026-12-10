@@ -2031,6 +2031,12 @@ async function runStimdInner(
                 (state) => {
                   lastContact = Date.now();
                   if (socket.destroyed || socket.writableEnded) return false;
+                  if (closing || ending || sealed) {
+                    socket.end(
+                      `${JSON.stringify({ op: 'error', code: 'daemon-ending', message: 'The Stim daemon is ending.' })}\n`,
+                    );
+                    return false;
+                  }
                   if (state.listening) {
                     netAskers.add(socket);
                     socket.once('close', () => netAskers.delete(socket));
@@ -2053,12 +2059,6 @@ async function runStimdInner(
                     }
                     socket.write(`${JSON.stringify({ op: 'net', ...state })}\n`, () => void checkEngine());
                     return true;
-                  }
-                  if (!state.listening && (closing || ending || sealed)) {
-                    socket.end(
-                      `${JSON.stringify({ op: 'error', code: 'daemon-ending', message: 'The Stim daemon is ending.' })}\n`,
-                    );
-                    return false;
                   }
                   return reply({ op: 'net', ...state });
                 },
