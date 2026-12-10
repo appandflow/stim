@@ -102,6 +102,21 @@ test.each([
     why: 'conditional shell guards may skip Cargo on another host or worker',
   },
   {
+    script: 'exec vitest run && cargo test',
+    expected: {},
+    why: 'exec replaces the shell and never reaches Cargo',
+  },
+  {
+    script: 'cargo test; vitest run',
+    expected: {},
+    why: 'a semicolon-separated command can mask a Cargo failure',
+  },
+  {
+    script: 'cat <<EOF\ncargo test\nEOF',
+    expected: {},
+    why: 'heredoc content is not a Cargo invocation',
+  },
+  {
     script: 'vitest run && echo "Run cargo test for Rust"',
     expected: {},
     why: 'quoted text in echo is not a Cargo invocation',

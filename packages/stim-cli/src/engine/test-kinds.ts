@@ -131,10 +131,8 @@ function splitLinearShellCommands(script: string): string[][] | null {
       }
       return null;
     }
-    if (ch === ';' || ch === '\n') {
-      pushCommand();
-      continue;
-    }
+    if (ch === ';' || ch === '\n' || ch === '\r') return null;
+    if (ch === '<' && script[i + 1] === '<') return null;
     if (/\s/.test(ch)) {
       pushWord();
       continue;
@@ -147,7 +145,7 @@ function splitLinearShellCommands(script: string): string[][] | null {
   return commands;
 }
 
-const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'exec', 'time']);
+const SHELL_PREFIX_COMMANDS = new Set(['env', 'command', 'time']);
 const SHELL_CONTROL_WORDS = new Set([
   'if',
   'elif',
@@ -161,6 +159,8 @@ const SHELL_CONTROL_WORDS = new Set([
   'done',
   'case',
   'esac',
+  'exit',
+  'return',
   '[',
   '[[',
   'test',
@@ -293,8 +293,14 @@ function scriptRunsCargoTests(script: string): boolean {
   for (const rawWords of commands) {
     const words = stripRedirections(rawWords);
     let idx = 0;
+    let isExec = false;
     while (idx < words.length) {
       const word = words[idx] ?? '';
+      if (word === 'exec') {
+        isExec = true;
+        idx += 1;
+        continue;
+      }
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || SHELL_PREFIX_COMMANDS.has(word)) {
         idx += 1;
         continue;
@@ -312,8 +318,15 @@ function scriptRunsCargoTests(script: string): boolean {
       changedDir = false;
       continue;
     }
-    if (changedDir) continue;
-    if (!cmd || (cmd !== 'cargo' && !cmd.endsWith('/cargo') && !cmd.endsWith('\\cargo'))) continue;
+    const isCargo = cmd !== undefined && (cmd === 'cargo' || cmd.endsWith('/cargo') || cmd.endsWith('\\cargo'));
+    if (!isCargo) {
+      if (isExec) return false;
+      continue;
+    }
+    if (changedDir) {
+      if (isExec) return false;
+      continue;
+    }
     idx += 1;
     if (words[idx]?.startsWith('+')) idx += 1;
     const sub = words[idx];
@@ -323,12 +336,18 @@ function scriptRunsCargoTests(script: string): boolean {
     } else if (sub === 'nextest' && (words[idx + 1] === 'run' || words[idx + 1] === 'r')) {
       restStart = idx + 2;
     }
-    if (restStart === -1) continue;
+    if (restStart === -1) {
+      if (isExec) return false;
+      continue;
+    }
     const rest = words.slice(restStart);
     const dash = rest.indexOf('--');
     const before = dash === -1 ? rest : rest.slice(0, dash);
     const after = dash === -1 ? [] : rest.slice(dash + 1);
-    if (!isFullCargoTestRun(before, after)) continue;
+    if (!isFullCargoTestRun(before, after)) {
+      if (isExec) return false;
+      continue;
+    }
     return true;
   }
   return false;
