@@ -1772,6 +1772,46 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       expect(exec.calls.spawn).toHaveLength(2);
     });
 
+    test('a bind error in a non-metro log record does not retry or change the reserved port', async () => {
+      const exec = racingExecutor((port) => {
+        mkdirSync(workspaceLogsDir(root), { recursive: true });
+        const msg = `${'w'.repeat(OUTPUT_LINE_MAX_CHARS + 500)} listen EADDRINUSE: address already in use :::${port}`;
+        writeFileSync(
+          join(workspaceLogsDir(root), 'web.ndjson'),
+          `${JSON.stringify({ ts: Date.now(), level: 'error', src: 'web', msg })}\n`,
+        );
+        return 'Stim supervisor: dev server exited\n';
+      });
+      setExecutor(exec);
+      upsertProject(root, { metroPort: takenPort });
+
+      const result = await runAction({ json: true, wait: '30' });
+
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.logs.at(-1) ?? '').code).toBe('STIM_SUPERVISOR_EXITED');
+      expect(exec.calls.spawn).toHaveLength(1);
+      expect(getProject(root)?.metroPort).toBe(takenPort);
+    });
+
+    test('a stale bind error in metro logs from before start does not retry', async () => {
+      mkdirSync(workspaceLogsDir(root), { recursive: true });
+      const msg = `${'m'.repeat(OUTPUT_LINE_MAX_CHARS + 500)} listen EADDRINUSE: address already in use :::${takenPort}`;
+      writeFileSync(
+        join(workspaceLogsDir(root), 'metro.ndjson'),
+        `${JSON.stringify({ ts: Date.now() - 60_000, level: 'error', src: 'metro', msg })}\n`,
+      );
+      const exec = racingExecutor(() => 'Stim supervisor: dev server exited\n');
+      setExecutor(exec);
+      upsertProject(root, { metroPort: takenPort });
+
+      const result = await runAction({ json: true, wait: '30' });
+
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.logs.at(-1) ?? '').code).toBe('STIM_SUPERVISOR_EXITED');
+      expect(exec.calls.spawn).toHaveLength(1);
+      expect(getProject(root)?.metroPort).toBe(takenPort);
+    });
+
     test('a supervisor that exits for another reason is not retried', async () => {
       const exec = racingExecutor(
         () => 'Stim supervisor: failed to start the bare-inproc dev server: STIM_BARE_DEPS\n',
