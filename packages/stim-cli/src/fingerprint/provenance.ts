@@ -179,7 +179,8 @@ function bun(text: string, lockDir: string): Classifier | null {
   if (!packages || typeof packages !== 'object') return null;
   const patched = field(lock, 'patchedDependencies');
   const bySpec = new Map<string, unknown[][]>();
-  for (const tuple of Object.values(packages as Record<string, unknown>)) {
+  for (const key of Object.keys(packages)) {
+    const tuple = field(packages, key);
     if (!Array.isArray(tuple) || typeof tuple[0] !== 'string') continue;
     const list = bySpec.get(tuple[0]);
     if (list) list.push(tuple);
@@ -227,9 +228,11 @@ function bun(text: string, lockDir: string): Classifier | null {
     const tuples = bySpec.get(spec);
     if (!tuples || tuples.length === 0) return CONTENT;
     const entries = tuples.map((tuple) => bunRegistryTuple(tuple, spec));
-    if (entries.some((entry) => entry === null)) return CONTENT;
     const first = entries[0];
-    if (!first || entries.some((entry) => entry!.integrity !== first.integrity || entry!.resolved !== first.resolved))
+    if (
+      !first ||
+      entries.some((entry) => !entry || entry.integrity !== first.integrity || entry.resolved !== first.resolved)
+    )
       return CONTENT;
     return toProvenance(first, spec);
   };
