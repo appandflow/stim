@@ -76,6 +76,11 @@ have; a second signal ends it at once
 open, one SIGINT with a matching workspace stop request lets the native run
 cancel and release its claims even if it already received a signal. Further
 interrupts end it as usual ([#7124](https://github.com/appandflow/stim/issues/7124)).
+The hold covers only fences opened on the process operation's own context, not
+fences on runReport or API child contexts. Any signal after the first ends the
+process at once while a fence is open, without waiting for a managed compiler's
+grace period. A second SIGINT or SIGHUP instead still aborts the managed compiler's
+cancel, so its bounded cancel can release its children and claims.
 
 A reboot ends every process, so a claim with a pending child or a fingerprint
 child list reads as free when its owner is gone and its token records an earlier boot
