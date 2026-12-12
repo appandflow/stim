@@ -85,6 +85,8 @@ import {
   unreadableHostedIos,
   macosAppState,
   readMacosRecord,
+  windowsAppState,
+  readWindowsRecord,
   readBuildDetail,
   readDeviceIdleShutdowns,
   currentSourceDependencies,
@@ -346,6 +348,23 @@ function heldTestSlots(): Pick<StatusCapacity, 'tests'> {
   return tests.inUse > 0 ? { tests } : {};
 }
 
+function applyDesktopAppStates(
+  state: EnvironmentState,
+  macos: ReturnType<typeof macosAppState>,
+  macosWarning: string | undefined,
+  windows: ReturnType<typeof windowsAppState>,
+): void {
+  if (macos) {
+    state.macos = macos;
+    if (macosWarning) state.warnings.push(macosWarning);
+    state.live ||= macos.state === 'running' || macos.state === 'orphaned' || macos.build.state === 'running';
+  }
+  if (windows) {
+    state.windows = windows;
+    state.live ||= windows.state === 'running' || windows.state === 'orphaned' || windows.build.state === 'running';
+  }
+}
+
 async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: string): Promise<StatusSnapshot> {
   const cfg = loadConfig();
   const projects = Object.entries(cfg?.projects || {});
@@ -442,6 +461,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     const web = webFacts(readWebRecord(path));
     const macosFacts = await macosReads[i]!;
     const macos = macosAppState(macosFacts.record);
+    const windows = windowsAppState(readWindowsRecord(path));
     const activeBuild = parseActiveBuild(saved?.[ACTIVE_BUILD_KEY]);
     roots.push({
       path,
@@ -516,11 +536,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
       if (state.metro && tunnel?.kind === 'managed' && tunnel.port === state.metro.port && pidExists(tunnel.pid)) {
         state.metro.tunnel = { provider: tunnel.provider, url: tunnel.url };
       }
-      if (macos) {
-        state.macos = macos;
-        if (macosFacts.warning) state.warnings.push(macosFacts.warning);
-        state.live ||= macos.state === 'running' || macos.state === 'orphaned' || macos.build.state === 'running';
-      }
+      applyDesktopAppStates(state, macos, macosFacts.warning, windows);
       if (!state.live) applyStages(state, saved);
       const sourceDependencies = currentSourceDependencies(saved);
       if (sourceDependencies) state.sourceDependenciesCleared = sourceDependencies;

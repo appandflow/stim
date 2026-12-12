@@ -44,7 +44,7 @@ function latestBuild(env: EnvironmentState): LastBuildReport | null {
 function stage(
   kind: WorkspaceStage['kind'],
   since: string | null | undefined,
-  platform: StatsPlatform | 'macos' | null = null,
+  platform: WorkspaceStage['platform'] = null,
 ): WorkspaceStage {
   return { kind, since: since ?? null, platform, closedApps: [] };
 }
@@ -53,9 +53,13 @@ function workspaceStage(env: EnvironmentState): WorkspaceStage {
   if (env.macos?.build.state === 'running') return stage('building', env.macos.build.startedAt, 'macos');
   if (env.macos?.build.state === 'failed')
     return stage('build-failed', env.macos.build.finishedAt ?? env.macos.build.startedAt, 'macos');
+  if (env.windows?.build.state === 'running') return stage('building', env.windows.build.startedAt, 'windows');
+  if (env.windows?.build.state === 'failed')
+    return stage('build-failed', env.windows.build.finishedAt ?? env.windows.build.startedAt, 'windows');
   if (env.build?.state === 'running') return stage('building', env.build.startedAt, env.build.platform);
   const macosApp = env.macos?.state === 'running' || env.macos?.state === 'orphaned' ? env.macos : null;
-  const live = env.live || macosApp !== null;
+  const windowsApp = env.windows?.state === 'running' || env.windows?.state === 'orphaned' ? env.windows : null;
+  const live = env.live || macosApp !== null || windowsApp !== null;
   if (!live && env.phase === 'warming') return stage('warming', env.phaseSince);
   if (!live && env.phase === 'ready') return stage('ready', env.phaseSince);
   const latest = latestBuild(env);
@@ -67,7 +71,12 @@ function workspaceStage(env: EnvironmentState): WorkspaceStage {
         return device && appPresence(env, platform, device) === 'closed' ? [{ platform, slot }] : [];
       }),
     );
-    const since = env.supervisor?.startedAt ?? macosApp?.build.finishedAt ?? macosApp?.build.startedAt;
+    const since =
+      env.supervisor?.startedAt ??
+      macosApp?.build.finishedAt ??
+      macosApp?.build.startedAt ??
+      windowsApp?.build.finishedAt ??
+      windowsApp?.build.startedAt;
     return { ...stage('running', since), closedApps };
   }
   const lastStop = env.metro?.lastStop;

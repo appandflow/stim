@@ -138,6 +138,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   test: 'project',
   updateCheck: 'project',
   web: 'project',
+  windows: 'project',
   workspace: 'machine',
   worktree: 'project',
 };

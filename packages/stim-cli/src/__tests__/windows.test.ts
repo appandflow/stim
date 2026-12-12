@@ -1,0 +1,210 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseWindowsRecord, type WindowsAppRecord } from '@stim-cli/core/state';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { runWindows } from '../commands/windows.ts';
+import {
+  detectWindowsProject,
+  resolveWindowsAppPlan,
+  resolveWindowsConfiguration,
+  stageWindowsApp,
+} from '../integrations/windows-project.ts';
+import { planWindows } from '../windows/plan.ts';
+import { testContext } from './_context.ts';
+
+let dir: string;
+let root: string;
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-windows-')));
+  root = join(dir, 'repo');
+  mkdirSync(root, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('parseWindowsRecord', () => {
+  test('round-trips a valid record and rejects malformed fields', () => {
+    const valid: WindowsAppRecord = {
+      launchId: 'launch-1',
+      arguments: ['--dev'],
+      product: 'Anvilpass',
+      appDir: 'C:\\stim\\windows\\app',
+      executable: 'C:\\stim\\windows\\app\\Anvilpass.exe',
+      build: {
+        state: 'ok',
+        startedAt: '2026-12-12T00:00:00.000Z',
+        configuration: 'Release',
+        builtOn: 'local',
+      },
+      supervisor: { pid: 100, processToken: 'tok-sup', startedAtMicros: 12345 },
+      app: { pid: 200, processToken: 'tok-app', startedAtMicros: 12346 },
+    };
+    expect(parseWindowsRecord(valid)).toEqual(valid);
+    expect(parseWindowsRecord({ ...valid, build: { ...valid.build, state: 'invalid' } })).toBeNull();
+    expect(parseWindowsRecord({ ...valid, app: { pid: -1, processToken: 'x', startedAtMicros: 1 } })).toBeNull();
+    expect(
+      parseWindowsRecord({
+        ...valid,
+        host: { machine: 'winbox', session: 's1', appSlot: 0, appAttempt: 'a1' },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('resolveWindowsAppPlan', () => {
+  test('detects .csproj WinExe projects with Debug and Release configurations', () => {
+    const appDir = join(root, 'Anvilpass');
+    mkdirSync(appDir, { recursive: true });
+    const csproj = join(appDir, 'Anvilpass.csproj');
+    writeFileSync(
+      csproj,
+      `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <AssemblyName>AnvilpassDesktop</AssemblyName>
+  </PropertyGroup>
+</Project>
+`,
+    );
+
+    expect(detectWindowsProject(root, {})).toBe(true);
+    const debugPlan = resolveWindowsAppPlan(root, {}, resolveWindowsConfiguration(undefined));
+    expect(debugPlan).toEqual({
+      product: 'AnvilpassDesktop',
+      configuration: 'debug',
+      buildCommand: ['dotnet', 'build', csproj, '-c', 'Debug'],
+      executable: join(appDir, 'bin', 'Debug', 'net9.0-windows10.0.19041.0', 'AnvilpassDesktop.exe'),
+      arguments: [],
+      kind: 'dotnet',
+    });
+
+    const releasePlan = resolveWindowsAppPlan(root, {}, resolveWindowsConfiguration('Release'));
+    expect(releasePlan.buildCommand).toEqual(['dotnet', 'build', csproj, '-c', 'Release']);
+    expect(releasePlan.executable).toBe(
+      join(appDir, 'bin', 'Release', 'net9.0-windows10.0.19041.0', 'AnvilpassDesktop.exe'),
+    );
+  });
+
+  test('detects Cargo binary projects when no .csproj is present', () => {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'Cargo.toml'), `[package]\nname = "anvil-win"\nversion = "0.1.0"\n`);
+    writeFileSync(join(root, 'src', 'main.rs'), 'fn main() {}\n');
+
+    const plan = resolveWindowsAppPlan(root, {}, 'release');
+    expect(plan).toEqual({
+      product: 'anvil-win',
+      configuration: 'release',
+      buildCommand: ['cargo', 'build', '--release'],
+      executable: join(root, 'target', 'release', 'anvil-win.exe'),
+      arguments: [],
+      kind: 'cargo',
+    });
+  });
+
+  test('honors explicit windows.* settings and rejects traversal or invalid quotes', () => {
+    const plan = resolveWindowsAppPlan(
+      root,
+      {
+        windows: {
+          product: 'CustomApp',
+          buildCommand: 'dotnet build "apps/My App.csproj" -c Release',
+          executable: 'apps/bin/Release/CustomApp.exe',
+          arguments: ['--mode', 'dev'],
+        },
+      },
+      'release',
+    );
+    expect(plan.product).toBe('CustomApp');
+    expect(plan.buildCommand).toEqual(['dotnet', 'build', 'apps/My App.csproj', '-c', 'Release']);
+    expect(plan.executable).toBe(join(root, 'apps', 'bin', 'Release', 'CustomApp.exe'));
+    expect(plan.arguments).toEqual(['--mode', 'dev']);
+
+    expect(() =>
+      resolveWindowsAppPlan(root, { windows: { buildCommand: 'dotnet build', executable: '../escape.exe' } }, 'debug'),
+    ).toThrow(/inside the project root/);
+
+    expect(() =>
+      resolveWindowsAppPlan(
+        root,
+        { windows: { buildCommand: 'dotnet build "unterminated', executable: 'bin/app.exe' } },
+        'debug',
+      ),
+    ).toThrow(/unterminated quote/);
+
+    expect(() => resolveWindowsAppPlan(root, {}, 'debug')).toThrow(/No Windows desktop app detected/);
+  });
+});
+
+describe('stageWindowsApp', () => {
+  test('copies executable, sibling DLLs, runtimeconfig, and Assets into destination directory', () => {
+    const outDir = join(root, 'out');
+    mkdirSync(join(outDir, 'Assets'), { recursive: true });
+    const exe = join(outDir, 'Demo.exe');
+    writeFileSync(exe, 'MZ-fake-exe');
+    writeFileSync(join(outDir, 'anvilpass_ffi.dll'), 'MZ-fake-dll');
+    writeFileSync(join(outDir, 'Demo.runtimeconfig.json'), '{}');
+    writeFileSync(join(outDir, 'Assets', 'icon.png'), 'png');
+    writeFileSync(join(outDir, 'ignored.txt'), 'skip');
+
+    const destDir = join(dir, 'staged', 'app');
+    const staged = stageWindowsApp(exe, destDir);
+
+    expect(staged).toBe(join(destDir, 'Demo.exe'));
+    expect(readFileSync(staged, 'utf8')).toBe('MZ-fake-exe');
+    expect(readFileSync(join(destDir, 'anvilpass_ffi.dll'), 'utf8')).toBe('MZ-fake-dll');
+    expect(existsSync(join(destDir, 'Demo.runtimeconfig.json'))).toBe(true);
+    expect(existsSync(join(destDir, 'Assets', 'icon.png'))).toBe(true);
+    expect(existsSync(join(destDir, 'ignored.txt'))).toBe(false);
+  });
+});
+
+describe('planWindows and runWindows refusals', () => {
+  test('planWindows resolves cross-platform plan and runWindows refuses invalid backends', async () => {
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        windows: {
+          product: 'Anvilpass',
+          buildCommand: 'dotnet build -c Debug',
+          executable: 'bin/Anvilpass.exe',
+          arguments: ['--dev'],
+        },
+      }),
+    );
+
+    const ctx = testContext({ cwd: root });
+    const planned = await planWindows(ctx, root, undefined, 'local', 'Debug');
+    expect(planned).toEqual({
+      platform: 'windows',
+      product: 'Anvilpass',
+      configuration: 'Debug',
+      buildMachine: 'local',
+      buildCommand: ['dotnet', 'build', '-c', 'Debug'],
+      executable: join(root, 'bin', 'Anvilpass.exe'),
+      arguments: ['--dev'],
+      remote: null,
+    });
+
+    await expect(runWindows(ctx, root, () => {}, 'eas')).rejects.toThrow(/no eas backend/);
+  });
+
+  test.skipIf(process.platform === 'win32')('refuses local stim windows off Windows', async () => {
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        windows: {
+          product: 'Anvilpass',
+          buildCommand: 'dotnet build -c Debug',
+          executable: 'bin/Anvilpass.exe',
+        },
+      }),
+    );
+    const ctx = testContext({ cwd: root });
+    await expect(runWindows(ctx, root, () => {})).rejects.toThrow(/local runs require Windows/);
+  });
+});

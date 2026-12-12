@@ -12,6 +12,8 @@ import {
 } from '@stim-cli/core/state';
 import { stopMacosApp } from '../macos/stop.ts';
 import { macosAppPresent } from '../macos/state.ts';
+import { stopWindowsApp } from '../windows/stop.ts';
+import { windowsAppPresent } from '../windows/state.ts';
 import { WorkspaceProcessCleanupError, withWorkspaceProcessLock } from '../engine/workspace-process-lock.ts';
 import {
   NATIVE_RUN_LOCK,
@@ -303,6 +305,7 @@ interface StopOutcomes {
   metro: MetroOutcome;
   device: DeviceOutcome;
   macos?: { status: string; reason?: string };
+  windows?: { status: string; reason?: string };
   port: PortOutcome;
   metroTunnel: TunnelOutcome;
   releasedLeases: ReleasedLease[];
@@ -538,6 +541,21 @@ async function stopWorkspaceMacos(
   if (enabled === false || !macosAppPresent(root)) return undefined;
   try {
     return (await stopMacosApp(root)) ? { status: 'stopped' } : undefined;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    failed(reason);
+    return { status: 'failed', reason };
+  }
+}
+
+async function stopWorkspaceWindows(
+  root: string,
+  failed: (reason: string) => void,
+  enabled: boolean | undefined,
+): Promise<StopOutcomes['windows']> {
+  if (enabled === false || !windowsAppPresent(root)) return undefined;
+  try {
+    return (await stopWindowsApp(root)) ? { status: 'stopped' } : undefined;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     failed(reason);
@@ -856,6 +874,14 @@ async function stopWorkspace({
   outcomes.device.web = await closeBrowser(root, teardownBrowser, report);
   if (outcomes.device.web && outcomes.device.web.status !== 'shut-down') ok = false;
   outcomes.macos = await stopWorkspaceMacos(
+    root,
+    (reason) => {
+      ok = false;
+      report(reason);
+    },
+    stopMacos,
+  );
+  outcomes.windows = await stopWorkspaceWindows(
     root,
     (reason) => {
       ok = false;
@@ -1509,6 +1535,8 @@ function summarize(root: string, outcomes: StopOutcomes, ok: boolean): string {
   const parts: string[] = [];
   if (outcomes.macos?.status === 'stopped') parts.push('macOS app stopped');
   if (outcomes.macos?.status === 'failed') parts.push('macOS app could not be stopped');
+  if (outcomes.windows?.status === 'stopped') parts.push('Windows app stopped');
+  if (outcomes.windows?.status === 'failed') parts.push('Windows app could not be stopped');
   if (outcomes.supervisor.status === 'stopped') parts.push(`supervisor pid ${outcomes.supervisor.pid} stopped`);
   if (outcomes.supervisor.status === 'already-stopped') parts.push('supervisor already stopped');
   if (outcomes.supervisor.status === 'timeout') parts.push(`supervisor pid ${outcomes.supervisor.pid} still running`);

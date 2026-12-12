@@ -19,6 +19,7 @@ export const buildEntries: Record<string, string> = {
   'net-thread': '../server/src/net-thread.ts',
   'kit-worker': 'src/kit-worker.ts',
   'macos-run': 'src/macos/run.ts',
+  'windows-run': 'src/windows/run.ts',
   'metro-run': 'src/stimd/metro/run.ts',
   'console-run': 'src/stimd/logs/console-run.ts',
   'device-host-worker': 'src/device-host/run.ts',

@@ -643,6 +643,18 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         named Mac exactly that Mac. The --remote flag
                         overrides it. A recorded hosted app keeps its Mac
                         until stim stop. Unset runs here. See stim guide macos.
+  windows.product       display name of the owned Windows desktop app built and
+                        staged by stim windows; defaults to the detected project
+                        or executable name
+  windows.buildCommand  explicit build command string for stim windows when not
+                        using auto-detected .NET or Cargo defaults
+  windows.executable    path relative to the project root of the built Windows
+                        executable staged by stim windows
+  windows.arguments     string array passed directly to the Windows executable
+  windows.remote        where stim windows launches the app, with the words of
+                        macos.remote ("local", "auto", "remote", "remote-only",
+                        or a paired machine name; no "eas" or "proxy"). See
+                        stim guide windows.
   test.remote           where stim test runs a command, with the words of
                         macos.remote: "auto", the default, here unless every
                         concurrency.maxTests slot is taken or the load per

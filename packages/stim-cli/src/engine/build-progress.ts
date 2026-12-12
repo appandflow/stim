@@ -595,7 +595,7 @@ function updateFinishedBuild(
       slot: own?.slot ?? 'default',
       phases,
     };
-    if (artifactOnly || platform === 'macos') return withHistoryEntry(state, platform, entry);
+    if (artifactOnly || platform === 'macos' || platform === 'windows') return withHistoryEntry(state, platform, entry);
     const slot = own?.slot ?? 'default';
     const slots = isJsonObject(state.deviceSlots) ? state.deviceSlots : {};
     const savedSlot = isJsonObject(slots[slot]) ? slots[slot] : {};
@@ -809,7 +809,7 @@ export function estimateBuild(
   deviceSetup?: boolean,
   incremental?: boolean,
 ): BuildEstimate {
-  const lists = platform === 'macos' ? undefined : history?.[platform];
+  const lists = platform === 'macos' || platform === 'windows' ? undefined : history?.[platform];
   const outcome = known ?? latestOutcome(lists);
   const comparable = ((outcome && lists?.[outcome]) || []).filter(
     (sample) => incremental === undefined || sample.incremental === incremental,

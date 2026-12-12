@@ -5,6 +5,8 @@ import {
   unreadableHostedNative,
   macosAppState,
   readMacosRecord,
+  windowsAppState,
+  readWindowsRecord,
 } from '@stim-cli/core/state';
 import { macosRuntimeClaim } from '../macos/state.ts';
 import { bundleInstancePids, bundleInstancePidsAsync } from '../macos/instances.ts';
@@ -92,6 +94,11 @@ export function workspaceInUse(
         reasons.push(`its running macOS apps cannot be listed: ${(error as Error).message}`);
       }
     }
+    const windows = windowsAppState(readWindowsRecord(root));
+    if (windows?.state === 'running' || windows?.state === 'orphaned' || windows?.build.state === 'running')
+      reasons.push('its Windows app or build is running');
+    else if (windows?.state === 'unverified' || (!windows && readWorkspaceState(root)?.windows !== undefined))
+      reasons.push('its Windows process owner cannot be verified');
     const runtime = readClaimSet(macosRuntimeClaim(root));
     if (runtime.live.length) reasons.push('its macOS runtime claim is held');
     else if (runtime.unresolved[0])

@@ -19,11 +19,11 @@ const WAIT_HEARTBEAT_MS = 30_000;
 const CANCEL_REQUEST_KEY = 'nativeRunCancel';
 const REQUEST_POLL_MS = 250;
 
-export type NativeRunCommand = 'ios' | 'android' | 'macos' | 'build' | 'stop';
+export type NativeRunCommand = 'ios' | 'android' | 'macos' | 'windows' | 'build' | 'stop';
 
 export interface NativeRunDetails {
   command: NativeRunCommand;
-  platform?: 'ios' | 'android' | 'macos';
+  platform?: 'ios' | 'android' | 'macos' | 'windows';
   slot?: string;
 }
 

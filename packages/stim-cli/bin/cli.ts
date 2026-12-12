@@ -33,6 +33,7 @@ const commands = new Map<string, () => Promise<{ default: Op }>>([
   ['android', () => import('../src/commands/android.ts')],
   ['web', () => import('../src/commands/web.ts')],
   ['macos', () => import('../src/commands/macos.ts')],
+  ['windows', () => import('../src/commands/windows.ts')],
   ['reload', () => import('../src/commands/reload.ts')],
   ['revive', () => import('../src/commands/revive.ts')],
   ['agent-device', () => import('../src/commands/agent-device.ts')],

@@ -152,6 +152,12 @@ export type PhoneMacosAppState = Omit<
     agent: { driver: string; setting?: string; remoteConfig?: string; command?: string };
   };
 };
+export type PhoneWindowsAppState = Omit<State.WindowsAppRecord, 'build' | 'hostLaunched' | 'arguments' | 'runId'> & {
+  arguments?: string[];
+  state: string;
+  build: Omit<State.WindowsBuild, 'state'> & { state: string };
+  hostLaunched?: boolean | string;
+};
 export type PhoneEnvironmentState = Omit<
   State.EnvironmentState,
   | 'slots'
@@ -162,6 +168,7 @@ export type PhoneEnvironmentState = Omit<
   | 'ios'
   | 'web'
   | 'macos'
+  | 'windows'
   | 'phase'
   | 'stage'
   | 'warmStep'
@@ -184,6 +191,7 @@ export type PhoneEnvironmentState = Omit<
   warmStep?: string;
   memorySource?: string;
   macos?: PhoneMacosAppState | null;
+  windows?: PhoneWindowsAppState | null;
   worktree?: PhoneWorktreeFacts | null;
   remoteDevices?: PhoneRemoteDeviceState[];
   physicalDevices?: PhonePhysicalDeviceState[];
