@@ -125,7 +125,7 @@ interface ToolServerSnapshotEntry {
 const DEFAULT_MAX_ARTIFACT_BYTES = MAX_HOSTED_AGENT_ARTIFACT_BYTES;
 const MAX_ARTIFACT_CHUNK_BYTES = MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES;
 const MAX_SCREENSHOT_ARTIFACTS_PER_SESSION = 4;
-const MAX_RECORDING_ARTIFACTS_PER_SESSION = 2;
+const MAX_RECORDING_ARTIFACTS_PER_SESSION = 4;
 const OPEN_READ_NOFOLLOW =
   fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0);
 const DEFAULT_MAX_REPLY_BYTES = MAX_SERVER_MESSAGE_BYTES - 64 * 1024;
@@ -1063,28 +1063,27 @@ export class HostedAgentExecutor {
       map = new Map();
       this.artifacts.set(session, map);
     }
-    const pinnedArtifactId = this.recordings.get(session)?.autoStoppedResult?.artifact?.id;
-    const maxForKind =
-      kind === 'screenshot' ? MAX_SCREENSHOT_ARTIFACTS_PER_SESSION : MAX_RECORDING_ARTIFACTS_PER_SESSION;
-    const countForKind = () => {
-      let count = 0;
-      for (const entry of map.values()) {
-        if (entry.kind === kind) count += 1;
-      }
-      return count;
-    };
-    while (countForKind() >= maxForKind) {
-      let oldestKey: string | undefined;
-      for (const [key, entry] of map) {
-        if (entry.kind === kind && key !== pinnedArtifactId) {
-          oldestKey = key;
-          break;
+    if (kind === 'screenshot') {
+      const countScreenshots = () => {
+        let count = 0;
+        for (const entry of map.values()) {
+          if (entry.kind === 'screenshot') count += 1;
         }
+        return count;
+      };
+      while (countScreenshots() >= MAX_SCREENSHOT_ARTIFACTS_PER_SESSION) {
+        let oldestKey: string | undefined;
+        for (const [key, entry] of map) {
+          if (entry.kind === 'screenshot') {
+            oldestKey = key;
+            break;
+          }
+        }
+        if (oldestKey === undefined) break;
+        const oldest = map.get(oldestKey);
+        map.delete(oldestKey);
+        if (oldest) rmSync(oldest.path, { force: true });
       }
-      if (oldestKey === undefined) break;
-      const oldest = map.get(oldestKey);
-      map.delete(oldestKey);
-      if (oldest) rmSync(oldest.path, { force: true });
     }
     const id = randomUUID();
     map.set(id, { id, kind, path: realPath, bytes: totalBytes, sha256 });
@@ -1522,6 +1521,21 @@ export class HostedAgentExecutor {
             existing.driver === 'argent'
               ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
               : `Run \`${stopAgentDeviceCmd(existing.agentSession)}\` before starting a new recording.`,
+        };
+      }
+      let unackedRecordings = 0;
+      const sessionArtifacts = this.artifacts.get(session);
+      if (sessionArtifacts) {
+        for (const entry of sessionArtifacts.values()) {
+          if (entry.kind === 'recording') unackedRecordings += 1;
+        }
+      }
+      if (unackedRecordings >= MAX_RECORDING_ARTIFACTS_PER_SESSION) {
+        return {
+          code: 'STIM_DEVICE_BUSY',
+          message: `This hosted session already has ${unackedRecordings} unacknowledged recordings awaiting download.`,
+          remedy:
+            'Wait for an active recording download to finish (or stop the hosted session with `stim stop`) before starting another recording.',
         };
       }
       this.recordings.set(session, {

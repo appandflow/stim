@@ -1413,6 +1413,27 @@ describe('HostedAgentExecutor', () => {
       const recovered = await readAllArtifactChunks(autoExecutor, sessionId, recoveredStop.artifact, 16);
       expect(recovered.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
       autoExecutor.ackArtifact(sessionId, recovered.id);
+
+      // Multiple unacknowledged recordings are never silently evicted; a 5th start refuses instead of deleting clip #1.
+      const unackedIds: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const s = await autoExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'start'] });
+        expect(s.code).toBe(0);
+        const st = await autoExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'stop'] });
+        expect(st.code).toBe(0);
+        expect(st.artifact).toBeDefined();
+        unackedIds.push(st.artifact?.id ?? '');
+      }
+      const fifthStart = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'start'],
+      });
+      expect(fifthStart.refusal?.code).toBe('STIM_DEVICE_BUSY');
+      // First recording is still completely readable!
+      const clip1Chunk = await autoExecutor.readArtifactChunk(sessionId, unackedIds[0] ?? '', 0, 32);
+      expect(Buffer.from(clip1Chunk.base64, 'base64').toString('utf8')).toBe('FAKE_MP4_BYTES');
+      for (const id of unackedIds) autoExecutor.ackArtifact(sessionId, id);
     } finally {
       extraEnv.TEST_RECORD_STOP_FAIL = '0';
       await autoExecutor.close();
