@@ -11,7 +11,8 @@ import { releaseBuildSlot, tryAcquireBuildSlot } from '../engine/build-slots.ts'
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { readClaimSet } from '../ownership-claim.ts';
-import { inspectProcessIdentity } from '../process-identity.ts';
+import { inspectProcessIdentity, waitForProcessExit } from '../process-identity.ts';
+import { windowsRuntimeClaim } from '../windows/state.ts';
 import { stopWindowsApp } from '../windows/stop.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
@@ -372,6 +373,56 @@ copyFileSync(process.execPath, ${JSON.stringify(join(root, 'out', 'SlotWinApp.ex
     } finally {
       resetExecutor();
     }
+  },
+  60_000,
+);
+
+test.skipIf(process.platform !== 'win32')(
+  'unconfirmed app drain after supervisor exit keeps runtime claim unresolved so stop refuses and reclaim preserves workspace',
+  async () => {
+    const buildScript = join(root, 'app-drain-build.mjs');
+    const appScript = join(root, 'app-drain-loop.mjs');
+    writeFileSync(appScript, 'setInterval(() => {}, 60000);\n');
+    writeFileSync(
+      buildScript,
+      `import { copyFileSync, mkdirSync } from 'node:fs';
+mkdirSync(${JSON.stringify(join(root, 'out'))}, { recursive: true });
+copyFileSync(process.execPath, ${JSON.stringify(join(root, 'out', 'DrainApp.exe'))});
+`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        windows: {
+          product: 'DrainApp',
+          buildCommand: `"${process.execPath}" "${buildScript}"`,
+          executable: 'out/DrainApp.exe',
+          arguments: [appScript],
+        },
+      }),
+    );
+
+    const ctx = testContext({ cwd: root, env: { ...process.env, STIM_HOME: stimHome } });
+    const record = await runWindows(ctx, root, () => {});
+    expect(record.supervisor).toBeDefined();
+    expect(record.app).toBeDefined();
+    if (!record.supervisor || !record.app) throw new Error('expected supervisor and app records');
+
+    try {
+      process.kill(record.supervisor.pid, 'SIGKILL');
+    } catch {}
+    try {
+      process.kill(record.app.pid, 'SIGKILL');
+    } catch {}
+    expect(await waitForProcessExit(record.supervisor, 10_000)).toBe(true);
+    expect(await waitForProcessExit(record.app, 10_000)).toBe(true);
+
+    const runtimeClaims = readClaimSet(windowsRuntimeClaim(root));
+    expect(runtimeClaims.unresolved.length).toBeGreaterThan(0);
+    await expect(stopWindowsApp(root)).rejects.toThrow(/cannot be released/i);
+    const reclaimed = await reclaimProject(root, { operation: ctx });
+    expect(reclaimed.keptEntry).toBe(true);
+    expect(existsSync(workspaceDir(root))).toBe(true);
   },
   60_000,
 );

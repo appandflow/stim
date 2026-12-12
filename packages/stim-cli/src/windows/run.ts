@@ -9,7 +9,6 @@ import {
   markClaimChildPending,
   releaseClaim,
   setClaimChild,
-  setClaimChildren,
   tryAcquireClaim,
 } from '../ownership-claim.ts';
 import {
@@ -146,7 +145,8 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
         logExit();
         return;
       }
-      setClaimChild(claim, jobHelper);
+      // Keep the runtime claim child pending until the Job Object confirms drain so a killed
+      // supervisor or missing drain marker cannot be auto-recovered as dead while descendants live.
       const targetPid = await waitForJobTargetPid(
         winJob,
         ended,
@@ -171,7 +171,6 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
         logExit();
         return;
       }
-      setClaimChildren(claim, [jobHelper, app]);
     } else {
       try {
         app = windowsProcess(child.pid);
@@ -212,7 +211,6 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
       process.off('SIGINT', stop);
     }
     logExit();
-    updateWindowsRecord(root, owner, { app: undefined, supervisor: undefined });
   } finally {
     process.off('disconnect', disconnected);
     process.off('message', accept);
@@ -221,9 +219,14 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
     const appGone = !app || ['gone', 'different'].includes(inspectProcessIdentity(app));
     const gone = !spawned || ((childExited || (helperGone && appGone)) && jobClear);
     if (gone) {
+      updateWindowsRecord(root, owner, { app: undefined, supervisor: undefined });
       clearClaimChild(claim);
       releaseClaim(claim);
       winJob?.cleanup();
+    } else {
+      try {
+        markClaimChildPending(claim);
+      } catch {}
     }
     writer.close();
   }
