@@ -277,18 +277,86 @@ test('failed recording transfer leaves host artifact unacked and succeeds on rec
   const parsed = JSON.parse(failedStop.stdout);
   expect(parsed.code).toBe('STIM_IO_ERROR');
   expect(parsed.message).toContain('simulated stream interruption');
-  expect(parsed.remedy).toContain('stim agent-device record stop');
+  expect(parsed.remedy).toContain('stim agent-device --platform ios record stop');
   // Host artifact was NOT acked and still exists on host; partial local file was not saved
   expect(ackedArtifacts).not.toContain('rec-keep');
   expect(hostArtifacts.has('rec-keep')).toBe(true);
   expect(existsSync(recDest)).toBe(false);
 
   // Retrying `record stop` re-downloads the recording to the remembered local path and acknowledges it.
-  const retryStop = await invoke(agentDeviceCommand, ['record', 'stop']);
+  const retryStop = await invoke(agentDeviceCommand, ['--platform', 'ios', 'record', 'stop']);
   expect(retryStop.code).toBe(0);
   expect(readFileSync(recDest)).toEqual(mp4Bytes);
   expect(ackedArtifacts).toContain('rec-keep');
   expect(hostArtifacts.has('rec-keep')).toBe(false);
+
+  // Hosted refusals on a named slot preserve --platform and --slot in retry commands for both drivers.
+  writeFileSync(
+    join(workspaceStateDir(app), 'state.json'),
+    JSON.stringify({
+      deviceSlots: {
+        qa: {
+          ios: {
+            host: {
+              machine: 'mac-mini',
+              session: SESSION,
+              agent: { driver: 'auto', drivers: ['agent-device', 'argent'], command: 'stim agent-device' },
+            },
+          },
+        },
+      },
+    }),
+  );
+  rpcHandler = ({ params }) => ({
+    code: 1,
+    signal: null,
+    stdout: '',
+    stderr: '',
+    refusal: {
+      code: 'STIM_DEVICE_BUSY',
+      message: 'This hosted session already has 4 unacknowledged recordings awaiting download.',
+      remedy:
+        params.driver === 'argent'
+          ? 'Wait for active downloads to finish or retry `stim argent screen-recording-stop` to download pending recordings.'
+          : 'Wait for active downloads to finish or retry `stim agent-device record stop` to download pending recordings.',
+    },
+  });
+  const qaAgentDeviceBusy = await invoke(agentDeviceCommand, [
+    '--platform',
+    'ios',
+    '--slot',
+    'qa',
+    'record',
+    'start',
+    recDest,
+    '--json',
+  ]);
+  expect(qaAgentDeviceBusy.code).toBe(1);
+  expect(JSON.parse(qaAgentDeviceBusy.stdout).remedy).toContain(
+    'stim agent-device --platform ios --slot qa record stop',
+  );
+  expect(JSON.parse(qaAgentDeviceBusy.stdout).remedy).not.toContain('stim stop');
+
+  const qaArgentBusy = await invoke(argentCommand, [
+    '--platform',
+    'ios',
+    '--slot',
+    'qa',
+    'screen-recording-start',
+    '--output',
+    recDest,
+    '--json',
+  ]);
+  expect(qaArgentBusy.code).toBe(1);
+  expect(JSON.parse(qaArgentBusy.stdout).remedy).toContain(
+    'stim argent --platform ios --slot qa screen-recording-stop',
+  );
+  expect(JSON.parse(qaArgentBusy.stdout).remedy).not.toContain('stim stop');
+
+  // Verify the printed commands actually resolve the `--slot qa` hosted device cleanly.
+  rpcHandler = () => ({ code: 0, signal: null, stdout: 'ok\n', stderr: '' });
+  expect((await invoke(agentDeviceCommand, ['--platform', 'ios', '--slot', 'qa', 'record', 'stop'])).code).toBe(0);
+  expect((await invoke(argentCommand, ['--platform', 'ios', '--slot', 'qa', 'screen-recording-stop'])).code).toBe(0);
 });
 
 test('stim argent mirrors hosted Android commands and artifacts over RPC without local binary, and refuses hosted macOS', async () => {

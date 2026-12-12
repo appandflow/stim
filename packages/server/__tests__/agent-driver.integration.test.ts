@@ -1451,6 +1451,7 @@ describe('HostedAgentExecutor', () => {
       });
       expect(blockedStart.refusal?.code).toBe('STIM_DEVICE_BUSY');
       expect(blockedStart.refusal?.remedy).toContain('stim agent-device record stop');
+      expect(blockedStart.refusal?.remedy).not.toContain('stim stop');
 
       // Retrying `record stop` re-delivers the most recent unacknowledged clip without re-invoking the driver,
       // and acknowledging it immediately unblocks starting a new recording without needing `stim stop`.

@@ -1603,7 +1603,7 @@ export class HostedAgentExecutor {
         return {
           code: 'STIM_DEVICE_BUSY',
           message: `This hosted session already has ${unackedRecordings} unacknowledged recordings awaiting download.`,
-          remedy: `Wait for active downloads to finish or retry \`${retryCmd}\` to download pending recordings (or stop the hosted session with \`stim stop\`).`,
+          remedy: `Wait for active downloads to finish or retry \`${retryCmd}\` to download pending recordings.`,
         };
       }
       this.recordings.set(session, {

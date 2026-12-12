@@ -362,6 +362,7 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
     rewriteHostedArtifactPath,
     runHostedAgentExec,
     takeHostedRecordingDest,
+    withHostedDeviceSelectors,
   } = await import('../device-host/hosted-agent.ts');
 
   const prepared = prepareHostedArgentClientArgs(plan);
@@ -425,7 +426,9 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
     }
 
     const { result, writtenDest, artifactError } = outcome;
-    if (result.refusal) return refuse(result.refusal, json);
+    if (result.refusal) {
+      return refuse({ ...result.refusal, remedy: withHostedDeviceSelectors(result.refusal.remedy, device) }, json);
+    }
 
     exit = { code: result.code, signal: result.signal };
     failed = exit.code !== 0 || exit.signal !== null;
@@ -445,7 +448,10 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
           code: 'STIM_IO_ERROR',
           message: `Could not transfer hosted ${isRecording ? 'recording' : 'screenshot'} to ${artifactError.destPath}: ${artifactError.message}`,
           remedy: isRecording
-            ? 'Fix the output path, directory permissions, disk space, or host connection, then retry `stim argent screen-recording-stop` to download the recording.'
+            ? withHostedDeviceSelectors(
+                'Fix the output path, directory permissions, disk space, or host connection, then retry `stim argent screen-recording-stop` to download the recording.',
+                device,
+              )
             : 'Check directory permissions and free disk space, then retry the screenshot.',
         },
         json,

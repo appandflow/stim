@@ -269,6 +269,15 @@ async function writeAll(handle: FileHandle, data: Buffer): Promise<void> {
   }
 }
 
+/** Inserts the hosted device's `--platform` and `--slot` selectors into `stim agent-device` / `stim argent` commands in a remedy. */
+export function withHostedDeviceSelectors(remedy: string, device: { platform: string; slot: string }): string {
+  const selectors = `--platform ${device.platform}${device.slot === 'default' ? '' : ` --slot ${device.slot}`}`;
+  return remedy.replace(/`(stim (?:agent-device|argent))(\s[^`]+)`/g, (full, cmd: string, rest: string) => {
+    if (rest.includes('--platform') || rest.includes('--slot')) return full;
+    return `\`${cmd} ${selectors}${rest}\``;
+  });
+}
+
 /** Unique timestamped default filename for a hosted screenshot or recording when the caller omits an output path. */
 export function defaultHostedArtifactName(kind: 'screenshot' | 'recording', ext: string): string {
   return `${kind}-${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;

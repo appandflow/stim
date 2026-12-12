@@ -268,6 +268,7 @@ async function runHostedAgentDevice(
     rewriteHostedArtifactPath,
     runHostedAgentExec,
     takeHostedRecordingDest,
+    withHostedDeviceSelectors,
   } = await import('../device-host/hosted-agent.ts');
 
   const prepared = prepareHostedAgentDeviceClientArgs(plan);
@@ -331,7 +332,7 @@ async function runHostedAgentDevice(
 
     const { result, writtenDest, artifactError } = outcome;
     if (result.refusal) {
-      return refuse(result.refusal, json);
+      return refuse({ ...result.refusal, remedy: withHostedDeviceSelectors(result.refusal.remedy, device) }, json);
     }
 
     failed = result.code !== 0 || result.signal !== null;
@@ -349,7 +350,10 @@ async function runHostedAgentDevice(
           code: 'STIM_IO_ERROR',
           message: `Could not transfer hosted ${isRecording ? 'recording' : 'screenshot'} to ${artifactError.destPath}: ${artifactError.message}`,
           remedy: isRecording
-            ? 'Fix the output path, directory permissions, disk space, or host connection, then retry `stim agent-device record stop` to download the recording.'
+            ? withHostedDeviceSelectors(
+                'Fix the output path, directory permissions, disk space, or host connection, then retry `stim agent-device record stop` to download the recording.',
+                device,
+              )
             : 'Check directory permissions and free disk space, then retry the screenshot.',
         },
         json,
