@@ -4,7 +4,7 @@ import which from 'which';
 import { basename, delimiter, join, resolve as resolvePath, win32 } from 'path';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -266,11 +266,13 @@ function spawnReportProbe(
   return startsInReportJob(file, opts, containProcessTree) ? spawnReportJob(file, args, opts) : spawn(file, args, opts);
 }
 
+const WINDOWS_JOB_DRAIN_BUDGET_MS = 12_000;
+
 interface WindowsJobProcess {
   child: ChildProcess;
+  drainBudgetMs: number;
   cancel: () => void;
   drained: () => boolean;
-  waitSettled: (maxMs?: number) => Promise<boolean>;
   cleanup: () => void;
 }
 
@@ -322,36 +324,13 @@ export function spawnWindowsJob(file: string, args: readonly string[], opts: Spa
   );
   return {
     child,
+    drainBudgetMs: WINDOWS_JOB_DRAIN_BUDGET_MS,
     cancel: () => {
       try {
         writeFileSync(cancelPath, '');
       } catch {}
     },
     drained: () => existsSync(drainedPath) || !existsSync(startedPath),
-    waitSettled: async (maxMs = 500) => {
-      if (existsSync(drainedPath) || !existsSync(startedPath)) return true;
-      // The helper armed JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (no breakaway) before writing
-      // startedPath; once the helper exits, Windows closes the sole job handle and terminates
-      // every member of the job. Wait briefly for kernel process rundown before releasing claims.
-      let workerPid: number | null = null;
-      try {
-        const parsed = Number(readFileSync(startedPath, 'utf8').trim());
-        if (Number.isSafeInteger(parsed) && parsed > 1) workerPid = parsed;
-      } catch {}
-      const deadline = Date.now() + Math.min(Math.max(maxMs, 100), 1000);
-      if (workerPid !== null) {
-        while (Date.now() < deadline) {
-          try {
-            process.kill(workerPid, 0);
-          } catch {
-            break;
-          }
-          await new Promise((wake) => setTimeout(wake, 25));
-        }
-      }
-      await new Promise((wake) => setTimeout(wake, 100));
-      return true;
-    },
     cleanup: () => {
       try {
         rmSync(dir, { recursive: true, force: true });

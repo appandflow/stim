@@ -226,7 +226,10 @@ async function runCommand(
   const forward = () => {
     const reason = context.signal.reason;
     send(reason === 'SIGINT' ? 'SIGINT' : reason === 'SIGHUP' ? 'SIGHUP' : 'SIGTERM');
-    killTimer ??= setTimeout(killGroup, groupExitBudgetMs(KILL_GRACE_CAP_MS));
+    const graceMs = winJob
+      ? Math.max(groupExitBudgetMs(KILL_GRACE_CAP_MS), winJob.drainBudgetMs)
+      : groupExitBudgetMs(KILL_GRACE_CAP_MS);
+    killTimer ??= setTimeout(killGroup, graceMs);
   };
   context.signal.addEventListener('abort', forward);
   state.exitCleanups.add(killGroup);
@@ -242,7 +245,7 @@ async function runCommand(
     let gone =
       pid === undefined ||
       (winJob
-        ? await winJob.waitSettled(groupExitBudgetMs(KILL_GRACE_CAP_MS))
+        ? winJob.drained()
         : await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
     if (!winJob && !gone && leader && !context.signal.aborted) {
       gone = await stopGroupLeftovers(leader, groupExitBudgetMs(KILL_GRACE_CAP_MS));

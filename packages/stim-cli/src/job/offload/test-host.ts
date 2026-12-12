@@ -290,7 +290,8 @@ export class TestRuns {
       if (killTimer) return;
       stopped = reason;
       stop('SIGTERM');
-      killTimer = setTimeout(() => stop('SIGKILL'), host.limits.killGraceMs);
+      const graceMs = winJob ? Math.max(host.limits.killGraceMs, winJob.drainBudgetMs) : host.limits.killGraceMs;
+      killTimer = setTimeout(() => stop('SIGKILL'), graceMs);
       killTimer.unref();
     };
     const timeout = setTimeout(() => cancel('timeout'), host.limits.timeoutMs);
@@ -326,7 +327,7 @@ export class TestRuns {
         };
         if (winJob) {
           if (killTimer) clearTimeout(killTimer);
-          groupGone = await winJob.waitSettled(host.limits.killGraceMs);
+          groupGone = winJob.drained();
         } else {
           if (!settled()) cancel('group-outlived-worker');
           const deadline = Date.now() + 2 * host.limits.killGraceMs;
