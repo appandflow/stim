@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { LOCKFILES } from '@stim-cli/core/state';
 import type { Provenance } from './index-store.ts';
 import { field } from './walk.ts';
@@ -161,21 +161,80 @@ function yarnBerry(text: string): Classifier {
   };
 }
 
-/** `bun.lock`: a registry tuple names `<name>@<version>` and ends with its integrity. */
+function bunRegistryTuple(tuple: unknown, spec: string): { integrity: string; resolved: string } | null {
+  if (!Array.isArray(tuple) || tuple[0] !== spec) return null;
+  const integrity = tuple.at(-1);
+  if (typeof integrity !== 'string' || !/^sha\d+-/.test(integrity) || typeof tuple[1] !== 'string') return null;
+  return { integrity, resolved: tuple[1] };
+}
+
+/**
+ * `bun.lock`: a registry tuple names `<name>@<version>` and ends with its integrity. Supports hoisted installs,
+ * isolated virtual store paths (`node_modules/.bun/<escaped>@<version>[+<hash>]/node_modules/<name>`), global store
+ * links (`links/<escaped>@<version>[+<hash>]-<hash>/node_modules/<name>`), and `patchedDependencies`.
+ */
 function bun(text: string, lockDir: string): Classifier | null {
   const lock: unknown = JSON.parse(text.replace(/,(\s*[}\]])/g, '$1'));
   const packages = field(lock, 'packages');
   if (!packages || typeof packages !== 'object') return null;
-  return (dir, { name, version }) => {
-    const key = toPosix(relative(lockDir, dir))
-      .split('/')
-      .filter((segment) => segment !== 'node_modules')
-      .join('/');
+  const patched = field(lock, 'patchedDependencies');
+  const bySpec = new Map<string, unknown[][]>();
+  for (const key of Object.keys(packages)) {
     const tuple = field(packages, key);
-    if (!Array.isArray(tuple) || tuple[0] !== `${name}@${version}`) return CONTENT;
-    const integrity = tuple.at(-1);
-    if (typeof integrity !== 'string' || !/^sha\d+-/.test(integrity) || typeof tuple[1] !== 'string') return CONTENT;
-    return { mode: 'identity', integrity, ...(tuple[1] ? { resolved: tuple[1] } : {}) };
+    if (!Array.isArray(tuple) || typeof tuple[0] !== 'string') continue;
+    const list = bySpec.get(tuple[0]);
+    if (list) list.push(tuple);
+    else bySpec.set(tuple[0], [tuple]);
+  }
+  const patchFor = (spec: string): string | null => {
+    const path = patched && typeof patched === 'object' ? field(patched, spec) : null;
+    return typeof path === 'string' && path ? path : null;
+  };
+  const toProvenance = (entry: { integrity: string; resolved: string }, spec: string): Provenance => {
+    const patch = patchFor(spec);
+    return {
+      mode: 'identity',
+      integrity: entry.integrity,
+      ...(entry.resolved ? { resolved: entry.resolved } : {}),
+      ...(patch ? { patch } : {}),
+    };
+  };
+  return (dir, { name, version }) => {
+    const spec = `${name}@${version}`;
+    const rel = toPosix(relative(lockDir, dir));
+    const insideLockDir = rel !== '' && rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);
+    if (insideLockDir) {
+      const key = rel
+        .split('/')
+        .filter((segment) => segment !== 'node_modules')
+        .join('/');
+      const direct = bunRegistryTuple(field(packages, key), spec);
+      if (direct) return toProvenance(direct, spec);
+    }
+    const segments = dir.split(sep);
+    const lastNm = segments.lastIndexOf('node_modules');
+    const pkgTail = lastNm === -1 ? '' : segments.slice(lastNm + 1).join('/');
+    const parent = lastNm >= 1 ? (segments[lastNm - 1] ?? null) : null;
+    const grandParent = lastNm >= 2 ? (segments[lastNm - 2] ?? null) : null;
+    const escapedPrefix = `${name.replace('/', '+')}@${version}`;
+    const isBunStore =
+      pkgTail === name &&
+      parent !== null &&
+      parent.startsWith(escapedPrefix) &&
+      (grandParent === '.bun'
+        ? /^(?:$|\+[0-9a-f]+)$/.test(parent.slice(escapedPrefix.length))
+        : grandParent === 'links' && /^(?:\+[0-9a-f]+)?-[0-9a-f]+$/.test(parent.slice(escapedPrefix.length)));
+    if (!isBunStore) return CONTENT;
+    const tuples = bySpec.get(spec);
+    if (!tuples || tuples.length === 0) return CONTENT;
+    const entries = tuples.map((tuple) => bunRegistryTuple(tuple, spec));
+    const first = entries[0];
+    if (
+      !first ||
+      entries.some((entry) => !entry || entry.integrity !== first.integrity || entry.resolved !== first.resolved)
+    )
+      return CONTENT;
+    return toProvenance(first, spec);
   };
 }
 
