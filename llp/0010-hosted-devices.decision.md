@@ -67,13 +67,8 @@ loopback port of the host's choosing and the exact owned emulator's
 `adb reverse` targets it. The client's Metro supervisor opens the links, each
 registered for one port taken from the workspace's record; the host pairs a
 link only with that port's bridge, and the client forwards it only to its own
-loopback on that port, so the host cannot name a client port. The session
-record keeps the bridge ports for resume, and parking, stop and revocation
-drop them. `device-host` approval is enough; it widens nothing else. Agent control of a
-session on a `local:` machine rides `device-host.agent.link` connections its
-own client opened and authenticated, which the client's supervisor feeds from
-a loopback port; the host serves only that client's session and still checks
-the session's agent token on every request.
+loopback on that port, so the host cannot name a client port. The session record keeps the bridge ports for resume, and parking, stop and
+revocation drop them. `device-host` approval is enough; it widens nothing else.
 
 Hosted Metro and reverse ports must work from clients that cannot accept inbound connections, such as cloud sandboxes and clients reaching a shared Tailscale machine. Port registration also prevents the worker from requesting an arbitrary service on the client. [Client-opened Metro](https://github.com/appandflow/stim/pull/4451), [Hosted reverse ports](https://github.com/appandflow/stim/pull/5091).
 
@@ -107,22 +102,48 @@ Hosting approval never widens ordinary workspace read or phone control.
 
 An old capture helper or input child can outlive a connection. Holding the same device’s claims across capture, installation and teardown prevents it from acting on a replacement. [iOS control](https://github.com/appandflow/stim/pull/2359), [Android control](https://github.com/appandflow/stim/pull/2721), [macOS control](https://github.com/appandflow/stim/pull/2485), [Recorder cleanup](https://github.com/appandflow/stim/pull/5031).
 
-## Refuse known harmful hosted device operations
+## Mirror hosted agent commands over RPC
+
+Maintainer decision: "Retire the `agent-device proxy` HTTP bridge completely: remove `agent-device proxy` (`packages/agent-driver-agent-device/driver.ts`), `HostedAgentHost` HTTP proxy, `device-host.agent.link`, `agent-relay.ts`, `agent-connection.ts`, Tailscale/LAN HTTP reverse-proxy routes for agent-device, and `remoteConfig` files for `stim-server` hosted sessions. Keep EAS Simulator (`kind === 'eas'`, `--remote eas`) working with its own remote-config since Expo hosts it.", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
+
+Maintainer decision: "Support `agent-device` on iOS, Android, and macOS (both local `stim agent-device` AND hosted via `device-host.agent.exec`), and `argent` on iOS and Android via `device-host.agent.exec` (refuse hosted `argent` on macOS with a clear message until Argent's macOS helper aligns with Stim's supervisor).", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
+
+Maintainer decision: "Update `hosting.agentDriver` in `packages/core/state/settings-registry.ts` to accept `['none', 'auto', 'agent-device', 'argent']`, keeping `default: 'none'` and `gate: true`. `auto` allows any installed built-in driver (`agent-device` or `argent`); an explicit driver allows only that driver; `none` disables hosted agent control.", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
 
 Maintainer decision: "stop keeping an allow list for hosted simulators and emulators, and block only what is known to be harmful", 2026-11-24 ([#6221](https://github.com/appandflow/stim/issues/6221)).
 
+Hosted agent control runs over the existing authenticated `device-host` RPC
+connection (`device-host.agent.exec`) on both Tailscale and `local:` LAN
+machines. No HTTP reverse proxy, loopback relay, or `remoteConfig` file is
+created for Stim-hosted sessions, and the client machine does not need
+`agent-device` or `argent` installed locally. The worker re-proves the
+authenticated client owns the ready session and its ledger-owned device, checks
+`hosting.agentDriver` (`none`, `auto`, `agent-device`, or `argent`), validates
+and pins the command with the shared planner (`@stim-cli/agent-driver-agent-device/plan`
+or `@stim-cli/agent-driver-argent/plan`), runs the driver locally on the host
+in a session-private state directory, transfers bounded screenshot/recording
+artifacts back over RPC and deletes the temporary host files, updates hosted
+presence, and kills child process groups on disconnect, timeout, or session
+stop.
+
 Connected machines are trusted; the guard protects the host, other sessions and
 Stim's records from an agent's honest mistake. Refused commands name known
-harmful operations. One refused request key list covers host paths, launch
-inputs and device selection. Positional guards constrain app ids, remote
+harmful operations. Host paths, launch inputs, and foreign device selectors are
+refused; known output-path commands (`screenshot`, `record start`/`stop`,
+`screen-recording-start`/`stop`) rewrite to a session-private temporary folder
+and return the bytes inline. Positional guards constrain app ids, remote
 artifacts, inline push JSON, perf to frames and memory sample (its other forms
 take host paths as positionals) and session artifacts. Command names are
-matched trimmed and lowercased, as agent-device runs batch steps. The daemon policy pins the
-device and denies shutdown without a commands field. Unknown commands and keys
-pass. A future agent-device command acting on the host stays open until added
-to the refused commands or keys. macOS app leases retain their command allow list.
+matched trimmed and lowercased, as agent-device runs batch steps. For iOS and
+Android, the `agent-device` daemon policy pins the device and denies shutdown
+without a commands field; `argent` pins `ARGENT_UDID`, `ARGENT_ALLOWED_DEVICES`,
+`ARGENT_SIMULATOR_WATCH_UDIDS` (iOS), and loopback ADB env (Android), and
+refuses remote tool-server links on the host. Hosted macOS `agent-device` runs
+with `AGENT_DEVICE_MACOS_APP_BACKEND=native`, keeps its command allow list, and
+scopes `open`/`close` strictly to the session's isolated `bundleId`. Hosted
+`argent` on macOS is refused.
 
 ## Code
 
-- [Session admission, resume and teardown](../packages/server/src/device-host.ts), [capture and input](../packages/server/src/hosted-view.ts).
-- [Bridge RPCs](../packages/server/src/handlers/device-host.ts), [Metro forwarding](../packages/stim-cli/src/device-host/metro-request.ts), and [native worker](../packages/stim-cli/src/device-host/worker.ts).
+- [Session admission, resume and teardown](../packages/server/src/device-host.ts), [hosted agent executor](../packages/server/src/agent-driver.ts), [capture and input](../packages/server/src/hosted-view.ts).
+- [Bridge RPCs](../packages/server/src/handlers/device-host.ts), [Metro forwarding](../packages/stim-cli/src/device-host/metro-request.ts), [hosted agent RPC client](../packages/stim-cli/src/device-host/hosted-agent.ts), and [native worker](../packages/stim-cli/src/device-host/worker.ts).

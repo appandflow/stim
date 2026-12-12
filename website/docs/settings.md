@@ -167,8 +167,9 @@ stim settings set daemon.mode report --scope machine   # see what it would delet
   emulator or macOS app runs, including `eas` (billed) and `proxy`.
 - `server.acceptClientBuilds` (default `false`, on the worker): lets an
   approved client push its own Stim build to this machine's server.
-- `hosting.agentDriver` (default `none`, on a hosting Mac): `agent-device`
-  lets a client's coding agent drive the devices this Mac hosts for it.
+- `hosting.agentDriver` (default `none`, on a hosting Mac): `auto`,
+  `agent-device`, or `argent` lets a client's coding agent drive the devices
+  this Mac hosts for it.
 
 See [Remote machines](./remote-machines.md) for setup, approvals and the
 security model.
