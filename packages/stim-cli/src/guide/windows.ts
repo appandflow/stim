@@ -1,0 +1,45 @@
+export default {
+  summary: 'Windows desktop apps (.NET / Cargo / custom): owned staged builds, Job Object supervisor, and stim stop',
+  body: () => `WINDOWS: OWNED DESKTOP APP WORKFLOW
+
+If Stim is not installed globally, replace stim with npx stim.
+
+stim windows builds, stages, and launches a native Windows desktop app inside
+an owned workspace runtime directory with Job Object process containment and
+structured logs:
+
+  stim windows                         # Debug build, stage, and launch
+  stim windows --configuration Release # Release build, stage, and launch
+  stim windows --plan --json           # Inspect resolved build & executable without running
+  stim stop                            # Stop the workspace's owned Windows app and descendants
+  stim logs --source build             # Read build output
+
+PROJECT DETECTION AND CONFIGURATION
+
+stim windows auto-detects:
+  1. .NET desktop apps (.csproj with OutputType WinExe or Exe) -> dotnet build -c <Debug|Release>
+  2. Cargo binary crates (Cargo.toml with src/main.rs or [[bin]]) -> cargo build [--release]
+
+Or configure any Windows build explicitly in .stim.json:
+
+  {
+    "windows": {
+      "product": "Anvilpass",
+      "buildCommand": "dotnet build apps/windows/Anvilpass.App/Anvilpass.App.csproj -c Debug",
+      "executable": "apps/windows/Anvilpass.App/bin/Debug/net9.0-windows10.0.26100.0/Anvilpass.App.exe",
+      "arguments": []
+    }
+  }
+
+STAGING AND PROCESS CONTAINMENT
+
+Stim copies the built executable and sibling runtime files (.dll, .json, .pri,
+Assets/, runtimes/) into the workspace's STIM_HOME runtime directory so running
+the app does not lock the project's build output directory on Windows.
+
+A per-workspace supervisor (windows-run) launches the staged executable inside
+a Windows Job Object (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), streams stdout and
+stderr to windows.ndjson, records exit codes, and holds the workspace's
+exclusive Windows runtime claim until every process in the job has drained.
+`,
+};

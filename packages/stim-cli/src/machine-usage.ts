@@ -160,7 +160,12 @@ export function attributeMachineUsage({
       }
     }
     if (root.build && present.has(root.build.pid)) {
-      const label = { ios: 'iOS build', android: 'Android build', macos: 'macOS build' }[root.build.platform];
+      const label = {
+        ios: 'iOS build',
+        android: 'Android build',
+        macos: 'macOS build',
+        windows: 'Windows build',
+      }[root.build.platform];
       claim(root.build.pid, `build:${env.path}`, workspaceOwner('build', env, label, root.build.platform));
     }
     for (const pid of root.macosPids ?? []) {

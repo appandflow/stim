@@ -134,3 +134,4 @@ govern the workflow.
 - [LLP 0033](./0033-evaluator-output-redaction.decision.md) covers how Stim redacts secret-looking and long environment values from failed fingerprint evaluator stderr.
 - [LLP 0034](./0034-status-scope.decision.md) covers marking the current workspace in `stim status --json` and narrowing output with `stim status --current`.
 - [LLP 0035](./0035-fingerprint-source-skips.decision.md) covers how `fingerprint.config.js` `sourceSkips` removes parts of the app config from the native build key.
+- [LLP 0036](./0036-windows-apps.decision.md) covers `stim windows`, owned Windows app staging, Job Object supervision, and `windows.*` project settings.

@@ -5,7 +5,7 @@ import type { BuildResult } from './status.ts';
 
 export const BUILD_LEDGER_CAP = 500;
 
-export type BuildLedgerPlatform = 'ios' | 'android' | 'macos';
+export type BuildLedgerPlatform = 'ios' | 'android' | 'macos' | 'windows';
 
 export type BuildLedgerOutcome = BuildResult;
 
@@ -90,7 +90,7 @@ export interface BuildLedgerBoot {
   loadPerCore: number;
 }
 
-const PLATFORMS: readonly string[] = ['ios', 'android', 'macos'];
+const PLATFORMS: readonly string[] = ['ios', 'android', 'macos', 'windows'];
 const OUTCOMES: readonly string[] = ['succeeded', 'failed', 'cancelled', 'interrupted'];
 
 export function isBuildLedgerRecord(record: NdjsonRecord): record is BuildLedgerRecord {

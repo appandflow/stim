@@ -49,10 +49,13 @@ import {
   isJsonObject,
   LAST_BUILD_KEYS,
   readMacosRecord,
+  readWindowsRecord,
   hostedNativeRecords,
   stimdClaimRoot,
 } from '@stim-cli/core/state';
 import { stopMacosApp } from '../macos/stop.ts';
+import { windowsAppPresent } from '../windows/state.ts';
+import { stopWindowsApp } from '../windows/stop.ts';
 import { macosAppPresent } from '../macos/state.ts';
 import { readWebRecord, webLogFile } from '../web/state.ts';
 import { endRecordedSession } from '../engine/device-remote.ts';
@@ -433,6 +436,45 @@ type ReclaimOptions = {
   lockWait?: IdleWorkspaceWait;
 };
 
+async function reclaimOwnedDesktopApps(
+  path: string,
+  operation: StimContext | undefined,
+  skippedDevices: SkippedDevice[],
+  failedDevices: SkippedDevice[],
+): Promise<void> {
+  const signal = operation?.signal;
+  if (macosAppPresent(path)) {
+    signal?.throwIfAborted();
+    const hosted = readMacosRecord(path)?.host;
+    try {
+      await stopMacosApp(path, operation);
+    } catch (error) {
+      throwIfCleanupInterrupted(error, operation);
+      const failed = {
+        name: hosted ? `hosted macOS session ${hosted.session} on ${hosted.machine}` : 'macOS app',
+        reason: String((error as Error)?.message ?? error),
+      };
+      skippedDevices.push(failed);
+      failedDevices.push(failed);
+    }
+  }
+  if (windowsAppPresent(path)) {
+    signal?.throwIfAborted();
+    const hosted = readWindowsRecord(path)?.host;
+    try {
+      await stopWindowsApp(path, operation);
+    } catch (error) {
+      throwIfCleanupInterrupted(error, operation);
+      const failed = {
+        name: hosted ? `hosted Windows session ${hosted.session} on ${hosted.machine}` : 'Windows app',
+        reason: error instanceof Error ? error.message : String(error),
+      };
+      skippedDevices.push(failed);
+      failedDevices.push(failed);
+    }
+  }
+}
+
 export async function reclaimProject(path: string, options: ReclaimOptions = {}): Promise<ReclaimResult> {
   const dir = workspaceDir(path);
   const existed = existsSync(dir);
@@ -689,21 +731,7 @@ async function reclaimIdleProject(
     failedDevices.push(remote.failed);
   }
 
-  if (macosAppPresent(path)) {
-    signal?.throwIfAborted();
-    const hosted = readMacosRecord(path)?.host;
-    try {
-      await stopMacosApp(path, operation);
-    } catch (error) {
-      throwIfCleanupInterrupted(error, operation);
-      const failed = {
-        name: hosted ? `hosted macOS session ${hosted.session} on ${hosted.machine}` : 'macOS app',
-        reason: String((error as Error)?.message ?? error),
-      };
-      skippedDevices.push(failed);
-      failedDevices.push(failed);
-    }
-  }
+  await reclaimOwnedDesktopApps(path, operation, skippedDevices, failedDevices);
 
   signal?.throwIfAborted();
   const tunnel = await reclaimMetroTunnel(path, { stopMetroTunnel, operation });

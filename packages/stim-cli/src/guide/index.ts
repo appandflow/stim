@@ -12,6 +12,7 @@ import settings from './settings.ts';
 import web from './web.ts';
 import share from './share.ts';
 import macos from './macos.ts';
+import windows from './windows.ts';
 import tutorial from './tutorial.ts';
 
 import type { GuideTopic } from './types.ts';
@@ -31,6 +32,7 @@ const TOPICS: Record<string, GuideTopic> = {
   web,
   share,
   macos,
+  windows,
   tutorial,
 };
 

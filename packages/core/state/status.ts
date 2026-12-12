@@ -5,6 +5,7 @@ import type { MaintenanceStatus } from './maintenance.ts';
 import type { DaemonStatus } from './daemon.ts';
 import type { ArchivedWorkspace, ArchivedUsage } from './archive.ts';
 import type { MacosAppState } from './macos.ts';
+import type { WindowsAppState } from './windows.ts';
 import type { AgentDriverChoice, LocalAgentDriverId, TunnelMode, WebViewport } from './settings-registry.ts';
 import type {
   DeviceIdleShutdownRecord,
@@ -16,8 +17,8 @@ import type {
 } from './workspace-state.ts';
 export type StatsPlatform = 'ios' | 'android';
 
-/** A platform whose build reports phases: the stats platforms and `macos`. */
-export type BuildPlatform = StatsPlatform | 'macos';
+/** A platform whose build reports phases: the stats platforms, `macos`, and `windows`. */
+export type BuildPlatform = StatsPlatform | 'macos' | 'windows';
 
 export type RunOutcomeKind = 'hit' | 'cold';
 
@@ -319,6 +320,18 @@ export interface MacosBuildPlanPayload {
   basis: number;
 }
 
+/** The read-only `stim windows --plan --json` payload. */
+export interface WindowsBuildPlanPayload {
+  platform: 'windows';
+  product: string;
+  configuration: 'Debug' | 'Release';
+  buildMachine: string;
+  buildCommand: string[];
+  executable: string;
+  arguments: string[];
+  remote: string | null;
+}
+
 type ActivityState = 'driven' | 'active' | 'idle' | 'unknown';
 
 export interface ActivityDriver {
@@ -518,7 +531,7 @@ export const WORKSPACE_STAGE_KINDS = ['building', 'warming', 'ready', 'build-fai
 export interface WorkspaceStage {
   kind: (typeof WORKSPACE_STAGE_KINDS)[number];
   since: string | null;
-  platform: StatsPlatform | 'macos' | null;
+  platform: BuildPlatform | null;
   closedApps: { platform: StatsPlatform; slot: string }[];
 }
 
@@ -768,6 +781,7 @@ export interface EnvironmentState {
   } | null;
   web?: WebBrowserState | null;
   macos?: MacosAppState | null;
+  windows?: WindowsAppState | null;
   supervisor?: { pid: number | null; mode: string | null; startedAt: string | null; healthy: boolean } | null;
   logs?: { dir: string; errorsSinceMarker: number } | null;
   /** `installed` is whether the agent-device executable is on the PATH of the process that ran status. */
@@ -915,6 +929,7 @@ export const MACHINE_OWNER_KINDS = [
   'build',
   'browser',
   'macos',
+  'windows',
   'server',
   'shared',
 ] as const;
