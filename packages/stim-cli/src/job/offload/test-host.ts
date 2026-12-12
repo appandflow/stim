@@ -25,7 +25,7 @@ import {
   testWorkersSetting,
   tryAcquireTestSlotClaim,
 } from '@stim-cli/core/state';
-import { recordAreaUse } from '@stim-cli/server/build';
+import { killTree, recordAreaUse } from '@stim-cli/server/build';
 import { testSaturation } from '../../engine/test-slots.ts';
 import { getExecutor } from '../../exec.ts';
 import { foreignDescendants } from './descendants.ts';
@@ -226,9 +226,14 @@ export class TestRuns {
     let killTimer: NodeJS.Timeout | null = null;
     let stopped: CancelReason | null = null;
     let groupGone = false;
-    const foreign = pid === undefined ? null : foreignDescendants(pid);
+    let treeKilled: Promise<void> | null = null;
+    const foreign = pid === undefined || process.platform === 'win32' ? null : foreignDescendants(pid);
     const signalGroup = (signal: NodeJS.Signals) => {
-      if (pid === undefined || groupGone) return;
+      if (pid === undefined || groupGone || (process.platform === 'win32' && treeKilled)) return;
+      if (process.platform === 'win32') {
+        treeKilled ??= killTree(pid);
+        return;
+      }
       try {
         process.kill(-pid, signal);
       } catch {}
@@ -275,6 +280,7 @@ export class TestRuns {
         if (!settled()) cancel('group-outlived-worker');
         const deadline = Date.now() + 2 * host.limits.killGraceMs;
         while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
+        await treeKilled;
         if (killTimer) clearTimeout(killTimer);
         const released = settled() && !(stopped !== null && foreign?.unknown) && releaseClaims();
         const ran: Record<string, unknown> | null = result;

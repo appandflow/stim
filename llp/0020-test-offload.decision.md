@@ -30,7 +30,9 @@ as that record. A connection through stimd's local socket never gets it.
 `stim pairings` lists the record as kind `test-client` with access `test`, and
 revoking it closes the client's connections.
 
-A Linux worker may approve `test`. A Windows worker refuses it for now.
+A Linux or Windows worker may approve `test`.
+
+Maintainer decision: "U can boot a tiny windows vm on appadnflow aws that u have creds for and install stim there to test, if u hit any problems fix it in stim!", 2026-12-12 ([#7307](https://github.com/appandflow/stim/issues/7307)).
 
 A worker's `/health` carries `busy.tests`, which a server that takes `test`
 approvals always reports. Setup asked for `--test` refuses to reuse a running
@@ -85,12 +87,13 @@ name decided there, "Test".
   overrides `fileParallelism: false`, while the flag is applied before it, so
   a serial suite stays serial. A count the command or a visible config sets is
   kept, and any other command runs unchanged under the slot.
-- The command runs in its own process group, so a signal reaches the runner
+- The command runs in its own process group on POSIX, so a signal reaches the runner
   under a package manager, and the slot is released only once that group is
   empty: a launcher can exit while its workers still run, and a queued run
   must not start beside them. A run nested in another stays in the outer
-  group for the same reason. Windows refuses the command, since Stim cannot
-  stop that tree there.
+  group for the same reason. On Windows, cancellation terminates the child's
+  process tree through `taskkill /PID <pid> /T /F` (matching build offload in
+  `host.ts` and `metro.ts`).
 
 ## A fixed worker count
 

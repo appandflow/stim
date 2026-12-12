@@ -11,6 +11,7 @@ import { debugLog } from '../debug-log.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { withSccache } from '../engine/sccache.ts';
 import { spawnDeclared } from '../engine/spawn-claims.ts';
+import { signalProcessTree } from '../metro.ts';
 import { serviceRecords } from '../services.ts';
 import { findProjectRoot, findServerWorkspace } from '../workspace/project.ts';
 import { resolveProjectSettingsAsync, settingValueAt } from '../workspace/settings.ts';
@@ -117,10 +118,22 @@ function pidInUse(pid: number): boolean {
  * process has its pid. Without a recorded identity, `running` (the leader is the caller's child and not reaped yet)
  * also keeps the pid reserved. Returns whether the signal went out.
  */
-export function signalLedGroup(leader: GroupLeader, signal: NodeJS.Signals, running = false): boolean {
+export function signalLedGroup(
+  leader: GroupLeader,
+  signal: NodeJS.Signals,
+  running = false,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   const identity = leader.processToken === null ? 'unknown' : inspectProcessIdentity(leader);
   if (identity === 'different') return false;
   if (identity === 'unknown' && !running && pidInUse(leader.pid)) return false;
+  if (platform === 'win32') {
+    if (!running && identity !== 'same') return false;
+    try {
+      signalProcessTree(leader.pid, signal, { group: true, platform });
+    } catch {}
+    return true;
+  }
   try {
     process.kill(-leader.pid, signal);
   } catch {}
@@ -175,7 +188,7 @@ async function runCommand(
         stdio: ['ignore', 'inherit', 'inherit'],
         cwd,
         env,
-        detached: group,
+        detached: group && process.platform !== 'win32',
       }),
     { until: emptied },
   );
@@ -375,13 +388,6 @@ async function runTest(
   list: { json: boolean } | null,
   remoteFlag: string | undefined,
 ): Promise<number> {
-  if (process.platform === 'win32')
-    return refusal(
-      context,
-      'STIM_BAD_ARG',
-      'stim test is not supported on Windows: Stim cannot stop the process tree of a test command there.',
-      'Run the test command directly on Windows, or run stim test on macOS or Linux.',
-    );
   const kindWords = operands.slice(0, beforeDash);
   const after = operands.slice(beforeDash);
   if (list) {
