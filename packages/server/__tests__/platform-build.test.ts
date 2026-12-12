@@ -16,6 +16,7 @@ test.each<PlatformBuildOptions>([
   { platform: 'android', abi: 'x86_64' },
   { platform: 'android', abi: 'all' },
   { platform: 'macos', remoteBuild: 'auto' },
+  { platform: 'macos', configuration: 'Release', remoteBuild: 'auto' },
 ])('preserves supported build selectors through the parser and wire schema: %j', (options) => {
   const cwd = process.cwd();
   const params = { cwd, options };

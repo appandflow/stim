@@ -37,7 +37,7 @@ Running a project build grants the client code execution on the worker. A worker
 ## Placement and fallback
 
 `remote.build` places iOS simulator, Android emulator and macOS SwiftPM Debug
-builds. Use `local`, `auto`, `remote`, `remote-only` or one machine.
+and Release builds. Use `local`, `auto`, `remote`, `remote-only` or one machine.
 `auto` prefers the eligible local machine while it has capacity. `remote`
 prefers workers. Automatic placement skips members in
 `remote.buildPoolDisabled`. A fresh build needs a free slot and, when the worker

@@ -46,11 +46,23 @@ export function pluginMacosProject(
 ): MacosProject {
   const local = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
   return {
-    async prepare(context, settings) {
+    async prepare(context, settings, prepareOptions) {
+      const configuration = prepareOptions?.configuration ?? 'debug';
+      if (configuration !== 'debug')
+        throw Object.assign(
+          new Error(
+            `The plugin ${plugin.package} builds only Debug in stim macos; --configuration Release is supported for SwiftPM macOS apps.`,
+          ),
+          {
+            code: 'STIM_BAD_ARG',
+            remedy: 'Run stim macos without --configuration Release.',
+          },
+        );
       const configured = settingValueAt(settings, 'macos.arguments');
       const manifest = `the macOS build command in the package.json of the plugin ${plugin.package}`;
       const wrote = `Check that ${manifest} writes one .app bundle to the {output} argument.`;
       const recipe: MacosArtifactRecipe = {
+        configuration: 'debug',
         product: plugin.id,
         arguments: Array.isArray(configured) ? configured.filter((arg) => typeof arg === 'string') : [],
         bundleId: '',

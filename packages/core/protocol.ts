@@ -3127,6 +3127,12 @@ export type PlatformBuildOptions =
        * @maxLength 1024
        * @pattern ^[^\u0000]+$
        */
+      configuration?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
       remoteBuild?: string;
     };
 
@@ -3188,6 +3194,12 @@ export type PlatformRunOptions =
     })
   | {
       platform: 'macos';
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      configuration?: string;
       /**
        * @minLength 1
        * @maxLength 1024

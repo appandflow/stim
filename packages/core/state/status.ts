@@ -306,6 +306,7 @@ export interface BuildPlanPayload {
 export interface MacosBuildPlanPayload {
   platform: 'macos';
   product: string;
+  configuration?: 'Debug' | 'Release';
   buildMachine: string;
   fingerprint: string | null;
   cacheKey: string | null;

@@ -26,6 +26,7 @@ interface SwiftpmArtifactBuild {
   infoPlist: string;
   resources: Record<string, string>;
   assetCatalog: string | null;
+  configuration?: 'debug' | 'release';
 }
 
 export interface SwiftpmArtifactToolchain {
@@ -187,6 +188,7 @@ export async function swiftpmArtifactSnapshot(
       signal,
     },
   );
+  const configuration = build.configuration ?? 'debug';
   const hash = createHash('sha256')
     .update('stim-swiftpm-artifact-v1\0')
     .update(
@@ -196,8 +198,11 @@ export async function swiftpmArtifactSnapshot(
         local: local.hash,
         declaration,
         build: {
-          ...build,
+          product: build.product,
+          infoPlist: build.infoPlist,
           resources: Object.fromEntries(Object.entries(build.resources).toSorted(([a], [b]) => a.localeCompare(b))),
+          assetCatalog: build.assetCatalog,
+          ...(configuration === 'release' ? { configuration } : {}),
         },
         toolchain,
         ...(compilationCachePrefixMapping ? { compilationCachePrefixMapping: true } : {}),
@@ -205,5 +210,5 @@ export async function swiftpmArtifactSnapshot(
     )
     .digest('hex');
   signal?.throwIfAborted();
-  return { hash, key: buildCacheKey('macos', hash, { configuration: 'debug' }) };
+  return { hash, key: buildCacheKey('macos', hash, { configuration }) };
 }
