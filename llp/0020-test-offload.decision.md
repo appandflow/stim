@@ -91,9 +91,11 @@ name decided there, "Test".
   under a package manager, and the slot is released only once that group is
   empty: a launcher can exit while its workers still run, and a queued run
   must not start beside them. A run nested in another stays in the outer
-  group for the same reason. On Windows, cancellation terminates the child's
-  process tree through `taskkill /PID <pid> /T /F` (matching build offload in
-  `host.ts` and `metro.ts`).
+  group for the same reason. On Windows, both local `stim test` and the offload
+  test worker run inside a kill-on-close Windows Job Object without breakaway
+  (`windows-report.ps1`) that terminates and waits for every descendant in the
+  job via `QueryInformationJobObject` before confirming settlement and
+  releasing the test slot and repository claim.
 
 ## A fixed worker count
 

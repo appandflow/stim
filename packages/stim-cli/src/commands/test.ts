@@ -53,7 +53,7 @@ import {
   upsertWorkspaceTestRun,
   upsertWorkspaceTestRunAsync,
 } from '../engine/test-history.ts';
-import { getExecutor } from '../exec.ts';
+import { getExecutor, spawnWindowsJob } from '../exec.ts';
 import { runRemoteTest, testPlacement } from '../offload/test-client.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 import { groupExitBudgetMs, waitForGroupExit } from '../process-group-exit.ts';
@@ -181,22 +181,38 @@ async function runCommand(
     settleGroup = (gone) => (gone ? resolve() : reject(new Error('the test command left processes running')));
   });
   void emptied.catch(() => {});
+  const winJobBox: { current: ReturnType<typeof spawnWindowsJob> } = { current: null };
   const child = spawnDeclared(
     context,
-    () =>
-      getExecutor().spawn(file, args, {
+    () => {
+      if (group && process.platform === 'win32') {
+        winJobBox.current = spawnWindowsJob(file, args, {
+          stdio: ['ignore', 'inherit', 'inherit'],
+          cwd,
+          env,
+        });
+        if (winJobBox.current) return winJobBox.current.child;
+      }
+      return getExecutor().spawn(file, args, {
         stdio: ['ignore', 'inherit', 'inherit'],
         cwd,
         env,
         detached: group && process.platform !== 'win32',
-      }),
+      });
+    },
     { until: emptied },
   );
+  const winJob = winJobBox.current;
   const pid = group ? child.pid : undefined;
   const captured = pid === undefined ? null : captureProcessIdentity(pid);
   const leader = pid === undefined ? null : { pid, processToken: captured?.ok ? captured.token : null };
   const running = () => child.exitCode === null && child.signalCode === null;
   const send = (signal: NodeJS.Signals) => {
+    if (winJob) {
+      winJob.cancel();
+      if (signal === 'SIGKILL' && leader) signalLedGroup(leader, signal, running());
+      return;
+    }
     if (leader) signalLedGroup(leader, signal, running());
     else if (running()) child.kill(signal);
   };
@@ -219,11 +235,14 @@ async function runCommand(
     });
     const cancelled = context.signal.aborted;
     let gone =
-      pid === undefined || (await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
-    if (!gone && leader && !context.signal.aborted) {
+      pid === undefined ||
+      (winJob
+        ? winJob.drained()
+        : await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
+    if (!winJob && !gone && leader && !context.signal.aborted) {
       gone = await stopGroupLeftovers(leader, groupExitBudgetMs(KILL_GRACE_CAP_MS));
       if (gone) note(context, `stopped the processes the test command left running in its process group ${pid}`);
-    } else if (!gone && pid !== undefined) {
+    } else if (!winJob && !gone && pid !== undefined) {
       killGroup();
       gone = await waitForGroupExit(pid, groupExitBudgetMs());
     }
@@ -235,6 +254,7 @@ async function runCommand(
     settleGroup(gone);
     return { ...exit, survivors: !gone };
   } finally {
+    winJob?.cleanup();
     clearTimeout(killTimer);
     context.signal.removeEventListener('abort', forward);
     state.exitCleanups.delete(killGroup);

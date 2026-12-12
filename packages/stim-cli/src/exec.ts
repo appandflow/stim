@@ -4,7 +4,7 @@ import which from 'which';
 import { basename, delimiter, join, resolve as resolvePath, win32 } from 'path';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -264,6 +264,72 @@ function spawnReportProbe(
   containProcessTree = false,
 ): ChildProcess {
   return startsInReportJob(file, opts, containProcessTree) ? spawnReportJob(file, args, opts) : spawn(file, args, opts);
+}
+
+interface WindowsJobProcess {
+  child: ChildProcess;
+  cancel: () => void;
+  drained: () => boolean;
+  cleanup: () => void;
+}
+
+/**
+ * Spawns `file` inside a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, no breakaway) that drains every
+ * descendant via `QueryInformationJobObject` before signalling completion. Returns `null` off Windows or when `file`
+ * cannot be resolved on `PATH`.
+ */
+export function spawnWindowsJob(file: string, args: readonly string[], opts: SpawnOptions): WindowsJobProcess | null {
+  if (process.platform !== 'win32') return null;
+  const env = opts.env ?? ambientEnv();
+  if (!executableIn(file, env, opts.cwd ?? process.cwd())) return null;
+  const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+  if (!systemRoot) throw new Error('SystemRoot is required to contain Windows process trees.');
+  const dir = mkdtempSync(join(tmpdir(), 'stim-win-job-'));
+  const cancelPath = join(dir, 'cancel');
+  const drainedPath = join(dir, 'drained');
+  const child = getExecutor().spawn(
+    resolvePath(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    [
+      '-NoLogo',
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      fileURLToPath(new URL('../dist/windows-report.ps1', import.meta.url)),
+      '-NodePath',
+      process.execPath,
+      '-EntryPath',
+      fileURLToPath(new URL('../dist/windows-report.mjs', import.meta.url)),
+      '-CancelPath',
+      cancelPath,
+      '-DrainedPath',
+      drainedPath,
+    ],
+    {
+      ...opts,
+      detached: false,
+      windowsHide: true,
+      env: {
+        ...env,
+        STIM_REPORT_CHILD: JSON.stringify({ file, args }),
+      },
+    },
+  );
+  return {
+    child,
+    cancel: () => {
+      try {
+        writeFileSync(cancelPath, '');
+      } catch {}
+    },
+    drained: () => existsSync(drainedPath),
+    cleanup: () => {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    },
+  };
 }
 
 function spawnReportJob(
