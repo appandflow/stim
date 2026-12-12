@@ -209,8 +209,13 @@ async function runCommand(
   const running = () => child.exitCode === null && child.signalCode === null;
   const send = (signal: NodeJS.Signals) => {
     if (winJob) {
+      if (!running()) return;
       winJob.cancel();
-      if (signal === 'SIGKILL' && leader) signalLedGroup(leader, signal, running());
+      if (signal === 'SIGKILL') {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+      }
       return;
     }
     if (leader) signalLedGroup(leader, signal, running());

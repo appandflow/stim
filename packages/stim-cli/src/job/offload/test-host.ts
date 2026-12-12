@@ -7,6 +7,7 @@ import {
   markClaimChildPending,
   processGroupAlive,
   releaseClaim,
+  setClaimChild,
   tryAcquireClaim,
   type ClaimHandle,
 } from '@stim-cli/core/ownership-claim';
@@ -25,9 +26,10 @@ import {
   testWorkersSetting,
   tryAcquireTestSlotClaim,
 } from '@stim-cli/core/state';
-import { killTree, recordAreaUse } from '@stim-cli/server/build';
+import { recordAreaUse } from '@stim-cli/server/build';
 import { testSaturation } from '../../engine/test-slots.ts';
 import { getExecutor, spawnWindowsJob } from '../../exec.ts';
+import { captureProcessIdentity } from '../../process-identity.ts';
 import { foreignDescendants } from './descendants.ts';
 import { useAreaHome, validBuildPath, validRepo, type BuildHost, type BuildSession } from './host.ts';
 import { jobLog, keepTail, type CancelReason } from './job-record.ts';
@@ -211,6 +213,14 @@ export class TestRuns {
       releaseClaims();
       return refusal('build-refused', errorMessage(error));
     }
+    if (child.pid !== undefined) {
+      const captured = captureProcessIdentity(child.pid);
+      if (captured.ok) {
+        const record = { pid: child.pid, processToken: captured.token };
+        setClaimChild(claim, record);
+        if (slot) setClaimChild(slot, record);
+      }
+    }
     child.stdin?.on('error', () => {});
     child.stdin?.end(
       JSON.stringify({
@@ -247,16 +257,23 @@ export class TestRuns {
     let killTimer: NodeJS.Timeout | null = null;
     let stopped: CancelReason | null = null;
     let groupGone = false;
-    let treeKilled: Promise<void> | null = null;
+    let childExited = false;
     const foreign = pid === undefined || process.platform === 'win32' ? null : foreignDescendants(pid);
     const signalGroup = (signal: NodeJS.Signals) => {
       if (pid === undefined || groupGone) return;
       if (process.platform === 'win32') {
+        if (childExited) return;
         if (winJob) {
           winJob.cancel();
-          if (signal === 'SIGKILL') treeKilled ??= killTree(pid);
+          if (signal === 'SIGKILL') {
+            try {
+              child.kill('SIGKILL');
+            } catch {}
+          }
         } else {
-          treeKilled ??= killTree(pid);
+          try {
+            child.kill('SIGKILL');
+          } catch {}
         }
         return;
       }
@@ -296,18 +313,24 @@ export class TestRuns {
       });
     const done = new Promise<void>((resolve) => {
       child.on('error', () => {});
+      child.on('exit', () => {
+        childExited = true;
+      });
       child.on('close', async (code, signal) => {
+        childExited = true;
         clearTimeout(timeout);
+        if (killTimer) clearTimeout(killTimer);
         jobLog.log('test.job.exit', { job: id, code, signal, stderrTail: stderrTail() });
         const settled = () => {
-          groupGone ||= pid === undefined || (!processGroupAlive(pid) && (!winJob || winJob.drained()));
+          groupGone ||= pid === undefined || (winJob ? winJob.drained() : !processGroupAlive(pid));
           return groupGone && (stopped === null || !foreign || foreign.gone());
         };
-        if (!settled()) cancel('group-outlived-worker');
-        const deadline = Date.now() + 2 * host.limits.killGraceMs;
-        while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
-        await treeKilled;
-        if (killTimer) clearTimeout(killTimer);
+        if (!winJob) {
+          if (!settled()) cancel('group-outlived-worker');
+          const deadline = Date.now() + 2 * host.limits.killGraceMs;
+          while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
+          if (killTimer) clearTimeout(killTimer);
+        }
         const released = settled() && !(stopped !== null && foreign?.unknown) && releaseClaims();
         winJob?.cleanup();
         const ran: Record<string, unknown> | null = result;

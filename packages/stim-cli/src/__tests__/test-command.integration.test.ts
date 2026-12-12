@@ -870,4 +870,171 @@ describe.skipIf(process.platform !== 'win32')('stim test on Windows', () => {
     expect(exits).toHaveLength(2);
     expect(listTestSlots()).toEqual([]);
   }, 60_000);
+
+  test('offload TestRuns cancellation drains a detached background descendant and releases slot and repo claims', async () => {
+    const pidFile = join(home, 'cancel-bg.pid');
+    const fakeWorker = join(home, 'cancel-worker.cjs');
+    writeFileSync(
+      fakeWorker,
+      [
+        `const { spawn } = require('node:child_process');`,
+        `const { writeFileSync } = require('node:fs');`,
+        `process.stdin.resume();`,
+        `process.stdin.on('end', () => {`,
+        `  const bg = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });`,
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(bg.pid));`,
+        `  bg.unref();`,
+        `  setInterval(() => {}, 1000);`,
+        `});`,
+      ].join('\n'),
+    );
+    const workerRoot = join(home, 'worker-root-cancel');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [fakeWorker],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const exitDone = nextExit();
+    const started = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    if (!('result' in started)) return;
+    const waitUntil = Date.now() + 20_000;
+    while (!existsSync(pidFile) && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 50));
+    expect(existsSync(pidFile)).toBe(true);
+    const bgPid = Number(readFileSync(pidFile, 'utf8').trim());
+    expect(bgPid).toBeGreaterThan(1);
+    expect(pidAlive(bgPid)).toBe(true);
+
+    expect('result' in runs.cancel({ job: started.result.job })).toBe(true);
+    const cancelledExit = await exitDone;
+    expect(cancelledExit.error?.code).toBe('cancelled');
+    expect(pidAlive(bgPid)).toBe(false);
+    expect(listTestSlots()).toEqual([]);
+
+    const followUpDone = nextExit();
+    const followUp = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in followUp).toBe(true);
+    if ('result' in followUp) runs.cancel({ job: followUp.result.job });
+    await followUpDone;
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
+
+  test('windows-report.ps1 leaves StartedPath absent on pre-launch failure and offload releases claims after worker failure', async () => {
+    const helper = fileURLToPath(new URL('../../helper/windows-report.ps1', import.meta.url));
+    const entry = fileURLToPath(new URL('../../dist/windows-report.mjs', import.meta.url));
+    const markerDir = mkdtempSync(join(home, 'prelaunch-'));
+    const startedPath = join(markerDir, 'started');
+    const drainedPath = join(markerDir, 'drained');
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? 'C:\\Windows';
+    let failed = false;
+    try {
+      execFileSync(
+        join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          helper,
+          '-NodePath',
+          join(markerDir, 'missing-node.exe'),
+          '-EntryPath',
+          entry,
+          '-StartedPath',
+          startedPath,
+          '-DrainedPath',
+          drainedPath,
+        ],
+        { stdio: 'ignore', windowsHide: true },
+      );
+    } catch {
+      failed = true;
+    }
+    expect(failed).toBe(true);
+    expect(existsSync(startedPath)).toBe(false);
+    expect(existsSync(drainedPath)).toBe(false);
+
+    const workerRoot = join(home, 'worker-root-fail');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [join(home, 'does-not-exist-worker.cjs')],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const firstDone = nextExit();
+    const started = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    const exit = await firstDone;
+    expect(exit.error?.code).toBe('worker-exited');
+    expect(listTestSlots()).toEqual([]);
+
+    const retryDone = nextExit();
+    const retry = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in retry).toBe(true);
+    await retryDone;
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
 });

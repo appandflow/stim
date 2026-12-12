@@ -2,7 +2,8 @@ param(
     [string]$NodePath,
     [string]$EntryPath,
     [string]$CancelPath = '',
-    [string]$DrainedPath = ''
+    [string]$DrainedPath = '',
+    [string]$StartedPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,7 @@ Define-Native 'CreateJobObjectW' ([IntPtr]) ([type[]]@([IntPtr], [string]))
 Define-Native 'SetInformationJobObject' ([bool]) ([type[]]@([IntPtr], [int], [IntPtr], [uint32]))
 Define-Native 'AssignProcessToJobObject' ([bool]) ([type[]]@([IntPtr], [IntPtr]))
 Define-Native 'QueryInformationJobObject' ([bool]) ([type[]]@([IntPtr], [int], [IntPtr], [uint32], [IntPtr]))
+Define-Native 'IsProcessInJob' ([bool]) ([type[]]@([IntPtr], [IntPtr], [bool].MakeByRefType()))
 Define-Native 'OpenProcess' ([IntPtr]) ([type[]]@([uint32], [bool], [uint32]))
 Define-Native 'TerminateProcess' ([bool]) ([type[]]@([IntPtr], [uint32]))
 Define-Native 'WaitForSingleObject' ([uint32]) ([type[]]@([IntPtr], [uint32]))
@@ -49,7 +51,15 @@ $start = [System.Diagnostics.ProcessStartInfo]::new()
 $start.FileName = $NodePath
 $start.Arguments = '"' + $EntryPath + '"'
 $start.UseShellExecute = $false
-$child = [System.Diagnostics.Process]::Start($start)
+if ($StartedPath) { [IO.File]::WriteAllText($StartedPath, 'started') }
+try {
+    $child = [System.Diagnostics.Process]::Start($start)
+} catch {
+    if ($StartedPath -and [IO.File]::Exists($StartedPath)) {
+        try { [IO.File]::Delete($StartedPath) } catch {}
+    }
+    throw
+}
 $cancelled = $false
 if ($CancelPath) {
     while (-not $child.WaitForExit(50)) {
@@ -96,11 +106,15 @@ if ($DrainedPath) {
             for ($i = 0; $i -lt $count; $i++) {
                 $p = [Runtime.InteropServices.Marshal]::ReadIntPtr($pidBuf, 8 + $i * [IntPtr]::Size).ToInt64()
                 if ($p -gt 0 -and $p -ne $selfPid) {
-                    $h = $native::OpenProcess(0x00100001, $false, [uint32]$p)
+                    # SYNCHRONIZE (0x100000) | PROCESS_QUERY_LIMITED_INFORMATION (0x1000) | PROCESS_TERMINATE (0x1)
+                    $h = $native::OpenProcess(0x00101001, $false, [uint32]$p)
                     if ($h -ne [IntPtr]::Zero) {
                         try {
-                            [void]$native::TerminateProcess($h, 1)
-                            [void]$native::WaitForSingleObject($h, 2000)
+                            $inJob = $false
+                            if ($native::IsProcessInJob($h, $job, [ref]$inJob) -and $inJob) {
+                                [void]$native::TerminateProcess($h, 1)
+                                [void]$native::WaitForSingleObject($h, 2000)
+                            }
                         } finally {
                             [void]$native::CloseHandle($h)
                         }

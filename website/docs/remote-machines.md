@@ -237,7 +237,7 @@ prints, before running it. A worker may approve `--test` alone; `stim remote
 list` then still shows its build and device-host access as pending. A machine
 paired without it has no command yet that asks for test access afterwards. Approve it only for your own machines: the
 approved machine may then run any command as the worker user without a sandbox.
-Windows workers refuse it.
+macOS, Linux and Windows workers may approve it.
 
 With it, `stim test` sends a run to the worker when the approved machine is
 loaded (every test slot is taken, or its load per core is at or above

@@ -287,6 +287,7 @@ export function spawnWindowsJob(file: string, args: readonly string[], opts: Spa
   const dir = mkdtempSync(join(tmpdir(), 'stim-win-job-'));
   const cancelPath = join(dir, 'cancel');
   const drainedPath = join(dir, 'drained');
+  const startedPath = join(dir, 'started');
   const child = getExecutor().spawn(
     resolvePath(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     [
@@ -305,6 +306,8 @@ export function spawnWindowsJob(file: string, args: readonly string[], opts: Spa
       cancelPath,
       '-DrainedPath',
       drainedPath,
+      '-StartedPath',
+      startedPath,
     ],
     {
       ...opts,
@@ -323,7 +326,7 @@ export function spawnWindowsJob(file: string, args: readonly string[], opts: Spa
         writeFileSync(cancelPath, '');
       } catch {}
     },
-    drained: () => existsSync(drainedPath),
+    drained: () => existsSync(drainedPath) || !existsSync(startedPath),
     cleanup: () => {
       try {
         rmSync(dir, { recursive: true, force: true });
