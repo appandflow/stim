@@ -21,8 +21,7 @@ import { join } from 'node:path';
 import { BuildConnection } from '../offload/client.ts';
 import { deviceHostMachinesFile, type HostedIosPlacement, type HostedAppOffer } from '@stim-cli/core/state';
 import { prepareHostedIos, placeHostedIos, stopHostedIos } from '../device-host/hosted-ios.ts';
-import { hostedAgentSessionName } from '../hosted-names.ts';
-import { hostedMetroPortProbe, iosAgentRemoteConfig } from '../device-host/hosted-native.ts';
+import { hostedMetroPortProbe } from '../device-host/hosted-native.ts';
 import { readHostedIos, writeHostedNative } from '../workspace/placement-state.ts';
 import { applyHostedIosProbe } from '../device-host/hosted-ios-status.ts';
 import { probeHostedSession } from '../device-host/hosted-client.ts';
@@ -36,8 +35,7 @@ import { reclaimProject } from '../devices/reclaim.ts';
 import { runStop } from '../commands/stop.ts';
 import { workspaceInUse } from '../workspace/in-use.ts';
 import { runReload } from '../commands/reload.ts';
-import { getExecutor, setExecutor, resetExecutor } from '../exec.ts';
-import { agentRemoteConfig } from '../device-host/hosted-macos.ts';
+import { resetExecutor } from '../exec.ts';
 
 const writeHostedIos = (root: string, slot: string, host: HostedIosPlacement | null): void =>
   writeHostedNative(root, slot, host, 'ios');
@@ -562,19 +560,10 @@ test('hosted stop failures cannot overwrite the local default-slot outcome', asy
   expect(result.outcomes.device['ios:host:tablet']).toMatchObject({ status: 'shut-down' });
 });
 
-test('iOS grants keep credentials in separate slot files and close only the selected connection', async () => {
+test('iOS grants record RPC agent access per slot without remoteConfig files', async () => {
   agentGrant = {
     driver: 'agent-device',
-    path: `/device-host/agent/${sessionId}/`,
-    token: 's'.repeat(43),
-    scope: sessionId,
-    lease: {
-      tenant: `stim.${sessionId}`,
-      runId: sessionId,
-      clientId: 'agent',
-      backend: 'ios-instance',
-      deviceKey: `ios:mobile:${device.udid}`,
-    },
+    drivers: ['agent-device'],
   };
   const first = await deliver(true);
   const second = await deliver(true, 'tablet');
@@ -582,73 +571,34 @@ test('iOS grants keep credentials in separate slot files and close only the sele
     ['default', first],
     ['tablet', second],
   ] as const) {
-    const file = iosAgentRemoteConfig(root, slot);
-    expect(run.placement.agent.driver).toBe('agent-device');
-    expect(existsSync(file)).toBe(true);
-    writeHostedIos(root, slot, run.placement);
-    expect(statSync(file).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
-      daemonBaseUrl: `https://mini.tail.ts.net:7443/device-host/agent/${sessionId}/`,
-      daemonAuthToken: 's'.repeat(43),
-      tenant: `stim.${sessionId}`,
-      sessionIsolation: 'tenant',
-      runId: sessionId,
-      clientId: 'agent',
-      leaseBackend: 'ios-instance',
-      leaseProvider: 'proxy',
-      deviceKey: `ios:mobile:${device.udid}`,
-      platform: 'ios',
-    });
     expect(run.placement.agent).toEqual({
       driver: 'agent-device',
-      remoteConfig: file,
-      command: `agent-device <command> --remote-config ${file}`,
+      drivers: ['agent-device'],
+      command: 'stim agent-device <command>',
     });
-    expect(readFileSync(workspaceStateFile(root), 'utf8')).not.toContain('s'.repeat(43));
-    expect(JSON.stringify(applyHostedIosProbe(run.placement, { state: 'ready' }, slot))).not.toContain('s'.repeat(43));
+    writeHostedIos(root, slot, run.placement);
+    expect(applyHostedIosProbe(run.placement, { state: 'ready' }, slot).ios.host?.agent).toEqual({
+      driver: 'agent-device',
+      drivers: ['agent-device'],
+      command: 'stim agent-device <command>',
+    });
   }
-  expect(iosAgentRemoteConfig(root, 'default')).not.toBe(iosAgentRemoteConfig(root, 'tablet'));
-  expect(iosAgentRemoteConfig(root, 'default')).not.toBe(agentRemoteConfig(root));
-  const config = iosAgentRemoteConfig(root, 'tablet');
-  const session = hostedAgentSessionName(root, 'ios', 'tablet');
-  expect(session).toMatch(/^stim-tablet-ios-[0-9a-f]{8}$/);
-  const calls: string[][] = [];
-  setExecutor({
-    ...getExecutor(),
-    findExecutable: () => '/fake/agent-device',
-    runFile: (_file, args = []) => {
-      calls.push(args);
-      return JSON.stringify({ success: true, data: { connected: true, remoteConfig: config, session } });
-    },
-  });
   await stopHostedIos(root, 'tablet');
-  expect(calls).toEqual([
-    ['connection', 'status', '--session', session, '--json'],
-    ['close', '--remote-config', config, '--session', session, '--json'],
-    ['disconnect', '--session', session, '--json'],
-  ]);
-  expect(existsSync(config)).toBe(false);
-  expect(existsSync(iosAgentRemoteConfig(root, 'default'))).toBe(true);
+  expect(readHostedIos(root).tablet).toBeUndefined();
   expect(readHostedIos(root).default?.agent.driver).toBe('agent-device');
 });
 
-test('an unreachable stop retains the slot credential for retry', async () => {
-  const config = iosAgentRemoteConfig(root, 'default');
-  mkdirSync(join(config, '..'), { recursive: true });
-  writeFileSync(config, '{}', { mode: 0o600 });
+test('an unreachable stop retains the slot placement for retry', async () => {
   writeHostedIos(root, 'default', {
     ...placement(),
     agent: {
       driver: 'agent-device',
-      remoteConfig: config,
-      command: `agent-device <command> --remote-config ${config}`,
+      command: 'stim agent-device',
     },
   });
-  setExecutor({ ...getExecutor(), findExecutable: () => null });
   errorMethod = 'device-host.stop';
   errorCode = 'closed';
   await expect(stopHostedIos(root)).rejects.toThrow('placement is kept');
-  expect(existsSync(config)).toBe(true);
   expect(readHostedIos(root).default?.agent.driver).toBe('agent-device');
 });
 
@@ -991,32 +941,4 @@ test('hosted launch process checks stay pinned to the attempt', async () => {
   } finally {
     logs.stop();
   }
-});
-
-test('stop leaves a connection of the derived session name that another workspace config owns', async () => {
-  const config = iosAgentRemoteConfig(root, 'default');
-  mkdirSync(join(config, '..'), { recursive: true });
-  writeFileSync(config, '{}', { mode: 0o600 });
-  writeHostedIos(root, 'default', {
-    ...placement(),
-    agent: {
-      driver: 'agent-device',
-      remoteConfig: config,
-      command: `agent-device <command> --remote-config ${config}`,
-    },
-  });
-  const calls: string[][] = [];
-  setExecutor({
-    ...getExecutor(),
-    findExecutable: () => '/fake/agent-device',
-    runFile: (_file, args = []) => {
-      calls.push(args);
-      return JSON.stringify({
-        success: true,
-        data: { connected: true, remoteConfig: iosAgentRemoteConfig(join(root, 'other'), 'default'), session: 'x' },
-      });
-    },
-  });
-  await stopHostedIos(root);
-  expect(calls.map((args) => args[0])).toEqual(['connection']);
 });

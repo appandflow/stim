@@ -1109,7 +1109,7 @@ describe('macOS build placement and promotion', () => {
         expect(stdout.join('\n')).toContain('Started Sample');
         expect(stdout.join('\n')).toContain('AGENT_DEVICE_STATE_DIR=');
         expect(stderr.join('\n')).toContain(
-          'iOS and Android devices only; macOS apps use agent-device (stim guide macos)',
+          'iOS and Android devices only; macOS apps use stim agent-device (stim guide macos)',
         );
 
         stdout.length = 0;
@@ -1118,12 +1118,12 @@ describe('macOS build placement and promotion', () => {
         expect(stdout).toHaveLength(1);
         const payload = JSON.parse(stdout[0] ?? '');
         expect(payload).toMatchObject({ platform: 'macos', product: 'Sample' });
-        const hint = stderr.find((line) => line.includes('agent-device open'));
+        const hint = stderr.find((line) => line.includes('stim agent-device open'));
         expect(hint).toContain('AGENT_DEVICE_MACOS_APP_BACKEND=native');
         expect(hint).toContain(`AGENT_DEVICE_STATE_DIR='${payload.agentDevice.stateDir}'`);
-        expect(hint).toContain(`agent-device open '${payload.bundleId}' --platform macos --surface app`);
+        expect(hint).toContain(`stim agent-device open '${payload.bundleId}' --foreground`);
         expect(stderr.join('\n')).toContain(
-          'iOS and Android devices only; macOS apps use agent-device (stim guide macos)',
+          'iOS and Android devices only; macOS apps use stim agent-device (stim guide macos)',
         );
       } finally {
         cwd.mockRestore();
@@ -2130,9 +2130,13 @@ test.skipIf(process.platform !== 'darwin')(
         stdout.mockClear();
         const plain = macosCommand;
         await runCli(plain, [], { version: '0.0.0' });
-        expect(stdout).toHaveBeenCalledWith(
-          expect.stringContaining(`AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`),
+        const printed = stdout.mock.calls.map(([line]) => String(line)).join('\n');
+        expect(printed).toContain(
+          hosted
+            ? 'Started Sample on mini as dev.sample.hosted3'
+            : `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
         );
+        expect(printed.includes('AGENT_DEVICE_STATE_DIR=')).toBe(!hosted);
       }
     } finally {
       launch.mockRestore();

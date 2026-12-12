@@ -35,7 +35,7 @@
   },
   "packages/agent-driver": {
     "src": {
-      "as": 2,
+      "as": 1,
       "nonNull": 0,
       "refusalRemedy": 0,
       "commander": 0
@@ -47,14 +47,14 @@
   },
   "packages/agent-driver-agent-device": {
     "src": {
-      "as": 8,
-      "nonNull": 7,
+      "as": 0,
+      "nonNull": 0,
       "refusalRemedy": 0,
       "commander": 0
     },
     "test": {
-      "as": 13,
-      "nonNull": 4
+      "as": 0,
+      "nonNull": 0
     }
   },
   "packages/agent-driver-argent": {
@@ -119,26 +119,26 @@
   },
   "packages/server": {
     "src": {
-      "as": 294,
-      "nonNull": 110,
+      "as": 279,
+      "nonNull": 105,
       "refusalRemedy": 14,
       "commander": 0
     },
     "test": {
-      "as": 283,
-      "nonNull": 400
+      "as": 253,
+      "nonNull": 379
     }
   },
   "packages/stim-cli": {
     "src": {
-      "as": 823,
-      "nonNull": 335,
+      "as": 821,
+      "nonNull": 332,
       "refusalRemedy": 16,
       "commander": 0
     },
     "test": {
       "as": 415,
-      "nonNull": 548
+      "nonNull": 547
     }
   },
   "packages/transport": {

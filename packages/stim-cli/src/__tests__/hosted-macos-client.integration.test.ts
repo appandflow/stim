@@ -11,7 +11,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -26,7 +25,7 @@ import * as coreState from '@stim-cli/core/state';
 import logsOp from '../commands/logs.ts';
 import macosCommand, { runMacos } from '../commands/macos.ts';
 import { followHostedMacosLogs, syncHostedMacosLogs } from '../device-host/hosted-logs-sync.ts';
-import { agentRemoteConfig, connectHost, placeHostedMacos, probeHostedMacos } from '../device-host/hosted-macos.ts';
+import { connectHost, placeHostedMacos, probeHostedMacos } from '../device-host/hosted-macos.ts';
 import { readHostedMacosStatus } from '../device-host/hosted-macos-status.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import * as stimdClient from '../daemon/client.ts';
@@ -62,13 +61,9 @@ vi.mock('../offload/tailnet.ts', async (importOriginal) => {
 });
 
 const OTHER_KEY = 'O'.repeat(42) + 'A';
-const GRANT_TOKEN = 'g'.repeat(43);
 const GRANT = {
   driver: 'agent-device',
-  path: '/device-host/agent/12345678-1234-1234-1234-123456789abc/',
-  token: GRANT_TOKEN,
-  scope: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
-  lease: { tenant: 'stim.s', runId: 'run-1', clientId: 'agent', deviceKey: 'dev.fixture.app.hosted3@4242' },
+  drivers: ['agent-device'],
 };
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -420,26 +415,10 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
     for (const file of manifest) expect(host.blobs.has(file.sha256)).toBe(true);
     expect(record?.host).toMatchObject({ machine: 'mini', appSlot: 3, bundleId: 'dev.fixture.app.hosted3' });
     expect(macosAppState(readMacosRecord(root))?.state).toBe('running');
-    const config = agentRemoteConfig(root);
-    const session = `stim-default-macos-${sha256(Buffer.from(root)).slice(0, 8)}`;
     expect(record?.host?.agent).toEqual({
       driver: 'agent-device',
-      remoteConfig: config,
-      command: `agent-device <command> --remote-config ${config} --session ${session}`,
-    });
-    expect(statSync(config).mode & 0o777).toBe(0o600);
-    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({
-      daemonBaseUrl: `https://mini.tail1.ts.net:7443${GRANT.path}`,
-      daemonAuthToken: GRANT_TOKEN,
-      tenant: 'stim.s',
-      sessionIsolation: 'tenant',
-      runId: 'run-1',
-      leaseId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
-      leaseBackend: 'macos-app',
-      leaseProvider: 'proxy',
-      clientId: 'agent',
-      deviceKey: 'dev.fixture.app.hosted3@4242',
-      platform: 'macos',
+      drivers: ['agent-device'],
+      command: 'stim agent-device <command>',
     });
     expect(workspaceInUse(root, { managedLocks: false, nativeRun: false })).toEqual(['its macOS app runs on mini']);
     expect(spawned.every((cmd) => cmd === 'swift')).toBe(true);
@@ -448,175 +427,11 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
     expect(host.methods.filter((method) => method === 'device-host.reserve')).toHaveLength(1);
     expect(host.offers.at(-1)!.attempt).not.toBe(host.offers[0]!.attempt);
 
-    const calls: string[][] = [];
-    setExecutor({
-      ...getExecutor(),
-      findExecutable: () => '/fake/agent-device',
-      runFile: (file: string, commandArgs: string[]) => {
-        expect(file).toBe('/fake/agent-device');
-        expect(existsSync(config)).toBe(true);
-        expect(host.methods).not.toContain('device-host.stop');
-        calls.push(commandArgs);
-        if (commandArgs[0] === 'connection' && !commandArgs.includes('--session')) {
-          throw new Error('A leased remote connection needs its session named');
-        }
-        return JSON.stringify({ success: true, data: { connected: true, session, remoteConfig: config } });
-      },
-    });
     await stopMacosApp(root);
-    expect(calls).toEqual([
-      ['connection', 'status', '--session', session, '--json'],
-      ['close', '--remote-config', config, '--session', session, '--json'],
-      ['disconnect', '--session', session, '--json'],
-    ]);
     expect(host.methods).toContain('device-host.stop');
-    expect(existsSync(config)).toBe(false);
     expect(readMacosRecord(root)?.host).toBeUndefined();
     expect(macosAppState(readMacosRecord(root))?.state).toBe('stopped');
   });
-
-  const hostedAgentConnectionCleanupScenarios = [
-    'different config',
-    'disconnected',
-    'unavailable',
-    'close fails',
-    'close timed out',
-    'already closed',
-    'canonical config',
-    'missing config',
-  ];
-  test.each(['custom', 'wrong config', 'wrong session', 'same name'])(
-    'stop checks an explicit session without selecting another workspace: %s',
-    async (scenario) => {
-      host.grant = GRANT;
-      await runMacos(testContext(), root, () => {}, 'mini');
-      const config = agentRemoteConfig(root);
-      const standard = `stim-default-macos-${sha256(Buffer.from(root)).slice(0, 8)}`;
-      const session = scenario === 'same name' ? standard : "--agent's desktop ";
-      const flags = session === standard ? ['--session', standard] : [`--session=${session}`];
-      const otherConfig = join(dir, 'other-config.json');
-      writeFileSync(otherConfig, '{}');
-      vi.stubEnv('AGENT_DEVICE_SESSION', session);
-      const calls: string[][] = [];
-      setExecutor({
-        ...getExecutor(),
-        findExecutable: () => '/fake/agent-device',
-        runFile: (_file: string, args: string[]) => {
-          calls.push(args);
-          const name = args.find((arg) => arg.startsWith('--session='))?.slice('--session='.length) ?? standard;
-          if (args[0] === 'disconnect' && scenario === 'custom')
-            throw new Error('should not leak secret-from-agent-device');
-          return JSON.stringify({
-            success: true,
-            data: {
-              connected: name === session,
-              session: scenario === 'wrong session' ? standard : name,
-              remoteConfig: scenario === 'wrong config' ? otherConfig : config,
-            },
-          });
-        },
-      });
-      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-      await stopMacosApp(root);
-      const owned = scenario === 'custom' || scenario === 'same name';
-      expect(calls).toEqual([
-        ['connection', 'status', '--session', standard, '--json'],
-        ...(session === standard ? [] : [['connection', 'status', ...flags, '--json']]),
-        ...(owned
-          ? [
-              ['close', '--remote-config', config, ...flags, '--json'],
-              ['disconnect', ...flags, '--json'],
-            ]
-          : []),
-      ]);
-      const output = stderr.mock.calls.map(([line]) => line).join('');
-      expect(output).toMatch(
-        scenario === 'custom'
-          ? "agent-device disconnect --session='--agent'\\''s desktop '"
-          : owned
-            ? `closed agent-device connection for ${standard}`
-            : /^$/,
-      );
-      expect(output).not.toContain('secret-from-agent-device');
-      expect(host.methods).toContain('device-host.stop');
-    },
-  );
-
-  test.each(hostedAgentConnectionCleanupScenarios)(
-    'stop cleans up only its own agent connection, best effort: %s',
-    async (scenario) => {
-      host.grant = GRANT;
-      await runMacos(testContext(), root, () => {}, 'mini');
-      const config = agentRemoteConfig(root);
-      const session = `stim-default-macos-${sha256(Buffer.from(root)).slice(0, 8)}`;
-      const otherConfig = join(dir, 'other-config.json');
-      if (scenario === 'canonical config') symlinkSync(config, otherConfig);
-      else writeFileSync(otherConfig, '{}');
-      if (scenario === 'missing config') rmSync(config);
-      const calls: string[][] = [];
-      const closeFails = scenario === 'close fails' || scenario === 'close timed out';
-      const cleansUp = closeFails || scenario === 'already closed' || scenario === 'canonical config';
-      setExecutor({
-        ...getExecutor(),
-        findExecutable: () => (scenario === 'unavailable' ? null : '/fake/agent-device'),
-        runFile: (file: string, args: string[]) => {
-          expect(file).toBe('/fake/agent-device');
-          expect(host.methods).not.toContain('device-host.stop');
-          expect(existsSync(config)).toBe(scenario !== 'missing config');
-          calls.push(args);
-          if (args[0] === 'close' && (closeFails || scenario === 'already closed')) {
-            const timedOut = scenario === 'close timed out';
-            throw Object.assign(new Error('agent-device close failed'), {
-              status: timedOut ? null : 1,
-              signal: timedOut ? 'SIGKILL' : null,
-              stdout: JSON.stringify({
-                success: false,
-                error: { code: scenario === 'close fails' ? 'COMMAND_FAILED' : 'SESSION_NOT_FOUND' },
-              }),
-            });
-          }
-          return JSON.stringify({
-            success: true,
-            data: {
-              connected: scenario !== 'disconnected',
-              session,
-              remoteConfig: ['different config', 'canonical config'].includes(scenario) ? otherConfig : config,
-            },
-          });
-        },
-      });
-      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-      try {
-        await stopMacosApp(root);
-        expect(calls).toEqual(
-          scenario === 'unavailable' || scenario === 'missing config'
-            ? []
-            : [
-                ['connection', 'status', '--session', session, '--json'],
-                ...(cleansUp
-                  ? [
-                      ['close', '--remote-config', config, '--session', session, '--json'],
-                      ['disconnect', '--session', session, '--json'],
-                    ]
-                  : []),
-              ],
-        );
-        expect(stderr).toHaveBeenCalledTimes(cleansUp ? 1 : 0);
-        expect(stderr.mock.calls.map(([line]) => line).join('')).toMatch(
-          closeFails
-            ? new RegExp(`agent-device disconnect --session '${session}'`)
-            : cleansUp
-              ? new RegExp(`closed agent-device connection for ${session}`)
-              : /^$/,
-        );
-        expect(host.methods).toContain('device-host.stop');
-        expect(existsSync(config)).toBe(false);
-        expect(readMacosRecord(root)?.host).toBeUndefined();
-      } finally {
-        stderr.mockRestore();
-      }
-    },
-  );
 
   describe('macos.remote placement', () => {
     const configure = (macos: Record<string, unknown>) =>
@@ -818,8 +633,10 @@ chmodSync(join(app, 'Contents', 'MacOS', 'Game'), 0o755);
     const payload = JSON.parse(lines[0]!);
     expect(payload.agentDevice).toEqual({ stateDir: workspaceAgentDeviceDir(root) });
     for (const offer of host.offers) expect(offer).not.toHaveProperty('arguments');
-    expect(payload.host).toMatchObject({ machine: 'mini', agent: { driver: 'agent-device' } });
-    expect(lines[0]).not.toContain(GRANT_TOKEN);
+    expect(payload.host).toMatchObject({
+      machine: 'mini',
+      agent: { driver: 'agent-device', command: 'stim agent-device <command>' },
+    });
   });
 
   test('hosted macOS output stays untouched when agentDriver resolves to argent', async () => {

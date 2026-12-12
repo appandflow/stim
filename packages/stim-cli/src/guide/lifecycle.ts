@@ -4,23 +4,12 @@ import { WATCH_CPU_STEP_PERCENT, WATCH_LOAD_STEP_PER_CORE, WATCH_MEMORY_STEP_MB 
 import type { GuideTopic } from './types.ts';
 
 const HOSTED_RECORDING = (noun: 'simulator' | 'emulator') => `\
-agent-device record start [path] --remote-config <file> records the ${noun};
-record stop downloads the video to path, or ./recording-<time>.mp4, on this
-machine. The host writes it only in a private directory for the session in its
-temporary directory and deletes the files after the download, on stim stop or session teardown and
-when its daemon restarts.${
-  noun === 'simulator'
-    ? `
-The host stops the recorder before it parks or deletes the simulator, and a
-stim-server that restarts stops a recorder its previous run left.`
-    : ''
-}
-One recording runs per session; a second start, a host output
-path, record inside batch and a record stop from another agent-device session
-are refused. The host stops a recording after 10 minutes; a record stop within
-the next 15 minutes downloads it. A finished recording over 512 MiB is deleted
-instead. A host whose Stim predates hosted recording refuses
-record.`;
+stim agent-device record start [path] (or stim argent screen-recording-start --output [path])
+records the ${noun}; record stop (or screen-recording-stop) returns the video over RPC and writes
+it to path, or ./recording.mp4, on this machine. The host writes recordings only in a session-private
+temp directory and deletes the temp file after returning it and on session stop. One recording runs
+per session; a second start, a host output path, or record inside batch are refused. Artifacts
+exceeding the 8 MiB RPC transfer limit are deleted and refused.`;
 
 const HOSTED_COMMANDS = (noun: 'simulator' | 'emulator') => `\
 Any agent-device command and flag passes on this one hosted ${noun} except
@@ -34,12 +23,11 @@ agent-device's client-side commands.
 Refused inputs: host paths, launch inputs, client-chosen Metro addresses,
 save-script, device or OS selection, recording repair flags and fullscreen
 screenshots. Stim's Metro bridge already points the app at this machine's Metro.
-Guarded commands: open and close take app ids only; screenshot and record use
-remote destinations; push takes <bundle id> <inline JSON object>; perf allows
-only frames and memory sample; settings
-refuses host macOS permissions and takes app ids only; artifacts takes no
-provider session id and lists only this session's artifacts. Both machines
-need agent-device 0.21.30 or later; an older host reports driver: none.`;
+Guarded commands: open and close take app ids only; screenshot and record transfer
+artifacts back to the client; push takes <bundle id> <inline JSON object>; perf allows
+only frames and memory sample; settings refuses host macOS permissions and takes app
+ids only; artifacts takes no arguments. The hosting Mac needs agent-device 0.21.30
+or later (or @swmansion/argent for stim argent); the client needs neither installed locally.`;
 
 const lifecycle: GuideTopic = {
   summary:
@@ -876,49 +864,25 @@ arrive through local Metro.
 
 AGENT CONTROL
 
-Set hosting.agentDriver to agent-device on the hosting Mac. Both machines need
-agent-device 0.21.30 or later. The host starts one loopback daemon per installed Android session. Its policy allows
-only the exact ledger-owned emulator serial and denies device shutdown.
-The host verifies the policy digest and android-instance backend before granting
-control. A missing binary or unsupported policy reports driver: none;
-the host's notice explains unavailable control.
-
-On a local: machine, daemonBaseUrl is http://127.0.0.1:<port> of this
-workspace's Metro supervisor, which carries each request to the host over its
-own authenticated device-host connection (device-host.agent.link). It works
-for Debug runs while stim start runs; Release runs report driver: none.
-
-android.host.agent in stim status --json provides driver, remoteConfig and
-command, never its token. Each slot has a separate 0600 file under the workspace
-state directory at hosted-android/<slot>/agent-device-remote.json. stim agent-device passes that file itself:
+Set hosting.agentDriver to auto, agent-device, or argent on the hosting Mac.
+Commands mirror directly over stim-server's authenticated device-host RPC
+connection (device-host.agent.exec), working identically over Tailscale and
+local: LAN with no remote-config file, bearer token, or local driver binary
+required on the client:
 
   stim agent-device open <packageId>
   stim agent-device snapshot
   stim agent-device click <ref>
-  stim agent-device screenshot
+  stim agent-device screenshot ./shot.png
+  stim argent describe
 
-Underneath, the command shape is agent-device <command> --remote-config <file>. Open leases
-the emulator automatically with android-instance, the proxy provider and this
-session's tenant. devices is permitted for the client's open flow; inventory
-contains only this emulator. Never use its serial with a local agent-device.
+android.host.agent in stim status --json provides driver, drivers and command.
+The host verifies ownership and the exact ledger-owned emulator serial, isolates
+each session's state directory, pins the serial (and ARGENT_ALLOWED_DEVICES for
+argent), and kills any running child process on disconnect, stop, or revocation.
 ${HOSTED_COMMANDS('emulator')}
-Uploads and other serials in commands, flags, inputs, nested batches or lease
-requests are refused. Ambient client paths and owner fields are stripped; the
-host pins platform, serial, tenant, runId, clientId, deviceKey and backend.
-Screenshots use only remote artifacts.
 
 ${HOSTED_RECORDING('emulator')}
-
-Stop closes the agent-device connection of the session \`stim agent-device\` names
-by default (end one you named with \`--session\` yourself) and removes the slot file only
-once the host confirms stop or revocation. Reinstall, stop, revocation and server
-close stop the daemon before native work or device deletion. An unresolved
-proxy, daemon or helper retains the child-aware daemon claim and refuses
-replacement or deletion, including after a server restart. Agent-device uses
-one-shot Android snapshots without helper adb forwards; teardown stops its
-snapshot and IME helper processes only on the pinned serial. Helper APKs remain
-on the owned emulator until Stim deletes it. A daemon exit rotates only that
-session's grant; rerun stim android to refresh its config.
 
 Stim Desktop and the phone app view and control the emulator through this
 machine's local stim-server relay, with an "on <machine>" label. Turn on Serve to
@@ -1199,63 +1163,32 @@ entries may be unavailable. JavaScript logs arrive through Metro.
 
 AGENT CONTROL
 
-On the hosting Mac, set hosting.agentDriver to agent-device. Both machines need
-agent-device 0.21.30 or later (the policy, command list and remote-config contract). The host
-starts one loopback daemon per installed iOS session under a child-aware
-ownership claim. Its daemon policy pins exactly that simulator UDID and denies
-shutdown. Stop, close, revocation, reinstall and graceful server close end its
-daemon and grant. A server crash can leave detached daemon processes and claims;
-restart alone does not prove they stopped. A daemon exit restarts only that
-session and rotates its grant; rerun stim ios to reattach and refresh the config.
-An unresolved proxy or daemon retains its claim and blocks reinstall and native
-teardown; clear a named claim only after proving its owner and child are gone.
-
-On a local: machine, daemonBaseUrl is http://127.0.0.1:<port> of this
-workspace's Metro supervisor, which carries each request to the host over its
-own authenticated device-host connection (device-host.agent.link). It works
-for Debug runs while stim start runs; Release runs report driver: none.
-
-The client writes a separate 0600 remote-config file for each workspace slot.
-Status prints agent: <command>; ios.host.agent in --json carries driver,
-remoteConfig and command, never the token. stim agent-device passes that file itself:
+On the hosting Mac, set hosting.agentDriver to auto, agent-device, or argent.
+Commands mirror directly over stim-server's authenticated device-host RPC
+connection (device-host.agent.exec), working identically over Tailscale and
+local: LAN with no remote-config file, bearer token, or local driver binary
+required on the client:
 
   stim agent-device open <bundleId>
   stim agent-device snapshot
   stim agent-device click <ref>
-  stim agent-device screenshot
+  stim agent-device screenshot ./shot.png
+  stim argent describe
 
-Underneath, the command shape is agent-device <command> --remote-config <file>. Open leases
-the simulator automatically with ios-instance and the proxy provider, scoped
-to this session's tenant. Close releases it; Stim still owns the simulator.
-The config names daemonBaseUrl, daemonAuthToken, tenant, sessionIsolation,
-runId, clientId, deviceKey, leaseBackend, leaseProvider and platform; it carries
-no preallocated leaseId. stim stop closes the agent-device connection of the default session name
-(not one you named with \`--session\`) and removes that slot's config after the host confirms stop or revocation.
-The host stops the session daemon and identity-checked agent-device runners
-targeting its exact simulator UDID before deleting the simulator, even without close.
+Status prints agent: <command>; ios.host.agent in --json carries driver, drivers
+and command. On every call, the host re-verifies session ownership and the exact
+ledger-owned simulator UDID, runs the driver in a session-private state directory
+pinned to that UDID (policy.json for agent-device; ARGENT_SIMULATOR_WATCH_UDIDS
+and ARGENT_ALLOWED_DEVICES for argent), and kills active child processes on
+disconnect, stop, or revocation.
 
 ${HOSTED_COMMANDS('simulator')}
-These inspect, interact with or record the simulator and installed apps. devices lists only the
-session's simulator, filtered by the daemon policy. Its device claims are session-local and record / as the workspace;
-a host-side agent-device using the same simulator is not visible to the hosted daemon.
-Client device selectors are stripped and requests are pinned to iOS and that
-UDID; an explicitly named foreign UDID is refused. Selecting another device,
-erase and uploads are refused. The agent cannot enumerate other host devices
-or write host files. Ambient client fields (cwd,
-stateDir, config and remoteConfig) are stripped, including inside batch steps.
-Host paths and launch inputs (--out, baseline, launchConsole, developerDir,
-installSource and similar fields) are refused, including inside batch steps.
-Only agent-device's generated screenshot temp artifact is accepted and returned
-to the client; arbitrary host screenshot destinations are refused. Runtime
-hints are refused and only reporting/artifact metadata passes through.
 
 ${HOSTED_RECORDING('simulator')}
 
-If hosting.agentDriver is none or the driver cannot enforce its policy, agent reports
-{ driver: 'none', setting: 'hosting.agentDriver' }. A run whose host disables
-the driver prints a notice; plain status also names the host setting when
-agent control is unavailable. Update the host and check its setting and
-agent-device installation. No other simulator becomes reachable.
+If hosting.agentDriver is none or no permitted driver is installed on the host,
+agent reports { driver: 'none', setting: 'hosting.agentDriver' }. No other
+simulator becomes reachable.
 
 Stim Desktop and the phone app view and control the simulator through this
 machine's stim-server relay, with an "on <machine>" label. Turn on Allow connections

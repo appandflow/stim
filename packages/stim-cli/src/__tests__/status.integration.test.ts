@@ -1876,8 +1876,7 @@ test.each([
     },
     agent: {
       driver: 'agent-device',
-      remoteConfig: '/tmp/hosted-ios.json',
-      command: 'agent-device <command> --remote-config /tmp/hosted-ios.json',
+      command: 'stim agent-device',
     },
   });
   const payload = await runStatusJson();
@@ -1892,7 +1891,7 @@ test.each([
     host: {
       machine: 'mini',
       state: 'ready',
-      agent: { driver: 'agent-device', remoteConfig: '/tmp/hosted-ios.json' },
+      agent: { driver: 'agent-device', command: 'stim agent-device' },
     },
   });
   expect((environment.slots ?? []).filter((entry: { slot: string }) => entry.slot === slot)).toHaveLength(
@@ -1904,7 +1903,7 @@ test.each([
   const plain = (await runStatus()).join('\n');
   expect(plain).toContain('iOS 27.0) on mini (auto: load 3.1/core here)');
   expect(ios.host).toMatchObject({ selected: 'auto', reason: 'load 3.1/core here' });
-  expect(plain).toContain('agent: agent-device <command> --remote-config /tmp/hosted-ios.json');
+  expect(plain).toContain('agent: stim agent-device');
   expect(plain.includes(state === 'unknown' ? 'UDID-ABC' : 'stim-projA')).toBe(state !== 'Shutdown');
 });
 
@@ -1935,8 +1934,7 @@ test.each([
       },
       agent: {
         driver: 'agent-device',
-        remoteConfig: '/tmp/hosted-android.json',
-        command: 'agent-device <command> --remote-config /tmp/hosted-android.json',
+        command: 'stim agent-device',
       },
     });
     const payload = await runStatusJson();
@@ -1952,7 +1950,7 @@ test.each([
         machine: 'mini',
         state: 'ready',
         device: { name: 'pixel_7 (API 30)', api: 30 },
-        agent: { driver: 'agent-device', remoteConfig: '/tmp/hosted-android.json' },
+        agent: { driver: 'agent-device', command: 'stim agent-device' },
       },
     });
     expect(environment.slots ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ slot: 'default' })]));
@@ -1960,7 +1958,7 @@ test.each([
     expect(plain).toContain(`pixel_7 (API 30) on mini${selected === 'auto' ? ' (auto: load 3.1/core here)' : ''}`);
     expect(android.host.selected).toBe(selected);
     expect(android.host.reason).toBe(selected === 'auto' ? 'load 3.1/core here' : undefined);
-    expect(plain).toContain('agent: agent-device <command> --remote-config /tmp/hosted-android.json');
+    expect(plain).toContain('agent: stim agent-device');
     for (const output of [JSON.stringify(payload), plain]) {
       expect(output).not.toContain('stim-private-host');
       expect(output).not.toContain('emulator-5554');

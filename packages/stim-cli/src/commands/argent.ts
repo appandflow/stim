@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { constants } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import chalk from 'chalk';
 import { argentHomeDir, argentLinkConfigPath } from '@stim-cli/agent-driver-argent/call-log';
 import type { ArgentPlan, ArgentRefusal } from '@stim-cli/agent-driver-argent/plan';
@@ -271,7 +271,7 @@ function publish(params: PresencePublishParams): Promise<boolean> {
 
 interface ArgentExit {
   code: number | null;
-  signal: NodeJS.Signals | null;
+  signal: string | null;
 }
 
 async function spawnArgent(invocation: ArgentInvocation, args: string[], env: NodeJS.ProcessEnv): Promise<ArgentExit> {
@@ -336,6 +336,132 @@ function writeArgentAgentLog(
   writer.close();
 }
 
+function exitCodeFromSignal(signal: string | null): number {
+  if (!signal) return 1;
+  const sig = Object.entries(constants.signals).find(([name]) => name === signal)?.[1];
+  return sig !== undefined ? 128 + sig : 1;
+}
+
+async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): Promise<void> {
+  const { device } = plan;
+  if (!device.machine || !device.session) {
+    return refuse(
+      {
+        code: 'STIM_NO_DEVICE',
+        message: 'This hosted session is missing its machine or session identifier.',
+        remedy: `Rerun \`stim ${device.platform} --remote <machine>\` to establish the hosted session.`,
+      },
+      json,
+    );
+  }
+  const { prepareHostedArgentClientArgs } = await import('@stim-cli/agent-driver-argent/plan');
+  const { rememberHostedRecordingDest, runHostedAgentExec, takeHostedRecordingDest, writeArtifactFile } =
+    await import('../device-host/hosted-agent.ts');
+
+  const prepared = prepareHostedArgentClientArgs(plan);
+  const platform = device.platform;
+  const target: Omit<PresencePublishParams, 'command' | 'phase'> | null =
+    (platform === 'ios' || platform === 'android') && COMMAND_NAME.test(plan.tool)
+      ? {
+          workspace: root,
+          platform,
+          ...(device.slot === 'default' ? {} : { slot: device.slot }),
+        }
+      : null;
+
+  const startedAt = Date.now();
+  const started = target ? publish({ ...target, command: plan.tool, phase: 'start' }) : null;
+  const cancellation = new AbortController();
+  const onSignal = () => cancellation.abort();
+  const signalNames = ['SIGINT', ...FORWARDED_SIGNALS] as const;
+  for (const sig of signalNames) process.on(sig, onSignal);
+
+  let exit: ArgentExit = { code: 1, signal: null };
+  let failed = true;
+  try {
+    let result;
+    try {
+      result = await runHostedAgentExec({
+        machine: device.machine,
+        session: device.session,
+        driver: 'argent',
+        args: prepared.args,
+        ...(prepared.artifact?.ext ? { artifactExt: prepared.artifact.ext } : {}),
+        signal: cancellation.signal,
+      });
+    } catch (error) {
+      const code =
+        error instanceof Error && 'code' in error && typeof error.code === 'string' && error.code.startsWith('STIM_')
+          ? error.code
+          : 'STIM_HOSTING_REFUSED';
+      const remedy =
+        error instanceof Error && 'remedy' in error && typeof error.remedy === 'string'
+          ? error.remedy
+          : 'Check the hosting Mac connection with `stim doctor` and retry.';
+      return refuse({ code, message: error instanceof Error ? error.message : String(error), remedy }, json);
+    }
+
+    if (result.refusal) return refuse(result.refusal, json);
+
+    if (result.stdout) {
+      process.stdout.on('error', () => {});
+      process.stdout.write(result.stdout);
+    }
+    if (result.stderr) {
+      process.stderr.on('error', () => {});
+      process.stderr.write(result.stderr);
+    }
+
+    exit = { code: result.code, signal: result.signal };
+    failed = exit.code !== 0 || exit.signal !== null;
+
+    if (!failed && prepared.artifact?.kind === 'record-start') {
+      const ext = prepared.artifact.ext ?? '.mp4';
+      const dest = resolvePath(prepared.artifact.destPath ?? `recording${ext}`);
+      rememberHostedRecordingDest(root, device.session, 'argent', dest);
+    }
+
+    if (result.artifact) {
+      const ext = result.artifact.ext ?? prepared.artifact?.ext ?? '.bin';
+      const dest =
+        prepared.artifact?.kind === 'record-stop'
+          ? (takeHostedRecordingDest(root, device.session, 'argent') ??
+            resolvePath(prepared.artifact.destPath ?? `recording${ext}`))
+          : resolvePath(prepared.artifact?.destPath ?? `screenshot${ext}`);
+      try {
+        writeArtifactFile(dest, result.artifact.base64);
+      } catch (error) {
+        return refuse(
+          {
+            code: 'STIM_IO_ERROR',
+            message: `Could not write hosted artifact to ${dest}: ${error instanceof Error ? error.message : String(error)}`,
+            remedy: 'Check directory permissions and free disk space, then retry.',
+          },
+          json,
+        );
+      }
+    } else if (prepared.artifact?.kind === 'record-stop') {
+      takeHostedRecordingDest(root, device.session, 'argent');
+    }
+
+    process.exitCode = result.signal ? exitCodeFromSignal(result.signal) : (result.code ?? 1);
+  } finally {
+    for (const sig of signalNames) process.off(sig, onSignal);
+    const finishedAt = Date.now();
+    let publishedEnd = false;
+    if (target) {
+      await started;
+      publishedEnd = await publish({
+        ...target,
+        command: plan.tool,
+        phase: 'end',
+        ...(!failed && plan.gesture ? { gesture: plan.gesture } : {}),
+      });
+    }
+    writeArgentAgentLog(root, plan, device.session, startedAt, finishedAt, exit, publishedEnd);
+  }
+}
+
 async function runArgent(argv: string[]): Promise<void> {
   const json = argv.includes('--json');
   const { argentArgs, argentHelpOrVersion, planArgent } = await import('@stim-cli/agent-driver-argent/plan');
@@ -351,18 +477,12 @@ async function runArgent(argv: string[]): Promise<void> {
     const invocation = resolveArgentInvocation(process.env, { projectRoot: process.cwd() });
     if (!invocation) return refuse(missingArgentRefusal(), json);
     const exit = await spawnArgent(invocation, helpOrVersion.args, process.env);
-    process.exitCode = exit.signal ? 128 + (constants.signals[exit.signal] ?? 0) : (exit.code ?? 1);
+    process.exitCode = exit.signal ? exitCodeFromSignal(exit.signal) : (exit.code ?? 1);
     return;
   }
 
   const root = await findCommandWorkspaceAsync(process.cwd(), repoRootAsync, (line) => console.error(line));
   if (!root) return refuseNoProject({ json });
-
-  const invocation = resolveArgentInvocation(process.env, { projectRoot: root });
-  if (!invocation) return refuse(missingArgentRefusal(), json);
-
-  const linkRefusal = remoteLinkRefusal(process.env);
-  if (linkRefusal) return refuse(linkRefusal, json);
 
   let project = getProject(root);
   let state = readWorkspaceState(root);
@@ -373,6 +493,16 @@ async function runArgent(argv: string[]): Promise<void> {
       : { androidEnv: applyAndroidAdbEnv(process.env, androidAdbProbe) };
   let plan = planArgent(await resolveWorkspaceDevices(root, project, state, androidDiscoveryOpts), argv);
   if ('refusal' in plan) return refuse(plan.refusal, json);
+
+  if (plan.device.kind === 'hosted') {
+    return runHostedArgent(root, plan, json);
+  }
+
+  const invocation = resolveArgentInvocation(process.env, { projectRoot: root });
+  if (!invocation) return refuse(missingArgentRefusal(), json);
+
+  const linkRefusal = remoteLinkRefusal(process.env);
+  if (linkRefusal) return refuse(linkRefusal, json);
 
   const androidAdb = plan.device.platform === 'android' ? androidAdbProbe : null;
   if (androidAdb && 'refusal' in androidAdb) return refuse(androidAdb.refusal, json);
@@ -406,7 +536,7 @@ async function runArgent(argv: string[]): Promise<void> {
 
   const platform = plan.device.platform;
   const target: Omit<PresencePublishParams, 'command' | 'phase'> | null =
-    platform !== 'web' && COMMAND_NAME.test(plan.tool)
+    (platform === 'ios' || platform === 'android') && COMMAND_NAME.test(plan.tool)
       ? {
           workspace: root,
           platform,
@@ -422,7 +552,7 @@ async function runArgent(argv: string[]): Promise<void> {
   try {
     exit = await spawnArgent(invocation, built.args, childEnv);
     failed = exit.code !== 0 || exit.signal !== null;
-    process.exitCode = exit.signal ? 128 + (constants.signals[exit.signal] ?? 0) : (exit.code ?? 1);
+    process.exitCode = exit.signal ? exitCodeFromSignal(exit.signal) : (exit.code ?? 1);
   } finally {
     const finishedAt = Date.now();
     let publishedEnd = false;

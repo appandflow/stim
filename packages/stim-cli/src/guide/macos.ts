@@ -198,20 +198,20 @@ here. Placement and failure reasons are in build logs.
 
 AGENT ACTIONS
 
-After a local stim macos launch, use the printed agent-device command. If
-LaunchServices has not listed the app yet, wait before opening it. To assemble
-the command, use agentDevice.stateDir and the isolated bundleId from the launch
-or status JSON.
+After a local or --remote stim macos launch, drive the app with stim agent-device.
+If LaunchServices has not listed a local app yet, wait before opening it.
 
-For every local action, set AGENT_DEVICE_MACOS_APP_BACKEND=native to avoid
-XCTest. Use the same AGENT_DEVICE_STATE_DIR and any --session throughout:
+stim agent-device automatically sets AGENT_DEVICE_MACOS_APP_BACKEND=native (to
+avoid XCTest), AGENT_DEVICE_STATE_DIR, --platform macos, --surface app, and the
+workspace's isolated bundleId, and auto-reopens the session when needed:
 
-  AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='<stateDir>' agent-device open <bundleId> --platform macos --surface app --foreground
-  AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='<stateDir>' agent-device click <ref> --settle
+  stim agent-device open --foreground
+  stim agent-device snapshot -i
+  stim agent-device click <ref> --settle
   stim logs --source agent
 
-For a --remote launch, use the command and connection settings in ON ANOTHER
-MAC below.
+For a --remote launch, stim agent-device routes over stim-server RPC without
+requiring agent-device locally (see ON ANOTHER MAC below).
 
 Stim reads agent-device's recorded app-scoped actions and failures into the
 workspace's agent feed (stim logs --source agent, Desktop and the phone viewer),
@@ -313,29 +313,24 @@ bundleId, agent } and the session state (stim guide facts status). Run stim
 macos --remote <machine> to launch a stopped app again, or stim stop to clear or
 reconcile the placement. While a placement is recorded, gc treats the workspace
 as in use. agent says how a coding agent drives the app: { driver: "none",
-setting: "hosting.agentDriver" } until the hosting Mac's owner sets that setting
-there, or { driver: "agent-device", remoteConfig, command }. remoteConfig is a
-mode 0600 file in the workspace directory that holds the credential. Use the
-command Stim prints with its workspace-specific --session and --remote-config.
-Never print the config file.
+setting: "hosting.agentDriver" } until the hosting Mac's owner sets
+hosting.agentDriver to auto or agent-device, or { driver, drivers, command }.
+No local remote-config file or local agent-device installation is needed.
 
-Start with agent-device open <bundleId> --remote-config <path> --session <name>,
-using macos.host.bundleId and the name in the reported command. The lease allows
-open, close, snapshot, wait, find, get, is, click, fill, press, type, focus,
-scroll, screenshot and batch on that app only; the agent-device on this Mac must
-know the macos-app lease backend. Anything else, including longpress, swipe,
-back and the other gestures (those in guide lifecycle are for hosted iOS and
-Android), is refused with an agent-device UNAUTHORIZED error
-whose details.reason is STIM_AGENT_REQUEST_REFUSED; do not retry it. click <ref>
---button secondary reaches agent-device, but its native macOS backend answers
-UNSUPPORTED_OPERATION, so a hosted macOS app has no right click yet.
+Drive the hosted macOS app directly with stim agent-device (it routes over
+device-host.agent.exec RPC on both Tailscale and LAN):
 
-stop, worktree remove and gc close and disconnect the printed session name and
-any AGENT_DEVICE_SESSION in their environment, when agent-device reports it uses
-this remote config. Use the same agent-device state directory you used to
-connect. If you used another name, set AGENT_DEVICE_SESSION=<your-name> when
-stopping, or run agent-device disconnect --session <your-name> yourself. Stim
-deletes the config file when the host confirms stop or revocation.
+  stim agent-device open
+  stim agent-device snapshot -i
+  stim agent-device click <ref>
+  stim agent-device screenshot ./shot.png
+
+Hosted macOS allows open, close, snapshot, wait, find, get, is, click, fill,
+press, type, focus, scroll, screenshot and batch on the workspace's isolated
+bundleId only. Hosted argent is refused on macOS until Argent's macOS helper
+aligns with Stim's supervisor. click <ref> --button secondary reaches
+agent-device, but its native macOS backend answers UNSUPPORTED_OPERATION, so a
+hosted macOS app has no right click yet.
 
 For screenshots and scrolling while a hosted app's window is being shared on
 macOS 27, use agent-device 0.21.37 or later on the hosting Mac. Earlier versions
@@ -344,12 +339,10 @@ screenshot is only 132x40 pixels, update agent-device on the host
 (https://github.com/callstack/agent-device/releases/tag/v0.21.37).
 
 An SSH script such as mini-desktop.sh maps to: build and launch, stim macos
---remote <mac>; shot, click, key and type, agent-device screenshot, click,
-press and type with the reported --remote-config and --session; rclick,
-unavailable; quit, stim stop; clean, stim worktree remove from the worktree
-root; its concurrent slots, concurrency.maxMacosApps and concurrency.maxDevices
-on the host. The agent-device commands work once the host's agent field names
-agent-device.
+--remote <mac>; shot, click, key and type, stim agent-device screenshot, click,
+press and type; rclick, unavailable; quit, stim stop; clean, stim worktree
+remove from the worktree root; its concurrent slots, concurrency.maxMacosApps
+and concurrency.maxDevices on the host.
 
 DESKTOP DOGFOOD
 

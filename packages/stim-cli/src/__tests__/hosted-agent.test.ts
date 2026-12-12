@@ -2,22 +2,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DeviceHostMachineCredential } from '@stim-cli/core/state';
-import { agentAccess } from '../device-host/hosted-agent.ts';
+import {
+  agentAccess,
+  clearHostedRecordingDest,
+  rememberHostedRecordingDest,
+  takeHostedRecordingDest,
+  writeArtifactFile,
+} from '../device-host/hosted-agent.ts';
 
-const SESSION = '12345678-1234-4234-8234-123456789abc';
-const GRANT = {
-  driver: 'agent-device',
-  path: `/device-host/agent/${SESSION}/`,
-  token: 's'.repeat(43),
-  scope: SESSION,
-  lease: {
-    tenant: `stim.${SESSION}`,
-    runId: SESSION,
-    clientId: 'agent',
-    backend: 'ios-instance',
-    deviceKey: 'ios:mobile:12345678-1234-1234-1234-123456789ABC',
-  },
-};
 const LOCAL: DeviceHostMachineCredential = {
   machine: 'local:10.0.0.92',
   transport: 'local',
@@ -28,45 +20,78 @@ const LOCAL: DeviceHostMachineCredential = {
   deviceId: 'client',
 };
 
+const TAILSCALE: DeviceHostMachineCredential = {
+  ...LOCAL,
+  machine: 'tailscale:mac-mini',
+  transport: 'tailscale',
+  address: 'mac-mini.example.ts.net',
+};
+
+let home: string;
 let dir: string;
 beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'stim-hosted-agent-home-'));
   dir = mkdtempSync(join(tmpdir(), 'stim-hosted-agent-'));
+  vi.stubEnv('STIM_HOME', home);
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-test('a local network machine is reached only through the loopback relay port', async () => {
-  const notes: string[] = [];
-  const access = await agentAccess(join(dir, 'agent.json'), LOCAL, GRANT, (line) => notes.push(line), 'ios', 51234);
-  expect(access).toMatchObject({ driver: 'agent-device' });
-  if (!('remoteConfig' in access)) throw new Error('no remote config');
-  expect(JSON.parse(readFileSync(access.remoteConfig, 'utf8'))).toMatchObject({
-    daemonBaseUrl: `http://127.0.0.1:51234/device-host/agent/${SESSION}/`,
-    daemonAuthToken: GRANT.token,
-  });
-  expect(notes).toEqual([]);
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true });
 });
 
-test('a local network machine without a relay gets no agent control and the reason', async () => {
-  const notes: string[] = [];
-  const reason =
-    'The Metro supervisor does not relay agent control to local:10.0.0.92. Run stim stop; stim start, then retry.';
-  expect(await agentAccess(join(dir, 'agent.json'), LOCAL, GRANT, (line) => notes.push(line), 'ios', reason)).toEqual({
-    driver: 'none',
-    setting: 'hosting.agentDriver',
-  });
-  expect(notes).toEqual([reason]);
-  expect(existsSync(join(dir, 'agent-device-remote.json'))).toBe(false);
+test('hosted agent access works identically on local LAN and Tailscale over RPC without writing remoteConfig files', () => {
+  for (const cred of [LOCAL, TAILSCALE]) {
+    const notes: string[] = [];
+    expect(agentAccess(cred, { driver: 'agent-device', drivers: ['agent-device'] }, (l) => notes.push(l))).toEqual({
+      driver: 'agent-device',
+      drivers: ['agent-device'],
+      command: 'stim agent-device <command>',
+    });
+    expect(notes).toEqual([]);
+
+    expect(agentAccess(cred, { driver: 'auto', drivers: ['agent-device', 'argent'] }, (l) => notes.push(l))).toEqual({
+      driver: 'auto',
+      drivers: ['agent-device', 'argent'],
+      command: 'stim agent-device <command>',
+    });
+
+    expect(agentAccess(cred, { driver: 'argent', drivers: ['argent'] }, (l) => notes.push(l), 'ios')).toEqual({
+      driver: 'argent',
+      drivers: ['argent'],
+      command: 'stim argent <tool>',
+    });
+  }
 });
 
-test('a host with no driver names its setting once and writes no remote config', async () => {
+test('a host with driver none names hosting.agentDriver and reports setting', () => {
   const notes: string[] = [];
-  const file = join(dir, 'agent-device-remote.json');
-  expect(await agentAccess(file, LOCAL, { driver: 'none' }, (line) => notes.push(line), 'ios')).toEqual({
+  expect(agentAccess(LOCAL, { driver: 'none' }, (line) => notes.push(line))).toEqual({
     driver: 'none',
     setting: 'hosting.agentDriver',
   });
   expect(notes).toHaveLength(1);
   expect(notes[0]).toContain(LOCAL.machine);
   expect(notes[0]).toContain('hosting.agentDriver');
-  expect(existsSync(file)).toBe(false);
+});
+
+test('writeArtifactFile writes decoded artifact bytes atomically and creates parent directories', () => {
+  const dest = join(dir, 'nested', 'proof', 'screen.png');
+  const bytes = Buffer.from('PNG_DATA_123');
+  const written = writeArtifactFile(dest, bytes.toString('base64'));
+  expect(written).toBe(bytes.length);
+  expect(readFileSync(dest)).toEqual(bytes);
+});
+
+test('tracks and clears hosted recording destinations per workspace and session', () => {
+  const root = join(dir, 'worktree');
+  const session = '12345678-1234-1234-1234-123456789abc';
+  rememberHostedRecordingDest(root, session, 'agent-device', '/tmp/out.mp4');
+  expect(takeHostedRecordingDest(root, session, 'agent-device')).toBe('/tmp/out.mp4');
+  expect(takeHostedRecordingDest(root, session, 'agent-device')).toBeNull();
+
+  rememberHostedRecordingDest(root, session, 'argent', '/tmp/rec.mp4');
+  clearHostedRecordingDest(root, session);
+  expect(takeHostedRecordingDest(root, session, 'argent')).toBeNull();
+  expect(existsSync(join(dir, 'agent-device-remote.json'))).toBe(false);
 });

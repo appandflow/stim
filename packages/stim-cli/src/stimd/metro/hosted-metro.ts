@@ -11,12 +11,10 @@ import {
   type HostedMetroLinks,
   isJsonObject,
   reversePorts,
-  parseMachine,
   type WorkspaceState,
 } from '@stim-cli/core/state';
 import { updateWorkspaceState, updateWorkspaceStateAsync } from '../../workspace/workspace-state.ts';
 import { probeHostedSession } from '../../device-host/hosted-client.ts';
-import { openAgentRelay } from './agent-relay.ts';
 import { openMetroLinks, type MetroLinkPool } from './metro-links.ts';
 import { watchWorkspaceState } from '../../workspace/workspace-state-watch.ts';
 
@@ -149,40 +147,25 @@ export function watchHostedMetro(
     for (const session of actions.open) {
       const request = requests[session]!;
       active[session] = request;
-      const relay =
-        parseMachine(request.machine)?.transport === 'local'
-          ? openAgentRelay({ machine: request.machine, session, port: hostedMetroLinks(state)[session]?.agentPort })
-          : null;
-      let agentPort: number | undefined;
-      const listening = relay ? relay.port.then((port) => void (agentPort = port)).catch(() => {}) : Promise.resolve();
       let ready = false;
       const pool = openMetroLinks({
         machine: request.machine,
         session,
         metroPort,
-        onReady: async () => {
+        onReady: () => {
           ready = true;
-          await listening;
-          if (active[session] === request && ready)
-            publish(session, { id: request.id, processToken, ready: true, ...(agentPort ? { agentPort } : {}) });
+          if (active[session] === request && ready) publish(session, { id: request.id, processToken, ready: true });
         },
         onLost: () => {
           ready = false;
-          if (active[session] === request)
-            publish(session, { id: request.id, processToken, ...(agentPort ? { agentPort } : {}) });
+          if (active[session] === request) publish(session, { id: request.id, processToken });
         },
         onError: (message) => {
           ready = false;
-          if (active[session] === request)
-            publish(session, { id: request.id, processToken, error: message, ...(agentPort ? { agentPort } : {}) });
+          if (active[session] === request) publish(session, { id: request.id, processToken, error: message });
         },
       });
-      pools.set(session, {
-        close: () => {
-          pool.close();
-          relay?.close();
-        },
-      });
+      pools.set(session, pool);
     }
     const wanted = new Map<string, { machine: string; session: string; port: number }>();
     for (const placement of placements)

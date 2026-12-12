@@ -1,5 +1,4 @@
 import chalk from 'chalk';
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -156,6 +155,7 @@ async function testPlugin(given: string, cwd: string, context: StimContext): Pro
     PATH: join(scratch, 'bin'),
     STIM_HOME: join(scratch, 'stim-home'),
     STIM_AGENT_DEVICE_BIN: unusable,
+    STIM_ARGENT_BIN: unusable,
   };
   try {
     for (const kind of tested) {
@@ -168,8 +168,7 @@ async function testPlugin(given: string, cwd: string, context: StimContext): Pro
                 reference,
                 baseDir: cwd,
                 ...(builtinPlugin(reference) ? { id: reference.slice('builtin:'.length) } : {}),
-                unavailableInput: { env, stateDir: join(scratch, 'driver'), claimRoot: join(scratch, 'driver.claims') },
-                app: { client: 'stim-plugin-test', session: randomUUID(), bundleId: 'dev.stim.plugin-test', pid: 1 },
+                env,
               });
       for (const result of results) checks.push({ kind, ...result });
     }
