@@ -1,5 +1,5 @@
 import { configDir } from '@stim-cli/core';
-import { openWorkspaceLogs } from '../engine/logs.ts';
+import { hasWorkspaceLogs, openWorkspaceLogs } from '../engine/logs.ts';
 import { followAgentActions } from '../devices/agent-actions-follow.ts';
 import { parseDeviceSlotOption } from '../devices/device-slots.ts';
 import chalk from 'chalk';
@@ -25,7 +25,6 @@ import {
   compileGrep,
   fileSizes,
   followLogs,
-  logFiles,
   parseSince,
   queryLogs,
   recordMatches,
@@ -145,7 +144,7 @@ function registeredDescendantWithLogs(root: string): string | null {
   const candidates = Object.keys(loadConfig()?.projects ?? {}).flatMap((path) => {
     try {
       const canonical = realpathSync(path);
-      return logFiles(workspaceLogsDir(canonical)).length > 0 ? [canonical] : [];
+      return hasWorkspaceLogs(canonical) ? [canonical] : [];
     } catch {
       return [];
     }
@@ -153,8 +152,8 @@ function registeredDescendantWithLogs(root: string): string | null {
   return nearestRegisteredLogsProject(root, [...new Set(candidates)]);
 }
 
-function requireLogsWorkspace(root: string, dir: string): void {
-  if (logFiles(dir).length > 0) return;
+function requireLogsWorkspace(root: string): void {
+  if (hasWorkspaceLogs(root)) return;
   const descendant = registeredDescendantWithLogs(root);
   const remedy = descendant
     ? ` The nearest registered app with logs is ${descendant}; run this command from there.`
@@ -229,7 +228,7 @@ const logsOp: Op = defineOp({
 
     const { sources, minLevel, tail } = validateOptions(opts);
 
-    requireLogsWorkspace(root, dir);
+    requireLogsWorkspace(root);
     recordWorkspaceUse(root);
 
     const query = {

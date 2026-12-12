@@ -335,6 +335,22 @@ describe('hosted Windows app', () => {
     expect(next.host?.session).not.toBe(first.host?.session);
     expect(host.methods).not.toContain('device-host.offer');
   });
+
+  test('stim logs reads the worker after a silent build with no local logs', async () => {
+    await run('mini');
+    expect(coreState.logFiles(workspaceLogsDir(root))).toEqual([]);
+    host.logs.push({ ts: Date.now(), src: 'client', platform: 'windows', level: 'info', msg: 'worker output' });
+    const cwd = process.cwd();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    process.chdir(root);
+    try {
+      await runCli(logsOp, ['--json'], { version: '9.9.9' });
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(log.mock.calls.map(([line]) => JSON.parse(line).msg)).toEqual(['worker output']);
+    expect(coreState.logFiles(workspaceLogsDir(root))).toContain('windows-host.ndjson');
+  });
 });
 
 test('a Windows client uploads the staged runtime, follows a cursor and stops the recorded session', async () => {
