@@ -2,9 +2,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findTailscale } from '@stim-cli/transport-tailscale';
+import { createPairingToken } from '../src/registry.ts';
 import { serve, type NetThread } from '../src/cli.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
 import { createTailnet } from '../src/tailnet-helper.ts';
+import { noiseConnect } from './noise-client.ts';
 
 const toolchain: { env: NodeJS.ProcessEnv } = vi.hoisted(() => ({ env: {} }));
 
@@ -84,13 +86,13 @@ test('a request tailscale serve forwarded loads the transport for this run, and 
   });
   await server.ready;
   const port = server.addresses[0]?.port;
-  const session = '11111111-1111-4111-8111-111111111111';
-  await fetch(`http://127.0.0.1:${port}/device-host/agent/${session}/rpc`, {
-    method: 'POST',
-    body: '{}',
-    headers: { 'x-forwarded-for': '100.64.0.2', authorization: 'Bearer nothing' },
+  const { token } = createPairingToken();
+  const client = await noiseConnect(`ws://127.0.0.1:${port}`, {
+    secret: token,
+    headers: { 'x-forwarded-for': '100.64.0.2' },
   });
-  expect(tailnet.current()).not.toBeNull();
+  client.socket.close();
+  await vi.waitFor(() => expect(tailnet.current()).not.toBeNull());
   await vi.waitFor(() => expect(server?.addresses).toContainEqual({ host: '::1', port }));
   expect(existsSync(join(state, 'server', 'tailnet.json'))).toBe(false);
 });

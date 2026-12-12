@@ -84,11 +84,12 @@ test('plugin list names the bundled plugins and a cache provider it cannot load'
   const { payload, exitCode } = await stim(['list', '--json'], app);
   expect(exitCode).toBe(0);
   expect(payload).toEqual({
-    api: { 'cache-provider': 1, transport: 1, 'agent-driver': 1, project: 3 },
+    api: { 'cache-provider': 1, transport: 1, 'agent-driver': 2, project: 3 },
     plugins: [
       expect.objectContaining({ name: 'builtin:local', kinds: { transport: 1 }, accepted: true }),
       expect.objectContaining({ name: 'builtin:tailscale', kinds: { transport: 1 }, accepted: true }),
-      expect.objectContaining({ name: 'builtin:agent-device', kinds: { 'agent-driver': 1 }, accepted: true }),
+      expect.objectContaining({ name: 'builtin:agent-device', kinds: { 'agent-driver': 2 }, accepted: true }),
+      expect.objectContaining({ name: 'builtin:argent', kinds: { 'agent-driver': 2 }, accepted: true }),
       {
         name: 'missing-provider',
         source: 'project',
@@ -117,6 +118,7 @@ test('a project plugin with no entry module is listed, tested and reported from 
   expect(payload).toEqual({
     api: expect.any(Object),
     plugins: [
+      expect.objectContaining({ source: 'builtin' }),
       expect.objectContaining({ source: 'builtin' }),
       expect.objectContaining({ source: 'builtin' }),
       expect.objectContaining({ source: 'builtin' }),
@@ -346,7 +348,13 @@ test('a plugin under test sees only its scratch environment, and its output neve
   expect(JSON.parse(run.stdout)).toMatchObject({ reference: 'noisy-fixture', passed: true });
   expect(run.stderr).toContain('noisy-fixture loaded');
   const seen = JSON.parse(/noisy-fixture env (\{.*\})/.exec(run.stderr)?.[1] ?? '{}');
-  expect(Object.keys(seen).toSorted()).toEqual(['HOME', 'PATH', 'STIM_AGENT_DEVICE_BIN', 'STIM_HOME']);
+  expect(Object.keys(seen).toSorted()).toEqual([
+    'HOME',
+    'PATH',
+    'STIM_AGENT_DEVICE_BIN',
+    'STIM_ARGENT_BIN',
+    'STIM_HOME',
+  ]);
   for (const value of Object.values(seen)) expect(value).toContain(join(scratchRoot, 'stim-plugin-test-'));
 });
 

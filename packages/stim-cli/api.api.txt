@@ -16,7 +16,7 @@
 [*] declare const LOG_SOURCES: readonly ["metro", "client", "device", "build", "agent", "maintenance", "placement"];
 [*] declare const PLACEMENT_DECISIONS: readonly ["here", "offloaded", "fell-back"];
 [*] declare const RUN_OP_WIRE: 1;
-[*] declare const STIM_API_VERSION: 2;
+[*] declare const STIM_API_VERSION: 3;
 [*] declare const WATCHMAN_KIND;
 [*] declare const WEB_PAGE_STATES: readonly ["loading", "loaded", "failed"];
 [*] declare const WEB_VIEWPORTS: readonly ["desktop", "phone"];
@@ -646,18 +646,6 @@
 [*] interface HelloHost { @@2 accessibility: boolean;
 [*] interface HelloHost { @@2 name: string;
 [*] interface HelloHost { @@2 screenRecording: boolean;
-[*] interface HostedAgentIssuedGrant {
-[*] interface HostedAgentIssuedGrant { @@1 driver: string;
-[*] interface HostedAgentIssuedGrant { @@1 lease?: HostedAgentLease;
-[*] interface HostedAgentIssuedGrant { @@1 path: string;
-[*] interface HostedAgentIssuedGrant { @@1 scope: string;
-[*] interface HostedAgentIssuedGrant { @@1 token: string;
-[*] interface HostedAgentLease {
-[*] interface HostedAgentLease { @@1 backend?: "ios-instance" | "android-instance";
-[*] interface HostedAgentLease { @@1 clientId: string;
-[*] interface HostedAgentLease { @@1 deviceKey: string;
-[*] interface HostedAgentLease { @@1 runId: string;
-[*] interface HostedAgentLease { @@1 tenant: string;
 [*] interface HostedAndroidChoice {
 [*] interface HostedAndroidChoice { @@1 architecture: "arm64-v8a" | "x86_64";
 [*] interface HostedAndroidChoice { @@1 deviceProfile: string;
@@ -1699,10 +1687,13 @@
 [*] type HostedAgentAccess = { @branch1 @@0 } | {
 [*] type HostedAgentAccess = { @branch1 @@1 command: string;
 [*] type HostedAgentAccess = { @branch1 @@1 driver: string;
-[*] type HostedAgentAccess = { @branch1 @@1 remoteConfig: string;
+[*] type HostedAgentAccess = { @branch1 @@1 drivers?: string[];
+[*] type HostedAgentDriverId = string;
 [*] type HostedAgentGrant = {
 [*] type HostedAgentGrant = { @@1 driver: "none";
-[*] type HostedAgentGrant = { @branch1 @@0 } | HostedAgentIssuedGrant;
+[*] type HostedAgentGrant = { @branch1 @@0 } | {
+[*] type HostedAgentGrant = { @branch1 @@1 driver: HostedAgentDriverId;
+[*] type HostedAgentGrant = { @branch1 @@1 drivers?: HostedAgentDriverId[];
 [*] type HostedAndroidStatus = {
 [*] type HostedAndroidStatus = { @@1 agent: HostedAgentAccess;
 [*] type HostedAndroidStatus = { @@1 device: {

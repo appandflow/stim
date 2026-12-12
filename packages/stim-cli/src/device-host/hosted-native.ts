@@ -1,10 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { workspaceDir } from '../workspace/paths.ts';
 import { phaseLine } from '../command-output.ts';
-import { agentAccess, removeAgentAccess } from './hosted-agent.ts';
-import { closeAgentConnection } from './agent-connection.ts';
-import { hostedAgentSessionName } from '../hosted-names.ts';
+import { agentAccess, clearHostedRecordingDest } from './hosted-agent.ts';
 import { randomUUID } from 'node:crypto';
 import type { BuildHandoff } from '../offload/client.ts';
 import { pullHostedNativeLogs } from './hosted-logs.ts';
@@ -50,7 +46,7 @@ import {
   type HostConnection,
   type HostedSession,
 } from './hosted-client.ts';
-import { requestHostedMetro, closeHostedMetro, hostedAgentPort, requireHostedMetro } from './metro-request.ts';
+import { requestHostedMetro, closeHostedMetro, requireHostedMetro } from './metro-request.ts';
 import { writeHostedNative } from '../workspace/placement-state.ts';
 import { requireReverseLinks, syncHostedReverses } from './reverse.ts';
 import { readWorkspaceState, withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
@@ -73,12 +69,6 @@ export interface HostedNativeTarget {
   selection?: { selected: string; reason?: string };
   installImage?: string;
 }
-
-export const androidAgentRemoteConfig = (root: string, slot: string): string =>
-  join(workspaceDir(root), 'hosted-android', slot, 'agent-device-remote.json');
-
-export const iosAgentRemoteConfig = (root: string, slot: string): string =>
-  join(workspaceDir(root), 'hosted-ios', slot, 'agent-device-remote.json');
 
 export function prepareHostedNative(
   machine: string,
@@ -477,17 +467,7 @@ async function placeHostedNativeOnce(
     if (typeof delivery.notice === 'string') note(delivery.notice);
     placement = {
       ...placement,
-      agent: await agentAccess(
-        platform === 'ios' ? iosAgentRemoteConfig(root, slot) : androidAgentRemoteConfig(root, slot),
-        host.credential,
-        delivery.agent,
-        note,
-        platform,
-        mode !== 'development'
-          ? undefined
-          : (hostedAgentPort(root, session.id) ??
-              `The Metro supervisor has no agent relay ready for ${host.machine}. Rerun this command; if it persists, run stim stop; stim start, then retry.`),
-      ),
+      agent: agentAccess(host.credential, delivery.agent, note, platform),
     };
     return {
       placement,
@@ -517,8 +497,6 @@ export async function stopHostedNative(
       failures.push(unreadableHostedNative(name, platform));
       continue;
     }
-    if (placement.agent.driver === 'agent-device')
-      closeAgentConnection(placement.agent.remoteConfig, hostedAgentSessionName(root, platform, name));
     let host: HostConnection | undefined;
     const cancel = () => host?.connection.close();
     signal?.addEventListener('abort', cancel, { once: true });
@@ -567,9 +545,7 @@ export async function stopHostedNative(
     try {
       await closeHostedMetro(root, placement.session, signal);
       signal?.throwIfAborted();
-      await removeAgentAccess(
-        platform === 'ios' ? iosAgentRemoteConfig(root, name) : androidAgentRemoteConfig(root, name),
-      );
+      clearHostedRecordingDest(root, placement.session);
       await withWorkspaceStateLockAsync(root, () => writeHostedNative(root, name, null, platform), signal);
     } catch (error) {
       signal?.throwIfAborted();

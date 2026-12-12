@@ -1,10 +1,17 @@
+import { extname } from 'node:path';
+import type { HostedAgentTarget } from '@stim-cli/agent-driver';
+
 export interface ArgentWorkspaceDevice {
-  platform: 'ios' | 'android' | 'web';
+  platform: 'ios' | 'android' | 'macos' | 'web';
   slot: string;
   kind: 'owned' | 'physical' | 'hosted' | 'eas';
   id: string | null;
   name: string | null;
   avdName?: string;
+  bundleId?: string;
+  machine?: string;
+  session?: string;
+  agent?: { driver: 'none'; setting: 'hosting.agentDriver' } | { driver: string; drivers?: string[]; command: string };
 }
 
 export interface ArgentRefusal {
@@ -33,6 +40,25 @@ export interface ArgentPlan {
 export interface ArgentBuiltArgs {
   args: string[];
   deviceId: string;
+}
+
+export interface ArgentClientArtifact {
+  kind: 'screenshot' | 'record-start' | 'record-stop';
+  destPath: string | null;
+  ext?: string;
+}
+
+export type HostedArgentArtifactOp =
+  | { kind: 'screenshot'; tempPath: string; ext: string }
+  | { kind: 'record-start'; ext: string }
+  | { kind: 'record-stop'; ext: string };
+
+export interface HostedArgentPlan {
+  tool: string;
+  args: string[];
+  deviceId: string;
+  gesture: ArgentGesture | null;
+  artifactOp: HostedArgentArtifactOp | null;
 }
 
 /** Device-scoped UI, inspection, capture and app tools allowed through `stim argent`. */
@@ -218,6 +244,9 @@ function foreignServerRefusal(flag: string): { refusal: ArgentRefusal } {
 
 function describe(device: ArgentWorkspaceDevice): string {
   if (device.platform === 'web') return 'owned Chrome page';
+  if (device.platform === 'macos') {
+    return device.kind === 'hosted' ? 'hosted macOS app' : `macOS app ${device.bundleId ?? device.id ?? ''}`.trim();
+  }
   const what =
     device.kind === 'eas'
       ? 'EAS Simulator session'
@@ -235,6 +264,7 @@ interface ParsedInvocation {
   rest: string[];
   namedDeviceIds: string[];
   rawPayload: Record<string, unknown>;
+  rawPayloads: Record<string, unknown>[];
   flagValues: Record<string, unknown>;
   helpRequested: boolean;
 }
@@ -249,6 +279,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
   const rest: string[] = [];
   const namedDeviceIds: string[] = [];
   let rawPayload: Record<string, unknown> = {};
+  const rawPayloads: Record<string, unknown>[] = [];
   const flagValues: Record<string, unknown> = {};
   let helpRequested = false;
 
@@ -420,6 +451,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
         namedDeviceIds.push(val);
       }
       rawPayload = parsed;
+      rawPayloads.push(parsed);
       splitEntries.push({ kind: 'passthrough', args: ['--args', raw] });
       continue;
     }
@@ -532,7 +564,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
     rest.push(arg);
   }
 
-  return { tool, stimFlags, rest, namedDeviceIds, rawPayload, flagValues, helpRequested };
+  return { tool, stimFlags, rest, namedDeviceIds, rawPayload, rawPayloads, flagValues, helpRequested };
 }
 
 function checkToolSafety(tool: string): ArgentRefusal | null {
@@ -632,8 +664,8 @@ export function planArgent(
   if (platform === 'macos') {
     return refusal(
       'STIM_BAD_ARG',
-      "stim argent drives this workspace's iOS and Android devices, not macOS apps.",
-      'Use `agent-device` for macOS apps (see `stim guide macos`).',
+      "stim argent drives this workspace's iOS and Android devices, not macOS apps (hosted macOS is not supported until Argent's macOS helper aligns with Stim's supervisor).",
+      'Use `stim agent-device` for macOS apps (see `stim guide macos`).',
     );
   }
   if (platform === 'web') {
@@ -652,7 +684,7 @@ export function planArgent(
   }
 
   const where = slot === 'default' ? '' : ` in slot ${slot}`;
-  const mobileDevices = devices.filter((device) => device.platform !== 'web');
+  const mobileDevices = devices.filter((device) => device.platform === 'ios' || device.platform === 'android');
   const listed = mobileDevices.map(describe).join(', ') || 'none';
   const inSlot = mobileDevices.filter((device) => device.slot === slot);
   let candidates = platform ? inSlot.filter((device) => device.platform === platform) : inSlot;
@@ -677,7 +709,7 @@ export function planArgent(
       } else {
         return refusal(
           'STIM_BAD_ARG',
-          `${named} is not a device of this workspace${where}; stim argent drives only its own local devices (${listed}).`,
+          `${named} is not a device of this workspace${where}; stim argent drives only its own devices (${listed}).`,
           'Leave out --udid and --device-id: stim argent selects the workspace device itself. Use --slot or --platform to pick another of its devices.',
         );
       }
@@ -685,6 +717,14 @@ export function planArgent(
   }
 
   if (!candidates.length) {
+    const hasOnlyMacos = !platform && devices.length > 0 && devices.every((device) => device.platform === 'macos');
+    if (hasOnlyMacos) {
+      return refusal(
+        'STIM_BAD_ARG',
+        "stim argent drives this workspace's iOS and Android devices, not macOS apps (hosted macOS is not supported until Argent's macOS helper aligns with Stim's supervisor).",
+        'Use `stim agent-device` for macOS apps (see `stim guide macos`).',
+      );
+    }
     const hasOnlyWeb = devices.some((device) => device.platform === 'web');
     return refusal(
       'STIM_NO_DEVICE',
@@ -708,11 +748,11 @@ export function planArgent(
     return refusal('STIM_NO_DEVICE', 'This workspace has no device to drive.', 'Run `stim ios|android` first.');
   }
 
-  if (device.kind === 'hosted' || device.kind === 'eas') {
+  if (device.kind === 'eas') {
     return refusal(
       'STIM_NO_DEVICE',
-      `stim argent drives only local iOS and Android devices, not this workspace's ${describe(device)}.`,
-      'Use `stim agent-device` to drive a hosted or EAS Simulator session (see `stim guide agent device`).',
+      `stim argent drives local and Stim-hosted iOS and Android devices, not this workspace's ${describe(device)}.`,
+      'Use `stim agent-device` to drive an EAS Simulator session (see `stim guide agent device`).',
     );
   }
 
@@ -731,11 +771,18 @@ export function planArgent(
  */
 export function argentArgs(plan: ArgentPlan): ArgentBuiltArgs | { refusal: ArgentRefusal } {
   const { device } = plan;
-  if (device.kind === 'hosted' || device.kind === 'eas') {
+  if (device.kind === 'eas') {
     return refusal(
       'STIM_NO_DEVICE',
-      `stim argent drives only local iOS and Android devices, not this workspace's ${describe(device)}.`,
-      'Use `stim agent-device` to drive a hosted or EAS Simulator session (see `stim guide agent device`).',
+      `stim argent drives local and Stim-hosted iOS and Android devices, not this workspace's ${describe(device)}.`,
+      'Use `stim agent-device` to drive an EAS Simulator session (see `stim guide agent device`).',
+    );
+  }
+  if (device.kind === 'hosted') {
+    return refusal(
+      'STIM_BAD_ARG',
+      'Hosted stim argent invocations run over stim-server RPC, not local argentArgs.',
+      'Route hosted invocations through device-host.agent.exec.',
     );
   }
   if (device.id === null) {
@@ -756,5 +803,284 @@ export function argentArgs(plan: ArgentPlan): ArgentBuiltArgs | { refusal: Argen
   return {
     args: ['run', plan.tool, '--udid', device.id, ...plan.args],
     deviceId: device.id,
+  };
+}
+
+const OUTPUT_PATH_FLAGS = ['--out', '--output', '--outputPath', '--output-path'] as const;
+const OUTPUT_JSON_KEYS = ['out', 'output', 'outputPath'] as const;
+const HOSTED_REFUSED_ARGENT_BASE_FLAGS = [
+  ...OUTPUT_PATH_FLAGS,
+  '--baseline',
+  '--baselinePath',
+  '--baseline-path',
+  '--currentPath',
+  '--current-path',
+  '--path',
+  '--file',
+] as const;
+const HOSTED_REFUSED_ARGENT_FLAGS = [
+  ...HOSTED_REFUSED_ARGENT_BASE_FLAGS,
+  ...HOSTED_REFUSED_ARGENT_BASE_FLAGS.map((flag) => `${flag}-json`),
+] as const;
+const HOSTED_REFUSED_ARGENT_JSON_KEYS = [
+  ...OUTPUT_JSON_KEYS,
+  'baseline',
+  'baselinePath',
+  'currentPath',
+  'path',
+  'file',
+] as const;
+const SAFE_EXT = /^\.[A-Za-z0-9]{1,8}$/;
+
+function safeExt(pathOrExt: string | undefined, fallback: string): string {
+  if (!pathOrExt) return fallback;
+  const ext = SAFE_EXT.test(pathOrExt) ? pathOrExt : extname(pathOrExt);
+  return SAFE_EXT.test(ext) ? ext.toLowerCase() : fallback;
+}
+
+function agentDeviceStopCommand(agentSession?: string): string {
+  return agentSession && agentSession !== 'stim-hosted'
+    ? `stim agent-device record stop --session ${agentSession}`
+    : 'stim agent-device record stop';
+}
+
+/**
+ * Extracts local output artifact paths on the client side before sending `args` to `device-host.agent.exec`.
+ */
+export function prepareHostedArgentClientArgs(plan: ArgentPlan): {
+  args: string[];
+  artifact: ArgentClientArtifact | null;
+} {
+  const { tool } = plan;
+  const parsedInvocation = parseInvocation([tool, ...plan.args]);
+  const helpRequested = !('refusal' in parsedInvocation) && parsedInvocation.helpRequested;
+  if (
+    helpRequested ||
+    (tool !== 'screenshot' && tool !== 'screen-recording-start' && tool !== 'screen-recording-stop')
+  ) {
+    return { args: [tool, ...plan.args], artifact: null };
+  }
+
+  const out: string[] = [];
+  let destPath: string | null = null;
+  for (let i = 0; i < plan.args.length; i++) {
+    const arg = plan.args[i];
+    if (arg === undefined) continue;
+    const outputFlag = matchFlag(arg, OUTPUT_PATH_FLAGS);
+    if (outputFlag) {
+      const value = outputFlag.inline !== undefined ? outputFlag.inline : plan.args[++i];
+      if (value) destPath = value;
+      continue;
+    }
+    if (arg === '--args' || arg.startsWith('--args=')) {
+      const inline = arg.startsWith('--args=') ? arg.slice('--args='.length) : undefined;
+      const raw = inline !== undefined ? inline : plan.args[++i];
+      if (raw !== undefined) {
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          if (isPlainObject(parsed)) {
+            const next = { ...parsed };
+            let stripped = false;
+            for (const key of OUTPUT_JSON_KEYS) {
+              if (typeof next[key] === 'string' && next[key].trim() !== '') {
+                destPath = next[key];
+                delete next[key];
+                stripped = true;
+              }
+            }
+            if (stripped) {
+              if (Object.keys(next).length > 0) out.push('--args', JSON.stringify(next));
+              continue;
+            }
+          }
+        } catch {}
+        out.push('--args', raw);
+      }
+      continue;
+    }
+    out.push(arg);
+  }
+
+  if (tool === 'screenshot') {
+    return {
+      args: [tool, ...out],
+      artifact: { kind: 'screenshot', destPath, ext: safeExt(destPath ?? undefined, '.png') },
+    };
+  }
+  if (tool === 'screen-recording-start') {
+    return {
+      args: [tool, ...out],
+      artifact: { kind: 'record-start', destPath, ext: safeExt(destPath ?? undefined, '.mp4') },
+    };
+  }
+  return { args: [tool, ...out], artifact: { kind: 'record-stop', destPath } };
+}
+
+/**
+ * Host-side validation and argument construction for `device-host.agent.exec` with `driver: 'argent'`.
+ * Refuses macOS sessions, foreign device selectors, lifecycle/host-wide tools, and host file paths.
+ */
+export function planHostedArgent(
+  target: HostedAgentTarget,
+  rawArgs: readonly string[],
+  options: {
+    artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
+    artifactExt?: string;
+    activeRecording?: { driver?: 'agent-device' | 'argent'; agentSession?: string; ext: string } | null;
+    pendingRecording?: { driver?: 'agent-device' | 'argent'; agentSession?: string; ext: string } | null;
+  },
+): HostedArgentPlan | { refusal: ArgentRefusal } {
+  if (target.platform === 'macos') {
+    return refusal(
+      'STIM_BAD_ARG',
+      "Hosted argent is not supported on macOS until Argent's macOS helper aligns with Stim's supervisor.",
+      'Use `stim agent-device` to drive hosted macOS apps.',
+    );
+  }
+  const deviceId = target.platform === 'ios' ? target.udid : target.serial;
+
+  const parsed = parseInvocation(rawArgs);
+  if ('refusal' in parsed) return parsed;
+  const { tool, stimFlags, rest, namedDeviceIds, rawPayload, rawPayloads, flagValues, helpRequested } = parsed;
+
+  const askedPlatform = stimFlags['--platform'] === 'apple' ? 'ios' : stimFlags['--platform'];
+  if (askedPlatform !== undefined && askedPlatform !== target.platform) {
+    return refusal(
+      'STIM_BAD_ARG',
+      `Refused --platform ${stimFlags['--platform']}: this hosted session targets ${target.platform}.`,
+      `Leave out --platform or pass --platform ${target.platform}.`,
+    );
+  }
+  const foreign = namedDeviceIds.find((id) => id !== deviceId);
+  if (foreign !== undefined) {
+    return refusal(
+      'STIM_BAD_ARG',
+      `${foreign} is not the device of this hosted session.`,
+      'Leave out --udid and --device-id: Stim injects the hosted device automatically.',
+    );
+  }
+  if (!tool) {
+    if (helpRequested) {
+      return {
+        tool: 'help',
+        args: ['run', '--help'],
+        deviceId,
+        gesture: null,
+        artifactOp: null,
+      };
+    }
+    return refusal(
+      'STIM_BAD_ARG',
+      'stim argent requires an Argent tool name.',
+      'Pass an allowed tool name, e.g. `stim argent describe` or `stim argent gesture-tap --x 0.5 --y 0.5`.',
+    );
+  }
+  const unsafe = checkToolSafety(tool);
+  if (unsafe) return { refusal: unsafe };
+  if (tool === 'screenshot-diff') {
+    return refusal(
+      'STIM_BAD_ARG',
+      'Refused screenshot-diff on a hosted device: it reads image paths on the hosting Mac.',
+      'Capture screenshots with `stim argent screenshot --output <local-path>` and diff them locally.',
+    );
+  }
+
+  for (const payload of rawPayloads) {
+    for (const key of HOSTED_REFUSED_ARGENT_JSON_KEYS) {
+      if (Object.hasOwn(payload, key)) {
+        return refusal(
+          'STIM_BAD_ARG',
+          `Refused --args.${key}: host file paths are not allowed on a hosted device.`,
+          'Use `stim argent screenshot --output <local-path>` or `stim argent screen-recording-start --output <local-path>` from the client.',
+        );
+      }
+    }
+  }
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i];
+    if (arg === undefined) continue;
+    const refusedFlag = matchFlag(arg, HOSTED_REFUSED_ARGENT_FLAGS);
+    if (refusedFlag) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `Refused ${refusedFlag.flag}: host file paths are not allowed on a hosted device.`,
+        'Pass output paths only through `stim argent screenshot` or `stim argent screen-recording-start` on the client.',
+      );
+    }
+  }
+
+  if (helpRequested) {
+    return {
+      tool,
+      args: ['run', tool, '--help'],
+      deviceId,
+      gesture: null,
+      artifactOp: null,
+    };
+  }
+
+  const finalRest = [...rest];
+  let artifactOp: HostedArgentArtifactOp | null = null;
+  if (tool === 'screenshot') {
+    const ext = safeExt(options.artifactExt, '.png');
+    const tempPath = options.artifactPath('screenshot', ext);
+    finalRest.push('--out', tempPath);
+    artifactOp = { kind: 'screenshot', tempPath, ext };
+  } else if (tool === 'screen-recording-start') {
+    if (options.activeRecording) {
+      const activeDriver = options.activeRecording.driver ?? 'argent';
+      return refusal(
+        'STIM_BAD_ARG',
+        activeDriver === 'argent'
+          ? 'A hosted recording is already running for this session.'
+          : `A hosted recording is already running for this session (via ${activeDriver}).`,
+        activeDriver === 'agent-device'
+          ? `Run \`${agentDeviceStopCommand(options.activeRecording.agentSession)}\` before starting a new recording.`
+          : 'Run `stim argent screen-recording-stop` before starting a new recording.',
+      );
+    }
+    const ext = safeExt(options.artifactExt, '.mp4');
+    artifactOp = { kind: 'record-start', ext };
+  } else if (tool === 'screen-recording-stop') {
+    if (!options.activeRecording) {
+      if (options.pendingRecording) {
+        if (options.pendingRecording.driver && options.pendingRecording.driver !== 'argent') {
+          return refusal(
+            'STIM_BAD_ARG',
+            `An unacknowledged hosted recording awaits download from ${options.pendingRecording.driver}, not argent.`,
+            `Retry \`${agentDeviceStopCommand(options.pendingRecording.agentSession)}\` to download it.`,
+          );
+        }
+        artifactOp = {
+          kind: 'record-stop',
+          ext: options.pendingRecording.ext,
+        };
+      } else {
+        return refusal(
+          'STIM_BAD_ARG',
+          'No recording is currently running for this hosted session.',
+          'Start one first with `stim argent screen-recording-start --output <local-path>`.',
+        );
+      }
+    } else if (options.activeRecording.driver && options.activeRecording.driver !== 'argent') {
+      return refusal(
+        'STIM_BAD_ARG',
+        `The active hosted recording was started with ${options.activeRecording.driver}, not argent.`,
+        `Stop it with \`${agentDeviceStopCommand(options.activeRecording.agentSession)}\`.`,
+      );
+    } else {
+      artifactOp = {
+        kind: 'record-stop',
+        ext: options.activeRecording.ext,
+      };
+    }
+  }
+
+  return {
+    tool,
+    args: ['run', tool, '--udid', deviceId, ...finalRest],
+    deviceId,
+    gesture: extractGesture(tool, rawPayload, flagValues),
+    artifactOp,
   };
 }

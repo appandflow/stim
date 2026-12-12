@@ -1,17 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import {
   hostedMacosBundleId,
   parseHostedMacosDevice,
   validHostedAppArguments,
   type HostedMacosPlacement,
 } from '@stim-cli/core/state';
-import { macosDir } from '../macos/state.ts';
 import { type BuildHandoff } from '../offload/client.ts';
-import { agentAccess, removeAgentAccess } from './hosted-agent.ts';
+import { agentAccess, clearHostedRecordingDest } from './hosted-agent.ts';
 import { phaseLine } from '../command-output.ts';
-import { hostedAgentSessionName } from '../hosted-names.ts';
-import { closeAgentConnection } from './agent-connection.ts';
 import { pullHostedMacosLogs } from './hosted-logs.ts';
 import {
   call,
@@ -35,7 +31,7 @@ import {
 } from './hosted-client.ts';
 import { cancellableSleep } from '../cancellation.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
-import { ambientContext, ambientEnv, ambientWrite } from '@stim-cli/core';
+import { ambientContext, ambientWrite } from '@stim-cli/core';
 export {
   connectHost,
   probeHostedSession as probeHostedMacos,
@@ -44,8 +40,6 @@ export {
 } from './hosted-client.ts';
 
 const HANDOFF_TIMEOUT_MS = 5 * 60_000;
-
-export const agentRemoteConfig = (root: string): string => join(macosDir(root), 'agent-device-remote.json');
 
 export interface HostedMacosRun {
   placement: HostedMacosPlacement;
@@ -200,9 +194,7 @@ export async function placeHostedMacos(
   if (JSON.stringify(appliedArguments) !== JSON.stringify(requestedArguments))
     note(`${host.machine} did not apply macos.arguments. Update stim-server on that host.`);
   if (typeof delivery.notice === 'string') note(delivery.notice);
-  const agent = await agentAccess(agentRemoteConfig(root), host.credential, delivery.agent, note);
-  if (agent.driver === 'agent-device' && 'command' in agent)
-    agent.command += ` --session ${hostedAgentSessionName(root, 'macos', 'default')}`;
+  const agent = agentAccess(host.credential, delivery.agent, note, 'macos');
   return {
     placement: { ...placement, agent },
     launched: delivery.launched === true ? true : 'unverified',
@@ -217,11 +209,6 @@ export async function stopHostedMacos(
   signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted();
-  if (placement.agent.driver === 'agent-device') {
-    const session = ambientEnv().AGENT_DEVICE_SESSION;
-    const standard = hostedAgentSessionName(root, 'macos', 'default');
-    closeAgentConnection(placement.agent.remoteConfig, standard, session);
-  }
   let host: HostConnection | undefined;
   const cancel = () => host?.connection.close();
   signal?.addEventListener('abort', cancel, { once: true });
@@ -248,5 +235,5 @@ export async function stopHostedMacos(
     host?.connection.close();
   }
   signal?.throwIfAborted();
-  await removeAgentAccess(agentRemoteConfig(root));
+  clearHostedRecordingDest(root, placement.session);
 }

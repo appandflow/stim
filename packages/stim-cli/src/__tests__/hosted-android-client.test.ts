@@ -5,16 +5,15 @@ import logsOp from '../commands/logs.ts';
 import { runCli } from '../cli/define-op.ts';
 import { workspaceLogsDir } from '../workspace/paths.ts';
 import { runStop } from '../commands/stop.ts';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deviceHostMachinesFile, type HostedAndroidPlacement } from '@stim-cli/core/state';
-import { getExecutor, setExecutor, resetExecutor } from '../exec.ts';
+import { resetExecutor } from '../exec.ts';
 import { BuildConnection } from '../offload/client.ts';
 import { getConfigPath, getProject, upsertProject } from '../workspace/config.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { prepareHostedAndroid, placeHostedAndroid, stopHostedAndroid } from '../device-host/hosted-android.ts';
-import { androidAgentRemoteConfig } from '../device-host/hosted-native.ts';
 import { readHostedAndroid, writeHostedNative } from '../workspace/placement-state.ts';
 import { runReload } from '../commands/reload.ts';
 
@@ -318,16 +317,7 @@ test('stim logs queries the host for native logs only when device records can be
 
 const grant = () => ({
   driver: 'agent-device',
-  path: `/device-host/agent/${session}/`,
-  token: 's'.repeat(43),
-  scope: session,
-  lease: {
-    tenant: `stim.${session}`,
-    runId: session,
-    clientId: 'agent',
-    backend: 'android-instance',
-    deviceKey: `android:mobile:${device.serial}`,
-  },
+  drivers: ['agent-device'],
 });
 async function deliverAgent(slot = 'default', note: (line: string) => void = () => {}) {
   const target = await prepareHostedAndroid('mini', {});
@@ -343,27 +333,22 @@ async function deliverAgent(slot = 'default', note: (line: string) => void = () 
   });
 }
 
-test('an unavailable Android agent driver reports no driver and removes obsolete credentials', async () => {
+test('an unavailable Android agent driver reports no driver and surfaces the host notice', async () => {
   agentGrant = { driver: 'none' };
-  agentNotice = 'Agent control requires agent-device 0.21.22 or later.';
-  const file = androidAgentRemoteConfig(root, 'default');
-  mkdirSync(join(file, '..'), { recursive: true });
-  writeFileSync(file, '{}');
+  agentNotice = 'Agent control requires agent-device 0.21.30 or later.';
   const notes: string[] = [];
   const run = await deliverAgent('default', (line) => notes.push(line));
-  expect(run.placement.agent.driver).toBe('none');
-  expect(existsSync(file)).toBe(false);
-  expect(notes).toContain('Agent control requires agent-device 0.21.22 or later.');
+  expect(run.placement.agent).toEqual({ driver: 'none', setting: 'hosting.agentDriver' });
+  expect(notes).toContain('Agent control requires agent-device 0.21.30 or later.');
 });
 
-test('an unreachable Android stop retains the slot credential for retry', async () => {
+test('an unreachable Android stop retains the slot placement for retry', async () => {
   agentGrant = grant();
   const run = await deliverAgent();
   writeHostedAndroid(root, 'default', run.placement);
-  setExecutor({ ...getExecutor(), findExecutable: () => null });
   failure = 'closed';
   await expect(stopHostedAndroid(root)).rejects.toThrow('placement is kept');
-  expect(existsSync(androidAgentRemoteConfig(root, 'default'))).toBe(true);
+  expect(readHostedAndroid(root).default?.agent.driver).toBe('agent-device');
 });
 
 const autoPlacement = (localLive = false) =>

@@ -11,7 +11,7 @@ const METRO_RESET = 4410;
  * Carries one TCP stream over a link connection as binary frames, with backpressure both ways. A clean end on either
  * side closes the other cleanly, and a reset resets it. `ended` runs once when `socket` closes.
  */
-export function pipeLink(connection: BuildConnection, socket: Socket, ended: () => void): void {
+function pipeLink(connection: BuildConnection, socket: Socket, ended: () => void): void {
   socket.on('error', () => socket.destroy());
   socket.once('close', (hadError) => {
     ended();

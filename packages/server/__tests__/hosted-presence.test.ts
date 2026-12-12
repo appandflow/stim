@@ -1,5 +1,3 @@
-import { PassThrough, Readable } from 'node:stream';
-import type { ServerResponse } from 'node:http';
 import type { NdjsonRecord } from '@stim-cli/core/state';
 import { HostedPresence } from '../src/hosted-presence.ts';
 import type { PresenceParticipant } from '../src/protocol.ts';
@@ -47,22 +45,18 @@ function fixture() {
     const stop = presence.subscribe(session, (participants) => events.push(participants), screen);
     return { events, stop };
   };
-  const answer = async (session: string, body: unknown) => {
-    const response = new PassThrough() as unknown as ServerResponse;
-    presence.watch(session, response);
-    const done = new Promise((resolve) => (response as unknown as PassThrough).once('finish', resolve));
-    Readable.from([Buffer.from(JSON.stringify(body))]).pipe(response as unknown as PassThrough);
-    await done;
+  const answer = (session: string, body: unknown) => {
+    presence.observeSnapshot(session, JSON.stringify(body));
   };
   return { presence, records, since, seen, answer };
 }
 
 beforeEach(() => vi.useFakeTimers());
 
-test("publishes a session's agent actions, with the outline of a ref from the latest snapshot its route answered", async () => {
+test("publishes a session's agent actions, with the outline of a ref from the latest snapshot its RPC answered", () => {
   const f = fixture();
   const { events } = f.seen(A);
-  await f.answer(A, snapshot);
+  f.answer(A, snapshot);
   f.records[A]!.push(action('press', { ref: 'e19', positionals: ['@e19'], x: 200, y: 800 }));
   vi.advanceTimersByTime(POLL_MS);
   expect(events.at(-1)).toEqual([

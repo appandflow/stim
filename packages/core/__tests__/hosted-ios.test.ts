@@ -35,8 +35,7 @@ test.each([{ machine: '' }, { session: '' }])('unreadable ownership remains disc
 test('agent access survives placement reads and status without a token or local device target', () => {
   const agent = {
     driver: 'agent-device',
-    remoteConfig: '/tmp/remote.json',
-    command: 'agent-device <command> --remote-config /tmp/remote.json',
+    command: 'stim agent-device <command>',
   };
   const parsed = parseHostedIosPlacement({
     ...placement,

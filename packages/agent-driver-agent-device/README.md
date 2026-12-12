@@ -1,15 +1,14 @@
 # @stim-cli/agent-driver-agent-device
 
-The [agent-device](https://github.com/callstack/agent-device) driver
-for stim-server hosted apps, selected on the hosting Mac with
-`hosting.agentDriver: agent-device`. It implements the
-[`@stim-cli/agent-driver`](../agent-driver/README.md) contract.
+The [agent-device](https://github.com/callstack/agent-device) driver for Stim
+local and hosted sessions (iOS, Android, and macOS), enabled on hosting Macs via
+`hosting.agentDriver: auto` or `hosting.agentDriver: agent-device`.
 
-The [stim-server README](../server/README.md#agent-driver-route) describes how
-it starts agent-device, the daemon policy it applies, and how it confines a
-client to one hosted app or device.
-
-`@stim-cli/agent-driver-agent-device/local` exports `agentDeviceLocalDriver`,
-the [local driver](../agent-driver/README.md#local-drivers) Stim reads for the
-agent-device processes `stim status` reports. It imports nothing at run time,
-so Stim loads it without the hosted driver.
+- `@stim-cli/agent-driver-agent-device/plan` exports the pure command planner,
+  local macOS scoping (`--platform macos --surface app` + isolated `bundleId`),
+  and hosted RPC safety policy (`planHostedAgentDevice`, `prepareHostedAgentDeviceClientArgs`).
+- `@stim-cli/agent-driver-agent-device/agent-device-bin` resolves the
+  `agent-device` executable from `STIM_AGENT_DEVICE_BIN` or fixed install folders.
+- `@stim-cli/agent-driver-agent-device/local` exports `agentDeviceLocalDriver`,
+  the [local driver](../agent-driver/README.md#local-drivers) Stim reads for
+  `stim status` and device activity.

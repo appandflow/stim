@@ -234,45 +234,6 @@ export function generateProtocolSchema() {
     }
   }
 
-  // HostedAgentLease stays a flat interface in the frozen public API; the protocol enforces the per-backend deviceKey pattern.
-  if (!transformed.HostedAgentLease?.properties) throw new Error('Expected a HostedAgentLease definition.');
-  {
-    const { backend: _backend, deviceKey, ...otherProperties } = transformed.HostedAgentLease.properties;
-    const baseRequired = (transformed.HostedAgentLease.required ?? []).filter((field) => field !== 'backend');
-    const branch = (properties, extraRequired = []) => ({
-      type: 'object',
-      additionalProperties: false,
-      properties: { ...otherProperties, ...properties },
-      required: [...new Set([...baseRequired, ...extraRequired])].toSorted(),
-    });
-    transformed.HostedAgentLease = {
-      anyOf: [
-        branch(
-          {
-            backend: { type: 'string', const: 'ios-instance' },
-            deviceKey: { ...deviceKey, type: 'string', pattern: '^ios:mobile:[a-fA-F0-9-]{36}$' },
-          },
-          ['backend'],
-        ),
-        branch(
-          {
-            backend: { type: 'string', const: 'android-instance' },
-            deviceKey: { ...deviceKey, type: 'string', pattern: '^android:mobile:emulator-[0-9]+$' },
-          },
-          ['backend'],
-        ),
-        branch({
-          deviceKey: {
-            ...deviceKey,
-            type: 'string',
-            pattern: '^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$',
-          },
-        }),
-      ],
-      ...(transformed.HostedAgentLease.description ? { description: transformed.HostedAgentLease.description } : {}),
-    };
-  }
-
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'Stim server protocol',

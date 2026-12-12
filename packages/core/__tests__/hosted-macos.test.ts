@@ -3,39 +3,94 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { workspaceName } from '../index.ts';
 import { readHostedMacosApp } from '../state/macos.ts';
-import { parseHostedAgentGrant } from '../state/hosted-macos.ts';
+import { parseHostedAgentAccess, parseHostedAgentGrant, parseHostedMacosPlacement } from '../state/hosted-macos.ts';
 
-test('an agent grant is usable only for a driver name, one session route, and a bounded token', () => {
-  const grant = {
-    driver: 'agent-device',
-    path: '/device-host/agent/12345678-1234-1234-1234-123456789abc/',
-    token: 'a'.repeat(43),
-    scope: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
-    lease: { tenant: 'stim.t', runId: 'run-1', clientId: 'agent', deviceKey: 'dev.example.app.hosted1@4242' },
-  };
-  expect(parseHostedAgentGrant(grant)).toEqual(grant);
-  const ios = {
-    ...grant,
-    lease: { ...grant.lease, backend: 'ios-instance', deviceKey: 'ios:mobile:12345678-1234-1234-1234-123456789abc' },
-  };
-  expect(parseHostedAgentGrant(ios)).toEqual(ios);
-  expect(parseHostedAgentGrant({ ...ios, lease: { ...ios.lease, backend: 'macos-app' } })).toBeNull();
-  expect(parseHostedAgentGrant({ ...ios, lease: { ...ios.lease, deviceKey: grant.lease.deviceKey } })).toBeNull();
+test('an agent grant accepts none or a valid driver name with optional drivers list', () => {
   expect(parseHostedAgentGrant({ driver: 'none' })).toEqual({ driver: 'none' });
-  const unleased = { driver: 'argent', path: grant.path, token: grant.token, scope: 'emulator-5554' };
-  expect(parseHostedAgentGrant(unleased)).toEqual(unleased);
+  expect(parseHostedAgentGrant({ driver: 'agent-device' })).toEqual({ driver: 'agent-device' });
+  expect(parseHostedAgentGrant({ driver: 'argent' })).toEqual({ driver: 'argent' });
+  expect(parseHostedAgentGrant({ driver: 'auto', drivers: ['agent-device', 'argent'] })).toEqual({
+    driver: 'auto',
+    drivers: ['agent-device', 'argent'],
+  });
   for (const value of [
-    { driver: 'none', token: grant.token },
-    { ...grant, driver: 'Agent Device' },
-    { ...grant, driver: 'none' },
-    { ...grant, path: '/device-host/agent/../other/' },
-    { ...grant, token: 'short' },
-    { ...grant, extra: true },
-    { ...grant, lease: undefined },
-    { ...grant, lease: { ...grant.lease, deviceKey: 'dev.example.app.hosted1' } },
-    { ...grant, lease: { ...grant.lease, tenant: 'a tenant' } },
+    null,
+    {},
+    { driver: 'none', drivers: ['agent-device'] },
+    { driver: 'Agent Device' },
+    { driver: 'agent-device', extra: true },
+    { driver: 'auto', drivers: [] },
+    { driver: 'auto', drivers: ['none'] },
+    { driver: 'auto', drivers: ['Agent Device'] },
+    { driver: 'agent-device', path: '/device-host/agent/1234/', token: 'a'.repeat(43) },
   ])
     expect(parseHostedAgentGrant(value)).toBeNull();
+});
+
+test('an agent access record accepts none with setting or a driver with command and optional drivers', () => {
+  expect(parseHostedAgentAccess({ driver: 'none', setting: 'hosting.agentDriver' })).toEqual({
+    driver: 'none',
+    setting: 'hosting.agentDriver',
+  });
+  expect(parseHostedAgentAccess({ driver: 'agent-device', command: 'stim agent-device' })).toEqual({
+    driver: 'agent-device',
+    command: 'stim agent-device',
+  });
+  expect(
+    parseHostedAgentAccess({
+      driver: 'auto',
+      drivers: ['agent-device', 'argent'],
+      command: 'stim agent-device',
+    }),
+  ).toEqual({
+    driver: 'auto',
+    drivers: ['agent-device', 'argent'],
+    command: 'stim agent-device',
+  });
+  // Pre-upgrade persisted records with obsolete remoteConfig normalize cleanly by discarding remoteConfig.
+  expect(
+    parseHostedAgentAccess({
+      driver: 'agent-device',
+      command: 'agent-device --remote-config /tmp/cfg.json',
+      remoteConfig: '/tmp/cfg.json',
+    }),
+  ).toEqual({
+    driver: 'agent-device',
+    command: 'agent-device --remote-config /tmp/cfg.json',
+  });
+  expect(
+    parseHostedMacosPlacement({
+      machine: 'tailscale:mac-mini',
+      session: '12345678-1234-1234-1234-123456789abc',
+      appSlot: 2,
+      appAttempt: 'attempt-1',
+      bundleId: 'dev.stim.fixture.hosted2',
+      agent: {
+        driver: 'agent-device',
+        remoteConfig: '/tmp/cfg.json',
+        command: 'agent-device --remote-config /tmp/cfg.json',
+      },
+    }),
+  ).toEqual({
+    machine: 'tailscale:mac-mini',
+    session: '12345678-1234-1234-1234-123456789abc',
+    appSlot: 2,
+    appAttempt: 'attempt-1',
+    bundleId: 'dev.stim.fixture.hosted2',
+    agent: {
+      driver: 'agent-device',
+      command: 'agent-device --remote-config /tmp/cfg.json',
+    },
+  });
+  for (const value of [
+    { driver: 'none', setting: 'other' },
+    { driver: 'agent-device', command: '' },
+    { driver: 'agent-device', command: 'stim agent-device', remoteConfig: 123 },
+    { driver: 'agent-device', command: 'stim agent-device', unexpected: true },
+    { driver: 'auto', drivers: [], command: 'stim agent-device' },
+    { driver: 'Agent Device', command: 'stim agent-device' },
+  ])
+    expect(parseHostedAgentAccess(value)).toBeNull();
 });
 
 describe('hosted macOS app state', () => {

@@ -193,7 +193,9 @@ export const METHODS = [
   'device-host.metro.close',
   'device-host.metro.link',
   'device-host.reverse.set',
-  'device-host.agent.link',
+  'device-host.agent.exec',
+  'device-host.agent.artifact.chunk',
+  'device-host.agent.artifact.ack',
   'device-host.frames.subscribe',
   'device-host.frames.keyframe',
   'device-host.frames.congested',
@@ -283,7 +285,9 @@ export const DEVICE_HOST_METHODS = [
   'device-host.metro.close',
   'device-host.metro.link',
   'device-host.reverse.set',
-  'device-host.agent.link',
+  'device-host.agent.exec',
+  'device-host.agent.artifact.chunk',
+  'device-host.agent.artifact.ack',
   'device-host.frames.subscribe',
   'device-host.frames.keyframe',
   'device-host.frames.congested',
@@ -2363,6 +2367,84 @@ export interface HostedSessionStopResult {
   state: 'stopping' | 'stopped';
 }
 
+/** @maxLength 8192 */
+type AgentExecArg = string;
+
+export interface DeviceHostAgentExecParams {
+  session: string;
+  driver: 'agent-device' | 'argent';
+  /** @maxItems 256 */
+  args: AgentExecArg[];
+  /**
+   * @asType integer
+   * @minimum 1000
+   * @maximum 600000
+   */
+  timeoutMs?: number;
+  /**
+   * Preferred file extension (including leading dot) for commands that produce an output artifact.
+   * @pattern ^\.[A-Za-z0-9]{1,8}$
+   */
+  artifactExt?: string;
+}
+
+export const MAX_HOSTED_AGENT_ARTIFACT_BYTES: number = 512 * 1024 * 1024;
+export const MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES: number = 2 * 1024 * 1024;
+
+export interface DeviceHostAgentArtifact {
+  id: NonEmptyString;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 536870912
+   */
+  bytes: number;
+  sha256: Sha256Hex;
+}
+
+export interface DeviceHostAgentArtifactChunkParams {
+  session: string;
+  id: NonEmptyString;
+  offset: NonNegativeInteger;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 2097152
+   */
+  length: number;
+}
+
+export interface DeviceHostAgentArtifactChunkResult {
+  base64: string;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 2097152
+   */
+  bytes: number;
+  eof: boolean;
+}
+
+export interface DeviceHostAgentArtifactAckParams {
+  session: string;
+  id: NonEmptyString;
+}
+
+export interface DeviceHostAgentRefusal {
+  code: string;
+  message: string;
+  remedy: string;
+}
+
+export interface DeviceHostAgentExecResult {
+  code: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  artifact?: DeviceHostAgentArtifact;
+  refusal?: DeviceHostAgentRefusal;
+}
+
 /** A web share, as `share.list` lists it; never its URL token or password. */
 export interface WebShareRow {
   id: string;
@@ -2519,7 +2601,12 @@ export interface Methods {
     };
     result: { ports: { port: number; workerPort: number }[] };
   };
-  'device-host.agent.link': { params: { session: string }; result: Record<string, never> };
+  'device-host.agent.exec': { params: DeviceHostAgentExecParams; result: DeviceHostAgentExecResult };
+  'device-host.agent.artifact.chunk': {
+    params: DeviceHostAgentArtifactChunkParams;
+    result: DeviceHostAgentArtifactChunkResult;
+  };
+  'device-host.agent.artifact.ack': { params: DeviceHostAgentArtifactAckParams; result: Record<string, never> };
   'device-host.frames.subscribe': {
     params: { session: string; fps?: FrameFps; maxEdge?: FrameEdge; video?: string[]; deviceFrame?: boolean };
     result: FramesSubscribeResult;

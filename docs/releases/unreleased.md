@@ -2,6 +2,8 @@
 
 ## Removed (breaking)
 
+- **agent-driver 2: retired the HTTP proxy `HostedAgentDriver` bridge in favor of `device-host.agent.exec` RPC.** Removed `HostedAgentDriver`, `AgentDriverHost`, `AgentDriverClient`, `HostedAgentIssuedGrant`, `HostedAgentLease`, `device-host.agent.link`, Tailscale/LAN HTTP agent routes, and client `remoteConfig` files for Stim-hosted sessions. `AgentDriverModule` now exports `id`, `platforms`, and `available(env)` for built-in RPC drivers (`agent-device` and `argent`). [#7235](https://github.com/appandflow/stim/issues/7235)
+- **stim 3: simplified `HostedAgentGrant` and `HostedAgentAccess` for hosted RPC execution.** Removed `path`, `token`, `scope`, `lease` from `HostedAgentGrant` and `remoteConfig` from `HostedAgentAccess`; hosted `stim agent-device` and `stim argent` commands mirror directly over `device-host.agent.exec`. [#7235](https://github.com/appandflow/stim/issues/7235)
 - **stim 2: the hosted device request and session types in the `stim` API are unions.** `HostedDeviceOfferRequest`, `HostedDeviceRequest` and `HostedDeviceSession` are now discriminated by `platform`, so a selector that does not belong to a platform (a `systemImage` on an iOS request) no longer type-checks. The wire format is unchanged. [#7209](https://github.com/appandflow/stim/issues/7209)
 
 ## Changed

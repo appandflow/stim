@@ -1,5 +1,3 @@
-import type { ServerResponse } from 'node:http';
-import type { Readable } from 'node:stream';
 import { join } from 'node:path';
 import {
   agentActionGesture,
@@ -11,12 +9,12 @@ import {
   type NdjsonRecord,
 } from '@stim-cli/core/state';
 import { AGENT_COMMAND, hostedPresenceKey, PresenceHub } from './presence.ts';
-import type { PresenceParticipant } from './protocol.ts';
+import type { PresenceGesture, PresenceParticipant } from './protocol.ts';
 
 /** How often a session's agent-device event logs are read while a client follows its presence. */
 const POLL_MS = 250;
-/** The largest agent-device answer read for a snapshot tree. */
-const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
+/** The largest agent-device snapshot stdout parsed into a tree. */
+const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 
 type Viewport = NonNullable<AgentSnapshotTree['viewport']>;
 
@@ -27,9 +25,9 @@ interface Follower {
 }
 
 /**
- * What agents do on the hosted device sessions this host Mac serves: each session's agent-device records, normalized
- * with the latest snapshot its agent route answered, published to the clients that follow the session. A session is
- * followed only while a client subscribes to it, and only by the client that owns it.
+ * What agents do on the hosted device sessions this host Mac serves: actions from `device-host.agent.exec` and each
+ * session's agent-device records, normalized with the latest snapshot tree, published to the clients that follow the
+ * session. A session is followed only while a client subscribes to it, and only by the client that owns it.
  */
 export class HostedPresence {
   private readonly hub = new PresenceHub();
@@ -128,22 +126,17 @@ export class HostedPresence {
     }
   }
 
-  /** Keeps the snapshot tree of a session's agent-route answer, which a later action's point is measured in. */
-  watch(session: string, response: ServerResponse): void {
-    response.once('pipe', (answer: Readable) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      answer.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size <= MAX_ANSWER_BYTES) chunks.push(chunk);
-      });
-      answer.once('end', () => {
-        if (size > MAX_ANSWER_BYTES) return;
-        const text = Buffer.concat(chunks).toString('utf8');
-        const tree = text.includes('"nodes"') ? parseAgentSnapshot(text) : null;
-        if (tree?.nodes.length) this.trees.set(session, tree);
-      });
-    });
+  /** Publishes one hosted RPC agent action directly to subscribers of `session`. */
+  recordAction(session: string, command: string, phase: 'start' | 'end', gesture?: PresenceGesture): void {
+    if (!AGENT_COMMAND.test(command)) return;
+    this.hub.agent(hostedPresenceKey(session), command, phase, gesture);
+  }
+
+  /** Keeps the snapshot tree of a session's snapshot stdout, which a later action's point is measured in. */
+  observeSnapshot(session: string, text: string): void {
+    if (Buffer.byteLength(text, 'utf8') > MAX_SNAPSHOT_BYTES) return;
+    const tree = text.includes('"nodes"') ? parseAgentSnapshot(text) : null;
+    if (tree?.nodes.length) this.trees.set(session, tree);
   }
 
   /** The session ended: drops its snapshot tree. */
