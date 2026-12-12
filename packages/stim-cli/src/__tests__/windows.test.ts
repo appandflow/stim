@@ -136,6 +136,7 @@ describe('resolveWindowsAppPlan', () => {
       ),
     ).toThrow(/unterminated quote/);
 
+    expect(detectWindowsProject(join(dir, 'does-not-exist'), {})).toBe(false);
     expect(() => resolveWindowsAppPlan(root, {}, 'debug')).toThrow(/No Windows desktop app detected/);
   });
 });

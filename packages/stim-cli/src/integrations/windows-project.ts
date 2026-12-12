@@ -80,7 +80,12 @@ function assertInsideRoot(root: string, candidate: string, label: string): strin
 }
 
 function findDotnetProject(root: string): { csproj: string; tfm: string; assemblyName: string } | null {
-  const entries = readdirSync(root, { withFileTypes: true });
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return null;
+  }
   const candidates: string[] = [];
   for (const entry of entries) {
     if (entry.isFile() && entry.name.endsWith('.csproj')) candidates.push(join(root, entry.name));
@@ -93,7 +98,12 @@ function findDotnetProject(root: string): { csproj: string; tfm: string; assembl
     }
   }
   for (const csproj of candidates.toSorted()) {
-    const xml = readFileSync(csproj, 'utf8');
+    let xml: string;
+    try {
+      xml = readFileSync(csproj, 'utf8');
+    } catch {
+      continue;
+    }
     const isExe = /<OutputType>\s*(WinExe|Exe)\s*<\/OutputType>/i.test(xml);
     if (!isExe) continue;
     const tfmMatch = /<TargetFramework>\s*([^<\s]+)\s*<\/TargetFramework>/i.exec(xml);
