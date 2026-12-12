@@ -319,13 +319,15 @@ export class TestRuns {
       child.on('close', async (code, signal) => {
         childExited = true;
         clearTimeout(timeout);
-        if (killTimer) clearTimeout(killTimer);
         jobLog.log('test.job.exit', { job: id, code, signal, stderrTail: stderrTail() });
         const settled = () => {
           groupGone ||= pid === undefined || (winJob ? winJob.drained() : !processGroupAlive(pid));
           return groupGone && (stopped === null || !foreign || foreign.gone());
         };
-        if (!winJob) {
+        if (winJob) {
+          if (killTimer) clearTimeout(killTimer);
+          groupGone = await winJob.waitSettled(host.limits.killGraceMs);
+        } else {
           if (!settled()) cancel('group-outlived-worker');
           const deadline = Date.now() + 2 * host.limits.killGraceMs;
           while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));

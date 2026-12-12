@@ -242,7 +242,7 @@ async function runCommand(
     let gone =
       pid === undefined ||
       (winJob
-        ? winJob.drained()
+        ? await winJob.waitSettled(groupExitBudgetMs(KILL_GRACE_CAP_MS))
         : await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
     if (!winJob && !gone && leader && !context.signal.aborted) {
       gone = await stopGroupLeftovers(leader, groupExitBudgetMs(KILL_GRACE_CAP_MS));

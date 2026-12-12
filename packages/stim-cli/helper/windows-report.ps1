@@ -51,7 +51,7 @@ $start = [System.Diagnostics.ProcessStartInfo]::new()
 $start.FileName = $NodePath
 $start.Arguments = '"' + $EntryPath + '"'
 $start.UseShellExecute = $false
-if ($StartedPath) { [IO.File]::WriteAllText($StartedPath, 'started') }
+if ($StartedPath) { [IO.File]::WriteAllText($StartedPath, 'arming') }
 try {
     $child = [System.Diagnostics.Process]::Start($start)
 } catch {
@@ -59,6 +59,9 @@ try {
         try { [IO.File]::Delete($StartedPath) } catch {}
     }
     throw
+}
+if ($StartedPath) {
+    try { [IO.File]::WriteAllText($StartedPath, [string]$child.Id) } catch {}
 }
 $cancelled = $false
 if ($CancelPath) {
@@ -103,22 +106,30 @@ if ($DrainedPath) {
             }
             if ($inList -le 0) { break }
             $count = [Math]::Min($inList, $maxPids)
-            for ($i = 0; $i -lt $count; $i++) {
-                $p = [Runtime.InteropServices.Marshal]::ReadIntPtr($pidBuf, 8 + $i * [IntPtr]::Size).ToInt64()
-                if ($p -gt 0 -and $p -ne $selfPid) {
-                    # SYNCHRONIZE (0x100000) | PROCESS_QUERY_LIMITED_INFORMATION (0x1000) | PROCESS_TERMINATE (0x1)
-                    $h = $native::OpenProcess(0x00101001, $false, [uint32]$p)
-                    if ($h -ne [IntPtr]::Zero) {
-                        try {
+            $handles = [System.Collections.Generic.List[IntPtr]]::new()
+            try {
+                for ($i = 0; $i -lt $count; $i++) {
+                    $p = [Runtime.InteropServices.Marshal]::ReadIntPtr($pidBuf, 8 + $i * [IntPtr]::Size).ToInt64()
+                    if ($p -gt 0 -and $p -ne $selfPid) {
+                        # SYNCHRONIZE (0x100000) | PROCESS_QUERY_LIMITED_INFORMATION (0x1000) | PROCESS_TERMINATE (0x1)
+                        $h = $native::OpenProcess(0x00101001, $false, [uint32]$p)
+                        if ($h -ne [IntPtr]::Zero) {
                             $inJob = $false
                             if ($native::IsProcessInJob($h, $job, [ref]$inJob) -and $inJob) {
                                 [void]$native::TerminateProcess($h, 1)
-                                [void]$native::WaitForSingleObject($h, 2000)
+                                $handles.Add($h)
+                            } else {
+                                [void]$native::CloseHandle($h)
                             }
-                        } finally {
-                            [void]$native::CloseHandle($h)
                         }
                     }
+                }
+                foreach ($h in $handles) {
+                    [void]$native::WaitForSingleObject($h, 200)
+                }
+            } finally {
+                foreach ($h in $handles) {
+                    [void]$native::CloseHandle($h)
                 }
             }
             [Threading.Thread]::Sleep(25)
