@@ -14,6 +14,8 @@ struct Sidebar: View {
   @ObservedObject private var pairedState = PairedViewState.shared
   @State private var migratedHidden: [String: Bool] = [:]
   @State private var showsViewOptions = false
+  @State private var expandedArchivedGroups: Set<String> = []
+  @FocusState private var sidebarFocused: Bool
   @AppStorage(AppPreferences.Key.expandedProjects) private var expandedProjects = Data()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.tutorialHint) private var tutorialHint
@@ -29,60 +31,96 @@ struct Sidebar: View {
       }
     }
     let rowSelection = listSelection(pages: pages)
-    List(selection: rowSelection) {
-      Section {
-        switch options.grouping {
-        case .project:
-          let trees = store.sidebarTrees(options)
-          ForEach(trees, id: \.summary.project) { tree in
-            let folders = Set(store.environments(in: tree.summary.project).map { $0.names.inCheckout ?? "" })
-            DisclosureGroup(isExpanded: isExpanded(tree)) {
-              ForEach(tree.entries) { entry in
-                EntryRow(
-                  entry: entry, subtitle: nil, showsFolder: folders.count > 1, showsGit: options.showsGitStatus,
-                  selection: rowSelection.wrappedValue, openLogs: openLogs)
+    let visibleItems = visibleSidebarItems(options: options)
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: Space.xxs) {
+          Text(options.grouping == .project ? "Projects" : "Workspaces")
+            .font(.stim(.caption, weight: .semibold))
+            .foregroundStyle(Palette.secondary)
+            .padding(.horizontal, Space.md)
+            .padding(.top, Space.md)
+            .padding(.bottom, Space.xs)
+          switch options.grouping {
+          case .project:
+            let trees = store.sidebarTrees(options)
+            ForEach(trees, id: \.summary.project) { tree in
+              let folders = Set(store.environments(in: tree.summary.project).map { $0.names.inCheckout ?? "" })
+              let expanded = isExpanded(tree)
+              let projectItem = SidebarItem.project(tree.summary.project)
+              SidebarDisclosureRow(
+                isExpanded: expanded,
+                title: store.title(of: tree.summary.project),
+                item: tree.isArchiveOnly ? nil : projectItem,
+                selection: rowSelection.wrappedValue
+              ) {
+                if tree.isArchiveOnly {
+                  Label(store.title(of: tree.summary.project), systemImage: "archivebox")
+                    .font(.stim(.callout, weight: .medium))
+                    .foregroundStyle(Palette.secondary)
+                } else {
+                  ProjectRow(store: store, summary: tree.summary, selected: selection == projectItem)
+                }
               }
-            } label: {
-              if tree.isArchiveOnly {
-                Label(store.title(of: tree.summary.project), systemImage: "archivebox")
-              } else {
-                ProjectRow(store: store, summary: tree.summary, selected: selection == .project(tree.summary.project))
-                  .tutorialGlowInPlace(
-                    tutorialHint, .sidebarRow,
-                    workspaces: isExpanded(tree).wrappedValue
-                      ? [] : store.environments(in: tree.summary.project).map(\.path)
-                  )
-                  .sidebarTag(.project(tree.summary.project), selection: selection)
+              .id(projectItem)
+              .modifier(ProjectRowActions(store: store, summary: tree.summary, enabled: !tree.isArchiveOnly))
+              .tutorialGlowInPlace(
+                tutorialHint, .sidebarRow,
+                workspaces: tree.isArchiveOnly || expanded.wrappedValue
+                  ? [] : store.environments(in: tree.summary.project).map(\.path)
+              )
+              if expanded.wrappedValue {
+                ForEach(tree.entries) { entry in
+                  EntryRow(
+                    entry: entry, subtitle: nil, showsFolder: folders.count > 1, showsGit: options.showsGitStatus,
+                    selection: rowSelection.wrappedValue, indent: SidebarLayout.nestedIndent,
+                    expandedArchivedGroups: $expandedArchivedGroups, openLogs: openLogs)
+                }
               }
             }
+            if trees.isEmpty { emptyText(options).padding(.horizontal, Space.md).padding(.vertical, Space.xs) }
+          case .none:
+            let entries = store.sidebarList(options)
+            ForEach(entries) { entry in
+              let project =
+                if let project = entry.archiveProject { project } else { store.project(ofPath: entry.path) }
+              EntryRow(
+                entry: entry, subtitle: store.title(of: project), showsFolder: true,
+                showsGit: options.showsGitStatus, selection: rowSelection.wrappedValue,
+                expandedArchivedGroups: $expandedArchivedGroups, openLogs: openLogs)
+            }
+            if entries.isEmpty { emptyText(options).padding(.horizontal, Space.md).padding(.vertical, Space.xs) }
           }
-          if trees.isEmpty { emptyText(options) }
-        case .none:
-          let entries = store.sidebarList(options)
-          ForEach(entries) { entry in
-            let project =
-              if let project = entry.archiveProject { project } else { store.project(ofPath: entry.path) }
-            EntryRow(
-              entry: entry, subtitle: store.title(of: project), showsFolder: true,
-              showsGit: options.showsGitStatus, selection: rowSelection.wrappedValue, openLogs: openLogs)
+          ForEach(pairedSessions.entries) { entry in
+            PairedSidebarSection(
+              entry: entry, session: pairedSessions.sessions[entry.id], status: store.paired[entry.id], options: options,
+              selection: rowSelection.wrappedValue, state: pairedState)
           }
-          if entries.isEmpty { emptyText(options) }
         }
-      } header: {
-        Text(options.grouping == .project ? "Projects" : "Workspaces")
-          .font(.stim(.caption, weight: .semibold))
-          .foregroundStyle(Palette.secondary)
-          .padding(.top, Space.md)
-          .background(PlainSelectionHighlight())
+        .padding(.horizontal, Space.md)
+        .padding(.bottom, Space.lg)
       }
-      ForEach(pairedSessions.entries) { entry in
-        PairedSidebarSection(
-          entry: entry, session: pairedSessions.sessions[entry.id], status: store.paired[entry.id], options: options,
-          selection: rowSelection.wrappedValue, state: pairedState)
+      .focusable()
+      .focusEffectDisabled()
+      .focused($sidebarFocused)
+      .onKeyPress(.downArrow) {
+        stepSelection(forward: true, selection: rowSelection, items: visibleItems, proxy: proxy)
       }
+      .onKeyPress(.upArrow) {
+        stepSelection(forward: false, selection: rowSelection, items: visibleItems, proxy: proxy)
+      }
+      .onKeyPress(.leftArrow) {
+        toggleSelectedProject(expand: false, selection: rowSelection.wrappedValue, options: options)
+      }
+      .onKeyPress(.rightArrow) {
+        toggleSelectedProject(expand: true, selection: rowSelection.wrappedValue, options: options)
+      }
+      .environment(\.sidebarSelect) { item in
+        sidebarFocused = true
+        rowSelection.wrappedValue = item
+      }
+      .background(Palette.sidebar)
     }
-    .scrollContentBackground(.hidden)
-    .background(Palette.sidebar)
     .safeAreaInset(edge: .top, spacing: 0) {
       VStack(spacing: 0) {
         brand
@@ -257,6 +295,99 @@ struct Sidebar: View {
         }
       })
   }
+
+  private func visibleSidebarItems(options: SidebarOptions) -> [SidebarItem] {
+    var items: [SidebarItem] = []
+    func appendEntry(_ entry: SidebarEntry) {
+      switch entry {
+      case .workspace(let env): items.append(.environment(env.path))
+      case .worktreeGroup(let page): items.append(.environment(page.id))
+      case .worktree(let worktree): items.append(.worktree(worktree.path))
+      case .archived(let archive): items.append(.archived(archive.id))
+      case .archivedGroup(let archives):
+        if expandedArchivedGroups.contains(entry.id) {
+          items.append(contentsOf: archives.map { .archived($0.id) })
+        }
+      }
+    }
+    switch options.grouping {
+    case .project:
+      for tree in store.sidebarTrees(options) {
+        if !tree.isArchiveOnly { items.append(.project(tree.summary.project)) }
+        if isExpanded(tree).wrappedValue {
+          for entry in tree.entries { appendEntry(entry) }
+        }
+      }
+    case .none:
+      for entry in store.sidebarList(options) { appendEntry(entry) }
+    }
+    for entry in pairedSessions.entries where !pairedState.collapsedServers.contains(entry.id) {
+      let owner = ServerOwner.paired(entry.id)
+      let environments = store.paired[entry.id]?.payload?.environments ?? []
+      let hidden = Set(pairedState.hidden.filter { $0.owner == owner }.map(\.path))
+      let trees = pairedSidebarTrees(environments: environments, options: options, hidden: hidden)
+      switch options.grouping {
+      case .project:
+        for tree in trees {
+          items.append(.pairedProject(owner, tree.summary.project))
+          let key = owner.scoped(tree.summary.project.root)
+          if pairedState.expandedProjects[key] ?? tree.summary.hasActive {
+            for ws in tree.entries.flatMap(PairedSidebarSection.workspaces) {
+              items.append(.pairedWorkspace(WorkspaceKey(owner: owner, path: ws.path)))
+            }
+          }
+        }
+      case .none:
+        for tree in trees {
+          for ws in tree.entries.flatMap(PairedSidebarSection.workspaces) {
+            items.append(.pairedWorkspace(WorkspaceKey(owner: owner, path: ws.path)))
+          }
+        }
+      }
+    }
+    return items
+  }
+
+  private func stepSelection(
+    forward: Bool, selection: Binding<SidebarItem?>, items: [SidebarItem], proxy: ScrollViewProxy
+  ) -> KeyPress.Result {
+    guard let next = SidebarSelectionStep.next(from: selection.wrappedValue, in: items, forward: forward) else {
+      return .ignored
+    }
+    selection.wrappedValue = next
+    proxy.scrollTo(next)
+    return .handled
+  }
+
+  private func toggleSelectedProject(expand: Bool, selection: SidebarItem?, options: SidebarOptions) -> KeyPress.Result {
+    guard options.grouping == .project else { return .ignored }
+    switch selection {
+    case .project(let project):
+      guard let tree = store.sidebarTrees(options).first(where: { $0.summary.project == project }) else {
+        return .ignored
+      }
+      let binding = isExpanded(tree)
+      guard binding.wrappedValue != expand else { return .ignored }
+      binding.wrappedValue = expand
+      return .handled
+    case .pairedProject(let owner, let project):
+      guard case .paired(let serverID) = owner else { return .ignored }
+      let environments = store.paired[serverID]?.payload?.environments ?? []
+      let hidden = Set(pairedState.hidden.filter { $0.owner == owner }.map(\.path))
+      let defaultExpanded =
+        pairedSidebarTrees(environments: environments, options: options, hidden: hidden)
+        .first(where: { $0.summary.project == project })?.summary.hasActive ?? false
+      let key = owner.scoped(project.root)
+      let current = pairedState.expandedProjects[key] ?? defaultExpanded
+      guard current != expand else { return .ignored }
+      withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+        pairedState.expandedProjects[key] = expand
+      }
+      return .handled
+    default:
+      return .ignored
+    }
+  }
 }
 
 struct SidebarLabel: View {
@@ -301,8 +432,6 @@ struct ProjectRow: View {
   @ObservedObject var store: StatusStore
   var summary: ProjectSummary
   var selected: Bool
-  @EnvironmentObject private var actions: ActionCenter
-  @State private var confirmingStopAll = false
 
   var body: some View {
     HStack(spacing: Space.md) {
@@ -322,23 +451,39 @@ struct ProjectRow: View {
           .help("\(countLabel(summary.total, "workspace")), none active")
       }
     }
-    .contextMenu {
-      WorkspaceActionsMenu(
-        kind: .project, path: summary.project.root, busy: false, removalAllowed: true,
-        onStopAllLiveWorkspaces: { confirmingStopAll = true })
-    }
-    .confirmationDialog(
-      "Stop Every Active Workspace in \(summary.project.name)?", isPresented: $confirmingStopAll,
-      titleVisibility: .visible
-    ) {
-      Button("Run stim stop", role: .destructive) {
-        let live = store.environments(in: summary.project).filter(\.live)
-        actions.run(
-          "Stop \(summary.project.name)", steps: live.map { StimCommand(["stop"], cwd: $0.path) },
-          key: "project:\(summary.project.root)")
-      }
-    } message: {
-      Text("This also ends any billable EAS Simulator sessions those workspaces hold.")
+  }
+}
+
+private struct ProjectRowActions: ViewModifier {
+  @ObservedObject var store: StatusStore
+  var summary: ProjectSummary
+  var enabled: Bool
+  @EnvironmentObject private var actions: ActionCenter
+  @State private var confirmingStopAll = false
+
+  func body(content: Content) -> some View {
+    if enabled {
+      content
+        .contextMenu {
+          WorkspaceActionsMenu(
+            kind: .project, path: summary.project.root, busy: false, removalAllowed: true,
+            onStopAllLiveWorkspaces: { confirmingStopAll = true })
+        }
+        .confirmationDialog(
+          "Stop Every Active Workspace in \(summary.project.name)?", isPresented: $confirmingStopAll,
+          titleVisibility: .visible
+        ) {
+          Button("Run stim stop", role: .destructive) {
+            let live = store.environments(in: summary.project).filter(\.live)
+            actions.run(
+              "Stop \(summary.project.name)", steps: live.map { StimCommand(["stop"], cwd: $0.path) },
+              key: "project:\(summary.project.root)")
+          }
+        } message: {
+          Text("This also ends any billable EAS Simulator sessions those workspaces hold.")
+        }
+    } else {
+      content
     }
   }
 }
@@ -350,6 +495,8 @@ struct EntryRow: View {
   var showsFolder: Bool
   var showsGit: Bool
   var selection: SidebarItem?
+  var indent: CGFloat = SidebarLayout.topIndent
+  var expandedArchivedGroups: Binding<Set<String>>? = nil
   var openLogs: (String) -> Void
   #if DEBUG
     @Environment(\.fixtureDate) private var fixtureDate
@@ -365,7 +512,7 @@ struct EntryRow: View {
           archive: archive, now: fixtureDate ?? context.date, subtitle: subtitle, showsGit: showsGit,
           isHidden: prefs.hiddenWorkspaces.archives.contains(archive.id))
       }
-      .sidebarTag(.archived(archive.id), selection: selection)
+      .sidebarRow(.archived(archive.id), selection: selection, indent: indent)
       .contextMenu {
         let isHidden = prefs.hiddenWorkspaces.archives.contains(archive.id)
         Button(isHidden ? "Unhide" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
@@ -373,26 +520,18 @@ struct EntryRow: View {
         }
       }
     case .archivedGroup(let archives):
-      let apps = archives.map { ArchivedPage(archive: $0, now: Date()).workspace }
-      let page = WorktreePage.groups(environments: apps)[0]
-      DisclosureGroup {
-        ForEach(archives) { archive in
-          TimelineView(.everyMinute) { context in
-            ArchivedRow(archive: archive, now: fixtureDate ?? context.date, showsGit: showsGit)
-          }.sidebarTag(.archived(archive.id), selection: selection)
-        }
-      } label: {
-        SidebarWorktreeRow(
-          page: page, subtitle: subtitle, showsGit: showsGit, selection: selection,
-          openLogs: openLogs, archives: archives)
-      }
+      ArchivedGroupRow(
+        groupID: entry.id, archives: archives, subtitle: subtitle, showsGit: showsGit, selection: selection,
+        indent: indent, expandedGroups: expandedArchivedGroups, openLogs: openLogs, fixtureDate: fixtureDate)
     case .workspace(let env):
       WorkspaceRow(
-        env: env, place: place(env.names), showsGit: showsGit, selection: selection, openLogs: openLogs)
+        env: env, place: place(env.names), showsGit: showsGit, selection: selection, indent: indent, openLogs: openLogs)
     case .worktreeGroup(let page):
-      SidebarWorktreeRow(page: page, subtitle: subtitle, showsGit: showsGit, selection: selection, openLogs: openLogs)
+      SidebarWorktreeRow(
+        page: page, subtitle: subtitle, showsGit: showsGit, selection: selection, indent: indent, openLogs: openLogs)
     case .worktree(let worktree):
-      NoEnvironmentRow(worktree: worktree, place: subtitle.map { [$0] } ?? [], showsGit: showsGit, selection: selection)
+      NoEnvironmentRow(
+        worktree: worktree, place: subtitle.map { [$0] } ?? [], showsGit: showsGit, selection: selection, indent: indent)
     }
   }
 
@@ -401,11 +540,68 @@ struct EntryRow: View {
   }
 }
 
+private struct ArchivedGroupRow: View {
+  var groupID: String
+  var archives: [ArchivedWorkspace]
+  var subtitle: String?
+  var showsGit: Bool
+  var selection: SidebarItem?
+  var indent: CGFloat
+  var expandedGroups: Binding<Set<String>>?
+  var openLogs: (String) -> Void
+  var fixtureDate: Date?
+  @State private var localExpanded = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  let prefs = SidebarPreferences()
+
+  private var isExpanded: Binding<Bool> {
+    Binding(
+      get: { expandedGroups?.wrappedValue.contains(groupID) ?? localExpanded },
+      set: { expanded in
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+          if let expandedGroups {
+            if expanded { expandedGroups.wrappedValue.insert(groupID) } else { expandedGroups.wrappedValue.remove(groupID) }
+          } else {
+            localExpanded = expanded
+          }
+        }
+      })
+  }
+
+  var body: some View {
+    let apps = archives.map { ArchivedPage(archive: $0, now: fixtureDate ?? Date()).workspace }
+    let page = WorktreePage.groups(environments: apps)[0]
+    let isHidden = prefs.hiddenWorkspaces.contains(.archivedGroup(archives))
+    SidebarDisclosureRow(
+      isExpanded: isExpanded, title: archives.first?.title ?? page.apps.first?.names.title ?? "", item: nil,
+      selection: selection, indent: indent
+    ) {
+      SidebarWorktreeRow(
+        page: page, subtitle: subtitle, showsGit: showsGit, selection: selection,
+        openLogs: openLogs, archives: archives)
+    }
+    .contextMenu {
+      Button(isHidden ? "Unhide" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
+        prefs.setHidden(!isHidden, archives: archives.map(\.id))
+      }
+    }
+    if isExpanded.wrappedValue {
+      ForEach(archives) { archive in
+        TimelineView(.everyMinute) { context in
+          ArchivedRow(archive: archive, now: fixtureDate ?? context.date, showsGit: showsGit)
+        }
+        .sidebarRow(.archived(archive.id), selection: selection, indent: indent + SidebarLayout.archiveChildOffset)
+      }
+    }
+  }
+}
+
 struct WorkspaceRow: View {
   var env: Workspace
   var place: [String]
   var showsGit: Bool
   var selection: SidebarItem?
+  var indent: CGFloat = SidebarLayout.topIndent
   var openLogs: (String) -> Void
   @Environment(\.tutorialHint) private var tutorialHint
   let prefs = SidebarPreferences()
@@ -416,8 +612,8 @@ struct WorkspaceRow: View {
       TimelineView(.everyMinute) { _ in
         WorkspaceRowContent(env: env, now: Date(), place: place, showsGit: showsGit, openLogs: openLogs, isHidden: isHidden)
       }
+      .sidebarRow(.environment(env.path), selection: selection, indent: indent)
       .tutorialGlowInPlace(tutorialHint, .sidebarRow, workspaces: [env.path])
-      .sidebarTag(.environment(env.path), selection: selection)
       .contextMenu { menu }
     }
   }
@@ -507,6 +703,7 @@ struct NoEnvironmentRow: View {
   var place: [String]
   var showsGit: Bool
   var selection: SidebarItem?
+  var indent: CGFloat = SidebarLayout.topIndent
   @EnvironmentObject private var actions: ActionCenter
   @State private var removal: WorktreeRemoval?
   let prefs = SidebarPreferences()
@@ -528,7 +725,7 @@ struct NoEnvironmentRow: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(([names.title, "Not set up", git?.label].compactMap { $0 } + place).joined(separator: ", "))
-    .sidebarTag(.worktree(worktree.path), selection: selection)
+    .sidebarRow(.worktree(worktree.path), selection: selection, indent: indent)
     .contextMenu {
       WorkspaceActionsMenu(
         kind: .worktree,
@@ -557,40 +754,112 @@ struct NoEnvironmentRow: View {
   }
 }
 
-/// AppKit draws the selected source-list row as emphasized, which turns its disclosure chevron white on the
-/// light `Palette.selection` background. The row background already marks the selection.
-struct PlainSelectionHighlight: NSViewRepresentable {
-  func makeNSView(context: Context) -> NSView { NSView() }
+enum SidebarLayout {
+  static let topIndent: CGFloat = Space.md
+  static let nestedIndent: CGFloat = Space.xxl
+  static let disclosureIndent: CGFloat = Space.xs
+  static let chevronWidth: CGFloat = 16
+  static let disclosureLabelOffset: CGFloat = chevronWidth + Space.xs
+  static let archiveChildOffset: CGFloat = disclosureLabelOffset + Space.md
+}
 
-  func updateNSView(_ view: NSView, context: Context) {
-    DispatchQueue.main.async {
-      var ancestor = view.superview
-      while let current = ancestor, !(current is NSTableView) { ancestor = current.superview }
-      (ancestor as? NSTableView)?.selectionHighlightStyle = .none
+private struct SidebarSelectKey: EnvironmentKey {
+  static let defaultValue: (@MainActor (SidebarItem) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+  var sidebarSelect: (@MainActor (SidebarItem) -> Void)? {
+    get { self[SidebarSelectKey.self] }
+    set { self[SidebarSelectKey.self] = newValue }
+  }
+}
+
+struct SidebarDisclosureRow<Label: View>: View {
+  @Binding var isExpanded: Bool
+  var title: String
+  var item: SidebarItem?
+  var selection: SidebarItem?
+  var indent: CGFloat = SidebarLayout.disclosureIndent
+  @ViewBuilder var label: () -> Label
+  @Environment(\.sidebarSelect) private var selectItem
+  @State private var hovering = false
+
+  private var selected: Bool { item != nil && item == selection }
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 0) {
+      Button {
+        isExpanded.toggle()
+      } label: {
+        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+          .iconFont(IconSize.small)
+          .foregroundStyle(Palette.tertiary)
+          .frame(width: SidebarLayout.chevronWidth, height: 18)
+          .padding(.leading, indent)
+          .padding(.trailing, Space.xs)
+          .padding(.vertical, Space.sm)
+          .frame(maxHeight: .infinity, alignment: .top)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(isExpanded ? "Collapse \(title)" : "Expand \(title)")
+
+      Button {
+        if let item { selectItem?(item) } else { isExpanded.toggle() }
+      } label: {
+        label()
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.trailing, Space.md)
+          .padding(.vertical, Space.sm)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityAddTraits(selected ? .isSelected : [])
     }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background {
+      HoverFill(hovering: hovering, selected: selected)
+    }
+    .contentShape(Rectangle())
+    .onHover { hovering = $0 }
   }
 }
 
 extension View {
-  func sidebarTag(_ item: SidebarItem, selection: SidebarItem?) -> some View {
-    modifier(SidebarRowBackground(item: item, selection: selection))
+  func sidebarRow(_ item: SidebarItem, selection: SidebarItem?, indent: CGFloat = SidebarLayout.topIndent) -> some View {
+    modifier(SidebarRowModifier(item: item, selection: selection, indent: indent))
   }
 }
 
-private struct SidebarRowBackground: ViewModifier {
+private struct SidebarRowModifier: ViewModifier {
   var item: SidebarItem
   var selection: SidebarItem?
+  var indent: CGFloat
+  @Environment(\.sidebarSelect) private var selectItem
   @State private var hovering = false
 
+  private var selected: Bool { item == selection }
+
   func body(content: Content) -> some View {
-    content
-      .contentShape(Rectangle())
-      .onHover { hovering = $0 }
-      .tag(item)
-      .listRowBackground(
-        item == selection || hovering
-          ? HoverFill(hovering: hovering, selected: item == selection).padding(.horizontal, Space.md)
-          : nil)
+    Button {
+      selectItem?(item)
+    } label: {
+      content
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, indent)
+        .padding(.trailing, Space.md)
+        .padding(.vertical, Space.sm)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .background {
+      HoverFill(hovering: hovering, selected: selected)
+    }
+    .contentShape(Rectangle())
+    .onHover { hovering = $0 }
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .id(item)
   }
 }
 

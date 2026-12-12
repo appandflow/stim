@@ -377,3 +377,16 @@ private func newer(_ a: Date?, _ b: Date?) -> Bool {
   guard let b else { return true }
   return a > b
 }
+
+public enum SidebarSelectionStep {
+  /// Returns the next selectable sidebar item when stepping forward (Down) or backward (Up),
+  /// clamping at either end and landing on the first or last item when `current` is absent.
+  public static func next<Item: Equatable>(from current: Item?, in items: [Item], forward: Bool) -> Item? {
+    guard !items.isEmpty else { return nil }
+    guard let current, let index = items.firstIndex(of: current) else {
+      return forward ? items.first : items.last
+    }
+    let target = forward ? min(index + 1, items.count - 1) : max(index - 1, 0)
+    return items[target]
+  }
+}

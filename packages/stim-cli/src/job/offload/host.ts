@@ -379,6 +379,14 @@ function macosBuildOptions(
       'params.macos needs contained resource destinations and repository-relative sources.',
     );
   }
+  if (
+    params.configuration !== undefined &&
+    params.configuration !== null &&
+    (typeof params.configuration !== 'string' ||
+      !['debug', 'release'].includes(params.configuration.trim().toLowerCase()))
+  ) {
+    return refusal('bad-request', 'A macos build supports configuration Debug or Release.');
+  }
   const artifactQuery =
     options.artifactInputs === undefined
       ? null

@@ -363,9 +363,9 @@ export function isBuildDirPathAsync(path: string, signal: AbortSignal): Promise<
 
 /**
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
- * directory inside `root` whose every file git ignores and, for a Cargo `target/` deleted whole (`processes`), no other
- * process runs from or works in that app: the project's own commands build into the same directory without Stim
- * seeing them. Where the processes cannot be listed (Windows), that `target/` is kept.
+ * directory inside `root` whose every file git ignores and, for a Cargo `target/` or SwiftPM `.build` deleted whole
+ * (`processes`), no other process runs from or works in that app: the project's own commands build into the same
+ * directory without Stim seeing them. Where the processes cannot be listed (Windows), that directory is kept.
  */
 export async function regenerableDirProblem(
   root: string,
@@ -392,10 +392,15 @@ export async function regenerableDirProblem(
   const unignored = await gitQuietAsync(root, ['ls-files', '--others', '--exclude-standard', '--', rel], { signal });
   if (unignored === null) return 'git cannot tell whether it ignores every file in it';
   if (unignored.trim()) return 'it holds files git does not ignore';
-  if (processes && cargoName(basename(path)) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path)) {
-    const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
-    const running = runningFromReason(dirname(path), others);
-    if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;
+  if (processes) {
+    const base = basename(path);
+    const wholeAppBuildDir =
+      base === '.build' || (cargoName(base) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path));
+    if (wholeAppBuildDir) {
+      const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
+      const running = runningFromReason(dirname(path), others);
+      if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;
+    }
   }
   return null;
 }

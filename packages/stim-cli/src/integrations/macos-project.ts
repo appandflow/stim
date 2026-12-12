@@ -4,8 +4,29 @@ import type { chooseBuildMachine, offloadBuild } from '../offload/client.ts';
 import type { SettingsObject } from '../workspace/settings.ts';
 import type { MacosArtifactCache } from '../macos/artifact-cache.ts';
 
+export type MacosBuildConfiguration = 'debug' | 'release';
+
+export function resolveMacosConfiguration(value: string | null | undefined): MacosBuildConfiguration {
+  if (value === undefined || value === null) return 'debug';
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'debug' || normalized === 'release') return normalized;
+  throw Object.assign(new Error(`Unsupported macOS configuration "${value}". Use Debug or Release.`), {
+    code: 'STIM_BAD_ARG',
+    remedy: 'Pass --configuration Debug or --configuration Release.',
+  });
+}
+
+export function macosConfigurationLabel(configuration: MacosBuildConfiguration): 'Debug' | 'Release' {
+  return configuration === 'release' ? 'Release' : 'Debug';
+}
+
+interface MacosPrepareOptions {
+  configuration?: MacosBuildConfiguration;
+}
+
 export interface MacosArtifactRecipe {
   outputPath?: string;
+  configuration?: MacosBuildConfiguration;
   /** The bundle's executable name. A recipe whose build decides it sets it in `compile`; read it again after the build. */
   product: string;
   arguments: string[];
@@ -36,5 +57,5 @@ export interface MacosArtifactRecipe {
 export type MacosAppIdentity = (recipe: MacosArtifactRecipe) => { bundleId: string; displayName?: string };
 
 export interface MacosProject {
-  prepare(context: StimContext, settings: SettingsObject): Promise<MacosArtifactRecipe>;
+  prepare(context: StimContext, settings: SettingsObject, options?: MacosPrepareOptions): Promise<MacosArtifactRecipe>;
 }

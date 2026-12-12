@@ -425,6 +425,7 @@
 [*] type PlatformBuildOptions = { @branch1 @@1 remoteBuild?: string;
 [*] type PlatformBuildOptions = { @branch1 @@1 variant?: string;
 [*] type PlatformBuildOptions = { @branch2 @@0 } | {
+[*] type PlatformBuildOptions = { @branch2 @@1 configuration?: string;
 [*] type PlatformBuildOptions = { @branch2 @@1 platform: "macos";
 [*] type PlatformBuildOptions = { @branch2 @@1 remoteBuild?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & {
@@ -440,6 +441,7 @@
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch1 @@1 systemImage?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch1 @@1 variant?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@0 }) | {
+[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 configuration?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos";
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remote?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remoteBuild?: string;

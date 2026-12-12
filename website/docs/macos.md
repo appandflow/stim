@@ -6,10 +6,11 @@ description: 'Develop an owned Swift Package Debug app in Stim Desktop'
 import StimTabs from '@site/src/components/StimTabs';
 import PromptBox from '@site/src/components/PromptBox';
 
-`stim macos` builds a Swift Package executable in Debug, launches an isolated
-copy of it in the background, and shows its window in Stim Desktop. Several
-worktrees can run the same app side by side without sharing a bundle ID. If
-Stim is not installed globally, replace `stim` with `npx stim`.
+`stim macos` builds a Swift Package executable (Debug by default, or Release
+with `--configuration Release`), launches an isolated copy of it in the
+background, and shows its window in Stim Desktop. Several worktrees can run the
+same app side by side without sharing a bundle ID. If Stim is not installed
+globally, replace `stim` with `npx stim`.
 
 <PromptBox
 title="Run a Swift Package app"
@@ -70,9 +71,11 @@ In Stim Desktop, the app card has **Build and Run**, **Open app** and
 **Device Control and Data Access**. A [paired phone](./phone-app.md) shows the
 window, build status and logs. Native windows have no replay.
 
-An agent can drive the app with
-[agent-device](https://github.com/callstack/agent-device) 0.21.23 or later,
-using the `bundleId` that `stim macos --json` prints, and its actions show in
+For local automation, use the [agent-device](https://github.com/callstack/agent-device)
+command printed by `stim macos`. It selects the native backend and targets the
+workspace's bundle ID and agent-device state directory. Keep
+`AGENT_DEVICE_MACOS_APP_BACKEND=native` and the same state directory for each
+action. With agent-device 0.21.23 or later, app actions appear in
 `stim logs --source agent`.
 
 ## Run it on another Mac

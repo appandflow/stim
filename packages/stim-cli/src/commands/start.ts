@@ -493,9 +493,23 @@ class MetroPortRace extends StartRefusal {
 
 const PORT_RACE_ATTEMPTS = 3;
 
-function portBindRace(lines: readonly string[], port: number): boolean {
+function portBindRace(
+  rawTail: readonly string[],
+  records: ReturnType<typeof queryLogs>,
+  sinceTs: number,
+  port: number,
+): boolean {
   const bind = new RegExp(`EADDRINUSE\\b.*:${port}\\b`);
-  return lines.some((line) => bind.test(line));
+  if (rawTail.some((line) => bind.test(line))) return true;
+  return records.some(
+    (record) =>
+      record.src === 'metro' &&
+      typeof record.ts === 'number' &&
+      record.ts >= sinceTs &&
+      String(record.msg ?? '')
+        .split('\n')
+        .some((line) => bind.test(line)),
+  );
 }
 
 export interface StartDevServerRequest {
@@ -1055,14 +1069,15 @@ export async function startDevServer(
             });
           const exited = answer?.op === 'error' && answer.code === 'metro-exited';
           if (answer?.op === 'error' && !exited) return fail(metroRefusal(answer, port));
+          const evidence = collectFailureEvidence({
+            logFile: metroOutput,
+            logsDir,
+            sinceTs: request.since,
+          });
           const lines = [
             lastCheckLine(found, port),
             `stimd: ${answer === undefined ? 'no answer yet' : `answered ${String(answer.state ?? answer.op)}`}`,
-            ...failureEvidence({
-              logFile: metroOutput,
-              logsDir,
-              sinceTs: request.since,
-            }),
+            ...evidence.lines,
           ];
           const failure: StartRefusalArgs = exited
             ? {
@@ -1079,10 +1094,7 @@ export async function startDevServer(
                   'Stim stops a dev server that has not answered when this command ends. Read `stim logs --errors`, then retry with a longer --wait.',
               };
           const retryable = exited && !remote && metroPortSetting(settings, ambientEnv()).port === null;
-          if (
-            retryable &&
-            portBindRace([...(failure.lines ?? []), ...readOutputTail(metroOutput, LOG_TAIL_LINES)], port)
-          )
+          if (retryable && portBindRace(evidence.rawTail, evidence.records, request.since, port))
             throw new MetroPortRace(failure, port);
           return fail(failure);
         }
@@ -1489,16 +1501,13 @@ function metroRefusal(answer: Record<string, unknown>, port: number): StartRefus
   };
 }
 
-export function failureEvidence({
-  logFile,
-  logsDir,
-  sinceTs,
-}: {
-  logFile: string;
-  logsDir: string;
-  sinceTs: number;
-}): string[] {
-  const tail = readLogTail(logFile);
+function collectFailureEvidence({ logFile, logsDir, sinceTs }: { logFile: string; logsDir: string; sinceTs: number }): {
+  lines: string[];
+  rawTail: string[];
+  records: ReturnType<typeof queryLogs>;
+} {
+  const rawTail = readOutputTail(logFile, LOG_TAIL_LINES);
+  const tail = rawTail.map(truncateOutputLine);
   const lines = tail.length > 0 ? [...tail, metroOutputLabel(logFile, tail)] : [];
   let errors: ReturnType<typeof queryLogs> = [];
   let all: ReturnType<typeof queryLogs> = [];
@@ -1515,7 +1524,11 @@ export function failureEvidence({
     lines.push(`${String(r.src ?? '?')}: ${truncateOutputLine(String(r.msg ?? '').split('\n')[0] ?? '')}`);
   }
   if (recent.length > 0) lines.push(fellBack ? 'Full records: `stim logs`' : 'Full records: `stim logs --errors`');
-  return lines;
+  return { lines, rawTail, records: all };
+}
+
+export function failureEvidence(args: { logFile: string; logsDir: string; sinceTs: number }): string[] {
+  return collectFailureEvidence(args).lines;
 }
 
 function report({

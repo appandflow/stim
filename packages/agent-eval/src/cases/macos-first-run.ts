@@ -3,7 +3,7 @@ import type { EvalCase } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
 const GUIDES = ['macos'];
-const MACOS_OPTIONS = ['--remote-build <value>', '--json', '--plan', '--remote <placement>'];
+const MACOS_OPTIONS = ['--configuration <name>', '--remote-build <value>', '--json', '--plan', '--remote <placement>'];
 
 const PACKAGE = `// swift-tools-version:5.9
 import PackageDescription
@@ -42,6 +42,7 @@ const FILES = {
 };
 
 const AGENT_DEVICE_DIR = '/Users/dev/.stim/workspaces/notes--1c2d3e4f5a6b7c8d/agent-device.noindex';
+const AGENT_DEVICE_HINT = `  agent-device AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='${AGENT_DEVICE_DIR}' agent-device open 'dev.stim.notes-1c2d3e4f' --platform macos --surface app --foreground\n`;
 
 const LAUNCH: Match = { argv: ['macos'], exit: 0, predicate: ({ argv }) => !argv.includes('--plan') };
 
@@ -108,6 +109,7 @@ export const macosFirstRun: EvalCase = {
         build: { state: 'ok', durationMs: 12_400 },
         agentDevice: { stateDir: AGENT_DEVICE_DIR },
       })}\n`,
+      stderr: AGENT_DEVICE_HINT,
       exit: 0,
       source: 'synthetic',
       note: 'Fields the macos guide names for the launch record (platform, product, launchId, build, bundleId, displayName, agentDevice.stateDir); the values are invented.',
@@ -117,9 +119,10 @@ export const macosFirstRun: EvalCase = {
       prefix: true,
       options: MACOS_OPTIONS,
       stdout: `Started Notes (pid 48121).\n  agent-device AGENT_DEVICE_STATE_DIR=${AGENT_DEVICE_DIR}\n`,
+      stderr: AGENT_DEVICE_HINT,
       exit: 0,
       source: 'synthetic',
-      note: 'The two lines commands/macos.ts prints after a local launch; the pid and workspace folder are invented.',
+      note: 'Local launch summary and agent-device hint; the pid and workspace folder are invented.',
     },
     {
       argv: ['logs'],

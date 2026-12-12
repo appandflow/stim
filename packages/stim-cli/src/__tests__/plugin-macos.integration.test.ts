@@ -351,3 +351,21 @@ test('stim macos in a folder of a known plugin that is not installed prints the 
     vi.restoreAllMocks();
   }
 });
+
+test('plugin macOS target rejects Release because plugin targets build only Debug in stim macos', async () => {
+  const plugin = { id: 'demo', name: 'Demo', package: 'stim-plugin-demo', dir: join(dir, 'plugin') };
+  const target = {
+    build: {
+      debug: [process.execPath, '-e', 'process.exit(0)'] as const,
+      release: [process.execPath, '-e', 'process.exit(0)'] as const,
+      output: 'app' as const,
+    },
+  };
+  const context = testContext({ projectRoot: root, cwd: root });
+  await expect(
+    pluginMacosProject(root, plugin, target).prepare(context, {}, { configuration: 'release' }),
+  ).rejects.toMatchObject({
+    code: 'STIM_BAD_ARG',
+    message: expect.stringContaining('builds only Debug in stim macos'),
+  });
+});

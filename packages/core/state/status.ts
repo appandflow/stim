@@ -306,6 +306,7 @@ export interface BuildPlanPayload {
 export interface MacosBuildPlanPayload {
   platform: 'macos';
   product: string;
+  configuration?: 'Debug' | 'Release';
   buildMachine: string;
   fingerprint: string | null;
   cacheKey: string | null;
@@ -407,7 +408,7 @@ export interface WorktreeFacts {
 }
 
 /** Every coding-agent tool whose sessions status can attribute to an environment. */
-export const AGENT_TOOLS = ['claude-code', 'codex'] as const;
+export const AGENT_TOOLS = ['claude-code', 'codex', 't3-code', 'antigravity'] as const;
 
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 

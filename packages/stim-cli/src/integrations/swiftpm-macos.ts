@@ -14,7 +14,8 @@ import { compileSwiftpm } from './swiftpm-compilation-cache.ts';
 
 export function swiftpmMacosProject(root: string): MacosProject {
   return {
-    async prepare(context, settings) {
+    async prepare(context, settings, options) {
+      const configuration = options?.configuration ?? 'debug';
       const macos = settings.macos as
         | { product?: string; infoPlist?: string; arguments?: string[]; resources?: unknown; assetCatalog?: unknown }
         | undefined;
@@ -33,11 +34,12 @@ export function swiftpmMacosProject(root: string): MacosProject {
       const optimizations = resolveOptimizations(settings, context.env).ios;
       const recipe: MacosArtifactRecipe = {
         outputPath: configDir(),
+        configuration,
         product,
         arguments: macos.arguments ?? [],
         bundleId,
         async compile({ scratch, writer, note }) {
-          const args = ['build', '-c', 'debug', '--product', product, '--scratch-path', scratch, '--jobs', '2'];
+          const args = ['build', '-c', configuration, '--product', product, '--scratch-path', scratch, '--jobs', '2'];
           const prefixMapped = await compileSwiftpm({
             context,
             root,
@@ -48,7 +50,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
           const bin = await tool(
             context,
             root,
-            ['build', '-c', 'debug', '--scratch-path', scratch, '--show-bin-path'],
+            ['build', '-c', configuration, '--scratch-path', scratch, '--show-bin-path'],
             writer,
             () => {},
             true,
@@ -98,6 +100,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
           }),
           request: (id) => ({
             platform: 'macos',
+            ...(configuration === 'release' ? { configuration } : {}),
             product,
             optimizations,
             infoPlist: relative(root, resolve(root, infoPlist)),
@@ -119,6 +122,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
           Object.entries(extras.resources).map(([destination, source]) => [destination, relative(root, source)]),
         ),
         assetCatalog: extras.assetCatalog ? relative(root, extras.assetCatalog) : null,
+        ...(configuration === 'release' ? { configuration } : {}),
       });
       return recipe;
     },

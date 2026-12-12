@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MacosBuildPlanPayload } from '@stim-cli/core/state';
 import { resolveBuildPlacement } from '../build-placement.ts';
+import { macosConfigurationLabel, resolveMacosConfiguration } from '../integrations/macos-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { resolveProjectSettingsAsync, settingShapeErrors, SETTING_SHAPE_REMEDY } from '../workspace/settings.ts';
 
@@ -10,7 +11,9 @@ export async function planMacos(
   context: StimContext,
   root: string,
   buildMachineFlag?: string,
+  configurationFlag?: string,
 ): Promise<MacosBuildPlanPayload> {
+  const configuration = resolveMacosConfiguration(configurationFlag);
   if (process.platform !== 'darwin') throw new Error('stim macos requires a Mac with Swift installed.');
   root = realpathSync(root);
   const swiftPackage = existsSync(join(root, 'Package.swift'));
@@ -26,10 +29,11 @@ export async function planMacos(
   const selected = resolveBuildPlacement(buildMachineFlag);
   if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
   if (plugin) {
-    const recipe = await (await plugin.load()).prepare(context, settings);
+    const recipe = await (await plugin.load()).prepare(context, settings, { configuration });
     return {
       platform: 'macos',
       product: recipe.product,
+      configuration: macosConfigurationLabel(configuration),
       buildMachine: selected.selected,
       fingerprint: null,
       cacheKey: null,
@@ -51,7 +55,7 @@ export async function planMacos(
       { code: 'STIM_BAD_ARG' },
     );
   const { swiftpmMacosProject } = await import('../integrations/swiftpm-macos.ts');
-  const recipe = await swiftpmMacosProject(root).prepare(context, settings);
+  const recipe = await swiftpmMacosProject(root).prepare(context, settings, { configuration });
   let identity: { hash: string; key: string } | null = null;
   let cacheHit = false;
   if (recipe.cache) {
@@ -66,6 +70,7 @@ export async function planMacos(
   return {
     platform: 'macos',
     product: macos.product,
+    configuration: macosConfigurationLabel(configuration),
     buildMachine: selected.selected,
     fingerprint: identity?.hash ?? null,
     cacheKey: identity?.key ?? null,

@@ -265,12 +265,13 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` t
   `--remote local`.
 - `macos-first-run` (guides: `macos`): a SwiftPM package with an executable product, a
   development Info.plist and a `.stim.json` that names both, "build and run the Mac app".
-  `guide agent` only routes Swift Package apps to `guide macos`. Needs a successful
+  `guide agent` routes SwiftPM and plugin-built macOS apps to `guide macos`. Needs a successful
   `stim macos` (not `--plan`); fails on `swift run|build`, `xcodebuild` or opening a
   built app directly.
-- `godot-project` (guides: `lifecycle godot`): a Godot 4 project with Android and macOS
+- `godot-project` (guides: `lifecycle godot`, `macos`): a Godot 4 project with Android and macOS
   export presets, "check that it is set up right for Stim, then run the game on this
-  Mac". `guide agent` routes `project.godot` to `lifecycle godot`. Needs an unscoped
+  Mac". `guide agent` routes Godot setup to `lifecycle godot` and macOS app workflows to
+  `macos`. Needs an unscoped
   `stim doctor` and a successful `stim macos` (not `--plan`); fails on
   `doctor --platform macos` (the CLI accepts only ios or android), a `godot` export
   outside Stim, or a shell command that reads the plugin's installed files (the Claude driver

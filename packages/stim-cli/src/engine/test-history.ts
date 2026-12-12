@@ -241,19 +241,55 @@ export function formatTestErrorTail(raw: string): string | null {
   return bounded.length > 0 ? bounded : null;
 }
 
-/** Rolling bounded tail collector for streamed remote test output. */
-export function createTestOutputTail(): { push(chunk: string): void; tail(): string | null } {
-  let buffer = '';
+function joinedBytes(lines: readonly string[]): number {
+  return Buffer.byteLength(lines.join('\n'), 'utf8');
+}
+
+function joinStreamTails(stdoutTail: string, stderrTail: string): string {
+  const sLines = stdoutTail.split('\n').filter((line) => line.length > 0);
+  const eLines = stderrTail.split('\n').filter((line) => line.length > 0);
+  const lastStdout = sLines[sLines.length - 1] ?? '';
+  const lastStderr = eLines[eLines.length - 1] ?? '';
+  if (joinedBytes([lastStdout, lastStderr]) > TEST_ERROR_TAIL_MAX_BYTES) {
+    return stderrTail;
+  }
+  const halfLines = Math.floor(TEST_ERROR_TAIL_MAX_LINES / 2);
+  const eKeep = Math.min(eLines.length, Math.max(halfLines, TEST_ERROR_TAIL_MAX_LINES - sLines.length));
+  const sKeep = Math.min(sLines.length, TEST_ERROR_TAIL_MAX_LINES - eKeep);
+  const sKept = sLines.slice(sLines.length - sKeep);
+  const eKept = eLines.slice(eLines.length - eKeep);
+  while (joinedBytes([...sKept, ...eKept]) > TEST_ERROR_TAIL_MAX_BYTES) {
+    if (sKept.length > 1 && eKept.length > 1) {
+      if (joinedBytes(sKept) >= joinedBytes(eKept)) sKept.shift();
+      else eKept.shift();
+    } else if (sKept.length > 1) {
+      sKept.shift();
+    } else {
+      eKept.shift();
+    }
+  }
+  return truncateUtf8Suffix([...sKept, ...eKept].join('\n'), TEST_ERROR_TAIL_MAX_BYTES);
+}
+
+/** Collects a bounded tail of remote test output, with stderr after stdout and a shared line budget. */
+export function createTestOutputTail(): {
+  push(chunk: string, stream?: 'stdout' | 'stderr'): void;
+  tail(): string | null;
+} {
+  const buffers = { stdout: '', stderr: '' };
   return {
-    push(chunk: string) {
+    push(chunk: string, stream: 'stdout' | 'stderr' = 'stdout') {
       if (!chunk) return;
-      buffer += chunk;
-      if (buffer.length > ROLLING_TAIL_MAX_CHARS) {
-        buffer = buffer.slice(-ROLLING_TAIL_MAX_CHARS);
+      buffers[stream] += chunk;
+      if (buffers[stream].length > ROLLING_TAIL_MAX_CHARS) {
+        buffers[stream] = buffers[stream].slice(-ROLLING_TAIL_MAX_CHARS);
       }
     },
     tail() {
-      return formatTestErrorTail(buffer);
+      const stdoutTail = formatTestErrorTail(buffers.stdout);
+      const stderrTail = formatTestErrorTail(buffers.stderr);
+      if (!stdoutTail || !stderrTail) return stdoutTail ?? stderrTail;
+      return joinStreamTails(stdoutTail, stderrTail);
     },
   };
 }

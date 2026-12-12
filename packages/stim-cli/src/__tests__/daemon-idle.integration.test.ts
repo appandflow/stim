@@ -408,6 +408,44 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform === 'win32')(
+  'under disk pressure the idle stage keeps a SwiftPM .build directory while a process works in its package directory',
+  async () => {
+    const { root } = bootedWorkspace('swiftpm-in-use', 70 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/.build/\n');
+    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
+    mkdirSync(join(root, '.build', 'release'), { recursive: true });
+    writeFileSync(join(root, '.build', 'build.db'), 'sqlite');
+
+    const pid = Number(execSync('sleep 60 >/dev/null 2>&1 & echo $!', { cwd: root, encoding: 'utf8' }).trim());
+    try {
+      const [kept] = await underDiskPressure();
+      expect(kept).toMatchObject({
+        path: root,
+        detail: expect.stringContaining(`its app may be in use: process ${pid} works in its app`),
+      });
+      expect(existsSync(join(root, '.build', 'build.db'))).toBe(true);
+    } finally {
+      process.kill(pid);
+      const alive = () => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      for (const deadline = Date.now() + 5_000; alive() && Date.now() < deadline;) await new Promise(setImmediate);
+    }
+
+    await clearDeviceIdleShutdown(root, 'ios');
+    bootedWorkspace('swiftpm-in-use', 70 * MINUTE_MS);
+    await underDiskPressure();
+    expect(existsSync(join(root, '.build'))).toBe(false);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
   "a workspace stopped at idle.minutes keeps an Exact app's Cargo target/ until disk pressure takes it through rung 1",
   async () => {
     const { root } = bootedWorkspace('exact-later', 70 * MINUTE_MS);

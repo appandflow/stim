@@ -1071,7 +1071,14 @@ async function run(
       return { platform: 'android', facts: result.facts };
     }
     case 'macos': {
-      const record = await runMacos(context, root, note(context), options.remote, options.remoteBuild);
+      const record = await runMacos(
+        context,
+        root,
+        note(context),
+        options.remote,
+        options.remoteBuild,
+        options.configuration,
+      );
       return {
         platform: 'macos',
         facts: {

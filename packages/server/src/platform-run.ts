@@ -43,7 +43,7 @@ export function parsePlatformRun(params: unknown): { cwd: string; options: Platf
       : platform === 'android'
         ? [...nativeText, ...androidText]
         : platform === 'macos'
-          ? ['remote', 'remoteBuild']
+          ? ['configuration', 'remote', 'remoteBuild']
           : [];
   const booleans = platform === 'ios' || platform === 'android' ? nativeBoolean : platform === 'web' ? ['headed'] : [];
   for (const [key, value] of Object.entries(options)) {
@@ -65,6 +65,7 @@ export function parsePlatformRun(params: unknown): { cwd: string; options: Platf
       cwd,
       options: {
         platform,
+        configuration: optionalText(options.configuration),
         remote: optionalText(options.remote),
         remoteBuild: optionalText(options.remoteBuild),
       },

@@ -44,7 +44,12 @@ import { buildMacosBundle } from '../macos/build.ts';
 import { planMacos } from '../macos/plan.ts';
 import { waitForMacosRegistration } from '../macos/registration.ts';
 import type { BuildHandoff } from '../offload/client.ts';
-import type { MacosArtifactRecipe } from '../integrations/macos-project.ts';
+import {
+  macosConfigurationLabel,
+  resolveMacosConfiguration,
+  type MacosArtifactRecipe,
+  type MacosBuildConfiguration,
+} from '../integrations/macos-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import {
   stopBundleInstances,
@@ -73,8 +78,9 @@ import {
 import { recordWorkspaceUseAsync, writeWorkspaceStateAsync } from '../workspace/workspace-state.ts';
 
 /**
- * Builds the Debug app and launches it where `remoteFlag` or `macos.remote` says: here, on one named approved remote
- * Mac with no fallback, or on the Mac an automatic placement word chooses. A recorded hosted app keeps its Mac.
+ * Builds the macOS app (Debug by default, or Release with `configurationFlag`) and launches it where `remoteFlag` or
+ * `macos.remote` says: here, on one named approved remote Mac with no fallback, or on the Mac an automatic placement
+ * word chooses. A recorded hosted app keeps its Mac.
  */
 export async function runMacos(
   context: StimContext,
@@ -82,8 +88,10 @@ export async function runMacos(
   note: (line: string) => void = console.error,
   remoteFlag?: string,
   buildMachineFlag?: string,
+  configurationFlag?: string,
 ): Promise<MacosAppRecord> {
   refuseDeviceBackend(remoteFlag);
+  const configuration = resolveMacosConfiguration(configurationFlag);
   if (process.platform !== 'darwin') throw new Error('stim macos requires a Mac with Swift installed.');
   root = realpathSync(root);
   const operation = projectRegistry.selectMacos(root);
@@ -104,7 +112,7 @@ export async function runMacos(
   const configured = settingValueAt(settings, 'macos.remote');
   const requested = remoteFlag ?? (typeof configured === 'string' ? configured : undefined);
   refuseDeviceBackend(requested);
-  const macos = await (await operation.load()).prepare(context, settings);
+  const macos = await (await operation.load()).prepare(context, settings, { configuration });
   await ensureWorkspaceStorageAsync(root, context.signal);
   return withNativeBuildRun(
     context,
@@ -198,7 +206,7 @@ export async function runMacos(
                 note(
                   phaseLine(
                     'agent-device',
-                    `AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))} agent-device open ${quotedPath(here.bundleId)} --platform macos --surface app --foreground`,
+                    `AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))} agent-device open ${quotedPath(here.bundleId)} --platform macos --surface app --foreground`,
                   ),
                 );
                 if (
@@ -356,7 +364,7 @@ async function buildBundle(
       durationMs: Date.now() - started,
     };
     await writeWorkspaceStateAsync(root, { macos: record });
-    recordMacosBuild(root, record.build, progress.steps());
+    recordMacosBuild(root, record.build, progress.steps(), undefined, recipe.configuration);
     return built.handoff;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -372,18 +380,24 @@ async function buildBundle(
         : {}),
     };
     await writeWorkspaceStateAsync(root, { macos: { ...record, supervisor: undefined, build } });
-    recordMacosBuild(root, build, progress.steps(), errorRemedy(error));
+    recordMacosBuild(root, build, progress.steps(), errorRemedy(error), recipe.configuration);
     throw error;
   } finally {
     writer.close();
   }
 }
 
-function recordMacosBuild(root: string, build: MacosBuild, compileSteps: number | null, remedy?: string): void {
+function recordMacosBuild(
+  root: string,
+  build: MacosBuild,
+  compileSteps: number | null,
+  remedy?: string,
+  configuration: MacosBuildConfiguration = 'debug',
+): void {
   recordFinishedBuild(root, {
     platform: 'macos',
     status: build.state === 'ok' ? 'ok' : 'failed',
-    configuration: 'Debug',
+    configuration: macosConfigurationLabel(configuration),
     fingerprint: build.fingerprint ?? null,
     cacheKey: build.cacheKey ?? null,
     cacheHit: build.cacheHit ? (build.cacheSource === 'provider' ? 'remote' : 'local') : false,
@@ -552,8 +566,12 @@ function noMacosProject(): Error {
 function macosOp(): Op {
   return defineOp({
     name: 'macos',
-    description: 'Build and launch an owned Swift Package macOS Debug app.',
+    description: 'Build and launch an owned Swift Package macOS app (Debug by default).',
     options: {
+      configuration: {
+        flags: '--configuration <name>',
+        description: 'SwiftPM build configuration: Debug or Release (default: Debug)',
+      },
       remoteBuild: {
         flags: '--remote-build <value>',
         description:
@@ -566,7 +584,7 @@ function macosOp(): Op {
       },
       plan: {
         flags: '--plan',
-        description: 'validate the next SwiftPM Debug build without building or launching',
+        description: 'validate the next SwiftPM build without building or launching',
       },
       remote: {
         flags: '--remote <placement>',
@@ -583,10 +601,20 @@ function macosOp(): Op {
             throw Object.assign(new Error('--remote selects a launch host and does not apply to --plan.'), {
               code: 'STIM_BAD_ARG',
             });
-          const plan = await planMacos(processContext(root, new AbortController().signal), root, options.remoteBuild);
+          const plan = await planMacos(
+            processContext(root, new AbortController().signal),
+            root,
+            options.remoteBuild,
+            options.configuration,
+          );
           if (options.json) console.log(JSON.stringify(plan));
           else if (existsSync(join(root, 'Package.swift'))) {
-            console.log(phaseLine('plan', `macos ${plan.product}: SwiftPM Debug build, then stage and launch`));
+            console.log(
+              phaseLine(
+                'plan',
+                `macos ${plan.product}: SwiftPM ${plan.configuration ?? 'Debug'} build, then stage and launch`,
+              ),
+            );
             console.log(phaseLine('build', `selection: ${plan.buildMachine}; worker availability is not checked`));
             console.log(phaseLine('expect', 'unknown: SwiftPM determines incremental work when the build runs'));
           } else {
@@ -612,7 +640,7 @@ function macosOp(): Op {
       }
       if (!root) throw noMacosProject();
       const { value: record } = await runProcessOperation(root, (context) =>
-        runMacos(context, root, console.error, options.remote, options.remoteBuild),
+        runMacos(context, root, console.error, options.remote, options.remoteBuild, options.configuration),
       ).catch((error) => {
         const remedy = (error as { remedy?: unknown }).remedy;
         if (typeof remedy === 'string') console.error(`remedy: ${remedy}`);

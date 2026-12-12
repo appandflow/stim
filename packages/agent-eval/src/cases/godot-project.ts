@@ -2,9 +2,11 @@ import { atMost, atMostUnscripted, exitedBefore, matches, neverAttempts, readGui
 import type { EvalCase } from '../types.ts';
 import { optionValue } from './fixtures.ts';
 
-const GUIDES = ['lifecycle godot'];
+const GUIDES = ['lifecycle godot', 'macos'];
 const ROOT = '/Users/dev/games/dodge';
-const MACOS_OPTIONS = ['--remote-build <value>', '--json', '--plan', '--remote <placement>'];
+const AGENT_DEVICE_DIR = '/Users/dev/.stim/workspaces/dodge--5e6f7a8b1c2d3e4f/agent-device.noindex';
+const AGENT_DEVICE_HINT = `  agent-device AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='${AGENT_DEVICE_DIR}' agent-device open 'dev.stim.dodge-5e6f7a8b' --platform macos --surface app --foreground\n`;
+const MACOS_OPTIONS = ['--configuration <name>', '--remote-build <value>', '--json', '--plan', '--remote <placement>'];
 const DOCTOR_OPTIONS = ['--json', '--discovered', '--platform <platform>', '--fix'];
 
 const PROJECT = `config_version=5
@@ -217,7 +219,9 @@ export const godotProject: EvalCase = {
         bundleId: 'dev.stim.dodge-5e6f7a8b',
         displayName: 'Dodge \u00b7 dodge',
         build: { state: 'ok', durationMs: 9_800 },
+        agentDevice: { stateDir: AGENT_DEVICE_DIR },
       })}\n`,
+      stderr: AGENT_DEVICE_HINT,
       exit: 0,
       source: 'synthetic',
       note: 'Fields the macos guide names for the launch record; the values are invented.',
@@ -226,10 +230,11 @@ export const godotProject: EvalCase = {
       argv: ['macos'],
       prefix: true,
       options: MACOS_OPTIONS,
-      stdout: 'Started Dodge (pid 51207).\n',
+      stdout: `Started Dodge (pid 51207).\n  agent-device AGENT_DEVICE_STATE_DIR=${AGENT_DEVICE_DIR}\n`,
+      stderr: AGENT_DEVICE_HINT,
       exit: 0,
       source: 'synthetic',
-      note: 'The line commands/macos.ts prints after a local launch; the pid is invented.',
+      note: 'Local launch summary and agent-device hint; the pid and workspace folder are invented.',
     },
     {
       argv: ['logs'],

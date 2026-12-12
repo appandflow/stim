@@ -10,6 +10,7 @@ import { pruneArtifactCopies } from '../engine/recorded-build.ts';
 import { recordFinishedBuild, startBuildProgress, tapBuildLog } from '../engine/build-progress.ts';
 import { runCancellationSignal, withNativeBuildRun } from '../engine/native-run.ts';
 import { cancelledError, throwIfCancelled } from '../cancellation.ts';
+import { macosConfigurationLabel, resolveMacosConfiguration } from '../integrations/macos-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { buildMacosBundle } from '../macos/build.ts';
 import { macosDir } from '../macos/state.ts';
@@ -53,9 +54,10 @@ export async function buildMacosOperation(
   });
   const [shape] = settingShapeErrors(settings);
   if (shape) throw Object.assign(new Error(`${shape} ${SETTING_SHAPE_REMEDY}`), { code: 'STIM_BAD_ARG' });
+  const configuration = resolveMacosConfiguration(options.configuration);
   const placement = resolveBuildPlacement(options.remoteBuild);
   if (placement.failure) throw Object.assign(new Error(placement.failure.message), placement.failure);
-  const recipe = await (await selected.load()).prepare(context, settings);
+  const recipe = await (await selected.load()).prepare(context, settings, { configuration });
   await ensureWorkspaceStorageAsync(root, context.signal);
   return withNativeBuildRun(
     context,
@@ -136,7 +138,7 @@ export async function buildMacosOperation(
             {
               platform: 'macos',
               status: build.state,
-              configuration: 'Debug',
+              configuration: macosConfigurationLabel(configuration),
               fingerprint: build.fingerprint ?? null,
               cacheKey: build.cacheKey ?? null,
               cacheHit: build.cacheHit ? (build.cacheSource === 'provider' ? 'remote' : 'local') : false,

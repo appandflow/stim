@@ -126,6 +126,116 @@ describe('formatTestErrorTail', () => {
     expect(Buffer.byteLength(oversized ?? '', 'utf8')).toBeLessThanOrEqual(TEST_ERROR_TAIL_MAX_BYTES);
     expect((oversized ?? '').endsWith('b'.repeat(100))).toBe(true);
   });
+
+  test('keeps stderr when more stdout arrives after it, with stderr lines last', () => {
+    const flooded = createTestOutputTail();
+    flooded.push('err-line\n', 'stderr');
+    flooded.push(`${'x'.repeat(300000)}\nout-line src\n`, 'stdout');
+    expect(flooded.tail()).toBe('out-line src\nerr-line');
+
+    const stderrOnly = createTestOutputTail();
+    stderrOnly.push('err-line\n', 'stderr');
+    expect(stderrOnly.tail()).toBe('err-line');
+
+    const stderrFull = createTestOutputTail();
+    stderrFull.push('out-line\n');
+    for (let i = 1; i <= 20; i += 1) stderrFull.push(`err ${i}\n`, 'stderr');
+    expect(stderrFull.tail()).toBe(
+      ['out-line', ...Array.from({ length: TEST_ERROR_TAIL_MAX_LINES - 1 }, (_, i) => `err ${i + 10}`)].join('\n'),
+    );
+
+    const stdoutFull = createTestOutputTail();
+    for (let i = 1; i <= 50; i += 1) stdoutFull.push(`out ${i}\n`);
+    stdoutFull.push('err-line\n', 'stderr');
+    expect(stdoutFull.tail()).toBe(
+      [...Array.from({ length: TEST_ERROR_TAIL_MAX_LINES - 1 }, (_, i) => `out ${i + 40}`), 'err-line'].join('\n'),
+    );
+
+    const stderrHuge = createTestOutputTail();
+    stderrHuge.push('out-line\n');
+    stderrHuge.push(`${'e'.repeat(5000)}\n`, 'stderr');
+    expect(stderrHuge.tail()).toBe('e'.repeat(TEST_ERROR_TAIL_MAX_BYTES));
+  });
+
+  test('keeps stdout failure lines when cargo test fills stderr with Compiling lines', () => {
+    const cargo = createTestOutputTail();
+    for (let i = 1; i <= 20; i += 1) cargo.push(`   Compiling crate-${i} v0.1.0\n`, 'stderr');
+    cargo.push('running 5 tests\ntest first ... ok\ntest second ... ok\ntest third ... ok\ntest ok_case ... ok\n');
+    cargo.push('test bad_case ... FAILED\n\nfailures:\n');
+    cargo.push("---- bad_case stdout ----\nthread 'bad_case' panicked at src/lib.rs:9:5\n");
+    cargo.push('test result: FAILED. 4 passed; 1 failed\n');
+    cargo.push('error: test failed, to rerun pass `--lib`\n', 'stderr');
+    const tail = cargo.tail() ?? '';
+    expect(tail.split('\n')).toEqual([
+      'test ok_case ... ok',
+      'test bad_case ... FAILED',
+      'failures:',
+      '---- bad_case stdout ----',
+      "thread 'bad_case' panicked at src/lib.rs:9:5",
+      'test result: FAILED. 4 passed; 1 failed',
+      ...Array.from({ length: 5 }, (_, i) => `   Compiling crate-${i + 16} v0.1.0`),
+      'error: test failed, to rerun pass `--lib`',
+    ]);
+    expect(Buffer.byteLength(tail, 'utf8')).toBeLessThanOrEqual(TEST_ERROR_TAIL_MAX_BYTES);
+  });
+
+  test('trims the larger stream by UTF-8 bytes and trims stdout first on ties', () => {
+    const wide = createTestOutputTail();
+    const text = '\u{1f680}'.repeat(150);
+    wide.push(`out 1 ${text}\nout 2 ${text}\n`);
+    wide.push(`err 1 ${text}\nerr 2 ${text}\n`, 'stderr');
+    expect(wide.tail()).toBe(`out 2 ${text}\nerr 1 ${text}\nerr 2 ${text}`);
+  });
+
+  test('keeps stderr when the last line of each stream cannot fit together', () => {
+    const longStderr = createTestOutputTail();
+    const stderr = 'e'.repeat(1700);
+    longStderr.push('o'.repeat(400));
+    longStderr.push(stderr, 'stderr');
+    expect(longStderr.tail()).toBe(stderr);
+  });
+
+  test('trims two older stdout lines to keep a single stderr error', () => {
+    const output = createTestOutputTail();
+    const stdout = Array.from({ length: 10 }, (_, i) => `${i}${'o'.repeat(99)}`);
+    const stderr = 'e'.repeat(1200);
+    output.push(stdout.join('\n'));
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe([...stdout.slice(2), stderr].join('\n'));
+  });
+
+  test('trims the oldest stderr line when the stdout failure still fits', () => {
+    const output = createTestOutputTail();
+    const stdout = 'o'.repeat(1800);
+    const stderr = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(80));
+    output.push(stdout);
+    output.push(stderr.join('\n'), 'stderr');
+    expect(output.tail()).toBe([stdout, ...stderr.slice(1)].join('\n'));
+  });
+
+  test('keeps all stderr lines when the stdout failure cannot fit with the last one', () => {
+    const output = createTestOutputTail();
+    const stderr = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(100)).join('\n');
+    output.push('o'.repeat(2000));
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe(stderr);
+  });
+
+  test('keeps older stderr lines when both newest lines cannot fit together', () => {
+    const output = createTestOutputTail();
+    const stderr = [...['a', 'b', 'c', 'd', 'e'].map((letter) => letter.repeat(50)), 'e'.repeat(1100)].join('\n');
+    output.push(`x\n${'o'.repeat(1000)}\n`);
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe(stderr);
+  });
+
+  test('uses the full stderr line budget when the newest stdout line cannot fit', () => {
+    const output = createTestOutputTail();
+    const stderr = Array.from({ length: 12 }, (_, i) => `${i % 10}${'e'.repeat(99)}`).join('\n');
+    output.push(`${'o'.repeat(2000)}\n`);
+    output.push(stderr, 'stderr');
+    expect(output.tail()).toBe(stderr);
+  });
 });
 
 describe('mergeTestRunRecord', () => {

@@ -321,6 +321,13 @@ Maintainer decision: "Lets do both!", 2026-12-09, approving both machine-capacit
 test slot visibility and per-workspace test run history in Stim Desktop and Stim
 Mobile ([#7274](https://github.com/appandflow/stim/issues/7274)).
 
+On Stim Desktop, per-workspace test runs render once on the main workspace
+detail canvas (centered when there are no devices, and stacked below the device
+tiles when devices are present) rather than duplicating in the right-hand
+inspector.
+
+Maintainer decision: "Can stim apps display test runs on the detail page, maybe where devices are usually", 2026-12-10 ([#7299](https://github.com/appandflow/stim/issues/7299)).
+
 ## What the first version leaves out
 
 These gaps are deliberate in the first version; each call site points here.

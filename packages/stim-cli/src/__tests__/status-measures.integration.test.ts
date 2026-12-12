@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { readClaimSet } from '@stim-cli/core/ownership-claim';
 import type { RealSizeResult } from 'real-size';
 import {
@@ -102,6 +103,7 @@ beforeEach(() => {
       }
       if (file === 'git') return `${head}\n`;
       if (file === 'gh') return GRAPHQL;
+      if (file === process.execPath) return real.runFileAsync(file, args, opts);
       throw new Error(`unexpected ${file}`);
     },
   });
@@ -531,7 +533,7 @@ test('a session that stops running stays listed as ended with its links for 3 da
   const discover = async (count: number) => {
     const before = readAgentSessionsCache()?.discoveredAt;
     const state = environment();
-    measurer.schedule([state], [state.worktree!]);
+    measurer.schedule([state], []);
     await vi.waitFor(() => {
       const cache = readAgentSessionsCache();
       expect(cache?.discoveredAt).not.toBe(before);
@@ -575,6 +577,215 @@ test('a session that stops running stays listed as ended with its links for 3 da
   const resumed = read();
   expect(resumed.agents?.map((agent) => agent.sessionId)).toEqual(['live']);
   expect(resumed.endedAgents).toBeUndefined();
+});
+
+test('a multi-workspace Antigravity session dropping one workspace records it ended there even with a recorded command', async () => {
+  clock = Date.now();
+  const appB = join(home, 'app-b');
+  mkdirSync(appB, { recursive: true });
+  mkdirSync(workspaceDir(appB), { recursive: true });
+  const envB = (): EnvironmentState => ({ path: appB, live: false, memoryMb: 0, warnings: [], issues: [] });
+
+  const agHome = join(home, '.gemini', 'antigravity');
+  mkdirSync(agHome, { recursive: true });
+  const { DatabaseSync } = await import('node:sqlite');
+  const dbPath = join(agHome, 'conversation_summaries.db');
+  const writeUris = (dirs: string[]) => {
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS conversation_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        title TEXT,
+        last_modified_time TEXT,
+        workspace_uris TEXT,
+        status TEXT,
+        parent_conversation_id TEXT,
+        nesting_depth INTEGER,
+        killed INTEGER
+      );
+    `);
+    db.prepare('DELETE FROM conversation_summaries').run();
+    db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      'ag-shared',
+      'Shared work',
+      new Date(clock).toISOString().replace('T', ' ').replace('Z', '+00:00'),
+      JSON.stringify(dirs.map((dir) => pathToFileURL(dir).href)),
+      'CASCADE_RUN_STATUS_RUNNING',
+      '',
+      0,
+      0,
+    );
+    db.close();
+  };
+
+  const measurer = createStatusMeasurer({ updated: () => {}, now: () => clock });
+  const discover = async (count: number) => {
+    const before = readAgentSessionsCache()?.discoveredAt;
+    const states = [environment(), envB()];
+    measurer.schedule(states, []);
+    await vi.waitFor(() => {
+      const cache = readAgentSessionsCache();
+      expect(cache?.discoveredAt).not.toBe(before);
+      expect(cache?.sessions).toHaveLength(count);
+    });
+  };
+  const readBoth = () => {
+    const states = [environment(), envB()];
+    applyStatusMeasures(states, []);
+    return states;
+  };
+
+  writeUris([app, appB]);
+  recordWorkspaceUse(app, new Date(clock), {});
+  await discover(2);
+  const firstAt = new Date(clock).toISOString();
+  recordWorkspaceUse(appB, new Date(clock + 5_000), { ANTIGRAVITY_CONVERSATION_ID: 'ag-shared' });
+  const [firstA, firstB] = readBoth();
+  expect(firstA?.agents?.map((a) => a.sessionId)).toEqual(['ag-shared']);
+  expect(firstB?.agents?.map((a) => a.sessionId)).toEqual(['ag-shared']);
+
+  writeUris([app]);
+  clock += 20_000;
+  await discover(1);
+  const [afterA, afterB] = readBoth();
+  expect(afterA?.agents?.map((a) => a.sessionId)).toEqual(['ag-shared']);
+  expect(afterA?.endedAgents).toBeUndefined();
+  expect(afterB?.agents).toBeUndefined();
+  expect(afterB?.endedAgents).toEqual([
+    expect.objectContaining({
+      tool: 'antigravity',
+      sessionId: 'ag-shared',
+      cwd: realpathSync(appB),
+      endedAt: firstAt,
+    }),
+  ]);
+  expect(afterB?.endedAgents?.[0]).not.toHaveProperty('observedAt');
+
+  writeUris([]);
+  clock += 20_000;
+  await discover(0);
+  const [finalA, finalB] = readBoth();
+  expect(finalA?.agents).toBeUndefined();
+  expect(finalA?.endedAgents?.map((a) => a.sessionId)).toEqual(['ag-shared']);
+  expect(finalB?.agents).toBeUndefined();
+  expect(finalB?.endedAgents).toEqual([
+    expect.objectContaining({
+      tool: 'antigravity',
+      sessionId: 'ag-shared',
+      cwd: realpathSync(appB),
+      endedAt: firstAt,
+    }),
+  ]);
+});
+
+test('a command recorded between discovery ticks does not mask a session exiting', async () => {
+  clock = Date.now();
+  const sessions = join(home, '.claude', 'sessions');
+  mkdirSync(sessions, { recursive: true });
+  const claude = join(sessions, `${process.pid}.json`);
+  writeFileSync(claude, JSON.stringify({ pid: process.pid, sessionId: 'between-ticks', cwd: app, startedAt: clock }));
+  const measurer = createStatusMeasurer({ updated: () => {}, now: () => clock });
+  const discover = async (count: number) => {
+    const before = readAgentSessionsCache()?.discoveredAt;
+    const state = environment();
+    measurer.schedule([state], []);
+    await vi.waitFor(() => {
+      const cache = readAgentSessionsCache();
+      expect(cache?.discoveredAt).not.toBe(before);
+      expect(cache?.sessions).toHaveLength(count);
+    });
+  };
+  await discover(1);
+  recordWorkspaceUse(app, new Date(clock + 5_000), { CLAUDE_CODE_SESSION_ID: 'between-ticks' });
+  rmSync(claude);
+  clock += 20_000;
+  await discover(0);
+  const state = environment();
+  applyStatusMeasures([state], []);
+  expect(state.agents).toBeUndefined();
+  expect(state.endedAgents?.map((a) => a.sessionId)).toEqual(['between-ticks']);
+});
+
+test('a legacy ended-agents record without observedAt suppresses an unrunning command but yields when discovered elsewhere', () => {
+  const now = Date.now();
+  const endedAt = new Date(now - 20_000).toISOString();
+  recordWorkspaceUse(app, new Date(now - 15_000), { CLAUDE_CODE_SESSION_ID: 'legacy-ended' });
+  writeFileSync(
+    join(workspaceDir(app), 'ended-agents.json'),
+    JSON.stringify({
+      sessions: [{ tool: 'claude-code', sessionId: 'legacy-ended', cwd: realpathSync(app), endedAt }],
+    }),
+  );
+  const stopped = environment();
+  applyStatusMeasures([stopped], []);
+  expect(stopped.agents).toBeUndefined();
+  expect(stopped.endedAgents?.map((a) => a.sessionId)).toEqual(['legacy-ended']);
+
+  const otherDir = join(home, 'tools');
+  mkdirSync(otherDir, { recursive: true });
+  writeFileSync(
+    join(home, 'agent-sessions.json'),
+    JSON.stringify({
+      discoveredAt: new Date(now).toISOString(),
+      sessions: [
+        {
+          tool: 'claude-code',
+          sessionId: 'legacy-ended',
+          cwd: realpathSync(otherDir),
+          lastActiveAt: new Date(now - 2_000).toISOString(),
+        },
+      ],
+    }),
+  );
+  const resumed = environment();
+  applyStatusMeasures([resumed], []);
+  expect(resumed.agents?.map((a) => a.sessionId)).toEqual(['legacy-ended']);
+  expect(resumed.endedAgents).toBeUndefined();
+});
+
+test('a T3-owned recorded Codex command stays reconciled or suppressed past the 2-minute session cache TTL', () => {
+  const now = Date.now();
+  recordWorkspaceUse(app, new Date(now), { CODEX_THREAD_ID: 'codex-hosted' });
+  writeFileSync(
+    join(home, 'agent-sessions.json'),
+    JSON.stringify({
+      discoveredAt: new Date(now).toISOString(),
+      sessions: [
+        {
+          tool: 't3-code',
+          sessionId: 't3-main',
+          cwd: realpathSync(app),
+          title: 'Main T3',
+          lastActiveAt: new Date(now - 5_000).toISOString(),
+        },
+      ],
+      aliases: { 'codex:codex-hosted': 't3-code:t3-main' },
+    }),
+  );
+  const fresh = environment();
+  applyStatusMeasures([fresh], []);
+  expect(fresh.agents).toEqual([
+    {
+      tool: 't3-code',
+      sessionId: 't3-main',
+      cwd: realpathSync(app),
+      title: 'Main T3',
+      lastActiveAt: new Date(now).toISOString(),
+    },
+  ]);
+
+  recordWorkspaceUse(app, new Date(now - 121_000), { CODEX_THREAD_ID: 'codex-suppressed' });
+  writeFileSync(
+    join(home, 'agent-sessions.json'),
+    JSON.stringify({
+      discoveredAt: new Date(now - 121_000).toISOString(),
+      sessions: [],
+      aliases: { 'codex:codex-suppressed': '' },
+    }),
+  );
+  const oneShot = environment();
+  applyStatusMeasures([oneShot], []);
+  expect(oneShot.agents).toBeUndefined();
 });
 
 test('check counts sort every check run and commit status state into passing, failing or pending', () => {

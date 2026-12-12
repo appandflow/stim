@@ -381,6 +381,11 @@ test.each(['future-kind', '__proto__', 'constructor'])(
   },
 );
 
+test.each(['t3-code', 'antigravity'])('renders dedicated marks for %s agent sessions', async (tool) => {
+  const screen = await render(<AgentIcon tool={tool} size={16} color="black" />);
+  expect(screen.queryByLabelText('gearshape')).toBeNull();
+});
+
 test('renders a future machine owner with a generic icon and omits an unknown memory-source explanation', async () => {
   mockStatus = receiveStatus(fixture.payload as StatusPayload);
   mockStatus.machine!.owners[0]!.kind = 'future-kind';
