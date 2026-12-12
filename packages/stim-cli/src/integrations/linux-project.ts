@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
 
@@ -112,6 +112,56 @@ function sameDirectory(a: string, b: string): boolean {
   }
 }
 
+function isInsideDirectory(parent: string, candidate: string): boolean {
+  const diff = relative(parent, candidate);
+  return diff !== '' && diff !== '..' && !diff.startsWith(`..${sep}`) && !isAbsolute(diff);
+}
+
+function canonicalDir(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+function canonicalizeExistingPrefix(targetPath: string): string {
+  const resolved = resolve(targetPath);
+  let probe = resolved;
+  const suffix: string[] = [];
+  while (!existsSync(probe)) {
+    const parent = dirname(probe);
+    if (parent === probe) return resolved;
+    suffix.unshift(basename(probe));
+    probe = parent;
+  }
+  try {
+    return join(realpathSync(probe), ...suffix);
+  } catch {
+    return resolved;
+  }
+}
+
+function sameOrEqualPath(a: string, b: string): boolean {
+  if (a === b || sameDirectory(a, b)) return true;
+  return relative(canonicalizeExistingPrefix(a), canonicalizeExistingPrefix(b)) === '';
+}
+
+function crossesGitBoundary(ancestor: string, start: string): boolean {
+  const check = (top: string, from: string): boolean => {
+    if (top === from || !isInsideDirectory(top, from)) return false;
+    let cur = from;
+    while (cur !== top) {
+      if (existsSync(join(cur, '.git'))) return true;
+      const parent = dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+    return false;
+  };
+  return check(canonicalDir(ancestor), canonicalDir(start)) || check(resolve(ancestor), resolve(start));
+}
+
 function copyContainedTree(canonicalRoot: string, srcDir: string, dstDir: string): void {
   const canonicalSrc = assertCanonicalInsideRoot(canonicalRoot, srcDir, 'Linux runtime directory');
   mkdirSync(dstDir, { recursive: true });
@@ -156,6 +206,22 @@ function stripHashComment(line: string): string {
   return line;
 }
 
+function parseTomlStringAssignment(line: string): [string, string] | null {
+  const match = /^([A-Za-z0-9_.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')$/.exec(line);
+  if (!match?.[1]) return null;
+  return [match[1], match[2] ?? match[3] ?? ''];
+}
+
+function extractTomlStrings(text: string): string[] {
+  const values: string[] = [];
+  const re = /"((?:\\.|[^"\\])*)"|'([^']*)'/g;
+  for (const match of text.matchAll(re)) {
+    const value = match[1] ?? match[2];
+    if (value !== undefined) values.push(value);
+  }
+  return values;
+}
+
 interface CargoBinaryInfo {
   packageName: string;
   defaultRun: string | null;
@@ -195,15 +261,15 @@ function findCargoBinary(root: string): CargoBinaryInfo | null {
       section = tableHeader[1]?.trim() === 'package' ? 'package' : 'other';
       continue;
     }
-    const strMatch = /^([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"$/.exec(line);
+    const parsed = parseTomlStringAssignment(line);
     if (section === 'package') {
-      if (strMatch?.[1] === 'name' && strMatch[2]) packageName = strMatch[2];
-      if (strMatch?.[1] === 'default-run' && strMatch[2]) defaultRun = strMatch[2];
+      if (parsed?.[0] === 'name' && parsed[1]) packageName = parsed[1];
+      if (parsed?.[0] === 'default-run' && parsed[1]) defaultRun = parsed[1];
       if (/^autobins\s*=\s*false\b/.test(line)) autobins = false;
     } else if (section === 'bin') {
       const current = binTables.at(-1);
-      if (current && strMatch?.[1] === 'name' && strMatch[2]) current.name = strMatch[2];
-      if (current && strMatch?.[1] === 'path' && strMatch[2]) current.path = strMatch[2];
+      if (current && parsed?.[0] === 'name' && parsed[1]) current.name = parsed[1];
+      if (current && parsed?.[0] === 'path' && parsed[1]) current.path = parsed[1];
     }
   }
   if (!packageName) return null;
@@ -233,10 +299,10 @@ function findCargoBinary(root: string): CargoBinaryInfo | null {
 }
 
 function selectCargoBinary(cargo: CargoBinaryInfo, productSetting: string): string {
+  if (productSetting && cargo.binaries.includes(productSetting)) return productSetting;
   if (cargo.defaultRun) return cargo.defaultRun;
   const [sole] = cargo.binaries;
   if (cargo.binaries.length === 1 && sole !== undefined) return sole;
-  if (productSetting && cargo.binaries.includes(productSetting)) return productSetting;
   throw Object.assign(
     new Error(
       `Cargo.toml defines multiple binary targets (${cargo.binaries.join(', ')}). Set default-run in Cargo.toml, or set linux.product or linux.executable in .stim.json.`,
@@ -248,9 +314,307 @@ function selectCargoBinary(cargo: CargoBinaryInfo, productSetting: string): stri
   );
 }
 
+interface CargoWorkspaceManifest {
+  hasWorkspace: boolean;
+  members: string[];
+  exclude: string[];
+}
+
+function parseCargoWorkspaceManifest(root: string): CargoWorkspaceManifest {
+  const cargoToml = join(root, 'Cargo.toml');
+  if (!existsSync(cargoToml)) return { hasWorkspace: false, members: [], exclude: [] };
+  let text: string;
+  try {
+    text = readFileSync(cargoToml, 'utf8');
+  } catch {
+    return { hasWorkspace: false, members: [], exclude: [] };
+  }
+  let hasWorkspace = false;
+  let inWorkspace = false;
+  let collecting: { key: 'members' | 'exclude'; buffer: string } | null = null;
+  const members: string[] = [];
+  const exclude: string[] = [];
+
+  const flush = (key: 'members' | 'exclude', buffer: string) => {
+    const closeIdx = buffer.indexOf(']');
+    const slice = closeIdx >= 0 ? buffer.slice(0, closeIdx) : buffer;
+    const target = key === 'members' ? members : exclude;
+    target.push(...extractTomlStrings(slice));
+  };
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = stripHashComment(rawLine).trim();
+    if (!line) continue;
+    if (collecting) {
+      collecting.buffer += `\n${line}`;
+      if (line.includes(']')) {
+        flush(collecting.key, collecting.buffer);
+        collecting = null;
+      }
+      continue;
+    }
+    const arrayHeader = /^\[\[\s*([^\]]+)\s*\]\]$/.exec(line);
+    if (arrayHeader) {
+      inWorkspace = false;
+      continue;
+    }
+    const tableHeader = /^\[\s*([^\]]+)\s*\]$/.exec(line);
+    if (tableHeader) {
+      const name = tableHeader[1]?.trim();
+      inWorkspace = name === 'workspace';
+      if (inWorkspace) hasWorkspace = true;
+      continue;
+    }
+    if (!inWorkspace) continue;
+    const arrMatch = /^(members|exclude)\s*=\s*\[(.*)$/.exec(line);
+    if (arrMatch?.[1] && arrMatch[2] !== undefined) {
+      const key = arrMatch[1] === 'members' ? 'members' : 'exclude';
+      if (arrMatch[2].includes(']')) {
+        flush(key, arrMatch[2]);
+      } else {
+        collecting = { key, buffer: arrMatch[2] };
+      }
+    }
+  }
+  return { hasWorkspace, members, exclude };
+}
+
+function expandCargoMemberPattern(canonicalRoot: string, pattern: string): string[] {
+  const normalized = pattern.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!normalized || normalized === '.') return [canonicalRoot];
+  if (isAbsolute(normalized) || normalized.startsWith('/')) return [];
+  const segments = normalized.split('/').filter(Boolean);
+  if (segments.some((seg) => seg === '..')) return [];
+
+  let dirs: string[] = [canonicalRoot];
+  for (const seg of segments) {
+    const next: string[] = [];
+    for (const dir of dirs) {
+      if (seg.includes('*')) {
+        const escaped = seg.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+        const re = new RegExp(`^${escaped}$`);
+        try {
+          for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            if (!entry.isDirectory() || entry.name.startsWith('.') || !re.test(entry.name)) continue;
+            const child = containedSubdir(canonicalRoot, relative(canonicalRoot, join(dir, entry.name)));
+            if (child) next.push(child);
+          }
+        } catch {}
+      } else {
+        const child = containedSubdir(canonicalRoot, relative(canonicalRoot, join(dir, seg)));
+        if (child) next.push(child);
+      }
+    }
+    dirs = next;
+    if (!dirs.length) break;
+  }
+  return dirs;
+}
+
+interface CargoWorkspaceTarget {
+  packageName: string;
+  binaryName: string;
+  hasExplicitBins: boolean;
+  binaryCount: number;
+}
+
+function findCargoWorkspaceBinaries(canonicalRoot: string): {
+  isWorkspace: boolean;
+  targets: CargoWorkspaceTarget[];
+} {
+  const manifest = parseCargoWorkspaceManifest(canonicalRoot);
+  const dirs = new Set<string>();
+  const rootCargo = findCargoBinary(canonicalRoot);
+  if (rootCargo) dirs.add(canonicalRoot);
+
+  if (manifest.hasWorkspace) {
+    const excluded = manifest.exclude.flatMap((pat) => expandCargoMemberPattern(canonicalRoot, pat));
+    const isExcluded = (dir: string) => excluded.some((ex) => ex === dir || isInsideDirectory(ex, dir));
+    for (const pat of manifest.members) {
+      for (const dir of expandCargoMemberPattern(canonicalRoot, pat)) {
+        if (!isExcluded(dir)) dirs.add(dir);
+      }
+    }
+  }
+
+  const targets: CargoWorkspaceTarget[] = [];
+  const seen = new Set<string>();
+  for (const dir of [...dirs].toSorted()) {
+    const info = dir === canonicalRoot ? rootCargo : findCargoBinary(dir);
+    if (!info) continue;
+    for (const binaryName of info.binaries) {
+      const key = `${info.packageName}\0${binaryName}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      targets.push({
+        packageName: info.packageName,
+        binaryName,
+        hasExplicitBins: info.hasExplicitBins,
+        binaryCount: info.binaries.length,
+      });
+    }
+  }
+  return { isWorkspace: manifest.hasWorkspace, targets };
+}
+
+interface CargoBuildConfig {
+  targetDir: string | null;
+  target: string | null;
+}
+
+function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConfig {
+  let text: string;
+  try {
+    text = readFileSync(filePath, 'utf8');
+  } catch {
+    return { targetDir: null, target: null };
+  }
+  let section = '';
+  let targetDir: string | null = null;
+  let target: string | null = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = stripHashComment(rawLine).trim();
+    if (!line) continue;
+    const arrayHeader = /^\[\[\s*([^\]]+)\s*\]\]$/.exec(line);
+    if (arrayHeader) {
+      section = arrayHeader[1]?.trim() ?? '';
+      continue;
+    }
+    const tableHeader = /^\[\s*([^\]]+)\s*\]$/.exec(line);
+    if (tableHeader) {
+      section = tableHeader[1]?.trim() ?? '';
+      continue;
+    }
+    const parsed = parseTomlStringAssignment(line);
+    if (!parsed || !parsed[1]) continue;
+    const [key, value] = parsed;
+    if ((section === 'build' && key === 'target-dir') || (section === '' && key === 'build.target-dir')) {
+      targetDir = isAbsolute(value)
+        ? canonicalizeExistingPrefix(value)
+        : canonicalizeExistingPrefix(resolve(baseDir, value));
+    } else if ((section === 'build' && key === 'target') || (section === '' && key === 'build.target')) {
+      target = value;
+    }
+  }
+  return { targetDir, target };
+}
+
+function readCargoBuildConfig(canonicalRoot: string, env: NodeJS.ProcessEnv): CargoBuildConfig {
+  const envTargetDir = env.CARGO_TARGET_DIR?.trim();
+  let targetDir = envTargetDir ? canonicalizeExistingPrefix(resolve(canonicalRoot, envTargetDir)) : null;
+  let target = env.CARGO_BUILD_TARGET?.trim() || null;
+
+  let dir = canonicalRoot;
+  while (!targetDir || !target) {
+    for (const name of ['config.toml', 'config']) {
+      const file = join(dir, '.cargo', name);
+      if (!existsSync(file)) continue;
+      const cfg = parseCargoConfigFile(file, dir);
+      if (!targetDir && cfg.targetDir) targetDir = cfg.targetDir;
+      if (!target && cfg.target) target = cfg.target;
+      break;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const envCargoHome = env.CARGO_HOME?.trim();
+  if ((!targetDir || !target) && envCargoHome) {
+    const cargoHome = canonicalizeExistingPrefix(envCargoHome);
+    for (const name of ['config.toml', 'config']) {
+      const file = join(cargoHome, name);
+      if (!existsSync(file)) continue;
+      const cfg = parseCargoConfigFile(file, cargoHome);
+      if (!targetDir && cfg.targetDir) targetDir = cfg.targetDir;
+      if (!target && cfg.target) target = cfg.target;
+      break;
+    }
+  }
+  return { targetDir, target };
+}
+
+function resolveCargoExecutableOverride(
+  canonicalRoot: string,
+  rawExecutable: string,
+  executable: string,
+  configuration: LinuxBuildConfiguration,
+  productSetting: string,
+  env: NodeJS.ProcessEnv,
+): string[] {
+  const label = linuxConfigurationLabel(configuration);
+  const cargoConfig = readCargoBuildConfig(canonicalRoot, env);
+  const profileParts = cargoConfig.target ? [cargoConfig.target, configuration] : [configuration];
+  const localTargetDir = join(canonicalRoot, 'target');
+  const localOutDir = join(localTargetDir, ...profileParts);
+  const configuredOutDir = cargoConfig.targetDir ? join(cargoConfig.targetDir, ...profileParts) : null;
+  const exeDir = dirname(executable);
+
+  let cargoTargetArgs: string[];
+  if (sameOrEqualPath(exeDir, localOutDir)) {
+    cargoTargetArgs = ['--target-dir', localTargetDir];
+  } else if (configuredOutDir !== null && sameOrEqualPath(exeDir, configuredOutDir)) {
+    cargoTargetArgs = [];
+  } else {
+    throw Object.assign(
+      new Error(
+        `linux.executable (${rawExecutable}) does not match the Cargo ${label} output directory. Set linux.buildCommand in .stim.json or point linux.executable at the ${configuration} Cargo output.`,
+      ),
+      {
+        code: 'STIM_BAD_ARG',
+        remedy: 'Set linux.buildCommand in .stim.json, or match linux.executable to the Cargo configuration output.',
+      },
+    );
+  }
+
+  const { isWorkspace, targets } = findCargoWorkspaceBinaries(canonicalRoot);
+  const exeName = basename(executable);
+  const matches = targets.filter((entry) => entry.binaryName === exeName);
+  if (!matches.length) {
+    throw Object.assign(
+      new Error(
+        `linux.executable (${rawExecutable}) does not match a declared Cargo binary target. Set linux.buildCommand in .stim.json or point linux.executable at a declared Cargo binary.`,
+      ),
+      {
+        code: 'STIM_BAD_ARG',
+        remedy: 'Set linux.buildCommand in .stim.json, or point linux.executable at a declared Cargo binary.',
+      },
+    );
+  }
+  let selected = matches[0];
+  if (matches.length > 1) {
+    const byPackage = productSetting ? matches.filter((entry) => entry.packageName === productSetting) : [];
+    if (byPackage.length === 1 && byPackage[0]) {
+      selected = byPackage[0];
+    } else {
+      throw Object.assign(
+        new Error(
+          `linux.executable (${rawExecutable}) matches multiple Cargo workspace packages (${matches.map((entry) => entry.packageName).join(', ')}). Set linux.buildCommand in .stim.json.`,
+        ),
+        {
+          code: 'STIM_BAD_ARG',
+          remedy: 'Set linux.buildCommand (or linux.product to the package name) in .stim.json.',
+        },
+      );
+    }
+  }
+  if (!selected) {
+    throw Object.assign(new Error(`Unable to resolve Cargo target for ${rawExecutable}.`), {
+      code: 'STIM_BAD_ARG',
+      remedy: 'Set linux.buildCommand in .stim.json.',
+    });
+  }
+  const selectorArgs = isWorkspace
+    ? ['-p', selected.packageName, '--bin', selected.binaryName]
+    : selected.hasExplicitBins || selected.binaryCount > 1
+      ? ['--bin', selected.binaryName]
+      : [];
+  return ['cargo', 'build', ...cargoTargetArgs, ...(configuration === 'release' ? ['--release'] : []), ...selectorArgs];
+}
+
 interface BuildTarget {
   name: string;
   relDir: string;
+  unsupportedBinaryDir?: string;
 }
 
 function stripCommentsFromText(text: string): string {
@@ -266,9 +630,9 @@ function containedSubdir(canonicalRoot: string, relSubdir: string): string | nul
   if (!existsSync(candidate)) return null;
   try {
     const canonical = realpathSync(candidate);
-    const diff = relative(canonicalRoot, canonical);
-    if (!diff || diff === '..' || diff.startsWith(`..${sep}`) || isAbsolute(diff)) return null;
-    if (!statSync(canonical).isDirectory() || existsSync(join(canonical, '.git'))) return null;
+    if (!isInsideDirectory(canonicalRoot, canonical)) return null;
+    if (!statSync(canonical).isDirectory()) return null;
+    if (crossesGitBoundary(canonicalRoot, canonical) || crossesGitBoundary(canonicalRoot, candidate)) return null;
     return canonical;
   } catch {
     return null;
@@ -346,6 +710,61 @@ function parseCmakeExecutables(text: string, projectName: string | null): string
   return [...names].toSorted();
 }
 
+function tokenizeCmakeArgs(body: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let inQuote = false;
+  let escaped = false;
+  for (const ch of body) {
+    if (inQuote) {
+      if (escaped) {
+        current += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inQuote = false;
+        tokens.push(current);
+        current = '';
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+      inQuote = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function normalizeCmakeBinaryDir(raw: string): { ok: true; relDir: string } | { ok: false; raw: string } {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('$') || trimmed.startsWith('/') || trimmed.startsWith('\\') || isAbsolute(trimmed)) {
+    return { ok: false, raw: trimmed };
+  }
+  const normalized = posix.normalize(trimmed.replace(/\\/g, '/')).replace(/\/+$/, '');
+  if (normalized === '.' || normalized === '') return { ok: true, relDir: '' };
+  if (normalized === '..' || normalized.startsWith('../') || normalized.startsWith('/')) {
+    return { ok: false, raw: trimmed };
+  }
+  return { ok: true, relDir: normalized };
+}
+
 function findCmakeBinaries(root: string): BuildTarget[] {
   const rootLists = join(root, 'CMakeLists.txt');
   if (!existsSync(rootLists)) return [];
@@ -363,25 +782,33 @@ function findCmakeBinaries(root: string): BuildTarget[] {
 
   const targets: BuildTarget[] = [];
   const seen = new Set<string>();
-  const add = (relDir: string, name: string) => {
-    const key = `${relDir}\0${name}`;
+  const add = (relDir: string, name: string, unsupportedBinaryDir?: string) => {
+    const key = `${relDir}\0${name}\0${unsupportedBinaryDir ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
-    targets.push({ relDir, name });
+    targets.push(unsupportedBinaryDir !== undefined ? { relDir, name, unsupportedBinaryDir } : { relDir, name });
   };
 
   for (const name of parseCmakeExecutables(rootText, projectName)) add('', name);
 
-  const subdirRe = /\badd_subdirectory\s*\(\s*["']?([^"'\s)]+)["']?/gi;
+  const subdirRe = /\badd_subdirectory\s*\(([^)]+)\)/gi;
   for (const match of cleanedRoot.matchAll(subdirRe)) {
-    const rel = match[1]?.trim() ?? '';
-    const subDir = containedSubdir(canonicalRoot, rel);
+    const tokens = tokenizeCmakeArgs(match[1] ?? '');
+    const sourceArg = tokens[0]?.trim() ?? '';
+    if (!sourceArg) continue;
+    const subDir = containedSubdir(canonicalRoot, sourceArg);
     if (!subDir) continue;
     const subFile = join(subDir, 'CMakeLists.txt');
     if (!existsSync(subFile)) continue;
+    const second = tokens[1]?.trim();
+    const explicitBinaryDir = second && second !== 'EXCLUDE_FROM_ALL' && second !== 'SYSTEM' ? second : undefined;
+    const binDir = normalizeCmakeBinaryDir(explicitBinaryDir ?? sourceArg);
     try {
       const subText = readFileSync(subFile, 'utf8');
-      for (const name of parseCmakeExecutables(subText, projectName)) add(rel, name);
+      for (const name of parseCmakeExecutables(subText, projectName)) {
+        if (binDir.ok) add(binDir.relDir, name);
+        else add('', name, binDir.raw);
+      }
     } catch {}
   }
 
@@ -432,7 +859,8 @@ function linuxSettings(settings: SettingsObject): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
 }
 
-export function detectLinuxRoot(root: string): 'explicit' | 'candidate' | false {
+export function detectLinuxRoot(root: string, lexicalStart?: string): 'explicit' | 'candidate' | false {
+  if (lexicalStart !== undefined && crossesGitBoundary(root, lexicalStart)) return false;
   if (hasExplicitLinuxSettingsFile(root)) return 'explicit';
   if (findCargoBinary(root) !== null || findMesonBinaries(root).length > 0 || findCmakeBinaries(root).length > 0) {
     return 'candidate';
@@ -456,6 +884,7 @@ export function resolveLinuxAppPlan(
   root: string,
   settings: SettingsObject,
   configuration: LinuxBuildConfiguration,
+  env: NodeJS.ProcessEnv = {},
 ): LinuxAppPlan {
   const linux = linuxSettings(settings);
   const rawArgs = linux.arguments;
@@ -487,17 +916,18 @@ export function resolveLinuxAppPlan(
       };
     }
     if (existsSync(join(canonicalRoot, 'Cargo.toml'))) {
-      const localCargoTargetDir = join(canonicalRoot, 'target');
-      const defaultCargoOutDir = join(localCargoTargetDir, configuration);
-      const exeDir = dirname(executable);
-      const cargoTargetArgs =
-        sameDirectory(exeDir, defaultCargoOutDir) || relative(exeDir, defaultCargoOutDir) === ''
-          ? ['--target-dir', localCargoTargetDir]
-          : [];
+      const buildCommand = resolveCargoExecutableOverride(
+        canonicalRoot,
+        linux.executable,
+        executable,
+        configuration,
+        productSetting,
+        env,
+      );
       return {
         product,
         configuration,
-        buildCommand: ['cargo', 'build', ...cargoTargetArgs, ...(configuration === 'release' ? ['--release'] : [])],
+        buildCommand,
         executable,
         arguments: args,
         kind: 'custom',
@@ -582,6 +1012,17 @@ export function resolveLinuxAppPlan(
   const cmakeTargets = findCmakeBinaries(root);
   if (cmakeTargets.length > 0) {
     const target = selectBuildTarget(cmakeTargets, 'CMake', productSetting);
+    if (target.unsupportedBinaryDir !== undefined) {
+      throw Object.assign(
+        new Error(
+          `CMake target "${target.name}" uses an unsupported add_subdirectory binary directory ("${target.unsupportedBinaryDir}"). Set linux.executable in .stim.json.`,
+        ),
+        {
+          code: 'STIM_BAD_ARG',
+          remedy: 'Set linux.executable (and linux.buildCommand if needed) in .stim.json.',
+        },
+      );
+    }
     const buildDir = join(canonicalRoot, 'build', configuration);
     const executable = assertInsideRoot(root, join(buildDir, target.relDir, target.name), 'Linux executable');
     return {

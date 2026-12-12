@@ -165,6 +165,18 @@ path = "src/helper.rs"
       '--bin',
       'viewer',
     ]);
+
+    const explicitProductPlan = resolveLinuxAppPlan(root, { linux: { product: 'helper' } }, 'debug');
+    expect(explicitProductPlan.product).toBe('helper');
+    expect(explicitProductPlan.executable).toBe(join(root, 'target', 'debug', 'helper'));
+    expect(explicitProductPlan.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(root, 'target'),
+      '--bin',
+      'helper',
+    ]);
   });
 
   test('pins Cargo --target-dir for inferred and direct target/<config>/ overrides while honoring custom/nested target dirs', () => {
@@ -176,23 +188,37 @@ path = "src/helper.rs"
     writeFileSync(join(member, 'src', 'main.rs'), 'fn main() {}\n');
 
     expect(findProjectRoot(member)).toBe(member);
-    const inferred = resolveLinuxAppPlan(member, {}, 'debug');
+    const inferred = resolveLinuxAppPlan(member, {}, 'debug', {});
     expect(inferred.buildCommand).toEqual(['cargo', 'build', '--target-dir', join(member, 'target')]);
     expect(inferred.executable).toBe(join(member, 'target', 'debug', 'desktop'));
 
-    const customTarget = resolveLinuxAppPlan(member, { linux: { executable: 'out/debug/desktop' } }, 'debug');
+    expect(() => resolveLinuxAppPlan(member, { linux: { executable: 'out/debug/desktop' } }, 'debug', {})).toThrow(
+      /does not match the Cargo Debug output directory/i,
+    );
+
+    const customTarget = resolveLinuxAppPlan(member, { linux: { executable: 'out/debug/desktop' } }, 'debug', {
+      CARGO_TARGET_DIR: join(member, 'out'),
+    });
     expect(customTarget.buildCommand).toEqual(['cargo', 'build']);
     expect(customTarget.executable).toBe(join(member, 'out', 'debug', 'desktop'));
 
+    mkdirSync(join(member, '.cargo'), { recursive: true });
+    writeFileSync(join(member, '.cargo', 'config.toml'), '[build]\ntarget-dir = "target/desktop"\n');
     const nestedTarget = resolveLinuxAppPlan(
       member,
       { linux: { executable: 'target/desktop/debug/desktop' } },
       'debug',
+      {},
     );
     expect(nestedTarget.buildCommand).toEqual(['cargo', 'build']);
     expect(nestedTarget.executable).toBe(join(member, 'target', 'desktop', 'debug', 'desktop'));
 
-    const directOverride = resolveLinuxAppPlan(member, { linux: { executable: 'target/release/desktop' } }, 'release');
+    const directOverride = resolveLinuxAppPlan(
+      member,
+      { linux: { executable: 'target/release/desktop' } },
+      'release',
+      {},
+    );
     expect(directOverride.buildCommand).toEqual([
       'cargo',
       'build',
@@ -200,6 +226,50 @@ path = "src/helper.rs"
       join(member, 'target'),
       '--release',
     ]);
+  });
+
+  test('ties Cargo virtual workspace executable overrides to workspace member targets and rejects stale/mismatched configs', () => {
+    const wsRoot = join(dir, 'virtual-ws');
+    mkdirSync(join(wsRoot, 'viewer', 'src'), { recursive: true });
+    mkdirSync(join(wsRoot, 'helper', 'src'), { recursive: true });
+    writeFileSync(
+      join(wsRoot, 'Cargo.toml'),
+      `[workspace]
+members = ["viewer", "helper"]
+default-members = ["helper"]
+`,
+    );
+    writeFileSync(join(wsRoot, 'viewer', 'Cargo.toml'), '[package]\nname = "viewer"\nversion = "0.1.0"\n');
+    writeFileSync(join(wsRoot, 'viewer', 'src', 'main.rs'), 'fn main() {}\n');
+    writeFileSync(join(wsRoot, 'helper', 'Cargo.toml'), '[package]\nname = "helper"\nversion = "0.1.0"\n');
+    writeFileSync(join(wsRoot, 'helper', 'src', 'main.rs'), 'fn main() {}\n');
+
+    const debugPlan = resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/viewer' } }, 'debug', {});
+    expect(debugPlan.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(wsRoot, 'target'),
+      '-p',
+      'viewer',
+      '--bin',
+      'viewer',
+    ]);
+    expect(debugPlan.executable).toBe(join(wsRoot, 'target', 'debug', 'viewer'));
+
+    expect(() => resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/viewer' } }, 'release', {})).toThrow(
+      /does not match the Cargo Release output directory/i,
+    );
+
+    expect(() =>
+      resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/nonexistent' } }, 'debug', {}),
+    ).toThrow(/does not match a declared Cargo binary target/i);
+
+    const releasePlan = resolveLinuxAppPlan(wsRoot, { linux: { executable: 'out/release/viewer' } }, 'release', {
+      CARGO_TARGET_DIR: 'out',
+    });
+    expect(releasePlan.buildCommand).toEqual(['cargo', 'build', '--release', '-p', 'viewer', '--bin', 'viewer']);
+    expect(releasePlan.executable).toBe(join(wsRoot, 'out', 'release', 'viewer'));
   });
 
   test('detects Meson GTK projects including subdir("src") and meson.project_name() while skipping sibling git repos', () => {
@@ -253,6 +323,100 @@ add_executable(\${PROJECT_NAME} src/main.c)
       arguments: [],
       kind: 'cmake',
     });
+  });
+
+  test('honors CMake add_subdirectory binary_dir and refuses unsupported binary_dir layouts', () => {
+    const cmakeRoot = join(dir, 'cmake-bindir');
+    mkdirSync(join(cmakeRoot, 'src'), { recursive: true });
+    writeFileSync(
+      join(cmakeRoot, 'CMakeLists.txt'),
+      `cmake_minimum_required(VERSION 3.22)
+project(viewer-app C)
+add_subdirectory(src bin)
+`,
+    );
+    writeFileSync(join(cmakeRoot, 'src', 'CMakeLists.txt'), 'add_executable(viewer main.c)\n');
+
+    const plan = resolveLinuxAppPlan(cmakeRoot, {}, 'debug');
+    expect(plan.product).toBe('viewer');
+    expect(plan.executable).toBe(join(cmakeRoot, 'build', 'debug', 'bin', 'viewer'));
+
+    writeFileSync(
+      join(cmakeRoot, 'CMakeLists.txt'),
+      `cmake_minimum_required(VERSION 3.22)
+project(viewer-app C)
+add_subdirectory(src EXCLUDE_FROM_ALL)
+`,
+    );
+    expect(resolveLinuxAppPlan(cmakeRoot, {}, 'debug').executable).toBe(
+      join(cmakeRoot, 'build', 'debug', 'src', 'viewer'),
+    );
+
+    writeFileSync(
+      join(cmakeRoot, 'CMakeLists.txt'),
+      `cmake_minimum_required(VERSION 3.22)
+project(viewer-app C)
+add_subdirectory(src \${CUSTOM_BIN_DIR})
+`,
+    );
+    expect(() => resolveLinuxAppPlan(cmakeRoot, {}, 'debug')).toThrow(
+      /unsupported add_subdirectory binary directory.*Set linux\.executable/i,
+    );
+
+    writeFileSync(
+      join(cmakeRoot, 'CMakeLists.txt'),
+      `cmake_minimum_required(VERSION 3.22)
+project(viewer-app C)
+add_subdirectory(src ../outside)
+`,
+    );
+    expect(() => resolveLinuxAppPlan(cmakeRoot, {}, 'debug')).toThrow(
+      /unsupported add_subdirectory binary directory.*Set linux\.executable/i,
+    );
+  });
+
+  test('bounds Linux discovery to the caller Git checkout and skips nested intervening .git directories in Meson and CMake', () => {
+    const parent = join(dir, 'git-boundary-parent');
+    const emptyCheckout = join(parent, 'empty');
+    const emptyNested = join(emptyCheckout, 'nested', 'dir');
+    const vendorSrc = join(parent, 'vendor', 'src');
+    mkdirSync(join(emptyCheckout, '.git'), { recursive: true });
+    mkdirSync(emptyNested, { recursive: true });
+    mkdirSync(join(parent, 'vendor', '.git'), { recursive: true });
+    mkdirSync(vendorSrc, { recursive: true });
+
+    writeFileSync(join(parent, 'meson.build'), "project('parent-meson', 'c')\nsubdir('vendor/src')\n");
+    writeFileSync(join(vendorSrc, 'meson.build'), "executable('child', 'main.c')\n");
+    expect(detectLinuxProject(parent, {})).toBe(false);
+    expect(findProjectRoot(parent)).toBeNull();
+    expect(findProjectRoot(emptyCheckout)).toBeNull();
+    expect(findProjectRoot(emptyNested)).toBeNull();
+
+    writeFileSync(join(parent, 'CMakeLists.txt'), 'project(parent-cmake C)\nadd_subdirectory(vendor/src bin)\n');
+    writeFileSync(join(vendorSrc, 'CMakeLists.txt'), 'add_executable(child main.c)\n');
+    expect(detectLinuxProject(parent, {})).toBe(false);
+    expect(findProjectRoot(emptyCheckout)).toBeNull();
+
+    writeFileSync(
+      join(parent, 'meson.build'),
+      "project('parent-meson', 'c')\nexecutable('parent-app', 'main.c')\nsubdir('vendor/src')\n",
+    );
+    expect(findProjectRoot(parent)).toBe(parent);
+    expect(findProjectRoot(emptyCheckout)).toBeNull();
+    expect(findProjectRoot(emptyNested)).toBeNull();
+
+    const insideSub = join(parent, 'docs', 'sub');
+    mkdirSync(insideSub, { recursive: true });
+    expect(findProjectRoot(insideSub)).toBe(parent);
+
+    writeFileSync(
+      join(parent, '.stim.json'),
+      JSON.stringify({ linux: { buildCommand: 'cargo build', executable: 'target/debug/parent-app' } }),
+    );
+    const worktreeChild = join(parent, 'wt');
+    mkdirSync(worktreeChild, { recursive: true });
+    writeFileSync(join(worktreeChild, '.git'), 'gitdir: /tmp/fake-gitdir\n');
+    expect(findProjectRoot(worktreeChild)).toBeNull();
   });
 
   test('rejects escaping symlink directory during planning and honors explicit linux.* settings', () => {

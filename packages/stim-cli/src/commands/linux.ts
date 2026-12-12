@@ -337,7 +337,7 @@ export async function runLinux(
   const configuredRemote = settingValueAt(settings, 'linux.remote');
   const requestedRemote = remoteFlag ?? (typeof configuredRemote === 'string' ? configuredRemote : undefined);
   refuseLinuxDeviceBackend(requestedRemote);
-  const plan = resolveLinuxAppPlan(root, settings, configuration);
+  const plan = resolveLinuxAppPlan(root, settings, configuration, context.env);
 
   if (requestedRemote && requestedRemote !== 'local') {
     throw Object.assign(

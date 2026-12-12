@@ -57,7 +57,7 @@ export async function planLinux(
   const configuredRemote = settingValueAt(settings, 'linux.remote');
   const remote = remoteFlag ?? (typeof configuredRemote === 'string' ? configuredRemote : null);
   refuseLinuxDeviceBackend(remote ?? undefined);
-  const plan = resolveLinuxAppPlan(root, settings, configuration);
+  const plan = resolveLinuxAppPlan(root, settings, configuration, context.env);
   return {
     platform: 'linux',
     product: plan.product,

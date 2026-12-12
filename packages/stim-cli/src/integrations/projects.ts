@@ -162,8 +162,8 @@ const windowsApp: ProjectIntegration = {
 
 const linuxApp: ProjectIntegration = {
   id: 'linux-app',
-  inspect(root) {
-    const detected = detectLinuxRoot(root);
+  inspect(root, lexicalStart) {
+    const detected = detectLinuxRoot(root, lexicalStart);
     return {
       root: detected,
       application: detected !== false,

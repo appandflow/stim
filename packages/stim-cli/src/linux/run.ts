@@ -58,29 +58,49 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
   let app: ReturnType<typeof linuxProcess> | undefined;
   let childPid: number | undefined;
   let stopping = false;
-  let stopPromise: Promise<void> | undefined;
+  let drainPromise: Promise<void> | undefined;
   let spawned = false;
   let childExited = false;
   let accepted = false;
+  const graceAbort = new AbortController();
 
-  const stop = (): Promise<void> => {
-    if (stopPromise) return stopPromise;
-    stopping = true;
-    stopPromise = (async () => {
-      if (!app) return;
+  const drainOwnedGroup = (): Promise<void> => {
+    if (drainPromise) return drainPromise;
+    const targetPid = app?.pid ?? childPid;
+    if (targetPid === undefined) return Promise.resolve();
+    drainPromise = (async () => {
       for (const sig of ['SIGTERM', 'SIGKILL'] as const) {
-        const status = inspectProcessIdentity(app);
+        const status = app ? inspectProcessIdentity(app) : childExited ? 'gone' : 'same';
         const appLive = status === 'same';
-        const groupLive = status !== 'different' && status !== 'unknown' && processGroupAlive(app.pid);
+        const groupLive = status !== 'different' && status !== 'unknown' && processGroupAlive(targetPid);
         if (!appLive && !groupLive) return;
-        if (groupLive) signalTarget(-app.pid, sig);
-        else if (appLive) signalTarget(app.pid, sig);
-        const appDone = !appLive || (await waitForProcessExit(app, 5000));
-        const groupDone = appDone && (await waitForGroupExit(app.pid, 5000));
+        if (groupLive) signalTarget(-targetPid, sig);
+        else if (appLive) signalTarget(targetPid, sig);
+        const appDone =
+          !appLive || (app ? await waitForProcessExit(app, 5000) : await waitForGroupExit(targetPid, 5000));
+        const groupDone = appDone && (await waitForGroupExit(targetPid, 5000));
         if (appDone && groupDone) return;
       }
     })();
-    return stopPromise;
+    return drainPromise;
+  };
+  const stop = (): Promise<void> => {
+    stopping = true;
+    graceAbort.abort();
+    return drainOwnedGroup();
+  };
+  const drainAfterLeaderExit = async (): Promise<void> => {
+    if (drainPromise) {
+      await drainPromise;
+      return;
+    }
+    if (childPid === undefined || !processGroupAlive(childPid)) return;
+    await waitForGroupExit(childPid, 1000, graceAbort.signal);
+    if (drainPromise) {
+      await drainPromise;
+      return;
+    }
+    if (processGroupAlive(childPid)) await drainOwnedGroup();
   };
   const onSignal = () => {
     void stop();
@@ -142,6 +162,13 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
       if (!(await childExitedWithin(child))) throw error;
       await ended;
       logExit();
+      await drainAfterLeaderExit();
+      return;
+    }
+    if (stopping) {
+      await drainOwnedGroup();
+      await ended;
+      logExit();
       return;
     }
     if (!updateLinuxRecord(root, owner, { app })) {
@@ -156,19 +183,18 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
     process.send?.('linux-registered', () => {});
     try {
       await ended;
-      if (stopPromise) await stopPromise;
-      else if (app && processGroupAlive(app.pid)) await waitForGroupExit(app.pid, 1000);
+      logExit();
+      await drainAfterLeaderExit();
     } finally {
       process.off('SIGTERM', onSignal);
       process.off('SIGINT', onSignal);
     }
-    logExit();
   } finally {
     process.off('disconnect', disconnected);
     process.off('message', accept);
-    if (stopPromise) {
+    if (drainPromise) {
       try {
-        await stopPromise;
+        await drainPromise;
       } catch {}
     }
     const groupDrained = childPid === undefined || !processGroupAlive(childPid);

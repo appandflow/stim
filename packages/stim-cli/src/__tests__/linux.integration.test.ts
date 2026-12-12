@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,15 +9,17 @@ import { runLinux } from '../commands/linux.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import { releaseBuildSlot, tryAcquireBuildSlot } from '../engine/build-slots.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
-import { linuxLogFile, linuxRuntimeClaim } from '../linux/state.ts';
+import { waitForLinuxRegistration } from '../linux/registration.ts';
+import { linuxDir, linuxLogFile, linuxProcess, linuxRuntimeClaim } from '../linux/state.ts';
 import { stopLinuxApp } from '../linux/stop.ts';
 import { processGroupAlive, readClaimSet } from '../ownership-claim.ts';
 import { inspectProcessIdentity, waitForProcessExit } from '../process-identity.ts';
-import { workspaceDir } from '../workspace/paths.ts';
-import { readWorkspaceState } from '../workspace/workspace-state.ts';
+import { ensureWorkspaceStorage, workspaceDir } from '../workspace/paths.ts';
+import { readWorkspaceState, writeWorkspaceStateAsync } from '../workspace/workspace-state.ts';
 import { testContext } from './_context.ts';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url));
+const LINUX_RUN_ENTRY = fileURLToPath(new URL('../../dist/linux-run.mjs', import.meta.url));
 
 let dir: string;
 let root: string;
@@ -474,6 +476,180 @@ chmodSync(${JSON.stringify(join(root, 'out', 'DrainLinuxApp'))}, 0o755);
     const reclaimed = await reclaimProject(root, { operation: ctx });
     expect(reclaimed.keptEntry).toBe(true);
     expect(existsSync(workspaceDir(root))).toBe(true);
+  },
+  60_000,
+);
+
+test('CLI linux --plan --json does not cross sibling Git repository boundaries', () => {
+  const parent = join(dir, 'sibling-git-parent');
+  const emptyCheckout = join(parent, 'empty');
+  const vendorSrc = join(parent, 'vendor', 'src');
+  mkdirSync(join(emptyCheckout, '.git'), { recursive: true });
+  mkdirSync(join(parent, 'vendor', '.git'), { recursive: true });
+  mkdirSync(vendorSrc, { recursive: true });
+  writeFileSync(join(parent, 'meson.build'), "project('parent-meson', 'c')\nsubdir('vendor/src')\n");
+  writeFileSync(join(vendorSrc, 'meson.build'), "executable('child', 'main.c')\n");
+
+  const result = spawnSync(process.execPath, [CLI_ENTRY, 'linux', '--plan', '--json'], {
+    cwd: emptyCheckout,
+    env: { ...process.env, STIM_HOME: stimHome },
+    encoding: 'utf8',
+  });
+  expect(result.status).not.toBe(0);
+  const parsed: unknown = JSON.parse(result.stdout);
+  expect(parsed).toMatchObject({ ok: false, error: { code: 'STIM_NO_PROJECT' } });
+});
+
+test.skipIf(process.platform === 'win32')(
+  'POSIX supervisor drains same-group background helper on normal leader exit and releases runtime claim',
+  async () => {
+    ensureWorkspaceStorage(root);
+    const appDir = join(linuxDir(root), 'app');
+    mkdirSync(appDir, { recursive: true });
+    const helperPidFile = join(dir, 'posix-helper.pid');
+    const leaderScript = join(root, 'leader-exit.mjs');
+    writeFileSync(
+      leaderScript,
+      `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'ignore' });
+writeFileSync(${JSON.stringify(helperPidFile)}, String(helper.pid));
+helper.unref();
+setTimeout(() => process.exit(0), 500);
+`,
+    );
+
+    const launchId = 'launch-posix-drain';
+    await writeWorkspaceStateAsync(root, {
+      linux: {
+        launchId,
+        arguments: [leaderScript],
+        product: 'LeaderExitApp',
+        appDir,
+        executable: process.execPath,
+        build: {
+          state: 'ok',
+          startedAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString(),
+          configuration: 'Debug',
+          builtOn: 'local',
+        },
+        supervisor: linuxProcess(process.pid),
+      },
+    });
+
+    const supervisor = spawn(process.execPath, [LINUX_RUN_ENTRY, root, launchId], {
+      cwd: root,
+      detached: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: { ...process.env, STIM_HOME: stimHome, STIM_BACKGROUND_LAUNCH: '1' },
+    });
+    const supervisorExited = new Promise<number | null>((resolve) => supervisor.once('exit', (code) => resolve(code)));
+    try {
+      const registered = await waitForLinuxRegistration(root, launchId, supervisor, Date.now() + 15_000);
+      expect(registered?.app?.pid).toBeGreaterThan(0);
+
+      const exitCode = await supervisorExited;
+      expect(exitCode).toBe(0);
+      expect(existsSync(helperPidFile)).toBe(true);
+      const helperPid = Number(readFileSync(helperPidFile, 'utf8').trim());
+      expect(helperPid).toBeGreaterThan(0);
+      let helperAlive = true;
+      try {
+        process.kill(helperPid, 0);
+      } catch {
+        helperAlive = false;
+      }
+      expect(helperAlive).toBe(false);
+
+      const claims = readClaimSet(linuxRuntimeClaim(root));
+      expect(claims.unresolved).toEqual([]);
+      expect(claims.live).toEqual([]);
+      expect(readLinuxRecord(root)?.app).toBeUndefined();
+      expect(readLinuxRecord(root)?.supervisor).toBeUndefined();
+      await expect(stopLinuxApp(root)).resolves.toBe(true);
+    } finally {
+      if (supervisor.exitCode === null) {
+        try {
+          supervisor.kill('SIGKILL');
+        } catch {}
+      }
+      if (existsSync(helperPidFile)) {
+        const helperPid = Number(readFileSync(helperPidFile, 'utf8').trim());
+        if (Number.isInteger(helperPid) && helperPid > 1) {
+          try {
+            process.kill(helperPid, 'SIGKILL');
+          } catch {}
+        }
+      }
+    }
+  },
+  30_000,
+);
+
+test.skipIf(process.platform !== 'linux')(
+  'normal app exit leaving a same-group background helper drains cleanly and allows subsequent relaunch',
+  async () => {
+    const helperPidFile = join(dir, 'relaunch-helper.pid');
+    const buildScript = join(root, 'relaunch-build.mjs');
+    const leaderScript = join(root, 'relaunch-leader.mjs');
+    writeFileSync(
+      leaderScript,
+      `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'ignore' });
+writeFileSync(${JSON.stringify(helperPidFile)}, String(helper.pid));
+helper.unref();
+setTimeout(() => process.exit(0), 500);
+`,
+    );
+    writeFileSync(
+      buildScript,
+      `import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
+mkdirSync(${JSON.stringify(join(root, 'out'))}, { recursive: true });
+copyFileSync(process.execPath, ${JSON.stringify(join(root, 'out', 'RelaunchLinuxApp'))});
+chmodSync(${JSON.stringify(join(root, 'out', 'RelaunchLinuxApp'))}, 0o755);
+`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        linux: {
+          product: 'RelaunchLinuxApp',
+          buildCommand: `"${process.execPath}" "${buildScript}"`,
+          executable: 'out/RelaunchLinuxApp',
+          arguments: [leaderScript],
+        },
+      }),
+    );
+
+    const ctx = testContext({ cwd: root, env: { ...process.env, STIM_HOME: stimHome } });
+    const first = await runLinux(ctx, root, () => {});
+    expect(first.supervisor).toBeDefined();
+    expect(first.app).toBeDefined();
+    if (!first.supervisor || !first.app) throw new Error('expected supervisor and app records');
+
+    expect(await waitForProcessExit(first.supervisor, 15_000)).toBe(true);
+    expect(existsSync(helperPidFile)).toBe(true);
+    const helperPid = Number(readFileSync(helperPidFile, 'utf8').trim());
+    let helperAlive = true;
+    try {
+      process.kill(helperPid, 0);
+    } catch {
+      helperAlive = false;
+    }
+    expect(helperAlive).toBe(false);
+    expect(processGroupAlive(first.app.pid)).toBe(false);
+
+    const claims = readClaimSet(linuxRuntimeClaim(root));
+    expect(claims.unresolved).toEqual([]);
+    expect(claims.live).toEqual([]);
+
+    const second = await runLinux(ctx, root, () => {});
+    expect(second.build.state).toBe('ok');
+    expect(second.app?.pid).toBeGreaterThan(0);
+    expect(second.launchId).not.toBe(first.launchId);
+    await stopLinuxApp(root);
   },
   60_000,
 );
