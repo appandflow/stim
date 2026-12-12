@@ -333,16 +333,10 @@ test('on Linux, setup approves --test', async () => {
   expect(f.stored).toEqual([['test']]);
 });
 
-test('on Windows, setup refuses --test before preflight', async () => {
-  const f = fixture({
-    platform: 'win32',
-    preflight: async () => {
-      throw new Error('Preflight must not run');
-    },
-  });
-  expect(await runSetup([...testArgs, '--yes', '--json'], '1.16.0', f.deps)).toBe(1);
-  expect(f.stored).toEqual([]);
-  expect(JSON.parse(f.stdout.join('')).warnings.join('\n')).toContain('Windows machine does not take test approval');
+test('on Windows, setup approves --test', async () => {
+  const f = fixture({ platform: 'win32', health: testHealth });
+  expect(await runSetup([...testArgs, '--yes'], '1.16.0', f.deps)).toBe(0);
+  expect(f.stored).toEqual([['test']]);
 });
 
 test('a declined capability is left out of the stored secret', async () => {

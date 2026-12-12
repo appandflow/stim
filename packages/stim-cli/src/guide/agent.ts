@@ -315,46 +315,40 @@ selects the workspace device from the platform and slot:
   stim agent-device press @e3
   stim agent-device scroll down --slot tablet --platform android
 
-Stim adds the platform, the device, AGENT_DEVICE_STATE_DIR and the session;
-for a hosted session the remote config and session, for an EAS Simulator
-session only its remote config. --platform is needed
-only when the slot has both. It revives an idle-stopped workspace first.
-stim agent-device refuses with STIM_BAD_ARG a UDID, serial, device or remote
-config that is not this workspace's, and boot and shutdown: Stim owns the
-device lifecycle. Its output and exit code are agent-device's, so --json stays
-parseable. Take snapshots with --json so viewers can outline the element each
-press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
-apps (guide macos). --platform web drives the stim web page (guide web). For a
-project-local agent-device, set STIM_AGENT_DEVICE_BIN to its absolute
-node_modules/.bin path; if missing, the usual folders, not PATH, are used. Without stim
-agent-device, set AGENT_DEVICE_STATE_DIR from
-agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
-set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
+Stim adds platform, device, AGENT_DEVICE_STATE_DIR and session; hosted sessions
+mirror over stim-server RPC (no local install needed), and EAS Simulator uses
+its remote config. --platform is needed only with several devices in a slot.
+It revives an idle-stopped workspace first, refuses with STIM_BAD_ARG foreign
+selectors, boot and shutdown, and passes stdout and exit code through so --json
+stays parseable. Take snapshots with --json for viewer outlines. Local use needs
+agent-device 0.21.30+. --platform macos drives the isolated macOS app with
+AGENT_DEVICE_MACOS_APP_BACKEND=native (guide macos); --platform web drives
+stim web (guide web). Set STIM_AGENT_DEVICE_BIN for a project-local binary;
+without stim agent-device, set AGENT_DEVICE_STATE_DIR from agentDevice.stateDir
+in status --json. Do not set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or
+AGENT_DEVICE_CLAIMS_DIR.
 
 WITH ARGENT
 
-When agentDriver resolves to argent (status --json agentDriver.resolved, set
-via agentDriver or STIM_AGENT_DRIVER, or auto when only argent is installed)
-or the user chose Argent, run stim argent <tool> (never argent run directly):
+When agentDriver resolves to argent (status --json agentDriver.resolved,
+agentDriver, STIM_AGENT_DRIVER, or auto) or the user chose Argent, run
+stim argent <tool> (never argent run directly):
 
   stim argent describe
   stim argent gesture-tap --x 0.5 --y 0.5
   stim argent screenshot --out ./screen.png --platform android --slot tablet
 
-Stim injects the workspace's local owned simulator, owned emulator or leased
-phone (--udid and ARGENT_UDID), revives an idle-stopped workspace first, passes
-Argent's stdout and exit code through untouched, publishes live presence, and
-records agent_action/agent_failed in stim logs --source agent. --platform is
-needed only when the slot has both. It resolves project-local
-node_modules/.bin/argent first, else argent on PATH. It refuses with
-STIM_BAD_ARG foreign device IDs, linked tool-servers (ARGENT_TOOLS_URL,
+Stim injects the local owned/leased device (--udid and ARGENT_UDID) or mirrors
+hosted iOS/Android over stim-server RPC (no local install needed), revives an
+idle-stopped workspace first, passes stdout/exit code through, publishes
+presence, and logs agent_action/agent_failed to stim logs --source agent.
+Locally it resolves node_modules/.bin/argent then PATH. It refuses with
+STIM_BAD_ARG foreign device IDs, remote tool-servers (ARGENT_TOOLS_URL,
 argent link), lifecycle/host-wide tools (boot-device,
 stop-all-simulator-servers, stop-metro, update-argent, list-devices), and
-non-device tools (Metro, debugger, profiler, network, flow). For hosted/EAS
-sessions or web pages (guide web), use stim agent-device; for macOS apps, use
-the agent-device command printed by stim macos (guide macos). If calling Argent
-MCP directly on an iOS simulator, pass ios.udid from stim status --json on
-every call and use only the allowed device tools.`,
+non-device tools (Metro, debugger, profiler, network, flow). For EAS, macOS
+(guide macos), or web (guide web), use stim agent-device. For Argent MCP on
+iOS, pass ios.udid from stim status --json on every call.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',

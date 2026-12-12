@@ -8,6 +8,7 @@ export default defineConfig({
     actions: 'actions.ts',
     doctor: 'doctor.ts',
     plan: 'plan.ts',
+    'argent-bin': 'argent-bin.ts',
   },
   format: 'esm',
   dts: true,

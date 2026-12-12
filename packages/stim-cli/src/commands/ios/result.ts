@@ -477,7 +477,7 @@ export function reportIosResult({
         phaseLine('logs', logsDir),
         ...(host
           ? 'command' in host.agent
-            ? [phaseLine('agent-device', host.agent.command)]
+            ? [phaseLine(host.agent.driver === 'argent' ? 'argent' : 'agent-device', host.agent.command)]
             : []
           : [
               argentLine ??

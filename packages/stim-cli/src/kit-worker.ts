@@ -11,6 +11,7 @@ import type {
 const BUILTIN_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
   local: () => import('@stim-cli/transport-local'),
   'agent-device': () => import('@stim-cli/agent-driver-agent-device'),
+  argent: () => import('@stim-cli/agent-driver-argent'),
 };
 
 const PROJECT_MEMBERS = [
@@ -282,6 +283,13 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         ...(compilerCache === 'sccache' ? { compilerCache } : {}),
       };
       instance = ios;
+    } else if (factory === 'available') {
+      if (typeof module.id !== 'string' || !Array.isArray(module.platforms) || module.platforms.length === 0)
+        return post({
+          type: 'failed',
+          message: 'the agent-driver module must export id and a non-empty platforms array',
+        });
+      instance = module;
     } else {
       if (!isRecord(made) || typeof made[idMember] !== 'string')
         return post({ type: 'failed', message: `${factory}() did not return an object with a string ${idMember}` });

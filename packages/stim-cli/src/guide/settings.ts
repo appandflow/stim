@@ -1463,7 +1463,7 @@ the ticket. Its Y/n question describes the authority of worker test runs,
 which stim test --remote uses. The record lives in test-clients.json and never
 comes with read, control, build or device-host, and \`stim pairings grant\`
 never grants it. Approval is terminal-only: Stim Desktop's in-app approval
-refuses --test. A Linux worker may approve it; a Windows worker refuses it.
+refuses --test. Linux and Windows workers may approve it.
 Setup refuses --test against a running server whose /health has no
 busy.tests, which predates it, and names the update. Agents never run
 \`stim setup\` or approve requests. Test clients can request managed worker
@@ -1506,19 +1506,16 @@ on that Mac approves Screen & System Audio Recording and Device Control and Data
 Access (Accessibility on macOS 26 and earlier) for Stim Host, the app
 \`stim service install\` runs the server under.
 
-On a remote Mac that hosts, \`hosting.agentDriver\` names the tool it starts so a
-client's coding agent can drive the macOS apps, iOS simulators and Android emulators it hosts for that client.
-The default, \`none\`, starts nothing. For macOS, \`agent-device\` starts its
-shared daemon only when that agent-device can lease a single app (its
-\`macos-app\` lease backend); otherwise agent control reports \`none\` with a
-notice, and no client is handed the Mac's desktop. STIM_AGENT_DEVICE_BIN in
-stim-server's environment names an agent-device binary to try before the fixed
-folders (~/.local/bin, /opt/homebrew/bin, /usr/local/bin); if the named path
-does not exist, stim-server falls back to those folders. Hosted iOS uses one daemon per simulator, pinned by
-its UDID policy. Hosted Android uses one daemon per emulator, pinned by its
-serial policy. Both machines need agent-device 0.21.30 or later. See guide lifecycle
-hosted-ios. \`doctor\` on that Mac notes an installed hosted app that runs while
-the setting is \`none\`.`;
+On a remote Mac that hosts, \`hosting.agentDriver\` controls which drivers clients
+may invoke over \`device-host.agent.exec\` RPC for hosted macOS apps, iOS simulators,
+and Android emulators. The default, \`none\`, disables hosted agent control. \`auto\`
+allows any installed built-in driver (\`agent-device\` or \`argent\`); an explicit
+driver allows only that driver. Hosted \`argent\` supports iOS and Android only
+(macOS uses \`agent-device\`). STIM_AGENT_DEVICE_BIN / STIM_ARGENT_BIN in
+stim-server's environment override the fixed install folders (~/.local/bin,
+/opt/homebrew/bin, /usr/local/bin). The client needs no local driver binary or
+remote-config file. See guide lifecycle hosted-ios. \`doctor\` on the hosting Mac
+notes an installed hosted app running while the setting is \`none\`.`;
 
 const BUILDS = `REMOTE BUILDS
 The \`remote.machines\` list (stim guide settings remote) also names the machines that may build for this one:

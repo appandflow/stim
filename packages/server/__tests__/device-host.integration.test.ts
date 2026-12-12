@@ -40,7 +40,6 @@ import {
   type HostedMacosDeviceRequest,
 } from '@stim-cli/core/state';
 import {
-  claimRemoveCommand,
   exclusiveClaimDir,
   processGroupAlive,
   readClaimSet,
@@ -54,11 +53,8 @@ import { formatHostedSessions } from '../src/hosted-sessions.ts';
 import { changeHostedApp } from '../src/hosted-app.ts';
 import { setupClient } from './noise-client.ts';
 import { readPid } from './pid-file.ts';
-import { AgentDeviceDriver } from '../../agent-driver-agent-device/driver.ts';
-import * as processes from '../../agent-driver-agent-device/processes.ts';
-import { keepAgentClaim } from './fixtures/kept-agent-claim.ts';
-import { createAgentDriverHost, type HostedAgentApp } from '@stim-cli/agent-driver';
-import { HostedAgentHost, type AgentAccess } from '../src/agent-driver.ts';
+import type { HostedAgentPlatform } from '@stim-cli/agent-driver';
+import type { AgentAccess } from '../src/agent-driver.ts';
 import { protocolJsonSchema, type ServerMessage } from '../src/protocol.ts';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { HostedViews } from '../src/hosted-view.ts';
@@ -231,23 +227,23 @@ const noAgents = {
   access: () => undefined,
 };
 const NOAGENTS = "{appRunning:async()=>({grant:{driver:'none'}}),appStopped:async()=>{},access:()=>undefined}";
-type AgentCall = ['running', HostedAgentApp, string] | ['stopped', string];
+type AgentCall = ['running', string, HostedAgentPlatform, string] | ['stopped', string];
 let agentCalls: AgentCall[];
 let appRunningGate: Promise<void> | undefined;
 let appRunningResults: Promise<unknown>[];
 let agentAccess: Map<string, AgentAccess>;
 let agentIssued: Map<string, AgentAccess>;
 const agents = {
-  appRunning: (app: HostedAgentApp) => {
-    const attempt = readHostedSessions().find((record) => record.id === app.session)!.appAttempt!;
-    agentCalls.push(['running', app, readHostedAppMetadata(app.session, attempt).state]);
-    const access = agentAccess.get(app.session) ?? { grant: { driver: 'none' } as const };
-    agentIssued.set(app.session, access);
+  appRunning: (session: string, platform: HostedAgentPlatform) => {
+    const attempt = readHostedSessions().find((record) => record.id === session)!.appAttempt!;
+    agentCalls.push(['running', session, platform, readHostedAppMetadata(session, attempt).state]);
+    const access = agentAccess.get(session) ?? { grant: { driver: 'none' } as const };
+    agentIssued.set(session, access);
     const result = (appRunningGate ?? Promise.resolve()).then(() => access);
     appRunningResults.push(result);
     return result;
   },
-  appStopped: (session: string, _device?: string | { serial: string; avdName: string }) => {
+  appStopped: (session: string) => {
     agentCalls.push(['stopped', session]);
     return Promise.resolve();
   },
@@ -1158,7 +1154,7 @@ describe('a hosted session across a server restart', () => {
     expect(host.attach('client', { session: session.id })).toHaveProperty('result.state', 'ready');
     expect(modes(session.id)).toContain('resume');
     expect(modes(session.id)).not.toContain('stopped');
-    expect(agentCalls).toEqual([['running', expect.objectContaining({ session: session.id }), 'installed']]);
+    expect(agentCalls).toEqual([['running', session.id, 'ios', 'installed']]);
     const next = appOffer(session.id, 'app-second');
     expect(host.appOffer('client', next.params)).toHaveProperty('result');
     expect(host.appAttach('client', app.params)).toHaveProperty('result.state', 'installed');
@@ -1692,85 +1688,6 @@ describe('hosted agent control', () => {
       'No lease.',
     );
   });
-
-  // The android fixture's fake adb is a POSIX shell script, which Windows cannot execute.
-  const keptClaimPlatforms = process.platform === 'win32' ? ['ios'] : ['ios', 'android'];
-  test.each(keptClaimPlatforms.flatMap((platform) => ['live', 'gone'].map((status) => [platform, status])))(
-    'reconciles a kept %s %s-child agent claim with no in-memory driver before native stop',
-    async (platform, status) => {
-      const first = await reserve({ platform });
-      const sdk = join(home, 'sdk');
-      mkdirSync(join(sdk, 'platform-tools'), { recursive: true });
-      writeFileSync(join(sdk, 'platform-tools', 'adb'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-      await state(first.id, 'ready');
-      const root = join(deviceHostArea(first.id), 'agent-device.claims');
-      const child = keepAgentClaim(root);
-      const claim = readClaimSet(root).live[0]!;
-      const fresh = new HostedAgentHost({
-        resolve: () => null,
-        resolveDevice: (app) =>
-          new AgentDeviceDriver({
-            env: { ANDROID_HOME: sdk },
-            stateDir: join(deviceHostArea(app.session), 'agent-device'),
-            claimRoot: join(deviceHostArea(app.session), 'agent-device.claims'),
-            host: createAgentDriverHost({
-              stateDir: join(deviceHostArea(app.session), 'agent-device'),
-              claimRoot: join(deviceHostArea(app.session), 'agent-device.claims'),
-            }),
-            device: app,
-          }),
-        approved: () => true,
-      });
-      const sweep = vi.spyOn(processes, 'listProcesses').mockImplementation(async () => {
-        expect(existsSync(join(deviceHostArea(first.id), 'home', 'stopped'))).toBe(false);
-        return '';
-      });
-      const stop = vi
-        .spyOn(agents, 'appStopped')
-        .mockImplementation((session, device) => fresh.appStopped(session, device));
-      try {
-        if (status === 'gone') {
-          process.kill(child.pid as number, 'SIGKILL');
-          await processIdentity.waitForProcessExit(child, 2000);
-          await groupGone(child.pid as number);
-        }
-        host.stop('client', { session: first.id });
-        const stopped = await state(first.id, status === 'live' ? 'unknown' : 'stopped', 20_000);
-        const keptClaim = expect.stringContaining(claim.path);
-        const remedy = expect.stringContaining(claimRemoveCommand(claim.path));
-        expect(stopped.notice).toEqual(status === 'live' ? keptClaim : undefined);
-        expect(stopped.notice).toEqual(status === 'live' ? remedy : undefined);
-        expect(existsSync(join(deviceHostArea(first.id), 'home', 'stopped'))).toBe(status === 'gone');
-        expect(
-          readHostedDeviceLedger(join(deviceHostArea(first.id), 'home'))![platform as 'ios' | 'android'],
-        ).toHaveLength(status === 'live' ? 1 : 0);
-        expect(readClaimSet(root).live.map((holder) => holder.child)).toEqual(status === 'live' ? [child] : []);
-        expect(sweep).toHaveBeenCalledTimes(platform === 'ios' && status === 'gone' ? 1 : 0);
-        if (status === 'live') {
-          process.kill(child.pid as number, 'SIGKILL');
-          await processIdentity.waitForProcessExit(child, 2000);
-          await groupGone(child.pid as number);
-          host.stop('client', { session: first.id });
-        }
-        await state(first.id, 'stopped', 20_000);
-        expect(sweep).toHaveBeenCalledTimes(platform === 'ios' ? 1 : 0);
-        expect(readHostedDeviceLedger(join(deviceHostArea(first.id), 'home'))![platform as 'ios' | 'android']).toEqual(
-          [],
-        );
-        expect(readClaimSet(root).live).toEqual([]);
-      } finally {
-        if (processIdentity.inspectProcessIdentity(child) === 'same') {
-          process.kill(child.pid as number, 'SIGKILL');
-          await processIdentity.waitForProcessExit(child, 2000);
-          await groupGone(child.pid as number);
-        }
-        await fresh.close();
-        stop.mockRestore();
-        sweep.mockRestore();
-      }
-    },
-    30_000,
-  );
 
   test.each(['ios', 'android'].flatMap((platform) => ['stop', 'reinstall'].map((action) => [platform, action])))(
     'retains the %s device when the agent cannot stop before %s',
@@ -2319,7 +2236,7 @@ test.each(['deadline', 'revoke', 'close'])(
   },
 );
 
-test('app deliveries carry an agent grant for any driver name but only one session route and bounded secrets', () => {
+test('app deliveries carry a simplified agent grant for none or hosted RPC drivers', () => {
   const validator = new Ajv2020({ strict: false, validateFormats: false });
   validator.addSchema(protocolJsonSchema(), 'protocol');
   const acceptsDelivery = validator.compile({ $ref: 'protocol#/$defs/HostedAppDelivery' });
@@ -2331,30 +2248,15 @@ test('app deliveries carry an agent grant for any driver name but only one sessi
     state: 'installed',
     launched: true,
   };
-  const grant = {
-    driver: 'later-driver',
-    path: '/device-host/agent/12345678-1234-1234-1234-123456789abc/',
-    token: 'a'.repeat(43),
-    scope: 'lease-1',
-    lease: { tenant: 'stim.s', runId: 'run-1', clientId: 'agent', deviceKey: 'dev.fixture.app.hosted1@4242' },
-  };
   expect(acceptsDelivery({ ...delivery, agent: { driver: 'none' } })).toBe(true);
-  expect(acceptsDelivery({ ...delivery, agent: grant })).toBe(true);
-  const iosLease = {
-    ...grant.lease,
-    backend: 'ios-instance',
-    deviceKey: 'ios:mobile:12345678-1234-1234-1234-123456789abc',
-  };
-  expect(acceptsDelivery({ ...delivery, agent: { ...grant, lease: iosLease } })).toBe(true);
+  expect(acceptsDelivery({ ...delivery, agent: { driver: 'agent-device' } })).toBe(true);
+  expect(acceptsDelivery({ ...delivery, agent: { driver: 'argent' } })).toBe(true);
+  expect(acceptsDelivery({ ...delivery, agent: { driver: 'auto', drivers: ['agent-device', 'argent'] } })).toBe(true);
   for (const agent of [
-    { driver: 'none', token: grant.token },
-    { ...grant, driver: 'none' },
-    { ...grant, path: '/device-host/agent/../12345678-1234-1234-1234-123456789abc/' },
-    { ...grant, token: 'short' },
-    { ...grant, lease: { ...grant.lease, deviceKey: 'dev.fixture.app.hosted1' } },
-    { ...grant, lease: { ...iosLease, backend: 'macos-app' } },
-    { ...grant, lease: { ...iosLease, deviceKey: grant.lease.deviceKey } },
-    { ...grant, lease: { ...grant.lease, deviceKey: iosLease.deviceKey } },
+    { driver: 'none', drivers: ['agent-device'] },
+    { driver: 'Agent Device' },
+    { driver: 'agent-device', path: '/device-host/agent/1234/', token: 'a'.repeat(43) },
+    { driver: 'auto', drivers: [] },
   ])
     expect(acceptsDelivery({ ...delivery, agent })).toBe(false);
 });

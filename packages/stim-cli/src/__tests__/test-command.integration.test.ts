@@ -12,11 +12,14 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { TestExitEvent } from '@stim-cli/core/protocol';
 import { readWorkspaceState, readWorkspaceTestRecords, readWorkspaceTests } from '@stim-cli/core/state';
 import { loadConfig, upsertProject } from '../workspace/config.ts';
 import { listTestSlots, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting } from '../engine/wait-queue.ts';
 import { signalLedGroup, stopGroupLeftovers } from '../commands/test.ts';
+import { BuildHost } from '../job/offload/host.ts';
+import { TestRuns } from '../job/offload/test-host.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';
 
 vi.mock('../process-identity.ts', async (load) => {
@@ -759,5 +762,444 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     expect(alive(sleeper)).toBe(true);
     expect(await stopGroupLeftovers({ pid, processToken: null }, 5_000)).toBe(true);
     expect(alive(sleeper)).toBe(false);
+  }, 60_000);
+
+  test('offload TestRuns cancellation kills a POSIX descendant that ignores SIGTERM after the worker exits on SIGTERM', async () => {
+    const pidFile = join(home, 'posix-descendant.pid');
+    const fakeWorker = join(home, 'posix-sigterm-worker.cjs');
+    writeFileSync(
+      fakeWorker,
+      [
+        `const { spawn } = require('node:child_process');`,
+        `const { writeFileSync } = require('node:fs');`,
+        `process.stdin.resume();`,
+        `process.stdin.on('end', () => {`,
+        `  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: 'ignore' });`,
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+        `  process.on('SIGTERM', () => process.exit(0));`,
+        `  setInterval(() => {}, 1000);`,
+        `});`,
+      ].join('\n'),
+    );
+    const workerRoot = join(home, 'worker-root-posix-cancel');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0, killGraceMs: 250 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [fakeWorker],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const exitDone = nextExit();
+    const started = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    if (!('result' in started)) return;
+    const waitUntil = Date.now() + 10_000;
+    while (!existsSync(pidFile) && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 25));
+    expect(existsSync(pidFile)).toBe(true);
+    const descPid = Number(readFileSync(pidFile, 'utf8').trim());
+    expect(descPid).toBeGreaterThan(1);
+    onTestFinished(() => {
+      try {
+        process.kill(descPid, 'SIGKILL');
+      } catch {}
+    });
+    expect(alive(descPid)).toBe(true);
+
+    expect('result' in runs.cancel({ job: started.result.job })).toBe(true);
+    const cancelledExit = await exitDone;
+    expect(cancelledExit.error?.code).toBe('cancelled');
+    expect(alive(descPid)).toBe(false);
+    expect(listTestSlots()).toEqual([]);
+
+    const retryDone = nextExit();
+    const retry = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in retry).toBe(true);
+    if ('result' in retry) runs.cancel({ job: retry.result.job });
+    await retryDone;
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
+});
+
+describe.skipIf(process.platform !== 'win32')('stim test on Windows', () => {
+  const pidAlive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  test('drains a detached background descendant before releasing the test slot', async () => {
+    const pidFile = join(home, 'background.pid');
+    const launcher = join(app, 'launcher.cjs');
+    writeFileSync(
+      launcher,
+      [
+        `const { spawn } = require('node:child_process');`,
+        `const { writeFileSync } = require('node:fs');`,
+        `const bg = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });`,
+        `writeFileSync(${JSON.stringify(pidFile)}, String(bg.pid));`,
+        `bg.unref();`,
+        `process.exit(0);`,
+      ].join('\n'),
+    );
+    const run = start(['--', process.execPath, launcher]);
+    const done = await run.done;
+    expect(done.code).toBe(0);
+    const bgPid = Number(readFileSync(pidFile, 'utf8').trim());
+    expect(bgPid).toBeGreaterThan(1);
+    expect(pidAlive(bgPid)).toBe(false);
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
+
+  test('offload TestRuns drains a detached background descendant before releasing slot and repo claims', async () => {
+    const pidFile = join(home, 'offload-bg.pid');
+    const fakeWorker = join(home, 'fake-worker.cjs');
+    writeFileSync(
+      fakeWorker,
+      [
+        `const { spawn } = require('node:child_process');`,
+        `const { writeFileSync } = require('node:fs');`,
+        `process.stdin.resume();`,
+        `process.stdin.on('end', () => {`,
+        `  const bg = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });`,
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(bg.pid));`,
+        `  bg.unref();`,
+        `  process.stdout.write(JSON.stringify({ type: 'result', ok: true, code: 0, signal: null }) + '\\n');`,
+        `  process.exit(0);`,
+        `});`,
+      ].join('\n'),
+    );
+    const workerRoot = join(home, 'worker-root');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    const exits: TestExitEvent[] = [];
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [fakeWorker],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          exits.push(event);
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const firstDone = nextExit();
+    const started = await runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    expect(await firstDone).toMatchObject({ event: 'test.exit', code: 0, started: true });
+    const bgPid = Number(readFileSync(pidFile, 'utf8').trim());
+    expect(bgPid).toBeGreaterThan(1);
+    expect(pidAlive(bgPid)).toBe(false);
+    expect(listTestSlots()).toEqual([]);
+    const secondDone = nextExit();
+    const second = await runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in second).toBe(true);
+    expect(await secondDone).toMatchObject({ event: 'test.exit', code: 0, started: true });
+    expect(exits).toHaveLength(2);
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
+
+  test('offload TestRuns cancellation drains a detached background descendant and releases slot and repo claims', async () => {
+    const pidFile = join(home, 'cancel-bg.pid');
+    const fakeWorker = join(home, 'cancel-worker.cjs');
+    writeFileSync(
+      fakeWorker,
+      [
+        `const { spawn } = require('node:child_process');`,
+        `const { writeFileSync } = require('node:fs');`,
+        `process.stdin.resume();`,
+        `process.stdin.on('end', () => {`,
+        `  const bg = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });`,
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(bg.pid));`,
+        `  bg.unref();`,
+        `  setInterval(() => {}, 1000);`,
+        `});`,
+      ].join('\n'),
+    );
+    const workerRoot = join(home, 'worker-root-cancel');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [fakeWorker],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const exitDone = nextExit();
+    const started = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    if (!('result' in started)) return;
+    const waitUntil = Date.now() + 20_000;
+    while (!existsSync(pidFile) && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 50));
+    expect(existsSync(pidFile)).toBe(true);
+    const bgPid = Number(readFileSync(pidFile, 'utf8').trim());
+    expect(bgPid).toBeGreaterThan(1);
+    expect(pidAlive(bgPid)).toBe(true);
+
+    expect('result' in runs.cancel({ job: started.result.job })).toBe(true);
+    const cancelledExit = await exitDone;
+    expect(cancelledExit.error?.code).toBe('cancelled');
+    expect(pidAlive(bgPid)).toBe(false);
+    expect(listTestSlots()).toEqual([]);
+
+    const followUpDone = nextExit();
+    const followUp = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in followUp).toBe(true);
+    if ('result' in followUp) runs.cancel({ job: followUp.result.job });
+    await followUpDone;
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
+
+  test('windows-report.ps1 leaves StartedPath absent on pre-launch failure and offload releases claims after worker failure', async () => {
+    const helper = fileURLToPath(new URL('../../helper/windows-report.ps1', import.meta.url));
+    const entry = fileURLToPath(new URL('../../dist/windows-report.mjs', import.meta.url));
+    const markerDir = mkdtempSync(join(home, 'prelaunch-'));
+    const startedPath = join(markerDir, 'started');
+    const drainedPath = join(markerDir, 'drained');
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? 'C:\\Windows';
+    let failed = false;
+    try {
+      execFileSync(
+        join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          helper,
+          '-NodePath',
+          join(markerDir, 'missing-node.exe'),
+          '-EntryPath',
+          entry,
+          '-StartedPath',
+          startedPath,
+          '-DrainedPath',
+          drainedPath,
+        ],
+        { stdio: 'ignore', windowsHide: true },
+      );
+    } catch {
+      failed = true;
+    }
+    expect(failed).toBe(true);
+    expect(existsSync(startedPath)).toBe(false);
+    expect(existsSync(drainedPath)).toBe(false);
+
+    const workerRoot = join(home, 'worker-root-fail');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [join(home, 'does-not-exist-worker.cjs')],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const firstDone = nextExit();
+    const started = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    const exit = await firstDone;
+    expect(exit.error?.code).toBe('worker-exited');
+    expect(listTestSlots()).toEqual([]);
+
+    const retryDone = nextExit();
+    const retry = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in retry).toBe(true);
+    await retryDone;
+    expect(listTestSlots()).toEqual([]);
+  }, 60_000);
+
+  test('offload TestRuns SIGKILL escalation drains detached descendants and releases claims while the server lives', async () => {
+    const pidFile = join(home, 'escalate-bg.pid');
+    const fakeWorker = join(home, 'escalate-worker.cjs');
+    writeFileSync(
+      fakeWorker,
+      [
+        `const { spawn } = require('node:child_process');`,
+        `const { writeFileSync } = require('node:fs');`,
+        `process.stdin.resume();`,
+        `process.stdin.on('end', () => {`,
+        `  const bg = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });`,
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(bg.pid));`,
+        `  bg.unref();`,
+        `  setInterval(() => {}, 1000);`,
+        `});`,
+      ].join('\n'),
+    );
+    const workerRoot = join(home, 'worker-root-escalate');
+    mkdirSync(workerRoot, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { workerRoot, maxLoadPerCore: 1000 } }));
+    let onExit: ((event: TestExitEvent) => void) | null = null;
+    const nextExit = () =>
+      new Promise<TestExitEvent>((resolve) => {
+        onExit = resolve;
+      });
+    // Tiny killGraceMs forces handle-bound SIGKILL escalation against the PowerShell helper before
+    // its 50ms cancel poll and drain loop can write DrainedPath.
+    const host = new BuildHost({ worker: '', env: process.env, limits: { minFreeBytes: 0, killGraceMs: 10 } });
+    const session = host.session('laptop', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    session.sync({ repo: 'app', files: [], done: true });
+    const runs = new TestRuns({
+      host,
+      session,
+      client: 'laptop',
+      worker: [fakeWorker],
+      send: (event) => {
+        if (event.event === 'test.exit') {
+          onExit?.(event);
+          onExit = null;
+        }
+      },
+    });
+    const exitDone = nextExit();
+    const started = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in started).toBe(true);
+    if (!('result' in started)) return;
+    const waitUntil = Date.now() + 20_000;
+    while (!existsSync(pidFile) && Date.now() < waitUntil) await new Promise((r) => setTimeout(r, 50));
+    expect(existsSync(pidFile)).toBe(true);
+    const bgPid = Number(readFileSync(pidFile, 'utf8').trim());
+    expect(bgPid).toBeGreaterThan(1);
+    expect(pidAlive(bgPid)).toBe(true);
+
+    expect('result' in runs.cancel({ job: started.result.job })).toBe(true);
+    const cancelledExit = await exitDone;
+    expect(cancelledExit.error?.code).toBe('cancelled');
+    expect(pidAlive(bgPid)).toBe(false);
+    expect(listTestSlots()).toEqual([]);
+
+    const followUpDone = nextExit();
+    const followUp = runs.start({
+      repo: 'app',
+      dir: '',
+      argv: ['node', '-v'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    });
+    expect('result' in followUp).toBe(true);
+    if ('result' in followUp) runs.cancel({ job: followUp.result.job });
+    await followUpDone;
+    expect(listTestSlots()).toEqual([]);
   }, 60_000);
 });

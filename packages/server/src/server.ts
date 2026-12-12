@@ -1,4 +1,3 @@
-import { hkdfSync } from 'node:crypto';
 import { existsSync, mkdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import {
   createServer,
@@ -15,8 +14,6 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { configDir, type MetroLink } from '@stim-cli/core';
 import {
   archiveDir,
-  deviceHostArea,
-  deviceHostAreas,
   readArchive,
   readBuildLedger,
   isGcLogRecord,
@@ -39,9 +36,7 @@ import {
 } from '@stim-cli/core/state';
 import { createRequestLog } from './request-log.ts';
 import { loadAudit } from './actions.ts';
-import { cachedPeerNode } from './peer-node.ts';
-import { configuredAgentDriver, recoverAgentDrivers, stoppingAgentDriver } from './agent-drivers.ts';
-import { HostedAgentHost } from './agent-driver.ts';
+import { HostedAgentExecutor } from './agent-driver.ts';
 import { DeviceHost } from './device-host.ts';
 import { HOSTED_IDLE_SWEEP_MS } from './hosted-idle.ts';
 import { HostedPresence } from './hosted-presence.ts';
@@ -152,7 +147,6 @@ import {
   type ServerOptions,
   readFailure,
   type ServerSocket,
-  type AgentLink,
   auditSafely,
   registeredWorkspace,
   AUDIT_FIELD_CHARS,
@@ -253,8 +247,6 @@ export interface RunningServer {
 }
 
 const CLOSE_AUTH_TIMEOUT = 4408;
-
-const AGENT_PATH = /^\/device-host\/agent\/([a-f0-9-]{36})(?:[/?]|$)/;
 
 const METRO_END_MS = 30_000;
 const MAX_PAYLOAD = 64 * 1024;
@@ -477,22 +469,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
   /** The addresses each transport that binds some reports now: read when watching starts, then replaced by its `watch` events. */
   const bindings = new Map<Transport, string[]>();
-  /** The tailnet node a transport reports for a peer, or null when none identifies it. */
-  const peerNode = cachedPeerNode(async (request: IncomingMessage, address: string): Promise<string | null> => {
-    await forwardedPeer(request);
-    for (const transport of transports) {
-      const identity = await transport.identify?.({ address, headers: request.headers }).catch(() => null);
-      if (identity) return identity.id;
-    }
-    console.error(`stim-server: no transport identified the peer ${address}.`);
-    return null;
-  });
-  /**
-   * The tailnet node each device-host client's latest authenticated connection came from. Its agent grant's bearer
-   * token goes to a host name the client resolves, so the agent route also requires this node: a node that took the
-   * name over cannot replay the token. It adds to the token; it never authenticates on its own.
-   */
-  const agentNodes = new Map<string, string>();
   /** Names a peer for people to read; never decides who a client is. */
   async function describePeer(request: IncomingMessage, address: string): Promise<string> {
     await forwardedPeer(request);
@@ -781,26 +757,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const controlLimits: ControlLimits = { ...CONTROL_LIMITS, ...options.controlLimits };
   const adbEmulators = options.env[ADB_EMULATORS_SWITCH] === '1';
   const hostedPresence = new HostedPresence();
-  const agentDrivers = new HostedAgentHost({
-    resolve: () => configuredAgentDriver(loadConfig()?.hosting?.agentDriver, options.env, serverDir()),
-    resolveDevice: (app, stopping) =>
-      (stopping ? stoppingAgentDriver : configuredAgentDriver)(
-        loadConfig()?.hosting?.agentDriver,
-        options.env,
-        deviceHostArea(app.session),
-        app,
-      ),
-    approved: (client, from) =>
-      ('client' in from ? from.client === client : from.node !== null && agentNodes.get(client) === from.node) &&
-      approved().deviceHost.some((entry) => entry.id === client && entry.capabilities.includes('device-host')),
-    tokenFor: (session) =>
-      Buffer.from(hkdfSync('sha256', serverIdentity().privateKey, session, 'stim hosted agent token v1', 32)).toString(
-        'base64url',
-      ),
-    withdrawn: (session) => {
-      hostedPresence.forget(session);
-      for (const stream of agentStreams.get(session) ?? []) stream.destroy();
-    },
+  const agentDrivers = new HostedAgentExecutor({
+    setting: () => loadConfig()?.hosting?.agentDriver,
+    env: () => options.currentEnv?.() ?? options.env,
+    presence: hostedPresence,
   });
   const hostedDevices = new DeviceHost({
     busy: (count) => {
@@ -825,45 +785,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return host !== undefined && host === build;
       });
     },
-  });
-  const agentLimiter = new FailureLimiter(30, options.failureWindowMs ?? 60_000);
-  const agentLinks = new WeakMap<object, AgentLink>();
-  const agentStreams = new Map<string, Set<Duplex>>();
-  async function answerAgent(
-    request: IncomingMessage,
-    response: ServerResponse,
-    session: string,
-    link?: AgentLink,
-  ): Promise<void> {
-    const peer = link ? `client:${link.client}:${link.session}` : (peerAddress(request) ?? 'local');
-    const refuse = (status: number, text: string) =>
-      void response.writeHead(status, { 'content-type': 'text/plain' }).end(`${text}\n`);
-    if (request.headers.origin !== undefined || request.headers['sec-fetch-site'] !== undefined)
-      return refuse(403, 'Forbidden.');
-    if (agentLimiter.blocked(peer)) return refuse(429, 'Too many attempts. Try again in a minute.');
-    if (link && link.session !== session) {
-      agentLimiter.record(peer);
-      return refuse(403, 'Forbidden. This agent link carries another hosted session.');
-    }
-    const bearer = /^bearer (.+)$/i.exec(request.headers.authorization ?? '')?.[1];
-    const header = request.headers['x-agent-device-token'];
-    const token = bearer ?? (typeof header === 'string' ? header : null);
-    const from = link ? { client: link.client } : { node: peer === 'local' ? null : await peerNode(request, peer) };
-    if (request.method === 'POST') hostedPresence.watch(session, response);
-    const verdict = agentDrivers.forward(session, token, request, response, from);
-    if (verdict === 'forbidden') agentLimiter.record(peer);
-    else if (verdict === 'ok') hostedDevices.clientActed(session);
-  }
-  const agentHttp = createServer((request, response) => {
-    const link = agentLinks.get(request.socket);
-    const session = AGENT_PATH.exec(request.url ?? '')?.[1];
-    if (!link || !session) return void response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found.\n');
-    link.busy++;
-    response.once('close', () => link.busy--);
-    answerAgent(request, response, session, link).catch(() => {
-      if (response.headersSent) response.destroy();
-      else response.writeHead(500, { 'content-type': 'text/plain' }).end('Agent control failed.\n');
-    });
   });
   const setupLimiter = new FailureLimiter(30, options.failureWindowMs ?? 60_000);
   /** The journal holds no secret, so it is served to whoever names it; failures are rate limited by peer. */
@@ -1232,7 +1153,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     push.refresh();
     restoredShares ??= restoreShares();
     retireOnce ??= Promise.resolve()
-      .then(() => recoverAgentDrivers(options.env, deviceHostAreas()))
       .then(() => hostedDevices.resumeSessions())
       .then(() => hostedDevices.reconcileStopped())
       .catch((error: unknown) => {
@@ -1408,9 +1328,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       hostedPresence,
       agentDrivers,
       hostedDevices,
-      agentLinks,
-      agentStreams,
-      agentHttp,
       builds,
       jobs,
       presence,
@@ -2017,13 +1934,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
     if (ws.readyState !== ws.OPEN) return;
     pendingPools.get(request.socket)?.settle(request.socket);
-    const host = records['device-host'];
-    if (host) {
-      const node = peer ? await peerNode(request, peer) : null;
-      if (node) agentNodes.set(host.id, node);
-      else if (!peer) agentNodes.delete(host.id);
-      if (ws.readyState !== ws.OPEN) return;
-    }
     connection(accepted.socket, peer, false, publicKey);
   }
 
@@ -2128,7 +2038,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       hostedPresence.close();
       await settle(control.close());
       await settle(hostedDevices.close());
-      await settle(agentDrivers.close({ keep: hostedDevices.detached() }));
+      await settle(agentDrivers.close());
       updates.close();
       recorder?.close();
       await Promise.all(
@@ -2194,22 +2104,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       }
       if (request.url?.startsWith('/setup')) {
         answerSetup(request, response);
-        return;
-      }
-      const agent = AGENT_PATH.exec(request.url ?? '');
-      if (agent && arrival(request) === 'direct') {
-        response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found.\n');
-        return;
-      }
-      if (agent && startup.state !== 'ready') {
-        response.writeHead(503, { 'content-type': 'text/plain' }).end('stim-server is not ready.\n');
-        return;
-      }
-      if (agent) {
-        answerAgent(request, response, agent[1]!).catch(() => {
-          if (response.headersSent) response.destroy();
-          else response.writeHead(500, { 'content-type': 'text/plain' }).end('Agent control failed.\n');
-        });
         return;
       }
       response.writeHead(426, { 'content-type': 'text/plain' }).end('stim-server speaks WebSocket only.\n');

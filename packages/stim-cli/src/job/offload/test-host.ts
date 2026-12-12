@@ -7,6 +7,7 @@ import {
   markClaimChildPending,
   processGroupAlive,
   releaseClaim,
+  setClaimChild,
   tryAcquireClaim,
   type ClaimHandle,
 } from '@stim-cli/core/ownership-claim';
@@ -27,7 +28,8 @@ import {
 } from '@stim-cli/core/state';
 import { recordAreaUse } from '@stim-cli/server/build';
 import { testSaturation } from '../../engine/test-slots.ts';
-import { getExecutor } from '../../exec.ts';
+import { getExecutor, spawnWindowsJob } from '../../exec.ts';
+import { captureProcessIdentity } from '../../process-identity.ts';
 import { foreignDescendants } from './descendants.ts';
 import { useAreaHome, validBuildPath, validRepo, type BuildHost, type BuildSession } from './host.ts';
 import { jobLog, keepTail, type CancelReason } from './job-record.ts';
@@ -184,17 +186,40 @@ export class TestRuns {
     }
     const releaseClaims = () => [slot ? releaseClaim(slot) : true, releaseClaim(claim)].every(Boolean);
     let child: ChildProcess;
+    let winJob: ReturnType<typeof spawnWindowsJob> = null;
     try {
       // @ref LLP 0020#what-the-first-version-leaves-out -- a test run takes no claim on the engine build it runs from
-      child = getExecutor().spawn(process.execPath, [...this.options.worker, 'test'], {
-        cwd: area,
-        detached: true,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: host.workerEnvironment(clientDir, area),
-      });
+      if (process.platform === 'win32') {
+        winJob = spawnWindowsJob(process.execPath, [...this.options.worker, 'test'], {
+          cwd: area,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: host.workerEnvironment(clientDir, area),
+        });
+        if (!winJob) {
+          releaseClaims();
+          return refusal('build-refused', 'Cannot contain the Windows test worker in a Job Object.');
+        }
+        child = winJob.child;
+      } else {
+        child = getExecutor().spawn(process.execPath, [...this.options.worker, 'test'], {
+          cwd: area,
+          detached: true,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: host.workerEnvironment(clientDir, area),
+        });
+      }
     } catch (error) {
+      winJob?.cleanup();
       releaseClaims();
       return refusal('build-refused', errorMessage(error));
+    }
+    if (child.pid !== undefined) {
+      const captured = captureProcessIdentity(child.pid);
+      if (captured.ok) {
+        const record = { pid: child.pid, processToken: captured.token };
+        setClaimChild(claim, record);
+        if (slot) setClaimChild(slot, record);
+      }
     }
     child.stdin?.on('error', () => {});
     child.stdin?.end(
@@ -214,11 +239,17 @@ export class TestRuns {
         fixed,
       }),
     );
-    this.run = this.watch(id, repo, child, releaseClaims);
+    this.run = this.watch(id, repo, child, releaseClaims, winJob);
     return { result: { job: id } };
   }
 
-  private watch(id: string, repo: string, child: ChildProcess, releaseClaims: () => boolean): Run {
+  private watch(
+    id: string,
+    repo: string,
+    child: ChildProcess,
+    releaseClaims: () => boolean,
+    winJob: ReturnType<typeof spawnWindowsJob>,
+  ): Run {
     const { send, host } = this.options;
     const started = Date.now();
     const pid = child.pid;
@@ -226,9 +257,26 @@ export class TestRuns {
     let killTimer: NodeJS.Timeout | null = null;
     let stopped: CancelReason | null = null;
     let groupGone = false;
-    const foreign = pid === undefined ? null : foreignDescendants(pid);
+    let childExited = false;
+    const foreign = pid === undefined || process.platform === 'win32' ? null : foreignDescendants(pid);
     const signalGroup = (signal: NodeJS.Signals) => {
       if (pid === undefined || groupGone) return;
+      if (process.platform === 'win32') {
+        if (childExited) return;
+        if (winJob) {
+          winJob.cancel();
+          if (signal === 'SIGKILL') {
+            try {
+              child.kill('SIGKILL');
+            } catch {}
+          }
+        } else {
+          try {
+            child.kill('SIGKILL');
+          } catch {}
+        }
+        return;
+      }
       try {
         process.kill(-pid, signal);
       } catch {}
@@ -242,7 +290,8 @@ export class TestRuns {
       if (killTimer) return;
       stopped = reason;
       stop('SIGTERM');
-      killTimer = setTimeout(() => stop('SIGKILL'), host.limits.killGraceMs);
+      const graceMs = winJob ? Math.max(host.limits.killGraceMs, winJob.drainBudgetMs) : host.limits.killGraceMs;
+      killTimer = setTimeout(() => stop('SIGKILL'), graceMs);
       killTimer.unref();
     };
     const timeout = setTimeout(() => cancel('timeout'), host.limits.timeoutMs);
@@ -265,18 +314,28 @@ export class TestRuns {
       });
     const done = new Promise<void>((resolve) => {
       child.on('error', () => {});
+      child.on('exit', () => {
+        childExited = true;
+      });
       child.on('close', async (code, signal) => {
+        childExited = true;
         clearTimeout(timeout);
         jobLog.log('test.job.exit', { job: id, code, signal, stderrTail: stderrTail() });
         const settled = () => {
-          groupGone ||= pid === undefined || !processGroupAlive(pid);
+          groupGone ||= pid === undefined || (winJob ? winJob.drained() : !processGroupAlive(pid));
           return groupGone && (stopped === null || !foreign || foreign.gone());
         };
-        if (!settled()) cancel('group-outlived-worker');
-        const deadline = Date.now() + 2 * host.limits.killGraceMs;
-        while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
-        if (killTimer) clearTimeout(killTimer);
+        if (winJob) {
+          if (killTimer) clearTimeout(killTimer);
+          groupGone = winJob.drained();
+        } else {
+          if (!settled()) cancel('group-outlived-worker');
+          const deadline = Date.now() + 2 * host.limits.killGraceMs;
+          while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
+          if (killTimer) clearTimeout(killTimer);
+        }
         const released = settled() && !(stopped !== null && foreign?.unknown) && releaseClaims();
+        winJob?.cleanup();
         const ran: Record<string, unknown> | null = result;
         const refused = ran?.ok === false && typeof ran.code === 'string';
         const exit: TestExitEvent =

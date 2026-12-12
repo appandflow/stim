@@ -1,43 +1,40 @@
-import type { AgentDriverClient, AgentDriverInput, AgentDriverRecoveryInput } from '@stim-cli/agent-driver';
-import { AgentDeviceDriver, stopRecorders } from './driver.ts';
+import type { HostedAgentPlatform } from '@stim-cli/agent-driver';
+import { resolveAgentDevice } from './agent-device-bin.ts';
 
-export { AgentDeviceDriver, type AgentDeviceDriverOptions } from './driver.ts';
 export { REFUSED_DEVICE_COMMANDS } from './device-policy.ts';
+export {
+  AGENT_DEVICE_COMMANDS,
+  MACOS_HOSTED_ALLOWED_COMMANDS,
+  POINT_COMMANDS,
+  REOPENABLE_COMMANDS,
+  SESSIONLESS_COMMANDS,
+  TARGETED_COMMANDS,
+  UNSELECTED_COMMANDS,
+  localAgentDeviceArgs,
+  needsNoWorkspace,
+  planAgentDevice,
+  planHostedAgentDevice,
+  positionals,
+  prepareHostedAgentDeviceClientArgs,
+  safeArtifactExt,
+  unselectedArgs,
+  type AgentDeviceClientArtifact,
+  type AgentDevicePlan,
+  type AgentDeviceRefusal,
+  type AgentDeviceWorkspaceDevice,
+  type HostedAgentDeviceArtifactOp,
+  type HostedAgentDevicePlan,
+} from './plan.ts';
 
 export const id: string = 'agent-device';
 
-export function createAgentDriver(input: AgentDriverInput): AgentDeviceDriver {
-  return new AgentDeviceDriver(input);
-}
+export const platforms: readonly HostedAgentPlatform[] = ['ios', 'android', 'macos'];
 
-export function recover({ stateDir, host }: AgentDriverRecoveryInput): Promise<void> {
-  return stopRecorders(host, stateDir);
+export function available(env: NodeJS.ProcessEnv): boolean {
+  try {
+    resolveAgentDevice(env);
+    return true;
+  } catch {
+    return false;
+  }
 }
-
-export const client: AgentDriverClient = {
-  access({ grant, baseUrl, file, platform }) {
-    if (
-      grant.driver !== id ||
-      !grant.lease ||
-      grant.lease.backend !== (platform === 'macos' ? undefined : `${platform}-instance`)
-    )
-      return null;
-    const config = {
-      daemonBaseUrl: baseUrl,
-      daemonAuthToken: grant.token,
-      tenant: grant.lease.tenant,
-      sessionIsolation: 'tenant',
-      runId: grant.lease.runId,
-      ...(platform === 'macos' ? { leaseId: grant.scope } : {}),
-      leaseBackend: platform === 'macos' ? 'macos-app' : `${platform}-instance`,
-      leaseProvider: 'proxy',
-      clientId: grant.lease.clientId,
-      deviceKey: grant.lease.deviceKey,
-      platform,
-    };
-    return {
-      config: `${JSON.stringify(config, null, 2)}\n`,
-      command: `agent-device <command> --remote-config ${file}`,
-    };
-  },
-};

@@ -206,7 +206,7 @@ export async function runMacos(
                 note(
                   phaseLine(
                     'agent-device',
-                    `AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))} agent-device open ${quotedPath(here.bundleId)} --platform macos --surface app --foreground`,
+                    `stim agent-device open ${quotedPath(here.bundleId)} --foreground (sets AGENT_DEVICE_MACOS_APP_BACKEND=native and AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))})`,
                   ),
                 );
                 if (
@@ -216,7 +216,10 @@ export async function runMacos(
                   ) === 'argent'
                 )
                   note(
-                    phaseLine('argent', 'iOS and Android devices only; macOS apps use agent-device (stim guide macos)'),
+                    phaseLine(
+                      'argent',
+                      'iOS and Android devices only; macOS apps use stim agent-device (stim guide macos)',
+                    ),
                   );
               }
               return here;
@@ -652,8 +655,18 @@ function macosOp(): Op {
           `Started ${record.product} on ${record.host.machine} as ${record.host.bundleId}${record.hostLaunched === true ? '' : ' (launch not confirmed)'}.`,
         );
       else console.log(`Started ${record.product} (pid ${record.app?.pid}).`);
-      if (!options.json)
-        console.log(phaseLine('agent-device', `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`));
+      if (!options.json) {
+        if (record.host) {
+          if ('command' in record.host.agent) console.log(phaseLine('agent-device', record.host.agent.command));
+        } else {
+          console.log(
+            phaseLine(
+              'agent-device',
+              `stim agent-device <command> (AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)})`,
+            ),
+          );
+        }
+      }
     },
   });
 }

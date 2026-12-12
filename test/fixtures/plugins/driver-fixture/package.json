@@ -6,7 +6,7 @@
   "main": "index.mjs",
   "stimPlugin": {
     "kinds": {
-      "agent-driver": 1
+      "agent-driver": 2
     }
   }
 }

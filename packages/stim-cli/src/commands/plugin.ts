@@ -1,6 +1,5 @@
 import chalk from 'chalk';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -150,12 +149,13 @@ async function testPlugin(given: string, cwd: string, context: StimContext): Pro
   state.exitCleanups.add(remove);
   state.handled = true;
   const unusable = join(scratch, 'agent-device');
-  writeFileSync(unusable, '', { mode: 0o600 });
+  mkdirSync(unusable, { recursive: true });
   const env = {
     HOME: join(scratch, 'home'),
     PATH: join(scratch, 'bin'),
     STIM_HOME: join(scratch, 'stim-home'),
     STIM_AGENT_DEVICE_BIN: unusable,
+    STIM_ARGENT_BIN: unusable,
   };
   try {
     for (const kind of tested) {
@@ -168,8 +168,7 @@ async function testPlugin(given: string, cwd: string, context: StimContext): Pro
                 reference,
                 baseDir: cwd,
                 ...(builtinPlugin(reference) ? { id: reference.slice('builtin:'.length) } : {}),
-                unavailableInput: { env, stateDir: join(scratch, 'driver'), claimRoot: join(scratch, 'driver.claims') },
-                app: { client: 'stim-plugin-test', session: randomUUID(), bundleId: 'dev.stim.plugin-test', pid: 1 },
+                env,
               });
       for (const result of results) checks.push({ kind, ...result });
     }

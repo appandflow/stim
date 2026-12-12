@@ -14,6 +14,7 @@ export const BUILTIN_PLUGINS: Readonly<Record<string, BuiltinPlugin>> = {
     untested: "it reads and watches this Mac's Tailscale, so the kit does not run it",
   },
   'agent-device': { kind: 'agent-driver' },
+  argent: { kind: 'agent-driver' },
 };
 
 export const BUILTIN_PREFIX = 'builtin:';

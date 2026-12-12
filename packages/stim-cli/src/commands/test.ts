@@ -11,6 +11,7 @@ import { debugLog } from '../debug-log.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { withSccache } from '../engine/sccache.ts';
 import { spawnDeclared } from '../engine/spawn-claims.ts';
+import { signalProcessTree } from '../metro.ts';
 import { serviceRecords } from '../services.ts';
 import { findProjectRoot, findServerWorkspace } from '../workspace/project.ts';
 import { resolveProjectSettingsAsync, settingValueAt } from '../workspace/settings.ts';
@@ -52,7 +53,7 @@ import {
   upsertWorkspaceTestRun,
   upsertWorkspaceTestRunAsync,
 } from '../engine/test-history.ts';
-import { getExecutor } from '../exec.ts';
+import { getExecutor, spawnWindowsJob } from '../exec.ts';
 import { runRemoteTest, testPlacement } from '../offload/test-client.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 import { groupExitBudgetMs, waitForGroupExit } from '../process-group-exit.ts';
@@ -117,10 +118,22 @@ function pidInUse(pid: number): boolean {
  * process has its pid. Without a recorded identity, `running` (the leader is the caller's child and not reaped yet)
  * also keeps the pid reserved. Returns whether the signal went out.
  */
-export function signalLedGroup(leader: GroupLeader, signal: NodeJS.Signals, running = false): boolean {
+export function signalLedGroup(
+  leader: GroupLeader,
+  signal: NodeJS.Signals,
+  running = false,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   const identity = leader.processToken === null ? 'unknown' : inspectProcessIdentity(leader);
   if (identity === 'different') return false;
   if (identity === 'unknown' && !running && pidInUse(leader.pid)) return false;
+  if (platform === 'win32') {
+    if (!running && identity !== 'same') return false;
+    try {
+      signalProcessTree(leader.pid, signal, { group: true, platform });
+    } catch {}
+    return true;
+  }
   try {
     process.kill(-leader.pid, signal);
   } catch {}
@@ -168,22 +181,43 @@ async function runCommand(
     settleGroup = (gone) => (gone ? resolve() : reject(new Error('the test command left processes running')));
   });
   void emptied.catch(() => {});
+  const winJobBox: { current: ReturnType<typeof spawnWindowsJob> } = { current: null };
   const child = spawnDeclared(
     context,
-    () =>
-      getExecutor().spawn(file, args, {
+    () => {
+      if (group && process.platform === 'win32') {
+        winJobBox.current = spawnWindowsJob(file, args, {
+          stdio: ['ignore', 'inherit', 'inherit'],
+          cwd,
+          env,
+        });
+        if (winJobBox.current) return winJobBox.current.child;
+      }
+      return getExecutor().spawn(file, args, {
         stdio: ['ignore', 'inherit', 'inherit'],
         cwd,
         env,
-        detached: group,
-      }),
+        detached: group && process.platform !== 'win32',
+      });
+    },
     { until: emptied },
   );
+  const winJob = winJobBox.current;
   const pid = group ? child.pid : undefined;
   const captured = pid === undefined ? null : captureProcessIdentity(pid);
   const leader = pid === undefined ? null : { pid, processToken: captured?.ok ? captured.token : null };
   const running = () => child.exitCode === null && child.signalCode === null;
   const send = (signal: NodeJS.Signals) => {
+    if (winJob) {
+      if (!running()) return;
+      winJob.cancel();
+      if (signal === 'SIGKILL') {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+      }
+      return;
+    }
     if (leader) signalLedGroup(leader, signal, running());
     else if (running()) child.kill(signal);
   };
@@ -192,7 +226,10 @@ async function runCommand(
   const forward = () => {
     const reason = context.signal.reason;
     send(reason === 'SIGINT' ? 'SIGINT' : reason === 'SIGHUP' ? 'SIGHUP' : 'SIGTERM');
-    killTimer ??= setTimeout(killGroup, groupExitBudgetMs(KILL_GRACE_CAP_MS));
+    const graceMs = winJob
+      ? Math.max(groupExitBudgetMs(KILL_GRACE_CAP_MS), winJob.drainBudgetMs)
+      : groupExitBudgetMs(KILL_GRACE_CAP_MS);
+    killTimer ??= setTimeout(killGroup, graceMs);
   };
   context.signal.addEventListener('abort', forward);
   state.exitCleanups.add(killGroup);
@@ -206,11 +243,14 @@ async function runCommand(
     });
     const cancelled = context.signal.aborted;
     let gone =
-      pid === undefined || (await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
-    if (!gone && leader && !context.signal.aborted) {
+      pid === undefined ||
+      (winJob
+        ? winJob.drained()
+        : await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
+    if (!winJob && !gone && leader && !context.signal.aborted) {
       gone = await stopGroupLeftovers(leader, groupExitBudgetMs(KILL_GRACE_CAP_MS));
       if (gone) note(context, `stopped the processes the test command left running in its process group ${pid}`);
-    } else if (!gone && pid !== undefined) {
+    } else if (!winJob && !gone && pid !== undefined) {
       killGroup();
       gone = await waitForGroupExit(pid, groupExitBudgetMs());
     }
@@ -222,6 +262,7 @@ async function runCommand(
     settleGroup(gone);
     return { ...exit, survivors: !gone };
   } finally {
+    winJob?.cleanup();
     clearTimeout(killTimer);
     context.signal.removeEventListener('abort', forward);
     state.exitCleanups.delete(killGroup);
@@ -375,13 +416,6 @@ async function runTest(
   list: { json: boolean } | null,
   remoteFlag: string | undefined,
 ): Promise<number> {
-  if (process.platform === 'win32')
-    return refusal(
-      context,
-      'STIM_BAD_ARG',
-      'stim test is not supported on Windows: Stim cannot stop the process tree of a test command there.',
-      'Run the test command directly on Windows, or run stim test on macOS or Linux.',
-    );
   const kindWords = operands.slice(0, beforeDash);
   const after = operands.slice(beforeDash);
   if (list) {
