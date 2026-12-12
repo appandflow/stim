@@ -120,7 +120,7 @@ describe('resolveWindowsAppPlan', () => {
     expect(plan).toEqual({
       product: 'anvil-win',
       configuration: 'release',
-      buildCommand: ['cargo', 'build', '--release'],
+      buildCommand: ['cargo', 'build', '--target-dir', join(root, 'target'), '--release'],
       executable: join(root, 'target', 'release', 'anvil-win.exe'),
       arguments: [],
       kind: 'cargo',
@@ -145,7 +145,7 @@ path = "src/viewer.rs"
     expect(singlePlan).toEqual({
       product: 'viewer',
       configuration: 'debug',
-      buildCommand: ['cargo', 'build', '--bin', 'viewer'],
+      buildCommand: ['cargo', 'build', '--target-dir', join(root, 'target'), '--bin', 'viewer'],
       executable: join(root, 'target', 'debug', 'viewer.exe'),
       arguments: [],
       kind: 'cargo',
@@ -187,7 +187,29 @@ path = "src/helper.rs"
     const defaultRunPlan = resolveWindowsAppPlan(root, {}, 'release');
     expect(defaultRunPlan.product).toBe('viewer');
     expect(defaultRunPlan.executable).toBe(join(root, 'target', 'release', 'viewer.exe'));
-    expect(defaultRunPlan.buildCommand).toEqual(['cargo', 'build', '--release', '--bin', 'viewer']);
+    expect(defaultRunPlan.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(root, 'target'),
+      '--release',
+      '--bin',
+      'viewer',
+    ]);
+  });
+
+  test('pins Cargo workspace member builds to member target dir so staging finds output inside project root', () => {
+    const wsRoot = join(dir, 'rust-ws');
+    const member = join(wsRoot, 'desktop');
+    mkdirSync(join(member, 'src'), { recursive: true });
+    writeFileSync(join(wsRoot, 'Cargo.toml'), `[workspace]\nmembers = ["desktop"]\n`);
+    writeFileSync(join(member, 'Cargo.toml'), `[package]\nname = "desktop"\nversion = "0.1.0"\n`);
+    writeFileSync(join(member, 'src', 'main.rs'), 'fn main() {}\n');
+
+    expect(findProjectRoot(member)).toBe(member);
+    const plan = resolveWindowsAppPlan(member, {}, 'debug');
+    expect(plan.buildCommand).toEqual(['cargo', 'build', '--target-dir', join(member, 'target')]);
+    expect(plan.executable).toBe(join(member, 'target', 'debug', 'desktop.exe'));
   });
 
   test('rejects escaping symlink directory during planning', () => {
@@ -251,6 +273,20 @@ path = "src/helper.rs"
       'debug',
     );
     expect(overridden.buildCommand).toEqual(['dotnet', 'build', nestedCsproj, '-c', 'Debug']);
+
+    const helperDir = join(nestedRoot, 'Helper');
+    mkdirSync(helperDir, { recursive: true });
+    writeFileSync(
+      join(helperDir, 'Helper.csproj'),
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0-windows</TargetFramework></PropertyGroup></Project>\n`,
+    );
+    const twoProjectOverridden = resolveWindowsAppPlan(
+      nestedRoot,
+      { windows: { executable: 'Viewer/bin/Release/net9.0-windows/Viewer.exe' } },
+      'release',
+    );
+    expect(twoProjectOverridden.buildCommand).toEqual(['dotnet', 'build', nestedCsproj, '-c', 'Release']);
+    expect(() => resolveWindowsAppPlan(nestedRoot, {}, 'debug')).toThrow(/Multiple Windows \.NET executable projects/);
   });
 
   test('honors explicit windows.* settings and rejects traversal or invalid quotes', () => {

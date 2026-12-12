@@ -133,15 +133,18 @@ function sameDirectory(a: string, b: string): boolean {
   }
 }
 
-function findDotnetProject(
-  root: string,
-  includeChildren = true,
-): { csproj: string; tfm: string; assemblyName: string } | null {
+interface DotnetProject {
+  csproj: string;
+  tfm: string;
+  assemblyName: string;
+}
+
+function findDotnetProjects(root: string, includeChildren = true): DotnetProject[] {
   let entries;
   try {
     entries = readdirSync(root, { withFileTypes: true });
   } catch {
-    return null;
+    return [];
   }
   const candidates: string[] = [];
   for (const entry of entries) {
@@ -156,6 +159,7 @@ function findDotnetProject(
       } catch {}
     }
   }
+  const found: DotnetProject[] = [];
   for (const csproj of candidates.toSorted()) {
     let xml: string;
     try {
@@ -169,9 +173,37 @@ function findDotnetProject(
     const tfm = tfmMatch?.[1] ?? 'net9.0-windows';
     const nameMatch = /<AssemblyName>\s*([^<\s]+)\s*<\/AssemblyName>/i.exec(xml);
     const assemblyName = nameMatch?.[1] ?? basename(csproj, '.csproj');
-    return { csproj, tfm, assemblyName };
+    found.push({ csproj, tfm, assemblyName });
   }
-  return null;
+  return found;
+}
+
+function selectDotnetProject(root: string, projects: DotnetProject[], executableHint?: string): DotnetProject {
+  const [sole] = projects;
+  if (projects.length === 1 && sole !== undefined) return sole;
+  if (executableHint) {
+    const dirMatches = projects.filter((project) => {
+      const projectDir = dirname(project.csproj);
+      const rel = relative(projectDir, executableHint);
+      return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+    });
+    const [soleDirMatch] = dirMatches;
+    if (dirMatches.length === 1 && soleDirMatch !== undefined) return soleDirMatch;
+    const exeStem = basename(executableHint, extname(executableHint)).toLowerCase();
+    const nameMatches = projects.filter((project) => project.assemblyName.toLowerCase() === exeStem);
+    const [soleNameMatch] = nameMatches;
+    if (nameMatches.length === 1 && soleNameMatch !== undefined) return soleNameMatch;
+  }
+  const listed = projects.map((project) => relative(root, project.csproj)).join(', ');
+  throw Object.assign(
+    new Error(
+      `Multiple Windows .NET executable projects detected (${listed}). Set windows.buildCommand and windows.executable in .stim.json.`,
+    ),
+    {
+      code: 'STIM_BAD_ARG',
+      remedy: 'Set windows.buildCommand and windows.executable in .stim.json.',
+    },
+  );
 }
 
 function stripTomlComment(line: string): string {
@@ -325,7 +357,7 @@ function windowsSettings(settings: SettingsObject): Record<string, unknown> {
 export function detectWindowsRoot(root: string, lexicalStart?: string): 'explicit' | 'candidate' | false {
   if (hasExplicitWindowsSettingsFile(root)) return 'explicit';
   const includeChildren = lexicalStart === undefined || sameDirectory(root, lexicalStart) || hasDotnetSolution(root);
-  if (findDotnetProject(root, includeChildren) !== null || findCargoBinary(root) !== null) return 'candidate';
+  if (findDotnetProjects(root, includeChildren).length > 0 || findCargoBinary(root) !== null) return 'candidate';
   return false;
 }
 
@@ -333,7 +365,7 @@ export function detectWindowsProject(root: string, settings: SettingsObject): bo
   const win = windowsSettings(settings);
   if (typeof win.executable === 'string' || typeof win.buildCommand === 'string' || typeof win.product === 'string')
     return true;
-  return findDotnetProject(root) !== null || findCargoBinary(root) !== null;
+  return findDotnetProjects(root).length > 0 || findCargoBinary(root) !== null;
 }
 
 export function resolveWindowsAppPlan(
@@ -358,19 +390,26 @@ export function resolveWindowsAppPlan(
       );
     }
     const executable = assertInsideRoot(root, win.executable, 'windows.executable');
-    const detectedDotnet = findDotnetProject(root);
+    const dotnetProjects = findDotnetProjects(root);
     const buildCommand =
       typeof win.buildCommand === 'string'
         ? splitCommandLine(win.buildCommand)
-        : detectedDotnet
-          ? ['dotnet', 'build', detectedDotnet.csproj, '-c', label]
-          : ['cargo', 'build', ...(configuration === 'release' ? ['--release'] : [])];
+        : dotnetProjects.length > 0
+          ? ['dotnet', 'build', selectDotnetProject(root, dotnetProjects, executable).csproj, '-c', label]
+          : [
+              'cargo',
+              'build',
+              '--target-dir',
+              join(realpathSync(root), 'target'),
+              ...(configuration === 'release' ? ['--release'] : []),
+            ];
     const product = productSetting || basename(executable, extname(executable));
     return { product, configuration, buildCommand, executable, arguments: args, kind: 'custom' };
   }
 
-  const dotnet = findDotnetProject(root);
-  if (dotnet) {
+  const dotnetProjects = findDotnetProjects(root);
+  if (dotnetProjects.length > 0) {
+    const dotnet = selectDotnetProject(root, dotnetProjects);
     const projectDir = dirname(dotnet.csproj);
     const product = productSetting || dotnet.assemblyName;
     const executable = assertInsideRoot(
@@ -392,16 +431,24 @@ export function resolveWindowsAppPlan(
   if (cargo) {
     const binaryName = selectCargoBinary(cargo, productSetting);
     const product = productSetting || binaryName;
+    const targetDir = join(realpathSync(root), 'target');
     const executable = assertInsideRoot(
       root,
-      join(root, 'target', configuration, `${binaryName}.exe`),
+      join(targetDir, configuration, `${binaryName}.exe`),
       'Windows executable',
     );
     const binArgs = cargo.hasExplicitBins || cargo.binaries.length > 1 ? ['--bin', binaryName] : [];
     return {
       product,
       configuration,
-      buildCommand: ['cargo', 'build', ...(configuration === 'release' ? ['--release'] : []), ...binArgs],
+      buildCommand: [
+        'cargo',
+        'build',
+        '--target-dir',
+        targetDir,
+        ...(configuration === 'release' ? ['--release'] : []),
+        ...binArgs,
+      ],
       executable,
       arguments: args,
       kind: 'cargo',
