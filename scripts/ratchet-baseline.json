@@ -131,14 +131,14 @@
   },
   "packages/stim-cli": {
     "src": {
-      "as": 823,
-      "nonNull": 335,
+      "as": 822,
+      "nonNull": 332,
       "refusalRemedy": 16,
       "commander": 0
     },
     "test": {
       "as": 415,
-      "nonNull": 548
+      "nonNull": 547
     }
   },
   "packages/transport": {

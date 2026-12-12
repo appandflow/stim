@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
 
 export type WindowsBuildConfiguration = 'debug' | 'release';
@@ -79,6 +80,31 @@ function assertInsideRoot(root: string, candidate: string, label: string): strin
   return resolved;
 }
 
+function assertCanonicalInsideRoot(canonicalRoot: string, targetPath: string, label: string): string {
+  const canonicalTarget = realpathSync(targetPath);
+  const diff = relative(canonicalRoot, canonicalTarget);
+  if (!diff || diff === '..' || diff.startsWith(`..${sep}`) || isAbsolute(diff)) {
+    throw Object.assign(new Error(`${label} resolves outside the project root.`), {
+      code: 'STIM_BAD_ARG',
+      remedy: `Ensure ${label} and its runtime files stay inside the project root.`,
+    });
+  }
+  return canonicalTarget;
+}
+
+function copyContainedTree(canonicalRoot: string, srcDir: string, dstDir: string): void {
+  const canonicalSrc = assertCanonicalInsideRoot(canonicalRoot, srcDir, 'Windows runtime directory');
+  mkdirSync(dstDir, { recursive: true });
+  for (const entry of readdirSync(canonicalSrc, { withFileTypes: true })) {
+    const src = join(canonicalSrc, entry.name);
+    const dst = join(dstDir, entry.name);
+    const canonicalEntry = assertCanonicalInsideRoot(canonicalRoot, src, 'Windows runtime file');
+    const st = statSync(canonicalEntry);
+    if (st.isFile()) cpSync(canonicalEntry, dst, { force: true });
+    else if (st.isDirectory()) copyContainedTree(canonicalRoot, canonicalEntry, dst);
+  }
+}
+
 function findDotnetProject(root: string): { csproj: string; tfm: string; assemblyName: string } | null {
   let entries;
   try {
@@ -118,11 +144,36 @@ function findDotnetProject(root: string): { csproj: string; tfm: string; assembl
 function findCargoBinary(root: string): { packageName: string } | null {
   const cargoToml = join(root, 'Cargo.toml');
   if (!existsSync(cargoToml)) return null;
-  const text = readFileSync(cargoToml, 'utf8');
+  let text: string;
+  try {
+    text = readFileSync(cargoToml, 'utf8');
+  } catch {
+    return null;
+  }
   const pkgMatch = /\[package\][\s\S]*?\bname\s*=\s*"([^"]+)"/.exec(text);
   if (!pkgMatch?.[1]) return null;
   if (!existsSync(join(root, 'src', 'main.rs')) && !/\[\[bin\]\]/.test(text)) return null;
   return { packageName: pkgMatch[1] };
+}
+
+function hasExplicitWindowsSettingsFile(root: string): boolean {
+  for (const name of ['.stim.json', '.stim.local.json']) {
+    const file = join(root, name);
+    if (!existsSync(file)) continue;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+      if (!isJsonObject(parsed) || !isJsonObject(parsed.windows)) continue;
+      const record = parsed.windows;
+      if (
+        (typeof record.executable === 'string' && record.executable.trim().length > 0) ||
+        (typeof record.buildCommand === 'string' && record.buildCommand.trim().length > 0) ||
+        (typeof record.product === 'string' && record.product.trim().length > 0)
+      ) {
+        return true;
+      }
+    } catch {}
+  }
+  return false;
 }
 
 function windowsSettings(settings: SettingsObject): Record<string, unknown> {
@@ -130,11 +181,17 @@ function windowsSettings(settings: SettingsObject): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
 }
 
+export function detectWindowsRoot(root: string): 'explicit' | 'candidate' | false {
+  if (hasExplicitWindowsSettingsFile(root)) return 'explicit';
+  if (findDotnetProject(root) !== null || findCargoBinary(root) !== null) return 'candidate';
+  return false;
+}
+
 export function detectWindowsProject(root: string, settings: SettingsObject): boolean {
   const win = windowsSettings(settings);
   if (typeof win.executable === 'string' || typeof win.buildCommand === 'string' || typeof win.product === 'string')
     return true;
-  return findDotnetProject(root) !== null;
+  return findDotnetProject(root) !== null || findCargoBinary(root) !== null;
 }
 
 export function resolveWindowsAppPlan(
@@ -173,7 +230,11 @@ export function resolveWindowsAppPlan(
   if (dotnet) {
     const projectDir = dirname(dotnet.csproj);
     const product = productSetting || dotnet.assemblyName;
-    const executable = join(projectDir, 'bin', label, dotnet.tfm, `${dotnet.assemblyName}.exe`);
+    const executable = assertInsideRoot(
+      root,
+      join(projectDir, 'bin', label, dotnet.tfm, `${dotnet.assemblyName}.exe`),
+      'Windows executable',
+    );
     return {
       product,
       configuration,
@@ -187,7 +248,11 @@ export function resolveWindowsAppPlan(
   const cargo = findCargoBinary(root);
   if (cargo) {
     const product = productSetting || cargo.packageName;
-    const executable = join(root, 'target', configuration, `${cargo.packageName}.exe`);
+    const executable = assertInsideRoot(
+      root,
+      join(root, 'target', configuration, `${cargo.packageName}.exe`),
+      'Windows executable',
+    );
     return {
       product,
       configuration,
@@ -213,22 +278,33 @@ export function resolveWindowsAppPlan(
  * Copies the built Windows executable and sibling runtime files (DLLs, runtimeconfig, deps) into `destDir` so
  * running the app does not lock the project's build output directory against subsequent rebuilds.
  */
-export function stageWindowsApp(builtExecutable: string, destDir: string): string {
+export function stageWindowsApp(root: string, builtExecutable: string, destDir: string): string {
   if (!existsSync(builtExecutable) || !statSync(builtExecutable).isFile()) {
     throw new Error(`Expected built Windows executable at ${builtExecutable}, but it does not exist.`);
   }
+  const canonicalRoot = realpathSync(root);
+  const canonicalExe = assertCanonicalInsideRoot(canonicalRoot, builtExecutable, 'Windows executable');
+  const sourceDir = dirname(canonicalExe);
+  const sourceDiff = relative(canonicalRoot, sourceDir);
+  if (sourceDiff === '..' || sourceDiff.startsWith(`..${sep}`) || isAbsolute(sourceDiff)) {
+    throw Object.assign(new Error('Windows build output directory resolves outside the project root.'), {
+      code: 'STIM_BAD_ARG',
+      remedy: 'Ensure the built executable resides inside the project root.',
+    });
+  }
   rmSync(destDir, { recursive: true, force: true });
   mkdirSync(destDir, { recursive: true });
-  const sourceDir = dirname(builtExecutable);
-  const exeName = basename(builtExecutable);
+  const exeName = basename(canonicalExe);
   const runtimeExts = new Set(['.exe', '.dll', '.json', '.pdb', '.pri', '.winmd', '.mui', '.xbf']);
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     const src = join(sourceDir, entry.name);
     const dst = join(destDir, entry.name);
-    if (entry.isFile() && (entry.name === exeName || runtimeExts.has(extname(entry.name).toLowerCase()))) {
-      cpSync(src, dst, { force: true });
-    } else if (entry.isDirectory() && (entry.name === 'runtimes' || entry.name === 'Assets')) {
-      cpSync(src, dst, { recursive: true, force: true });
+    if (entry.name === exeName || runtimeExts.has(extname(entry.name).toLowerCase())) {
+      const canonicalFile = assertCanonicalInsideRoot(canonicalRoot, src, 'Windows runtime file');
+      if (statSync(canonicalFile).isFile()) cpSync(canonicalFile, dst, { force: true });
+    } else if (entry.name === 'runtimes' || entry.name === 'Assets') {
+      const canonicalSubdir = assertCanonicalInsideRoot(canonicalRoot, src, 'Windows runtime directory');
+      if (statSync(canonicalSubdir).isDirectory()) copyContainedTree(canonicalRoot, canonicalSubdir, dst);
     }
   }
   const staged = join(destDir, exeName);

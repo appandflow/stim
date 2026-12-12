@@ -20,7 +20,7 @@ import {
   type ResolvedProjectSettings,
 } from '../workspace/settings.ts';
 import { nativeXcodeProjectIntegration } from './native-xcode-project.ts';
-import { detectWindowsProject } from './windows-project.ts';
+import { detectWindowsProject, detectWindowsRoot } from './windows-project.ts';
 import {
   pluginProjectAt,
   pluginProjectIntegration,
@@ -150,9 +150,10 @@ const browserWeb: ProjectIntegration = {
 const windowsApp: ProjectIntegration = {
   id: 'windows-app',
   inspect(root) {
+    const detected = detectWindowsRoot(root);
     return {
-      root: false,
-      application: false,
+      root: detected,
+      application: detected !== false,
       platforms: ({ settings }) => (detectWindowsProject(root, settings) ? ['windows'] : []),
     };
   },

@@ -9,6 +9,7 @@ import {
   readWindowsRecord,
 } from '@stim-cli/core/state';
 import { macosRuntimeClaim } from '../macos/state.ts';
+import { windowsRuntimeClaim } from '../windows/state.ts';
 import { bundleInstancePids, bundleInstancePidsAsync } from '../macos/instances.ts';
 import { lstatSync, rmdirSync } from 'node:fs';
 import { lstat, readdir, rm, unlink } from 'node:fs/promises';
@@ -103,6 +104,10 @@ export function workspaceInUse(
     if (runtime.live.length) reasons.push('its macOS runtime claim is held');
     else if (runtime.unresolved[0])
       reasons.push(`its macOS runtime cannot be verified: ${runtime.unresolved[0].reason}`);
+    const winRuntime = readClaimSet(windowsRuntimeClaim(root));
+    if (winRuntime.live.length) reasons.push('its Windows runtime claim is held');
+    else if (winRuntime.unresolved[0])
+      reasons.push(`its Windows runtime cannot be verified: ${winRuntime.unresolved[0].reason}`);
   }
   if (nativeRun) {
     const claims = readClaimSet(workspaceProcessLockPath(workspaceDir(root), NATIVE_RUN, true));

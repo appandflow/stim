@@ -1,9 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWindowsRecord, type WindowsAppRecord } from '@stim-cli/core/state';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { runWindows } from '../commands/windows.ts';
+import { reclaimProject } from '../devices/reclaim.ts';
 import {
   detectWindowsProject,
   resolveWindowsAppPlan,
@@ -11,6 +21,9 @@ import {
   stageWindowsApp,
 } from '../integrations/windows-project.ts';
 import { planWindows } from '../windows/plan.ts';
+import { windowsRuntimeClaim } from '../windows/state.ts';
+import { workspaceDir } from '../workspace/paths.ts';
+import { findProjectRoot } from '../workspace/project.ts';
 import { testContext } from './_context.ts';
 
 let dir: string;
@@ -73,6 +86,7 @@ describe('resolveWindowsAppPlan', () => {
     );
 
     expect(detectWindowsProject(root, {})).toBe(true);
+    expect(findProjectRoot(root)).toBe(root);
     const debugPlan = resolveWindowsAppPlan(root, {}, resolveWindowsConfiguration(undefined));
     expect(debugPlan).toEqual({
       product: 'AnvilpassDesktop',
@@ -95,6 +109,8 @@ describe('resolveWindowsAppPlan', () => {
     writeFileSync(join(root, 'Cargo.toml'), `[package]\nname = "anvil-win"\nversion = "0.1.0"\n`);
     writeFileSync(join(root, 'src', 'main.rs'), 'fn main() {}\n');
 
+    expect(detectWindowsProject(root, {})).toBe(true);
+    expect(findProjectRoot(root)).toBe(root);
     const plan = resolveWindowsAppPlan(root, {}, 'release');
     expect(plan).toEqual({
       product: 'anvil-win',
@@ -104,6 +120,22 @@ describe('resolveWindowsAppPlan', () => {
       arguments: [],
       kind: 'cargo',
     });
+  });
+
+  test('discovers standalone .stim.json Windows projects via findProjectRoot', () => {
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        windows: {
+          buildCommand: 'dotnet build -c Debug',
+          executable: 'bin/Debug/Standalone.exe',
+        },
+      }),
+    );
+    const nested = join(root, 'src', 'views');
+    mkdirSync(nested, { recursive: true });
+    expect(findProjectRoot(root)).toBe(root);
+    expect(findProjectRoot(nested)).toBe(root);
   });
 
   test('honors explicit windows.* settings and rejects traversal or invalid quotes', () => {
@@ -136,6 +168,21 @@ describe('resolveWindowsAppPlan', () => {
       ),
     ).toThrow(/unterminated quote/);
 
+    const badCsproj = join(root, 'Escape.csproj');
+    writeFileSync(
+      badCsproj,
+      `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <AssemblyName>../../../../escape</AssemblyName>
+  </PropertyGroup>
+</Project>
+`,
+    );
+    expect(() => resolveWindowsAppPlan(root, {}, 'debug')).toThrow(/inside the project root/);
+    rmSync(badCsproj);
+
     expect(detectWindowsProject(join(dir, 'does-not-exist'), {})).toBe(false);
     expect(() => resolveWindowsAppPlan(root, {}, 'debug')).toThrow(/No Windows desktop app detected/);
   });
@@ -153,7 +200,7 @@ describe('stageWindowsApp', () => {
     writeFileSync(join(outDir, 'ignored.txt'), 'skip');
 
     const destDir = join(dir, 'staged', 'app');
-    const staged = stageWindowsApp(exe, destDir);
+    const staged = stageWindowsApp(root, exe, destDir);
 
     expect(staged).toBe(join(destDir, 'Demo.exe'));
     expect(readFileSync(staged, 'utf8')).toBe('MZ-fake-exe');
@@ -162,10 +209,23 @@ describe('stageWindowsApp', () => {
     expect(existsSync(join(destDir, 'Assets', 'icon.png'))).toBe(true);
     expect(existsSync(join(destDir, 'ignored.txt'))).toBe(false);
   });
+
+  test('refuses symlinks escaping the project root during staging', () => {
+    const outside = join(dir, 'outside.dll');
+    writeFileSync(outside, 'secret-outside');
+    const outDir = join(root, 'out');
+    mkdirSync(outDir, { recursive: true });
+    const exe = join(outDir, 'Demo.exe');
+    writeFileSync(exe, 'MZ-fake-exe');
+    symlinkSync(outside, join(outDir, 'escape.dll'));
+
+    const destDir = join(dir, 'staged', 'app');
+    expect(() => stageWindowsApp(root, exe, destDir)).toThrow(/resolves outside the project root/);
+  });
 });
 
 describe('planWindows and runWindows refusals', () => {
-  test('planWindows resolves cross-platform plan and runWindows refuses invalid backends', async () => {
+  test('planWindows resolves cross-platform plan and refuses mandatory remote-only builds', async () => {
     writeFileSync(
       join(root, '.stim.json'),
       JSON.stringify({
@@ -191,6 +251,8 @@ describe('planWindows and runWindows refusals', () => {
       remote: null,
     });
 
+    await expect(planWindows(ctx, root, undefined, 'remote-only', 'Debug')).rejects.toThrow(/remote-only never builds/);
+    await expect(runWindows(ctx, root, () => {}, undefined, 'remote-only')).rejects.toThrow(/remote-only never builds/);
     await expect(runWindows(ctx, root, () => {}, 'eas')).rejects.toThrow(/no eas backend/);
   });
 
@@ -207,5 +269,25 @@ describe('planWindows and runWindows refusals', () => {
     );
     const ctx = testContext({ cwd: root });
     await expect(runWindows(ctx, root, () => {})).rejects.toThrow(/local runs require Windows/);
+  });
+
+  test('reclaimProject retains workspace when a Windows runtime claim is unresolved', async () => {
+    const prevHome = process.env.STIM_HOME;
+    const stimHome = join(dir, 'stim-home');
+    mkdirSync(stimHome, { recursive: true });
+    process.env.STIM_HOME = stimHome;
+    try {
+      const claimDir = join(windowsRuntimeClaim(root), 'exclusive');
+      mkdirSync(claimDir, { recursive: true });
+      writeFileSync(join(claimDir, 'claim-bad.json'), '{not-valid-json');
+
+      const result = await reclaimProject(root);
+      expect(result.keptEntry).toBe(true);
+      expect(result.failedDevices.some((item) => item.name === 'Windows app')).toBe(true);
+      expect(existsSync(workspaceDir(root))).toBe(true);
+    } finally {
+      if (prevHome === undefined) delete process.env.STIM_HOME;
+      else process.env.STIM_HOME = prevHome;
+    }
   });
 });

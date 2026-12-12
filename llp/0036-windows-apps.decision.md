@@ -32,6 +32,8 @@ per-workspace supervisor (`windows-run`) that:
 
 Maintainer decision: "Actually stim doesnt have windows app support does it? Is it smt u coils build first" / "So might need remote build and remote apps for windows right?" / "Anyway cool project to build for stim at same time, feel free to go for it and usr vm on aws id neexex", 2026-12-12 ([#7303](https://github.com/appandflow/stim/issues/7303)).
 
+Maintainer decision: "1. good" (approving `stim windows` with `--configuration` defaulting to `Debug`, `--plan`, `--json`, `--remote`, `--remote-build`, and `.stim.json` settings `windows.product`, `windows.buildCommand`, `windows.executable`, `windows.arguments`, `windows.remote`), 2026-12-12 ([#7303](https://github.com/appandflow/stim/issues/7303), [#7311](https://github.com/appandflow/stim/pull/7311#issuecomment-7655771139)).
+
 ## Phasing
 
 1. **Phase 1 (this change):** Core `windows.*` settings & state, `stim windows` local

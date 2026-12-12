@@ -80,7 +80,6 @@ export async function stopWindowsAppHeld(root: string, operation?: StimContext):
   const app = readWindowsRecord(root)?.app ?? record?.app;
   if (app) await stopWindowsProcesses([app], undefined, operation);
   operation?.signal.throwIfAborted();
-  if (!record) return false;
   const claims = readClaimSet(windowsRuntimeClaim(root));
   if (claims.unresolved.length || claims.live.length) {
     throw Object.assign(
@@ -93,7 +92,7 @@ export async function stopWindowsAppHeld(root: string, operation?: StimContext):
       },
     );
   }
-  return true;
+  return Boolean(record);
 }
 
 export function stopWindowsApp(root: string, operation?: StimContext): Promise<boolean> {

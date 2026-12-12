@@ -33,21 +33,10 @@ import {
   SETTING_SHAPE_REMEDY,
 } from '../workspace/settings.ts';
 import { recordWorkspaceUseAsync, writeWorkspaceStateAsync } from '../workspace/workspace-state.ts';
-import { planWindows } from '../windows/plan.ts';
+import { enforcePhase1WindowsBuildPlacement, planWindows, refuseWindowsDeviceBackend } from '../windows/plan.ts';
 import { waitForWindowsRegistration } from '../windows/registration.ts';
 import { requiredWindowsRecord, windowsDir, windowsProcess } from '../windows/state.ts';
 import { stopWindowsAppHeld, stopWindowsProcesses, WINDOWS_SUPERVISOR_EXIT_MS } from '../windows/stop.ts';
-
-function refuseDeviceBackend(value: string | undefined): void {
-  if (!value) return;
-  const lower = value.toLowerCase();
-  if (lower === 'eas' || lower === 'proxy') {
-    throw Object.assign(new Error(`stim windows has no ${value} backend. Use local or a remote Windows machine.`), {
-      code: 'STIM_BAD_ARG',
-      remedy: 'Pass --remote local or a paired Windows machine name.',
-    });
-  }
-}
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
@@ -62,16 +51,41 @@ async function runBuildStep(
 ): Promise<void> {
   const writer = createNdjsonWriter(logFile, { maxBytes: LOG_ROTATE_BYTES });
   const [file, ...args] = command;
-  if (!file) throw new Error('Windows build command is empty.');
+  if (!file) {
+    writer.close();
+    throw new Error('Windows build command is empty.');
+  }
   const spawnOpts = {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'] as const,
     env: { ...context.env },
   };
-  const winJob = spawnWindowsJob(file, args, { ...spawnOpts, stdio: ['ignore', 'pipe', 'pipe'] });
-  const child = winJob
-    ? winJob.child
-    : getExecutor().spawn(file, args, { ...spawnOpts, stdio: ['ignore', 'pipe', 'pipe'] });
+  const jobBox: { current: ReturnType<typeof spawnWindowsJob> } = { current: null };
+  let resolveDrained!: () => void;
+  let rejectDrained!: (error: unknown) => void;
+  const drainedPromise = new Promise<void>((resolve, reject) => {
+    resolveDrained = resolve;
+    rejectDrained = reject;
+  });
+  void drainedPromise.catch(() => {});
+  let child: ReturnType<ReturnType<typeof getExecutor>['spawn']>;
+  try {
+    child = spawnDeclared(
+      context,
+      () => {
+        jobBox.current = spawnWindowsJob(file, args, { ...spawnOpts, stdio: ['ignore', 'pipe', 'pipe'] });
+        return jobBox.current
+          ? jobBox.current.child
+          : getExecutor().spawn(file, args, { ...spawnOpts, stdio: ['ignore', 'pipe', 'pipe'] });
+      },
+      { until: drainedPromise, forwardInterrupt: false },
+    );
+  } catch (error) {
+    jobBox.current?.cleanup();
+    writer.close();
+    throw error;
+  }
+  const winJob = jobBox.current;
   let abortTimer: ReturnType<typeof setTimeout> | undefined;
   const onAbort = () => {
     if (winJob) winJob.cancel();
@@ -92,6 +106,8 @@ async function runBuildStep(
     );
   };
   context.signal.addEventListener('abort', onAbort, { once: true });
+  if (context.signal.aborted) onAbort();
+  let drained = false;
   try {
     if (child.stdout)
       logLines(child.stdout, (line) => writer.write({ src: 'build', platform: 'windows', level: 'info', msg: line }));
@@ -101,6 +117,20 @@ async function runBuildStep(
       child.once('error', reject);
       child.once('close', (exitCode) => resolve(exitCode));
     });
+    drained = !winJob || winJob.drained();
+    if (!drained) {
+      const drainError = Object.assign(
+        new Error('Windows build process tree did not confirm drain; keeping ownership claims for recovery.'),
+        {
+          code: 'STIM_WINDOWS_OWNER_UNVERIFIED',
+          remedy: 'Wait for any remaining compiler processes to exit and retry `stim windows`.',
+        },
+      );
+      rejectDrained(drainError);
+      throw drainError;
+    }
+    winJob?.cleanup();
+    resolveDrained();
     if (context.signal.aborted) {
       throw Object.assign(new Error('Windows build cancelled.'), {
         code: 'STIM_CANCELLED',
@@ -111,10 +141,20 @@ async function runBuildStep(
       note(`Build failed (${command.join(' ')}); see stim logs --source build.`);
       throw new Error(`Windows build exited with code ${code ?? 'unknown'}.`);
     }
+  } catch (error) {
+    if (!drained) {
+      const settled = !winJob || winJob.drained();
+      if (settled) {
+        winJob?.cleanup();
+        resolveDrained();
+      } else {
+        rejectDrained(error);
+      }
+    }
+    throw error;
   } finally {
     clearTimeout(abortTimer);
     context.signal.removeEventListener('abort', onAbort);
-    winJob?.cleanup();
     writer.close();
   }
 }
@@ -127,7 +167,7 @@ export async function runWindows(
   buildMachineFlag?: string,
   configurationFlag?: string,
 ): Promise<WindowsAppRecord> {
-  refuseDeviceBackend(remoteFlag);
+  refuseWindowsDeviceBackend(remoteFlag);
   const configuration = resolveWindowsConfiguration(configurationFlag);
   const configLabel = windowsConfigurationLabel(configuration);
   root = realpathSync(root);
@@ -139,9 +179,10 @@ export async function runWindows(
   if (shape) throw new Error(`${shape} ${SETTING_SHAPE_REMEDY}`);
   const selected = resolveBuildPlacement(buildMachineFlag);
   if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
+  enforcePhase1WindowsBuildPlacement(selected.selected);
   const configuredRemote = settingValueAt(settings, 'windows.remote');
   const requestedRemote = remoteFlag ?? (typeof configuredRemote === 'string' ? configuredRemote : undefined);
-  refuseDeviceBackend(requestedRemote);
+  refuseWindowsDeviceBackend(requestedRemote);
   const plan = resolveWindowsAppPlan(root, settings, configuration);
 
   if (requestedRemote && requestedRemote !== 'local') {
@@ -214,7 +255,7 @@ export async function runWindows(
             note(phaseLine('Building', `${plan.product} (${configLabel})`));
             progress.step('compile');
             await runBuildStep(context, root, plan.buildCommand, join(workspaceLogsDir(root), 'build.ndjson'), note);
-            const stagedExe = stageWindowsApp(plan.executable, appDir);
+            const stagedExe = stageWindowsApp(root, plan.executable, appDir);
             const durationMs = Date.now() - buildStart;
             record.executable = stagedExe;
             record.build = {

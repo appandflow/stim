@@ -1,4 +1,5 @@
 import { readFileSync, rmSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
 import { readWindowsRecord } from '@stim-cli/core/state';
 import { getExecutor, spawnWindowsJob } from '../exec.ts';
@@ -8,6 +9,7 @@ import {
   markClaimChildPending,
   releaseClaim,
   setClaimChild,
+  setClaimChildren,
   tryAcquireClaim,
 } from '../ownership-claim.ts';
 import {
@@ -24,6 +26,23 @@ import {
   updateWindowsRecord,
 } from './state.ts';
 
+async function waitForJobTargetPid(
+  winJob: NonNullable<ReturnType<typeof spawnWindowsJob>>,
+  ended: Promise<void>,
+  isEnded: () => boolean,
+  isStopping: () => boolean,
+  timeoutMs = 25_000,
+): Promise<number | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (!isEnded() && !isStopping()) {
+    const pid = winJob.targetPid();
+    if (pid !== null) return pid;
+    if (Date.now() >= deadline) return null;
+    await Promise.race([ended.catch(() => {}), delay(25)]);
+  }
+  return winJob.targetPid();
+}
+
 export async function runWindowsSupervisor(root: string, launchId: string): Promise<void> {
   const record = readWindowsRecord(root);
   if (!record || record.launchId !== launchId || record.build.state !== 'ok') {
@@ -39,6 +58,7 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
     maxBytes: LOG_ROTATE_BYTES,
     ...(record.runId ? { fields: { runId: record.runId } } : {}),
   });
+  let jobHelper: ReturnType<typeof windowsProcess> | undefined;
   let app: ReturnType<typeof windowsProcess> | undefined;
   let winJob: ReturnType<typeof spawnWindowsJob> = null;
   let stopping = false;
@@ -48,19 +68,23 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    const targets = [jobHelper, app].filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
     if (winJob) {
       winJob.cancel();
-      if (app && (await waitForProcessExit(app, winJob.drainBudgetMs))) return;
+      if (jobHelper && (await waitForProcessExit(jobHelper, winJob.drainBudgetMs))) return;
     }
     for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-      if (!app || inspectProcessIdentity(app) !== 'same') return;
-      try {
-        process.kill(app.pid, signal);
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return;
-        throw error;
+      const live = targets.filter((entry) => inspectProcessIdentity(entry) === 'same');
+      if (!live.length) return;
+      for (const entry of live) {
+        try {
+          process.kill(entry.pid, signal);
+        } catch (error) {
+          if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
+        }
       }
-      if (await waitForProcessExit(app, 5000)) return;
+      const exited = await Promise.all(live.map((entry) => waitForProcessExit(entry, 5000)));
+      if (exited.every(Boolean)) return;
     }
   };
   const disconnected = () => {
@@ -113,18 +137,54 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
       await ended;
       throw new Error('The Windows app did not start.');
     }
-    try {
-      app = windowsProcess(child.pid);
-    } catch (error) {
-      if (!(await childExitedWithin(child))) throw error;
-      await ended;
-      logExit();
-      return;
+    if (winJob) {
+      try {
+        jobHelper = windowsProcess(child.pid);
+      } catch (error) {
+        if (!(await childExitedWithin(child))) throw error;
+        await ended;
+        logExit();
+        return;
+      }
+      setClaimChild(claim, jobHelper);
+      const targetPid = await waitForJobTargetPid(
+        winJob,
+        ended,
+        () => childExited,
+        () => stopping,
+      );
+      if (targetPid === null) {
+        if (!childExited) await stop();
+        await ended;
+        logExit();
+        return;
+      }
+      try {
+        app = windowsProcess(targetPid);
+      } catch (error) {
+        if (!(await childExitedWithin(child))) {
+          await stop();
+          await ended;
+          throw error;
+        }
+        await ended;
+        logExit();
+        return;
+      }
+      setClaimChildren(claim, [jobHelper, app]);
+    } else {
+      try {
+        app = windowsProcess(child.pid);
+      } catch (error) {
+        if (!(await childExitedWithin(child))) throw error;
+        await ended;
+        logExit();
+        return;
+      }
+      setClaimChild(claim, app);
     }
-    setClaimChild(claim, app);
     if (!updateWindowsRecord(root, owner, { app })) {
-      if (winJob) winJob.cancel();
-      else if (inspectProcessIdentity(app) === 'same') process.kill(app.pid, 'SIGTERM');
+      await stop();
       throw new Error('The Windows launch owner changed.');
     }
     process.on('SIGTERM', stop);
@@ -157,15 +217,14 @@ export async function runWindowsSupervisor(root: string, launchId: string): Prom
     process.off('disconnect', disconnected);
     process.off('message', accept);
     const jobClear = !winJob || winJob.drained();
-    const gone =
-      !spawned ||
-      (childExited && jobClear) ||
-      (app && ['gone', 'different'].includes(inspectProcessIdentity(app)) && jobClear);
+    const helperGone = !jobHelper || ['gone', 'different'].includes(inspectProcessIdentity(jobHelper));
+    const appGone = !app || ['gone', 'different'].includes(inspectProcessIdentity(app));
+    const gone = !spawned || ((childExited || (helperGone && appGone)) && jobClear);
     if (gone) {
       clearClaimChild(claim);
       releaseClaim(claim);
+      winJob?.cleanup();
     }
-    winJob?.cleanup();
     writer.close();
   }
 }
