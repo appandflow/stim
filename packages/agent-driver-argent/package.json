@@ -48,6 +48,11 @@
       "module-sync": "./dist/plan.mjs",
       "default": "./dist/plan.mjs"
     },
+    "./argent-bin": {
+      "types": "./dist/argent-bin.d.mts",
+      "module-sync": "./dist/argent-bin.mjs",
+      "default": "./dist/argent-bin.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -58,5 +63,10 @@
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "stimPlugin": {
+    "kinds": {
+      "agent-driver": 2
+    }
   }
 }

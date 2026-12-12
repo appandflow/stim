@@ -2,7 +2,7 @@
   "name": "@stim-cli/agent-driver-agent-device",
   "version": "1.40.0",
   "private": true,
-  "description": "agent-device driver for stim-server hosted apps.",
+  "description": "agent-device driver for Stim local and hosted devices.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -33,21 +33,25 @@
       "module-sync": "./dist/local.mjs",
       "default": "./dist/local.mjs"
     },
+    "./plan": {
+      "types": "./dist/plan.d.mts",
+      "module-sync": "./dist/plan.mjs",
+      "default": "./dist/plan.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsdown"
   },
   "devDependencies": {
-    "@stim-cli/agent-driver": "workspace:*",
-    "@stim-cli/core": "workspace:*"
+    "@stim-cli/agent-driver": "workspace:*"
   },
   "engines": {
     "node": ">=22.12.0"
   },
   "stimPlugin": {
     "kinds": {
-      "agent-driver": 1
+      "agent-driver": 2
     }
   }
 }

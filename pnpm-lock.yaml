@@ -409,9 +409,6 @@ importers:
       '@stim-cli/agent-driver':
         specifier: workspace:*
         version: link:../agent-driver
-      '@stim-cli/core':
-        specifier: workspace:*
-        version: link:../core
 
   packages/agent-driver-argent:
     devDependencies:
@@ -473,6 +470,9 @@ importers:
       '@stim-cli/agent-driver-agent-device':
         specifier: workspace:*
         version: link:../agent-driver-agent-device
+      '@stim-cli/agent-driver-argent':
+        specifier: workspace:*
+        version: link:../agent-driver-argent
       '@stim-cli/core':
         specifier: workspace:*
         version: link:../core
@@ -18085,6 +18085,10 @@ snapshots:
   '@types/react-dom@19.2.7(@types/react@19.2.18)':
     dependencies:
       '@types/react': 19.2.18
+
+  '@types/react-dom@19.2.7(@types/react@19.3.0)':
+    dependencies:
+      '@types/react': 19.3.0
 
   '@types/react-reconciler@0.33.0(@types/react@19.3.0)':
     dependencies:

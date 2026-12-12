@@ -1159,7 +1159,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     gate: true,
     default: 'none',
     description:
-      "Tool this Mac starts so a client's coding agent can drive the macOS apps, iOS simulators and Android emulators it hosts for that client; none starts nothing",
+      'Driver this Mac allows for hosted agent control over stim-server RPC: none disables it, auto allows any installed built-in driver (agent-device or argent), and an explicit driver name allows only that driver',
   },
   {
     key: 'server.buildsPaused',
