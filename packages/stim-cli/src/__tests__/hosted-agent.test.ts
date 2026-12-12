@@ -1,15 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOSTED_ARTIFACT_PATH_PLACEHOLDER, type DeviceHostMachineCredential } from '@stim-cli/core/state';
 import {
   agentAccess,
   clearHostedRecordingDest,
+  downloadHostedArtifact,
   peekHostedRecordingDest,
   rememberHostedRecordingDest,
   rewriteHostedArtifactPath,
   takeHostedRecordingDest,
-  writeArtifactFile,
 } from '../device-host/hosted-agent.ts';
 
 const LOCAL: DeviceHostMachineCredential = {
@@ -77,19 +78,86 @@ test('a host with driver none names hosting.agentDriver and reports setting', ()
   expect(notes[0]).toContain('hosting.agentDriver');
 });
 
-test('writeArtifactFile validates byte length and cap, writes atomically with 0o600 temp file, and creates parent dirs', () => {
-  const dest = join(dir, 'nested', 'proof', 'screen.png');
-  const bytes = Buffer.from('PNG_DATA_123');
-  const written = writeArtifactFile(dest, { base64: bytes.toString('base64'), bytes: bytes.length });
-  expect(written).toBe(bytes.length);
-  expect(readFileSync(dest)).toEqual(bytes);
+test('downloadHostedArtifact transfers multi-chunk files with SHA-256 verification and acks only after atomic rename', async () => {
+  const dest = join(dir, 'nested', 'proof', 'video.mp4');
+  const payload = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyz');
+  const sha256 = createHash('sha256').update(payload).digest('hex');
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  let destExistedAtAck = false;
 
-  expect(() =>
-    writeArtifactFile(join(dir, 'bad-len.png'), { base64: bytes.toString('base64'), bytes: bytes.length + 1 }),
-  ).toThrow(/mismatch/);
-  expect(() =>
-    writeArtifactFile(join(dir, 'too-big.png'), { base64: bytes.toString('base64'), bytes: bytes.length }, 4),
-  ).toThrow(/exceeds/);
+  const makeHost = (): Parameters<typeof downloadHostedArtifact>[0] => ({
+    machine: 'local:10.0.0.92',
+    connection: {
+      request: async (method: string, params: unknown) => {
+        const record = params !== null && typeof params === 'object' ? Object.fromEntries(Object.entries(params)) : {};
+        calls.push({ method, params: record });
+        if (method === 'device-host.agent.artifact.chunk') {
+          const offset = Number(record.offset);
+          const length = Number(record.length);
+          const slice = payload.subarray(offset, offset + length);
+          return {
+            id: 1,
+            result: {
+              base64: slice.toString('base64'),
+              bytes: slice.length,
+              eof: offset + slice.length >= payload.length,
+            },
+          };
+        }
+        if (method === 'device-host.agent.artifact.ack') {
+          destExistedAtAck = existsSync(dest);
+          return { id: 1, result: {} };
+        }
+        throw new Error(`unexpected method ${method}`);
+      },
+    },
+  });
+
+  const written = await downloadHostedArtifact(
+    makeHost(),
+    'sess-1',
+    { id: 'art-1', bytes: payload.length, sha256 },
+    dest,
+    { chunkBytes: 10 },
+  );
+  expect(written).toBe(payload.length);
+  expect(readFileSync(dest)).toEqual(payload);
+  expect(destExistedAtAck).toBe(true);
+  const chunkCalls = calls.filter((c) => c.method === 'device-host.agent.artifact.chunk');
+  expect(chunkCalls.length).toBe(4);
+  expect(calls.at(-1)).toEqual({
+    method: 'device-host.agent.artifact.ack',
+    params: { session: 'sess-1', id: 'art-1' },
+  });
+
+  // SHA-256 mismatch removes partial temp file and does NOT call ack
+  calls.length = 0;
+  const badShaDest = join(dir, 'bad-sha', 'video.mp4');
+  await expect(
+    downloadHostedArtifact(
+      makeHost(),
+      'sess-1',
+      { id: 'art-2', bytes: payload.length, sha256: '0'.repeat(64) },
+      badShaDest,
+      { chunkBytes: 10 },
+    ),
+  ).rejects.toThrow(/SHA-256 mismatch/);
+  expect(existsSync(badShaDest)).toBe(false);
+  expect(readdirSync(join(dir, 'bad-sha'))).toEqual([]);
+  expect(calls.some((c) => c.method === 'device-host.agent.artifact.ack')).toBe(false);
+
+  // Oversized artifact fails before opening connection requests and does NOT call ack
+  calls.length = 0;
+  await expect(
+    downloadHostedArtifact(
+      makeHost(),
+      'sess-1',
+      { id: 'art-3', bytes: payload.length, sha256 },
+      join(dir, 'too-big.mp4'),
+      { maxBytes: 4 },
+    ),
+  ).rejects.toThrow(/exceeds/);
+  expect(calls).toEqual([]);
 });
 
 test('rewriteHostedArtifactPath rewrites placeholder in plain text and JSON outputs', () => {

@@ -267,7 +267,6 @@ async function runHostedAgentDevice(
     rewriteHostedArtifactPath,
     runHostedAgentExec,
     takeHostedRecordingDest,
-    writeArtifactFile,
   } = await import('../device-host/hosted-agent.ts');
 
   const prepared = prepareHostedAgentDeviceClientArgs(plan);
@@ -288,16 +287,32 @@ async function runHostedAgentDevice(
   const signalNames = ['SIGINT', ...FORWARDED_SIGNALS] as const;
   for (const sig of signalNames) process.on(sig, onSignal);
 
+  const hostedSession = device.session;
+  const expectsArtifact = prepared.artifact?.kind === 'screenshot' || prepared.artifact?.kind === 'record-stop';
+  const resolveArtifactDest = expectsArtifact
+    ? () => {
+        if (prepared.artifact?.kind === 'record-stop') {
+          const localExt = prepared.artifact.ext ?? '.mp4';
+          return prepared.artifact.destPath !== null
+            ? resolve(prepared.artifact.destPath)
+            : (peekHostedRecordingDest(root, hostedSession, 'agent-device') ?? resolve(`recording${localExt}`));
+        }
+        const localExt = prepared.artifact?.ext ?? '.png';
+        return resolve(prepared.artifact?.destPath ?? `screenshot${localExt}`);
+      }
+    : undefined;
+
   let failed = true;
   try {
-    let result;
+    let outcome;
     try {
-      result = await runHostedAgentExec({
+      outcome = await runHostedAgentExec({
         machine: device.machine,
         session: device.session,
         driver: 'agent-device',
         args: prepared.args,
         ...(prepared.artifact?.ext ? { artifactExt: prepared.artifact.ext } : {}),
+        ...(resolveArtifactDest ? { resolveArtifactDest } : {}),
         signal: cancellation.signal,
       });
     } catch (error) {
@@ -312,6 +327,7 @@ async function runHostedAgentDevice(
       return refuse({ code, message: error instanceof Error ? error.message : String(error), remedy }, json);
     }
 
+    const { result, writtenDest, artifactError } = outcome;
     if (result.refusal) {
       return refuse(result.refusal, json);
     }
@@ -323,34 +339,23 @@ async function runHostedAgentDevice(
       rememberHostedRecordingDest(root, device.session, 'agent-device', dest);
     }
 
-    const expectsArtifact = prepared.artifact?.kind === 'screenshot' || prepared.artifact?.kind === 'record-stop';
-    let writtenDest: string | null = null;
-    if (!failed && expectsArtifact && result.artifact) {
-      if (prepared.artifact?.kind === 'record-stop') {
-        const localExt = prepared.artifact.ext ?? '.mp4';
-        writtenDest =
-          prepared.artifact.destPath !== null
-            ? resolve(prepared.artifact.destPath)
-            : (peekHostedRecordingDest(root, device.session, 'agent-device') ?? resolve(`recording${localExt}`));
-      } else {
-        const localExt = prepared.artifact?.ext ?? '.png';
-        writtenDest = resolve(prepared.artifact?.destPath ?? `screenshot${localExt}`);
-      }
-      try {
-        writeArtifactFile(writtenDest, result.artifact);
-      } catch (error) {
-        return refuse(
-          {
-            code: 'STIM_IO_ERROR',
-            message: `Could not write hosted artifact to ${writtenDest}: ${error instanceof Error ? error.message : String(error)}`,
-            remedy: 'Check directory permissions and free disk space, then retry.',
-          },
-          json,
-        );
-      }
-      if (prepared.artifact?.kind === 'record-stop') {
-        takeHostedRecordingDest(root, device.session, 'agent-device');
-      }
+    if (artifactError) {
+      failed = true;
+      const isRecording = prepared.artifact?.kind === 'record-stop';
+      return refuse(
+        {
+          code: 'STIM_IO_ERROR',
+          message: `Could not transfer hosted ${isRecording ? 'recording' : 'screenshot'} to ${artifactError.destPath}: ${artifactError.message}`,
+          remedy: isRecording
+            ? 'Check directory permissions, free disk space, and the host connection; the recording file remains on the hosting Mac until the hosted session stops.'
+            : 'Check directory permissions and free disk space, then retry the screenshot.',
+        },
+        json,
+      );
+    }
+
+    if (writtenDest !== null && prepared.artifact?.kind === 'record-stop') {
+      takeHostedRecordingDest(root, device.session, 'agent-device');
     }
 
     const stdout = rewriteHostedArtifactPath(result.stdout, writtenDest);

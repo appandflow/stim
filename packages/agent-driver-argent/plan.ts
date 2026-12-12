@@ -838,6 +838,12 @@ function safeExt(pathOrExt: string | undefined, fallback: string): string {
   return SAFE_EXT.test(ext) ? ext.toLowerCase() : fallback;
 }
 
+function agentDeviceStopCommand(agentSession?: string): string {
+  return agentSession && agentSession !== 'stim-hosted'
+    ? `stim agent-device record stop --session ${agentSession}`
+    : 'stim agent-device record stop';
+}
+
 /**
  * Extracts local output artifact paths on the client side before sending `args` to `device-host.agent.exec`.
  */
@@ -846,7 +852,12 @@ export function prepareHostedArgentClientArgs(plan: ArgentPlan): {
   artifact: ArgentClientArtifact | null;
 } {
   const { tool } = plan;
-  if (tool !== 'screenshot' && tool !== 'screen-recording-start' && tool !== 'screen-recording-stop') {
+  const parsedInvocation = parseInvocation([tool, ...plan.args]);
+  const helpRequested = !('refusal' in parsedInvocation) && parsedInvocation.helpRequested;
+  if (
+    helpRequested ||
+    (tool !== 'screenshot' && tool !== 'screen-recording-start' && tool !== 'screen-recording-stop')
+  ) {
     return { args: [tool, ...plan.args], artifact: null };
   }
 
@@ -915,7 +926,7 @@ export function planHostedArgent(
   options: {
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
-    activeRecording?: { driver?: 'agent-device' | 'argent'; ext: string } | null;
+    activeRecording?: { driver?: 'agent-device' | 'argent'; agentSession?: string; ext: string } | null;
   },
 ): HostedArgentPlan | { refusal: ArgentRefusal } {
   if (target.platform === 'macos') {
@@ -931,20 +942,6 @@ export function planHostedArgent(
   if ('refusal' in parsed) return parsed;
   const { tool, stimFlags, rest, namedDeviceIds, rawPayload, rawPayloads, flagValues, helpRequested } = parsed;
 
-  if (helpRequested) {
-    return refusal(
-      'STIM_BAD_ARG',
-      'Hosted stim argent runs device tools, not --help.',
-      'Pass an allowed device tool such as `stim argent describe`.',
-    );
-  }
-  if (!tool) {
-    return refusal(
-      'STIM_BAD_ARG',
-      'stim argent requires an Argent tool name.',
-      'Pass an allowed tool name, e.g. `stim argent describe` or `stim argent gesture-tap --x 0.5 --y 0.5`.',
-    );
-  }
   const askedPlatform = stimFlags['--platform'] === 'apple' ? 'ios' : stimFlags['--platform'];
   if (askedPlatform !== undefined && askedPlatform !== target.platform) {
     return refusal(
@@ -959,6 +956,22 @@ export function planHostedArgent(
       'STIM_BAD_ARG',
       `${foreign} is not the device of this hosted session.`,
       'Leave out --udid and --device-id: Stim injects the hosted device automatically.',
+    );
+  }
+  if (!tool) {
+    if (helpRequested) {
+      return {
+        tool: 'help',
+        args: ['run', '--help'],
+        deviceId,
+        gesture: null,
+        artifactOp: null,
+      };
+    }
+    return refusal(
+      'STIM_BAD_ARG',
+      'stim argent requires an Argent tool name.',
+      'Pass an allowed tool name, e.g. `stim argent describe` or `stim argent gesture-tap --x 0.5 --y 0.5`.',
     );
   }
   const unsafe = checkToolSafety(tool);
@@ -995,6 +1008,16 @@ export function planHostedArgent(
     }
   }
 
+  if (helpRequested) {
+    return {
+      tool,
+      args: ['run', tool, '--help'],
+      deviceId,
+      gesture: null,
+      artifactOp: null,
+    };
+  }
+
   const finalRest = [...rest];
   let artifactOp: HostedArgentArtifactOp | null = null;
   if (tool === 'screenshot') {
@@ -1011,7 +1034,7 @@ export function planHostedArgent(
           ? 'A hosted recording is already running for this session.'
           : `A hosted recording is already running for this session (via ${activeDriver}).`,
         activeDriver === 'agent-device'
-          ? 'Run `stim agent-device record stop` before starting a new recording.'
+          ? `Run \`${agentDeviceStopCommand(options.activeRecording.agentSession)}\` before starting a new recording.`
           : 'Run `stim argent screen-recording-stop` before starting a new recording.',
       );
     }
@@ -1029,7 +1052,7 @@ export function planHostedArgent(
       return refusal(
         'STIM_BAD_ARG',
         `The active hosted recording was started with ${options.activeRecording.driver}, not argent.`,
-        'Stop it with `stim agent-device record stop`.',
+        `Stop it with \`${agentDeviceStopCommand(options.activeRecording.agentSession)}\`.`,
       );
     }
     artifactOp = {

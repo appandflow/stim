@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { planHostedArgent } from '../plan.ts';
+import { planHostedArgent, prepareHostedArgentClientArgs, type ArgentPlan } from '../plan.ts';
 
 const iosTarget = {
   platform: 'ios' as const,
@@ -49,5 +49,76 @@ describe('planHostedArgent', () => {
     if ('refusal' in stop) throw new Error(stop.refusal.message);
     expect(stop.args).toEqual(['run', 'screen-recording-stop', '--udid', iosTarget.udid]);
     expect(stop.artifactOp).toEqual({ kind: 'record-stop', ext: '.mp4' });
+  });
+
+  test('--help and -h on screenshot and screen-recording tools never create artifact ops or touch recordings', () => {
+    const active = { driver: 'argent' as const, ext: '.mp4' };
+    for (const [args, expectedTool] of [
+      [['screenshot', '--help'], 'screenshot'],
+      [['screenshot', '-h'], 'screenshot'],
+      [['screen-recording-start', '--help'], 'screen-recording-start'],
+      [['screen-recording-start', '-h'], 'screen-recording-start'],
+      [['screen-recording-stop', '--help'], 'screen-recording-stop'],
+      [['screen-recording-stop', '-h'], 'screen-recording-stop'],
+    ] as const) {
+      const noActive = planHostedArgent(iosTarget, [...args], { artifactPath, activeRecording: null });
+      if ('refusal' in noActive) throw new Error(noActive.refusal.message);
+      expect(noActive.artifactOp).toBeNull();
+      expect(noActive.args).toEqual(['run', expectedTool, '--help']);
+
+      const withActive = planHostedArgent(iosTarget, [...args], { artifactPath, activeRecording: active });
+      if ('refusal' in withActive) throw new Error(withActive.refusal.message);
+      expect(withActive.artifactOp).toBeNull();
+      expect(withActive.args).toEqual(['run', expectedTool, '--help']);
+    }
+
+    // Client helper treats --help / -h as read-only (no artifact expected)
+    for (const [tool, flag] of [
+      ['screenshot', '--help'],
+      ['screen-recording-start', '--help'],
+      ['screen-recording-stop', '-h'],
+    ] as const) {
+      const plan: ArgentPlan = {
+        device: {
+          platform: 'ios',
+          slot: 'default',
+          kind: 'hosted',
+          id: null,
+          name: 'iPhone',
+          machine: 'mini',
+          session: 's',
+        },
+        tool,
+        args: [flag],
+        namedDeviceIds: [],
+        gesture: null,
+      };
+      expect(prepareHostedArgentClientArgs(plan).artifact).toBeNull();
+    }
+  });
+
+  test('includes --session <agentSession> in cross-driver stop remedy when agent-device owns a named recording', () => {
+    const active = { driver: 'agent-device' as const, agentSession: 'custom-session', ext: '.mp4' };
+    const stopRefusal = planHostedArgent(iosTarget, ['screen-recording-stop'], {
+      artifactPath,
+      activeRecording: active,
+    });
+    expect(stopRefusal).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy: expect.stringContaining('stim agent-device record stop --session custom-session'),
+      },
+    });
+
+    const startRefusal = planHostedArgent(iosTarget, ['screen-recording-start'], {
+      artifactPath,
+      activeRecording: active,
+    });
+    expect(startRefusal).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy: expect.stringContaining('stim agent-device record stop --session custom-session'),
+      },
+    });
   });
 });

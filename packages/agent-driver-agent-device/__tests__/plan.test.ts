@@ -161,6 +161,20 @@ describe('prepareHostedAgentDeviceClientArgs', () => {
     expect(explicitPathWithSession.artifact).toEqual({ kind: 'screenshot', destPath: './shot.jpg', ext: '.jpg' });
     expect(explicitPathWithSession.args).toEqual(['screenshot', '--session', 's1']);
   });
+
+  test('treats --help and -h on capture commands as read-only without artifact expectations', () => {
+    for (const argv of [
+      ['screenshot', '--help'],
+      ['screenshot', '-h'],
+      ['record', '--help'],
+      ['record', 'start', '--help'],
+      ['record', 'stop', '-h'],
+    ]) {
+      const prepared = prepareHostedAgentDeviceClientArgs(planFor(argv));
+      expect(prepared.artifact, `expected null artifact for ${JSON.stringify(argv)}`).toBeNull();
+      expect(prepared.args).toEqual(argv);
+    }
+  });
 });
 
 describe('planHostedAgentDevice', () => {
@@ -473,5 +487,40 @@ describe('planHostedAgentDevice', () => {
     const longPressPlan = unwrap(planHostedAgentDevice(iosTarget, ['long-press', '@e2'], { artifactPath }));
     expect(longPressPlan.command).toBe('longpress');
     expect(longPressPlan.target).toBe('@e2');
+  });
+
+  test('--help and -h on screenshot and record never create artifact ops, inject temp paths, or touch recordings', () => {
+    const active = { driver: 'agent-device' as const, agentSession: 's1', tempPath: '/host/rec.mp4', ext: '.mp4' };
+    for (const args of [
+      ['screenshot', '--help'],
+      ['screenshot', '-h'],
+      ['record', '--help'],
+      ['record', 'start', '--help'],
+      ['record', 'start', '-h'],
+      ['record', 'stop', '--help'],
+      ['record', 'stop', '-h'],
+    ]) {
+      const noActive = unwrap(planHostedAgentDevice(iosTarget, args, { artifactPath, activeRecording: null }));
+      expect(noActive.artifactOp, `expected null artifactOp for ${JSON.stringify(args)}`).toBeNull();
+      expect(noActive.args.join(' ')).not.toContain(artifactDir);
+
+      const withActive = unwrap(planHostedAgentDevice(iosTarget, args, { artifactPath, activeRecording: active }));
+      expect(
+        withActive.artifactOp,
+        `expected null artifactOp with active recording for ${JSON.stringify(args)}`,
+      ).toBeNull();
+      expect(withActive.args.join(' ')).not.toContain(artifactDir);
+    }
+  });
+
+  test('refuses --provider-network-logs and --provider-no-resign-app as CLI flags and batch step keys', () => {
+    for (const args of [
+      ['snapshot', '--provider-network-logs'],
+      ['snapshot', '--provider-no-resign-app'],
+      ['batch', '--steps', JSON.stringify([{ command: 'snapshot', input: { providerNetworkLogs: true } }])],
+      ['batch', '--steps', JSON.stringify([{ command: 'snapshot', flags: { providerNoResignApp: true } }])],
+    ]) {
+      expect('refusal' in planHostedAgentDevice(iosTarget, args, { artifactPath })).toBe(true);
+    }
   });
 });

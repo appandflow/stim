@@ -194,6 +194,8 @@ export const METHODS = [
   'device-host.metro.link',
   'device-host.reverse.set',
   'device-host.agent.exec',
+  'device-host.agent.artifact.chunk',
+  'device-host.agent.artifact.ack',
   'device-host.frames.subscribe',
   'device-host.frames.keyframe',
   'device-host.frames.congested',
@@ -284,6 +286,8 @@ export const DEVICE_HOST_METHODS = [
   'device-host.metro.link',
   'device-host.reverse.set',
   'device-host.agent.exec',
+  'device-host.agent.artifact.chunk',
+  'device-host.agent.artifact.ack',
   'device-host.frames.subscribe',
   'device-host.frames.keyframe',
   'device-host.frames.congested',
@@ -2384,10 +2388,46 @@ export interface DeviceHostAgentExecParams {
   artifactExt?: string;
 }
 
+export const MAX_HOSTED_AGENT_ARTIFACT_BYTES: number = 512 * 1024 * 1024;
+export const MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES: number = 2 * 1024 * 1024;
+
 export interface DeviceHostAgentArtifact {
+  id: NonEmptyString;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 536870912
+   */
+  bytes: number;
+  sha256: Sha256Hex;
+}
+
+export interface DeviceHostAgentArtifactChunkParams {
+  session: string;
+  id: NonEmptyString;
+  offset: NonNegativeInteger;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 2097152
+   */
+  length: number;
+}
+
+export interface DeviceHostAgentArtifactChunkResult {
   base64: string;
-  bytes: NonNegativeInteger;
-  ext?: string;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 2097152
+   */
+  bytes: number;
+  eof: boolean;
+}
+
+export interface DeviceHostAgentArtifactAckParams {
+  session: string;
+  id: NonEmptyString;
 }
 
 export interface DeviceHostAgentRefusal {
@@ -2562,6 +2602,11 @@ export interface Methods {
     result: { ports: { port: number; workerPort: number }[] };
   };
   'device-host.agent.exec': { params: DeviceHostAgentExecParams; result: DeviceHostAgentExecResult };
+  'device-host.agent.artifact.chunk': {
+    params: DeviceHostAgentArtifactChunkParams;
+    result: DeviceHostAgentArtifactChunkResult;
+  };
+  'device-host.agent.artifact.ack': { params: DeviceHostAgentArtifactAckParams; result: Record<string, never> };
   'device-host.frames.subscribe': {
     params: { session: string; fps?: FrameFps; maxEdge?: FrameEdge; video?: string[]; deviceFrame?: boolean };
     result: FramesSubscribeResult;

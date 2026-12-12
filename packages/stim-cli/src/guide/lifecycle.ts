@@ -5,11 +5,12 @@ import type { GuideTopic } from './types.ts';
 
 const HOSTED_RECORDING = (noun: 'simulator' | 'emulator') => `\
 stim agent-device record start [path] (or stim argent screen-recording-start --output [path])
-records the ${noun}; record stop (or screen-recording-stop) returns the video over RPC and writes
-it to path, or ./recording.mp4, on this machine. The host writes recordings only in a session-private
-temp directory and deletes the temp file after returning it and on session stop. One recording runs
-per session; a second start, a host output path, or record inside batch are refused. Artifacts
-exceeding the 8 MiB RPC transfer limit are deleted and refused.`;
+records the ${noun}; record stop (or screen-recording-stop) streams the video over RPC in chunks,
+verifies its SHA-256 digest, writes it atomically to path (or ./recording.mp4) on this machine,
+and acknowledges it so the host deletes its temporary copy. The host writes recordings only in a
+session-private temp directory and cleans up any unacknowledged files on session stop. One recording
+runs per session; a second start, a host output path, or record inside batch are refused. Artifacts
+exceeding the 512 MiB transfer limit are deleted and refused.`;
 
 const HOSTED_COMMANDS = (noun: 'simulator' | 'emulator') => `\
 Any agent-device command and flag passes on this one hosted ${noun} except

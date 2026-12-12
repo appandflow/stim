@@ -132,8 +132,10 @@ Connected machines are trusted; the guard protects the host, other sessions and
 Stim's records from an agent's honest mistake. Refused commands name known
 harmful operations. Host paths, launch inputs, and foreign device selectors are
 refused; known output-path commands (`screenshot`, `record start`/`stop`,
-`screen-recording-start`/`stop`) rewrite to a session-private temporary folder
-and return the bytes inline. Positional guards constrain app ids, remote
+`screen-recording-start`/`stop`) rewrite to a session-private temporary folder,
+stream-hash the artifact, and transfer it in bounded chunks (`device-host.agent.artifact.chunk`)
+before deleting the host copy on client acknowledgment (`device-host.agent.artifact.ack`) or
+session teardown. Positional guards constrain app ids, remote
 artifacts, inline push JSON, perf to frames and memory sample (its other forms
 take host paths as positionals) and session artifacts. Command names are
 matched trimmed and lowercased, as agent-device runs batch steps. For iOS and

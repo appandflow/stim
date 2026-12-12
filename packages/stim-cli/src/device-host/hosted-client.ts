@@ -187,7 +187,7 @@ export function hostConnector(machine: string): () => Promise<BuildConnection> {
 }
 
 export async function call(
-  host: HostConnection,
+  host: { machine: string; connection: Pick<BuildConnection, 'request'> },
   method: string,
   params: unknown,
   timeoutMs?: number,

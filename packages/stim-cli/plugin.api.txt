@@ -68,9 +68,9 @@
 [agent-driver] interface AgentDriverModule { @@1 readonly id: string;
 [agent-driver] interface AgentDriverModule { @@1 readonly platforms: readonly HostedAgentPlatform[];
 [agent-driver] interface HostedAgentArtifact {
-[agent-driver] interface HostedAgentArtifact { @@1 base64: string;
 [agent-driver] interface HostedAgentArtifact { @@1 bytes: number;
-[agent-driver] interface HostedAgentArtifact { @@1 ext?: string;
+[agent-driver] interface HostedAgentArtifact { @@1 id: string;
+[agent-driver] interface HostedAgentArtifact { @@1 sha256: string;
 [agent-driver] interface HostedAgentExecResult {
 [agent-driver] interface HostedAgentExecResult { @@1 artifact?: HostedAgentArtifact;
 [agent-driver] interface HostedAgentExecResult { @@1 code: number | null;

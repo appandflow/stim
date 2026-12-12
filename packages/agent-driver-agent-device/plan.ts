@@ -200,6 +200,7 @@ export const AGENT_DEVICE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--aws-interaction-mode',
   '--reason',
   '--ttl-ms',
+  '--shard-all',
   '--shard-split',
   '--ios-simulator-device-set',
   '--device-set',
@@ -393,6 +394,8 @@ const HOSTED_REFUSED_FLAGS: ReadonlySet<string> = new Set([
   '--provider-custom-network',
   '--custom-network',
   '--provider-network-hosts',
+  '--provider-network-logs',
+  '--provider-no-resign-app',
   '--aws-project-arn',
   '--aws-device-arn',
   '--aws-app-arn',
@@ -512,6 +515,8 @@ const HOSTED_REFUSED_STEP_KEYS: ReadonlySet<string> = new Set(
     'providerCustomNetwork',
     'customNetwork',
     'providerNetworkHosts',
+    'providerNetworkLogs',
+    'providerNoResignApp',
     'awsProjectArn',
     'awsDeviceArn',
     'awsAppArn',
@@ -939,6 +944,18 @@ export function localAgentDeviceArgs(
   };
 }
 
+function hasHelpFlag(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? '';
+    if (AGENT_DEVICE_VALUE_FLAGS.has(arg)) {
+      i++;
+      continue;
+    }
+    if (arg === '--help' || arg === '-h') return true;
+  }
+  return false;
+}
+
 /**
  * Extracts any local output artifact path on the client side before forwarding `args` over `device-host.agent.exec`.
  * The local path never travels to the hosting Mac; only `artifactExt` is forwarded so the host writes into its own
@@ -950,7 +967,7 @@ export function prepareHostedAgentDeviceClientArgs(plan: AgentDevicePlan): {
 } {
   const command = normalizeAgentDeviceCommand(plan.command);
   const sessionSuffix = plan.session ? ['--session', plan.session] : [];
-  if (command !== 'screenshot' && command !== 'record') {
+  if ((command !== 'screenshot' && command !== 'record') || hasHelpFlag(plan.args)) {
     return { args: [...plan.args, ...sessionSuffix], artifact: null };
   }
 
@@ -1415,10 +1432,16 @@ function planHostedArtifactOp(
   options: {
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
-    activeRecording?: { driver?: 'agent-device' | 'argent'; tempPath?: string; ext: string } | null;
+    activeRecording?: {
+      driver?: 'agent-device' | 'argent';
+      agentSession?: string;
+      tempPath?: string;
+      ext: string;
+    } | null;
   },
 ): { artifactOp: HostedAgentDeviceArtifactOp | null } | { refusal: AgentDeviceRefusal } {
   const cmdAt = pos[0];
+  const help = hasHelpFlag(execArgs);
   if (command === 'screenshot') {
     if (posArgs.length > 0) {
       return refusal(
@@ -1427,6 +1450,7 @@ function planHostedArtifactOp(
         'Use `stim agent-device screenshot <local-path>` from the client so Stim transfers the image automatically.',
       );
     }
+    if (help) return { artifactOp: null };
     const ext = safeArtifactExt(options.artifactExt, '.png');
     const tempPath = options.artifactPath('screenshot', ext);
     if (cmdAt !== undefined) execArgs.splice(cmdAt + 1, 0, tempPath);
@@ -1435,6 +1459,20 @@ function planHostedArtifactOp(
   if (command !== 'record') return { artifactOp: null };
 
   const [action, extra] = posArgs;
+  if (help) {
+    if (
+      posArgs.length > 1 ||
+      extra !== undefined ||
+      (action !== undefined && action !== 'start' && action !== 'stop')
+    ) {
+      return refusal(
+        'STIM_BAD_ARG',
+        'Refused record: hosted sessions allow only `record start` and `record stop` without a host output path.',
+        'Run `stim agent-device record start <local-path>` and `stim agent-device record stop`.',
+      );
+    }
+    return { artifactOp: null };
+  }
   if ((action !== 'start' && action !== 'stop') || posArgs.length > 1 || extra !== undefined) {
     return refusal(
       'STIM_BAD_ARG',
@@ -1445,6 +1483,11 @@ function planHostedArtifactOp(
   if (action === 'start') {
     if (options.activeRecording) {
       const activeDriver = options.activeRecording.driver ?? 'agent-device';
+      const activeSession = options.activeRecording.agentSession;
+      const stopCmd =
+        activeSession && activeSession !== DEFAULT_HOSTED_SESSION
+          ? `stim agent-device record stop --session ${activeSession}`
+          : 'stim agent-device record stop';
       return refusal(
         'STIM_BAD_ARG',
         activeDriver === 'agent-device'
@@ -1452,7 +1495,7 @@ function planHostedArtifactOp(
           : `A hosted recording is already running for this session (via ${activeDriver}).`,
         activeDriver === 'argent'
           ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
-          : 'Run `stim agent-device record stop` before starting a new recording.',
+          : `Run \`${stopCmd}\` before starting a new recording.`,
       );
     }
     const ext = safeArtifactExt(options.artifactExt, '.mp4');
@@ -1501,7 +1544,12 @@ export function planHostedAgentDevice(
   options: {
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
-    activeRecording?: { driver?: 'agent-device' | 'argent'; tempPath?: string; ext: string } | null;
+    activeRecording?: {
+      driver?: 'agent-device' | 'argent';
+      agentSession?: string;
+      tempPath?: string;
+      ext: string;
+    } | null;
   },
 ): HostedAgentDevicePlan | { refusal: AgentDeviceRefusal } {
   const cleaned: string[] = [];

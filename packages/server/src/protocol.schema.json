@@ -2993,6 +2993,48 @@
           "additionalProperties": false,
           "properties": {
             "params": {
+              "$ref": "#/$defs/DeviceHostAgentArtifactChunkParams"
+            },
+            "id": {
+              "$ref": "#/$defs/RequestId"
+            },
+            "method": {
+              "type": "string",
+              "const": "device-host.agent.artifact.chunk"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/DeviceHostAgentArtifactAckParams"
+            },
+            "id": {
+              "$ref": "#/$defs/RequestId"
+            },
+            "method": {
+              "type": "string",
+              "const": "device-host.agent.artifact.ack"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "params": {
               "type": "object",
               "properties": {
                 "session": {
@@ -8475,6 +8517,51 @@
       ],
       "additionalProperties": false
     },
+    "DeviceHostAgentArtifactChunkParams": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2097152
+        }
+      },
+      "required": [
+        "session",
+        "id",
+        "offset",
+        "length"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentArtifactAckParams": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "session",
+        "id"
+      ],
+      "additionalProperties": false
+    },
     "EngineUpdateParams": {
       "anyOf": [
         {
@@ -9123,6 +9210,9 @@
                 },
                 {
                   "$ref": "#/$defs/DeviceHostAgentExecResult"
+                },
+                {
+                  "$ref": "#/$defs/DeviceHostAgentArtifactChunkResult"
                 },
                 {
                   "type": "object",
@@ -15088,20 +15178,24 @@
     "DeviceHostAgentArtifact": {
       "type": "object",
       "properties": {
-        "base64": {
-          "type": "string"
+        "id": {
+          "type": "string",
+          "minLength": 1
         },
         "bytes": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 536870912
         },
-        "ext": {
-          "type": "string"
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [
-        "base64",
-        "bytes"
+        "id",
+        "bytes",
+        "sha256"
       ],
       "additionalProperties": false
     },
@@ -15122,6 +15216,28 @@
         "code",
         "message",
         "remedy"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentArtifactChunkResult": {
+      "type": "object",
+      "properties": {
+        "base64": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2097152
+        },
+        "eof": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base64",
+        "bytes",
+        "eof"
       ],
       "additionalProperties": false
     },

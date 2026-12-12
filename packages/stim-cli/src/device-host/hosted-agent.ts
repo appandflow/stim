@@ -1,7 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants as fsConstants, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { DeviceHostAgentExecResult } from '@stim-cli/core/protocol';
+import {
+  MAX_HOSTED_AGENT_ARTIFACT_BYTES,
+  MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES,
+  type DeviceHostAgentArtifact,
+  type DeviceHostAgentExecResult,
+} from '@stim-cli/core/protocol';
 import {
   HOSTED_ARTIFACT_PATH_PLACEHOLDER,
   isJsonObject,
@@ -15,8 +21,10 @@ import { workspaceDir } from '../workspace/paths.ts';
 import { call, connectHost, type HostConnection } from './hosted-client.ts';
 
 const AGENT_EXEC_TIMEOUT_MS = 120_000;
-/** Maximum raw artifact bytes a client accepts from a hosted RPC reply (base64 fits inside NoiseSocket 16 MiB cap). */
-const MAX_HOSTED_ARTIFACT_BYTES = 12 * 1024 * 1024;
+const ARTIFACT_CHUNK_TIMEOUT_MS = 60_000;
+const ARTIFACT_ACK_TIMEOUT_MS = 10_000;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const OPEN_WRITE_EXCL = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL;
 
 /**
  * Translates a host's `HostedAgentGrant` into the client-side `HostedAgentAccess` stored in workspace state.
@@ -53,11 +61,17 @@ function parseExecResult(machine: string, raw: Record<string, unknown>): DeviceH
   const stdout = typeof raw.stdout === 'string' ? raw.stdout : '';
   const stderr = typeof raw.stderr === 'string' ? raw.stderr : '';
   const result: DeviceHostAgentExecResult = { code, signal, stdout, stderr };
-  if (isJsonObject(raw.artifact) && typeof raw.artifact.base64 === 'string' && typeof raw.artifact.bytes === 'number') {
+  if (
+    isJsonObject(raw.artifact) &&
+    typeof raw.artifact.id === 'string' &&
+    raw.artifact.id.length > 0 &&
+    typeof raw.artifact.bytes === 'number' &&
+    typeof raw.artifact.sha256 === 'string'
+  ) {
     result.artifact = {
-      base64: raw.artifact.base64,
+      id: raw.artifact.id,
       bytes: raw.artifact.bytes,
-      ...(typeof raw.artifact.ext === 'string' ? { ext: raw.artifact.ext } : {}),
+      sha256: raw.artifact.sha256,
     };
   }
   if (
@@ -78,9 +92,16 @@ function parseExecResult(machine: string, raw: Record<string, unknown>): DeviceH
   return result;
 }
 
+export interface HostedAgentExecOutcome {
+  result: DeviceHostAgentExecResult;
+  writtenDest: string | null;
+  artifactError?: { destPath: string; message: string };
+}
+
 /**
  * Executes a hosted `agent-device` or `argent` command over `device-host.agent.exec` on the authenticated
- * `device-host` connection (works identically over Tailscale and `local:` LAN).
+ * `device-host` connection (works identically over Tailscale and `local:` LAN), reusing the same connection
+ * to stream-download and acknowledge any produced artifact.
  */
 export async function runHostedAgentExec(input: {
   machine: string;
@@ -90,7 +111,10 @@ export async function runHostedAgentExec(input: {
   timeoutMs?: number;
   artifactExt?: string;
   signal?: AbortSignal;
-}): Promise<DeviceHostAgentExecResult> {
+  resolveArtifactDest?: (artifact: DeviceHostAgentArtifact) => string | null;
+  artifactChunkBytes?: number;
+  maxArtifactBytes?: number;
+}): Promise<HostedAgentExecOutcome> {
   const timeoutMs = input.timeoutMs ?? AGENT_EXEC_TIMEOUT_MS;
   let host: HostConnection | undefined;
   const onAbort = () => host?.connection.close();
@@ -109,7 +133,34 @@ export async function runHostedAgentExec(input: {
       },
       timeoutMs + 10_000,
     );
-    return parseExecResult(host.machine, raw);
+    const result = parseExecResult(host.machine, raw);
+    let writtenDest: string | null = null;
+    let artifactError: { destPath: string; message: string } | undefined;
+    if (
+      !result.refusal &&
+      result.code === 0 &&
+      result.signal === null &&
+      result.artifact &&
+      input.resolveArtifactDest
+    ) {
+      const destPath = input.resolveArtifactDest(result.artifact);
+      if (destPath) {
+        try {
+          await downloadHostedArtifact(host, input.session, result.artifact, destPath, {
+            chunkBytes: input.artifactChunkBytes,
+            maxBytes: input.maxArtifactBytes,
+            signal: input.signal,
+          });
+          writtenDest = destPath;
+        } catch (error) {
+          artifactError = {
+            destPath,
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }
+    }
+    return { result, writtenDest, ...(artifactError ? { artifactError } : {}) };
   } finally {
     input.signal?.removeEventListener('abort', onAbort);
     host?.connection.close();
@@ -201,34 +252,115 @@ export function rewriteHostedArtifactPath(text: string, destPath: string | null)
   return text.replaceAll(HOSTED_ARTIFACT_PATH_PLACEHOLDER, destPath);
 }
 
+async function writeAll(handle: FileHandle, data: Buffer): Promise<void> {
+  let offset = 0;
+  while (offset < data.length) {
+    const { bytesWritten } = await handle.write(data, offset, data.length - offset);
+    if (bytesWritten <= 0) throw new Error('Short write to local artifact temp file.');
+    offset += bytesWritten;
+  }
+}
+
 /**
- * Validates and atomically writes decoded artifact bytes to `destPath` using an exclusive temp file (`wx`, `0o600`),
- * creating parent directories as needed.
+ * Downloads a hosted artifact in bounded chunks over an open `device-host` connection into an exclusive
+ * `0o600` temp file, verifies exact byte length and streaming SHA-256 before atomically renaming to `destPath`,
+ * and acknowledges the host copy only after the atomic rename succeeds.
  */
-export function writeArtifactFile(
+export async function downloadHostedArtifact(
+  host: { machine: string; connection: Pick<HostConnection['connection'], 'request'> },
+  session: string,
+  artifact: DeviceHostAgentArtifact,
   destPath: string,
-  artifact: { base64: string; bytes: number },
-  maxBytes: number = MAX_HOSTED_ARTIFACT_BYTES,
-): number {
+  opts?: { chunkBytes?: number; maxBytes?: number; signal?: AbortSignal },
+): Promise<number> {
+  const maxBytes = opts?.maxBytes ?? MAX_HOSTED_AGENT_ARTIFACT_BYTES;
+  const chunkBytes = Math.min(
+    Math.max(opts?.chunkBytes ?? MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES, 1),
+    MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES,
+  );
   if (!Number.isInteger(artifact.bytes) || artifact.bytes < 0 || artifact.bytes > maxBytes) {
     throw new Error(
       `Hosted artifact size (${String(artifact.bytes)} bytes) exceeds the ${maxBytes} byte client limit.`,
     );
   }
-  const bytes = Buffer.from(artifact.base64, 'base64');
-  if (bytes.length !== artifact.bytes) {
-    throw new Error(
-      `Hosted artifact byte length mismatch: expected ${artifact.bytes} bytes, decoded ${bytes.length} bytes.`,
-    );
+  if (!SHA256_HEX.test(artifact.sha256)) {
+    throw new Error('Hosted artifact reported an invalid SHA-256 digest.');
   }
+
   mkdirSync(dirname(destPath), { recursive: true });
   const tmp = `${destPath}.${process.pid}.${randomUUID()}.tmp`;
+  const handle = await open(tmp, OPEN_WRITE_EXCL, 0o600);
+  let closed = false;
+  let renamed = false;
+
   try {
-    writeFileSync(tmp, bytes, { flag: 'wx', mode: 0o600 });
+    const hash = createHash('sha256');
+    let offset = 0;
+    while (true) {
+      opts?.signal?.throwIfAborted();
+      const remaining = artifact.bytes - offset;
+      const requestLength = remaining > 0 ? Math.min(chunkBytes, remaining) : 1;
+      const rawChunk = await call(
+        host,
+        'device-host.agent.artifact.chunk',
+        { session, id: artifact.id, offset, length: requestLength },
+        ARTIFACT_CHUNK_TIMEOUT_MS,
+      );
+      if (
+        typeof rawChunk.base64 !== 'string' ||
+        typeof rawChunk.bytes !== 'number' ||
+        !Number.isInteger(rawChunk.bytes) ||
+        rawChunk.bytes < 0 ||
+        typeof rawChunk.eof !== 'boolean'
+      ) {
+        throw new Error(`${host.machine} returned an invalid artifact chunk.`);
+      }
+      const decoded = Buffer.from(rawChunk.base64, 'base64');
+      if (decoded.length !== rawChunk.bytes) {
+        throw new Error(
+          `Hosted artifact chunk byte length mismatch at offset ${offset}: expected ${rawChunk.bytes} bytes, decoded ${decoded.length} bytes.`,
+        );
+      }
+      if (offset + decoded.length > artifact.bytes) {
+        throw new Error(`Hosted artifact exceeded declared size (${artifact.bytes} bytes) during transfer.`);
+      }
+      if (decoded.length > 0) {
+        await writeAll(handle, decoded);
+        hash.update(decoded);
+        offset += decoded.length;
+      }
+      if (rawChunk.eof) break;
+      if (decoded.length === 0) {
+        throw new Error(`${host.machine} returned an empty non-EOF artifact chunk at offset ${offset}.`);
+      }
+      if (offset >= artifact.bytes) break;
+    }
+
+    if (offset !== artifact.bytes) {
+      throw new Error(
+        `Hosted artifact byte length mismatch: expected ${artifact.bytes} bytes, received ${offset} bytes.`,
+      );
+    }
+    const actualSha256 = hash.digest('hex');
+    if (actualSha256 !== artifact.sha256) {
+      throw new Error(`Hosted artifact SHA-256 mismatch: expected ${artifact.sha256}, received ${actualSha256}.`);
+    }
+
+    await handle.close();
+    closed = true;
     renameSync(tmp, destPath);
+    renamed = true;
   } catch (error) {
-    rmSync(tmp, { force: true });
+    if (!closed) await handle.close().catch(() => {});
+    if (!renamed) rmSync(tmp, { force: true });
     throw error;
   }
-  return bytes.length;
+
+  try {
+    await call(host, 'device-host.agent.artifact.ack', { session, id: artifact.id }, ARTIFACT_ACK_TIMEOUT_MS);
+  } catch {
+    // Best-effort: the local artifact is already atomically saved; host will prune on session stop.
+  }
+
+  return artifact.bytes;
 }

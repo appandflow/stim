@@ -1,6 +1,6 @@
 import { send, INPUT_METHODS, type ConnectionContext } from './context.ts';
 import type { Duplex } from 'node:stream';
-import type { RequestId, MetroLinkOpenEvent } from '../protocol.ts';
+import { MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES, type RequestId, type MetroLinkOpenEvent } from '../protocol.ts';
 import type { PairedDevice } from '../registry.ts';
 import type { MetroLink } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
@@ -66,6 +66,16 @@ function linkMetro(ctx: ConnectionContext, id: RequestId, raw: unknown, session:
   ctx.metroPing.unref();
 }
 
+function mapAgentTargetError(ctx: ConnectionContext, id: RequestId, cause: unknown): void {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  const code = message.includes('approval')
+    ? 'forbidden'
+    : message.includes('native operation')
+      ? 'device-busy'
+      : 'unknown-session';
+  return ctx.error(id, code, message);
+}
+
 async function execAgent(ctx: ConnectionContext, id: RequestId, raw: unknown, session: PairedDevice): Promise<void> {
   if (!isJsonObject(raw) || typeof raw.session !== 'string') {
     return ctx.error(id, 'bad-request', 'device-host.agent.exec requires a hosted session.');
@@ -103,21 +113,12 @@ async function execAgent(ctx: ConnectionContext, id: RequestId, raw: unknown, se
 
   const hostedSession = raw.session;
   const verifyTarget = () => ctx.hostedDevices.agentTarget(session.id, hostedSession);
-  const mapTargetError = (cause: unknown) => {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    const code = message.includes('approval')
-      ? 'forbidden'
-      : message.includes('native operation')
-        ? 'device-busy'
-        : 'unknown-session';
-    return ctx.error(id, code, message);
-  };
 
   let target;
   try {
     target = verifyTarget();
   } catch (cause) {
-    return mapTargetError(cause);
+    return mapAgentTargetError(ctx, id, cause);
   }
 
   ctx.hostedDevices.clientActed(hostedSession);
@@ -136,10 +137,75 @@ async function execAgent(ctx: ConnectionContext, id: RequestId, raw: unknown, se
     });
     return send(ctx.socket, { id, result });
   } catch (cause) {
-    return mapTargetError(cause);
+    return mapAgentTargetError(ctx, id, cause);
   } finally {
     ctx.socket.off('close', cancel);
   }
+}
+
+async function agentArtifactChunk(
+  ctx: ConnectionContext,
+  id: RequestId,
+  raw: unknown,
+  session: PairedDevice,
+): Promise<void> {
+  if (!isJsonObject(raw) || typeof raw.session !== 'string') {
+    return ctx.error(id, 'bad-request', 'device-host.agent.artifact.chunk requires a hosted session.');
+  }
+  if (typeof raw.id !== 'string' || raw.id.length === 0) {
+    return ctx.error(id, 'bad-request', 'device-host.agent.artifact.chunk requires an artifact id.');
+  }
+  if (typeof raw.offset !== 'number' || !Number.isInteger(raw.offset) || raw.offset < 0) {
+    return ctx.error(id, 'bad-request', 'device-host.agent.artifact.chunk requires a non-negative integer offset.');
+  }
+  if (
+    typeof raw.length !== 'number' ||
+    !Number.isInteger(raw.length) ||
+    raw.length < 1 ||
+    raw.length > MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES
+  ) {
+    return ctx.error(
+      id,
+      'bad-request',
+      `device-host.agent.artifact.chunk requires length between 1 and ${MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES}.`,
+    );
+  }
+  const hostedSession = raw.session;
+  try {
+    ctx.hostedDevices.agentTarget(session.id, hostedSession);
+  } catch (cause) {
+    return mapAgentTargetError(ctx, id, cause);
+  }
+  ctx.hostedDevices.clientActed(hostedSession);
+  try {
+    const result = await ctx.agentDrivers.readArtifactChunk(hostedSession, raw.id, raw.offset, raw.length);
+    return send(ctx.socket, { id, result });
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    const code =
+      cause instanceof Error && 'code' in cause && (cause.code === 'bad-request' || cause.code === 'unknown-session')
+        ? cause.code
+        : 'action-failed';
+    return ctx.error(id, code, message);
+  }
+}
+
+function agentArtifactAck(ctx: ConnectionContext, id: RequestId, raw: unknown, session: PairedDevice): void {
+  if (!isJsonObject(raw) || typeof raw.session !== 'string') {
+    return ctx.error(id, 'bad-request', 'device-host.agent.artifact.ack requires a hosted session.');
+  }
+  if (typeof raw.id !== 'string' || raw.id.length === 0) {
+    return ctx.error(id, 'bad-request', 'device-host.agent.artifact.ack requires an artifact id.');
+  }
+  const hostedSession = raw.session;
+  try {
+    ctx.hostedDevices.agentTarget(session.id, hostedSession);
+  } catch (cause) {
+    return mapAgentTargetError(ctx, id, cause);
+  }
+  ctx.hostedDevices.clientActed(hostedSession);
+  ctx.agentDrivers.ackArtifact(hostedSession, raw.id);
+  return send(ctx.socket, { id, result: {} });
 }
 
 export async function hostedMethod(
@@ -157,6 +223,8 @@ export async function hostedMethod(
     );
   if (method === 'device-host.metro.link') return linkMetro(ctx, id, raw, session);
   if (method === 'device-host.agent.exec') return execAgent(ctx, id, raw, session);
+  if (method === 'device-host.agent.artifact.chunk') return agentArtifactChunk(ctx, id, raw, session);
+  if (method === 'device-host.agent.artifact.ack') return agentArtifactAck(ctx, id, raw, session);
   const params = isJsonObject(raw) ? raw : {};
   if (method === 'device-host.frames.subscribe' || method === 'device-host.control.begin') {
     if (typeof params.session !== 'string') return ctx.error(id, 'bad-request', 'A hosted session is required.');

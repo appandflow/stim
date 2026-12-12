@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   existsSync,
@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HostedAgentTarget } from '@stim-cli/agent-driver';
-import { HOSTED_ARTIFACT_PATH_PLACEHOLDER } from '@stim-cli/core/state';
+import { HOSTED_ARTIFACT_PATH_PLACEHOLDER, isJsonObject } from '@stim-cli/core/state';
 import { HostedAgentExecutor } from '../src/agent-driver.ts';
 import type { ConnectionContext } from '../src/handlers/context.ts';
 import { hostedMethod } from '../src/handlers/device-host.ts';
@@ -28,7 +28,10 @@ const args = process.argv.slice(2);
 const stateDir = process.env.AGENT_DEVICE_STATE_DIR || '';
 const marker = stateDir ? join(stateDir, 'session-open') : '';
 
-if (args[0] === 'hang') {
+if (args.includes('--help') || args.includes('-h')) {
+  process.stdout.write('usage: agent-device ' + args.join(' ') + '\\n');
+  process.exit(0);
+} else if (args[0] === 'hang') {
   const pidFile = process.env.TEST_PID_FILE;
   if (pidFile) writeFileSync(pidFile, String(process.pid));
   setInterval(() => {}, 10_000);
@@ -138,6 +141,7 @@ if (args[0] === 'hang') {
 `;
 
 const FAKE_ARGENT = `
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -159,7 +163,25 @@ function resolveRecordingsDir() {
   return join(process.cwd(), '.argent', 'recordings');
 }
 
-if (cmd === 'screenshot' && outPath) {
+if (args.includes('--help') || args.includes('-h')) {
+  process.stdout.write('usage: argent ' + args.join(' ') + '\\n');
+  process.exit(0);
+} else if (process.env.TEST_ARGENT_SPAWN_SERVER) {
+  const scriptPath = process.env.TEST_ARGENT_SPAWN_SERVER;
+  const child = spawn(process.execPath, [scriptPath, 'start'], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+  mkdirSync(homeDir, { recursive: true });
+  writeFileSync(
+    join(homeDir, 'tool-server.json'),
+    JSON.stringify({ pid: child.pid, bundlePath: scriptPath, host: '127.0.0.1', port: 45560 }),
+  );
+  process.stdout.write(JSON.stringify({ spawnedPid: child.pid }) + '\\n');
+  process.exit(0);
+} else if (cmd === 'screenshot' && outPath) {
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, Buffer.from('ARGENT_PNG'));
   process.stdout.write(JSON.stringify({ path: outPath }) + '\\n');
@@ -359,7 +381,32 @@ describe('HostedAgentExecutor', () => {
     expect(macForeign.refusal?.code).toBe('STIM_BAD_ARG');
   });
 
-  test('transfers agent-device screenshots and recordings inline, deletes host temp files, and enforces size cap', async () => {
+  async function readAllArtifactChunks(
+    exec: HostedAgentExecutor,
+    session: string,
+    artifact: { id: string; bytes: number; sha256: string } | undefined,
+    chunkSize = 5,
+  ): Promise<{ id: string; buffer: Buffer; chunks: number }> {
+    if (!artifact) throw new Error('expected artifact in exec result');
+    const parts: Buffer[] = [];
+    let offset = 0;
+    let chunks = 0;
+    while (true) {
+      const chunk = await exec.readArtifactChunk(session, artifact.id, offset, chunkSize);
+      chunks += 1;
+      const decoded = Buffer.from(chunk.base64, 'base64');
+      expect(decoded.length).toBe(chunk.bytes);
+      parts.push(decoded);
+      offset += decoded.length;
+      if (chunk.eof) break;
+    }
+    const buffer = Buffer.concat(parts);
+    expect(buffer.length).toBe(artifact.bytes);
+    expect(createHash('sha256').update(buffer).digest('hex')).toBe(artifact.sha256);
+    return { id: artifact.id, buffer, chunks };
+  }
+
+  test('transfers agent-device screenshots and recordings in chunks, retains host temp files until ack, and enforces size cap', async () => {
     const shot = await executor.exec({
       target: iosTarget,
       driver: 'agent-device',
@@ -369,15 +416,23 @@ describe('HostedAgentExecutor', () => {
     expect(shot.code).toBe(0);
     expect(shot.stdout).toContain(HOSTED_ARTIFACT_PATH_PLACEHOLDER);
     expect(shot.stdout).not.toContain(areaFor(sessionId));
-    expect(shot.artifact).toEqual({
-      base64: Buffer.alloc(16, 0x42).toString('base64'),
+    const expectedShot = Buffer.alloc(16, 0x42);
+    expect(shot.artifact).toMatchObject({
       bytes: 16,
-      ext: '.png',
+      sha256: createHash('sha256').update(expectedShot).digest('hex'),
     });
     const artifactDir = join(areaFor(sessionId), 'agent-artifacts');
-    expect(existsSync(artifactDir) ? readdirSync(artifactDir) : []).toEqual([]);
+    // Host temp file STILL exists before ack!
+    expect(readdirSync(artifactDir)).toHaveLength(1);
+    const shotRead = await readAllArtifactChunks(executor, sessionId, shot.artifact, 6);
+    expect(shotRead.buffer).toEqual(expectedShot);
+    expect(shotRead.chunks).toBe(3);
+    // Still exists until ack is explicitly called
+    expect(readdirSync(artifactDir)).toHaveLength(1);
+    executor.ackArtifact(sessionId, shotRead.id);
+    expect(readdirSync(artifactDir)).toEqual([]);
 
-    // Recording start + stop round-trip
+    // Recording start + stop round-trip with multi-chunk transfer and ack-after-write
     const recStart = await executor.exec({
       target: iosTarget,
       driver: 'agent-device',
@@ -394,7 +449,30 @@ describe('HostedAgentExecutor', () => {
     });
     expect(recStop.code).toBe(0);
     expect(recStop.artifact?.bytes).toBe(Buffer.from('FAKE_MP4_BYTES').length);
-    expect(Buffer.from(recStop.artifact!.base64, 'base64').toString('utf8')).toBe('FAKE_MP4_BYTES');
+    expect(readdirSync(artifactDir)).toHaveLength(1);
+    const recRead = await readAllArtifactChunks(executor, sessionId, recStop.artifact, 5);
+    expect(recRead.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+    executor.ackArtifact(sessionId, recRead.id);
+    expect(readdirSync(artifactDir)).toEqual([]);
+
+    // Bounded unacknowledged artifact eviction (> 4 unacked artifacts evicts oldest and unlinks its file)
+    const unackedIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const s = await executor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['screenshot'],
+        artifactExt: '.png',
+      });
+      expect(s.code).toBe(0);
+      if (!s.artifact) throw new Error('expected screenshot artifact');
+      unackedIds.push(s.artifact.id);
+    }
+    expect(readdirSync(artifactDir)).toHaveLength(4);
+    const oldestId = unackedIds[0];
+    if (!oldestId) throw new Error('expected oldest artifact id');
+    await expect(executor.readArtifactChunk(sessionId, oldestId, 0, 16)).rejects.toThrow(/Unknown/);
+    for (const id of unackedIds.slice(1)) executor.ackArtifact(sessionId, id);
     expect(readdirSync(artifactDir)).toEqual([]);
 
     // Size cap refusal + cleanup: returns clean refusedResult with no host temp path leaked
@@ -435,7 +513,9 @@ describe('HostedAgentExecutor', () => {
       artifactExt: '.png',
     });
     expect(shot.code).toBe(0);
-    expect(Buffer.from(shot.artifact!.base64, 'base64').toString('utf8')).toBe('ARGENT_PNG');
+    const argentShot = await readAllArtifactChunks(executor, sessionId, shot.artifact, 4);
+    expect(argentShot.buffer.toString('utf8')).toBe('ARGENT_PNG');
+    executor.ackArtifact(sessionId, argentShot.id);
 
     // Recording round-trip with space in Argent v0.38.0 `video` path (pinned to session recordings dir)
     extraEnv.TEST_ARGENT_REC_FILENAME = 'demo recording (2).mp4';
@@ -455,9 +535,13 @@ describe('HostedAgentExecutor', () => {
     expect(recStop.code).toBe(0);
     expect(recStop.stdout).toContain(HOSTED_ARTIFACT_PATH_PLACEHOLDER);
     expect(recStop.stdout).not.toContain(areaFor(sessionId));
-    expect(Buffer.from(recStop.artifact!.base64, 'base64').toString('utf8')).toBe('ARGENT_MP4');
-    // Host recording file is deleted after transfer and Argent ran in its session-private workdir.
-    expect(existsSync(join(areaFor(sessionId), 'argent', 'recordings', 'demo recording (2).mp4'))).toBe(false);
+    const recFile = join(areaFor(sessionId), 'argent', 'recordings', 'demo recording (2).mp4');
+    // Host recording file stays on disk until client acknowledges transfer!
+    expect(existsSync(recFile)).toBe(true);
+    const argentRec = await readAllArtifactChunks(executor, sessionId, recStop.artifact, 4);
+    expect(argentRec.buffer.toString('utf8')).toBe('ARGENT_MP4');
+    executor.ackArtifact(sessionId, argentRec.id);
+    expect(existsSync(recFile)).toBe(false);
     expect(realpathSync(iosBody.cwd)).toBe(realpathSync(join(areaFor(sessionId), 'argent', 'workdir')));
 
     // macOS refused clearly
@@ -593,8 +677,61 @@ describe('HostedAgentExecutor', () => {
     expect(acted).toContain(sessionId);
     expect(messages[0]).toMatchObject({
       id: 3,
-      result: { code: 0, artifact: { bytes: 16, ext: '.png' } },
+      result: {
+        code: 0,
+        artifact: { id: expect.any(String), bytes: 16, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      },
     });
+    const firstMsg = messages[0];
+    const artifactId =
+      isJsonObject(firstMsg) &&
+      isJsonObject(firstMsg.result) &&
+      isJsonObject(firstMsg.result.artifact) &&
+      typeof firstMsg.result.artifact.id === 'string'
+        ? firstMsg.result.artifact.id
+        : '';
+    expect(artifactId).not.toBe('');
+
+    // Foreign client cannot read or ack another session's artifact
+    await hostedMethod(
+      ctx,
+      30,
+      'device-host.agent.artifact.chunk',
+      { session: sessionId, id: artifactId, offset: 0, length: 8 },
+      other,
+    );
+    expect(errors.at(-1)).toMatchObject({ id: 30, code: 'unknown-session' });
+    await hostedMethod(ctx, 31, 'device-host.agent.artifact.ack', { session: sessionId, id: artifactId }, other);
+    expect(errors.at(-1)).toMatchObject({ id: 31, code: 'unknown-session' });
+
+    // Owner reads two chunks and acks
+    await hostedMethod(
+      ctx,
+      32,
+      'device-host.agent.artifact.chunk',
+      { session: sessionId, id: artifactId, offset: 0, length: 10 },
+      owner,
+    );
+    await hostedMethod(
+      ctx,
+      33,
+      'device-host.agent.artifact.chunk',
+      { session: sessionId, id: artifactId, offset: 10, length: 10 },
+      owner,
+    );
+    expect(messages[1]).toMatchObject({ id: 32, result: { bytes: 10, eof: false } });
+    expect(messages[2]).toMatchObject({ id: 33, result: { bytes: 6, eof: true } });
+    await hostedMethod(ctx, 34, 'device-host.agent.artifact.ack', { session: sessionId, id: artifactId }, owner);
+    expect(messages[3]).toEqual({ id: 34, result: {} });
+    // After ack, reading chunk fails cleanly
+    await hostedMethod(
+      ctx,
+      35,
+      'device-host.agent.artifact.chunk',
+      { session: sessionId, id: artifactId, offset: 0, length: 10 },
+      owner,
+    );
+    expect(errors.at(-1)).toMatchObject({ id: 35, code: 'bad-request' });
 
     // Socket close aborts an in-flight hang cleanly
     const pidFile = join(root, 'rpc-hang.pid');
@@ -721,17 +858,18 @@ describe('HostedAgentExecutor', () => {
       await expect(exec2.appStopped(s2)).rejects.toThrow(/remain after daemon stop/);
       extraEnv.TEST_DAEMON_LEAVE_LOCK = '0';
 
-      // Verify per-session Argent tool-server PID in ARGENT_HOME_DIR is terminated cleanly when identity matches.
+      // Verify per-session Argent tool-server PID in ARGENT_HOME_DIR is terminated cleanly when its cwd matches session argentHome.
       const s3 = randomUUID();
       const argentHome = join(areaFor(s3), 'argent');
-      mkdirSync(argentHome, { recursive: true });
+      const argentWorkdir = join(argentHome, 'workdir');
+      mkdirSync(argentWorkdir, { recursive: true });
       const fakeToolServer = join(root, 'fake-argent-tool-server.cjs');
       const readyFile = join(root, 'fake-argent-tool-server.ready');
       writeFileSync(
         fakeToolServer,
         `require('node:fs').writeFileSync(${JSON.stringify(readyFile)}, String(process.pid)); setInterval(() => {}, 10_000);\n`,
       );
-      const serverProc = spawn(process.execPath, [fakeToolServer, 'start'], { stdio: 'ignore' });
+      const serverProc = spawn(process.execPath, [fakeToolServer, 'start'], { cwd: argentWorkdir, stdio: 'ignore' });
       const serverPid = serverProc.pid;
       expect(serverPid).toBeTypeOf('number');
       await vi.waitFor(() => expect(existsSync(readyFile)).toBe(true), { timeout: 5000 });
@@ -754,6 +892,109 @@ describe('HostedAgentExecutor', () => {
         },
         { timeout: 5000 },
       );
+
+      // Verify a second session's Argent tool-server sharing the SAME bundlePath is NOT signaled when session A stops
+      // with a stale tool-server.json pointing to session B's PID!
+      const sA = randomUUID();
+      const sB = randomUUID();
+      const homeA = join(areaFor(sA), 'argent');
+      const homeB = join(areaFor(sB), 'argent');
+      const workdirB = join(homeB, 'workdir');
+      mkdirSync(homeA, { recursive: true });
+      mkdirSync(workdirB, { recursive: true });
+      const readyB = join(root, 'session-b-server.ready');
+      const sharedToolServer = join(root, 'shared-argent-tool-server.cjs');
+      writeFileSync(
+        sharedToolServer,
+        `require('node:fs').writeFileSync(process.env.READY_FILE || ${JSON.stringify(readyB)}, String(process.pid)); setInterval(() => {}, 10_000);\n`,
+      );
+      const procB = spawn(process.execPath, [sharedToolServer, 'start'], {
+        cwd: workdirB,
+        env: { ...process.env, READY_FILE: readyB },
+        stdio: 'ignore',
+      });
+      try {
+        const pidB = procB.pid;
+        expect(pidB).toBeTypeOf('number');
+        await vi.waitFor(() => expect(existsSync(readyB)).toBe(true), { timeout: 5000 });
+        // Write session B's PID + shared bundlePath into a stale tool-server.json in session A
+        const staleFileA = join(homeA, 'tool-server.json');
+        writeFileSync(
+          staleFileA,
+          JSON.stringify({ pid: pidB, bundlePath: sharedToolServer, host: '127.0.0.1', port: 45558 }),
+        );
+        // Stopping session A removes its stale json file but MUST NOT signal session B's tool-server!
+        await exec2.appStopped(sA);
+        expect(existsSync(staleFileA)).toBe(false);
+        let bAliveAfterA = false;
+        try {
+          if (pidB !== undefined) {
+            process.kill(pidB, 0);
+            bAliveAfterA = true;
+          }
+        } catch {
+          bAliveAfterA = false;
+        }
+        expect(bAliveAfterA).toBe(true);
+
+        // Stopping session B (whose cwd IS inside homeB) DOES stop session B's tool-server cleanly!
+        writeFileSync(
+          join(homeB, 'tool-server.json'),
+          JSON.stringify({ pid: pidB, bundlePath: sharedToolServer, host: '127.0.0.1', port: 45558 }),
+        );
+        await exec2.appStopped(sB);
+        await vi.waitFor(
+          () => {
+            let alive = true;
+            try {
+              if (pidB !== undefined) process.kill(pidB, 0);
+            } catch {
+              alive = false;
+            }
+            expect(alive).toBe(false);
+          },
+          { timeout: 5000 },
+        );
+      } finally {
+        try {
+          procB.kill('SIGKILL');
+        } catch {}
+      }
+
+      // Verify a tool-server spawned during a hosted argent exec() is captured immediately and stopped on appStopped.
+      const sCaptured = randomUUID();
+      const capturedReadyFile = join(root, 'captured-server.ready');
+      extraEnv.TEST_ARGENT_SPAWN_SERVER = sharedToolServer;
+      extraEnv.READY_FILE = capturedReadyFile;
+      try {
+        const spawnRes = await exec2.exec({
+          target: { ...iosTarget, session: sCaptured },
+          driver: 'argent',
+          args: ['describe'],
+        });
+        expect(spawnRes.code).toBe(0);
+        const parsedSpawn: unknown = JSON.parse(spawnRes.stdout);
+        const spawnedPid =
+          isJsonObject(parsedSpawn) && typeof parsedSpawn.spawnedPid === 'number' ? parsedSpawn.spawnedPid : -1;
+        expect(spawnedPid).toBeGreaterThan(1);
+        await vi.waitFor(() => expect(existsSync(capturedReadyFile)).toBe(true), { timeout: 5000 });
+        await exec2.appStopped(sCaptured);
+        await vi.waitFor(
+          () => {
+            let alive = true;
+            try {
+              process.kill(spawnedPid, 0);
+            } catch {
+              alive = false;
+            }
+            expect(alive).toBe(false);
+          },
+          { timeout: 5000 },
+        );
+      } finally {
+        delete extraEnv.TEST_ARGENT_SPAWN_SERVER;
+        delete extraEnv.READY_FILE;
+      }
 
       // Verify an unrelated process PID in tool-server.json is NEVER signaled (recycled PID protection).
       const s4 = randomUUID();
@@ -853,6 +1094,7 @@ describe('HostedAgentExecutor', () => {
     const wrongDriver = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-stop'] });
     expect(wrongDriver.refusal?.code).toBe('STIM_BAD_ARG');
     expect(wrongDriver.refusal?.message).toContain('started with agent-device, not argent');
+    expect(wrongDriver.refusal?.remedy).toContain('stim agent-device record stop --session s1');
     const wrongSession = await executor.exec({
       target: iosTarget,
       driver: 'agent-device',
@@ -875,7 +1117,9 @@ describe('HostedAgentExecutor', () => {
       args: ['record', 'stop', '--session', 's1'],
     });
     expect(retriedStop.code).toBe(0);
-    expect(Buffer.from(retriedStop.artifact?.base64 ?? '', 'base64').toString('utf8')).toBe('FAKE_MP4_BYTES');
+    const retriedRead = await readAllArtifactChunks(executor, sessionId, retriedStop.artifact, 5);
+    expect(retriedRead.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+    executor.ackArtifact(sessionId, retriedRead.id);
 
     // Oversized recording returns clean refusedResult (no host temp path leaked), releases reservation, and allows a new start
     const startOversized = await executor.exec({
@@ -950,7 +1194,97 @@ describe('HostedAgentExecutor', () => {
     expect(startArgent3.code).toBe(0);
     const finalStop = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-stop'] });
     expect(finalStop.code).toBe(0);
-    expect(Buffer.from(finalStop.artifact?.base64 ?? '', 'base64').toString('utf8')).toBe('ARGENT_MP4');
+    const finalRead = await readAllArtifactChunks(executor, sessionId, finalStop.artifact, 5);
+    expect(finalRead.buffer.toString('utf8')).toBe('ARGENT_MP4');
+    executor.ackArtifact(sessionId, finalRead.id);
+  });
+
+  test('--help / -h on recording commands never reserves or clears active recordings for agent-device or argent', async () => {
+    // agent-device: record start --help exits 0 without reserving a recording
+    const adStartHelp = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'start', '--help'],
+    });
+    expect(adStartHelp.code).toBe(0);
+    expect(adStartHelp.artifact).toBeUndefined();
+
+    // Real record start succeeds (proving --help created no reservation)
+    const adStart = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'start'],
+    });
+    expect(adStart.code).toBe(0);
+
+    // record stop --help / -h during an active recording exits 0 WITHOUT clearing it
+    const adStopHelp = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop', '--help'],
+    });
+    expect(adStopHelp.code).toBe(0);
+    expect(adStopHelp.artifact).toBeUndefined();
+    const adStopH = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop', '-h'],
+    });
+    expect(adStopH.code).toBe(0);
+
+    // Subsequent real record stop still succeeds and delivers the recording
+    const adStop = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop'],
+    });
+    expect(adStop.code).toBe(0);
+    const adStopRead = await readAllArtifactChunks(executor, sessionId, adStop.artifact, 6);
+    expect(adStopRead.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+    executor.ackArtifact(sessionId, adStopRead.id);
+
+    // argent: screen-recording-start --help exits 0 without reserving a recording
+    const argStartHelp = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-start', '--help'],
+    });
+    expect(argStartHelp.code).toBe(0);
+    expect(argStartHelp.artifact).toBeUndefined();
+
+    // Real screen-recording-start succeeds
+    const argStart = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-start'],
+    });
+    expect(argStart.code).toBe(0);
+
+    // screen-recording-stop --help / -h during active recording exits 0 WITHOUT clearing it
+    const argStopHelp = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-stop', '--help'],
+    });
+    expect(argStopHelp.code).toBe(0);
+    expect(argStopHelp.artifact).toBeUndefined();
+    const argStopH = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-stop', '-h'],
+    });
+    expect(argStopH.code).toBe(0);
+
+    // Subsequent real screen-recording-stop succeeds and delivers the recording
+    const argStop = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-stop'],
+    });
+    expect(argStop.code).toBe(0);
+    const argStopRead = await readAllArtifactChunks(executor, sessionId, argStop.artifact, 5);
+    expect(argStopRead.buffer.toString('utf8')).toBe('ARGENT_MP4');
+    executor.ackArtifact(sessionId, argStopRead.id);
   });
 
   test('enforces full serialized Noise reply budget and releases reservation after completed stop on overflow', async () => {
@@ -978,10 +1312,10 @@ describe('HostedAgentExecutor', () => {
         driver: 'agent-device',
         args: ['record', 'stop'],
       });
-      expect(overflowStop.refusal?.code).toBe('STIM_ARTIFACT_TOO_LARGE');
+      expect(overflowStop.refusal?.code).toBe('STIM_OUTPUT_TOO_LARGE');
       expect(overflowStop.stdout).toBe('');
       expect(overflowStop.stderr).toBe('');
-      // Temp file was deleted and reservation was released since driver already stopped recording.
+      // Registered artifact was evicted and temp file deleted, and reservation was released.
       const artifactDir = join(areaFor(sessionId), 'agent-artifacts');
       expect(existsSync(artifactDir) ? readdirSync(artifactDir) : []).toEqual([]);
       const secondStart = await tightExecutor.exec({

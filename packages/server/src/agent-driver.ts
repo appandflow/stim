@@ -1,17 +1,22 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
+  constants as fsConstants,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
+  HostedAgentArtifact,
   HostedAgentExecResult,
   HostedAgentPlatform,
   HostedAgentRefusal,
@@ -19,6 +24,11 @@ import type {
 } from '@stim-cli/agent-driver';
 import { MAX_SERVER_MESSAGE_BYTES } from '@stim-cli/core/noise-session';
 import { captureProcessIdentity, inspectProcessIdentity, type ProcessRecord } from '@stim-cli/core/process-identity';
+import {
+  MAX_HOSTED_AGENT_ARTIFACT_BYTES,
+  MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES,
+  type DeviceHostAgentArtifactChunkResult,
+} from '@stim-cli/core/protocol';
 import {
   deviceHostArea,
   HOSTED_ARTIFACT_PATH_PLACEHOLDER,
@@ -39,7 +49,7 @@ export interface HostedAgentExecutorOptions {
   sessionArea?: (session: string) => string;
   /** Optional hosted presence hub for publishing agent actions and snapshot trees. */
   presence?: Pick<HostedPresence, 'observeSnapshot' | 'recordAction' | 'forget'>;
-  /** Maximum inline artifact bytes transferred over RPC (default 8 MiB, within NoiseSocket 16 MiB server cap). */
+  /** Maximum artifact bytes registered for chunked RPC transfer (default 512 MiB). */
   maxArtifactBytes?: number;
   /** Maximum UTF-8 bytes of the full serialized JSON RPC reply (default MAX_SERVER_MESSAGE_BYTES - 64 KiB). */
   maxReplyBytes?: number;
@@ -93,8 +103,23 @@ type FinalizeArtifactOp =
   | { kind: 'record-start'; tempPath?: string; ext: string }
   | { kind: 'record-stop'; tempPath?: string; ext: string; allowedRoots?: string[] };
 
-/** 8 MiB raw -> ~10.67 MiB base64, safely inside NoiseSocket's 16 MiB MAX_SERVER_MESSAGE_BYTES limit. */
-const DEFAULT_MAX_ARTIFACT_BYTES = 8 * 1024 * 1024;
+interface RegisteredArtifact {
+  id: string;
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
+interface ToolServerSnapshotEntry {
+  pid: number;
+  mtimeMs: number;
+}
+
+const DEFAULT_MAX_ARTIFACT_BYTES = MAX_HOSTED_AGENT_ARTIFACT_BYTES;
+const MAX_ARTIFACT_CHUNK_BYTES = MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES;
+const MAX_ARTIFACTS_PER_SESSION = 4;
+const OPEN_READ_NOFOLLOW =
+  fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0);
 const DEFAULT_MAX_REPLY_BYTES = MAX_SERVER_MESSAGE_BYTES - 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 600_000;
@@ -117,6 +142,12 @@ const ARGENT_RECORDING_PATH_KEYS = [
 ] as const;
 const VIDEO_PATH_PATTERN =
   /(?:\/[^\s"'`<>|]+\.(?:mp4|mov|webm|mkv|m4v))|(?:[A-Za-z]:\\[^\s"'`<>|]+\.(?:mp4|mov|webm|mkv|m4v))/gi;
+
+function stopAgentDeviceCmd(name: string): string {
+  return name && name !== 'stim-hosted'
+    ? `stim agent-device record stop --session ${name}`
+    : 'stim agent-device record stop';
+}
 
 function refusedResult(refusal: HostedAgentRefusal): HostedAgentExecResult {
   return { code: 1, signal: null, stdout: '', stderr: '', refusal };
@@ -220,23 +251,123 @@ async function waitForIdentityExit(record: ProcessRecord, timeoutMs: number): Pr
   return finalState === 'gone' || finalState === 'different';
 }
 
+function parseLsofCwd(stdout: string, pid: number): string | null {
+  let matchingPid = false;
+  let sawCwd = false;
+  for (const rawLine of stdout.split('\n')) {
+    const line = rawLine.replace(/\r$/, '');
+    if (line.startsWith('p')) {
+      matchingPid = line.slice(1) === String(pid);
+      sawCwd = false;
+    } else if (matchingPid && line === 'fcwd') {
+      sawCwd = true;
+    } else if (matchingPid && sawCwd && line.startsWith('n')) {
+      const path = line.slice(1);
+      return path || null;
+    }
+  }
+  return null;
+}
+
+async function readProcessCwd(pid: number): Promise<string | null> {
+  if (process.platform === 'win32') return null;
+  if (process.platform === 'linux') {
+    try {
+      return readlinkSync(`/proc/${pid}/cwd`);
+    } catch {
+      return null;
+    }
+  }
+  return new Promise<string | null>((resolve) => {
+    execFile(
+      'lsof',
+      ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'],
+      { timeout: 2000, maxBuffer: 1024 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          resolve(null);
+          return;
+        }
+        resolve(parseLsofCwd(stdout, pid));
+      },
+    );
+  });
+}
+
+function isSameOrInsideDir(candidatePath: string, rootDir: string): boolean {
+  if (!existsSync(rootDir) || !existsSync(candidatePath)) return false;
+  try {
+    const realRoot = realpathSync(rootDir);
+    const realCandidate = realpathSync(candidatePath);
+    if (realCandidate === realRoot) return true;
+    const rel = relative(realRoot, realCandidate);
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
+
+function snapshotToolServerFiles(argentHome: string): Map<string, ToolServerSnapshotEntry> {
+  const snapshot = new Map<string, ToolServerSnapshotEntry>();
+  let entries: string[];
+  try {
+    entries = readdirSync(argentHome);
+  } catch {
+    return snapshot;
+  }
+  for (const file of entries) {
+    if (!TOOL_SERVER_FILE.test(file)) continue;
+    const filePath = join(argentHome, file);
+    try {
+      const stat = statSync(filePath);
+      const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+      if (
+        isJsonObject(parsed) &&
+        typeof parsed.pid === 'number' &&
+        Number.isInteger(parsed.pid) &&
+        parsed.pid > 1 &&
+        parsed.pid !== process.pid
+      ) {
+        snapshot.set(file, { pid: parsed.pid, mtimeMs: stat.mtimeMs });
+      }
+    } catch {}
+  }
+  return snapshot;
+}
+
 async function stopVerifiedArgentToolServer(
   pid: number,
   expectedBundlePath: string | null,
+  argentHome: string,
+  capturedRecord: ProcessRecord | undefined,
 ): Promise<'stopped' | 'unverified' | 'failed'> {
   if (!isPidAlive(pid)) return 'stopped';
-  const initialCmd = await readProcessCommandLine(pid);
-  if (!initialCmd) return isPidAlive(pid) ? 'unverified' : 'stopped';
-  if (!matchesArgentToolServerCommand(initialCmd, expectedBundlePath)) return 'unverified';
 
-  const captured = captureProcessIdentity(pid);
-  if (!captured.ok) return captured.code === 'NOT_FOUND' ? 'stopped' : 'unverified';
-  const record: ProcessRecord = { pid, processToken: captured.token };
+  let record: ProcessRecord;
+  if (capturedRecord) {
+    const state = inspectProcessIdentity(capturedRecord);
+    if (state === 'gone' || state === 'different') return 'stopped';
+    if (state !== 'same') return 'unverified';
+    record = capturedRecord;
+  } else {
+    const captured = captureProcessIdentity(pid);
+    if (!captured.ok) return captured.code === 'NOT_FOUND' ? 'stopped' : 'unverified';
+    const candidate: ProcessRecord = { pid, processToken: captured.token };
+    const cwd = await readProcessCwd(pid);
+    const stateAfterCwd = inspectProcessIdentity(candidate);
+    if (stateAfterCwd === 'gone' || stateAfterCwd === 'different') return 'stopped';
+    if (stateAfterCwd !== 'same' || !cwd || !isSameOrInsideDir(cwd, argentHome)) return 'unverified';
+    record = candidate;
+  }
 
   const confirmedCmd = await readProcessCommandLine(pid);
-  if (inspectProcessIdentity(record) !== 'same') return 'stopped';
-  if (!confirmedCmd || !matchesArgentToolServerCommand(confirmedCmd, expectedBundlePath)) return 'unverified';
+  if (!confirmedCmd || !matchesArgentToolServerCommand(confirmedCmd, expectedBundlePath)) {
+    const state = inspectProcessIdentity(record);
+    return state === 'gone' || state === 'different' ? 'stopped' : 'unverified';
+  }
 
+  // Synchronous identity re-check immediately before SIGTERM (zero awaits in between).
+  if (inspectProcessIdentity(record) !== 'same') return 'stopped';
   try {
     process.kill(pid, 'SIGTERM');
   } catch {
@@ -244,10 +375,14 @@ async function stopVerifiedArgentToolServer(
   }
   if (await waitForIdentityExit(record, KILL_GRACE_MS)) return 'stopped';
 
-  if (inspectProcessIdentity(record) !== 'same') return 'stopped';
   const beforeKillCmd = await readProcessCommandLine(pid);
-  if (!beforeKillCmd || !matchesArgentToolServerCommand(beforeKillCmd, expectedBundlePath)) return 'unverified';
+  if (!beforeKillCmd || !matchesArgentToolServerCommand(beforeKillCmd, expectedBundlePath)) {
+    const state = inspectProcessIdentity(record);
+    return state === 'gone' || state === 'different' ? 'stopped' : 'unverified';
+  }
 
+  // Synchronous identity re-check immediately before SIGKILL (zero awaits in between).
+  if (inspectProcessIdentity(record) !== 'same') return 'stopped';
   try {
     process.kill(pid, 'SIGKILL');
   } catch {
@@ -330,6 +465,20 @@ function sameHostedTarget(a: HostedAgentTarget, b: HostedAgentTarget): boolean {
   return false;
 }
 
+function writeFileAtomicIfChanged(filePath: string, content: string, mode = 0o600): void {
+  try {
+    if (readFileSync(filePath, 'utf8') === content) return;
+  } catch {}
+  const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, content, { flag: 'wx', mode });
+    renameSync(tmp, filePath);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
 function writeArgentRecordingsConfig(configPath: string, recordingsDir: string): void {
   let existing: Record<string, unknown> = {};
   try {
@@ -341,13 +490,13 @@ function writeArgentRecordingsConfig(configPath: string, recordingsDir: string):
     ...existing,
     recordings: { ...recordings, directory: recordingsDir },
   };
-  writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  writeFileAtomicIfChanged(configPath, `${JSON.stringify(next, null, 2)}\n`, 0o600);
 }
 
 function isolatedAgentDeviceEnv(hostEnv: NodeJS.ProcessEnv, stateDir: string): NodeJS.ProcessEnv {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const configPath = join(stateDir, 'config.json');
-  writeFileSync(configPath, '{}\n', { mode: 0o600 });
+  writeFileAtomicIfChanged(configPath, '{}\n', 0o600);
   const childEnv: NodeJS.ProcessEnv = { ...hostEnv };
   for (const key of Object.keys(childEnv)) {
     if (key.toUpperCase().startsWith('AGENT_DEVICE_')) delete childEnv[key];
@@ -431,13 +580,15 @@ function devicePolicy(target: Extract<HostedAgentTarget, { platform: 'ios' | 'an
  * Executes hosted `agent-device` and `argent` CLI commands directly on the hosting Mac for `device-host.agent.exec`.
  * Replaces the legacy HTTP proxy bridge: commands arrive over the authenticated `device-host` WebSocket, are
  * validated by the shared driver planners, run in session-private state directories, and return stdout, stderr,
- * exit status, and any bounded output artifact bytes directly in the RPC reply.
+ * exit status, and artifact descriptors downloadable in bounded chunks via `device-host.agent.artifact.chunk`.
  */
 export class HostedAgentExecutor {
   private readonly options: HostedAgentExecutorOptions;
   private readonly sessions = new Map<string, AgentAccess>();
   private readonly active = new Map<string, Set<ActiveRun>>();
   private readonly recordings = new Map<string, ActiveRecording>();
+  private readonly artifacts = new Map<string, Map<string, RegisteredArtifact>>();
+  private readonly argentToolServers = new Map<string, Map<number, ProcessRecord>>();
   private readonly stopping = new Set<string>();
   private readonly stoppedSessions = new Set<string>();
   private readonly touchedSessions = new Set<string>();
@@ -572,6 +723,14 @@ export class HostedAgentExecutor {
         if (recording.tempPath) rmSync(recording.tempPath, { force: true });
       }
 
+      const sessionArtifacts = this.artifacts.get(session);
+      if (sessionArtifacts) {
+        this.artifacts.delete(session);
+        for (const artifact of sessionArtifacts.values()) {
+          rmSync(artifact.path, { force: true });
+        }
+      }
+
       const area = this.area(session);
       rmSync(join(area, 'agent-artifacts'), { recursive: true, force: true });
 
@@ -609,6 +768,7 @@ export class HostedAgentExecutor {
       }
 
       const argentHome = join(area, 'argent');
+      const capturedToolServers = this.argentToolServers.get(session);
       if (existsSync(argentHome)) {
         let entries: string[] = [];
         try {
@@ -639,14 +799,23 @@ export class HostedAgentExecutor {
             }
           } catch {}
           if (pid !== null) {
-            const outcome = await stopVerifiedArgentToolServer(pid, expectedBundlePath);
+            const outcome = await stopVerifiedArgentToolServer(
+              pid,
+              expectedBundlePath,
+              argentHome,
+              capturedToolServers?.get(pid),
+            );
             if (outcome === 'failed') {
               errors.push(`Hosted Argent tool-server process ${pid} (${file}) did not exit.`);
               continue;
             }
+            capturedToolServers?.delete(pid);
           }
           rmSync(filePath, { force: true });
         }
+      }
+      if (!capturedToolServers || capturedToolServers.size === 0) {
+        this.argentToolServers.delete(session);
       }
 
       if (errors.length > 0) {
@@ -791,30 +960,165 @@ export class HostedAgentExecutor {
     });
   }
 
-  private readArtifactNoDelete(
+  private captureArgentToolServers(
+    session: string,
+    argentHome: string,
+    before: Map<string, ToolServerSnapshotEntry>,
+  ): void {
+    const after = snapshotToolServerFiles(argentHome);
+    if (after.size === 0) return;
+    let map = this.argentToolServers.get(session);
+    for (const [file, entry] of after) {
+      const existing = map?.get(entry.pid);
+      if (existing && inspectProcessIdentity(existing) === 'same') continue;
+      const prev = before.get(file);
+      if (prev && prev.pid === entry.pid && prev.mtimeMs === entry.mtimeMs) continue;
+      const captured = captureProcessIdentity(entry.pid);
+      if (!captured.ok) continue;
+      if (!map) {
+        map = new Map();
+        this.argentToolServers.set(session, map);
+      }
+      map.set(entry.pid, { pid: entry.pid, processToken: captured.token });
+    }
+  }
+
+  private async registerArtifact(
+    session: string,
     tempPath: string,
-    ext: string,
-  ):
-    | { artifact: { base64: string; bytes: number; ext: string }; realPath: string }
-    | { refusal: HostedAgentRefusal }
-    | null {
+  ): Promise<{ artifact: HostedAgentArtifact; realPath: string } | { refusal: HostedAgentRefusal } | null> {
     if (!existsSync(tempPath)) return null;
     const maxBytes = this.options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
-    const realPath = realpathSync(tempPath);
-    const stat = statSync(realPath);
-    if (!stat.isFile()) return null;
-    if (stat.size > maxBytes) {
-      const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
-      return {
-        refusal: {
-          code: 'STIM_ARTIFACT_TOO_LARGE',
-          message: `The captured artifact (${stat.size} bytes) exceeds the ${limitMb} MiB RPC transfer limit.`,
-          remedy: 'Capture a shorter recording or smaller screenshot.',
-        },
-      };
+    let realPath: string;
+    try {
+      realPath = realpathSync(tempPath);
+    } catch {
+      return null;
     }
-    const bytes = readFileSync(realPath);
-    return { artifact: { base64: bytes.toString('base64'), bytes: bytes.length, ext }, realPath };
+    let handle;
+    try {
+      handle = await open(realPath, OPEN_READ_NOFOLLOW);
+    } catch {
+      return null;
+    }
+    let totalBytes = 0;
+    let sha256: string;
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) return null;
+      if (stat.size > maxBytes) {
+        const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+        return {
+          refusal: {
+            code: 'STIM_ARTIFACT_TOO_LARGE',
+            message: `The captured artifact (${stat.size} bytes) exceeds the ${limitMb} MiB transfer limit.`,
+            remedy: 'Capture a shorter recording or smaller screenshot.',
+          },
+        };
+      }
+      const hash = createHash('sha256');
+      const buf = Buffer.allocUnsafe(Math.min(Math.max(stat.size, 1), 256 * 1024));
+      let offset = 0;
+      while (true) {
+        const { bytesRead } = await handle.read(buf, 0, buf.length, offset);
+        if (bytesRead === 0) break;
+        totalBytes += bytesRead;
+        if (totalBytes > maxBytes) {
+          const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+          return {
+            refusal: {
+              code: 'STIM_ARTIFACT_TOO_LARGE',
+              message: `The captured artifact (${totalBytes} bytes) exceeds the ${limitMb} MiB transfer limit.`,
+              remedy: 'Capture a shorter recording or smaller screenshot.',
+            },
+          };
+        }
+        hash.update(buf.subarray(0, bytesRead));
+        offset += bytesRead;
+      }
+      sha256 = hash.digest('hex');
+    } finally {
+      await handle.close();
+    }
+
+    if (this.closing || this.closed || this.stopping.has(session) || this.stoppedSessions.has(session)) {
+      rmSync(realPath, { force: true });
+      return null;
+    }
+
+    let map = this.artifacts.get(session);
+    if (!map) {
+      map = new Map();
+      this.artifacts.set(session, map);
+    }
+    while (map.size >= MAX_ARTIFACTS_PER_SESSION) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = map.get(oldestKey);
+      map.delete(oldestKey);
+      if (oldest) rmSync(oldest.path, { force: true });
+    }
+    const id = randomUUID();
+    map.set(id, { id, path: realPath, bytes: totalBytes, sha256 });
+    return { artifact: { id, bytes: totalBytes, sha256 }, realPath };
+  }
+
+  /** Reads one bounded chunk of a registered session artifact for `device-host.agent.artifact.chunk`. */
+  async readArtifactChunk(
+    session: string,
+    id: string,
+    offset: number,
+    length: number,
+  ): Promise<DeviceHostAgentArtifactChunkResult> {
+    if (this.closing || this.closed || this.stopping.has(session) || this.stoppedSessions.has(session)) {
+      throw Object.assign(new Error('This hosted session is stopped or stopping.'), { code: 'unknown-session' });
+    }
+    const entry = this.artifacts.get(session)?.get(id);
+    if (!entry) {
+      throw Object.assign(new Error('Unknown or already acknowledged hosted artifact.'), { code: 'bad-request' });
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > entry.bytes) {
+      throw Object.assign(new Error('Artifact chunk offset is out of range.'), { code: 'bad-request' });
+    }
+    if (!Number.isInteger(length) || length < 1 || length > MAX_ARTIFACT_CHUNK_BYTES) {
+      throw Object.assign(
+        new Error(`Artifact chunk length must be an integer between 1 and ${MAX_ARTIFACT_CHUNK_BYTES}.`),
+        { code: 'bad-request' },
+      );
+    }
+    const handle = await open(entry.path, OPEN_READ_NOFOLLOW);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        throw Object.assign(new Error('Registered hosted artifact is not a regular file.'), { code: 'action-failed' });
+      }
+      const readLen = Math.min(length, MAX_ARTIFACT_CHUNK_BYTES, Math.max(0, entry.bytes - offset));
+      if (readLen === 0) {
+        return { base64: '', bytes: 0, eof: true };
+      }
+      const buf = Buffer.allocUnsafe(readLen);
+      let totalRead = 0;
+      while (totalRead < readLen) {
+        const { bytesRead } = await handle.read(buf, totalRead, readLen - totalRead, offset + totalRead);
+        if (bytesRead === 0) break;
+        totalRead += bytesRead;
+      }
+      const slice = buf.subarray(0, totalRead);
+      const eof = offset + totalRead >= entry.bytes || totalRead < readLen;
+      return { base64: slice.toString('base64'), bytes: totalRead, eof };
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Acknowledges and deletes a registered session artifact after the client has atomically saved it. */
+  ackArtifact(session: string, id: string): void {
+    const map = this.artifacts.get(session);
+    const entry = map?.get(id);
+    if (!map || !entry) return;
+    map.delete(id);
+    if (map.size === 0) this.artifacts.delete(session);
+    rmSync(entry.path, { force: true });
   }
 
   private fitsNoiseBudget(result: HostedAgentExecResult): boolean {
@@ -907,6 +1211,7 @@ export class HostedAgentExecutor {
           activeRecording: existingRecording
             ? {
                 driver: existingRecording.driver,
+                agentSession: existingRecording.agentSession,
                 ...(existingRecording.tempPath ? { tempPath: existingRecording.tempPath } : {}),
                 ext: existingRecording.ext,
               }
@@ -941,7 +1246,7 @@ export class HostedAgentExecutor {
 
           if (input.target.platform === 'ios' || input.target.platform === 'android') {
             const policyPath = join(stateDir, 'policy.json');
-            writeFileSync(policyPath, `${JSON.stringify(devicePolicy(input.target))}\n`, { mode: 0o600 });
+            writeFileAtomicIfChanged(policyPath, `${JSON.stringify(devicePolicy(input.target))}\n`, 0o600);
             childEnv.AGENT_DEVICE_DAEMON_POLICY = policyPath;
           }
 
@@ -1029,7 +1334,7 @@ export class HostedAgentExecutor {
           }
 
           recordingFinalized = true;
-          return this.finalizeResult(session, 'agent-device', exit, planned.artifactOp);
+          return await this.finalizeResult(session, 'agent-device', exit, planned.artifactOp);
         } finally {
           if (!recordingFinalized) {
             this.rollbackRecordingReservation(session, planned.artifactOp);
@@ -1043,7 +1348,13 @@ export class HostedAgentExecutor {
       const planned = planHostedArgent(input.target, input.args, {
         artifactPath,
         artifactExt: input.artifactExt,
-        activeRecording: existingRecording ? { driver: existingRecording.driver, ext: existingRecording.ext } : null,
+        activeRecording: existingRecording
+          ? {
+              driver: existingRecording.driver,
+              agentSession: existingRecording.agentSession,
+              ext: existingRecording.ext,
+            }
+          : null,
       });
       if ('refusal' in planned) return refusedResult(planned.refusal);
 
@@ -1104,6 +1415,7 @@ export class HostedAgentExecutor {
         }
 
         this.options.presence?.recordAction(session, planned.tool, 'start');
+        const toolServersBefore = snapshotToolServerFiles(argentHome);
         let exit: ChildExit | undefined;
         try {
           exit = await this.spawnTracked(
@@ -1116,6 +1428,7 @@ export class HostedAgentExecutor {
             { cwd: argentWorkdir },
           );
         } finally {
+          this.captureArgentToolServers(session, argentHome, toolServersBefore);
           const failed = !exit || exit.code !== 0 || exit.signal !== null;
           this.options.presence?.recordAction(
             session,
@@ -1130,7 +1443,7 @@ export class HostedAgentExecutor {
           planned.artifactOp?.kind === 'record-stop'
             ? { ...planned.artifactOp, allowedRoots: [argentHome, argentTmp] }
             : planned.artifactOp;
-        return this.finalizeResult(session, 'argent', exit, finalizeOp);
+        return await this.finalizeResult(session, 'argent', exit, finalizeOp);
       } finally {
         if (!recordingFinalized) {
           this.rollbackRecordingReservation(session, planned.artifactOp);
@@ -1162,7 +1475,7 @@ export class HostedAgentExecutor {
           remedy:
             existing.driver === 'argent'
               ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
-              : 'Run `stim agent-device record stop` before starting a new recording.',
+              : `Run \`${stopAgentDeviceCmd(existing.agentSession)}\` before starting a new recording.`,
         };
       }
       this.recordings.set(session, {
@@ -1194,7 +1507,7 @@ export class HostedAgentExecutor {
         remedy:
           existing.driver === 'argent'
             ? 'Stop it with `stim argent screen-recording-stop`.'
-            : 'Stop it with `stim agent-device record stop`.',
+            : `Stop it with \`${stopAgentDeviceCmd(existing.agentSession)}\`.`,
       };
     }
     if (existing.agentSession !== agentSession) {
@@ -1227,12 +1540,12 @@ export class HostedAgentExecutor {
     }
   }
 
-  private finalizeResult(
+  private async finalizeResult(
     session: string,
     driver: BuiltinAgentDriver,
     exit: ChildExit,
     artifactOp: FinalizeArtifactOp | null,
-  ): HostedAgentExecResult {
+  ): Promise<HostedAgentExecResult> {
     const base: HostedAgentExecResult = {
       code: exit.code,
       signal: exit.signal,
@@ -1242,50 +1555,50 @@ export class HostedAgentExecutor {
         : exit.stderr,
     };
 
-    const budgetCheck = (candidate: HostedAgentExecResult, hasArtifact: boolean): HostedAgentExecResult => {
+    const budgetCheck = (candidate: HostedAgentExecResult): HostedAgentExecResult => {
       if (this.fitsNoiseBudget(candidate)) return candidate;
       return refusedResult({
-        code: hasArtifact ? 'STIM_ARTIFACT_TOO_LARGE' : 'STIM_OUTPUT_TOO_LARGE',
-        message: hasArtifact
-          ? 'The hosted command reply (output plus artifact) exceeds the RPC message size limit.'
-          : 'The hosted command output exceeds the RPC message size limit.',
-        remedy: hasArtifact
-          ? 'Capture a smaller screenshot or shorter recording.'
-          : 'Narrow the command output (for example pass `-i` or `--depth` to snapshot) and retry.',
+        code: 'STIM_OUTPUT_TOO_LARGE',
+        message: 'The hosted command output exceeds the RPC message size limit.',
+        remedy: 'Narrow the command output (for example pass `-i` or `--depth` to snapshot) and retry.',
       });
     };
 
     if (!artifactOp) {
-      return budgetCheck(base, false);
+      return budgetCheck(base);
     }
 
     if (artifactOp.kind === 'screenshot') {
       if (exit.code === 0 && exit.signal === null) {
-        const read = this.readArtifactNoDelete(artifactOp.tempPath, artifactOp.ext);
-        if (read && 'refusal' in read) {
+        const registered = await this.registerArtifact(session, artifactOp.tempPath);
+        if (registered && 'refusal' in registered) {
           rmSync(artifactOp.tempPath, { force: true });
-          return refusedResult(read.refusal);
+          return refusedResult(registered.refusal);
         }
-        if (read && 'artifact' in read) {
+        if (registered && 'artifact' in registered) {
           const scrubbed: HostedAgentExecResult = {
             ...base,
-            stdout: scrubHostArtifactPath(base.stdout, [artifactOp.tempPath, read.realPath]),
-            stderr: scrubHostArtifactPath(base.stderr, [artifactOp.tempPath, read.realPath]),
-            artifact: read.artifact,
+            stdout: scrubHostArtifactPath(base.stdout, [artifactOp.tempPath, registered.realPath]),
+            stderr: scrubHostArtifactPath(base.stderr, [artifactOp.tempPath, registered.realPath]),
+            artifact: registered.artifact,
           };
-          rmSync(read.realPath, { force: true });
-          return budgetCheck(scrubbed, true);
+          if (!this.fitsNoiseBudget(scrubbed)) {
+            this.ackArtifact(session, registered.artifact.id);
+            return refusedResult({
+              code: 'STIM_OUTPUT_TOO_LARGE',
+              message: 'The hosted command output exceeds the RPC message size limit.',
+              remedy: 'Narrow the command output and retry.',
+            });
+          }
+          return scrubbed;
         }
       }
       rmSync(artifactOp.tempPath, { force: true });
-      return budgetCheck(
-        {
-          ...base,
-          stdout: scrubHostArtifactPath(base.stdout, [artifactOp.tempPath]),
-          stderr: scrubHostArtifactPath(base.stderr, [artifactOp.tempPath]),
-        },
-        false,
-      );
+      return budgetCheck({
+        ...base,
+        stdout: scrubHostArtifactPath(base.stdout, [artifactOp.tempPath]),
+        stderr: scrubHostArtifactPath(base.stderr, [artifactOp.tempPath]),
+      });
     }
 
     if (artifactOp.kind === 'record-start') {
@@ -1305,7 +1618,6 @@ export class HostedAgentExecutor {
               stderr: scrubHostArtifactPath(base.stderr, scrubPaths),
             }
           : base,
-        false,
       );
     }
 
@@ -1323,7 +1635,6 @@ export class HostedAgentExecutor {
               stderr: scrubHostArtifactPath(base.stderr, scrubPaths),
             }
           : base,
-        false,
       );
     }
 
@@ -1369,8 +1680,8 @@ export class HostedAgentExecutor {
       });
     }
 
-    const read = this.readArtifactNoDelete(sourcePath, artifactOp.ext);
-    if (!read) {
+    const registered = await this.registerArtifact(session, sourcePath);
+    if (!registered) {
       if (artifactOp.tempPath) rmSync(artifactOp.tempPath, { force: true });
       return refusedResult({
         code: 'STIM_IO_ERROR',
@@ -1378,23 +1689,23 @@ export class HostedAgentExecutor {
         remedy: 'Start a new recording if needed, or stop the hosted session with `stim stop`.',
       });
     }
-    if ('refusal' in read) {
+    if ('refusal' in registered) {
       rmSync(sourcePath, { force: true });
-      return refusedResult(read.refusal);
+      return refusedResult(registered.refusal);
     }
 
     const scrubbed: HostedAgentExecResult = {
       ...base,
-      stdout: scrubHostArtifactPath(base.stdout, [sourcePath, read.realPath]),
-      stderr: scrubHostArtifactPath(base.stderr, [sourcePath, read.realPath]),
-      artifact: read.artifact,
+      stdout: scrubHostArtifactPath(base.stdout, [sourcePath, registered.realPath]),
+      stderr: scrubHostArtifactPath(base.stderr, [sourcePath, registered.realPath]),
+      artifact: registered.artifact,
     };
-    rmSync(read.realPath, { force: true });
     if (!this.fitsNoiseBudget(scrubbed)) {
+      this.ackArtifact(session, registered.artifact.id);
       return refusedResult({
-        code: 'STIM_ARTIFACT_TOO_LARGE',
-        message: 'The hosted recording reply (output plus video) exceeds the RPC message size limit.',
-        remedy: 'Capture a shorter recording.',
+        code: 'STIM_OUTPUT_TOO_LARGE',
+        message: 'The hosted recording reply output exceeds the RPC message size limit.',
+        remedy: 'Capture a shorter recording or narrow command output.',
       });
     }
 
@@ -1408,6 +1719,8 @@ export class HostedAgentExecutor {
         ...this.sessions.keys(),
         ...this.active.keys(),
         ...this.recordings.keys(),
+        ...this.artifacts.keys(),
+        ...this.argentToolServers.keys(),
         ...this.touchedSessions,
       ]),
     ];

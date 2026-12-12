@@ -361,7 +361,6 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
     rewriteHostedArtifactPath,
     runHostedAgentExec,
     takeHostedRecordingDest,
-    writeArtifactFile,
   } = await import('../device-host/hosted-agent.ts');
 
   const prepared = prepareHostedArgentClientArgs(plan);
@@ -382,17 +381,33 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
   const signalNames = ['SIGINT', ...FORWARDED_SIGNALS] as const;
   for (const sig of signalNames) process.on(sig, onSignal);
 
+  const hostedSession = device.session;
+  const expectsArtifact = prepared.artifact?.kind === 'screenshot' || prepared.artifact?.kind === 'record-stop';
+  const resolveArtifactDest = expectsArtifact
+    ? () => {
+        if (prepared.artifact?.kind === 'record-stop') {
+          const localExt = prepared.artifact.ext ?? '.mp4';
+          return prepared.artifact.destPath !== null
+            ? resolvePath(prepared.artifact.destPath)
+            : (peekHostedRecordingDest(root, hostedSession, 'argent') ?? resolvePath(`recording${localExt}`));
+        }
+        const localExt = prepared.artifact?.ext ?? '.png';
+        return resolvePath(prepared.artifact?.destPath ?? `screenshot${localExt}`);
+      }
+    : undefined;
+
   let exit: ArgentExit = { code: 1, signal: null };
   let failed = true;
   try {
-    let result;
+    let outcome;
     try {
-      result = await runHostedAgentExec({
+      outcome = await runHostedAgentExec({
         machine: device.machine,
         session: device.session,
         driver: 'argent',
         args: prepared.args,
         ...(prepared.artifact?.ext ? { artifactExt: prepared.artifact.ext } : {}),
+        ...(resolveArtifactDest ? { resolveArtifactDest } : {}),
         signal: cancellation.signal,
       });
     } catch (error) {
@@ -407,6 +422,7 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
       return refuse({ code, message: error instanceof Error ? error.message : String(error), remedy }, json);
     }
 
+    const { result, writtenDest, artifactError } = outcome;
     if (result.refusal) return refuse(result.refusal, json);
 
     exit = { code: result.code, signal: result.signal };
@@ -418,34 +434,24 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
       rememberHostedRecordingDest(root, device.session, 'argent', dest);
     }
 
-    const expectsArtifact = prepared.artifact?.kind === 'screenshot' || prepared.artifact?.kind === 'record-stop';
-    let writtenDest: string | null = null;
-    if (!failed && expectsArtifact && result.artifact) {
-      if (prepared.artifact?.kind === 'record-stop') {
-        const localExt = prepared.artifact.ext ?? '.mp4';
-        writtenDest =
-          prepared.artifact.destPath !== null
-            ? resolvePath(prepared.artifact.destPath)
-            : (peekHostedRecordingDest(root, device.session, 'argent') ?? resolvePath(`recording${localExt}`));
-      } else {
-        const localExt = prepared.artifact?.ext ?? '.png';
-        writtenDest = resolvePath(prepared.artifact?.destPath ?? `screenshot${localExt}`);
-      }
-      try {
-        writeArtifactFile(writtenDest, result.artifact);
-      } catch (error) {
-        return refuse(
-          {
-            code: 'STIM_IO_ERROR',
-            message: `Could not write hosted artifact to ${writtenDest}: ${error instanceof Error ? error.message : String(error)}`,
-            remedy: 'Check directory permissions and free disk space, then retry.',
-          },
-          json,
-        );
-      }
-      if (prepared.artifact?.kind === 'record-stop') {
-        takeHostedRecordingDest(root, device.session, 'argent');
-      }
+    if (artifactError) {
+      exit = { code: 1, signal: null };
+      failed = true;
+      const isRecording = prepared.artifact?.kind === 'record-stop';
+      return refuse(
+        {
+          code: 'STIM_IO_ERROR',
+          message: `Could not transfer hosted ${isRecording ? 'recording' : 'screenshot'} to ${artifactError.destPath}: ${artifactError.message}`,
+          remedy: isRecording
+            ? 'Check directory permissions, free disk space, and the host connection; the recording file remains on the hosting Mac until the hosted session stops.'
+            : 'Check directory permissions and free disk space, then retry the screenshot.',
+        },
+        json,
+      );
+    }
+
+    if (writtenDest !== null && prepared.artifact?.kind === 'record-stop') {
+      takeHostedRecordingDest(root, device.session, 'argent');
     }
 
     const stdout = rewriteHostedArtifactPath(result.stdout, writtenDest);

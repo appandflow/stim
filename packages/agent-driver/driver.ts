@@ -21,9 +21,9 @@ export interface HostedAgentRefusal {
 }
 
 export interface HostedAgentArtifact {
-  base64: string;
+  id: string;
   bytes: number;
-  ext?: string;
+  sha256: string;
 }
 
 export interface HostedAgentExecResult {
