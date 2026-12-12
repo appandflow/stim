@@ -76,7 +76,7 @@ async function startWorker(attached = false, busy?: (count: number) => void): Pr
     hosts: ['127.0.0.1'],
     port: 0,
     stimCli,
-    buildLimits: { minFreeBytes: 1024 ** 3 },
+    buildLimits: process.platform === 'win32' ? { minFreeBytes: 1024 ** 3 } : undefined,
     name: 'Worker',
     attached,
     stimVersion: version,
@@ -239,15 +239,16 @@ test.skipIf(process.platform !== 'win32')(
     const app = checkout({
       '.stim.json': {
         windows: {
-          buildCommand: 'node build.mjs',
+          buildCommand:
+            'powershell.exe -NoProfile -NonInteractive -Command "New-Item out -ItemType Directory -Force | Out-Null; Add-Type -Path Runner.cs -OutputAssembly out/Runner.exe -OutputType ConsoleApplication -ErrorAction Stop; Write-Output build-marker"',
           executable: 'out/Runner.exe',
-          arguments: ['-e', "console.log('hosted-marker');setInterval(()=>{},10000)"],
+          arguments: ['hosted-marker'],
         },
       },
     });
     writeFileSync(
-      join(app, 'build.mjs'),
-      "import {copyFileSync,mkdirSync} from 'node:fs';mkdirSync('out',{recursive:true});copyFileSync(process.execPath,'out/Runner.exe'); console.log('build-marker');",
+      join(app, 'Runner.cs'),
+      'class Runner { static void Main(string[] args) { System.Console.WriteLine(args[0]); System.Threading.Thread.Sleep(-1); } }',
     );
     const cli = async (...args: string[]) =>
       (
@@ -258,7 +259,7 @@ test.skipIf(process.platform !== 'win32')(
         })
       ).stdout;
     const result = JSON.parse(await cli('windows', '--remote', machine, '--remote-build', machine));
-    const workerHome = join(deviceHostArea(result.host.session), 'home');
+    const launched = readHostedWindowsApp(join(deviceHostArea(result.host.session), 'home'));
     try {
       expect(result).toMatchObject({
         build: { state: 'ok', offloadedTo: machine },
@@ -266,7 +267,7 @@ test.skipIf(process.platform !== 'win32')(
         launched: true,
         pid: null,
       });
-      expect(windowsAppState(readHostedWindowsApp(workerHome))?.state).toBe('running');
+      expect(windowsAppState(launched)?.state).toBe('running');
       expect(await cli('status')).toContain(result.host.session);
       const logs = await cli('logs');
       expect(logs).toContain('build-marker');
@@ -274,7 +275,7 @@ test.skipIf(process.platform !== 'win32')(
     } finally {
       await cli('stop');
     }
-    expect(windowsAppState(readHostedWindowsApp(workerHome))?.state).not.toBe('running');
+    expect(windowsAppState(launched)?.state).toBe('stopped');
     expect(await runningJobs()).toBe(0);
   },
   180000,
