@@ -1,352 +1,524 @@
-import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { parseHostedAgentGrant, type HostedAgentGrant, type HostedAgentIssuedGrant } from '@stim-cli/core/state';
-import {
-  agentDriverUnavailable,
-  agentRoute,
-  newAgentToken,
-  type AgentDriverTarget,
-  type HostedAgentApp,
-  type HostedAgentDriver,
-} from '@stim-cli/agent-driver';
-import { HostedAgentHost, type AgentPeer } from '../src/agent-driver.ts';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { HostedAgentTarget } from '@stim-cli/agent-driver';
+import { HostedAgentExecutor } from '../src/agent-driver.ts';
+import type { ConnectionContext } from '../src/handlers/context.ts';
+import { hostedMethod } from '../src/handlers/device-host.ts';
+import { HostedPresence } from '../src/hosted-presence.ts';
 
-const A = '11111111-1111-4111-8111-111111111111';
-const B = '22222222-2222-4222-8222-222222222222';
+const FAKE_AGENT_DEVICE = `
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
-class FakeDriver implements HostedAgentDriver {
-  readonly name = 'agent-device';
-  running = false;
-  starts = 0;
-  stops = 0;
-  forwarded: string[] = [];
-  revoked: string[] = [];
-  failStart: Error | null = null;
-  failIssue: Error | null = null;
-  startFailures = 0;
-  startDelayMs = 0;
-  private listener: (() => void) | null = null;
-  async start(): Promise<void> {
-    this.starts += 1;
-    if (this.startDelayMs) await new Promise((resolve) => setTimeout(resolve, this.startDelayMs));
-    if (this.failStart) throw this.failStart;
-    if (this.startFailures > 0) {
-      this.startFailures -= 1;
-      throw new Error('daemon would not start');
-    }
-    this.running = true;
+const args = process.argv.slice(2);
+const stateDir = process.env.AGENT_DEVICE_STATE_DIR || '';
+const marker = stateDir ? join(stateDir, 'session-open') : '';
+
+if (args[0] === 'hang') {
+  const pidFile = process.env.TEST_PID_FILE;
+  if (pidFile) writeFileSync(pidFile, String(process.pid));
+  setInterval(() => {}, 10_000);
+} else if (args[0] === 'daemon' && args[1] === 'stop') {
+  process.stdout.write('daemon stopped\\n');
+  process.exit(0);
+} else if (args[0] === 'open') {
+  if (marker) {
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, JSON.stringify({ args, relaunch: process.env.AGENT_DEVICE_RELAUNCH }));
   }
-  stop(): Promise<void> {
-    this.stops += 1;
-    this.running = false;
-    return Promise.resolve();
+  process.stdout.write(JSON.stringify({ opened: args, env: {
+    stateDir,
+    backend: process.env.AGENT_DEVICE_MACOS_APP_BACKEND,
+    relaunch: process.env.AGENT_DEVICE_RELAUNCH,
+  }}));
+  process.exit(0);
+} else if (args[0] === 'snapshot') {
+  if (process.env.TEST_REQUIRE_REOPEN === '1' && marker && !existsSync(marker)) {
+    process.stderr.write('Error (SESSION_NOT_FOUND): no active session\\n');
+    process.exit(1);
   }
-  issue(app: HostedAgentApp): Promise<HostedAgentIssuedGrant> {
-    if (this.failIssue) return Promise.reject(this.failIssue);
-    return Promise.resolve({
-      driver: 'agent-device',
-      path: agentRoute(app.session),
-      token: newAgentToken(),
-      scope: `lease-${app.session.slice(0, 8)}-${app.pid}`,
-      lease: {
-        tenant: `stim.${app.session}`,
-        runId: app.session,
-        clientId: 'agent',
-        deviceKey: app.udid
-          ? `ios:mobile:${app.udid}`
-          : app.serial
-            ? `android:mobile:${app.serial}`
-            : `${app.bundleId}@${app.pid}`,
-        ...(app.udid
-          ? { backend: 'ios-instance' as const }
-          : app.serial
-            ? { backend: 'android-instance' as const }
-            : {}),
+  const policyPath = stateDir ? join(stateDir, 'policy.json') : '';
+  const policy = policyPath && existsSync(policyPath) ? JSON.parse(readFileSync(policyPath, 'utf8')) : null;
+  process.stdout.write(JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      ok: true,
+      data: {
+        nodes: [{ ref: 'e1', rect: { x: 10, y: 20, width: 100, height: 40 } }],
+        viewport: { width: 400, height: 800 },
       },
-    });
-  }
-  revoke(session: string): Promise<void> {
-    this.revoked.push(session);
-    return Promise.resolve();
-  }
-  private loopback: Promise<number> | null = null;
-  async target(session: string): Promise<AgentDriverTarget> {
-    this.loopback ??= new Promise((resolve) => {
-      const server = createServer((request: IncomingMessage, response: ServerResponse) => {
-        this.forwarded.push(request.url?.split('/')[2] ?? '');
-        response.writeHead(200).end('forwarded');
-      });
-      server.listen(0, '127.0.0.1', () => {
-        server.unref();
-        const address = server.address();
-        resolve(typeof address === 'object' && address ? address.port : 0);
-      });
-    });
-    return { port: await this.loopback, path: `/fake/${session}` };
-  }
-  onExit(listener: () => void): () => void {
-    this.listener = listener;
-    return () => undefined;
-  }
-  crash(): void {
-    this.running = false;
-    this.listener?.();
-  }
+    },
+    echo: { args, stateDir, backend: process.env.AGENT_DEVICE_MACOS_APP_BACKEND, policy },
+  }));
+  process.exit(0);
+} else if (args[0] === 'screenshot') {
+  const outPath = args[1];
+  const size = Number(process.env.TEST_ARTIFACT_BYTES || '16');
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, Buffer.alloc(size, 0x42));
+  process.stdout.write('saved screenshot\\n');
+  process.exit(0);
+} else if (args[0] === 'record' && args[1] === 'start') {
+  const outPath = args[2];
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(join(stateDir, 'active-rec.txt'), outPath);
+  process.stdout.write('recording started\\n');
+  process.exit(0);
+} else if (args[0] === 'record' && args[1] === 'stop') {
+  const outPath = readFileSync(join(stateDir, 'active-rec.txt'), 'utf8').trim();
+  writeFileSync(outPath, Buffer.from('FAKE_MP4_BYTES'));
+  process.stdout.write('recording stopped\\n');
+  process.exit(0);
+} else {
+  process.stdout.write(JSON.stringify({ args }));
+  process.exit(0);
 }
+`;
 
-const app = (session: string, pid: number, client = `client-${session.slice(0, 1)}`): HostedAgentApp => ({
-  client,
-  session,
-  bundleId: 'dev.example.app.hosted1',
-  pid,
-});
+const FAKE_ARGENT = `
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
-function host(driver: FakeDriver | null, approved: (client: string, from: AgentPeer) => boolean = () => true) {
-  return new HostedAgentHost({ resolve: () => driver, approved, restartDelayMs: 0 });
+const args = process.argv.slice(2);
+const cmd = args[0] === 'run' ? args[1] : args[0];
+const homeDir = process.env.ARGENT_HOME_DIR || '';
+const outIdx = args.indexOf('--out') >= 0 ? args.indexOf('--out') : args.indexOf('--output');
+const outPath = outIdx >= 0 ? args[outIdx + 1] : null;
+
+if (cmd === 'screenshot' && outPath) {
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, Buffer.from('ARGENT_PNG'));
+  process.stdout.write('argent screenshot ok\\n');
+  process.exit(0);
+} else if (cmd === 'screen-recording-start' && outPath) {
+  mkdirSync(homeDir, { recursive: true });
+  writeFileSync(join(homeDir, 'rec-path.txt'), outPath);
+  process.stdout.write('argent rec started\\n');
+  process.exit(0);
+} else if (cmd === 'screen-recording-stop') {
+  const recPath = readFileSync(join(homeDir, 'rec-path.txt'), 'utf8').trim();
+  mkdirSync(dirname(recPath), { recursive: true });
+  writeFileSync(recPath, Buffer.from('ARGENT_MP4'));
+  process.stdout.write('argent rec stopped\\n');
+  process.exit(0);
+} else {
+  process.stdout.write(JSON.stringify({
+    args,
+    env: {
+      homeDir,
+      udid: process.env.ARGENT_UDID,
+      allowed: process.env.ARGENT_ALLOWED_DEVICES,
+      watch: process.env.ARGENT_SIMULATOR_WATCH_UDIDS,
+      adbHost: process.env.ADB_SERVER_SOCKET ?? process.env.ANDROID_ADB_SERVER_ADDRESS ?? null,
+    },
+  }));
+  process.exit(0);
 }
+`;
 
-const tokenOf = (grant: HostedAgentGrant): string => ('token' in grant ? grant.token : '');
+describe('HostedAgentExecutor', () => {
+  let root: string;
+  let fakeAgentDevice: string;
+  let fakeArgent: string;
+  let setting: string;
+  let extraEnv: NodeJS.ProcessEnv;
+  let executor: HostedAgentExecutor;
+  let agentDeviceAvailable: boolean;
+  let argentAvailable: boolean;
+  let presence: HostedPresence;
 
-async function call(
-  agents: HostedAgentHost,
-  session: string,
-  token: string | null,
-  from: AgentPeer = { node: null },
-  method = 'GET',
-  path = `${agentRoute(session)}x`,
-): Promise<{ status: number; body: string }> {
-  const server = createServer((request, response) => {
-    agents.forward(session, token, request, response, from);
+  const sessionId = randomUUID();
+  const iosTarget: HostedAgentTarget = {
+    platform: 'ios',
+    session: sessionId,
+    udid: '11111111-2222-3333-4444-555555555555',
+    bundleId: 'com.acme.app',
+  };
+  const androidTarget: HostedAgentTarget = {
+    platform: 'android',
+    session: sessionId,
+    serial: 'emulator-5554',
+    avdName: 'stim-avd',
+    bundleId: 'com.acme.app',
+  };
+  const macosTarget: HostedAgentTarget = {
+    platform: 'macos',
+    session: sessionId,
+    bundleId: 'dev.stim.fixture.hosted1',
+    pid: 4242,
+  };
+
+  const areaFor = (session: string) => join(root, 'sessions', session);
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'stim-agent-exec-'));
+    fakeAgentDevice = join(root, 'fake-agent-device.mjs');
+    fakeArgent = join(root, 'fake-argent.mjs');
+    writeFileSync(fakeAgentDevice, FAKE_AGENT_DEVICE);
+    writeFileSync(fakeArgent, FAKE_ARGENT);
+    setting = 'auto';
+    extraEnv = {};
+    agentDeviceAvailable = true;
+    argentAvailable = true;
+    presence = new HostedPresence({ pollMs: 60_000 });
+    executor = new HostedAgentExecutor({
+      setting: () => setting,
+      env: () => ({ ...process.env, ...extraEnv }),
+      sessionArea: areaFor,
+      presence,
+      maxArtifactBytes: 1024,
+      resolveAgentDeviceBin: () =>
+        agentDeviceAvailable ? { command: process.execPath, args: [fakeAgentDevice] } : null,
+      resolveArgentBin: () => (argentAvailable ? { command: process.execPath, args: [fakeArgent] } : null),
+    });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    return await new Promise((resolve, reject) => {
-      const outgoing = httpRequest(
-        { host: '127.0.0.1', port: (server.address() as AddressInfo).port, path, method },
-        (answer) => {
-          let body = '';
-          answer.on('data', (chunk: Buffer) => (body += chunk.toString()));
-          answer.on('end', () => resolve({ status: answer.statusCode ?? 0, body }));
+
+  afterEach(async () => {
+    await executor.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test('enforces hosting.agentDriver gating (none, auto, agent-device, argent) and platform compatibility', async () => {
+    setting = 'none';
+    expect((await executor.grantFor('ios')).grant).toEqual({ driver: 'none' });
+    const refusedNone = await executor.exec({ target: iosTarget, driver: 'agent-device', args: ['snapshot'] });
+    expect(refusedNone.refusal?.code).toBe('STIM_HOSTING_REFUSED');
+
+    setting = 'auto';
+    expect((await executor.grantFor('ios')).grant).toEqual({ driver: 'auto', drivers: ['agent-device', 'argent'] });
+    expect((await executor.grantFor('macos')).grant).toEqual({ driver: 'agent-device', drivers: ['agent-device'] });
+
+    setting = 'agent-device';
+    expect((await executor.grantFor('ios')).grant).toEqual({ driver: 'agent-device', drivers: ['agent-device'] });
+    const refusedWrong = await executor.exec({ target: iosTarget, driver: 'argent', args: ['describe'] });
+    expect(refusedWrong.refusal?.code).toBe('STIM_HOSTING_REFUSED');
+
+    setting = 'argent';
+    expect((await executor.grantFor('ios')).grant).toEqual({ driver: 'argent', drivers: ['argent'] });
+    const macArgent = await executor.grantFor('macos');
+    expect(macArgent.grant).toEqual({ driver: 'none' });
+    expect(macArgent.notice).toContain('macOS');
+  });
+
+  test('runs agent-device on iOS, Android, and macOS with isolated state dir, policy, backend, and auto-reopen', async () => {
+    // iOS with SESSION_NOT_FOUND -> auto-reopen with AGENT_DEVICE_RELAUNCH=false
+    extraEnv.TEST_REQUIRE_REOPEN = '1';
+    const iosRes = await executor.exec({ target: iosTarget, driver: 'agent-device', args: ['snapshot', '-i'] });
+    expect(iosRes.code).toBe(0);
+    expect(iosRes.refusal).toBeUndefined();
+    const iosBody = JSON.parse(iosRes.stdout);
+    expect(iosBody.echo.args).toEqual([
+      'snapshot',
+      '-i',
+      '--platform',
+      'ios',
+      '--udid',
+      iosTarget.udid,
+      '--session',
+      'stim-hosted',
+    ]);
+    expect(iosBody.echo.stateDir).toBe(join(areaFor(sessionId), 'agent-device'));
+    expect(iosBody.echo.backend).toBe('native');
+    expect(iosBody.echo.policy).toMatchObject({
+      version: 1,
+      devices: { allow: [{ udid: iosTarget.udid }] },
+      capabilities: { deny: ['device-shutdown'] },
+    });
+    const reopened = JSON.parse(readFileSync(join(areaFor(sessionId), 'agent-device', 'session-open'), 'utf8'));
+    expect(reopened.relaunch).toBe('false');
+    expect(reopened.args).toContain('com.acme.app');
+
+    // Android
+    extraEnv.TEST_REQUIRE_REOPEN = '0';
+    const androidRes = await executor.exec({ target: androidTarget, driver: 'agent-device', args: ['snapshot'] });
+    expect(androidRes.code).toBe(0);
+    const androidBody = JSON.parse(androidRes.stdout);
+    expect(androidBody.echo.args).toContain('--serial');
+    expect(androidBody.echo.args).toContain('emulator-5554');
+    expect(androidBody.echo.policy).toMatchObject({
+      version: 1,
+      devices: { allow: [{ serial: 'emulator-5554' }] },
+      capabilities: { deny: ['device-shutdown'] },
+    });
+
+    // macOS: enforces isolated bundleId & --surface app
+    const macOpen = await executor.exec({ target: macosTarget, driver: 'agent-device', args: ['open'] });
+    expect(macOpen.code).toBe(0);
+    const macBody = JSON.parse(macOpen.stdout);
+    expect(macBody.opened).toEqual([
+      'open',
+      'dev.stim.fixture.hosted1',
+      '--platform',
+      'macos',
+      '--surface',
+      'app',
+      '--session',
+      'stim-hosted',
+    ]);
+    expect(macBody.env.backend).toBe('native');
+
+    const macForeign = await executor.exec({
+      target: macosTarget,
+      driver: 'agent-device',
+      args: ['open', 'com.apple.Finder'],
+    });
+    expect(macForeign.refusal?.code).toBe('STIM_BAD_ARG');
+  });
+
+  test('transfers agent-device screenshots and recordings inline, deletes host temp files, and enforces size cap', async () => {
+    const shot = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['screenshot'],
+      artifactExt: '.png',
+    });
+    expect(shot.code).toBe(0);
+    expect(shot.artifact).toEqual({
+      base64: Buffer.alloc(16, 0x42).toString('base64'),
+      bytes: 16,
+      ext: '.png',
+    });
+    const artifactDir = join(areaFor(sessionId), 'agent-artifacts');
+    expect(existsSync(artifactDir) ? readdirSync(artifactDir) : []).toEqual([]);
+
+    // Recording start + stop round-trip
+    const recStart = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'start'],
+      artifactExt: '.mp4',
+    });
+    expect(recStart.code).toBe(0);
+    expect(recStart.artifact).toBeUndefined();
+
+    const recStop = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop'],
+    });
+    expect(recStop.code).toBe(0);
+    expect(recStop.artifact?.bytes).toBe(Buffer.from('FAKE_MP4_BYTES').length);
+    expect(Buffer.from(recStop.artifact!.base64, 'base64').toString('utf8')).toBe('FAKE_MP4_BYTES');
+    expect(readdirSync(artifactDir)).toEqual([]);
+
+    // Size cap refusal + cleanup
+    extraEnv.TEST_ARTIFACT_BYTES = '2048';
+    const tooLarge = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['screenshot'],
+      artifactExt: '.png',
+    });
+    expect(tooLarge.refusal?.code).toBe('STIM_ARTIFACT_TOO_LARGE');
+    expect(readdirSync(artifactDir)).toEqual([]);
+  });
+
+  test('runs argent on iOS and Android with pinned env and artifacts, refuses macOS and host remote links', async () => {
+    const iosRes = await executor.exec({ target: iosTarget, driver: 'argent', args: ['describe'] });
+    expect(iosRes.code).toBe(0);
+    const iosBody = JSON.parse(iosRes.stdout);
+    expect(iosBody.args).toEqual(['run', 'describe', '--udid', iosTarget.udid]);
+    expect(iosBody.env.udid).toBe(iosTarget.udid);
+    expect(iosBody.env.allowed).toBe(iosTarget.udid);
+    expect(iosBody.env.watch).toBe(iosTarget.udid);
+
+    const androidRes = await executor.exec({ target: androidTarget, driver: 'argent', args: ['describe'] });
+    expect(androidRes.code).toBe(0);
+    const androidBody = JSON.parse(androidRes.stdout);
+    expect(androidBody.args).toEqual(['run', 'describe', '--udid', 'emulator-5554']);
+    expect(androidBody.env.allowed).toBe('emulator-5554');
+
+    // Screenshot & recording round-trip
+    const shot = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screenshot'],
+      artifactExt: '.png',
+    });
+    expect(shot.code).toBe(0);
+    expect(Buffer.from(shot.artifact!.base64, 'base64').toString('utf8')).toBe('ARGENT_PNG');
+
+    const recStart = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-start'],
+      artifactExt: '.mp4',
+    });
+    expect(recStart.code).toBe(0);
+    const recStop = await executor.exec({
+      target: iosTarget,
+      driver: 'argent',
+      args: ['screen-recording-stop'],
+    });
+    expect(recStop.code).toBe(0);
+    expect(Buffer.from(recStop.artifact!.base64, 'base64').toString('utf8')).toBe('ARGENT_MP4');
+
+    // macOS refused clearly
+    const macRefused = await executor.exec({ target: macosTarget, driver: 'argent', args: ['describe'] });
+    expect(macRefused.refusal?.code).toBe('STIM_BAD_ARG');
+    expect(macRefused.refusal?.message).toContain('macOS');
+
+    // Remote link config in session ARGENT_HOME_DIR refused
+    const argentHome = join(areaFor(sessionId), 'argent');
+    mkdirSync(argentHome, { recursive: true });
+    writeFileSync(
+      join(argentHome, 'link.json'),
+      JSON.stringify({ url: 'http://remote.example:9000', host: 'remote.example', port: 9000 }),
+    );
+    const linkRefused = await executor.exec({ target: iosTarget, driver: 'argent', args: ['describe'] });
+    expect(linkRefused.refusal?.code).toBe('STIM_BAD_ARG');
+    expect(linkRefused.refusal?.message).toContain('remote');
+  });
+
+  test('kills in-flight child process group on AbortSignal disconnect and on appStopped', async () => {
+    const pidFile = join(root, 'hang.pid');
+    extraEnv.TEST_PID_FILE = pidFile;
+    const ac = new AbortController();
+    const pending = executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['hang'],
+      signal: ac.signal,
+    });
+    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 5000 });
+    const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    ac.abort();
+    const result = await pending;
+    expect(result.code).not.toBe(0);
+    await vi.waitFor(
+      () => {
+        let alive = true;
+        try {
+          process.kill(pid, 0);
+        } catch {
+          alive = false;
+        }
+        expect(alive).toBe(false);
+      },
+      { timeout: 5000 },
+    );
+
+    // Also verify appStopped kills active child and cleans artifact dir
+    rmSync(pidFile, { force: true });
+    const artifactDir = join(areaFor(sessionId), 'agent-artifacts');
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(join(artifactDir, 'leftover.png'), 'x');
+    const pending2 = executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['hang'],
+    });
+    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 5000 });
+    await executor.appStopped(sessionId);
+    await pending2;
+    expect(existsSync(artifactDir)).toBe(false);
+  });
+
+  test('publishes hosted presence actions and snapshot trees on successful commands', async () => {
+    const seen: string[][] = [];
+    const stop = presence.subscribe(sessionId, (participants) => {
+      seen.push(participants.map((p) => p.name));
+    });
+    try {
+      const res = await executor.exec({ target: iosTarget, driver: 'agent-device', args: ['snapshot', '-i'] });
+      expect(res.code).toBe(0);
+      expect(seen.some((names) => names.some((n) => n.includes('snapshot')))).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
+  test('device-host.agent.exec verifies ownership, validates params, executes, and aborts on socket close', async () => {
+    const messages: unknown[] = [];
+    const errors: Array<{ id: unknown; code: string; message: string }> = [];
+    const acted: string[] = [];
+    const socket = Object.assign(new EventEmitter(), {
+      OPEN: 1,
+      readyState: 1,
+      send: (payload: string) => messages.push(JSON.parse(payload)),
+    });
+    const ctx = {
+      options: { attached: false },
+      socket,
+      agentDrivers: executor,
+      hostedDevices: {
+        clientActed: (id: string) => acted.push(id),
+        agentTarget: (clientId: string, session: string) => {
+          if (clientId !== 'owner-client' || session !== sessionId) {
+            throw new Error('This client has no such ready hosted session.');
+          }
+          return iosTarget;
         },
-      );
-      outgoing.once('error', reject);
-      outgoing.end();
+      },
+      error: (id: unknown, code: string, message: string) => errors.push({ id, code, message }),
+    } as unknown as ConnectionContext;
+
+    const owner = { id: 'owner-client', name: 'laptop', capabilities: ['device-host'] } as never;
+    const other = { id: 'other-client', name: 'stranger', capabilities: ['device-host'] } as never;
+
+    await hostedMethod(
+      ctx,
+      1,
+      'device-host.agent.exec',
+      { session: sessionId, driver: 'agent-device', args: ['snapshot'] },
+      other,
+    );
+    expect(errors).toEqual([
+      { id: 1, code: 'unknown-session', message: 'This client has no such ready hosted session.' },
+    ]);
+
+    await hostedMethod(
+      ctx,
+      2,
+      'device-host.agent.exec',
+      { session: sessionId, driver: 'unknown', args: ['snapshot'] },
+      owner,
+    );
+    expect(errors[1]?.code).toBe('bad-request');
+
+    await hostedMethod(
+      ctx,
+      3,
+      'device-host.agent.exec',
+      { session: sessionId, driver: 'agent-device', args: ['screenshot'], artifactExt: '.png' },
+      owner,
+    );
+    expect(acted).toContain(sessionId);
+    expect(messages[0]).toMatchObject({
+      id: 3,
+      result: { code: 0, artifact: { bytes: 16, ext: '.png' } },
     });
-  } finally {
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-  }
-}
 
-describe('hosted agent driver lifecycle', () => {
-  test('keeps one grant for a running app and replaces it when the process changes', async () => {
-    const driver = new FakeDriver();
-    const agents = host(driver);
-    const first = await agents.appRunning(app(A, 10, 'client-1'));
-    expect(await agents.appRunning(app(A, 10, 'client-1'))).toEqual(first);
-    const relaunched = await agents.appRunning(app(A, 99, 'client-1'));
-    expect(tokenOf(relaunched.grant)).not.toBe(tokenOf(first.grant));
-    expect(agents.authorize(A, tokenOf(first.grant))).toBe('forbidden');
-    expect(agents.authorize(A, tokenOf(relaunched.grant))).toBe('ok');
-    expect(driver.starts).toBe(1);
-    expect(driver.stops).toBe(0);
-    await agents.close();
-  });
-
-  test('hands out none with the reason when the driver cannot scope or run, and keeps no daemon', async () => {
-    const driver = new FakeDriver();
-    driver.failStart = agentDriverUnavailable('no scoped lease yet');
-    const agents = host(driver);
-    expect(await agents.appRunning(app(A, 10, 'client-1'))).toEqual({
-      grant: { driver: 'none' },
-      notice: 'no scoped lease yet',
-    });
-    driver.failStart = null;
-    driver.failIssue = agentDriverUnavailable('cannot scope');
-    expect(await agents.appRunning(app(B, 11, 'client-2'))).toEqual({
-      grant: { driver: 'none' },
-      notice: 'cannot scope',
-    });
-    expect(driver.running).toBe(false);
-    expect(driver.stops).toBe(1);
-    expect(agents.authorize(B, 'anything')).toBe('unknown');
-    await agents.close();
-  });
-
-  test('gives up after repeated restart failures and tells the client', async () => {
-    const driver = new FakeDriver();
-    const agents = host(driver);
-    await agents.appRunning(app(A, 10, 'client-1'));
-    driver.startFailures = 10;
-    driver.crash();
-    await vi.waitFor(() => expect(agents.access(A)?.grant.driver).toBe('none'));
-    expect(agents.access(A)?.notice).toMatch(/could not be restarted/);
-    expect(driver.starts).toBe(1 + 3);
-    expect(driver.running).toBe(false);
-    await agents.close();
-  });
-
-  test('close revokes every grant, stops the driver and starts nothing afterwards', async () => {
-    const driver = new FakeDriver();
-    const agents = host(driver);
-    await agents.appRunning(app(A, 10, 'client-1'));
-    await agents.appRunning(app(B, 11, 'client-2'));
-    await agents.close();
-    expect(driver.revoked.toSorted()).toEqual([A, B]);
-    expect(driver.running).toBe(false);
-    expect(await agents.appRunning(app(A, 12, 'client-1'))).toEqual({ grant: { driver: 'none' } });
-    expect(driver.starts).toBe(1);
-  });
-});
-
-describe('hosted agent grants', () => {
-  test('are 256-bit tokens the client parser accepts', () => {
-    const token = newAgentToken();
-    expect(
-      parseHostedAgentGrant({
-        driver: 'agent-device',
-        path: agentRoute(A),
-        token,
-        scope: 'lease-1',
-        lease: { tenant: `stim.${A}`, runId: A, clientId: 'agent', deviceKey: 'dev.example.app@5' },
-      }),
-    ).not.toBeNull();
-    expect(newAgentToken()).not.toBe(token);
-  });
-
-  test('reach the driver only with the session token while the app runs', async () => {
-    const driver = new FakeDriver();
-    const agents = host(driver);
-    const first = tokenOf((await agents.appRunning(app(A, 10, 'client-1'))).grant);
-    const second = tokenOf((await agents.appRunning(app(B, 11, 'client-2'))).grant);
-
-    expect(await call(agents, A, first)).toEqual({ status: 200, body: 'forwarded' });
-    expect(driver.forwarded).toEqual([A]);
-
-    const refused: [string, string, string | null, number][] = [
-      ['another session token', A, second, 403],
-      ['no token', A, null, 403],
-      ['a wrong token', A, `${first}x`, 403],
-      ['an unknown session', '33333333-3333-4333-8333-333333333333', first, 404],
-    ];
-    for (const [, session, token, status] of refused) expect((await call(agents, session, token)).status).toBe(status);
-    expect(driver.forwarded).toEqual([A]);
-
-    await agents.appStopped(A);
-    expect((await call(agents, A, first)).status).toBe(404);
-    const rejected = await call(agents, A, first, { node: null }, 'POST', `${agentRoute(A)}rpc`);
-    expect(rejected.status).toBe(404);
-    expect(JSON.parse(rejected.body).error.data).toMatchObject({ code: 'SESSION_NOT_FOUND', retriable: false });
-    expect(await call(agents, B, second)).toEqual({ status: 200, body: 'forwarded' });
-    await agents.close();
-  });
-});
-
-test('retains a partially started iOS daemon until its shutdown is verified', async () => {
-  const driver = new FakeDriver();
-  const agents = new HostedAgentHost({ resolve: () => null, resolveDevice: () => driver, approved: () => true });
-  vi.spyOn(driver, 'start').mockImplementation(() => {
-    driver.running = true;
-    return Promise.reject(agentDriverUnavailable('policy could not be verified'));
-  });
-  const stop = vi.spyOn(driver, 'stop').mockRejectedValue(new Error('daemon unresolved'));
-  await expect(agents.appRunning({ session: A, client: 'client', udid: A, bundleId: 'dev.app' })).rejects.toThrow(
-    'daemon unresolved',
-  );
-  await expect(agents.appStopped(A)).rejects.toThrow('daemon unresolved');
-  expect(driver.running).toBe(true);
-  expect(agents.authorize(A, 'old')).toBe('unknown');
-  stop.mockRestore();
-  await agents.close();
-  expect(driver.running).toBe(false);
-});
-
-test('shows a client only a generic message for an unexpected driver failure', async () => {
-  const driver = new FakeDriver();
-  driver.failStart = new Error('spawn failed with token abc');
-  const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-  try {
-    const access = await host(driver).appRunning(app(A, 10, 'client-1'));
-    expect(JSON.stringify(access)).not.toContain('abc');
-  } finally {
-    write.mockRestore();
-  }
-});
-
-test('restarts a crashed daemon, issues new grants and invalidates the old ones', async () => {
-  const driver = new FakeDriver();
-  const agents = host(driver);
-  const before = await agents.appRunning(app(A, 10, 'client-1'));
-  driver.crash();
-  await vi.waitFor(() => expect(driver.starts).toBe(2));
-  await vi.waitFor(() => expect(driver.running).toBe(true));
-  const after = agents.access(A)!;
-  expect(after.grant.driver).toBe('agent-device');
-  expect(tokenOf(after.grant)).not.toBe(tokenOf(before.grant));
-  expect(agents.authorize(A, tokenOf(before.grant))).toBe('forbidden');
-  expect(agents.authorize(A, tokenOf(after.grant))).toBe('ok');
-  await agents.close();
-});
-
-test('a native device session keeps its token when its daemon restarts, so the client config written at launch stays valid', async () => {
-  const driver = new FakeDriver();
-  const agents = new HostedAgentHost({
-    resolve: () => null,
-    resolveDevice: () => driver,
-    approved: () => true,
-    restartDelayMs: 0,
-  });
-  const before = await agents.appRunning({ session: A, client: 'client-1', udid: 'SIM-1', bundleId: 'dev.app' });
-  driver.crash();
-  await vi.waitFor(() => expect(driver.starts).toBe(2));
-  await vi.waitFor(() => expect(agents.access(A)?.grant.driver).toBe('agent-device'));
-  const after = agents.access(A);
-  expect(after && tokenOf(after.grant)).toBe(tokenOf(before.grant));
-  expect(agents.authorize(A, tokenOf(before.grant))).toBe('ok');
-  expect(agents.authorize(A, 'another-token')).toBe('forbidden');
-  await agents.close();
-});
-
-test('asks the approval about where an agent request came from, for the session client', async () => {
-  const driver = new FakeDriver();
-  const agents = host(driver, (client, from) => client === 'client-1' && 'node' in from && from.node === 'nLaptop');
-  const token = tokenOf((await agents.appRunning(app(A, 10, 'client-1'))).grant);
-  expect(agents.authorize(A, token, { node: 'nLaptop' })).toBe('ok');
-  expect(agents.authorize(A, token, { node: 'nTakeover' })).toBe('forbidden');
-  expect(agents.authorize(A, token, { node: null })).toBe('forbidden');
-  expect(agents.holder(A)).toBe('client-1');
-  await agents.close();
-});
-
-describe('a grant that outlives a server restart', () => {
-  const derived = (session: string) => `derived-${session}-token-`.padEnd(43, 'x');
-
-  test('carries the host-derived token, and the same one after the daemon restarts', async () => {
-    const driver = new FakeDriver();
-    const agents = new HostedAgentHost({
-      resolve: () => driver,
-      approved: () => true,
-      restartDelayMs: 0,
-      tokenFor: derived,
-    });
-    const first = await agents.appRunning(app(A, 10, 'client-1'));
-    expect(tokenOf(first.grant)).toBe(derived(A));
-    expect(agents.authorize(A, derived(A))).toBe('ok');
-    expect(agents.authorize(A, derived(B))).toBe('forbidden');
-    driver.crash();
-    await vi.waitFor(() => expect(driver.starts).toBe(2));
-    await vi.waitFor(() => expect(driver.running).toBe(true));
-    expect(agents.access(A)?.grant).toMatchObject({ token: derived(A) });
-    await agents.close();
-  });
-
-  test('close keeps the leases of the sessions it is told to keep and revokes the others', async () => {
-    const driver = new FakeDriver();
-    const agents = host(driver);
-    await agents.appRunning(app(A, 10, 'client-1'));
-    await agents.appRunning(app(B, 11, 'client-2'));
-    await agents.close({ keep: new Set([A]) });
-    expect(driver.revoked).toEqual([B]);
-    expect(driver.running).toBe(false);
+    // Socket close aborts an in-flight hang cleanly
+    const pidFile = join(root, 'rpc-hang.pid');
+    extraEnv.TEST_PID_FILE = pidFile;
+    const inflight = hostedMethod(
+      ctx,
+      4,
+      'device-host.agent.exec',
+      { session: sessionId, driver: 'agent-device', args: ['hang'] },
+      owner,
+    );
+    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 5000 });
+    const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    socket.readyState = 3;
+    socket.emit('close');
+    await inflight;
+    await vi.waitFor(
+      () => {
+        let alive = true;
+        try {
+          process.kill(pid, 0);
+        } catch {
+          alive = false;
+        }
+        expect(alive).toBe(false);
+      },
+      { timeout: 5000 },
+    );
   });
 });

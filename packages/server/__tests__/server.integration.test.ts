@@ -65,7 +65,7 @@ import {
 import { createStim } from 'stim';
 import * as stimSelf from 'stim/internal/api-self';
 import { DesktopBootstrap } from '../src/desktop-bootstrap.ts';
-import { HostedAgentHost } from '../src/agent-driver.ts';
+import { HostedAgentExecutor } from '../src/agent-driver.ts';
 import { DeviceHost } from '../src/device-host.ts';
 import { FeedPool } from '../src/feed.ts';
 import { FramePool } from '../src/frames.ts';
@@ -150,7 +150,7 @@ test('server close cancels a home identity waiting on the config lock', async ()
 test('an agent shutdown failure still closes hosted devices, frames, feeds and listeners', async () => {
   const port = await start();
   const client = await authed(port);
-  const agentClose = vi.spyOn(HostedAgentHost.prototype, 'close').mockRejectedValue(new Error('daemon unresolved'));
+  const agentClose = vi.spyOn(HostedAgentExecutor.prototype, 'close').mockRejectedValue(new Error('daemon unresolved'));
   const hostedClose = vi.spyOn(DeviceHost.prototype, 'close');
   const frameClose = vi.spyOn(FramePool.prototype, 'close');
   const feedClose = vi.spyOn(FeedPool.prototype, 'close');
@@ -1022,16 +1022,14 @@ setTimeout(() => console.log(fs.readFileSync(${JSON.stringify(grants)}, 'utf8'))
   });
 
   test.skipIf(!fakeTailscale)(
-    'refuses the agent route to web pages and unknown sessions and never answers it as a WebSocket upgrade page',
+    'does not serve the retired HTTP agent route and answers it as WebSocket upgrade required',
     async () => {
       const port = await start();
       const session = '11111111-1111-4111-8111-111111111111';
       const agent = (headers: Record<string, string>) =>
         fetch(`http://127.0.0.1:${port}/device-host/agent/${session}/rpc`, { method: 'POST', body: '{}', headers });
-      expect((await agent({})).status).toBe(404);
-      expect((await agent({ 'x-forwarded-for': '100.64.0.2', origin: 'http://attacker.example' })).status).toBe(403);
-      expect((await agent({ 'x-forwarded-for': '100.64.0.2', 'sec-fetch-site': 'cross-site' })).status).toBe(403);
-      expect((await agent({ 'x-forwarded-for': '100.64.0.2', authorization: 'Bearer nothing' })).status).toBe(404);
+      expect((await agent({})).status).toBe(426);
+      expect((await agent({ 'x-forwarded-for': '100.64.0.2', authorization: 'Bearer nothing' })).status).toBe(426);
       expect((await fetch(`http://127.0.0.1:${port}/device-host/agent/not-a-session/rpc`)).status).toBe(426);
     },
   );
@@ -1416,7 +1414,7 @@ describe.skipIf(!lanIp)('the local network listener', () => {
     await expect(silent.closed).resolves.toBeUndefined();
   });
 
-  it('turns agent control requests away before any transport identifies the peer', async () => {
+  it('turns retired agent HTTP requests away before any transport identifies the peer', async () => {
     let identified = 0;
     const counting: Transport = {
       id: 'counting',
@@ -1428,7 +1426,7 @@ describe.skipIf(!lanIp)('the local network listener', () => {
     const port = await start({ transports: [...lan(), counting] });
     for (let attempt = 0; attempt < 3; attempt++) {
       const response = await fetch(`http://${host}:${port}/device-host/agent/${randomUUID()}/status`);
-      expect(response.status).toBe(404);
+      expect(response.status).toBe(426);
     }
     expect(identified).toBe(0);
   });

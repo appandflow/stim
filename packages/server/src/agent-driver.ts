@@ -1,459 +1,760 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
-import {
-  Agent,
-  request as httpRequest,
-  type IncomingHttpHeaders,
-  type IncomingMessage,
-  type ServerResponse,
-} from 'node:http';
-import {
-  AGENT_ROUTE_PREFIX,
-  agentRoute,
-  isAgentDriverUnavailable,
-  type HostedAgentApp,
-  type HostedAgentDevice,
-  type HostedAgentDriver,
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type {
+  HostedAgentExecResult,
+  HostedAgentPlatform,
+  HostedAgentRefusal,
+  HostedAgentTarget,
 } from '@stim-cli/agent-driver';
-import type { HostedAgentGrant, HostedAgentIssuedGrant } from '@stim-cli/core/state';
-
-type Resolved = HostedAgentDriver | null | Promise<HostedAgentDriver | null>;
+import { deviceHostArea, isJsonObject, type BuiltinAgentDriver, type HostedAgentGrant } from '@stim-cli/core/state';
+import type { HostedPresence } from './hosted-presence.ts';
 
 export type AgentAccess = { grant: HostedAgentGrant; notice?: string };
 
-/** Where an agent request came from: a tailnet node, or null when none identifies it, or an authenticated client link. */
-export type AgentPeer = { node: string | null } | { client: string };
-
-interface Entry {
-  app: HostedAgentApp;
-  grant: HostedAgentGrant;
-  digest: Buffer;
-  notice?: string;
+export interface HostedAgentExecutorOptions {
+  /** Reads the host's configured `hosting.agentDriver` value ('none' | 'auto' | 'agent-device' | 'argent'). */
+  setting: () => unknown;
+  /** Reads the current host process environment. */
+  env: () => NodeJS.ProcessEnv;
+  /** Resolves a hosted session's private area on disk; defaults to `deviceHostArea(session)`. */
+  sessionArea?: (session: string) => string;
+  /** Optional hosted presence hub for publishing agent actions and snapshot trees. */
+  presence?: Pick<HostedPresence, 'observeSnapshot' | 'recordAction' | 'forget'>;
+  /** Maximum inline artifact bytes transferred over RPC (default 8 MiB, within NoiseSocket 16 MiB server cap). */
+  maxArtifactBytes?: number;
+  /** Default command timeout in ms (default 60_000). */
+  defaultTimeoutMs?: number;
+  /** Maximum UTF-8 bytes kept for stdout and stderr combined (default 2 MiB). */
+  maxOutputBytes?: number;
+  /** Optional override for resolving `agent-device` in tests. */
+  resolveAgentDeviceBin?: (env: NodeJS.ProcessEnv) => { command: string; args: string[] } | null;
+  /** Optional override for resolving `argent` in tests. */
+  resolveArgentBin?: (env: NodeJS.ProcessEnv) => { command: string; args: string[] } | null;
 }
 
-export interface HostedAgentHostOptions {
-  /**
-   * The driver the host's `hosting.agentDriver` names right now, or null for none. Read when no driver runs. An
-   * `agent-driver-unavailable` rejection leaves the app without agent control and carries the reason to the client.
-   */
-  resolve: () => Resolved;
-  resolveDevice?: (app: HostedAgentDevice, stopping?: boolean) => Resolved;
-  /**
-   * Whether a request from `from` may use `client`'s agent grant: the client must still have its device-host approval.
-   * A request through the tailnet route names its tailnet node, which the host may also require to be the node the
-   * client's authenticated connection came from. A request over `device-host.agent.link` names the client key that
-   * authenticated the link, which must be `client`.
-   */
-  approved: (client: string, from: AgentPeer) => boolean;
-  /** Called after a session's app stopped and its grant was withdrawn, so the host can end what still carries it. */
-  withdrawn?: (session: string) => void;
-  /**
-   * The bearer token of `session`'s grant, in place of the one the driver issued. A host that derives it from a secret
-   * it already keeps lets the grant outlive a restart without writing the token anywhere.
-   */
-  tokenFor?: (session: string) => string;
-  strictStop?: boolean;
-  restartDelayMs?: number;
-  maxRestarts?: number;
+export interface HostedAgentExecInput {
+  target: HostedAgentTarget;
+  driver: BuiltinAgentDriver;
+  args: string[];
+  timeoutMs?: number;
+  artifactExt?: string;
+  signal?: AbortSignal;
 }
 
-const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'host', 'te', 'trailer']);
-
-/** The client's credentials stay with stim-server: the driver authenticates to its own daemon. */
-const CREDENTIALS = new Set(['authorization', 'x-agent-device-token', 'cookie']);
-
-/** A `Connection` header never removes the body's framing or type. */
-const FRAMING = new Set(['content-length', 'transfer-encoding', 'content-type']);
-
-const HOP_CONNECT_TIMEOUT_MS = 10_000;
-
-/** A recording or artifact streams for minutes; the hop ends only after this long without a byte either way. */
-const HOP_IDLE_TIMEOUT_MS = 10 * 60_000;
-
-/** Loopback connections are cheap, and a fresh one per request cannot race the listener closing an idle socket. */
-const hopAgent = new Agent({ keepAlive: false });
-
-function endToEnd(headers: IncomingHttpHeaders, strip: ReadonlySet<string> = new Set()): IncomingHttpHeaders {
-  const listed = new Set(
-    String(headers.connection ?? '')
-      .split(',')
-      .map((name) => name.trim().toLowerCase())
-      .filter((name) => name && !FRAMING.has(name)),
-  );
-  return Object.fromEntries(
-    Object.entries(headers).filter(
-      ([name]) => !HOP_BY_HOP.has(name) && !name.startsWith('proxy-') && !listed.has(name) && !strip.has(name),
-    ),
-  );
+interface ActiveRun {
+  kill: () => void;
+  done: Promise<void>;
 }
 
-/** Sends an authenticated agent request to the driver's own loopback listener and streams its answer back. */
-async function proxy(
-  driver: HostedAgentDriver | null,
-  session: string,
-  request: IncomingMessage,
-  response: ServerResponse,
-): Promise<void> {
-  const notRunning = () =>
-    void response.writeHead(503, { 'content-type': 'text/plain' }).end('Agent control is not running.\n');
-  const prefix = `${AGENT_ROUTE_PREFIX}${session}`;
-  const url = request.url ?? '';
-  if (!url.startsWith(prefix))
-    return void response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found.\n');
-  let target;
+interface ActiveRecording {
+  driver: BuiltinAgentDriver;
+  tempPath: string;
+  ext: string;
+}
+
+interface ChildExit {
+  code: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  aborted: boolean;
+}
+
+/** 8 MiB raw -> ~10.67 MiB base64, safely inside NoiseSocket's 16 MiB MAX_SERVER_MESSAGE_BYTES limit. */
+const DEFAULT_MAX_ARTIFACT_BYTES = 8 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 60_000;
+const MAX_TIMEOUT_MS = 600_000;
+const DEFAULT_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+const MIN_AGENT_DEVICE_VERSION = [0, 21, 30] as const;
+const KILL_GRACE_MS = 2000;
+const DAEMON_STOP_TIMEOUT_MS = 10_000;
+const TOOL_SERVER_FILE = /^tool-server(?:-.*)?\.json$/;
+const SESSION_LOST =
+  /Error \(SESSION_NOT_FOUND\)|"code":\s*"SESSION_NOT_FOUND"|requires an active app session on the target device/;
+
+function refusedResult(refusal: HostedAgentRefusal): HostedAgentExecResult {
+  return { code: 1, signal: null, stdout: '', stderr: '', refusal };
+}
+
+function versionAtLeast(version: string | null, wanted: readonly [number, number, number]): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? '');
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  const [wantMajor, wantMinor, wantPatch] = wanted;
+  if (major !== wantMajor) return Number(major) > wantMajor;
+  if (minor !== wantMinor) return Number(minor) > wantMinor;
+  return Number(patch) >= wantPatch;
+}
+
+function readAgentDevicePackageVersion(scriptPath: string | undefined): string | null {
+  if (!scriptPath) return null;
   try {
-    target = await driver?.target(session);
-  } catch (error) {
-    process.stderr.write(
-      `Hosted agent driver target failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const parsed: unknown = JSON.parse(readFileSync(join(dirname(scriptPath), '..', 'package.json'), 'utf8'));
+    return isJsonObject(parsed) && typeof parsed.version === 'string' ? parsed.version : null;
+  } catch {
+    return null;
   }
-  if (!target) return notRunning();
-  const upstream = httpRequest(
-    {
-      host: '127.0.0.1',
-      port: target.port,
-      method: request.method,
-      path: `${target.path}${url.slice(prefix.length)}`,
-      headers: endToEnd(request.headers, CREDENTIALS),
-      agent: hopAgent,
-      timeout: HOP_IDLE_TIMEOUT_MS,
-    },
-    (answer) => {
-      response.writeHead(answer.statusCode ?? 502, endToEnd(answer.headers));
-      answer.once('error', () => response.destroy());
-      answer.pipe(response);
-    },
-  );
-  upstream.once('error', () => {
-    if (response.headersSent) response.destroy();
-    else notRunning();
-  });
-  upstream.once('timeout', () => upstream.destroy(new Error('The agent driver stopped answering.')));
-  upstream.once('socket', (socket) => {
-    const connect = setTimeout(
-      () => upstream.destroy(new Error('The agent driver did not accept the connection.')),
-      HOP_CONNECT_TIMEOUT_MS,
-    );
-    socket.once('connect', () => clearTimeout(connect));
-    socket.once('close', () => clearTimeout(connect));
-  });
-  response.once('close', () => {
-    if (!response.writableFinished) upstream.destroy();
-  });
-  request.pipe(upstream);
 }
 
-/** What agent-device shows for a command to a session with no live agent grant; it reads the JSON-RPC error body. */
-const UNKNOWN_SESSION =
-  'The hosting Mac has no agent control for this hosted session: the session ended, or its agent control restarted.';
+function normalizeHost(host: string): string {
+  return host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, '$1');
+}
 
-const digest = (token: string): Buffer => createHash('sha256').update(token).digest();
+function isLoopbackHost(host: string): boolean {
+  const normalized = normalizeHost(host);
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === 'localhost' ||
+    normalized === '::1' ||
+    normalized === '0.0.0.0' ||
+    normalized === '::' ||
+    normalized === '::0' ||
+    normalized === ''
+  );
+}
 
-const none = (notice?: string): AgentAccess => ({ grant: { driver: 'none' }, ...(notice ? { notice } : {}) });
+const noop = (): void => {};
+
+async function argentHomeHasRemoteLink(homeDir: string): Promise<string | null> {
+  try {
+    const { argentLinkConfigPath } = await import('@stim-cli/agent-driver-argent/call-log');
+    const raw = readFileSync(argentLinkConfigPath({ ARGENT_HOME_DIR: homeDir }), 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      isJsonObject(parsed) &&
+      typeof parsed.url === 'string' &&
+      parsed.url.trim() !== '' &&
+      typeof parsed.host === 'string' &&
+      typeof parsed.port === 'number'
+    ) {
+      return 'link.json';
+    }
+  } catch {}
+  let entries: string[];
+  try {
+    entries = readdirSync(homeDir);
+  } catch {
+    return null;
+  }
+  for (const file of entries) {
+    if (!TOOL_SERVER_FILE.test(file)) continue;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(join(homeDir, file), 'utf8'));
+      if (!isJsonObject(parsed)) continue;
+      const remoteHost = typeof parsed.host === 'string' && !isLoopbackHost(parsed.host);
+      let remoteUrl = false;
+      if (typeof parsed.url === 'string' && parsed.url.trim() !== '') {
+        try {
+          remoteUrl = !isLoopbackHost(new URL(parsed.url).hostname);
+        } catch {
+          remoteUrl = true;
+        }
+      }
+      if (remoteHost || remoteUrl) return file;
+    } catch {}
+  }
+  return null;
+}
+
+function loopbackAdbPort(env: NodeJS.ProcessEnv): number {
+  const raw = env.ANDROID_ADB_SERVER_PORT?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    const port = Number(raw);
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) return port;
+  }
+  return 5037;
+}
+
+function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.pid === undefined) return;
+  try {
+    if (process.platform !== 'win32') process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch {}
+}
+
+function devicePolicy(target: Extract<HostedAgentTarget, { platform: 'ios' | 'android' }>): Record<string, unknown> {
+  const selector = target.platform === 'ios' ? 'udid' : 'serial';
+  const id = target.platform === 'ios' ? target.udid : target.serial;
+  return {
+    version: 1,
+    devices: { allow: [{ [selector]: id }] },
+    capabilities: { deny: ['device-shutdown'] },
+  };
+}
 
 /**
- * Reference-counts a driver on live hosted macOS apps and owns a separate driver lifetime per native device session. It starts the driver with the first app that gets a
- * grant and stops it after the last one, on revocation and on close. Grants live only here, in memory:
- * a driver restart drops the leases they name, so a restart issues new grants that the client reads
- * again through `app.attach`. A native device session's grant names no lease and keeps its token across a restart:
- * its client's remote config is written once, at launch, and agent-device's daemon exits after five idle minutes.
- * With `tokenFor` the token is also the same after a server restart.
+ * Executes hosted `agent-device` and `argent` CLI commands directly on the hosting Mac for `device-host.agent.exec`.
+ * Replaces the legacy HTTP proxy bridge: commands arrive over the authenticated `device-host` WebSocket, are
+ * validated by the shared driver planners, run in session-private state directories, and return stdout, stderr,
+ * exit status, and any bounded output artifact bytes directly in the RPC reply.
  */
-export class HostedAgentHost {
-  private readonly options: HostedAgentHostOptions;
-  private readonly entries = new Map<string, Entry>();
-  private active: HostedAgentDriver | null = null;
-  private readonly devices = new Map<string, HostedAgentHost>();
-  private chain: Promise<unknown> = Promise.resolve();
+export class HostedAgentExecutor {
+  private readonly options: HostedAgentExecutorOptions;
+  private readonly sessions = new Map<string, AgentAccess>();
+  private readonly active = new Map<string, Set<ActiveRun>>();
+  private readonly recordings = new Map<string, ActiveRecording>();
   private closed = false;
 
-  constructor(options: HostedAgentHostOptions) {
+  constructor(options: HostedAgentExecutorOptions) {
     this.options = options;
   }
 
-  private serialize<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(work, work);
-    this.chain = next.catch(() => undefined);
-    return next;
+  private area(session: string): string {
+    return this.options.sessionArea ? this.options.sessionArea(session) : deviceHostArea(session);
   }
 
-  private live(): Entry[] {
-    return [...this.entries.values()].filter((entry) => entry.grant.driver !== 'none');
+  private async resolveAgentDevice(env: NodeJS.ProcessEnv): Promise<{ command: string; args: string[] } | null> {
+    if (this.options.resolveAgentDeviceBin) return this.options.resolveAgentDeviceBin(env);
+    try {
+      const { resolveAgentDevice } = await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
+      const resolved = resolveAgentDevice(env);
+      const version = readAgentDevicePackageVersion(resolved.args[0]);
+      if (version !== null && !versionAtLeast(version, MIN_AGENT_DEVICE_VERSION)) return null;
+      return { command: resolved.command, args: resolved.args };
+    } catch {
+      return null;
+    }
   }
 
-  /** What `app.launch` and `app.attach` hand a client for this session; undefined before the app runs. */
-  access(session: string): AgentAccess | undefined {
-    const child = this.devices.get(session);
-    if (child) return child.access(session);
-    const entry = this.entries.get(session);
-    return entry ? { grant: entry.grant, ...(entry.notice ? { notice: entry.notice } : {}) } : undefined;
+  private async resolveArgent(env: NodeJS.ProcessEnv): Promise<{ command: string; args: string[] } | null> {
+    if (this.options.resolveArgentBin) return this.options.resolveArgentBin(env);
+    const { resolveArgentHostBin } = await import('@stim-cli/agent-driver-argent/argent-bin');
+    return resolveArgentHostBin(env);
   }
 
-  /** The session's app is installed and running. Issues its grant, starting the driver when it is the first. */
-  appRunning(app: HostedAgentApp): Promise<AgentAccess> {
-    return this.serialize(async () => {
-      if ((app.udid !== undefined || app.serial !== undefined) && this.options.resolveDevice) {
-        if (this.closed) return none();
-        let child = this.devices.get(app.session);
-        if (!child) {
-          child = new HostedAgentHost({
-            ...this.options,
-            resolveDevice: undefined,
-            strictStop: true,
-            resolve: () => this.options.resolveDevice!(app),
-          });
-          this.devices.set(app.session, child);
-        }
-        return child.appRunning(app);
+  /** Evaluates the current `hosting.agentDriver` setting and installed drivers for `platform`. */
+  async grantFor(platform: HostedAgentPlatform): Promise<AgentAccess> {
+    const setting = this.options.setting();
+    if (setting === undefined || setting === 'none') return { grant: { driver: 'none' } };
+    const env = this.options.env();
+
+    if (setting === 'auto') {
+      const available: BuiltinAgentDriver[] = [];
+      if (await this.resolveAgentDevice(env)) available.push('agent-device');
+      if (platform !== 'macos' && (await this.resolveArgent(env))) available.push('argent');
+      if (available.length === 0) {
+        return {
+          grant: { driver: 'none' },
+          notice:
+            platform === 'macos'
+              ? 'hosting.agentDriver is auto, but agent-device is not installed on the hosting Mac.'
+              : 'hosting.agentDriver is auto, but neither agent-device nor argent is installed on the hosting Mac.',
+        };
       }
-      const existing = this.entries.get(app.session);
-      if (
-        existing &&
-        existing.grant.driver !== 'none' &&
-        existing.app.pid === app.pid &&
-        existing.app.bundleId === app.bundleId &&
-        existing.app.udid === app.udid &&
-        existing.app.serial === app.serial &&
-        existing.app.avdName === app.avdName
-      )
-        return this.access(app.session)!;
-      if (existing) await this.drop(app.session, false);
-      if (this.closed) return none();
-      let driver: HostedAgentDriver | null;
-      try {
-        driver = this.active ?? (await this.options.resolve());
-      } catch (error) {
-        return this.remember(app, none(this.reason(error)));
+      const primary = available.length === 1 ? (available[0] ?? 'agent-device') : 'auto';
+      return { grant: { driver: primary, drivers: available } };
+    }
+
+    if (setting === 'agent-device') {
+      if (await this.resolveAgentDevice(env)) {
+        return { grant: { driver: 'agent-device', drivers: ['agent-device'] } };
       }
-      if (!driver) return this.remember(app, none());
-      if (this.active !== driver) {
-        try {
-          await driver.start();
-        } catch (error) {
-          if (this.options.strictStop) {
-            this.active = driver;
-            await this.stopDriver();
-          }
-          return this.remember(app, none(this.reason(error)));
-        }
-        this.active = driver;
-        driver.onExit(() => void this.lost(driver));
+      return {
+        grant: { driver: 'none' },
+        notice:
+          'hosting.agentDriver is agent-device, but agent-device (0.21.30 or later) is not installed on the hosting Mac.',
+      };
+    }
+
+    if (setting === 'argent') {
+      if (platform === 'macos') {
+        return {
+          grant: { driver: 'none' },
+          notice:
+            "Hosted argent is not supported on macOS until Argent's macOS helper aligns with Stim's supervisor. Set hosting.agentDriver to auto or agent-device to drive hosted macOS apps.",
+        };
       }
-      try {
-        return this.remember(app, { grant: await this.issued(driver, app) });
-      } catch (error) {
-        if (this.live().length === 0) await this.stopDriver();
-        return this.remember(app, none(this.reason(error)));
+      if (await this.resolveArgent(env)) {
+        return { grant: { driver: 'argent', drivers: ['argent'] } };
       }
-    });
+      return {
+        grant: { driver: 'none' },
+        notice: 'hosting.agentDriver is argent, but @swmansion/argent is not installed on the hosting Mac.',
+      };
+    }
+
+    return {
+      grant: { driver: 'none' },
+      notice: `hosting.agentDriver names ${JSON.stringify(setting)}, which this stim-server does not support.`,
+    };
   }
 
-  private async issued(driver: HostedAgentDriver, app: HostedAgentApp): Promise<HostedAgentIssuedGrant> {
-    const grant = { ...(await driver.issue(app)), path: agentRoute(app.session) };
-    return this.options.tokenFor ? { ...grant, token: this.options.tokenFor(app.session) } : grant;
-  }
-
-  private remember(app: HostedAgentApp, access: AgentAccess): AgentAccess {
-    this.entries.set(app.session, {
-      app,
-      grant: access.grant,
-      digest: 'token' in access.grant ? digest(access.grant.token) : Buffer.alloc(0),
-      ...(access.notice ? { notice: access.notice } : {}),
-    });
+  /** Records a running hosted session so `app.launch` / `app.attach` can advertise its available agent drivers. */
+  async appRunning(session: string, platform: HostedAgentPlatform): Promise<AgentAccess> {
+    const access = await this.grantFor(platform);
+    this.sessions.set(session, access);
     return access;
   }
 
-  private reason(error: unknown): string {
-    if (isAgentDriverUnavailable(error)) return error.message;
-    process.stderr.write(`Hosted agent driver failed: ${(error as Error).message}\n`);
-    return 'Agent control failed to start on the hosting Mac. Check its server log.';
+  /** What `app.launch` and `app.attach` report for `session`; undefined before the app is recorded running. */
+  access(session: string): AgentAccess | undefined {
+    return this.sessions.get(session);
   }
 
-  appStopped(session: string, device?: string | { serial: string; avdName: string }): Promise<void> {
-    return this.serialize(async () => {
-      let child = this.devices.get(session);
-      if (!child && device && this.options.resolveDevice) {
-        const driver = await this.options.resolveDevice(
-          { session, ...(typeof device === 'string' ? { udid: device } : device) },
-          true,
-        );
-        if (driver) {
-          child = new HostedAgentHost({ ...this.options, resolveDevice: undefined, strictStop: true });
-          child.active = driver;
-          this.devices.set(session, child);
-        }
-      }
-      if (child) {
-        await child.close();
-        this.devices.delete(session);
-      } else await this.drop(session);
-      this.options.withdrawn?.(session);
-    });
-  }
+  /** Stops active child processes, cleans up temp artifacts and session agent daemon for `session`. */
+  async appStopped(session: string): Promise<void> {
+    this.sessions.delete(session);
+    this.options.presence?.forget(session);
 
-  private async drop(session: string, stopAfterLast = true): Promise<void> {
-    const entry = this.entries.get(session);
-    if (!entry) return;
-    this.entries.delete(session);
-    if (entry.grant.driver === 'none' || !this.active) return;
-    try {
-      await this.active.revoke(session);
-    } catch (error) {
-      process.stderr.write(`Hosted agent grant revoke failed: ${(error as Error).message}\n`);
+    const active = this.active.get(session);
+    if (active) {
+      const runs = [...active];
+      for (const run of runs) run.kill();
+      await Promise.allSettled(runs.map((run) => run.done));
+      this.active.delete(session);
     }
-    if (stopAfterLast && this.live().length === 0) await this.stopDriver();
-  }
 
-  private async stopDriver(): Promise<void> {
-    const driver = this.active;
-    if (!this.options.strictStop) this.active = null;
-    if (!driver) return;
-    try {
-      await driver.stop();
-      if (this.options.strictStop) this.active = null;
-    } catch (error) {
-      if (this.options.strictStop) throw error;
-      process.stderr.write(`Hosted agent driver did not stop cleanly: ${(error as Error).message}\n`);
+    const recording = this.recordings.get(session);
+    if (recording) {
+      this.recordings.delete(session);
+      rmSync(recording.tempPath, { force: true });
+    }
+
+    const area = this.area(session);
+    rmSync(join(area, 'agent-artifacts'), { recursive: true, force: true });
+
+    const stateDir = join(area, 'agent-device');
+    if (existsSync(join(stateDir, 'daemon.json'))) {
+      const bin = await this.resolveAgentDevice(this.options.env());
+      if (bin) {
+        const stopEnv: NodeJS.ProcessEnv = { ...this.options.env(), AGENT_DEVICE_STATE_DIR: stateDir };
+        delete stopEnv.AGENT_DEVICE_DAEMON_BASE_URL;
+        delete stopEnv.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
+        delete stopEnv.AGENT_DEVICE_CONFIG;
+        await this.spawnTracked(
+          session,
+          bin.command,
+          [...bin.args, 'daemon', 'stop', '--state-dir', stateDir],
+          stopEnv,
+          DAEMON_STOP_TIMEOUT_MS,
+        ).catch(() => undefined);
+      }
     }
   }
 
-  private lost(driver: HostedAgentDriver): Promise<void> {
-    return this.serialize(async () => {
-      if (this.active !== driver || this.closed) return;
-      const apps = this.live().map((entry) => entry.app);
-      const tokens = new Map(
-        this.live().flatMap((entry) => ('token' in entry.grant ? [[entry.app.session, entry.grant.token]] : [])),
-      );
-      if (this.options.strictStop)
-        for (const app of apps)
-          this.remember(app, none('Agent control is restarting. Reattach to obtain a new grant.'));
-      const delay = this.options.restartDelayMs ?? 1000;
-      const attempts = this.options.maxRestarts ?? 3;
-      let started = false;
-      await driver.stop().catch(() => undefined);
-      for (let attempt = 0; attempt < attempts && !started && !this.closed; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, delay * 2 ** attempt));
-        try {
-          await driver.start();
-          started = true;
-        } catch {
-          await driver.stop().catch(() => undefined);
-        }
-      }
-      if (!started) {
-        if (!this.options.strictStop) this.active = null;
-        for (const app of apps)
-          this.remember(app, none('Agent control stopped: its daemon exited and could not be restarted.'));
+  private checkDriverPermission(driver: BuiltinAgentDriver): HostedAgentRefusal | null {
+    const setting = this.options.setting();
+    if (setting === undefined || setting === 'none') {
+      return {
+        code: 'STIM_HOSTING_REFUSED',
+        message: 'Hosted agent control is disabled on this Mac (hosting.agentDriver is none).',
+        remedy: `On the hosting Mac, run \`stim settings set hosting.agentDriver auto\` (or \`${driver}\`).`,
+      };
+    }
+    if (setting === 'auto' || setting === driver) return null;
+    return {
+      code: 'STIM_HOSTING_REFUSED',
+      message: `This hosting Mac allows only hosting.agentDriver=${String(setting)}, not ${driver}.`,
+      remedy: `Use \`stim ${String(setting)}\` or set \`hosting.agentDriver\` to \`auto\` or \`${driver}\` on the hosting Mac.`,
+    };
+  }
+
+  private spawnTracked(
+    session: string,
+    command: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<ChildExit> {
+    const maxOutputBytes = this.options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+    return new Promise<ChildExit>((resolve) => {
+      if (this.closed || signal?.aborted) {
+        resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', timedOut: false, aborted: true });
         return;
       }
-      if (this.closed) return;
-      for (const app of apps) {
-        try {
-          const grant = await this.issued(driver, app);
-          const token = this.options.strictStop ? tokens.get(app.session) : undefined;
-          this.remember(app, { grant: token && 'token' in grant ? { ...grant, token } : grant });
-        } catch (error) {
-          this.remember(app, none(this.reason(error)));
-        }
-      }
-      if (this.live().length === 0) await this.stopDriver();
-    });
-  }
 
-  /** The client whose agent grant is live for `session`, or undefined. */
-  holder(session: string): string | undefined {
-    const child = this.devices.get(session);
-    if (child) return child.holder(session);
-    const entry = this.entries.get(session);
-    return entry && entry.grant.driver !== 'none' ? entry.app.client : undefined;
-  }
-
-  /** Agent control needs the session's token; `approved` also checks where the request came from. */
-  authorize(session: string, token: string | null, from: AgentPeer = { node: null }): 'ok' | 'unknown' | 'forbidden' {
-    const child = this.devices.get(session);
-    if (child) return child.authorize(session, token, from);
-    const entry = this.entries.get(session);
-    if (!entry || entry.grant.driver === 'none') return 'unknown';
-    if (!token || !this.options.approved(entry.app.client, from)) return 'forbidden';
-    const presented = digest(token);
-    return presented.length === entry.digest.length && timingSafeEqual(presented, entry.digest) ? 'ok' : 'forbidden';
-  }
-
-  forward(
-    session: string,
-    token: string | null,
-    request: IncomingMessage,
-    response: ServerResponse,
-    from: AgentPeer = { node: null },
-  ): 'ok' | 'unknown' | 'forbidden' {
-    const child = this.devices.get(session);
-    if (child) return child.forward(session, token, request, response, from);
-    const verdict = this.authorize(session, token, from);
-    if (verdict === 'ok')
-      proxy(this.active, session, request, response).catch(() => {
-        if (response.headersSent) response.destroy();
-        else response.writeHead(500, { 'content-type': 'text/plain' }).end('Agent control failed.\n');
-      });
-    else if (verdict === 'unknown' && request.method === 'POST' && /\/rpc(?:\?|$)/.test(request.url ?? ''))
-      response.writeHead(404, { 'content-type': 'application/json' }).end(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: null,
-          error: {
-            code: -32000,
-            message: UNKNOWN_SESSION,
-            data: {
-              code: 'SESSION_NOT_FOUND',
-              message: UNKNOWN_SESSION,
-              hint: 'Rerun `stim ios|android --remote <machine>` to start a hosted session, then use the remote config it prints.',
-              retriable: false,
-            },
-          },
-        }),
-      );
-    else
-      response
-        .writeHead(verdict === 'unknown' ? 404 : 403, { 'content-type': 'text/plain' })
-        .end(
-          verdict === 'unknown'
-            ? 'Not found.\n'
-            : 'node' in from && from.node === null
-              ? 'Forbidden. The server could not identify the requesting tailnet node.\n'
-              : 'client' in from && !this.options.approved(from.client, from)
-                ? 'Forbidden. This machine no longer has device-host approval on the host.\n'
-                : 'Forbidden.\n',
-        );
-    return verdict;
-  }
-
-  /**
-   * Stops every driver. A session in `keep` keeps its lease directories on disk, so a server that resumes the
-   * session can issue the same grant again; every other session is revoked.
-   */
-  close({ keep }: { keep?: ReadonlySet<string> } = {}): Promise<void> {
-    this.closed = true;
-    return this.serialize(async () => {
-      const children = [...this.devices.entries()];
-      const results = await Promise.allSettled(
-        children.map(([session, child]) => child.close({ keep: keep?.has(session) ? new Set([session]) : undefined })),
-      );
-      const failures: unknown[] = [];
-      for (const [index, result] of results.entries()) {
-        if (result.status === 'fulfilled') this.devices.delete(children[index]![0]);
-        else failures.push(result.reason);
-      }
-      const sessions = [...this.entries.keys()].filter((session) => !keep?.has(session));
-      for (const session of sessions) await this.drop(session, false);
+      let child: ChildProcess;
       try {
-        await this.stopDriver();
+        child = spawn(command, args, {
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32',
+        });
       } catch (error) {
-        failures.push(error);
+        const message = error instanceof Error ? error.message : String(error);
+        resolve({ code: 127, signal: null, stdout: '', stderr: `${message}\n`, timedOut: false, aborted: false });
+        return;
       }
-      if (failures.length)
-        throw new AggregateError(
-          failures,
-          `Hosted agent drivers did not stop cleanly: ${failures.map((error) => (error as Error).message).join('; ')}`,
-        );
+
+      let settled = false;
+      let timedOut = false;
+      let aborted = false;
+      let killTimer: NodeJS.Timeout | undefined;
+      let forceKillTimer: NodeJS.Timeout | undefined;
+      let outBytes = 0;
+      const outChunks: Buffer[] = [];
+      const errChunks: Buffer[] = [];
+
+      const stopChild = () => {
+        if (settled) return;
+        killProcessGroup(child, 'SIGTERM');
+        forceKillTimer ??= setTimeout(() => killProcessGroup(child, 'SIGKILL'), KILL_GRACE_MS);
+        forceKillTimer.unref();
+      };
+
+      const onAbort = () => {
+        aborted = true;
+        stopChild();
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      killTimer = setTimeout(() => {
+        timedOut = true;
+        stopChild();
+      }, timeoutMs);
+      killTimer.unref();
+
+      let resolveDone: () => void = noop;
+      const done = new Promise<void>((r) => {
+        resolveDone = r;
+      });
+      const entry: ActiveRun = { kill: onAbort, done };
+      let set = this.active.get(session);
+      if (!set) {
+        set = new Set();
+        this.active.set(session, set);
+      }
+      set.add(entry);
+
+      const finish = (code: number | null, exitSignal: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(killTimer);
+        clearTimeout(forceKillTimer);
+        signal?.removeEventListener('abort', onAbort);
+        const current = this.active.get(session);
+        current?.delete(entry);
+        if (current && current.size === 0) this.active.delete(session);
+        resolveDone();
+        resolve({
+          code,
+          signal: exitSignal,
+          stdout: Buffer.concat(outChunks).toString('utf8'),
+          stderr: Buffer.concat(errChunks).toString('utf8'),
+          timedOut,
+          aborted,
+        });
+      };
+
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (outBytes >= maxOutputBytes) return;
+        const take = chunk.subarray(0, Math.max(0, maxOutputBytes - outBytes));
+        outBytes += take.length;
+        outChunks.push(take);
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        if (outBytes >= maxOutputBytes) return;
+        const take = chunk.subarray(0, Math.max(0, maxOutputBytes - outBytes));
+        outBytes += take.length;
+        errChunks.push(take);
+      });
+      child.once('error', (error) => {
+        errChunks.push(Buffer.from(`${error.message}\n`, 'utf8'));
+        finish(127, null);
+      });
+      child.once('close', (code, exitSignal) => finish(code, exitSignal));
     });
+  }
+
+  private readArtifact(
+    tempPath: string,
+    ext: string,
+  ): { artifact: { base64: string; bytes: number; ext: string } } | { refusal: HostedAgentRefusal } | null {
+    if (!existsSync(tempPath)) return null;
+    const maxBytes = this.options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
+    try {
+      const stat = statSync(tempPath);
+      if (!stat.isFile()) return null;
+      if (stat.size > maxBytes) {
+        const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+        return {
+          refusal: {
+            code: 'STIM_ARTIFACT_TOO_LARGE',
+            message: `The captured artifact (${stat.size} bytes) exceeds the ${limitMb} MiB RPC transfer limit.`,
+            remedy: 'Capture a shorter recording or smaller screenshot.',
+          },
+        };
+      }
+      const bytes = readFileSync(tempPath);
+      return { artifact: { base64: bytes.toString('base64'), bytes: bytes.length, ext } };
+    } finally {
+      rmSync(tempPath, { force: true });
+    }
+  }
+
+  /** Validates and executes one `device-host.agent.exec` command on the verified hosted target. */
+  async exec(input: HostedAgentExecInput): Promise<HostedAgentExecResult> {
+    if (this.closed) {
+      return refusedResult({
+        code: 'STIM_HOSTING_REFUSED',
+        message: 'stim-server is closing.',
+        remedy: 'Retry once stim-server is running again.',
+      });
+    }
+
+    const permissionRefusal = this.checkDriverPermission(input.driver);
+    if (permissionRefusal) return refusedResult(permissionRefusal);
+
+    const hostEnv = this.options.env();
+    const timeoutMs = Math.min(
+      Math.max(input.timeoutMs ?? this.options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS, 1000),
+      MAX_TIMEOUT_MS,
+    );
+    const area = this.area(input.target.session);
+    const artifactsDir = join(area, 'agent-artifacts');
+    const artifactPath = (kind: 'screenshot' | 'recording', ext: string): string => {
+      mkdirSync(artifactsDir, { recursive: true, mode: 0o700 });
+      return join(artifactsDir, `${kind}-${randomUUID()}${ext}`);
+    };
+    const existingRecording = this.recordings.get(input.target.session) ?? null;
+
+    if (input.driver === 'agent-device') {
+      const { planHostedAgentDevice, REOPENABLE_COMMANDS } = await import('@stim-cli/agent-driver-agent-device/plan');
+      const planned = planHostedAgentDevice(input.target, input.args, {
+        artifactPath,
+        artifactExt: input.artifactExt,
+        activeRecording: existingRecording?.driver === 'agent-device' ? existingRecording : null,
+      });
+      if ('refusal' in planned) return refusedResult(planned.refusal);
+
+      const bin = await this.resolveAgentDevice(hostEnv);
+      if (!bin) {
+        return refusedResult({
+          code: 'STIM_NO_DEVICE',
+          message: 'agent-device (0.21.30 or later) is not installed on the hosting Mac.',
+          remedy: 'Install it on the hosting Mac: npm install --global --prefix "$HOME/.local" agent-device',
+        });
+      }
+
+      const stateDir = join(area, 'agent-device');
+      mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+      const childEnv: NodeJS.ProcessEnv = {
+        ...hostEnv,
+        AGENT_DEVICE_STATE_DIR: stateDir,
+        AGENT_DEVICE_MACOS_APP_BACKEND: 'native',
+      };
+      delete childEnv.AGENT_DEVICE_DAEMON_BASE_URL;
+      delete childEnv.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
+      delete childEnv.AGENT_DEVICE_CONFIG;
+
+      if (input.target.platform === 'ios' || input.target.platform === 'android') {
+        const policyPath = join(stateDir, 'policy.json');
+        writeFileSync(policyPath, `${JSON.stringify(devicePolicy(input.target))}\n`, { mode: 0o600 });
+        childEnv.AGENT_DEVICE_DAEMON_POLICY = policyPath;
+      }
+
+      this.options.presence?.recordAction(input.target.session, planned.command, 'start');
+      let exit: ChildExit;
+      try {
+        exit = await this.spawnTracked(
+          input.target.session,
+          bin.command,
+          [...bin.args, ...planned.args],
+          childEnv,
+          timeoutMs,
+          input.signal,
+        );
+        if (
+          !exit.aborted &&
+          !exit.timedOut &&
+          exit.signal === null &&
+          exit.code !== 0 &&
+          input.target.bundleId &&
+          REOPENABLE_COMMANDS.has(planned.command) &&
+          SESSION_LOST.test(`${exit.stdout}${exit.stderr}`)
+        ) {
+          const openArgs =
+            input.target.platform === 'ios'
+              ? [
+                  'open',
+                  input.target.bundleId,
+                  '--platform',
+                  'ios',
+                  '--udid',
+                  input.target.udid,
+                  '--session',
+                  planned.sessionName,
+                ]
+              : input.target.platform === 'android'
+                ? [
+                    'open',
+                    input.target.bundleId,
+                    '--platform',
+                    'android',
+                    '--serial',
+                    input.target.serial,
+                    '--session',
+                    planned.sessionName,
+                  ]
+                : [
+                    'open',
+                    input.target.bundleId,
+                    '--platform',
+                    'macos',
+                    '--surface',
+                    'app',
+                    '--session',
+                    planned.sessionName,
+                  ];
+          const reopened = await this.spawnTracked(
+            input.target.session,
+            bin.command,
+            [...bin.args, ...openArgs],
+            { ...childEnv, AGENT_DEVICE_RELAUNCH: 'false' },
+            timeoutMs,
+            input.signal,
+          );
+          if (reopened.code === 0 && reopened.signal === null) {
+            exit = await this.spawnTracked(
+              input.target.session,
+              bin.command,
+              [...bin.args, ...planned.args],
+              childEnv,
+              timeoutMs,
+              input.signal,
+            );
+          }
+        }
+      } finally {
+        this.options.presence?.recordAction(input.target.session, planned.command, 'end');
+      }
+
+      if (planned.command === 'snapshot' && exit.code === 0 && exit.stdout) {
+        this.options.presence?.observeSnapshot(input.target.session, exit.stdout);
+      }
+
+      return this.finalizeResult(input.target.session, 'agent-device', exit, planned.artifactOp);
+    }
+
+    // driver === 'argent'
+    const { planHostedArgent } = await import('@stim-cli/agent-driver-argent/plan');
+    const planned = planHostedArgent(input.target, input.args, {
+      artifactPath,
+      artifactExt: input.artifactExt,
+      activeRecording: existingRecording?.driver === 'argent' ? existingRecording : null,
+    });
+    if ('refusal' in planned) return refusedResult(planned.refusal);
+
+    const bin = await this.resolveArgent(hostEnv);
+    if (!bin) {
+      return refusedResult({
+        code: 'STIM_NO_DEVICE',
+        message: 'Argent (`@swmansion/argent`) is not installed on the hosting Mac.',
+        remedy: 'Install it on the hosting Mac: npm install --global @swmansion/argent',
+      });
+    }
+
+    const argentHome = join(area, 'argent');
+    mkdirSync(argentHome, { recursive: true, mode: 0o700 });
+    const remoteFile = await argentHomeHasRemoteLink(argentHome);
+    if (remoteFile) {
+      return refusedResult({
+        code: 'STIM_BAD_ARG',
+        message: `Hosted argent cannot run while ${remoteFile} in the session Argent home points to a remote tool-server.`,
+        remedy: 'Remove the remote Argent link on the hosting Mac and retry.',
+      });
+    }
+
+    const childEnv: NodeJS.ProcessEnv = {
+      ...hostEnv,
+      ARGENT_HOME_DIR: argentHome,
+      ARGENT_UDID: planned.deviceId,
+      ARGENT_ALLOWED_DEVICES: planned.deviceId,
+    };
+    delete childEnv.ARGENT_TOOLS_URL;
+    if (input.target.platform === 'ios') {
+      childEnv.ARGENT_SIMULATOR_WATCH_UDIDS = planned.deviceId;
+    } else if (input.target.platform === 'android') {
+      const adbPort = loopbackAdbPort(hostEnv);
+      childEnv.ANDROID_ADB_SERVER_ADDRESS = '127.0.0.1';
+      childEnv.ANDROID_ADB_SERVER_PORT = String(adbPort);
+      delete childEnv.ADB_SERVER_SOCKET;
+    }
+
+    this.options.presence?.recordAction(input.target.session, planned.tool, 'start');
+    let exit: ChildExit | undefined;
+    try {
+      exit = await this.spawnTracked(
+        input.target.session,
+        bin.command,
+        [...bin.args, ...planned.args],
+        childEnv,
+        timeoutMs,
+        input.signal,
+      );
+    } finally {
+      const failed = !exit || exit.code !== 0 || exit.signal !== null;
+      this.options.presence?.recordAction(
+        input.target.session,
+        planned.tool,
+        'end',
+        !failed && planned.gesture ? planned.gesture : undefined,
+      );
+    }
+
+    return this.finalizeResult(input.target.session, 'argent', exit, planned.artifactOp);
+  }
+
+  private finalizeResult(
+    session: string,
+    driver: BuiltinAgentDriver,
+    exit: ChildExit,
+    artifactOp: { kind: 'screenshot' | 'record-start' | 'record-stop'; tempPath: string; ext: string } | null,
+  ): HostedAgentExecResult {
+    const base: HostedAgentExecResult = {
+      code: exit.code,
+      signal: exit.signal,
+      stdout: exit.stdout,
+      stderr: exit.timedOut
+        ? `${exit.stderr}${exit.stderr && !exit.stderr.endsWith('\n') ? '\n' : ''}Hosted ${driver} command timed out.\n`
+        : exit.stderr,
+    };
+
+    if (!artifactOp) return base;
+
+    if (artifactOp.kind === 'screenshot') {
+      if (exit.code === 0 && exit.signal === null) {
+        const read = this.readArtifact(artifactOp.tempPath, artifactOp.ext);
+        if (read && 'refusal' in read) return { ...base, code: 1, refusal: read.refusal };
+        if (read && 'artifact' in read) return { ...base, artifact: read.artifact };
+      } else {
+        rmSync(artifactOp.tempPath, { force: true });
+      }
+      return base;
+    }
+
+    if (artifactOp.kind === 'record-start') {
+      if (exit.code === 0 && exit.signal === null) {
+        this.recordings.set(session, { driver, tempPath: artifactOp.tempPath, ext: artifactOp.ext });
+      } else {
+        rmSync(artifactOp.tempPath, { force: true });
+      }
+      return base;
+    }
+
+    // record-stop
+    this.recordings.delete(session);
+    if (exit.code === 0 && exit.signal === null) {
+      const read = this.readArtifact(artifactOp.tempPath, artifactOp.ext);
+      if (read && 'refusal' in read) return { ...base, code: 1, refusal: read.refusal };
+      if (read && 'artifact' in read) return { ...base, artifact: read.artifact };
+    } else {
+      rmSync(artifactOp.tempPath, { force: true });
+    }
+    return base;
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    const sessions = new Set<string>([...this.sessions.keys(), ...this.active.keys(), ...this.recordings.keys()]);
+    await Promise.allSettled([...sessions].map((session) => this.appStopped(session)));
   }
 }

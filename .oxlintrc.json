@@ -146,6 +146,8 @@
                   "!@stim-cli/agent-driver/**",
                   "!@stim-cli/agent-driver-agent-device",
                   "!@stim-cli/agent-driver-agent-device/**",
+                  "!@stim-cli/agent-driver-argent",
+                  "!@stim-cli/agent-driver-argent/**",
                   "!@stim-cli/core",
                   "!@stim-cli/core/**",
                   "!@stim-cli/transport",
@@ -176,7 +178,13 @@
       "rules": {
         "stim/static-imports": [
           "error",
-          { "modules": ["@stim-cli/transport-tailscale", "@stim-cli/agent-driver-agent-device"] }
+          {
+            "modules": [
+              "@stim-cli/transport-tailscale",
+              "@stim-cli/agent-driver-agent-device",
+              "@stim-cli/agent-driver-argent"
+            ]
+          }
         ]
       }
     },

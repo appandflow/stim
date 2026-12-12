@@ -64,6 +64,7 @@
   "dependencies": {
     "@stim-cli/agent-driver": "workspace:*",
     "@stim-cli/agent-driver-agent-device": "workspace:*",
+    "@stim-cli/agent-driver-argent": "workspace:*",
     "@stim-cli/core": "workspace:*",
     "@stim-cli/transport": "workspace:*",
     "@stim-cli/transport-local": "workspace:*",

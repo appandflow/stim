@@ -95,7 +95,8 @@ import { adbPath } from './frame-helper.ts';
 import type { Methods, ProtocolError } from './protocol.ts';
 import { appDelivery, offerHostedApp, chunkHostedApp, changeHostedApp, handOverHostedApp } from './hosted-app.ts';
 import { pruneHostedApps } from './prune-hosted-apps.ts';
-import type { HostedAgentHost } from './agent-driver.ts';
+import type { HostedAgentTarget } from '@stim-cli/agent-driver';
+import type { HostedAgentExecutor } from './agent-driver.ts';
 import { signalChild } from './stim-command.ts';
 
 interface WorkerRun {
@@ -143,8 +144,8 @@ export interface DeviceHostOptions {
   allowed: (client: string) => boolean;
   /** Whether `client` has an authenticated connection now; without it no client counts as gone. */
   connected?: (client: string) => boolean;
-  /** Issues and revokes session-scoped agent control for installed hosted apps. */
-  agents: Pick<HostedAgentHost, 'appRunning' | 'appStopped' | 'access'>;
+  /** Tracks hosted agent availability and executes session-scoped agent commands. */
+  agents: Pick<HostedAgentExecutor, 'appRunning' | 'appStopped' | 'access'>;
   /** Takes the native app a build on this machine retained under `handoff`, when `client` may have it, or says why not. */
   builtBundle?: (client: string, handoff: string, sha256: string) => { bundle: string; release: () => void } | string;
   limits?: Partial<DeviceHostLimits>;
@@ -1347,6 +1348,39 @@ export class DeviceHost {
     return { platform: 'ios', session: { ...record, device: record.device }, home, claim: owned.claim };
   }
 
+  agentTarget(client: string, session: string): HostedAgentTarget {
+    const view = this.viewTarget(client, session);
+    if (view.platform === 'macos') {
+      return {
+        platform: 'macos',
+        session: view.session.id,
+        bundleId: view.app.bundleId,
+        pid: view.app.app.pid,
+      };
+    }
+    let bundleId: string | undefined;
+    if (view.session.appAttempt) {
+      try {
+        bundleId = readHostedAppMetadata(view.session.id, view.session.appAttempt).bundleId;
+      } catch {}
+    }
+    if (view.platform === 'android') {
+      return {
+        platform: 'android',
+        session: view.session.id,
+        serial: view.session.device.serial,
+        avdName: view.session.device.avdName,
+        ...(bundleId ? { bundleId } : {}),
+      };
+    }
+    return {
+      platform: 'ios',
+      session: view.session.id,
+      udid: view.session.device.udid,
+      ...(bundleId ? { bundleId } : {}),
+    };
+  }
+
   bindView(client: string, session: string, close: () => Promise<void>): () => void {
     this.viewTarget(client, session);
     const owned = this.owned.get(session)!;
@@ -1713,18 +1747,7 @@ export class DeviceHost {
     };
     try {
       if (record.platform !== 'macos' || this.options.agents.access(record.id))
-        await this.stopAgent(
-          record.id,
-          record.platform !== 'macos',
-          record.platform === 'ios'
-            ? (record.device as HostedIosDevice | null)?.udid
-            : record.platform === 'android' && record.device
-              ? {
-                  serial: (record.device as HostedAndroidDevice).serial,
-                  avdName: (record.device as HostedAndroidDevice).avdName,
-                }
-              : undefined,
-        );
+        await this.stopAgent(record.id, record.platform !== 'macos');
       if (interrupted()) return;
       await this.closeView(owned);
       if (interrupted()) return;
@@ -1754,7 +1777,7 @@ export class DeviceHost {
         (record.platform !== 'macos' ||
           (typeof value.pid === 'number' && Number.isSafeInteger(value.pid) && value.pid > 0))
       )
-        await this.startAgent(record, attempt, value.pid as number);
+        await this.startAgent(record);
       if (interrupted() || this.closed || !this.options.allowed(record.client)) return;
       const app = changeHostedApp(record.id, attempt, (current) => {
         current.state = installed ? 'installed' : 'unknown';
@@ -1795,38 +1818,16 @@ export class DeviceHost {
     }
   }
 
-  private async startAgent(record: HostedDeviceSession, attempt: string, pid: number): Promise<void> {
+  private async startAgent(record: HostedDeviceSession): Promise<void> {
     try {
-      await this.options.agents.appRunning({
-        client: record.client,
-        session: record.id,
-        ...(record.platform === 'ios'
-          ? {
-              bundleId: readHostedAppMetadata(record.id, attempt).bundleId,
-              udid: (record.device as HostedIosDevice).udid,
-            }
-          : record.platform === 'android'
-            ? {
-                bundleId: readHostedAppMetadata(record.id, attempt).bundleId,
-                serial: (record.device as HostedAndroidDevice).serial,
-                avdName: (record.device as HostedAndroidDevice).avdName,
-              }
-            : {
-                bundleId: hostedMacosBundleId(readHostedAppMetadata(record.id, attempt).bundleId, record.appSlot!),
-                pid,
-              }),
-      });
+      await this.options.agents.appRunning(record.id, record.platform);
     } catch (error) {
       process.stderr.write(`Hosted agent control did not start: ${(error as Error).message}\n`);
     }
   }
 
-  private stopAgent(
-    session: string,
-    strict = false,
-    device?: string | { serial: string; avdName: string },
-  ): Promise<void> {
-    return this.options.agents.appStopped(session, device).catch((error: unknown) => {
+  private stopAgent(session: string, strict = false): Promise<void> {
+    return this.options.agents.appStopped(session).catch((error: unknown) => {
       if (strict) throw error;
       process.stderr.write(`Hosted agent control did not stop: ${(error as Error).message}\n`);
     });
@@ -1925,18 +1926,7 @@ export class DeviceHost {
     const owned = this.acquire(record);
     if (owned.stopping) return;
     owned.stopGeneration = (owned.stopGeneration ?? 0) + 1;
-    const agentStop = this.stopAgent(
-      record.id,
-      record.platform !== 'macos',
-      record.platform === 'ios'
-        ? (record.device as HostedIosDevice | null)?.udid
-        : record.platform === 'android' && record.device
-          ? {
-              serial: (record.device as HostedAndroidDevice).serial,
-              avdName: (record.device as HostedAndroidDevice).avdName,
-            }
-          : undefined,
-    );
+    const agentStop = this.stopAgent(record.id, record.platform !== 'macos');
     void this.closeMetro(owned).catch((error: unknown) => this.failed(record.id, error));
     void this.closeView(owned).catch((error: unknown) => this.failed(record.id, error));
     this.change(record.id, (current) => {
@@ -2670,7 +2660,7 @@ export class DeviceHost {
       if (this.closed || attempt === undefined) return;
       if (record.metroPort !== undefined) await this.resumeMetro(record, owned, attempt);
       if (record.reverses !== undefined) await this.resumeReverses(record, owned);
-      if (!owned.stopping && !this.closed) await this.startAgent(record, attempt, 0);
+      if (!owned.stopping && !this.closed) await this.startAgent(record);
       process.stderr.write(`Hosted session ${record.id} resumed.\n`);
     } finally {
       if (!keep && !owned.stopping) this.release(snapshot.id, owned);
