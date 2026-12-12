@@ -86,6 +86,7 @@ export type BuildTarget =
       plugin?: BuildPluginPins;
     }
   | { platform: 'android'; native?: 'gradle'; local: AndroidToolchain; requires: AndroidRequirements }
+  | { platform: 'windows'; local: Pick<IosToolchain, 'compat' | 'stimBuild' | 'arch'> }
   | { platform: 'macos'; local: MacosToolchain; runsOnWorker?: true };
 
 const distDir = dirname(fileURLToPath(import.meta.url));
@@ -96,7 +97,7 @@ const distDir = dirname(fileURLToPath(import.meta.url));
  * build, because `@stim-cli/core` is a ranged dependency that can resolve newer than the installed `stim`.
  * `scripts/build-compat.json` records the files a change to which needs a bump or a recorded no-bump.
  */
-const STIM_BUILD_COMPAT = 16;
+const STIM_BUILD_COMPAT = 17;
 
 export function quiet(file: string, args: string[]): string | null {
   return getExecutor().runFileQuiet(file, args, { timeoutMs: 20_000 });
@@ -194,6 +195,10 @@ export interface MacosToolchain {
   arch: string;
   xcode: string | null;
   macosSdk: string | null;
+}
+
+export function windowsToolchain(): Extract<BuildTarget, { platform: 'windows' }>['local'] {
+  return { stimBuild: stimBuildDigest(distDir), compat: STIM_BUILD_COMPAT, arch: process.arch };
 }
 
 export function macosToolchain(): MacosToolchain {

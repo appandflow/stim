@@ -143,13 +143,19 @@ export function findPeer(status: unknown, name: string): TailnetPeer | 'missing'
 }
 
 /**
- * Whether `tailscale status` reports the peer a `remote.machines` entry names as running an OS other than macOS.
+ * Whether `tailscale status` reports the peer a `remote.machines` entry names as running an OS other than macOS or Windows.
  * Such a machine can build but never host simulators or emulators; an unknown OS counts as able to host.
  */
 export function cannotHost(status: unknown, entry: string): boolean {
   const parsed = parseMachine(entry);
   const peer = parsed?.transport === 'tailscale' ? findPeer(status, parsed.name) : 'missing';
-  return typeof peer === 'object' && peer.os !== undefined && peer.os !== 'macOS';
+  return (
+    typeof peer === 'object' &&
+    peer.os !== undefined &&
+    peer.os !== 'macOS' &&
+    peer.os !== 'windows' &&
+    peer.os !== 'Windows'
+  );
 }
 
 export interface Endpoint {

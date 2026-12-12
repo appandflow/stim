@@ -47,7 +47,7 @@ that may use it.
 | -------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
 | Mac            | iOS simulator Debug and Release, Exact iOS, Android debug and release, macOS SwiftPM Debug and Release | iOS simulators, Android emulators, macOS apps |
 | Linux (x86_64) | Android                                                                                                | No                                            |
-| Windows        | Android                                                                                                | No                                            |
+| Windows        | Android, Windows                                                                                       | Windows apps                                  |
 
 Physical-device builds, EAS and proxy runs, Android CAS compiler-cache builds,
 and runs with artifact caching turned off always build here. A machine without
@@ -57,7 +57,7 @@ Xcode, such as Linux, can still run
 ## Use the Desktop wizard
 
 1. In Stim Desktop, open **Settings > Connections > This machine uses > Add… > Build or Run Simulators There…**.
-2. Choose an online Tailscale peer. Select **Builds**, **Hosted simulators**, or both. Linux and Windows offer **Builds** only.
+2. Choose an online Tailscale peer. Select **Builds**, **Hosted simulators**, or both. Linux offers **Builds** only. Windows can also host Windows apps.
 3. Copy the setup command. A person at the worker runs it in Terminal and approves each capability.
 4. Review **Tools**, choose where new builds and devices run, then try the sample build.
 
@@ -212,14 +212,14 @@ Client and host each apply their own `maintenance.idleStopHours` (6 by default,
 
 ## Permissions
 
-| Approval      | What it allows                                                                                           |
-| ------------- | -------------------------------------------------------------------------------------------------------- |
-| `build`       | Compiling the requesting machine's project as the worker's user.                                         |
-| `device-host` | Running the client's app on its own hosted simulator, emulator or macOS app. A macOS app is unsandboxed. |
-| `read`        | Viewing workspaces, logs and device screens, including workspace text diffs.                             |
-| `control`     | Device input, clipboard reads and Reload/Stop for a paired viewer.                                       |
-| `test`        | A separate record that can authorize managed worker updates.                                             |
-| `settings`    | Writing the worker's machine settings, except gate and sensitive ones.                                   |
+| Approval      | What it allows                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `build`       | Compiling the requesting machine's project as the worker's user.                                                              |
+| `device-host` | Running the client's app on its own hosted simulator, emulator, macOS app or Windows app. Desktop apps run without a sandbox. |
+| `read`        | Viewing workspaces, logs and device screens, including workspace text diffs.                                                  |
+| `control`     | Device input, clipboard reads and Reload/Stop for a paired viewer.                                                            |
+| `test`        | A separate record that can authorize managed worker updates.                                                                  |
+| `settings`    | Writing the worker's machine settings, except gate and sensitive ones.                                                        |
 
 Each approval is separate. Pairing a phone or a viewer never grants `build`,
 `device-host`, `test` or `settings`.
@@ -379,8 +379,24 @@ Stim does not host emulators on Linux.
 
 ## Windows worker
 
-A Windows machine takes Android builds only. Install Node 22.12.0 or later,
-Tailscale, JDK 17 and the Android SDK, then run, without administrator rights:
+Install Node 22.12.0 or later and Tailscale. For Windows apps, install the
+project's .NET SDK, Cargo or custom build tools on the worker's PATH. Run
+`stim remote add win` on the client and follow the setup instructions on the
+worker. Grant `build` to compile and `device-host` to launch. Hosted apps run
+as the Windows user without a sandbox. Only approve clients you trust.
+
+```bash
+stim windows --remote win --remote-build win
+stim windows --remote auto --remote-build auto
+```
+
+The two machines can differ. On Windows you can build remotely and run
+locally. On macOS and Linux both steps require Windows workers. Set
+`windows.remote` in `.stim.json` to choose a default host. Use `stim stop`
+before switching hosts.
+
+For Android builds, install JDK 17 and the Android SDK, then run without
+administrator rights:
 
 ```powershell
 npm install --global stim@latest

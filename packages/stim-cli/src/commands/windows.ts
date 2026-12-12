@@ -15,10 +15,7 @@ import {
 } from '../engine/build-progress.ts';
 import { acquireBuildSlot, releaseBuildSlot } from '../engine/build-slots.ts';
 import { runCancellationSignal, withNativeBuildRun } from '../engine/native-run.ts';
-import { operationState, withDrainingCancellation } from '../engine/operation-state.ts';
-import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
-import { getExecutor, spawnWindowsJob } from '../exec.ts';
 import {
   resolveWindowsAppPlan,
   resolveWindowsConfiguration,
@@ -26,10 +23,7 @@ import {
   windowsConfigurationLabel,
   type WindowsAppPlan,
 } from '../integrations/windows-project.ts';
-import { createNdjsonWriter, logLines } from '../ndjson.ts';
-import { clearClaimChild, markClaimChildPending } from '../ownership-claim.ts';
-import { sameProcessRecord } from '../process-identity.ts';
-import { spawnEntry } from '../spawn-entry.ts';
+import { createNdjsonWriter } from '../ndjson.ts';
 import { upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { ensureWorkspaceStorageAsync, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { findProjectRoot, NO_PROJECT_REFUSAL, noProjectRefusal } from '../workspace/project.ts';
@@ -40,10 +34,13 @@ import {
   SETTING_SHAPE_REMEDY,
 } from '../workspace/settings.ts';
 import { recordWorkspaceUseAsync, writeWorkspaceStateAsync } from '../workspace/workspace-state.ts';
-import { enforcePhase1WindowsBuildPlacement, planWindows, refuseWindowsDeviceBackend } from '../windows/plan.ts';
-import { waitForWindowsRegistration } from '../windows/registration.ts';
+import { windowsHost, placeHostedWindows } from '../device-host/hosted-windows.ts';
+import { launchWindowsApp } from '../windows/launch.ts';
+import { offloadWindows } from '../windows/offload.ts';
+import { planWindows, refuseWindowsDeviceBackend, windowsRemote } from '../windows/plan.ts';
+import { runWindowsBuildStep } from '../windows/build-step.ts';
 import { requiredWindowsRecord, windowsDir, windowsProcess } from '../windows/state.ts';
-import { stopWindowsAppHeld, stopWindowsProcesses, WINDOWS_SUPERVISOR_EXIT_MS } from '../windows/stop.ts';
+import { stopWindowsAppHeld } from '../windows/stop.ts';
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
@@ -53,139 +50,6 @@ function errorCodeOf(error: unknown): string | undefined {
   return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
     ? error.code
     : undefined;
-}
-
-function unconfirmedDrainError(context: StimContext, cause?: unknown): WorkspaceProcessCleanupError {
-  const claims = [...operationState(context).declaring];
-  for (const claim of claims) {
-    try {
-      markClaimChildPending(claim);
-    } catch {}
-  }
-  return new WorkspaceProcessCleanupError(
-    claims,
-    'Windows build process tree did not confirm drain.',
-    'Wait for any remaining compiler processes to exit and retry `stim windows`.',
-    cause instanceof Error ? cause : undefined,
-    false,
-  );
-}
-
-async function runBuildStep(
-  context: StimContext,
-  signal: AbortSignal,
-  root: string,
-  command: string[],
-  logFile: string,
-  note: (line: string) => void,
-): Promise<void> {
-  return withDrainingCancellation(context, signal, async () => {
-    const writer = createNdjsonWriter(logFile, { maxBytes: LOG_ROTATE_BYTES });
-    const [file, ...args] = command;
-    if (!file) {
-      writer.close();
-      throw new Error('Windows build command is empty.');
-    }
-    const spawnOpts = {
-      cwd: root,
-      stdio: ['ignore', 'pipe', 'pipe'] as const,
-      env: { ...context.env },
-    };
-    const jobBox: { current: ReturnType<typeof spawnWindowsJob> } = { current: null };
-    let resolveDrained!: () => void;
-    let rejectDrained!: (error: unknown) => void;
-    const drainedPromise = new Promise<void>((resolve, reject) => {
-      resolveDrained = resolve;
-      rejectDrained = reject;
-    });
-    void drainedPromise.catch(() => {});
-    let child: ReturnType<ReturnType<typeof getExecutor>['spawn']>;
-    try {
-      child = spawnDeclared(
-        context,
-        () => {
-          jobBox.current = spawnWindowsJob(file, args, { ...spawnOpts, stdio: ['ignore', 'pipe', 'pipe'] });
-          return jobBox.current
-            ? jobBox.current.child
-            : getExecutor().spawn(file, args, { ...spawnOpts, stdio: ['ignore', 'pipe', 'pipe'] });
-        },
-        { until: drainedPromise, forwardInterrupt: false },
-      );
-    } catch (error) {
-      jobBox.current?.cleanup();
-      writer.close();
-      throw error;
-    }
-    const winJob = jobBox.current;
-    let abortTimer: ReturnType<typeof setTimeout> | undefined;
-    const onAbort = () => {
-      if (winJob) winJob.cancel();
-      else if (child.pid) {
-        try {
-          process.kill(child.pid, 'SIGTERM');
-        } catch {}
-      }
-      abortTimer = setTimeout(
-        () => {
-          if (child.pid) {
-            try {
-              process.kill(child.pid, 'SIGKILL');
-            } catch {}
-          }
-        },
-        winJob ? winJob.drainBudgetMs : 5000,
-      );
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    if (signal.aborted) onAbort();
-    let drained = false;
-    try {
-      if (child.stdout)
-        logLines(child.stdout, (line) => writer.write({ src: 'build', platform: 'windows', level: 'info', msg: line }));
-      if (child.stderr)
-        logLines(child.stderr, (line) => writer.write({ src: 'build', platform: 'windows', level: 'warn', msg: line }));
-      const code = await new Promise<number | null>((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', (exitCode) => resolve(exitCode));
-      });
-      drained = !winJob || winJob.drained();
-      if (!drained) {
-        const drainError = unconfirmedDrainError(context);
-        rejectDrained(drainError);
-        throw drainError;
-      }
-      winJob?.cleanup();
-      resolveDrained();
-      if (signal.aborted) {
-        throw Object.assign(new Error('Windows build cancelled.'), {
-          code: 'STIM_CANCELLED',
-          remedy: 'Re-run `stim windows` when ready.',
-        });
-      }
-      if (code !== 0) {
-        note(`Build failed (${command.join(' ')}); see stim logs --source build.`);
-        throw new Error(`Windows build exited with code ${code ?? 'unknown'}.`);
-      }
-    } catch (error) {
-      if (!drained) {
-        const settled = !winJob || winJob.drained();
-        if (settled) {
-          winJob?.cleanup();
-          resolveDrained();
-        } else {
-          const cleanupError =
-            error instanceof WorkspaceProcessCleanupError ? error : unconfirmedDrainError(context, error);
-          rejectDrained(cleanupError);
-          throw cleanupError;
-        }
-      }
-      throw error;
-    } finally {
-      clearTimeout(abortTimer);
-      signal.removeEventListener('abort', onAbort);
-      writer.close();
-    }
-  });
 }
 
 async function buildAndStageWindowsApp({
@@ -218,21 +82,29 @@ async function buildAndStageWindowsApp({
   let slot: Awaited<ReturnType<typeof acquireBuildSlot>> | undefined;
   let retainSlot = false;
   try {
-    slot = await acquireBuildSlot({
-      context,
-      signal,
-      automatic: automaticBuild(build.buildMachine ?? 'local'),
-      root,
-      logFile: buildLogFile,
-      out: note,
-      waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
-    });
-    note(phaseLine('Building', `${plan.product} (${configLabel})`));
-    progress.step('compile');
-    await runBuildStep(context, signal, root, plan.buildCommand, buildLogFile, note);
-    const stagedExe = stageWindowsApp(root, plan.executable, appDir);
+    const writer = createNdjsonWriter(buildLogFile, { maxBytes: LOG_ROTATE_BYTES });
+    try {
+      const staged = await offloadWindows(root, plan, appDir, build, writer, progress, note, signal);
+      if (staged) record.executable = staged;
+      else {
+        slot = await acquireBuildSlot({
+          context,
+          signal,
+          automatic: automaticBuild(build.buildMachine ?? 'local'),
+          root,
+          logFile: buildLogFile,
+          out: note,
+          waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
+        });
+        note(phaseLine('Building', `${plan.product} (${configLabel})`));
+        progress.step('compile');
+        await runWindowsBuildStep(context, signal, root, plan.buildCommand, writer, note);
+        record.executable = stageWindowsApp(root, plan.executable, appDir);
+      }
+    } finally {
+      writer.close();
+    }
     const durationMs = Date.now() - buildStart;
-    record.executable = stagedExe;
     record.build = {
       ...build,
       state: 'ok',
@@ -252,6 +124,8 @@ async function buildAndStageWindowsApp({
       startedAt,
       buildMachine: build.buildMachine,
       builtOn: build.builtOn,
+      offloadedTo: build.offloadedTo,
+      offloadFallback: build.offloadFallback,
     });
   } catch (error) {
     if (
@@ -291,6 +165,8 @@ async function buildAndStageWindowsApp({
       startedAt,
       buildMachine: build.buildMachine,
       builtOn: build.builtOn,
+      offloadedTo: build.offloadedTo,
+      offloadFallback: build.offloadFallback,
       ledger: { message },
     });
     throw error;
@@ -319,35 +195,20 @@ export async function runWindows(
   if (shape) throw new Error(`${shape} ${SETTING_SHAPE_REMEDY}`);
   const selected = resolveBuildPlacement(buildMachineFlag);
   if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
-  enforcePhase1WindowsBuildPlacement(selected.selected);
   const configuredRemote = settingValueAt(settings, 'windows.remote');
-  const requestedRemote = remoteFlag ?? (typeof configuredRemote === 'string' ? configuredRemote : undefined);
-  refuseWindowsDeviceBackend(requestedRemote);
+  const remote = windowsRemote(remoteFlag ?? configuredRemote, buildMachineFlag, selected.selected);
   const plan = resolveWindowsAppPlan(root, settings, configuration);
 
-  if (requestedRemote && requestedRemote !== 'local') {
+  if (process.platform !== 'win32' && (!remote || remote === 'local' || selected.selected === 'local')) {
     throw Object.assign(
-      new Error(
-        `Hosted Windows execution on "${requestedRemote}" is not yet enabled on this worker. Run stim windows locally on a Windows host, or wait for hosted Windows device-host support.`,
-      ),
+      new Error('stim windows local runs require Windows. Use --remote with a Windows host and enable remote builds.'),
       {
         code: 'STIM_UNSUPPORTED',
-        remedy: 'Run stim windows on a Windows machine with .NET or Cargo installed.',
+        remedy: 'Run stim windows --remote auto --remote-build auto or inspect the plan with --plan --json.',
       },
     );
   }
-  if (process.platform !== 'win32') {
-    throw Object.assign(
-      new Error(
-        'stim windows local runs require Windows. Configure a remote Windows machine with `stim remote add` once hosted Windows sessions are enabled, or run `stim windows --plan` to inspect the resolved plan.',
-      ),
-      {
-        code: 'STIM_UNSUPPORTED',
-        remedy: 'Run `stim windows --plan --json` off Windows, or run `stim windows` on a Windows host.',
-      },
-    );
-  }
-  if (!validHostedAppArguments(plan.arguments)) {
+  if (remote && remote !== 'local' && !validHostedAppArguments(plan.arguments)) {
     throw new Error('windows.arguments is too large or contains NUL/line breaks.');
   }
 
@@ -365,7 +226,10 @@ export async function runWindows(
         'windows-launch',
         async () => {
           const previous = requiredWindowsRecord(root);
-          if (!previous?.host) await stopWindowsAppHeld(root, context);
+          const machine = await windowsHost(root, remote, selected.selected, buildSignal);
+          if (previous?.host && previous.host.machine !== machine)
+            throw new Error(`This Windows app runs on ${previous.host.machine}. Run stim stop before changing hosts.`);
+          await stopWindowsAppHeld(root, context);
           await withConfigLockAsync(() => upsertProject(root, {}));
           await recordWorkspaceUseAsync(root, new Date(), context.env, context.cwd, buildSignal);
 
@@ -415,38 +279,9 @@ export async function runWindows(
 
           note(phaseLine('Launching', plan.product));
           progress.step('launch');
-          const claims = [...operationState(context).declaring];
-          const child = spawnDeclared(context, () =>
-            getExecutor().spawn(process.execPath, [spawnEntry('windows-run'), root, record.launchId], {
-              cwd: root,
-              detached: true,
-              windowsHide: true,
-              stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-              env: { ...context.env, STIM_BACKGROUND_LAUNCH: '1' },
-            }),
-          );
-          const supervisor = child.pid !== undefined ? windowsProcess(child.pid) : undefined;
-          child.unref();
-          const registered = await waitForWindowsRegistration(
-            root,
-            record.launchId,
-            child,
-            Date.now() + 30_000,
-            (current) => {
-              if (!supervisor || !sameProcessRecord(current.supervisor, supervisor)) {
-                throw new Error('The Windows launch supervisor changed before handoff.');
-              }
-              for (const declared of claims) clearClaimChild(declared);
-            },
-          );
-          if (!registered) {
-            if (supervisor) {
-              try {
-                await stopWindowsProcesses([supervisor], WINDOWS_SUPERVISOR_EXIT_MS, context);
-              } catch {}
-            }
-            throw new Error(`Windows app ${plan.product} did not register within 30s; see stim logs.`);
-          }
+          const registered = machine
+            ? await placeHostedWindows(root, machine, record, buildSignal, note)
+            : await launchWindowsApp(context, root, record);
           try {
             recordBuildPhase(root, 'windows', startedAt, 'launch', progress.durations().launch ?? 0);
           } catch {}
@@ -541,11 +376,15 @@ function windowsOp(): Op {
             appDir: record.appDir,
             build: record.build,
             pid: record.app?.pid ?? null,
+            ...(record.host ? { host: record.host, launched: record.hostLaunched } : {}),
           })}\n`,
         );
       } else {
         const pidText = record.app?.pid ? ` (pid ${record.app.pid})` : '';
-        cliContext.output('stdout', `Started ${record.product}${pidText}.\n`);
+        cliContext.output(
+          'stdout',
+          `Started ${record.product}${record.host ? ` on ${record.host.machine}` : pidText}.\n`,
+        );
       }
     },
   });

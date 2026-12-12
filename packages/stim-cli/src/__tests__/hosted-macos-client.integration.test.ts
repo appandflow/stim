@@ -24,12 +24,14 @@ import { deviceHostMachinesFile, macosAppState, readMacosRecord } from '@stim-cl
 import * as coreState from '@stim-cli/core/state';
 import logsOp from '../commands/logs.ts';
 import macosCommand, { runMacos } from '../commands/macos.ts';
-import { followHostedMacosLogs, syncHostedMacosLogs } from '../device-host/hosted-logs-sync.ts';
+import { followHostedMacosLogs, syncHostedLogs, syncHostedMacosLogs } from '../device-host/hosted-logs-sync.ts';
 import { connectHost, placeHostedMacos, probeHostedMacos } from '../device-host/hosted-macos.ts';
 import { readHostedMacosStatus } from '../device-host/hosted-macos-status.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import * as stimdClient from '../daemon/client.ts';
 import { type ExecOptions, getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { placeHostedWindows } from '../device-host/hosted-windows.ts';
+import { stopWindowsApp } from '../windows/stop.ts';
 import { stopMacosApp } from '../macos/stop.ts';
 import * as offload from '../offload/client.ts';
 import { BuildConnection } from '../offload/client.ts';
@@ -167,7 +169,14 @@ async function fakeHost(): Promise<FakeHost> {
           return reply({ ...session, ...host.attachReply });
         }
         if (session!.state === 'preparing')
-          session = { ...session, state: 'ready', device: { architecture: 'arm64', macosVersion: '27.0', appSlot: 3 } };
+          session = {
+            ...session,
+            state: 'ready',
+            device:
+              session?.platform === 'windows'
+                ? { architecture: 'x64', windowsVersion: '10.0.26100', appSlot: 3 }
+                : { architecture: 'arm64', macosVersion: '27.0', appSlot: 3 },
+          };
         if (session!.state === 'stopping') session = { ...session, state: 'stopped' };
         return reply(session);
       }
@@ -209,11 +218,12 @@ async function fakeHost(): Promise<FakeHost> {
         host.logQueries.push(params);
         if (host.logsRefused)
           return socket.send(JSON.stringify({ id, error: { code: 'forbidden', message: 'needs read access' } }));
-        const from = params.cursor?.['macos.ndjson'] ?? 0;
+        const stream = session?.platform === 'windows' ? 'windows.ndjson' : 'macos.ndjson';
+        const from = params.cursor?.[stream] ?? 0;
         const to = Math.min(host.logs.length, from + host.logPage);
         return reply({
           records: host.logs.slice(from, to),
-          cursor: { 'macos.ndjson': to },
+          cursor: { [stream]: to },
           more: to < host.logs.length,
         });
       }
@@ -287,6 +297,51 @@ afterEach(() => {
   resetExecutor();
   rmSync(dir, { recursive: true, force: true });
   delete process.env.STIM_HOME;
+});
+
+test('a Windows client uploads the staged runtime, follows a cursor and stops the recorded session', async () => {
+  host = await fakeHost();
+  try {
+    const appDir = join(root, 'stage');
+    mkdirSync(appDir);
+    const executable = join(appDir, 'Fixture.exe');
+    writeFileSync(executable, 'binary');
+    writeFileSync(join(appDir, 'Fixture.dll'), 'sibling');
+    const record = {
+      product: 'Fixture',
+      launchId: randomUUID(),
+      appDir,
+      executable,
+      arguments: ['two words'],
+      build: { state: 'ok' as const, startedAt: new Date().toISOString() },
+    };
+    const place = () => placeHostedWindows(root, 'mini', record, new AbortController().signal, () => {});
+    credentials('pending');
+    await expect(place()).rejects.toThrow('has not confirmed hosting access');
+    expect(host.methods).toEqual([]);
+    credentials();
+    const result = await place();
+    expect(result.hostLaunched).toBe(true);
+    expect(coreState.readWindowsRecord(root)?.host).toEqual(result.host);
+    expect(host.offers.at(-1)).toMatchObject({ windowsExecutable: 'Fixture.exe', arguments: ['two words'] });
+    expect(host.blobs.get(sha256(Buffer.from('sibling')))?.toString()).toBe('sibling');
+    host.logs.push({
+      ts: new Date().toISOString(),
+      src: 'windows',
+      platform: 'windows',
+      level: 'info',
+      msg: 'hosted-marker',
+    });
+    await syncHostedLogs(root);
+    await stopWindowsApp(root);
+    expect(host.methods).toContain('device-host.stop');
+    expect(coreState.readWindowsRecord(root)?.host).toBeUndefined();
+    expect(
+      readFileSync(join(workspaceLogsDir(root), 'windows-host.ndjson'), 'utf8').match(/hosted-marker/g),
+    ).toHaveLength(1);
+  } finally {
+    await host.close();
+  }
 });
 
 test('macos rejects reserved remote backends and the retired option before state access or a connection', async () => {

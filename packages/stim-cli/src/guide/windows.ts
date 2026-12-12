@@ -14,6 +14,24 @@ structured logs:
   stim stop                            # Stop the workspace's owned Windows app and descendants
   stim logs --source build             # Read build output
 
+REMOTE BUILDS AND HOSTED APPS
+
+  stim windows --remote win --remote-build win
+  stim windows --remote auto --remote-build auto
+  stim status --json
+  stim logs
+  stim stop
+
+Run stim remote add win and follow the setup instructions. The Windows build
+worker needs build approval and the project's toolchain on PATH. The Windows
+app host needs device-host approval. It runs the executable as the host user
+without a sandbox. These approvals are independent and the workers can differ.
+
+On Windows, use --remote-build win to build there and run here. On macOS and
+Linux, a remote build also needs a Windows host. With --remote-build alone,
+Stim selects a host automatically unless windows.remote sets one. Use --remote
+to override windows.remote. Stop the session before changing hosts.
+
 PROJECT DETECTION AND CONFIGURATION
 
 stim windows auto-detects:
