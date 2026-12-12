@@ -834,7 +834,7 @@ const SAFE_EXT = /^\.[A-Za-z0-9]{1,8}$/;
 
 function safeExt(pathOrExt: string | undefined, fallback: string): string {
   if (!pathOrExt) return fallback;
-  const ext = pathOrExt.startsWith('.') ? pathOrExt : extname(pathOrExt);
+  const ext = SAFE_EXT.test(pathOrExt) ? pathOrExt : extname(pathOrExt);
   return SAFE_EXT.test(ext) ? ext.toLowerCase() : fallback;
 }
 
@@ -915,7 +915,7 @@ export function planHostedArgent(
   options: {
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
-    activeRecording?: { ext: string } | null;
+    activeRecording?: { driver?: 'agent-device' | 'argent'; ext: string } | null;
   },
 ): HostedArgentPlan | { refusal: ArgentRefusal } {
   if (target.platform === 'macos') {
@@ -1004,10 +1004,15 @@ export function planHostedArgent(
     artifactOp = { kind: 'screenshot', tempPath, ext };
   } else if (tool === 'screen-recording-start') {
     if (options.activeRecording) {
+      const activeDriver = options.activeRecording.driver ?? 'argent';
       return refusal(
         'STIM_BAD_ARG',
-        'A hosted recording is already running for this session.',
-        'Run `stim argent screen-recording-stop` before starting a new recording.',
+        activeDriver === 'argent'
+          ? 'A hosted recording is already running for this session.'
+          : `A hosted recording is already running for this session (via ${activeDriver}).`,
+        activeDriver === 'agent-device'
+          ? 'Run `stim agent-device record stop` before starting a new recording.'
+          : 'Run `stim argent screen-recording-stop` before starting a new recording.',
       );
     }
     const ext = safeExt(options.artifactExt, '.mp4');
@@ -1018,6 +1023,13 @@ export function planHostedArgent(
         'STIM_BAD_ARG',
         'No recording is currently running for this hosted session.',
         'Start one first with `stim argent screen-recording-start --output <local-path>`.',
+      );
+    }
+    if (options.activeRecording.driver && options.activeRecording.driver !== 'argent') {
+      return refusal(
+        'STIM_BAD_ARG',
+        `The active hosted recording was started with ${options.activeRecording.driver}, not argent.`,
+        'Stop it with `stim agent-device record stop`.',
       );
     }
     artifactOp = {

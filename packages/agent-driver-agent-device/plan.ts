@@ -150,6 +150,9 @@ export const AGENT_DEVICE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--reporter',
   '--metro-host',
   '--metro-port',
+  '--metro-kind',
+  '--startup-timeout-ms',
+  '--probe-timeout-ms',
   '--project-root',
   '--runtime-file',
   '--metro-project-root',
@@ -161,6 +164,7 @@ export const AGENT_DEVICE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--template',
   '--os',
   '--os-version',
+  '--provider-os-version',
   '--image-tag',
   '--device-mode',
   '--device-baseline',
@@ -168,6 +172,35 @@ export const AGENT_DEVICE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--provider',
   '--provider-session',
   '--provider-app',
+  '--provider-project',
+  '--provider-build',
+  '--provider-session-name',
+  '--provider-device-type',
+  '--provider-device-orientation',
+  '--device-orientation',
+  '--provider-geo-location',
+  '--geo-location',
+  '--provider-timezone',
+  '--timezone',
+  '--provider-appium-version',
+  '--appium-version',
+  '--provider-language',
+  '--language',
+  '--provider-locale',
+  '--locale',
+  '--provider-network-profile',
+  '--network-profile',
+  '--provider-custom-network',
+  '--custom-network',
+  '--provider-network-hosts',
+  '--aws-project-arn',
+  '--aws-device-arn',
+  '--aws-app-arn',
+  '--aws-region',
+  '--aws-interaction-mode',
+  '--reason',
+  '--ttl-ms',
+  '--shard-split',
   '--ios-simulator-device-set',
   '--device-set',
   '--ios-xctestrun-file',
@@ -184,19 +217,47 @@ export const AGENT_DEVICE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--plan-digest',
 ]);
 
+/** Explicit allowlist of boolean flags permitted before the command name on hosted agent-device calls. */
+const HOSTED_LEADING_BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+  '--json',
+  '--verbose',
+  '-v',
+  '--debug',
+  '--quiet',
+  '-q',
+  '--no-color',
+]);
+
+/** Command aliases normalized across local and hosted planners. */
+const AGENT_DEVICE_COMMAND_ALIASES: Readonly<Record<string, string>> = {
+  launch: 'open',
+  relaunch: 'open',
+  tap: 'press',
+  'long-press': 'longpress',
+};
+
+function normalizeAgentDeviceCommand(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  return Object.hasOwn(AGENT_DEVICE_COMMAND_ALIASES, trimmed)
+    ? (AGENT_DEVICE_COMMAND_ALIASES[trimmed] ?? trimmed)
+    : trimmed;
+}
+
 /** agent-device flags that pick another daemon or config, which could reach a device Stim did not bind. */
 const ISOLATED_DAEMON_FLAGS = ['--state-dir', '--daemon-base-url', '--daemon-auth-token', '--config'] as const;
 
 /** Commands that select a device but take no `--session`. */
 export const SESSIONLESS_COMMANDS: ReadonlySet<string> = new Set(['device']);
 
-/** agent-device 0.21.35's command names (`agent-device help commands`). */
+/** agent-device 0.21.47's command names (`agent-device help commands`). */
 export const AGENT_DEVICE_COMMANDS: ReadonlySet<string> = new Set(
   (
     'action-button alert app-switcher apps appstate artifacts audio auth back batch boot capabilities cdp click ' +
     'clipboard close connect connection daemon debug device devices diff disconnect doctor events fill find focus fold gesture ' +
-    'get hardware-button help home hover install install-from-source is keyboard logs longpress mcp metro network ' +
-    'long-press open orientation perf plugins prepare press proxy push react-devtools react-native record reinstall replay ' +
+    'get hardware-button help home hover install install-from-source is keyboard launch logs longpress mcp metro network ' +
+    'long-press open orientation perf plugins prepare press proxy push react-devtools react-native record reinstall relaunch replay ' +
     'screenshot scroll session settings shutdown snapshot swipe takeover tap telephony test trace trigger-app-event ' +
     'tv-remote type uninstall viewport wait web'
   ).split(' '),
@@ -271,6 +332,9 @@ const HOSTED_REFUSED_FLAGS: ReadonlySet<string> = new Set([
   '--reporter',
   '--metro-host',
   '--metro-port',
+  '--metro-kind',
+  '--startup-timeout-ms',
+  '--probe-timeout-ms',
   '--project-root',
   '--runtime-file',
   '--metro-project-root',
@@ -311,6 +375,33 @@ const HOSTED_REFUSED_FLAGS: ReadonlySet<string> = new Set([
   '--provider-project',
   '--provider-build',
   '--provider-session-name',
+  '--provider-device-type',
+  '--provider-device-orientation',
+  '--device-orientation',
+  '--provider-geo-location',
+  '--geo-location',
+  '--provider-timezone',
+  '--timezone',
+  '--provider-appium-version',
+  '--appium-version',
+  '--provider-language',
+  '--language',
+  '--provider-locale',
+  '--locale',
+  '--provider-network-profile',
+  '--network-profile',
+  '--provider-custom-network',
+  '--custom-network',
+  '--provider-network-hosts',
+  '--aws-project-arn',
+  '--aws-device-arn',
+  '--aws-app-arn',
+  '--aws-region',
+  '--aws-interaction-mode',
+  '--reason',
+  '--ttl-ms',
+  '--shard-all',
+  '--shard-split',
   '--tenant',
   '--run-id',
   '--lease-id',
@@ -377,6 +468,9 @@ const HOSTED_REFUSED_STEP_KEYS: ReadonlySet<string> = new Set(
     'reporter',
     'metroHost',
     'metroPort',
+    'metroKind',
+    'startupTimeoutMs',
+    'probeTimeoutMs',
     'surface',
     'os',
     'osVersion',
@@ -400,6 +494,33 @@ const HOSTED_REFUSED_STEP_KEYS: ReadonlySet<string> = new Set(
     'providerProject',
     'providerBuild',
     'providerSessionName',
+    'providerDeviceType',
+    'providerDeviceOrientation',
+    'deviceOrientation',
+    'providerGeoLocation',
+    'geoLocation',
+    'providerTimezone',
+    'timezone',
+    'providerAppiumVersion',
+    'appiumVersion',
+    'providerLanguage',
+    'language',
+    'providerLocale',
+    'locale',
+    'providerNetworkProfile',
+    'networkProfile',
+    'providerCustomNetwork',
+    'customNetwork',
+    'providerNetworkHosts',
+    'awsProjectArn',
+    'awsDeviceArn',
+    'awsAppArn',
+    'awsRegion',
+    'awsInteractionMode',
+    'reason',
+    'ttlMs',
+    'shardAll',
+    'shardSplit',
     'tenant',
     'runId',
     'leaseId',
@@ -465,7 +586,7 @@ function inlineJsonObject(value: unknown): boolean {
 
 export function safeArtifactExt(pathOrExt: string | undefined, fallback: string): string {
   if (!pathOrExt) return fallback;
-  const ext = pathOrExt.startsWith('.') ? pathOrExt : extname(pathOrExt);
+  const ext = SAFE_EXT.test(pathOrExt) ? pathOrExt : extname(pathOrExt);
   return SAFE_EXT.test(ext) ? ext.toLowerCase() : fallback;
 }
 
@@ -487,7 +608,7 @@ function rawPositionals(rest: readonly string[]): number[] {
 export function positionals(rest: readonly string[]): number[] {
   const found = rawPositionals(rest);
   const known = found.findIndex((index) => {
-    const normalized = (rest[index] ?? '').trim().toLowerCase();
+    const normalized = normalizeAgentDeviceCommand(rest[index]) ?? '';
     return AGENT_DEVICE_COMMANDS.has(normalized) || Object.hasOwn(REFUSED_DEVICE_COMMANDS, normalized);
   });
   return known > 0 ? found.slice(known) : found;
@@ -565,13 +686,14 @@ function enforceMacosSurface(args: readonly string[]): { args: string[] } | { re
   return { args: out };
 }
 
-/** Enforces that `open`/`close` and `--app`/`--target-app` on a macOS app target only the workspace's isolated `bundleId`. */
+/** Enforces that `open`/`close` (and aliases `launch`/`relaunch`) and `--app`/`--target-app` on a macOS app target only the workspace's isolated `bundleId`. */
 function enforceMacosAppScope(
   args: readonly string[],
   command: string | null,
   bundleId: string | undefined,
 ): { args: string[] } | { refusal: AgentDeviceRefusal } {
   if (!bundleId) return { args: [...args] };
+  const normalizedCommand = normalizeAgentDeviceCommand(command);
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === undefined) continue;
@@ -586,13 +708,13 @@ function enforceMacosAppScope(
       }
     }
   }
-  if (command !== 'open' && command !== 'close') return { args: [...args] };
+  if (normalizedCommand !== 'open' && normalizedCommand !== 'close') return { args: [...args] };
   const pos = positionals(args);
   const cmdAt = pos[0];
   if (cmdAt === undefined) return { args: [...args] };
   const extraPos = pos.slice(1);
   if (extraPos.length === 0) {
-    if (command === 'open') {
+    if (normalizedCommand === 'open') {
       const next = [...args];
       next.splice(cmdAt + 1, 0, bundleId);
       return { args: next };
@@ -604,7 +726,7 @@ function enforceMacosAppScope(
   if (extraPos.length > 1 || appArg !== bundleId) {
     return refusal(
       'STIM_BAD_ARG',
-      `stim agent-device ${command} on this workspace's macOS app targets only ${bundleId}, not ${appArg ?? 'another app'}.`,
+      `stim agent-device ${normalizedCommand} on this workspace's macOS app targets only ${bundleId}, not ${appArg ?? 'another app'}.`,
       `Leave out the app argument or pass ${bundleId}.`,
     );
   }
@@ -625,7 +747,7 @@ export function planAgentDevice(
   const { flags, rest } = read;
   const [at = -1, next = -1] = positionals(rest);
   const rawCommand = rest[at];
-  const command = rawCommand === undefined ? null : rawCommand.trim().toLowerCase();
+  const command = normalizeAgentDeviceCommand(rawCommand);
   const refused =
     command === null
       ? undefined
@@ -826,17 +948,19 @@ export function prepareHostedAgentDeviceClientArgs(plan: AgentDevicePlan): {
   args: string[];
   artifact: AgentDeviceClientArtifact | null;
 } {
-  const command = plan.command?.trim().toLowerCase() ?? null;
-  const baseArgs = [...plan.args, ...(plan.session ? ['--session', plan.session] : [])];
-  if (command !== 'screenshot' && command !== 'record') return { args: baseArgs, artifact: null };
+  const command = normalizeAgentDeviceCommand(plan.command);
+  const sessionSuffix = plan.session ? ['--session', plan.session] : [];
+  if (command !== 'screenshot' && command !== 'record') {
+    return { args: [...plan.args, ...sessionSuffix], artifact: null };
+  }
 
   const out: string[] = [];
   let destPath: string | null = null;
-  for (let i = 0; i < baseArgs.length; i++) {
-    const arg = baseArgs[i];
+  for (let i = 0; i < plan.args.length; i++) {
+    const arg = plan.args[i];
     if (arg === undefined) continue;
     if (arg === '--out') {
-      const next = baseArgs[i + 1];
+      const next = plan.args[i + 1];
       if (next !== undefined && !next.startsWith('-')) {
         destPath = next;
         i += 1;
@@ -852,7 +976,7 @@ export function prepareHostedAgentDeviceClientArgs(plan: AgentDevicePlan): {
 
   const pos = positionals(out);
   const cmdAt = pos[0];
-  if (cmdAt === undefined) return { args: out, artifact: null };
+  if (cmdAt === undefined) return { args: [...out, ...sessionSuffix], artifact: null };
 
   if (command === 'screenshot') {
     const pathIdx = pos[1];
@@ -861,7 +985,7 @@ export function prepareHostedAgentDeviceClientArgs(plan: AgentDevicePlan): {
       out.splice(pathIdx, 1);
     }
     const ext = safeArtifactExt(destPath ?? undefined, '.png');
-    return { args: out, artifact: { kind: 'screenshot', destPath, ext } };
+    return { args: [...out, ...sessionSuffix], artifact: { kind: 'screenshot', destPath, ext } };
   }
 
   const actionIdx = pos[1];
@@ -873,12 +997,12 @@ export function prepareHostedAgentDeviceClientArgs(plan: AgentDevicePlan): {
       out.splice(pathIdx, 1);
     }
     const ext = safeArtifactExt(destPath ?? undefined, '.mp4');
-    return { args: out, artifact: { kind: 'record-start', destPath, ext } };
+    return { args: [...out, ...sessionSuffix], artifact: { kind: 'record-start', destPath, ext } };
   }
   if (action === 'stop') {
-    return { args: out, artifact: { kind: 'record-stop', destPath } };
+    return { args: [...out, ...sessionSuffix], artifact: { kind: 'record-stop', destPath } };
   }
-  return { args: out, artifact: null };
+  return { args: [...out, ...sessionSuffix], artifact: null };
 }
 
 function validateHostedPositionals(
@@ -1198,7 +1322,7 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
         remedy: 'Check the JSON passed to --steps.',
       };
     }
-    const stepCommand = step.command.trim().toLowerCase();
+    const stepCommand = normalizeAgentDeviceCommand(step.command) ?? '';
     if (stepCommand === 'batch' || stepCommand === 'record' || stepCommand === 'screenshot') {
       return {
         code: 'STIM_BAD_ARG',
@@ -1283,6 +1407,90 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
   return null;
 }
 
+function planHostedArtifactOp(
+  command: string,
+  pos: readonly number[],
+  posArgs: readonly string[],
+  execArgs: string[],
+  options: {
+    artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
+    artifactExt?: string;
+    activeRecording?: { driver?: 'agent-device' | 'argent'; tempPath?: string; ext: string } | null;
+  },
+): { artifactOp: HostedAgentDeviceArtifactOp | null } | { refusal: AgentDeviceRefusal } {
+  const cmdAt = pos[0];
+  if (command === 'screenshot') {
+    if (posArgs.length > 0) {
+      return refusal(
+        'STIM_BAD_ARG',
+        'Refused screenshot host output path: the hosting Mac writes screenshots only in this session temp area and returns them over RPC.',
+        'Use `stim agent-device screenshot <local-path>` from the client so Stim transfers the image automatically.',
+      );
+    }
+    const ext = safeArtifactExt(options.artifactExt, '.png');
+    const tempPath = options.artifactPath('screenshot', ext);
+    if (cmdAt !== undefined) execArgs.splice(cmdAt + 1, 0, tempPath);
+    return { artifactOp: { kind: 'screenshot', tempPath, ext } };
+  }
+  if (command !== 'record') return { artifactOp: null };
+
+  const [action, extra] = posArgs;
+  if ((action !== 'start' && action !== 'stop') || posArgs.length > 1 || extra !== undefined) {
+    return refusal(
+      'STIM_BAD_ARG',
+      'Refused record: hosted sessions allow only `record start` and `record stop` without a host output path.',
+      'Run `stim agent-device record start <local-path>` and `stim agent-device record stop`.',
+    );
+  }
+  if (action === 'start') {
+    if (options.activeRecording) {
+      const activeDriver = options.activeRecording.driver ?? 'agent-device';
+      return refusal(
+        'STIM_BAD_ARG',
+        activeDriver === 'agent-device'
+          ? 'A hosted recording is already running for this session.'
+          : `A hosted recording is already running for this session (via ${activeDriver}).`,
+        activeDriver === 'argent'
+          ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
+          : 'Run `stim agent-device record stop` before starting a new recording.',
+      );
+    }
+    const ext = safeArtifactExt(options.artifactExt, '.mp4');
+    const tempPath = options.artifactPath('recording', ext);
+    const startAt = pos[1];
+    if (startAt !== undefined) execArgs.splice(startAt + 1, 0, tempPath);
+    return { artifactOp: { kind: 'record-start', tempPath, ext } };
+  }
+  if (!options.activeRecording) {
+    return refusal(
+      'STIM_BAD_ARG',
+      'No recording is currently running for this hosted session.',
+      'Start one first with `stim agent-device record start <local-path>`.',
+    );
+  }
+  if (options.activeRecording.driver && options.activeRecording.driver !== 'agent-device') {
+    return refusal(
+      'STIM_BAD_ARG',
+      `The active hosted recording was started with ${options.activeRecording.driver}, not agent-device.`,
+      'Stop it with `stim argent screen-recording-stop`.',
+    );
+  }
+  if (!options.activeRecording.tempPath) {
+    return refusal(
+      'STIM_BAD_ARG',
+      'No recording is currently running for this hosted session.',
+      'Start one first with `stim agent-device record start <local-path>`.',
+    );
+  }
+  return {
+    artifactOp: {
+      kind: 'record-stop',
+      tempPath: options.activeRecording.tempPath,
+      ext: options.activeRecording.ext,
+    },
+  };
+}
+
 /**
  * Host-side validation and argument construction for `device-host.agent.exec` with `driver: 'agent-device'`.
  * Rejects lifecycle/host-wide commands, foreign device selectors, arbitrary host paths, and foreign macOS apps.
@@ -1293,7 +1501,7 @@ export function planHostedAgentDevice(
   options: {
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
-    activeRecording?: { tempPath: string; ext: string } | null;
+    activeRecording?: { driver?: 'agent-device' | 'argent'; tempPath?: string; ext: string } | null;
   },
 ): HostedAgentDevicePlan | { refusal: AgentDeviceRefusal } {
   const cleaned: string[] = [];
@@ -1413,15 +1621,26 @@ export function planHostedAgentDevice(
     );
   }
 
+  for (let i = 0; i < cmdAt; i++) {
+    const leading = cleaned[i];
+    if (leading === undefined || !HOSTED_LEADING_BOOLEAN_FLAGS.has(leading)) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `Refused leading flag ${JSON.stringify(leading ?? '')} before command: pass flags after the agent-device command name.`,
+        'Put the command name first (for example `stim agent-device snapshot -i`).',
+      );
+    }
+  }
+
   const rawCommand = cleaned[cmdAt];
-  if (rawCommand === undefined) {
+  const command = normalizeAgentDeviceCommand(rawCommand);
+  if (rawCommand === undefined || command === null) {
     return refusal(
       'STIM_BAD_ARG',
       'Hosted agent-device requires a command name.',
       'Pass a command such as `stim agent-device snapshot -i`.',
     );
   }
-  const command = rawCommand.trim().toLowerCase();
   if (command === 'close' && cleaned.includes('--shutdown')) {
     return refusal(
       'STIM_BAD_ARG',
@@ -1445,7 +1664,7 @@ export function planHostedAgentDevice(
 
   if (!AGENT_DEVICE_COMMANDS.has(command) && pos.length > 1) {
     const later = pos.slice(1).find((idx) => {
-      const token = (cleaned[idx] ?? '').trim().toLowerCase();
+      const token = normalizeAgentDeviceCommand(cleaned[idx]) ?? '';
       return Object.hasOwn(REFUSED_DEVICE_COMMANDS, token) || AGENT_DEVICE_COMMANDS.has(token);
     });
     if (later !== undefined) {
@@ -1489,56 +1708,9 @@ export function planHostedAgentDevice(
     execArgs.splice(cmdAt + 1, 0, target.bundleId);
   }
 
-  let artifactOp: HostedAgentDeviceArtifactOp | null = null;
-  if (command === 'screenshot') {
-    if (posArgs.length > 0) {
-      return refusal(
-        'STIM_BAD_ARG',
-        'Refused screenshot host output path: the hosting Mac writes screenshots only in this session temp area and returns them over RPC.',
-        'Use `stim agent-device screenshot <local-path>` from the client so Stim transfers the image automatically.',
-      );
-    }
-    const ext = safeArtifactExt(options.artifactExt, '.png');
-    const tempPath = options.artifactPath('screenshot', ext);
-    execArgs.splice(cmdAt + 1, 0, tempPath);
-    artifactOp = { kind: 'screenshot', tempPath, ext };
-  } else if (command === 'record') {
-    const [action, extra] = posArgs;
-    if ((action !== 'start' && action !== 'stop') || posArgs.length > 1 || extra !== undefined) {
-      return refusal(
-        'STIM_BAD_ARG',
-        'Refused record: hosted sessions allow only `record start` and `record stop` without a host output path.',
-        'Run `stim agent-device record start <local-path>` and `stim agent-device record stop`.',
-      );
-    }
-    if (action === 'start') {
-      if (options.activeRecording) {
-        return refusal(
-          'STIM_BAD_ARG',
-          'A hosted recording is already running for this session.',
-          'Run `stim agent-device record stop` before starting a new recording.',
-        );
-      }
-      const ext = safeArtifactExt(options.artifactExt, '.mp4');
-      const tempPath = options.artifactPath('recording', ext);
-      const startAt = pos[1];
-      if (startAt !== undefined) execArgs.splice(startAt + 1, 0, tempPath);
-      artifactOp = { kind: 'record-start', tempPath, ext };
-    } else {
-      if (!options.activeRecording) {
-        return refusal(
-          'STIM_BAD_ARG',
-          'No recording is currently running for this hosted session.',
-          'Start one first with `stim agent-device record start <local-path>`.',
-        );
-      }
-      artifactOp = {
-        kind: 'record-stop',
-        tempPath: options.activeRecording.tempPath,
-        ext: options.activeRecording.ext,
-      };
-    }
-  }
+  const plannedArtifact = planHostedArtifactOp(command, pos, posArgs, execArgs, options);
+  if ('refusal' in plannedArtifact) return plannedArtifact;
+  const { artifactOp } = plannedArtifact;
 
   const sessionName = requestedSession ?? DEFAULT_HOSTED_SESSION;
   const sessionless = SESSIONLESS_COMMANDS.has(command);

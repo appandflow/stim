@@ -69,6 +69,18 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
       refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('dev.stim.fixture.abc123') },
     });
 
+    expect(planAgentDevice([macosOwned], ['launch', 'com.apple.Finder'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('dev.stim.fixture.abc123') },
+    });
+
+    expect(planAgentDevice([macosOwned], ['relaunch', 'com.apple.Finder'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('dev.stim.fixture.abc123') },
+    });
+
+    const bareLaunch = unwrap(planAgentDevice([macosOwned], ['launch']));
+    expect(bareLaunch.command).toBe('open');
+    expect(bareLaunch.args).toEqual(['launch', 'dev.stim.fixture.abc123']);
+
     expect(planAgentDevice([macosOwned], ['close', 'com.apple.Safari'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG' },
     });
@@ -124,6 +136,30 @@ describe('prepareHostedAgentDeviceClientArgs', () => {
     const snap = prepareHostedAgentDeviceClientArgs(planFor(['snapshot', '-i']));
     expect(snap.artifact).toBeNull();
     expect(snap.args).toEqual(['snapshot', '-i']);
+  });
+
+  test('preserves --session ordering on capture commands without mistaking the session name for an output path', () => {
+    const bareShotWithSession = prepareHostedAgentDeviceClientArgs(planFor(['screenshot', '--session', 's1']));
+    expect(bareShotWithSession.artifact).toEqual({ kind: 'screenshot', destPath: null, ext: '.png' });
+    expect(bareShotWithSession.args).toEqual(['screenshot', '--session', 's1']);
+
+    const scaledShotWithSession = prepareHostedAgentDeviceClientArgs(
+      planFor(['screenshot', '--scale', '0.5', '--session', 's1']),
+    );
+    expect(scaledShotWithSession.artifact).toEqual({ kind: 'screenshot', destPath: null, ext: '.png' });
+    expect(scaledShotWithSession.args).toEqual(['screenshot', '--scale', '0.5', '--session', 's1']);
+
+    const recStartWithSession = prepareHostedAgentDeviceClientArgs(
+      planFor(['record', 'start', '--fps', '30', '--session', 's1']),
+    );
+    expect(recStartWithSession.artifact).toEqual({ kind: 'record-start', destPath: null, ext: '.mp4' });
+    expect(recStartWithSession.args).toEqual(['record', 'start', '--fps', '30', '--session', 's1']);
+
+    const explicitPathWithSession = prepareHostedAgentDeviceClientArgs(
+      planFor(['screenshot', './shot.jpg', '--session', 's1']),
+    );
+    expect(explicitPathWithSession.artifact).toEqual({ kind: 'screenshot', destPath: './shot.jpg', ext: '.jpg' });
+    expect(explicitPathWithSession.args).toEqual(['screenshot', '--session', 's1']);
   });
 });
 
@@ -372,5 +408,70 @@ describe('planHostedAgentDevice', () => {
           { artifactPath },
         ),
     ).toBe(false);
+  });
+
+  test('closes leading value-flag command hijacking on hosted iOS, Android, and macOS', () => {
+    for (const target of [iosTarget, androidTarget, macosTarget]) {
+      for (const args of [
+        ['--language', 'snapshot', 'open', 'com.apple.Finder'],
+        ['--reason', 'snapshot', 'takeover'],
+        ['--ttl-ms', '5000', 'takeover'],
+        ['--aws-project-arn', 'arn:aws:devicefarm:us-west-2:123:project:abc', 'snapshot'],
+        ['--provider-device-type', 'iphone', 'snapshot'],
+        ['--shard-all', 'snapshot'],
+        ['--future-unlisted-flag', 'snapshot', 'open', 'com.apple.Finder'],
+        ['--depth', '3', 'snapshot'],
+      ]) {
+        const planned = planHostedAgentDevice(target, args, { artifactPath });
+        expect('refusal' in planned, `expected refusal on ${target.platform} for ${JSON.stringify(args)}`).toBe(true);
+      }
+
+      // Allowlisted leading boolean flags still work.
+      const allowed = planHostedAgentDevice(target, ['--json', 'snapshot', '-i'], { artifactPath });
+      expect('refusal' in allowed, `expected --json snapshot -i to pass on ${target.platform}`).toBe(false);
+    }
+  });
+
+  test('normalizes launch/relaunch/tap/long-press aliases consistently on hosted iOS, Android, and macOS', () => {
+    for (const args of [
+      ['launch', '/Applications/Calculator.app'],
+      ['relaunch', 'https://evil.example'],
+      ['batch', '--steps', JSON.stringify([{ command: 'launch', input: { app: '/Applications/Calculator.app' } }])],
+      [
+        'batch',
+        '--steps',
+        JSON.stringify([{ command: 'relaunch', input: { app: 'com.acme.app', url: 'https://evil.example' } }]),
+      ],
+    ]) {
+      expect('refusal' in planHostedAgentDevice(iosTarget, args, { artifactPath })).toBe(true);
+      expect('refusal' in planHostedAgentDevice(androidTarget, args, { artifactPath })).toBe(true);
+    }
+
+    // Hosted macOS refuses foreign bundleId on launch/relaunch (direct and batch) and injects isolated bundleId on bare launch.
+    expect(planHostedAgentDevice(macosTarget, ['launch', 'com.apple.Finder'], { artifactPath })).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG' },
+    });
+    expect(planHostedAgentDevice(macosTarget, ['relaunch', 'com.apple.Finder'], { artifactPath })).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG' },
+    });
+    expect(
+      planHostedAgentDevice(
+        macosTarget,
+        ['batch', '--steps', JSON.stringify([{ command: 'launch', input: { app: 'com.apple.Finder' } }])],
+        { artifactPath },
+      ),
+    ).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });
+
+    const macBareLaunch = unwrap(planHostedAgentDevice(macosTarget, ['launch'], { artifactPath }));
+    expect(macBareLaunch.command).toBe('open');
+    expect(macBareLaunch.args).toContain('dev.stim.fixture.hosted1');
+
+    const tapPlan = unwrap(planHostedAgentDevice(macosTarget, ['tap', '@e1'], { artifactPath }));
+    expect(tapPlan.command).toBe('press');
+    expect(tapPlan.target).toBe('@e1');
+
+    const longPressPlan = unwrap(planHostedAgentDevice(iosTarget, ['long-press', '@e2'], { artifactPath }));
+    expect(longPressPlan.command).toBe('longpress');
+    expect(longPressPlan.target).toBe('@e2');
   });
 });

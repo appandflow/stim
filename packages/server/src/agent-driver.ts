@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -18,6 +18,7 @@ import type {
   HostedAgentTarget,
 } from '@stim-cli/agent-driver';
 import { MAX_SERVER_MESSAGE_BYTES } from '@stim-cli/core/noise-session';
+import { captureProcessIdentity, inspectProcessIdentity, type ProcessRecord } from '@stim-cli/core/process-identity';
 import {
   deviceHostArea,
   HOSTED_ARTIFACT_PATH_PLACEHOLDER,
@@ -105,6 +106,7 @@ const TOOL_SERVER_FILE = /^tool-server(?:-.*)?\.json$/;
 const SESSION_LOST =
   /Error \(SESSION_NOT_FOUND\)|"code":\s*"SESSION_NOT_FOUND"|requires an active app session on the target device/;
 const ARGENT_RECORDING_PATH_KEYS = [
+  'video',
   'filePath',
   'videoPath',
   'outputPath',
@@ -171,32 +173,87 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-async function waitForPidExit(pid: number, timeoutMs: number): Promise<boolean> {
+async function readProcessCommandLine(pid: number): Promise<string | null> {
+  if (process.platform === 'win32') return null;
+  return new Promise<string | null>((resolve) => {
+    execFile(
+      'ps',
+      ['-p', String(pid), '-ww', '-o', 'args='],
+      { timeout: 2000, maxBuffer: 1024 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          resolve(null);
+          return;
+        }
+        const line = stdout.trim();
+        resolve(line || null);
+      },
+    );
+  });
+}
+
+function matchesArgentToolServerCommand(cmdLine: string, expectedBundlePath: string | null): boolean {
+  const trimmed = cmdLine.trim();
+  if (!trimmed) return false;
+  if (expectedBundlePath) {
+    if (trimmed.includes(expectedBundlePath)) return true;
+    try {
+      const realExpected = realpathSync(expectedBundlePath);
+      if (trimmed.includes(realExpected)) return true;
+    } catch {}
+    return false;
+  }
+  return /\btool-server(?:\.[cm]?js)?\b/.test(trimmed) && /\bargent\b/i.test(trimmed);
+}
+
+async function waitForIdentityExit(record: ProcessRecord, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (!isPidAlive(pid)) return true;
+    const state = inspectProcessIdentity(record);
+    if (state === 'gone' || state === 'different') return true;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, PID_POLL_MS);
       timer.unref();
     });
   }
-  return !isPidAlive(pid);
+  const finalState = inspectProcessIdentity(record);
+  return finalState === 'gone' || finalState === 'different';
 }
 
-async function stopPidCleanly(pid: number): Promise<boolean> {
-  if (!isPidAlive(pid)) return true;
+async function stopVerifiedArgentToolServer(
+  pid: number,
+  expectedBundlePath: string | null,
+): Promise<'stopped' | 'unverified' | 'failed'> {
+  if (!isPidAlive(pid)) return 'stopped';
+  const initialCmd = await readProcessCommandLine(pid);
+  if (!initialCmd) return isPidAlive(pid) ? 'unverified' : 'stopped';
+  if (!matchesArgentToolServerCommand(initialCmd, expectedBundlePath)) return 'unverified';
+
+  const captured = captureProcessIdentity(pid);
+  if (!captured.ok) return captured.code === 'NOT_FOUND' ? 'stopped' : 'unverified';
+  const record: ProcessRecord = { pid, processToken: captured.token };
+
+  const confirmedCmd = await readProcessCommandLine(pid);
+  if (inspectProcessIdentity(record) !== 'same') return 'stopped';
+  if (!confirmedCmd || !matchesArgentToolServerCommand(confirmedCmd, expectedBundlePath)) return 'unverified';
+
   try {
     process.kill(pid, 'SIGTERM');
   } catch {
-    return !isPidAlive(pid);
+    return inspectProcessIdentity(record) === 'same' ? 'failed' : 'stopped';
   }
-  if (await waitForPidExit(pid, KILL_GRACE_MS)) return true;
+  if (await waitForIdentityExit(record, KILL_GRACE_MS)) return 'stopped';
+
+  if (inspectProcessIdentity(record) !== 'same') return 'stopped';
+  const beforeKillCmd = await readProcessCommandLine(pid);
+  if (!beforeKillCmd || !matchesArgentToolServerCommand(beforeKillCmd, expectedBundlePath)) return 'unverified';
+
   try {
     process.kill(pid, 'SIGKILL');
   } catch {
-    return !isPidAlive(pid);
+    return inspectProcessIdentity(record) === 'same' ? 'failed' : 'stopped';
   }
-  return waitForPidExit(pid, 500);
+  return (await waitForIdentityExit(record, 500)) ? 'stopped' : 'failed';
 }
 
 function isInsideDir(candidateReal: string, rootDir: string): boolean {
@@ -230,7 +287,7 @@ function extractPathFromJson(value: unknown): string | null {
     const val = value[key];
     if (typeof val === 'string' && isAbsolute(val.trim())) return val.trim();
   }
-  for (const nestedKey of ['result', 'data', 'recording', 'artifact', 'content'] as const) {
+  for (const nestedKey of ['result', 'data', 'recording', 'artifact', 'content', 'video'] as const) {
     if (Object.hasOwn(value, nestedKey)) {
       const found = extractPathFromJson(value[nestedKey]);
       if (found) return found;
@@ -273,23 +330,32 @@ function sameHostedTarget(a: HostedAgentTarget, b: HostedAgentTarget): boolean {
   return false;
 }
 
+function writeArgentRecordingsConfig(configPath: string, recordingsDir: string): void {
+  let existing: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
+    if (isJsonObject(parsed)) existing = parsed;
+  } catch {}
+  const recordings = isJsonObject(existing.recordings) ? existing.recordings : {};
+  const next = {
+    ...existing,
+    recordings: { ...recordings, directory: recordingsDir },
+  };
+  writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+}
+
 function isolatedAgentDeviceEnv(hostEnv: NodeJS.ProcessEnv, stateDir: string): NodeJS.ProcessEnv {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const configPath = join(stateDir, 'config.json');
   writeFileSync(configPath, '{}\n', { mode: 0o600 });
-  const childEnv: NodeJS.ProcessEnv = {
-    ...hostEnv,
-    AGENT_DEVICE_STATE_DIR: stateDir,
-    AGENT_DEVICE_CONFIG: configPath,
-    AGENT_DEVICE_MACOS_APP_BACKEND: 'native',
-  };
-  delete childEnv.AGENT_DEVICE_DAEMON_BASE_URL;
-  delete childEnv.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
-  delete childEnv.AGENT_DEVICE_HOME;
-  delete childEnv.AGENT_DEVICE_CLOUD_BASE_URL;
-  delete childEnv.AGENT_DEVICE_SESSION;
-  delete childEnv.AGENT_DEVICE_PLATFORM;
-  delete childEnv.AGENT_DEVICE_DAEMON_POLICY;
+  const childEnv: NodeJS.ProcessEnv = { ...hostEnv };
+  for (const key of Object.keys(childEnv)) {
+    if (key.toUpperCase().startsWith('AGENT_DEVICE_')) delete childEnv[key];
+  }
+  childEnv.AGENT_DEVICE_STATE_DIR = stateDir;
+  childEnv.AGENT_DEVICE_CONFIG = configPath;
+  childEnv.AGENT_DEVICE_NO_UPDATE_NOTIFIER = '1';
+  childEnv.AGENT_DEVICE_MACOS_APP_BACKEND = 'native';
   return childEnv;
 }
 
@@ -552,6 +618,7 @@ export class HostedAgentExecutor {
           if (!TOOL_SERVER_FILE.test(file)) continue;
           const filePath = join(argentHome, file);
           let pid: number | null = null;
+          let expectedBundlePath: string | null = null;
           try {
             const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
             if (
@@ -562,11 +629,18 @@ export class HostedAgentExecutor {
               parsed.pid !== process.pid
             ) {
               pid = parsed.pid;
+              const rawBundle =
+                typeof parsed.bundlePath === 'string'
+                  ? parsed.bundlePath.trim()
+                  : typeof parsed.bundle === 'string'
+                    ? parsed.bundle.trim()
+                    : '';
+              if (rawBundle) expectedBundlePath = rawBundle;
             }
           } catch {}
           if (pid !== null) {
-            const stopped = await stopPidCleanly(pid);
-            if (!stopped) {
+            const outcome = await stopVerifiedArgentToolServer(pid, expectedBundlePath);
+            if (outcome === 'failed') {
               errors.push(`Hosted Argent tool-server process ${pid} (${file}) did not exit.`);
               continue;
             }
@@ -608,7 +682,7 @@ export class HostedAgentExecutor {
     env: NodeJS.ProcessEnv,
     timeoutMs: number,
     signal?: AbortSignal,
-    opts?: { allowWhileClosing?: boolean; trackInActive?: boolean },
+    opts?: { allowWhileClosing?: boolean; trackInActive?: boolean; cwd?: string },
   ): Promise<ChildExit> {
     const maxOutputBytes = this.options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     const allowWhileClosing = opts?.allowWhileClosing === true;
@@ -623,6 +697,7 @@ export class HostedAgentExecutor {
       try {
         child = spawn(command, args, {
           env,
+          ...(opts?.cwd ? { cwd: opts.cwd } : {}),
           stdio: ['ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
         });
@@ -829,10 +904,13 @@ export class HostedAgentExecutor {
         const planned = planHostedAgentDevice(input.target, input.args, {
           artifactPath,
           artifactExt: input.artifactExt,
-          activeRecording:
-            existingRecording?.driver === 'agent-device' && existingRecording.tempPath
-              ? { tempPath: existingRecording.tempPath, ext: existingRecording.ext }
-              : null,
+          activeRecording: existingRecording
+            ? {
+                driver: existingRecording.driver,
+                ...(existingRecording.tempPath ? { tempPath: existingRecording.tempPath } : {}),
+                ext: existingRecording.ext,
+              }
+            : null,
         });
         if ('refusal' in planned) return refusedResult(planned.refusal);
 
@@ -965,7 +1043,7 @@ export class HostedAgentExecutor {
       const planned = planHostedArgent(input.target, input.args, {
         artifactPath,
         artifactExt: input.artifactExt,
-        activeRecording: existingRecording?.driver === 'argent' ? { ext: existingRecording.ext } : null,
+        activeRecording: existingRecording ? { driver: existingRecording.driver, ext: existingRecording.ext } : null,
       });
       if ('refusal' in planned) return refusedResult(planned.refusal);
 
@@ -984,7 +1062,13 @@ export class HostedAgentExecutor {
         }
 
         const argentHome = join(area, 'argent');
+        const argentWorkdir = join(argentHome, 'workdir');
+        const argentRecordingsDir = join(argentHome, 'recordings');
         mkdirSync(argentHome, { recursive: true, mode: 0o700 });
+        mkdirSync(join(argentWorkdir, '.argent'), { recursive: true, mode: 0o700 });
+        mkdirSync(argentRecordingsDir, { recursive: true, mode: 0o700 });
+        writeArgentRecordingsConfig(join(argentHome, 'config.json'), argentRecordingsDir);
+        writeArgentRecordingsConfig(join(argentWorkdir, '.argent', 'config.json'), argentRecordingsDir);
         const remoteFile = await argentHomeHasRemoteLink(argentHome);
         if (remoteFile) {
           return refusedResult({
@@ -1002,6 +1086,7 @@ export class HostedAgentExecutor {
         const childEnv: NodeJS.ProcessEnv = {
           ...hostEnv,
           ARGENT_HOME_DIR: argentHome,
+          ARGENT_ARTIFACTS_DIR: argentTmp,
           ARGENT_UDID: planned.deviceId,
           ARGENT_ALLOWED_DEVICES: planned.deviceId,
           TMPDIR: argentTmp,
@@ -1028,6 +1113,7 @@ export class HostedAgentExecutor {
             childEnv,
             timeoutMs,
             requestAbort.signal,
+            { cwd: argentWorkdir },
           );
         } finally {
           const failed = !exit || exit.code !== 0 || exit.signal !== null;
@@ -1178,7 +1264,7 @@ export class HostedAgentExecutor {
         const read = this.readArtifactNoDelete(artifactOp.tempPath, artifactOp.ext);
         if (read && 'refusal' in read) {
           rmSync(artifactOp.tempPath, { force: true });
-          return { ...base, code: 1, refusal: read.refusal };
+          return refusedResult(read.refusal);
         }
         if (read && 'artifact' in read) {
           const scrubbed: HostedAgentExecResult = {
@@ -1192,7 +1278,14 @@ export class HostedAgentExecutor {
         }
       }
       rmSync(artifactOp.tempPath, { force: true });
-      return budgetCheck(base, false);
+      return budgetCheck(
+        {
+          ...base,
+          stdout: scrubHostArtifactPath(base.stdout, [artifactOp.tempPath]),
+          stderr: scrubHostArtifactPath(base.stderr, [artifactOp.tempPath]),
+        },
+        false,
+      );
     }
 
     if (artifactOp.kind === 'record-start') {
@@ -1203,7 +1296,17 @@ export class HostedAgentExecutor {
         this.recordings.delete(session);
         if (artifactOp.tempPath) rmSync(artifactOp.tempPath, { force: true });
       }
-      return budgetCheck(base, false);
+      const scrubPaths = artifactOp.tempPath ? [artifactOp.tempPath] : [];
+      return budgetCheck(
+        scrubPaths.length > 0
+          ? {
+              ...base,
+              stdout: scrubHostArtifactPath(base.stdout, scrubPaths),
+              stderr: scrubHostArtifactPath(base.stderr, scrubPaths),
+            }
+          : base,
+        false,
+      );
     }
 
     // record-stop
@@ -1211,34 +1314,44 @@ export class HostedAgentExecutor {
     if (exit.code !== 0 || exit.signal !== null || exit.timedOut || exit.aborted) {
       // Retain reservation so the caller can retry `record stop` / `screen-recording-stop`.
       if (reservation) reservation.inFlight = 'active';
-      return budgetCheck(base, false);
+      const scrubPaths = artifactOp.tempPath ? [artifactOp.tempPath] : [];
+      return budgetCheck(
+        scrubPaths.length > 0
+          ? {
+              ...base,
+              stdout: scrubHostArtifactPath(base.stdout, scrubPaths),
+              stderr: scrubHostArtifactPath(base.stderr, scrubPaths),
+            }
+          : base,
+        false,
+      );
     }
+
+    // The driver exited 0, so it has already stopped recording and cleared its own state.
+    this.recordings.delete(session);
 
     let sourcePath = artifactOp.tempPath;
     if (driver === 'argent') {
       const parsedPath = extractArgentRecordingPath(exit.stdout);
       if (!parsedPath || !existsSync(parsedPath)) {
-        if (reservation) reservation.inFlight = 'active';
         return refusedResult({
           code: 'STIM_IO_ERROR',
           message: 'Hosted Argent screen-recording-stop succeeded without returning a transferable recording file.',
-          remedy: 'Retry `stim argent screen-recording-stop` or stop the hosted session with `stim stop`.',
+          remedy: 'Start a new recording if needed, or stop the hosted session with `stim stop`.',
         });
       }
       let realCandidate: string;
       try {
         realCandidate = realpathSync(parsedPath);
       } catch {
-        if (reservation) reservation.inFlight = 'active';
         return refusedResult({
           code: 'STIM_IO_ERROR',
           message: 'Hosted Argent recording file could not be resolved on the hosting Mac.',
-          remedy: 'Retry `stim argent screen-recording-stop` or stop the hosted session with `stim stop`.',
+          remedy: 'Start a new recording if needed, or stop the hosted session with `stim stop`.',
         });
       }
       const allowed = (artifactOp.allowedRoots ?? []).some((root) => isInsideDir(realCandidate, root));
       if (!allowed) {
-        if (reservation) reservation.inFlight = 'active';
         return refusedResult({
           code: 'STIM_BAD_ARG',
           message: 'Refused Argent recording path outside the hosted session directory.',
@@ -1249,27 +1362,25 @@ export class HostedAgentExecutor {
     }
 
     if (!sourcePath) {
-      if (reservation) reservation.inFlight = 'active';
       return refusedResult({
         code: 'STIM_IO_ERROR',
         message: 'Hosted recording stop completed without a transferable recording file.',
-        remedy: 'Retry stopping the recording or stop the hosted session with `stim stop`.',
+        remedy: 'Start a new recording if needed, or stop the hosted session with `stim stop`.',
       });
     }
 
     const read = this.readArtifactNoDelete(sourcePath, artifactOp.ext);
     if (!read) {
-      if (reservation) reservation.inFlight = 'active';
+      if (artifactOp.tempPath) rmSync(artifactOp.tempPath, { force: true });
       return refusedResult({
         code: 'STIM_IO_ERROR',
         message: `Hosted ${driver} recording stop succeeded without writing a transferable video file.`,
-        remedy: 'Retry stopping the recording or stop the hosted session with `stim stop`.',
+        remedy: 'Start a new recording if needed, or stop the hosted session with `stim stop`.',
       });
     }
     if ('refusal' in read) {
-      this.recordings.delete(session);
       rmSync(sourcePath, { force: true });
-      return { ...base, code: 1, refusal: read.refusal };
+      return refusedResult(read.refusal);
     }
 
     const scrubbed: HostedAgentExecResult = {
@@ -1278,8 +1389,8 @@ export class HostedAgentExecutor {
       stderr: scrubHostArtifactPath(base.stderr, [sourcePath, read.realPath]),
       artifact: read.artifact,
     };
+    rmSync(read.realPath, { force: true });
     if (!this.fitsNoiseBudget(scrubbed)) {
-      if (reservation) reservation.inFlight = 'active';
       return refusedResult({
         code: 'STIM_ARTIFACT_TOO_LARGE',
         message: 'The hosted recording reply (output plus video) exceeds the RPC message size limit.',
@@ -1287,20 +1398,33 @@ export class HostedAgentExecutor {
       });
     }
 
-    this.recordings.delete(session);
-    rmSync(read.realPath, { force: true });
     return scrubbed;
   }
 
   async close(): Promise<void> {
     this.closing = true;
-    const sessions = new Set<string>([
-      ...this.sessions.keys(),
-      ...this.active.keys(),
-      ...this.recordings.keys(),
-      ...this.touchedSessions,
-    ]);
-    await Promise.allSettled([...sessions].map((session) => this.appStopped(session)));
+    const sessions = [
+      ...new Set<string>([
+        ...this.sessions.keys(),
+        ...this.active.keys(),
+        ...this.recordings.keys(),
+        ...this.touchedSessions,
+      ]),
+    ];
+    const results = await Promise.allSettled(sessions.map((session) => this.appStopped(session)));
     this.closed = true;
+    const failures: string[] = [];
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      if (result?.status === 'rejected') {
+        const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        failures.push(`${sessions[i]}: ${message}`);
+      }
+    }
+    if (failures.length > 0) {
+      throw new Error(
+        `Hosted agent executor close failed to retire ${failures.length} session(s): ${failures.join('; ')}`,
+      );
+    }
   }
 }

@@ -259,7 +259,7 @@ Node version agent-device supports. On Windows, a `.bin` entry can be a `.cmd`
 file, and Stim refuses to pass an argument that contains a double quote or a
 line break to one. Point the variable at the package's JavaScript entry instead,
 `node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
-Node. Launching with `--remote eas`, `stim status`,
+Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
 `stim doctor` for a configured remote backend, and session cleanup during
 `stim stop` or workspace removal try `STIM_AGENT_DEVICE_BIN` first when set,
 falling back to `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
