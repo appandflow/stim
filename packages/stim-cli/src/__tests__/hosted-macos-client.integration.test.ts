@@ -30,7 +30,7 @@ import { readHostedMacosStatus } from '../device-host/hosted-macos-status.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import * as stimdClient from '../daemon/client.ts';
 import { type ExecOptions, getExecutor, resetExecutor, setExecutor } from '../exec.ts';
-import { placeHostedWindows } from '../device-host/hosted-windows.ts';
+import { windowsHost, placeHostedWindows } from '../device-host/hosted-windows.ts';
 import { stopWindowsApp } from '../windows/stop.ts';
 import { stopMacosApp } from '../macos/stop.ts';
 import * as offload from '../offload/client.ts';
@@ -158,6 +158,7 @@ async function fakeHost(): Promise<FakeHost> {
           }),
         );
       }
+      if (method === 'device-host.app.state') return reply({ state: 'running' });
       if (method === 'device-host.offer') return reply(host.offer);
       if (method === 'device-host.reserve') {
         session = { id: randomUUID(), platform: 'macos', state: 'preparing', appSlot: 3, device: null, ...params };
@@ -320,7 +321,18 @@ test('a Windows client uploads the staged runtime, follows a cursor and stops th
     await expect(place()).rejects.toThrow('has not confirmed hosting access');
     expect(host.methods).toEqual([]);
     credentials();
+    const offer = macosOffer();
+    host.offer = {
+      ...offer,
+      platform: 'windows',
+      choice: { architecture: 'x64', windowsVersion: '10.0.26100' },
+      resources: { ...offer.resources, memoryPressure: null },
+    };
+    expect(await windowsHost(root, 'remote-only', 'auto', new AbortController().signal)).toBe('mini');
     const result = await place();
+    if (!result.host) throw new Error('Missing hosted Windows placement');
+    expect(await probeHostedMacos({ ...result.host, platform: 'windows' })).toEqual({ state: 'ready' });
+    expect(host.methods).toContain('device-host.app.state');
     expect(result.hostLaunched).toBe(true);
     expect(coreState.readWindowsRecord(root)?.host).toEqual(result.host);
     expect(host.offers.at(-1)).toMatchObject({ windowsExecutable: 'Fixture.exe', arguments: ['two words'] });

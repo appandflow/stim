@@ -86,7 +86,7 @@ export type BuildTarget =
       plugin?: BuildPluginPins;
     }
   | { platform: 'android'; native?: 'gradle'; local: AndroidToolchain; requires: AndroidRequirements }
-  | { platform: 'windows'; local: Pick<IosToolchain, 'compat' | 'stimBuild' | 'arch'> }
+  | { platform: 'windows'; local: Pick<MacosToolchain, 'compat' | 'stimBuild' | 'arch'> }
   | { platform: 'macos'; local: MacosToolchain; runsOnWorker?: true };
 
 const distDir = dirname(fileURLToPath(import.meta.url));

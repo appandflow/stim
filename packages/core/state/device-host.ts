@@ -650,7 +650,7 @@ export function readHostedSessions(): HostedDeviceSession[] {
       (entry.device !== null && !parseHostedPlatformDevice(entry.device, entry.platform as HostedDevicePlatform)) ||
       (hostedDesktop(entry.platform) &&
         entry.device !== null &&
-        (entry.device as HostedMacosDevice).appSlot !== entry.appSlot) ||
+        (entry.device as HostedMacosDevice | HostedWindowsState).appSlot !== entry.appSlot) ||
       (entry.platform === 'android' &&
         entry.device !== null &&
         (entry.device as HostedAndroidDevice).consolePort !== entry.consolePort) ||

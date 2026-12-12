@@ -15035,7 +15035,8 @@
           ]
         },
         "windowsVersion": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+){1,3}$"
         }
       },
       "required": [
@@ -15743,10 +15744,13 @@
           ]
         },
         "windowsVersion": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+){1,3}$"
         },
         "appSlot": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
         }
       },
       "required": [

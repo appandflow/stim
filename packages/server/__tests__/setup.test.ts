@@ -534,23 +534,18 @@ test.each(['linux', 'win32'] as const)(
   },
 );
 
-test.each([['linux', 'On Linux']] as const)(
-  'on %s, setup refuses device hosting before preflight',
-  async (platform, where) => {
-    const f = fixture({
-      platform,
-      preflight: async () => {
-        throw new Error('Preflight must not run');
-      },
-    });
-    expect(await runSetup([...args, '--device-host', '--json'], '1.16.0', f.deps)).toBe(1);
-    expect(f.actions).toEqual([]);
-    expect(f.stored).toEqual([]);
-    expect(JSON.parse(f.stdout.join('')).warnings.join('\n')).toContain(
-      `Hosting simulators needs a Mac. ${where}, run`,
-    );
-  },
-);
+test('on Linux, setup refuses device hosting before preflight', async () => {
+  const f = fixture({
+    platform: 'linux',
+    preflight: async () => {
+      throw new Error('Preflight must not run');
+    },
+  });
+  expect(await runSetup([...args, '--device-host', '--json'], '1.16.0', f.deps)).toBe(1);
+  expect(f.actions).toEqual([]);
+  expect(f.stored).toEqual([]);
+  expect(JSON.parse(f.stdout.join('')).warnings.join('\n')).toContain('Hosting simulators needs a Mac. On Linux, run');
+});
 
 test('a newer managed server stays installed and a different Stim build produces partial success', async () => {
   const f = fixture({

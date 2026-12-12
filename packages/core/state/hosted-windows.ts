@@ -3,10 +3,16 @@ import { hostedMacosAppSlot } from './hosted-macos.ts';
 
 export interface HostedWindowsChoice {
   architecture: 'x64' | 'arm64' | 'ia32';
+  /** @pattern ^\d+(\.\d+){1,3}$ */
   windowsVersion: string;
 }
 
 export interface HostedWindowsState extends HostedWindowsChoice {
+  /**
+   * @asType integer
+   * @minimum 1
+   * @stimMaximum HOSTED_MACOS_APP_SLOTS
+   */
   appSlot: number;
 }
 

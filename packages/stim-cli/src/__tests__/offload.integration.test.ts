@@ -120,6 +120,18 @@ describe('pickOffer', () => {
       offers: offers.map((each, index) => ({ machine: `mac${index}`, offer: each, failure: 'unreachable' })),
     });
 
+  it('places Windows builds only on Windows workers with a free build slot, independent of client architecture', () => {
+    const target: BuildTarget = { platform: 'windows', local: LOCAL };
+    const toolchain = { os: 'win32', arch: 'x64' };
+    const offers = [
+      offer({ toolchain: { os: 'darwin' } }),
+      offer({ toolchain, capacity: capacity({ running: 1, declined: 'all build slots busy' }) }),
+      offer({ toolchain }),
+    ];
+    expect(pick(offers, {}, target).order).toEqual([2]);
+    expect(pick(offers, { selected: 'mac0' }, target).order).toEqual([]);
+  });
+
   it('refuses any toolchain difference, a missing runtime, a busy machine and a full disk in either mode', () => {
     for (const selected of ['auto', 'remote'] as const) {
       for (const refused of [
