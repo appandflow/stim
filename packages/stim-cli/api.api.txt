@@ -1436,6 +1436,7 @@
 [*] interface StopOutcomes { @@1 port: PortOutcome;
 [*] interface StopOutcomes { @@1 releasedLeases: ReleasedLease[];
 [*] interface StopOutcomes { @@1 supervisor: SupervisorOutcome;
+[*] interface StopOutcomes { @@1 windows?: {
 [*] interface StopOutcomes { @@2 reason?: string;
 [*] interface StopOutcomes { @@2 status: string;
 [*] interface StopResult {
