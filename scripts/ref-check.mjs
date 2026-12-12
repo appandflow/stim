@@ -255,11 +255,12 @@ function check(root) {
     const linked = new Set();
     for (const [line] of markdownBodyLines(explainer.text.replace(/<!--[\s\S]*?-->/g, ''))) {
       if (HEADING.test(line)) {
-        inDocuments = /^##\s+Documents\s*$/.test(line);
+        if (/^#{1,2}\s/.test(line)) inDocuments = /^##\s+Documents\s*$/.test(line);
         continue;
       }
       if (!inDocuments) continue;
-      for (const match of line.matchAll(/\]\(\s*<?(?:\.\/)?([^)\s>]+)>?(?:\s[^)]*)?\)/g)) {
+      const prose = line.replace(/(`+).*?\1/g, '');
+      for (const match of prose.matchAll(/\]\(\s*<?(?:\.\/)?([^)\s>#]+)[^)]*\)/g)) {
         linked.add(match[1]);
       }
     }

@@ -132,6 +132,38 @@ test('reports duplicate document numbers and invalid metadata', () => {
   expect(result.stdout).toContain("filename type '.explainer.md' != **Type:** Decision");
 });
 
+test('index scan reads subsections, strips link fragments and ignores inline code examples', () => {
+  write(
+    'llp/0000-stim-decisions.explainer.md',
+    [
+      '# LLP 0000',
+      '**Type:** Explainer',
+      '**Status:** Active',
+      '**Systems:** Repo',
+      '**Author:** Stim',
+      '**Date:** 2026-11-12',
+      '',
+      '## Documents',
+      '',
+      '- [LLP 0001](./0001-workspace.decision.md) covers workspace.',
+      '- [LLP 0002](./0002-fragment.decision.md#some-anchor) covers fragment.',
+      '- Example: `[LLP 0003](./0003-code.decision.md)` is code only.',
+      '### Subsection',
+      '- [LLP 0004](./0004-sub.decision.md) covers subsection.',
+      '## Notes',
+    ].join('\n'),
+  );
+  write('llp/0002-fragment.decision.md', doc.replace('LLP 0001', 'LLP 0002'));
+  write('llp/0003-code.decision.md', doc.replace('LLP 0001', 'LLP 0003'));
+  write('llp/0004-sub.decision.md', doc.replace('LLP 0001', 'LLP 0004'));
+  const result = check();
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain('index is missing LLP 0003 (llp/0003-code.decision.md)');
+  expect(result.stdout).not.toContain('LLP 0001');
+  expect(result.stdout).not.toContain('LLP 0002');
+  expect(result.stdout).not.toContain('LLP 0004');
+});
+
 test('reports LLP documents missing from the 0000 explainer index', () => {
   const header = [
     '# LLP 0000',
