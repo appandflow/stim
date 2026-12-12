@@ -295,6 +295,30 @@ function humanScope(
   return { entries: [...projects.entries()].filter(([, [path]]) => path === cwdRoot), orphanWorktrees: [] };
 }
 
+function windowsStatusLine(windows: NonNullable<EnvironmentState['windows']>): string {
+  const host = windows.host;
+  const where = host ? ` on ${host.machine}${chalk.dim(` (session ${host.session})`)}` : '';
+  const build = windows.build;
+  const placement =
+    build.buildMachine === undefined
+      ? ''
+      : `; build placement ${build.buildMachine}, built on ${build.builtOn ?? 'none'}`;
+  return `  Windows ${windows.product}: ${windows.state}${where}; build ${build.state}${placement}`;
+}
+
+function macosStatusLines(macos: NonNullable<EnvironmentState['macos']>): string[] {
+  const host = macos.host;
+  const where = host ? ` on ${host.machine} as ${host.bundleId}${chalk.dim(` (session ${host.session})`)}` : '';
+  const build = macos.build;
+  const placement =
+    build.buildMachine === undefined
+      ? ''
+      : `; build placement ${build.buildMachine}, built on ${build.builtOn ?? 'none'}`;
+  const lines = [`  macOS ${macos.product}: ${macos.state}${where}; build ${build.state}${placement}`];
+  if (host) lines.push(chalk.dim(`    agent: ${hostedAgentLine(host.agent, host.machine)}`));
+  return lines;
+}
+
 export function renderStatus(
   {
     archived,
@@ -450,17 +474,8 @@ export function renderStatus(
       out.push(...iosStatusLines(deviceState.ios, slotLabel));
       out.push(...androidStatusLines(deviceState.android, slotLabel));
     }
-    if (state.macos) {
-      const host = state.macos.host;
-      const where = host ? ` on ${host.machine} as ${host.bundleId}${chalk.dim(` (session ${host.session})`)}` : '';
-      const build = state.macos.build;
-      const placement =
-        build.buildMachine === undefined
-          ? ''
-          : `; build placement ${build.buildMachine}, built on ${build.builtOn ?? 'none'}`;
-      out.push(`  macOS ${state.macos.product}: ${state.macos.state}${where}; build ${build.state}${placement}`);
-      if (host) out.push(chalk.dim(`    agent: ${hostedAgentLine(host.agent, host.machine)}`));
-    }
+    if (state.macos) out.push(...macosStatusLines(state.macos));
+    if (state.windows) out.push(windowsStatusLine(state.windows));
     if (state.web) {
       const browser = state.web.running
         ? chalk.green(`running (pid ${state.web.pid}, DevTools ${state.web.cdpEndpoint})`)

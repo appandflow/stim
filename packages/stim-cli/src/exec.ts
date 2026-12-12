@@ -4,7 +4,7 @@ import which from 'which';
 import { basename, delimiter, join, resolve as resolvePath, win32 } from 'path';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -271,6 +271,7 @@ const WINDOWS_JOB_DRAIN_BUDGET_MS = 12_000;
 interface WindowsJobProcess {
   child: ChildProcess;
   drainBudgetMs: number;
+  targetPid: () => number | null;
   cancel: () => void;
   drained: () => boolean;
   cleanup: () => void;
@@ -291,6 +292,7 @@ export function spawnWindowsJob(file: string, args: readonly string[], opts: Spa
   const cancelPath = join(dir, 'cancel');
   const drainedPath = join(dir, 'drained');
   const startedPath = join(dir, 'started');
+  const targetPidPath = join(dir, 'target-pid');
   const child = getExecutor().spawn(
     resolvePath(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     [
@@ -318,13 +320,22 @@ export function spawnWindowsJob(file: string, args: readonly string[], opts: Spa
       windowsHide: true,
       env: {
         ...env,
-        STIM_REPORT_CHILD: JSON.stringify({ file, args }),
+        STIM_REPORT_CHILD: JSON.stringify({ file, args, started: targetPidPath }),
       },
     },
   );
   return {
     child,
     drainBudgetMs: WINDOWS_JOB_DRAIN_BUDGET_MS,
+    targetPid: () => {
+      try {
+        const raw = readFileSync(targetPidPath, 'utf8').trim();
+        const pid = Number.parseInt(raw, 10);
+        return Number.isInteger(pid) && pid > 0 ? pid : null;
+      } catch {
+        return null;
+      }
+    },
     cancel: () => {
       try {
         writeFileSync(cancelPath, '');

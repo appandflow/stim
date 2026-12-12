@@ -594,6 +594,42 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Resource destinations under Contents/Resources mapped to sources relative to the Swift Package directory.',
   },
   {
+    key: 'windows.product',
+    type: { kind: 'string', pattern: '^[A-Za-z0-9._-]+$', patternHelp: 'a Windows executable or product name' },
+    scopes: PROJECT,
+    description: 'The Windows desktop application name stim windows builds and launches.',
+  },
+  {
+    key: 'windows.buildCommand',
+    type: { kind: 'string', pattern: '^\\S[\\s\\S]*$', patternHelp: 'a non-empty build command line' },
+    scopes: PROJECT,
+    description:
+      'Optional shell command run from the project root to build the Windows app; unset auto-detects .NET or Cargo.',
+  },
+  {
+    key: 'windows.executable',
+    type: RELATIVE_PATH,
+    scopes: PROJECT,
+    description: 'Path relative to the project root of the built Windows executable (.exe) to stage and launch.',
+  },
+  {
+    key: 'windows.arguments',
+    type: { kind: 'strings' },
+    scopes: PROJECT,
+    description: 'Arguments passed directly to the owned Windows development executable.',
+  },
+  {
+    key: 'windows.remote',
+    type: {
+      kind: 'string',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas or proxy backend)',
+    },
+    scopes: EVERY,
+    description:
+      'Where stim windows launches the app: local here; auto here unless this machine cannot run Windows apps or is busy, then a remote.machines entry; remote on a remote.machines entry in order; remote-only never here; a machine name exactly that machine. The --remote flag overrides it',
+  },
+  {
     key: 'web.url',
     type: {
       kind: 'string',

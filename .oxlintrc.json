@@ -467,6 +467,7 @@
         "packages/stim-cli/src/stimd/metro/**",
         "packages/stim-cli/src/stimd/logs/**",
         "packages/stim-cli/src/macos/run.ts",
+        "packages/stim-cli/src/windows/run.ts",
         "packages/stim-cli/src/stimd/**",
         "packages/stim-cli/src/daemon/**",
         "packages/stim-cli/src/device-host/run.ts",

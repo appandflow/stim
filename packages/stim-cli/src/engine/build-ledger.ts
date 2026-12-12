@@ -72,7 +72,10 @@ export function errorRemedy(error: unknown): string | undefined {
 
 export function buildLedgerRecord(run: BuildLedgerRun): BuildLedgerRecord {
   const { record, extras, outcome } = run;
-  const platform = record.platform === 'ios' || record.platform === 'android' ? record.platform : 'macos';
+  const platform =
+    record.platform === 'ios' || record.platform === 'android' || record.platform === 'windows'
+      ? record.platform
+      : 'macos';
   const configuration = text(record.configuration);
   const durationMs = wholeMs(record.durationMs);
   const startedAt = Date.parse(String(record.startedAt));

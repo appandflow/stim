@@ -45,6 +45,8 @@ import {
   stimBuildId,
   macosAppState,
   readMacosRecord,
+  windowsAppState,
+  readWindowsRecord,
   readLiveShareLinks,
   shareRouteClaimRoot,
   readDaemonSnapshot,
@@ -372,6 +374,8 @@ function homeAlive(
     if (browser && browser.status !== 'stopped') return `${path} has an owned Chrome`;
     const macos = macosAppState(readMacosRecord(path));
     if (macos && macos.state !== 'stopped') return `${path} has a macOS app`;
+    const windows = windowsAppState(readWindowsRecord(path));
+    if (windows && windows.state !== 'stopped') return `${path} has a Windows app`;
     const service = Object.entries(readServiceRecords(readWorkspaceState(path))).find(
       ([, record]) => record.state === 'running',
     );

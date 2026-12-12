@@ -10297,6 +10297,12 @@
               "items": {
                 "$ref": "#/$defs/BuildHistoryEntry"
               }
+            },
+            "windows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BuildHistoryEntry"
+              }
             }
           },
           "additionalProperties": false,
@@ -10497,9 +10503,13 @@
         {
           "type": "string",
           "const": "macos"
+        },
+        {
+          "type": "string",
+          "const": "windows"
         }
       ],
-      "description": "A platform whose build reports phases: the stats platforms and `macos`."
+      "description": "A platform whose build reports phases: the stats platforms, `macos`, and `windows`."
     },
     "BuildDiagnostic": {
       "type": "object",
@@ -16895,6 +16905,12 @@
               "items": {
                 "$ref": "#/$defs/SummaryHistoryEntry"
               }
+            },
+            "windows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SummaryHistoryEntry"
+              }
             }
           },
           "additionalProperties": false
@@ -16967,6 +16983,79 @@
                 "product",
                 "bundle",
                 "bundleId",
+                "executable",
+                "build"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windows": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "orphaned",
+                    "stopped",
+                    "unverified"
+                  ]
+                },
+                "launchId": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "product": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "appDir": {
+                  "type": "string",
+                  "description": "Staged application directory holding the executable and sibling runtime files."
+                },
+                "executable": {
+                  "type": "string"
+                },
+                "build": {
+                  "$ref": "#/$defs/WindowsBuild"
+                },
+                "supervisor": {
+                  "$ref": "#/$defs/WindowsProcess"
+                },
+                "app": {
+                  "$ref": "#/$defs/WindowsProcess"
+                },
+                "host": {
+                  "$ref": "#/$defs/HostedWindowsPlacement",
+                  "description": "Set when `stim windows --remote` reserved a session on another Windows host; the app then has no local process."
+                },
+                "hostLaunched": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "const": "unverified"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "launchId",
+                "product",
+                "appDir",
                 "executable",
                 "build"
               ],
@@ -17914,6 +18003,101 @@
       ],
       "description": "Agent control as the client hands it to a coding agent: commands mirror over the authenticated `device-host` RPC channel, with no local remote-config secret file. `setting` names the hosting Mac's setting that enables a driver."
     },
+    "WindowsBuild": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "ok",
+            "failed"
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "configuration": {
+          "type": "string",
+          "enum": [
+            "Debug",
+            "Release"
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": "string"
+        },
+        "buildMachine": {
+          "type": "string"
+        },
+        "builtOn": {
+          "type": "string"
+        },
+        "offloadedTo": {
+          "type": "string"
+        },
+        "offloadFallback": {
+          "type": "string"
+        },
+        "offloadReason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "startedAt"
+      ],
+      "additionalProperties": false
+    },
+    "WindowsProcess": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "number"
+        },
+        "processToken": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "processToken"
+      ],
+      "additionalProperties": false
+    },
+    "HostedWindowsPlacement": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "appSlot": {
+          "type": "number"
+        },
+        "appAttempt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "session",
+        "appSlot",
+        "appAttempt"
+      ],
+      "additionalProperties": false
+    },
     "SimulatorState": {
       "type": "object",
       "properties": {
@@ -18350,11 +18534,7 @@
         "platform": {
           "anyOf": [
             {
-              "$ref": "#/$defs/StatsPlatform"
-            },
-            {
-              "type": "string",
-              "const": "macos"
+              "$ref": "#/$defs/BuildPlatform"
             },
             {
               "type": "null"
@@ -20094,6 +20274,16 @@
             }
           ]
         },
+        "windows": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WindowsAppState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "supervisor": {
           "anyOf": [
             {
@@ -20275,6 +20465,12 @@
               "items": {
                 "$ref": "#/$defs/BuildHistoryEntry"
               }
+            },
+            "windows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BuildHistoryEntry"
+              }
             }
           },
           "additionalProperties": false,
@@ -20385,6 +20581,79 @@
         "build",
         "bundle",
         "bundleId",
+        "executable",
+        "launchId",
+        "product",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "WindowsAppState": {
+      "type": "object",
+      "properties": {
+        "launchId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "product": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "appDir": {
+          "type": "string",
+          "description": "Staged application directory holding the executable and sibling runtime files."
+        },
+        "executable": {
+          "type": "string"
+        },
+        "build": {
+          "$ref": "#/$defs/WindowsBuild"
+        },
+        "supervisor": {
+          "$ref": "#/$defs/WindowsProcess"
+        },
+        "app": {
+          "$ref": "#/$defs/WindowsProcess"
+        },
+        "host": {
+          "$ref": "#/$defs/HostedWindowsPlacement",
+          "description": "Set when `stim windows --remote` reserved a session on another Windows host; the app then has no local process."
+        },
+        "hostLaunched": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "const": "unverified"
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "orphaned",
+            "stopped",
+            "unverified"
+          ]
+        }
+      },
+      "required": [
+        "appDir",
+        "arguments",
+        "build",
         "executable",
         "launchId",
         "product",
@@ -21008,6 +21277,7 @@
         "build",
         "browser",
         "macos",
+        "windows",
         "server",
         "shared"
       ]
