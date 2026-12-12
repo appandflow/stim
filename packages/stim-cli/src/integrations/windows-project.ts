@@ -114,7 +114,29 @@ function copyContainedTree(canonicalRoot: string, srcDir: string, dstDir: string
   }
 }
 
-function findDotnetProject(root: string): { csproj: string; tfm: string; assemblyName: string } | null {
+function hasDotnetSolution(root: string): boolean {
+  try {
+    return readdirSync(root, { withFileTypes: true }).some(
+      (entry) => entry.isFile() && (entry.name.endsWith('.sln') || entry.name.endsWith('.slnx')),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sameDirectory(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+function findDotnetProject(
+  root: string,
+  includeChildren = true,
+): { csproj: string; tfm: string; assemblyName: string } | null {
   let entries;
   try {
     entries = readdirSync(root, { withFileTypes: true });
@@ -124,10 +146,12 @@ function findDotnetProject(root: string): { csproj: string; tfm: string; assembl
   const candidates: string[] = [];
   for (const entry of entries) {
     if (entry.isFile() && entry.name.endsWith('.csproj')) candidates.push(join(root, entry.name));
-    if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+    if (includeChildren && entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+      const childDir = join(root, entry.name);
+      if (existsSync(join(childDir, '.git'))) continue;
       try {
-        for (const child of readdirSync(join(root, entry.name), { withFileTypes: true })) {
-          if (child.isFile() && child.name.endsWith('.csproj')) candidates.push(join(root, entry.name, child.name));
+        for (const child of readdirSync(childDir, { withFileTypes: true })) {
+          if (child.isFile() && child.name.endsWith('.csproj')) candidates.push(join(childDir, child.name));
         }
       } catch {}
     }
@@ -298,9 +322,10 @@ function windowsSettings(settings: SettingsObject): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
 }
 
-export function detectWindowsRoot(root: string): 'explicit' | 'candidate' | false {
+export function detectWindowsRoot(root: string, lexicalStart?: string): 'explicit' | 'candidate' | false {
   if (hasExplicitWindowsSettingsFile(root)) return 'explicit';
-  if (findDotnetProject(root) !== null || findCargoBinary(root) !== null) return 'candidate';
+  const includeChildren = lexicalStart === undefined || sameDirectory(root, lexicalStart) || hasDotnetSolution(root);
+  if (findDotnetProject(root, includeChildren) !== null || findCargoBinary(root) !== null) return 'candidate';
   return false;
 }
 
@@ -333,11 +358,12 @@ export function resolveWindowsAppPlan(
       );
     }
     const executable = assertInsideRoot(root, win.executable, 'windows.executable');
+    const detectedDotnet = findDotnetProject(root);
     const buildCommand =
       typeof win.buildCommand === 'string'
         ? splitCommandLine(win.buildCommand)
-        : findDotnetProject(root)
-          ? ['dotnet', 'build', '-c', label]
+        : detectedDotnet
+          ? ['dotnet', 'build', detectedDotnet.csproj, '-c', label]
           : ['cargo', 'build', ...(configuration === 'release' ? ['--release'] : [])];
     const product = productSetting || basename(executable, extname(executable));
     return { product, configuration, buildCommand, executable, arguments: args, kind: 'custom' };

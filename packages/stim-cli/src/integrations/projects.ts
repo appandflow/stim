@@ -149,8 +149,8 @@ const browserWeb: ProjectIntegration = {
 
 const windowsApp: ProjectIntegration = {
   id: 'windows-app',
-  inspect(root) {
-    const detected = detectWindowsRoot(root);
+  inspect(root, lexicalStart) {
+    const detected = detectWindowsRoot(root, lexicalStart);
     return {
       root: detected,
       application: detected !== false,

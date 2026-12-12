@@ -219,6 +219,40 @@ path = "src/helper.rs"
     expect(findProjectRoot(nested)).toBe(root);
   });
 
+  test('does not discover a sibling git repository WinExe from a library checkout and preserves nested csproj when only windows.executable is set', () => {
+    const parent = join(dir, 'repos');
+    const libRepo = join(parent, 'lib-repo');
+    const viewerRepo = join(parent, 'viewer-repo');
+    mkdirSync(join(libRepo, '.git'), { recursive: true });
+    mkdirSync(join(viewerRepo, '.git'), { recursive: true });
+    writeFileSync(
+      join(libRepo, 'Library.csproj'),
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Library</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>\n`,
+    );
+    writeFileSync(
+      join(viewerRepo, 'Viewer.csproj'),
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework></PropertyGroup></Project>\n`,
+    );
+    expect(findProjectRoot(libRepo)).toBeNull();
+    expect(findProjectRoot(viewerRepo)).toBe(viewerRepo);
+
+    const nestedRoot = join(dir, 'nested-app');
+    const nestedProjectDir = join(nestedRoot, 'Viewer');
+    mkdirSync(nestedProjectDir, { recursive: true });
+    const nestedCsproj = join(nestedProjectDir, 'Viewer.csproj');
+    writeFileSync(
+      nestedCsproj,
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework></PropertyGroup></Project>\n`,
+    );
+    expect(findProjectRoot(nestedRoot)).toBe(nestedRoot);
+    const overridden = resolveWindowsAppPlan(
+      nestedRoot,
+      { windows: { executable: 'Viewer/bin/Debug/net9.0-windows/Viewer.exe' } },
+      'debug',
+    );
+    expect(overridden.buildCommand).toEqual(['dotnet', 'build', nestedCsproj, '-c', 'Debug']);
+  });
+
   test('honors explicit windows.* settings and rejects traversal or invalid quotes', () => {
     const plan = resolveWindowsAppPlan(
       root,
