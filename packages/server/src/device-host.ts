@@ -1349,7 +1349,7 @@ export class DeviceHost {
   }
 
   agentTarget(client: string, session: string): HostedAgentTarget {
-    const view = this.viewTarget(client, session);
+    const view = this.viewTarget(client, session, true);
     if (view.platform === 'macos') {
       return {
         platform: 'macos',

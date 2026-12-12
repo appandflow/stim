@@ -94,23 +94,94 @@ export const AGENT_DEVICE_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--config',
   '--level',
   '--timeout',
+  '--wait',
   '--depth',
   '-d',
   '--scope',
   '-s',
   '--count',
+  '--pointer-count',
+  '--keyframes',
+  '--fps',
+  '--quality',
+  '--scale',
+  '--pixel-density',
+  '--screen-mask',
+  '--crop-on',
+  '--capture-backend',
+  '--threshold',
+  '--activity',
   '--interval-ms',
+  '--delay-ms',
+  '--duration-ms',
   '--hold-ms',
   '--jitter-px',
+  '--pixels',
+  '--until',
+  '--max-passes',
+  '--pause-ms',
+  '--pattern',
+  '--include',
+  '--retention-ms',
   '--settle-quiet',
   '--state-dir',
   '--pick',
   '--daemon-base-url',
+  '--daemon-auth-token',
   '--surface',
   '--out',
+  '--baseline',
+  '-b',
   '--steps',
+  '--steps-file',
+  '--on-error',
+  '--max-steps',
   '--app',
+  '--target-app',
   '--button',
+  '--header',
+  '--retries',
+  '--kind',
+  '--artifacts-dir',
+  '--search-path',
+  '--artifact',
+  '--dsym',
+  '--report-junit',
+  '--reporter',
+  '--metro-host',
+  '--metro-port',
+  '--project-root',
+  '--runtime-file',
+  '--metro-project-root',
+  '--metro-runtime-file',
+  '--launch-console',
+  '--launch-args',
+  '--launch-url',
+  '--bundle-url',
+  '--template',
+  '--os',
+  '--os-version',
+  '--image-tag',
+  '--device-mode',
+  '--device-baseline',
+  '--record-as',
+  '--provider',
+  '--provider-session',
+  '--provider-app',
+  '--ios-simulator-device-set',
+  '--device-set',
+  '--ios-xctestrun-file',
+  '--ios-xctest-derived-data-path',
+  '--ios-xctest-env-dir',
+  '--derived-data',
+  '--xctest-runner',
+  '--runner-app',
+  '--developer-dir',
+  '--android-device-allowlist',
+  '--env',
+  '-e',
+  '--from',
+  '--plan-digest',
 ]);
 
 /** agent-device flags that pick another daemon or config, which could reach a device Stim did not bind. */
@@ -176,10 +247,16 @@ const HOSTED_REFUSED_FLAGS: ReadonlySet<string> = new Set([
   '--state-dir',
   '--daemon-base-url',
   '--daemon-auth-token',
+  '--daemon-transport',
+  '--daemon-server-mode',
   '--config',
+  '--host',
+  '--port',
+  '--public-origin',
   '--out',
   '--save-script',
   '--baseline',
+  '-b',
   '--launch-console',
   '--launch-args',
   '--launch-url',
@@ -191,72 +268,170 @@ const HOSTED_REFUSED_FLAGS: ReadonlySet<string> = new Set([
   '--artifact',
   '--dsym',
   '--report-junit',
+  '--reporter',
   '--metro-host',
   '--metro-port',
+  '--project-root',
+  '--runtime-file',
+  '--metro-project-root',
+  '--metro-runtime-file',
+  '--public-base-url',
+  '--proxy-base-url',
+  '--bearer-token',
+  '--listen-host',
+  '--status-host',
+  '--ios-simulator-device-set',
+  '--device-set',
+  '--ios-xctestrun-file',
+  '--ios-xctest-derived-data-path',
+  '--ios-xctest-env-dir',
+  '--derived-data',
+  '--xctest-runner',
+  '--runner-app',
+  '--developer-dir',
+  '--android-device-allowlist',
+  '--install-source',
   '--os',
+  '--os-version',
+  '--provider-os-version',
   '--image-tag',
   '--physical',
   '--device-mode',
   '--device-baseline',
   '--record',
   '--record-as',
+  '--record-video',
   '--fullscreen',
+  '--full',
+  '-f',
   '--template',
+  '--provider',
   '--provider-session',
+  '--provider-app',
+  '--provider-project',
+  '--provider-build',
+  '--provider-session-name',
+  '--tenant',
+  '--run-id',
+  '--lease-id',
+  '--lease-backend',
+  '--session-isolation',
+  '--session-lock',
+  '--target',
+  '--headless',
+  '--remote',
   '--text-stdin',
-  '--install-source',
-  '--metro-project-root',
-  '--metro-runtime-file',
-  '--developer-dir',
 ]);
 
-/** Batch step JSON keys refused on hosted devices (mirrors REFUSED_DEVICE_INPUTS + selection keys). */
-const HOSTED_REFUSED_STEP_KEYS: ReadonlySet<string> = new Set([
-  'out',
-  'saveScript',
-  'sessionSaveScript',
-  'baseline',
-  'launchConsole',
-  'launchArgs',
-  'launchUrl',
-  'bundleUrl',
-  'artifactsDir',
-  'stepsFile',
-  'searchPath',
-  'retainPaths',
-  'installSource',
-  'metroProjectRoot',
-  'metroRuntimeFile',
-  'iosXctestrunFile',
-  'iosXctestDerivedDataPath',
-  'iosXctestEnvDir',
-  'developerDir',
-  'artifact',
-  'dsym',
-  'reportJunit',
-  'metroHost',
-  'metroPort',
-  'surface',
-  'osVersion',
-  'imageTag',
-  'physical',
-  'deviceMode',
-  'deviceBaseline',
-  'record',
-  'recordAs',
-  'screenshotFullscreen',
-  'perfTemplate',
-  'providerSessionId',
-  'udid',
-  'serial',
-  'device',
-  'platform',
-  'remoteConfig',
-  'stateDir',
-  'daemonBaseUrl',
-  'daemonAuthToken',
-  'config',
-]);
+/** Single-letter short flags refused on hosted devices (checked individually and inside bundled flags like `-if`). */
+const HOSTED_REFUSED_SHORT_LETTERS: ReadonlySet<string> = new Set(['f', 'b']);
+
+function normalizeStepKey(key: string): string {
+  return key.replace(/[-_]/g, '').toLowerCase();
+}
+
+/** Batch step JSON keys refused on hosted devices (normalized without `-`/`_`, lowercased). */
+const HOSTED_REFUSED_STEP_KEYS: ReadonlySet<string> = new Set(
+  [
+    'out',
+    'saveScript',
+    'sessionSaveScript',
+    'baseline',
+    'launchConsole',
+    'launchArgs',
+    'launchUrl',
+    'bundleUrl',
+    'artifactsDir',
+    'stepsFile',
+    'searchPath',
+    'retainPaths',
+    'installSource',
+    'metroProjectRoot',
+    'projectRoot',
+    'metroRuntimeFile',
+    'runtimeFile',
+    'metroPublicBaseUrl',
+    'publicBaseUrl',
+    'metroProxyBaseUrl',
+    'proxyBaseUrl',
+    'metroBearerToken',
+    'bearerToken',
+    'metroListenHost',
+    'listenHost',
+    'metroStatusHost',
+    'statusHost',
+    'iosSimulatorDeviceSet',
+    'deviceSet',
+    'simulatorSetPath',
+    'iosXctestrunFile',
+    'iosXctestDerivedDataPath',
+    'iosXctestEnvDir',
+    'derivedData',
+    'xctestRunner',
+    'runnerApp',
+    'developerDir',
+    'androidDeviceAllowlist',
+    'artifact',
+    'dsym',
+    'reportJunit',
+    'reporter',
+    'metroHost',
+    'metroPort',
+    'surface',
+    'os',
+    'osVersion',
+    'providerOsVersion',
+    'imageTag',
+    'physical',
+    'deviceMode',
+    'deviceBaseline',
+    'record',
+    'recordAs',
+    'recordVideo',
+    'screenshotFullscreen',
+    'fullscreen',
+    'full',
+    'perfTemplate',
+    'template',
+    'provider',
+    'providerSession',
+    'providerSessionId',
+    'providerApp',
+    'providerProject',
+    'providerBuild',
+    'providerSessionName',
+    'tenant',
+    'runId',
+    'leaseId',
+    'leaseBackend',
+    'sessionIsolation',
+    'sessionLock',
+    'headless',
+    'remote',
+    'textStdin',
+    'udid',
+    'serial',
+    'device',
+    'platform',
+    'remoteConfig',
+    'stateDir',
+    'daemonBaseUrl',
+    'daemonAuthToken',
+    'daemonTransport',
+    'daemonServerMode',
+    'proxyHost',
+    'proxyPort',
+    'publicOrigin',
+    'config',
+    'runtime',
+    'batchSteps',
+    'steps',
+    'batchOnError',
+    'onError',
+    'batchMaxSteps',
+    'maxSteps',
+  ].map(normalizeStepKey),
+);
 
 const VALUE_FLAGS = ['--platform', '--udid', '--serial', '--device', '--session', '--remote-config', '--slot'] as const;
 type ValueFlag = (typeof VALUE_FLAGS)[number];
@@ -294,19 +469,27 @@ export function safeArtifactExt(pathOrExt: string | undefined, fallback: string)
   return SAFE_EXT.test(ext) ? ext.toLowerCase() : fallback;
 }
 
-/**
- * The positions of the positional arguments, past the values of agent-device's value flags. The command is the
- * first known command name among them, so a value of a flag agent-device adds later cannot pass for it; a command
- * this list does not know yet falls back to the first positional.
- */
-export function positionals(rest: readonly string[]): number[] {
+function rawPositionals(rest: readonly string[]): number[] {
   const found: number[] = [];
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i] ?? '';
     if (AGENT_DEVICE_VALUE_FLAGS.has(arg)) i++;
     else if (!arg.startsWith('-')) found.push(i);
   }
-  const known = found.findIndex((index) => AGENT_DEVICE_COMMANDS.has(rest[index] ?? ''));
+  return found;
+}
+
+/**
+ * The positions of the positional arguments, past the values of agent-device's value flags. The command is the
+ * first known command name among them, so a value of a flag agent-device adds later cannot pass for it; a command
+ * this list does not know yet falls back to the first positional.
+ */
+export function positionals(rest: readonly string[]): number[] {
+  const found = rawPositionals(rest);
+  const known = found.findIndex((index) => {
+    const normalized = (rest[index] ?? '').trim().toLowerCase();
+    return AGENT_DEVICE_COMMANDS.has(normalized) || Object.hasOwn(REFUSED_DEVICE_COMMANDS, normalized);
+  });
   return known > 0 ? found.slice(known) : found;
 }
 
@@ -382,13 +565,28 @@ function enforceMacosSurface(args: readonly string[]): { args: string[] } | { re
   return { args: out };
 }
 
-/** Enforces that `open`/`close` on a macOS app targets only the workspace's isolated `bundleId`. */
+/** Enforces that `open`/`close` and `--app`/`--target-app` on a macOS app target only the workspace's isolated `bundleId`. */
 function enforceMacosAppScope(
   args: readonly string[],
   command: string | null,
   bundleId: string | undefined,
 ): { args: string[] } | { refusal: AgentDeviceRefusal } {
-  if (!bundleId || (command !== 'open' && command !== 'close')) return { args: [...args] };
+  if (!bundleId) return { args: [...args] };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === undefined) continue;
+    if (arg === '--app' || arg === '--target-app' || arg.startsWith('--app=') || arg.startsWith('--target-app=')) {
+      const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : args[++i];
+      if (value !== bundleId) {
+        return refusal(
+          'STIM_BAD_ARG',
+          `stim agent-device on this workspace's macOS app targets only ${bundleId}, not --app ${value ?? ''}.`,
+          `Leave out --app or pass ${bundleId}.`,
+        );
+      }
+    }
+  }
+  if (command !== 'open' && command !== 'close') return { args: [...args] };
   const pos = positionals(args);
   const cmdAt = pos[0];
   if (cmdAt === undefined) return { args: [...args] };
@@ -426,7 +624,8 @@ export function planAgentDevice(
   if (typeof read === 'string') return refusal('STIM_BAD_ARG', read, 'Pass the flag with its value.');
   const { flags, rest } = read;
   const [at = -1, next = -1] = positionals(rest);
-  const command = rest[at] ?? null;
+  const rawCommand = rest[at];
+  const command = rawCommand === undefined ? null : rawCommand.trim().toLowerCase();
   const refused =
     command === null
       ? undefined
@@ -686,8 +885,25 @@ function validateHostedPositionals(
   target: HostedAgentTarget,
   command: string,
   posArgs: readonly string[],
-  appFlag: string | undefined,
+  appFlags: readonly string[],
 ): AgentDeviceRefusal | null {
+  for (const appFlag of appFlags) {
+    if (target.platform === 'macos') {
+      if (appFlag !== target.bundleId) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused --app ${appFlag}: a hosted macOS session allows only its isolated bundle id (${target.bundleId}).`,
+          remedy: `Leave out --app or pass ${target.bundleId}.`,
+        };
+      }
+    } else if (!validAppId(appFlag)) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: 'App selectors on a hosted device accept only installed app names or bundle ids, never paths.',
+        remedy: 'Pass an installed app bundle identifier without path separators.',
+      };
+    }
+  }
   if (command === 'open' || command === 'close') {
     if (target.platform === 'macos') {
       if (posArgs.length > 1 || (posArgs.length === 1 && posArgs[0] !== target.bundleId)) {
@@ -704,6 +920,17 @@ function validateHostedPositionals(
         code: 'STIM_BAD_ARG',
         message: `${command} on a hosted device accepts only installed app names or bundle ids, never paths or URLs.`,
         remedy: 'Pass an installed app bundle identifier or app name.',
+      };
+    }
+    return null;
+  }
+  if (command === 'diff') {
+    if (posArgs.length !== 1 || posArgs[0]?.trim().toLowerCase() !== 'snapshot') {
+      return {
+        code: 'STIM_BAD_ARG',
+        message:
+          'Refused diff: a hosted device allows only `diff snapshot`; `diff screenshot` and host file paths are refused.',
+        remedy: 'Run `stim agent-device diff snapshot` or capture screenshots and diff them locally.',
       };
     }
     return null;
@@ -755,7 +982,7 @@ function validateHostedPositionals(
         remedy: 'Manage macOS host permissions directly on the hosting Mac.',
       };
     }
-    if ((setting === 'clear-app-state' && !posArgs.slice(1).every(validAppId)) || (appFlag && !validAppId(appFlag))) {
+    if (setting === 'clear-app-state' && !posArgs.slice(1).every(validAppId)) {
       return {
         code: 'STIM_BAD_ARG',
         message: 'Settings on a hosted device accept only installed app names or bundle ids, never paths.',
@@ -764,6 +991,184 @@ function validateHostedPositionals(
     }
     return null;
   }
+  return null;
+}
+
+const HOSTED_FORBIDDEN_PERMISSIONS = new Set(['accessibility', 'screen-recording', 'input-monitoring']);
+const HOSTED_REFUSED_ARTIFACT_INPUT_KEYS = new Set(['out', 'path', 'file', 'dir', 'directory', 'output', 'outputpath']);
+
+function checkStepObjectKeys(
+  stepCommand: string,
+  obj: Record<string, unknown>,
+  label: string,
+): AgentDeviceRefusal | null {
+  for (const key of Object.keys(obj)) {
+    const normalized = normalizeStepKey(key);
+    if (normalized === 'shutdown') {
+      return {
+        code: 'STIM_BAD_ARG',
+        message:
+          stepCommand === 'close'
+            ? 'Refused batch step close --shutdown: Stim owns hosted device shutdown.'
+            : `Refused batch step ${stepCommand}: ${label} ${key} is not allowed on a hosted device.`,
+        remedy: 'Use `stim stop` to stop the hosted session.',
+      };
+    }
+    if (HOSTED_REFUSED_STEP_KEYS.has(normalized)) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: `Refused batch step ${stepCommand}: ${label} ${key} is not allowed on a hosted device.`,
+        remedy: `Remove ${key} from the batch step.`,
+      };
+    }
+  }
+  return null;
+}
+
+function validateHostedBatchInput(
+  target: HostedAgentTarget,
+  stepCommand: string,
+  input: Record<string, unknown>,
+): AgentDeviceRefusal | null {
+  const keyError = checkStepObjectKeys(stepCommand, input, 'input');
+  if (keyError) return keyError;
+
+  for (const appKey of ['app', 'targetApp', 'bundleId', 'package'] as const) {
+    if (!Object.hasOwn(input, appKey) || input[appKey] === undefined) continue;
+    const val = input[appKey];
+    if (target.platform === 'macos') {
+      if (val !== target.bundleId) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused batch step ${stepCommand}: hosted macOS sessions allow only bundle id ${target.bundleId}.`,
+          remedy: `Use ${target.bundleId} or remove ${appKey} from the batch step.`,
+        };
+      }
+    } else if (!validAppId(val)) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: `Refused batch step ${stepCommand}: ${appKey} accepts only installed app names or bundle ids, never paths or URLs.`,
+        remedy: 'Pass an installed app bundle identifier without path separators.',
+      };
+    }
+  }
+
+  if (stepCommand === 'open' || stepCommand === 'close') {
+    if (Object.hasOwn(input, 'url') && input.url !== undefined) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: `Refused batch step ${stepCommand}: URLs are not allowed in hosted ${stepCommand}.`,
+        remedy: 'Pass only an installed app bundle identifier.',
+      };
+    }
+    if (target.platform === 'macos' && stepCommand === 'open' && input.app !== target.bundleId) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: `Refused batch step open: hosted macOS batch open must name only ${target.bundleId}.`,
+        remedy: `Set input.app to ${target.bundleId} or run \`stim agent-device open\` directly.`,
+      };
+    }
+    return null;
+  }
+
+  if (stepCommand === 'diff') {
+    for (const badKey of ['baseline', 'current', 'currentPath', 'out', 'path', 'file']) {
+      if (Object.hasOwn(input, badKey) && input[badKey] !== undefined) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused batch step diff: ${badKey} is not allowed on a hosted device.`,
+          remedy: 'Use `diff snapshot` without file paths.',
+        };
+      }
+    }
+    const kindVal = input.kind ?? input.target ?? input.mode ?? input.type;
+    if (typeof kindVal !== 'string' || kindVal.trim().toLowerCase() !== 'snapshot') {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: 'Refused batch step diff: a hosted device allows only snapshot diffs, not screenshot diffs.',
+        remedy: 'Set `kind: "snapshot"` or run `stim agent-device diff snapshot` directly.',
+      };
+    }
+    return null;
+  }
+
+  if (stepCommand === 'push') {
+    for (const badKey of ['payloadPath', 'payloadFile', 'file', 'path']) {
+      if (Object.hasOwn(input, badKey) && input[badKey] !== undefined) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: 'Refused batch step push: payload files on the hosting Mac are refused.',
+          remedy: 'Pass an inline JSON object payload instead.',
+        };
+      }
+    }
+    const appTarget = input.bundleId ?? input.app ?? input.package;
+    const payload = input.payload;
+    const validPayload = isJsonObject(payload) || inlineJsonObject(payload);
+    if (!validAppId(appTarget) || !validPayload) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message: 'Refused batch step push: requires a bundle id and inline JSON object payload.',
+        remedy: 'Pass bundleId/app and an inline JSON object payload.',
+      };
+    }
+    return null;
+  }
+
+  if (stepCommand === 'perf') {
+    for (const key of Object.keys(input)) {
+      if (HOSTED_REFUSED_ARTIFACT_INPUT_KEYS.has(normalizeStepKey(key))) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused batch step perf: ${key} is not allowed on a hosted device.`,
+          remedy: 'Run only perf frames or perf memory sample.',
+        };
+      }
+    }
+    const mode = String(input.kind ?? input.mode ?? input.action ?? input.subcommand ?? '')
+      .trim()
+      .toLowerCase();
+    const sub = String(input.subaction ?? input.operation ?? '')
+      .trim()
+      .toLowerCase();
+    const allowed = mode === 'frames' || mode === 'memory-sample' || (mode === 'memory' && sub === 'sample');
+    if (!allowed) {
+      return {
+        code: 'STIM_BAD_ARG',
+        message:
+          'Refused batch step perf: a hosted device allows only perf frames and perf memory sample; snapshots, profiles and traces write files on the hosting Mac.',
+        remedy: 'Run `stim agent-device perf frames` or `stim agent-device perf memory sample`.',
+      };
+    }
+    return null;
+  }
+
+  if (stepCommand === 'artifacts') {
+    for (const key of Object.keys(input)) {
+      if (HOSTED_REFUSED_ARTIFACT_INPUT_KEYS.has(normalizeStepKey(key))) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: 'Refused batch step artifacts: a hosted device lists only its own session artifacts.',
+          remedy: 'Run `stim agent-device artifacts` without path inputs.',
+        };
+      }
+    }
+    return null;
+  }
+
+  if (stepCommand === 'settings') {
+    for (const value of Object.values(input)) {
+      if (typeof value === 'string' && HOSTED_FORBIDDEN_PERMISSIONS.has(value.trim().toLowerCase())) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused batch step settings permission ${value.trim().toLowerCase()}: it is a macOS permission of the hosting Mac.`,
+          remedy: 'Manage macOS host permissions directly on the hosting Mac.',
+        };
+      }
+    }
+    return null;
+  }
+
   return null;
 }
 
@@ -818,22 +1223,23 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
         remedy: 'Remove the unsupported step from the batch.',
       };
     }
-    for (const key of Object.keys(step)) {
-      if (HOSTED_REFUSED_STEP_KEYS.has(key)) {
+    const topKeyError = checkStepObjectKeys(stepCommand, step, 'key');
+    if (topKeyError) return topKeyError;
+
+    const hasInput = step.input !== undefined;
+    if (hasInput) {
+      if (!isJsonObject(step.input)) {
         return {
           code: 'STIM_BAD_ARG',
-          message: `Refused batch step ${stepCommand}: key ${key} is not allowed on a hosted device.`,
-          remedy: `Remove ${key} from the batch step.`,
+          message: `Refused batch step ${stepCommand}: input must be an object.`,
+          remedy: 'Check the input object in --steps.',
         };
       }
-      if (stepCommand === 'close' && key === 'shutdown') {
-        return {
-          code: 'STIM_BAD_ARG',
-          message: 'Refused batch step close --shutdown: Stim owns hosted device shutdown.',
-          remedy: 'Use `stim stop` to stop the hosted session.',
-        };
-      }
+      const inputError = validateHostedBatchInput(target, stepCommand, step.input);
+      if (inputError) return inputError;
     }
+
+    const stepAppFlags: string[] = [];
     if (step.flags !== undefined) {
       if (!isJsonObject(step.flags)) {
         return {
@@ -842,27 +1248,37 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
           remedy: 'Check the flags object in --steps.',
         };
       }
-      for (const key of Object.keys(step.flags)) {
-        if (HOSTED_REFUSED_STEP_KEYS.has(key)) {
-          return {
-            code: 'STIM_BAD_ARG',
-            message: `Refused batch step ${stepCommand}: flag ${key} is not allowed on a hosted device.`,
-            remedy: `Remove ${key} from the batch step.`,
-          };
-        }
-        if (stepCommand === 'close' && key === 'shutdown') {
-          return {
-            code: 'STIM_BAD_ARG',
-            message: 'Refused batch step close --shutdown: Stim owns hosted device shutdown.',
-            remedy: 'Use `stim stop` to stop the hosted session.',
-          };
+      const flagKeyError = checkStepObjectKeys(stepCommand, step.flags, 'flag');
+      if (flagKeyError) return flagKeyError;
+      for (const appKey of ['app', 'targetApp'] as const) {
+        if (Object.hasOwn(step.flags, appKey) && step.flags[appKey] !== undefined) {
+          stepAppFlags.push(String(step.flags[appKey]));
         }
       }
     }
+
+    if (step.positionals !== undefined) {
+      if (!Array.isArray(step.positionals) || !step.positionals.every((entry) => typeof entry === 'string')) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused batch step ${stepCommand}: positionals must be an array of strings.`,
+          remedy: 'Check positionals in --steps.',
+        };
+      }
+    }
+
     const stepPositionals = Array.isArray(step.positionals) ? step.positionals.map((entry) => String(entry)) : [];
-    const stepApp = isJsonObject(step.flags) && typeof step.flags.app === 'string' ? step.flags.app : undefined;
-    const posError = validateHostedPositionals(target, stepCommand, stepPositionals, stepApp);
-    if (posError) return posError;
+    if (!hasInput || stepPositionals.length > 0 || stepAppFlags.length > 0) {
+      const posError = validateHostedPositionals(target, stepCommand, stepPositionals, stepAppFlags);
+      if (posError) return posError;
+      if (target.platform === 'macos' && stepCommand === 'open' && !hasInput && stepPositionals.length === 0) {
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `Refused batch step open: hosted macOS batch open must name only ${target.bundleId}.`,
+          remedy: `Set input.app to ${target.bundleId} or run \`stim agent-device open\` directly.`,
+        };
+      }
+    }
   }
   return null;
 }
@@ -882,7 +1298,7 @@ export function planHostedAgentDevice(
 ): HostedAgentDevicePlan | { refusal: AgentDeviceRefusal } {
   const cleaned: string[] = [];
   let requestedSession: string | undefined;
-  let appFlag: string | undefined;
+  const appFlags: string[] = [];
   let stepsValue: string | undefined;
 
   for (let i = 0; i < rawArgs.length; i++) {
@@ -895,10 +1311,11 @@ export function planHostedAgentDevice(
         'Pass flags directly without `--`.',
       );
     }
-    const flagName = arg.startsWith('--') ? arg.slice(0, arg.includes('=') ? arg.indexOf('=') : arg.length) : arg;
+    const eqIdx = arg.indexOf('=');
+    const flagName = arg.startsWith('-') ? (eqIdx === -1 ? arg : arg.slice(0, eqIdx)) : arg;
 
     if (flagName === '--session') {
-      const value = arg.includes('=') ? arg.slice('--session='.length) : rawArgs[++i];
+      const value = eqIdx !== -1 ? arg.slice('--session='.length) : rawArgs[++i];
       if (!value || !SAFE_SESSION_NAME.test(value)) {
         return refusal(
           'STIM_BAD_ARG',
@@ -911,7 +1328,7 @@ export function planHostedAgentDevice(
     }
 
     if (flagName === '--platform') {
-      const value = arg.includes('=') ? arg.slice('--platform='.length) : rawArgs[++i];
+      const value = eqIdx !== -1 ? arg.slice('--platform='.length) : rawArgs[++i];
       const normalized = value === 'apple' ? 'ios' : value;
       if (normalized !== target.platform) {
         return refusal(
@@ -924,7 +1341,7 @@ export function planHostedAgentDevice(
     }
 
     if (flagName === '--surface') {
-      const value = arg.includes('=') ? arg.slice('--surface='.length) : rawArgs[++i];
+      const value = eqIdx !== -1 ? arg.slice('--surface='.length) : rawArgs[++i];
       if (target.platform !== 'macos' || value !== 'app') {
         return refusal(
           'STIM_BAD_ARG',
@@ -944,19 +1361,37 @@ export function planHostedAgentDevice(
         `Remove ${flagName} and retry.`,
       );
     }
-
-    if (flagName === '--app') {
-      const value = arg.includes('=') ? arg.slice('--app='.length) : rawArgs[++i];
-      if (value === undefined) {
-        return refusal('STIM_BAD_ARG', '--app needs a value.', 'Pass an app bundle id after --app.');
+    if (/^-[A-Za-z]{2,}$/.test(flagName)) {
+      for (const ch of flagName.slice(1)) {
+        if (HOSTED_REFUSED_SHORT_LETTERS.has(ch)) {
+          return refusal(
+            'STIM_BAD_ARG',
+            `Refused flag -${ch} in ${flagName}: it is not allowed on a hosted device.`,
+            `Remove -${ch} and retry.`,
+          );
+        }
       }
-      appFlag = value;
-      cleaned.push('--app', value);
+    }
+
+    if (flagName === '--app' || flagName === '--target-app') {
+      const value = eqIdx !== -1 ? arg.slice(eqIdx + 1) : rawArgs[++i];
+      if (value === undefined) {
+        return refusal('STIM_BAD_ARG', `${flagName} needs a value.`, `Pass an app bundle id after ${flagName}.`);
+      }
+      appFlags.push(value);
+      cleaned.push(flagName, value);
       continue;
     }
 
     if (flagName === '--steps') {
-      const value = arg.includes('=') ? arg.slice('--steps='.length) : rawArgs[++i];
+      if (stepsValue !== undefined) {
+        return refusal(
+          'STIM_BAD_ARG',
+          'Refused duplicate --steps flag: pass --steps only once.',
+          'Combine steps into a single --steps JSON array.',
+        );
+      }
+      const value = eqIdx !== -1 ? arg.slice('--steps='.length) : rawArgs[++i];
       if (value === undefined) {
         return refusal('STIM_BAD_ARG', '--steps needs an inline JSON array.', 'Pass inline JSON to --steps.');
       }
@@ -968,7 +1403,7 @@ export function planHostedAgentDevice(
     cleaned.push(arg);
   }
 
-  const pos = positionals(cleaned);
+  const pos = rawPositionals(cleaned);
   const cmdAt = pos[0];
   if (cmdAt === undefined) {
     return refusal(
@@ -1008,6 +1443,20 @@ export function planHostedAgentDevice(
     );
   }
 
+  if (!AGENT_DEVICE_COMMANDS.has(command) && pos.length > 1) {
+    const later = pos.slice(1).find((idx) => {
+      const token = (cleaned[idx] ?? '').trim().toLowerCase();
+      return Object.hasOwn(REFUSED_DEVICE_COMMANDS, token) || AGENT_DEVICE_COMMANDS.has(token);
+    });
+    if (later !== undefined) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `Refused unexpected leading token ${JSON.stringify(rawCommand)} before ${JSON.stringify(cleaned[later])}.`,
+        'Pass the agent-device command name as the first positional argument.',
+      );
+    }
+  }
+
   if (target.platform === 'macos' && !MACOS_HOSTED_ALLOWED_COMMANDS.has(command)) {
     return refusal(
       'STIM_BAD_ARG',
@@ -1020,7 +1469,7 @@ export function planHostedAgentDevice(
     const value = cleaned[index];
     return value === undefined ? [] : [value];
   });
-  const posError = validateHostedPositionals(target, command, posArgs, appFlag);
+  const posError = validateHostedPositionals(target, command, posArgs, appFlags);
   if (posError) return { refusal: posError };
 
   if (command === 'batch') {

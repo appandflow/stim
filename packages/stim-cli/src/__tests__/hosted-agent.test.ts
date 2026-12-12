@@ -1,11 +1,13 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DeviceHostMachineCredential } from '@stim-cli/core/state';
+import { HOSTED_ARTIFACT_PATH_PLACEHOLDER, type DeviceHostMachineCredential } from '@stim-cli/core/state';
 import {
   agentAccess,
   clearHostedRecordingDest,
+  peekHostedRecordingDest,
   rememberHostedRecordingDest,
+  rewriteHostedArtifactPath,
   takeHostedRecordingDest,
   writeArtifactFile,
 } from '../device-host/hosted-agent.ts';
@@ -75,18 +77,37 @@ test('a host with driver none names hosting.agentDriver and reports setting', ()
   expect(notes[0]).toContain('hosting.agentDriver');
 });
 
-test('writeArtifactFile writes decoded artifact bytes atomically and creates parent directories', () => {
+test('writeArtifactFile validates byte length and cap, writes atomically with 0o600 temp file, and creates parent dirs', () => {
   const dest = join(dir, 'nested', 'proof', 'screen.png');
   const bytes = Buffer.from('PNG_DATA_123');
-  const written = writeArtifactFile(dest, bytes.toString('base64'));
+  const written = writeArtifactFile(dest, { base64: bytes.toString('base64'), bytes: bytes.length });
   expect(written).toBe(bytes.length);
   expect(readFileSync(dest)).toEqual(bytes);
+
+  expect(() =>
+    writeArtifactFile(join(dir, 'bad-len.png'), { base64: bytes.toString('base64'), bytes: bytes.length + 1 }),
+  ).toThrow(/mismatch/);
+  expect(() =>
+    writeArtifactFile(join(dir, 'too-big.png'), { base64: bytes.toString('base64'), bytes: bytes.length }, 4),
+  ).toThrow(/exceeds/);
 });
 
-test('tracks and clears hosted recording destinations per workspace and session', () => {
+test('rewriteHostedArtifactPath rewrites placeholder in plain text and JSON outputs', () => {
+  expect(rewriteHostedArtifactPath(`Saved to ${HOSTED_ARTIFACT_PATH_PLACEHOLDER}\n`, '/local/shot.png')).toBe(
+    'Saved to /local/shot.png\n',
+  );
+  const jsonOut = JSON.stringify({ path: HOSTED_ARTIFACT_PATH_PLACEHOLDER, ok: true });
+  expect(JSON.parse(rewriteHostedArtifactPath(jsonOut, 'C:\\shots\\a.png'))).toEqual({
+    path: 'C:\\shots\\a.png',
+    ok: true,
+  });
+});
+
+test('tracks, peeks, and clears hosted recording destinations per workspace and session', () => {
   const root = join(dir, 'worktree');
   const session = '12345678-1234-1234-1234-123456789abc';
   rememberHostedRecordingDest(root, session, 'agent-device', '/tmp/out.mp4');
+  expect(peekHostedRecordingDest(root, session, 'agent-device')).toBe('/tmp/out.mp4');
   expect(takeHostedRecordingDest(root, session, 'agent-device')).toBe('/tmp/out.mp4');
   expect(takeHostedRecordingDest(root, session, 'agent-device')).toBeNull();
 

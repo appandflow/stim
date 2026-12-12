@@ -1,5 +1,8 @@
 import { isJsonObject } from './json-file.ts';
 
+/** Sentinel token replacing host-side temporary artifact paths in RPC stdout/stderr until rewritten to the client destination. */
+export const HOSTED_ARTIFACT_PATH_PLACEHOLDER = '__STIM_HOSTED_ARTIFACT_PATH__';
+
 /** App slots one host offers; a slot names the host-assigned bundle id `<bundleId>.hosted<slot>`. */
 export const HOSTED_MACOS_APP_SLOTS = 64;
 
@@ -140,7 +143,10 @@ export function parseHostedAgentAccess(value: unknown): HostedAgentAccess | null
     !hostedAgentDriverName(value.driver) ||
     typeof value.command !== 'string' ||
     !value.command ||
-    Object.keys(value).some((key) => key !== 'driver' && key !== 'drivers' && key !== 'command')
+    (value.remoteConfig !== undefined && typeof value.remoteConfig !== 'string') ||
+    Object.keys(value).some(
+      (key) => key !== 'driver' && key !== 'drivers' && key !== 'command' && key !== 'remoteConfig',
+    )
   )
     return null;
   if (value.drivers === undefined) return { driver: value.driver, command: value.command };

@@ -1,4 +1,4 @@
-import { accessSync, constants, realpathSync } from 'node:fs';
+import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { AGENT_DRIVER_UNAVAILABLE } from '@stim-cli/agent-driver';
@@ -30,6 +30,7 @@ function invokeReal(
   source: 'explicit' | 'fixed-folder',
   missingExplicit?: string,
 ): AgentDeviceInvocation {
+  if (!statSync(real).isFile()) throw new Error(`${real} is not a regular file`);
   accessSync(real, constants.R_OK);
   const extra = missingExplicit ? { missingExplicit } : {};
   if (/\.(mjs|cjs|js)$/.test(real)) return { command: process.execPath, args: [real], source, ...extra };

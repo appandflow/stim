@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { DeviceHostAgentExecResult } from '@stim-cli/core/protocol';
 import {
+  HOSTED_ARTIFACT_PATH_PLACEHOLDER,
   isJsonObject,
   parseHostedAgentGrant,
   type BuiltinAgentDriver,
@@ -13,6 +15,8 @@ import { workspaceDir } from '../workspace/paths.ts';
 import { call, connectHost, type HostConnection } from './hosted-client.ts';
 
 const AGENT_EXEC_TIMEOUT_MS = 120_000;
+/** Maximum raw artifact bytes a client accepts from a hosted RPC reply (base64 fits inside NoiseSocket 16 MiB cap). */
+const MAX_HOSTED_ARTIFACT_BYTES = 12 * 1024 * 1024;
 
 /**
  * Translates a host's `HostedAgentGrant` into the client-side `HostedAgentAccess` stored in workspace state.
@@ -155,6 +159,11 @@ export function rememberHostedRecordingDest(
   writeRecordingMap(root, map);
 }
 
+export function peekHostedRecordingDest(root: string, session: string, driver: BuiltinAgentDriver): string | null {
+  const map = readRecordingMap(root);
+  return map[`${session}:${driver}`] ?? null;
+}
+
 export function takeHostedRecordingDest(root: string, session: string, driver: BuiltinAgentDriver): string | null {
   const map = readRecordingMap(root);
   const key = `${session}:${driver}`;
@@ -178,13 +187,44 @@ export function clearHostedRecordingDest(root: string, session: string): void {
   if (changed) writeRecordingMap(root, map);
 }
 
-/** Atomically writes decoded artifact bytes to `destPath`, creating parent directories as needed. */
-export function writeArtifactFile(destPath: string, base64: string): number {
-  const bytes = Buffer.from(base64, 'base64');
+/** Rewrites the host temp artifact path placeholder in RPC output to the client's local destination path. */
+export function rewriteHostedArtifactPath(text: string, destPath: string | null): string {
+  if (!destPath || !text.includes(HOSTED_ARTIFACT_PATH_PLACEHOLDER)) return text;
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      JSON.parse(trimmed);
+      const escaped = JSON.stringify(destPath).slice(1, -1);
+      return text.replaceAll(HOSTED_ARTIFACT_PATH_PLACEHOLDER, escaped);
+    } catch {}
+  }
+  return text.replaceAll(HOSTED_ARTIFACT_PATH_PLACEHOLDER, destPath);
+}
+
+/**
+ * Validates and atomically writes decoded artifact bytes to `destPath` using an exclusive temp file (`wx`, `0o600`),
+ * creating parent directories as needed.
+ */
+export function writeArtifactFile(
+  destPath: string,
+  artifact: { base64: string; bytes: number },
+  maxBytes: number = MAX_HOSTED_ARTIFACT_BYTES,
+): number {
+  if (!Number.isInteger(artifact.bytes) || artifact.bytes < 0 || artifact.bytes > maxBytes) {
+    throw new Error(
+      `Hosted artifact size (${String(artifact.bytes)} bytes) exceeds the ${maxBytes} byte client limit.`,
+    );
+  }
+  const bytes = Buffer.from(artifact.base64, 'base64');
+  if (bytes.length !== artifact.bytes) {
+    throw new Error(
+      `Hosted artifact byte length mismatch: expected ${artifact.bytes} bytes, decoded ${bytes.length} bytes.`,
+    );
+  }
   mkdirSync(dirname(destPath), { recursive: true });
-  const tmp = `${destPath}.${process.pid}.tmp`;
+  const tmp = `${destPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(tmp, bytes);
+    writeFileSync(tmp, bytes, { flag: 'wx', mode: 0o600 });
     renameSync(tmp, destPath);
   } catch (error) {
     rmSync(tmp, { force: true });

@@ -261,8 +261,14 @@ async function runHostedAgentDevice(
     );
   }
   const { prepareHostedAgentDeviceClientArgs } = await import('@stim-cli/agent-driver-agent-device/plan');
-  const { rememberHostedRecordingDest, runHostedAgentExec, takeHostedRecordingDest, writeArtifactFile } =
-    await import('../device-host/hosted-agent.ts');
+  const {
+    peekHostedRecordingDest,
+    rememberHostedRecordingDest,
+    rewriteHostedArtifactPath,
+    runHostedAgentExec,
+    takeHostedRecordingDest,
+    writeArtifactFile,
+  } = await import('../device-host/hosted-agent.ts');
 
   const prepared = prepareHostedAgentDeviceClientArgs(plan);
   const command = plan.command ?? '';
@@ -310,15 +316,6 @@ async function runHostedAgentDevice(
       return refuse(result.refusal, json);
     }
 
-    if (result.stdout) {
-      process.stdout.on('error', () => {});
-      process.stdout.write(result.stdout);
-    }
-    if (result.stderr) {
-      process.stderr.on('error', () => {});
-      process.stderr.write(result.stderr);
-    }
-
     failed = result.code !== 0 || result.signal !== null;
     if (!failed && prepared.artifact?.kind === 'record-start') {
       const ext = prepared.artifact.ext ?? '.mp4';
@@ -326,30 +323,45 @@ async function runHostedAgentDevice(
       rememberHostedRecordingDest(root, device.session, 'agent-device', dest);
     }
 
-    if (result.artifact) {
-      const ext = result.artifact.ext ?? prepared.artifact?.ext ?? '.bin';
-      let dest: string;
+    const expectsArtifact = prepared.artifact?.kind === 'screenshot' || prepared.artifact?.kind === 'record-stop';
+    let writtenDest: string | null = null;
+    if (!failed && expectsArtifact && result.artifact) {
       if (prepared.artifact?.kind === 'record-stop') {
-        dest =
-          takeHostedRecordingDest(root, device.session, 'agent-device') ??
-          resolve(prepared.artifact.destPath ?? `recording${ext}`);
+        const localExt = prepared.artifact.ext ?? '.mp4';
+        writtenDest =
+          prepared.artifact.destPath !== null
+            ? resolve(prepared.artifact.destPath)
+            : (peekHostedRecordingDest(root, device.session, 'agent-device') ?? resolve(`recording${localExt}`));
       } else {
-        dest = resolve(prepared.artifact?.destPath ?? `screenshot${ext}`);
+        const localExt = prepared.artifact?.ext ?? '.png';
+        writtenDest = resolve(prepared.artifact?.destPath ?? `screenshot${localExt}`);
       }
       try {
-        writeArtifactFile(dest, result.artifact.base64);
+        writeArtifactFile(writtenDest, result.artifact);
       } catch (error) {
         return refuse(
           {
             code: 'STIM_IO_ERROR',
-            message: `Could not write hosted artifact to ${dest}: ${error instanceof Error ? error.message : String(error)}`,
+            message: `Could not write hosted artifact to ${writtenDest}: ${error instanceof Error ? error.message : String(error)}`,
             remedy: 'Check directory permissions and free disk space, then retry.',
           },
           json,
         );
       }
-    } else if (prepared.artifact?.kind === 'record-stop') {
-      takeHostedRecordingDest(root, device.session, 'agent-device');
+      if (prepared.artifact?.kind === 'record-stop') {
+        takeHostedRecordingDest(root, device.session, 'agent-device');
+      }
+    }
+
+    const stdout = rewriteHostedArtifactPath(result.stdout, writtenDest);
+    const stderr = rewriteHostedArtifactPath(result.stderr, writtenDest);
+    if (stdout) {
+      process.stdout.on('error', () => {});
+      process.stdout.write(stdout);
+    }
+    if (stderr) {
+      process.stderr.on('error', () => {});
+      process.stderr.write(stderr);
     }
 
     process.exitCode = result.signal ? exitCodeFromSignal(result.signal) : (result.code ?? 1);

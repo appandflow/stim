@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -149,7 +149,7 @@ async function testPlugin(given: string, cwd: string, context: StimContext): Pro
   state.exitCleanups.add(remove);
   state.handled = true;
   const unusable = join(scratch, 'agent-device');
-  writeFileSync(unusable, '', { mode: 0o600 });
+  mkdirSync(unusable, { recursive: true });
   const env = {
     HOME: join(scratch, 'home'),
     PATH: join(scratch, 'bin'),

@@ -221,16 +221,22 @@ stim agent-device snapshot
 Runs [agent-device](https://github.com/callstack/agent-device) on this
 workspace's device, so your agent never passes device ids. Stim revives an idle
 workspace first and shows each action to Stim Desktop and phone viewers. The
-arguments are agent-device's own. It also drives the page in the owned Chrome
-of `stim web`: with `--platform web`, or without it when the workspace has no
-iOS or Android device. See [Web in an owned Chrome](./web.md#drive-the-page).
+arguments are agent-device's own. It drives local and hosted iOS simulators,
+Android emulators, macOS apps (`stim macos`, setting
+`AGENT_DEVICE_MACOS_APP_BACKEND=native`, `--surface app`, and isolated bundle ID
+scoping automatically), and the page in the owned Chrome of `stim web` (with
+`--platform web`, or without it when the workspace has no iOS, Android or macOS
+device; see [Web in an owned Chrome](./web.md#drive-the-page)). On Stim-hosted
+sessions (`--remote <machine>`), commands mirror directly over the authenticated
+`device-host` RPC connection without requiring a local `agent-device` binary on
+the client, transferring screenshots and recordings back inline.
 When a single-action command such as `snapshot` or `press` finds no
-agent-device session on the workspace's simulator, emulator or hosted session,
-Stim opens the app it last launched there and runs the command once more. On a
-simulator or emulator it does this only while that app is still running. After
-`--remote eas`, it drives the recorded
-EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
-and passes it only in the child environment.
+agent-device session on the workspace's simulator, emulator, macOS app or hosted
+session, Stim opens the app it last launched there and runs the command once
+more. On a local simulator or emulator it does this only while that app is still
+running. After `--remote eas`, it drives the recorded
+EAS Simulator session with its own remote config; Stim fetches the EAS token
+from eas-cli for each call and passes it only in the child environment.
 
 When `STIM_AGENT_DEVICE_BIN` is set, `stim agent-device` tries that path first.
 If it is unset or the path does not exist, it falls back to the first
@@ -253,7 +259,7 @@ Node version agent-device supports. On Windows, a `.bin` entry can be a `.cmd`
 file, and Stim refuses to pass an argument that contains a double quote or a
 line break to one. Point the variable at the package's JavaScript entry instead,
 `node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
-Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
+Node. Launching with `--remote eas`, `stim status`,
 `stim doctor` for a configured remote backend, and session cleanup during
 `stim stop` or workspace removal try `STIM_AGENT_DEVICE_BIN` first when set,
 falling back to `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
@@ -269,22 +275,26 @@ stim argent screenshot --out ./screen.png --platform android
 ```
 
 Runs an [Argent](https://github.com/software-mansion/argent) device tool on this
-workspace's local iOS simulator, Android emulator, or leased physical device, so
-your agent never passes device IDs. Pass `<tool> [flags...]` (or
-`run <tool> [flags...]`); use `--platform ios|android` when a slot holds both,
-and `--slot <name>` for a named slot. Stim revives an idle-stopped workspace
-first, injects `--udid` and `ARGENT_UDID`, passes Argent's stdout and exit code
-through untouched so `--json` stays parseable, publishes live presence (with
-normalized tap and swipe gestures), and records `agent_action` or `agent_failed`
-entries with durations in `stim logs --source agent`.
+workspace's local or Stim-hosted iOS simulator, Android emulator, or leased
+physical device, so your agent never passes device IDs. Pass `<tool> [flags...]`
+(or `run <tool> [flags...]`); use `--platform ios|android` when a slot holds
+both, and `--slot <name>` for a named slot. On local devices, Stim revives an
+idle-stopped workspace first, injects `--udid` and `ARGENT_UDID`, passes
+Argent's stdout and exit code through untouched so `--json` stays parseable,
+publishes live presence (with normalized tap and swipe gestures), and records
+`agent_action` or `agent_failed` entries with durations in
+`stim logs --source agent`. On Stim-hosted iOS and Android sessions
+(`--remote <machine>`), commands mirror directly over the authenticated
+`device-host` RPC connection without requiring a local `argent` binary on the
+client, returning captured screenshots and recordings inline.
 
-`stim argent` resolves a project-local `node_modules/.bin/argent` first (walking
-up from the workspace root), then `argent` on `PATH`. It refuses with
-`STIM_BAD_ARG` foreign device IDs, linked remote tool-servers
+For local runs, `stim argent` resolves a project-local `node_modules/.bin/argent`
+first (walking up from the workspace root), then `argent` on `PATH`. It refuses
+with `STIM_BAD_ARG` foreign device IDs, linked remote tool-servers
 (`ARGENT_TOOLS_URL` or `argent link`), lifecycle and host-wide tools
 (`boot-device`, `stop-all-simulator-servers`, `stop-metro`, `update-argent`,
 `list-devices`), and non-device tools such as Metro, debugger, profiler, network
-and flow tools. Hosted and EAS Simulator sessions, web pages
+and flow tools. EAS Simulator sessions (`--remote eas`), web pages
 (`stim agent-device --platform web`) and macOS apps keep `agent-device`.
 
 ## Logs and status

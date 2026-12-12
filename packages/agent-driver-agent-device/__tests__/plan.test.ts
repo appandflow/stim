@@ -240,4 +240,137 @@ describe('planHostedAgentDevice', () => {
       planHostedAgentDevice(macosTarget, ['batch', '--steps', JSON.stringify([{ command: 'logs' }])], { artifactPath }),
     ).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });
   });
+
+  test('refuses full host-path/XCTest/device-set flags, fullscreen aliases, diff screenshot, leading-token bypasses, and duplicate/foreign flags', () => {
+    for (const args of [
+      // Host-path / XCTest / device-set flags
+      ['snapshot', '--derived-data', '/tmp/dd'],
+      ['snapshot', '--xctest-runner', '/tmp/runner'],
+      ['snapshot', '--runner-app', '/tmp/runner.app'],
+      ['snapshot', '--device-set', '/tmp/simset'],
+      ['snapshot', '--ios-simulator-device-set', '/tmp/simset'],
+      ['snapshot', '--ios-xctestrun-file', '/tmp/test.xctestrun'],
+      ['snapshot', '--ios-xctest-derived-data-path', '/tmp/dd'],
+      ['snapshot', '--ios-xctest-env-dir', '/tmp/env'],
+      ['snapshot', '--android-device-allowlist', 'emulator-5554'],
+      ['snapshot', '--project-root', '/tmp/proj'],
+      ['snapshot', '--runtime-file', '/tmp/rt.json'],
+      // Fullscreen aliases & baseline alias
+      ['screenshot', '--full'],
+      ['screenshot', '-f'],
+      ['screenshot', '-if'],
+      ['diff', 'snapshot', '-b', '/etc/passwd'],
+      ['diff', 'snapshot', '--baseline', '/etc/passwd'],
+      // diff screenshot and host file paths
+      ['diff', 'screenshot'],
+      ['diff', 'screenshot', '/tmp/current.png'],
+      ['diff', 'snapshot', '/tmp/extra.txt'],
+      // Leading-token bypasses (mixed case, underscored refused command, unknown leading token)
+      ['SHUTDOWN', 'snapshot'],
+      ['INSTALL', '/tmp/a.app', 'snapshot'],
+      ['install_source', 'snapshot'],
+      ['unknown_prefix', 'snapshot'],
+      // Duplicate --steps
+      [
+        'batch',
+        '--steps',
+        JSON.stringify([{ command: 'shutdown' }]),
+        '--steps',
+        JSON.stringify([{ command: 'snapshot' }]),
+      ],
+      // Repeated --app with host path on iOS
+      ['settings', 'appearance', 'dark', '--app', '/etc/passwd', '--app', 'com.acme.app'],
+      ['settings', 'appearance', 'dark', '--target-app', '/etc/passwd'],
+    ]) {
+      const planned = planHostedAgentDevice(iosTarget, args, { artifactPath });
+      expect('refusal' in planned, `expected refusal for ${JSON.stringify(args)}`).toBe(true);
+    }
+
+    // Hosted macOS refuses foreign --app / --target-app on any command including open/close/snapshot
+    for (const args of [
+      ['snapshot', '--app', 'com.apple.Finder'],
+      ['open', '--app', 'com.apple.Finder'],
+      ['close', '--target-app', 'com.apple.Safari'],
+      ['open', '--app', 'com.apple.Finder', '--app', 'dev.stim.fixture.hosted1'],
+    ]) {
+      expect('refusal' in planHostedAgentDevice(macosTarget, args, { artifactPath })).toBe(true);
+    }
+
+    // diff snapshot is allowed; value flags (--fps, --scale, etc.) parse accurately
+    expect('refusal' in planHostedAgentDevice(iosTarget, ['diff', 'snapshot'], { artifactPath })).toBe(false);
+    expect(
+      'refusal' in
+        planHostedAgentDevice(iosTarget, ['record', 'start', '--fps', '30', '--quality', 'high'], { artifactPath }),
+    ).toBe(false);
+    expect(
+      'refusal' in
+        planHostedAgentDevice(
+          iosTarget,
+          ['screenshot', '--scale', '0.5', '--pixel-density', '2', '--screen-mask', 'black', '--crop-on', '@e1'],
+          { artifactPath },
+        ),
+    ).toBe(false);
+    const shotWithScale = prepareHostedAgentDeviceClientArgs(
+      unwrap(planAgentDevice([macosHosted], ['screenshot', '--scale', '0.5', './shot.png'])),
+    );
+    expect(shotWithScale.artifact).toEqual({ kind: 'screenshot', destPath: './shot.png', ext: '.png' });
+    expect(shotWithScale.args).toEqual(['screenshot', '--scale', '0.5']);
+  });
+
+  test('validates real agent-device batch step.input payloads and rejects unsafe input keys and targets', () => {
+    for (const steps of [
+      // Non-object input
+      [{ command: 'snapshot', input: 'bad' }],
+      // Per-step runtime override
+      [{ command: 'snapshot', input: {}, runtime: { metroHost: '1.2.3.4' } }],
+      // Refused keys inside step.input
+      [{ command: 'snapshot', input: { out: '/tmp/leak.txt' } }],
+      [{ command: 'snapshot', input: { iosXctestDerivedDataPath: '/tmp/dd' } }],
+      [{ command: 'snapshot', input: { 'derived-data': '/tmp/dd' } }],
+      [{ command: 'snapshot', input: { deviceSet: '/tmp/simset' } }],
+      [{ command: 'close', input: { shutdown: true } }],
+      [{ command: 'open', input: { app: '/Applications/Calc.app' } }],
+      [{ command: 'open', input: { app: 'com.acme.app', url: 'https://evil.example' } }],
+      [{ command: 'push', input: { app: 'com.acme.app', payload: '/etc/passwd' } }],
+      [{ command: 'push', input: { app: 'com.acme.app', payloadFile: '/etc/passwd' } }],
+      [{ command: 'perf', input: { kind: 'trace' } }],
+      [{ command: 'diff', input: { kind: 'screenshot', baseline: '/etc/passwd' } }],
+      [{ command: 'diff', input: { kind: 'screenshot' } }],
+      [{ command: 'settings', input: { setting: 'permission', target: 'accessibility' } }],
+    ]) {
+      const planned = planHostedAgentDevice(iosTarget, ['batch', '--steps', JSON.stringify(steps)], { artifactPath });
+      expect('refusal' in planned, `expected refusal for batch ${JSON.stringify(steps)}`).toBe(true);
+    }
+
+    // Hosted macOS batch open/close scoping & surface refusal
+    for (const steps of [
+      [{ command: 'open', input: { app: 'com.apple.Finder' } }],
+      [{ command: 'open', input: {} }],
+      [{ command: 'close', input: { app: 'com.apple.Finder' } }],
+      [{ command: 'snapshot', input: { surface: 'desktop' } }],
+    ]) {
+      const planned = planHostedAgentDevice(macosTarget, ['batch', '--steps', JSON.stringify(steps)], { artifactPath });
+      expect('refusal' in planned, `expected macOS refusal for batch ${JSON.stringify(steps)}`).toBe(true);
+    }
+
+    // Valid structured batch inputs pass
+    for (const steps of [
+      [{ command: 'snapshot', input: { interactiveOnly: true } }],
+      [{ command: 'diff', input: { kind: 'snapshot' } }],
+      [{ command: 'push', input: { bundleId: 'com.acme.app', payload: { aps: { alert: 'hi' } } } }],
+      [{ command: 'perf', input: { kind: 'frames' } }],
+    ]) {
+      const planned = planHostedAgentDevice(iosTarget, ['batch', '--steps', JSON.stringify(steps)], { artifactPath });
+      expect('refusal' in planned, `expected pass for batch ${JSON.stringify(steps)}`).toBe(false);
+    }
+
+    expect(
+      'refusal' in
+        planHostedAgentDevice(
+          macosTarget,
+          ['batch', '--steps', JSON.stringify([{ command: 'open', input: { app: 'dev.stim.fixture.hosted1' } }])],
+          { artifactPath },
+        ),
+    ).toBe(false);
+  });
 });

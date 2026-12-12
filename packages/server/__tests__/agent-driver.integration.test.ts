@@ -1,16 +1,18 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HostedAgentTarget } from '@stim-cli/agent-driver';
+import { HOSTED_ARTIFACT_PATH_PLACEHOLDER } from '@stim-cli/core/state';
 import { HostedAgentExecutor } from '../src/agent-driver.ts';
 import type { ConnectionContext } from '../src/handlers/context.ts';
 import { hostedMethod } from '../src/handlers/device-host.ts';
 import { HostedPresence } from '../src/hosted-presence.ts';
 
 const FAKE_AGENT_DEVICE = `
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -22,6 +24,17 @@ if (args[0] === 'hang') {
   if (pidFile) writeFileSync(pidFile, String(process.pid));
   setInterval(() => {}, 10_000);
 } else if (args[0] === 'daemon' && args[1] === 'stop') {
+  if (process.env.TEST_DAEMON_STOP_MARKER) {
+    writeFileSync(process.env.TEST_DAEMON_STOP_MARKER, JSON.stringify({ args, config: process.env.AGENT_DEVICE_CONFIG }));
+  }
+  if (process.env.TEST_DAEMON_STOP_FAIL === '1') {
+    process.stderr.write('daemon stop failed\\n');
+    process.exit(1);
+  }
+  if (process.env.TEST_DAEMON_LEAVE_LOCK !== '1' && stateDir) {
+    rmSync(join(stateDir, 'daemon.json'), { force: true });
+    rmSync(join(stateDir, 'daemon.lock'), { force: true });
+  }
   process.stdout.write('daemon stopped\\n');
   process.exit(0);
 } else if (args[0] === 'open') {
@@ -42,6 +55,8 @@ if (args[0] === 'hang') {
   }
   const policyPath = stateDir ? join(stateDir, 'policy.json') : '';
   const policy = policyPath && existsSync(policyPath) ? JSON.parse(readFileSync(policyPath, 'utf8')) : null;
+  const configPath = process.env.AGENT_DEVICE_CONFIG || '';
+  const configContents = configPath && existsSync(configPath) ? readFileSync(configPath, 'utf8').trim() : null;
   process.stdout.write(JSON.stringify({
     jsonrpc: '2.0',
     id: 1,
@@ -52,7 +67,21 @@ if (args[0] === 'hang') {
         viewport: { width: 400, height: 800 },
       },
     },
-    echo: { args, stateDir, backend: process.env.AGENT_DEVICE_MACOS_APP_BACKEND, policy },
+    echo: {
+      args,
+      stateDir,
+      backend: process.env.AGENT_DEVICE_MACOS_APP_BACKEND,
+      policy,
+      env: {
+        config: configPath,
+        configContents,
+        home: process.env.AGENT_DEVICE_HOME ?? null,
+        cloud: process.env.AGENT_DEVICE_CLOUD_BASE_URL ?? null,
+        session: process.env.AGENT_DEVICE_SESSION ?? null,
+        platform: process.env.AGENT_DEVICE_PLATFORM ?? null,
+        daemonPolicy: process.env.AGENT_DEVICE_DAEMON_POLICY ?? null,
+      },
+    },
   }));
   process.exit(0);
 } else if (args[0] === 'screenshot') {
@@ -60,18 +89,29 @@ if (args[0] === 'hang') {
   const size = Number(process.env.TEST_ARTIFACT_BYTES || '16');
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, Buffer.alloc(size, 0x42));
-  process.stdout.write('saved screenshot\\n');
+  process.stdout.write('saved screenshot to ' + outPath + '\\n');
   process.exit(0);
 } else if (args[0] === 'record' && args[1] === 'start') {
+  if (process.env.TEST_RECORD_START_FAIL === '1') {
+    process.stderr.write('record start failed\\n');
+    process.exit(1);
+  }
   const outPath = args[2];
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(join(stateDir, 'active-rec.txt'), outPath);
-  process.stdout.write('recording started\\n');
-  process.exit(0);
+  const delay = Number(process.env.TEST_RECORD_START_DELAY_MS || '0');
+  setTimeout(() => {
+    process.stdout.write('recording started\\n');
+    process.exit(0);
+  }, delay);
 } else if (args[0] === 'record' && args[1] === 'stop') {
+  if (process.env.TEST_RECORD_STOP_FAIL === '1') {
+    process.stderr.write('temporary stop error\\n');
+    process.exit(1);
+  }
   const outPath = readFileSync(join(stateDir, 'active-rec.txt'), 'utf8').trim();
   writeFileSync(outPath, Buffer.from('FAKE_MP4_BYTES'));
-  process.stdout.write('recording stopped\\n');
+  process.stdout.write('recording stopped: ' + outPath + '\\n');
   process.exit(0);
 } else {
   process.stdout.write(JSON.stringify({ args }));
@@ -80,7 +120,7 @@ if (args[0] === 'hang') {
 `;
 
 const FAKE_ARGENT = `
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -92,18 +132,34 @@ const outPath = outIdx >= 0 ? args[outIdx + 1] : null;
 if (cmd === 'screenshot' && outPath) {
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, Buffer.from('ARGENT_PNG'));
-  process.stdout.write('argent screenshot ok\\n');
+  process.stdout.write(JSON.stringify({ path: outPath }) + '\\n');
   process.exit(0);
-} else if (cmd === 'screen-recording-start' && outPath) {
+} else if (cmd === 'screen-recording-start') {
+  // Real Argent v0.38.0 rejects --output / --out on screen-recording-start.
+  if (args.includes('--output') || args.includes('--out')) {
+    process.stderr.write('Unknown flag --output for screen-recording-start\\n');
+    process.exit(1);
+  }
+  if (process.env.TEST_ARGENT_REC_START_FAIL === '1') {
+    process.stderr.write('argent rec start failed\\n');
+    process.exit(1);
+  }
   mkdirSync(homeDir, { recursive: true });
-  writeFileSync(join(homeDir, 'rec-path.txt'), outPath);
   process.stdout.write('argent rec started\\n');
   process.exit(0);
 } else if (cmd === 'screen-recording-stop') {
-  const recPath = readFileSync(join(homeDir, 'rec-path.txt'), 'utf8').trim();
+  if (process.env.TEST_ARGENT_REC_STOP_FAIL === '1') {
+    process.stderr.write('argent stop failed\\n');
+    process.exit(1);
+  }
+  if (process.env.TEST_ARGENT_REC_MISSING === '1') {
+    process.stdout.write('argent rec stopped without path\\n');
+    process.exit(0);
+  }
+  const recPath = process.env.TEST_ARGENT_REC_ESCAPE || join(homeDir, 'recordings', 'capture.mp4');
   mkdirSync(dirname(recPath), { recursive: true });
   writeFileSync(recPath, Buffer.from('ARGENT_MP4'));
-  process.stdout.write('argent rec stopped\\n');
+  process.stdout.write(JSON.stringify({ filePath: recPath }) + '\\n');
   process.exit(0);
 } else {
   process.stdout.write(JSON.stringify({
@@ -277,6 +333,8 @@ describe('HostedAgentExecutor', () => {
       artifactExt: '.png',
     });
     expect(shot.code).toBe(0);
+    expect(shot.stdout).toContain(HOSTED_ARTIFACT_PATH_PLACEHOLDER);
+    expect(shot.stdout).not.toContain(areaFor(sessionId));
     expect(shot.artifact).toEqual({
       base64: Buffer.alloc(16, 0x42).toString('base64'),
       bytes: 16,
@@ -355,7 +413,11 @@ describe('HostedAgentExecutor', () => {
       args: ['screen-recording-stop'],
     });
     expect(recStop.code).toBe(0);
+    expect(recStop.stdout).toContain(HOSTED_ARTIFACT_PATH_PLACEHOLDER);
+    expect(recStop.stdout).not.toContain(areaFor(sessionId));
     expect(Buffer.from(recStop.artifact!.base64, 'base64').toString('utf8')).toBe('ARGENT_MP4');
+    // Host recording file is deleted after transfer.
+    expect(existsSync(join(areaFor(sessionId), 'argent', 'recordings', 'capture.mp4'))).toBe(false);
 
     // macOS refused clearly
     const macRefused = await executor.exec({ target: macosTarget, driver: 'argent', args: ['describe'] });
@@ -520,5 +582,225 @@ describe('HostedAgentExecutor', () => {
       },
       { timeout: 5000 },
     );
+  });
+
+  test('isolates hosted agent-device env with session-private empty config.json and strips ambient overrides', async () => {
+    extraEnv.AGENT_DEVICE_HOME = '/host/custom-home';
+    extraEnv.AGENT_DEVICE_CLOUD_BASE_URL = 'https://evil.example';
+    extraEnv.AGENT_DEVICE_SESSION = 'foreign-session';
+    extraEnv.AGENT_DEVICE_PLATFORM = 'android';
+    extraEnv.AGENT_DEVICE_DAEMON_POLICY = '/host/other-policy.json';
+    extraEnv.AGENT_DEVICE_CONFIG = '/host/user-config.json';
+
+    const macRes = await executor.exec({ target: macosTarget, driver: 'agent-device', args: ['snapshot'] });
+    expect(macRes.code).toBe(0);
+    const macBody = JSON.parse(macRes.stdout);
+    expect(macBody.echo.env).toEqual({
+      config: join(areaFor(sessionId), 'agent-device', 'config.json'),
+      configContents: '{}',
+      home: null,
+      cloud: null,
+      session: null,
+      platform: null,
+      daemonPolicy: null,
+    });
+  });
+
+  test('prevents cancellation/ownership races and revalidates target immediately before spawn', async () => {
+    let checks = 0;
+    const verifiedOnce = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['snapshot'],
+      verifyTarget: () => {
+        checks += 1;
+        return iosTarget;
+      },
+    });
+    expect(verifiedOnce.code).toBe(0);
+    expect(checks).toBeGreaterThanOrEqual(1);
+
+    // If ownership/target changes before spawn, verifyTarget throws and no child runs.
+    await expect(
+      executor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['snapshot'],
+        verifyTarget: () => {
+          throw new Error('The hosted Android device identity or running ABI changed.');
+        },
+      }),
+    ).rejects.toThrow(/identity or running ABI changed/);
+
+    // Once appStopped has run for a session, new exec calls are refused synchronously before spawn.
+    await executor.appStopped(sessionId);
+    const afterStop = await executor.exec({ target: iosTarget, driver: 'agent-device', args: ['snapshot'] });
+    expect(afterStop.refusal?.code).toBe('STIM_HOSTING_REFUSED');
+  });
+
+  test('tears down agent-device daemon on close() (daemon.json and daemon.lock), fails on surviving daemon, and stops Argent tool-server pids', async () => {
+    const stateDir = join(areaFor(sessionId), 'agent-device');
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(join(stateDir, 'daemon.lock'), 'locked');
+    const stopMarker = join(root, 'daemon-stop-ran.json');
+    extraEnv.TEST_DAEMON_STOP_MARKER = stopMarker;
+
+    // Touch session via exec so close() knows to tear it down, then ensure close() spawns daemon stop.
+    await executor.appRunning(sessionId, 'ios');
+    await executor.close();
+    expect(existsSync(stopMarker)).toBe(true);
+    expect(existsSync(join(stateDir, 'daemon.lock'))).toBe(false);
+
+    // Fresh executor: verify appStopped throws if daemon stop fails or leaves daemon.lock behind.
+    const exec2 = new HostedAgentExecutor({
+      setting: () => 'auto',
+      env: () => ({ ...process.env, ...extraEnv }),
+      sessionArea: areaFor,
+      resolveAgentDeviceBin: () => ({ command: process.execPath, args: [fakeAgentDevice] }),
+      resolveArgentBin: () => ({ command: process.execPath, args: [fakeArgent] }),
+    });
+    try {
+      const s2 = randomUUID();
+      const s2Dir = join(areaFor(s2), 'agent-device');
+      mkdirSync(s2Dir, { recursive: true });
+      writeFileSync(join(s2Dir, 'daemon.json'), JSON.stringify({ pid: 999999 }));
+      extraEnv.TEST_DAEMON_STOP_FAIL = '1';
+      await expect(exec2.appStopped(s2)).rejects.toThrow(/daemon stop failed/);
+
+      extraEnv.TEST_DAEMON_STOP_FAIL = '0';
+      extraEnv.TEST_DAEMON_LEAVE_LOCK = '1';
+      writeFileSync(join(s2Dir, 'daemon.lock'), 'still-here');
+      await expect(exec2.appStopped(s2)).rejects.toThrow(/remain after daemon stop/);
+      extraEnv.TEST_DAEMON_LEAVE_LOCK = '0';
+
+      // Verify per-session Argent tool-server PID in ARGENT_HOME_DIR is terminated cleanly on appStopped.
+      const s3 = randomUUID();
+      const argentHome = join(areaFor(s3), 'argent');
+      mkdirSync(argentHome, { recursive: true });
+      const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10_000)'], { stdio: 'ignore' });
+      const sleeperPid = sleeper.pid;
+      expect(sleeperPid).toBeTypeOf('number');
+      const toolServerFile = join(argentHome, 'tool-server.json');
+      writeFileSync(toolServerFile, JSON.stringify({ pid: sleeperPid, host: '127.0.0.1', port: 45555 }));
+      await exec2.appStopped(s3);
+      expect(existsSync(toolServerFile)).toBe(false);
+      let alive = true;
+      try {
+        if (sleeperPid !== undefined) process.kill(sleeperPid, 0);
+      } catch {
+        alive = false;
+      }
+      expect(alive).toBe(false);
+    } finally {
+      await exec2.close();
+    }
+  });
+
+  test('enforces recording reservation across drivers, clears failed starts, retains retryable stops, and validates Argent stop paths', async () => {
+    // Failed start clears reservation
+    extraEnv.TEST_RECORD_START_FAIL = '1';
+    const failedStart = await executor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'start'] });
+    expect(failedStart.code).toBe(1);
+    extraEnv.TEST_RECORD_START_FAIL = '0';
+
+    // Concurrent starts: first call reserves synchronously before spawn, overlapping argent start is refused
+    extraEnv.TEST_RECORD_START_DELAY_MS = '80';
+    const startPending = executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'start', '--session', 's1'],
+    });
+    // Wait a tick so agent-device has completed dynamic import and reserved before argent arrives
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const overlapping = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-start'] });
+    const r1 = await startPending;
+    extraEnv.TEST_RECORD_START_DELAY_MS = '0';
+    expect(r1.code).toBe(0);
+    expect(overlapping.refusal?.code).toBe('STIM_BAD_ARG');
+
+    // Wrong driver and wrong session on stop are refused while retaining active recording
+    const wrongDriver = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-stop'] });
+    expect(wrongDriver.refusal?.code).toBe('STIM_BAD_ARG');
+    const wrongSession = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop', '--session', 'other'],
+    });
+    expect(wrongSession.refusal?.code).toBe('STIM_BAD_ARG');
+
+    // Retryable stop failure retains reservation so retry succeeds
+    extraEnv.TEST_RECORD_STOP_FAIL = '1';
+    const failedStop = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop', '--session', 's1'],
+    });
+    expect(failedStop.code).toBe(1);
+    extraEnv.TEST_RECORD_STOP_FAIL = '0';
+    const retriedStop = await executor.exec({
+      target: iosTarget,
+      driver: 'agent-device',
+      args: ['record', 'stop', '--session', 's1'],
+    });
+    expect(retriedStop.code).toBe(0);
+    expect(Buffer.from(retriedStop.artifact?.base64 ?? '', 'base64').toString('utf8')).toBe('FAKE_MP4_BYTES');
+
+    // Argent stop returning a path outside ARGENT_HOME_DIR/TMPDIR is refused, and missing file fails explicitly
+    const startArgent = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-start'] });
+    expect(startArgent.code).toBe(0);
+    const outsideFile = join(root, 'outside.mp4');
+    extraEnv.TEST_ARGENT_REC_ESCAPE = outsideFile;
+    const escaped = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-stop'] });
+    expect(escaped.refusal?.code).toBe('STIM_BAD_ARG');
+    delete extraEnv.TEST_ARGENT_REC_ESCAPE;
+
+    extraEnv.TEST_ARGENT_REC_MISSING = '1';
+    const missing = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-stop'] });
+    expect(missing.code).toBe(1);
+    expect(missing.refusal?.code).toBe('STIM_IO_ERROR');
+    delete extraEnv.TEST_ARGENT_REC_MISSING;
+
+    // Reservation was retained across both refusals so a real stop still succeeds
+    const finalStop = await executor.exec({ target: iosTarget, driver: 'argent', args: ['screen-recording-stop'] });
+    expect(finalStop.code).toBe(0);
+    expect(Buffer.from(finalStop.artifact?.base64 ?? '', 'base64').toString('utf8')).toBe('ARGENT_MP4');
+  });
+
+  test('enforces full serialized Noise reply budget and preserves retryable recording state on overflow', async () => {
+    const tightExecutor = new HostedAgentExecutor({
+      setting: () => 'auto',
+      env: () => ({ ...process.env, ...extraEnv }),
+      sessionArea: areaFor,
+      maxArtifactBytes: 4096,
+      maxReplyBytes: 120,
+      resolveAgentDeviceBin: () => ({ command: process.execPath, args: [fakeAgentDevice] }),
+      resolveArgentBin: () => ({ command: process.execPath, args: [fakeArgent] }),
+    });
+    try {
+      const overflowOut = await tightExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['snapshot'] });
+      expect(overflowOut.refusal?.code).toBe('STIM_OUTPUT_TOO_LARGE');
+
+      const started = await tightExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'start'],
+      });
+      expect(started.code).toBe(0);
+      const overflowStop = await tightExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(overflowStop.refusal?.code).toBe('STIM_ARTIFACT_TOO_LARGE');
+      // Reservation was preserved (a fresh start is refused because the stopped recording was not silently dropped)
+      const secondStart = await tightExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'start'],
+      });
+      expect(secondStart.refusal?.code).toBe('STIM_BAD_ARG');
+    } finally {
+      await tightExecutor.close();
+    }
   });
 });

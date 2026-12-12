@@ -104,13 +104,15 @@ An old capture helper or input child can outlive a connection. Holding the same 
 
 ## Mirror hosted agent commands over RPC
 
-Maintainer decision: "Retire the `agent-device proxy` HTTP bridge completely: remove `agent-device proxy` (`packages/agent-driver-agent-device/driver.ts`), `HostedAgentHost` HTTP proxy, `device-host.agent.link`, `agent-relay.ts`, `agent-connection.ts`, Tailscale/LAN HTTP reverse-proxy routes for agent-device, and `remoteConfig` files for `stim-server` hosted sessions. Keep EAS Simulator (`kind === 'eas'`, `--remote eas`) working with its own remote-config since Expo hosts it.", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
-
-Maintainer decision: "Support `agent-device` on iOS, Android, and macOS (both local `stim agent-device` AND hosted via `device-host.agent.exec`), and `argent` on iOS and Android via `device-host.agent.exec` (refuse hosted `argent` on macOS with a clear message until Argent's macOS helper aligns with Stim's supervisor).", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
-
-Maintainer decision: "Update `hosting.agentDriver` in `packages/core/state/settings-registry.ts` to accept `['none', 'auto', 'agent-device', 'argent']`, keeping `default: 'none'` and `gate: true`. `auto` allows any installed built-in driver (`agent-device` or `argent`); an explicit driver allows only that driver; `none` disables hosted agent control.", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
+Maintainer decision: "Like not using agent-device proxy anymore" and "Retire it completely — remove agent-device proxy, device-host.agent.link, agent-relay, and remoteConfig files; EAS Simulator keeps its own remote-config", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).
 
 Maintainer decision: "stop keeping an allow list for hosted simulators and emulators, and block only what is known to be harmful", 2026-11-24 ([#6221](https://github.com/appandflow/stim/issues/6221)).
+
+Implementation choices for [#7235](https://github.com/appandflow/stim/issues/7235):
+
+- `stim agent-device` drives iOS, Android, and macOS apps (both local via `AGENT_DEVICE_MACOS_APP_BACKEND=native` and hosted over `device-host.agent.exec`).
+- `stim argent` drives local and hosted iOS and Android devices over `device-host.agent.exec`, and refuses hosted macOS until Argent's macOS helper aligns with Stim's supervisor.
+- `hosting.agentDriver` accepts `none`, `auto`, `agent-device`, or `argent` while keeping `default: 'none'` and `gate: true`: `auto` permits any installed built-in driver, an explicit driver permits only that driver, and `none` disables hosted agent control.
 
 Hosted agent control runs over the existing authenticated `device-host` RPC
 connection (`device-host.agent.exec`) on both Tailscale and `local:` LAN

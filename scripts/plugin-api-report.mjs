@@ -623,7 +623,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { name, baselineFile } = report;
     const current = await generateReport(report);
     const committed = readFile(report);
-    generated.set(name, { current, baseline: reportLines(committed) });
+    generated.set(name, { current, baseline: reportLines(committed), baselineFile });
     const source = report.integersFrom ? generated.get(report.integersFrom) : null;
     const integers = source && { before: kindIntegers(source.baseline), after: kindIntegers(source.current) };
     if (reset) {
@@ -665,7 +665,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (base === null) continue;
     const before = fileAt(base, baselineFile);
     if (before === null) continue;
-    const againstBase = apiReportVerdict({ ...options, baseline: reportLines(before), current });
+    const baseSource = source ? fileAt(base, source.baselineFile) : null;
+    const baseIntegers =
+      source && baseSource !== null
+        ? { before: kindIntegers(reportLines(baseSource)), after: kindIntegers(source.current) }
+        : integers;
+    const againstBase = apiReportVerdict({
+      ...options,
+      integers: baseIntegers,
+      baseline: reportLines(before),
+      current,
+    });
     const decision = baseDecision({
       before,
       committed,

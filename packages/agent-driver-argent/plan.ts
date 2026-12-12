@@ -48,11 +48,10 @@ export interface ArgentClientArtifact {
   ext?: string;
 }
 
-export interface HostedArgentArtifactOp {
-  kind: 'screenshot' | 'record-start' | 'record-stop';
-  tempPath: string;
-  ext: string;
-}
+export type HostedArgentArtifactOp =
+  | { kind: 'screenshot'; tempPath: string; ext: string }
+  | { kind: 'record-start'; ext: string }
+  | { kind: 'record-stop'; ext: string };
 
 export interface HostedArgentPlan {
   tool: string;
@@ -265,6 +264,7 @@ interface ParsedInvocation {
   rest: string[];
   namedDeviceIds: string[];
   rawPayload: Record<string, unknown>;
+  rawPayloads: Record<string, unknown>[];
   flagValues: Record<string, unknown>;
   helpRequested: boolean;
 }
@@ -279,6 +279,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
   const rest: string[] = [];
   const namedDeviceIds: string[] = [];
   let rawPayload: Record<string, unknown> = {};
+  const rawPayloads: Record<string, unknown>[] = [];
   const flagValues: Record<string, unknown> = {};
   let helpRequested = false;
 
@@ -450,6 +451,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
         namedDeviceIds.push(val);
       }
       rawPayload = parsed;
+      rawPayloads.push(parsed);
       splitEntries.push({ kind: 'passthrough', args: ['--args', raw] });
       continue;
     }
@@ -562,7 +564,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
     rest.push(arg);
   }
 
-  return { tool, stimFlags, rest, namedDeviceIds, rawPayload, flagValues, helpRequested };
+  return { tool, stimFlags, rest, namedDeviceIds, rawPayload, rawPayloads, flagValues, helpRequested };
 }
 
 function checkToolSafety(tool: string): ArgentRefusal | null {
@@ -806,7 +808,7 @@ export function argentArgs(plan: ArgentPlan): ArgentBuiltArgs | { refusal: Argen
 
 const OUTPUT_PATH_FLAGS = ['--out', '--output', '--outputPath', '--output-path'] as const;
 const OUTPUT_JSON_KEYS = ['out', 'output', 'outputPath'] as const;
-const HOSTED_REFUSED_ARGENT_FLAGS = [
+const HOSTED_REFUSED_ARGENT_BASE_FLAGS = [
   ...OUTPUT_PATH_FLAGS,
   '--baseline',
   '--baselinePath',
@@ -815,6 +817,10 @@ const HOSTED_REFUSED_ARGENT_FLAGS = [
   '--current-path',
   '--path',
   '--file',
+] as const;
+const HOSTED_REFUSED_ARGENT_FLAGS = [
+  ...HOSTED_REFUSED_ARGENT_BASE_FLAGS,
+  ...HOSTED_REFUSED_ARGENT_BASE_FLAGS.map((flag) => `${flag}-json`),
 ] as const;
 const HOSTED_REFUSED_ARGENT_JSON_KEYS = [
   ...OUTPUT_JSON_KEYS,
@@ -909,7 +915,7 @@ export function planHostedArgent(
   options: {
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
-    activeRecording?: { tempPath: string; ext: string } | null;
+    activeRecording?: { ext: string } | null;
   },
 ): HostedArgentPlan | { refusal: ArgentRefusal } {
   if (target.platform === 'macos') {
@@ -923,7 +929,7 @@ export function planHostedArgent(
 
   const parsed = parseInvocation(rawArgs);
   if ('refusal' in parsed) return parsed;
-  const { tool, stimFlags, rest, namedDeviceIds, rawPayload, flagValues, helpRequested } = parsed;
+  const { tool, stimFlags, rest, namedDeviceIds, rawPayload, rawPayloads, flagValues, helpRequested } = parsed;
 
   if (helpRequested) {
     return refusal(
@@ -965,13 +971,15 @@ export function planHostedArgent(
     );
   }
 
-  for (const key of HOSTED_REFUSED_ARGENT_JSON_KEYS) {
-    if (Object.hasOwn(rawPayload, key)) {
-      return refusal(
-        'STIM_BAD_ARG',
-        `Refused --args.${key}: host file paths are not allowed on a hosted device.`,
-        'Use `stim argent screenshot --output <local-path>` or `stim argent screen-recording-start --output <local-path>` from the client.',
-      );
+  for (const payload of rawPayloads) {
+    for (const key of HOSTED_REFUSED_ARGENT_JSON_KEYS) {
+      if (Object.hasOwn(payload, key)) {
+        return refusal(
+          'STIM_BAD_ARG',
+          `Refused --args.${key}: host file paths are not allowed on a hosted device.`,
+          'Use `stim argent screenshot --output <local-path>` or `stim argent screen-recording-start --output <local-path>` from the client.',
+        );
+      }
     }
   }
   for (let i = 0; i < rest.length; i++) {
@@ -1003,9 +1011,7 @@ export function planHostedArgent(
       );
     }
     const ext = safeExt(options.artifactExt, '.mp4');
-    const tempPath = options.artifactPath('recording', ext);
-    finalRest.push('--output', tempPath);
-    artifactOp = { kind: 'record-start', tempPath, ext };
+    artifactOp = { kind: 'record-start', ext };
   } else if (tool === 'screen-recording-stop') {
     if (!options.activeRecording) {
       return refusal(
@@ -1016,7 +1022,6 @@ export function planHostedArgent(
     }
     artifactOp = {
       kind: 'record-stop',
-      tempPath: options.activeRecording.tempPath,
       ext: options.activeRecording.ext,
     };
   }

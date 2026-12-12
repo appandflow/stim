@@ -101,10 +101,9 @@ async function execAgent(ctx: ConnectionContext, id: RequestId, raw: unknown, se
     artifactExt = raw.artifactExt;
   }
 
-  let target;
-  try {
-    target = ctx.hostedDevices.agentTarget(session.id, raw.session);
-  } catch (cause) {
+  const hostedSession = raw.session;
+  const verifyTarget = () => ctx.hostedDevices.agentTarget(session.id, hostedSession);
+  const mapTargetError = (cause: unknown) => {
     const message = cause instanceof Error ? cause.message : String(cause);
     const code = message.includes('approval')
       ? 'forbidden'
@@ -112,9 +111,16 @@ async function execAgent(ctx: ConnectionContext, id: RequestId, raw: unknown, se
         ? 'device-busy'
         : 'unknown-session';
     return ctx.error(id, code, message);
+  };
+
+  let target;
+  try {
+    target = verifyTarget();
+  } catch (cause) {
+    return mapTargetError(cause);
   }
 
-  ctx.hostedDevices.clientActed(raw.session);
+  ctx.hostedDevices.clientActed(hostedSession);
   const cancellation = new AbortController();
   const cancel = () => cancellation.abort();
   ctx.socket.once('close', cancel);
@@ -126,8 +132,11 @@ async function execAgent(ctx: ConnectionContext, id: RequestId, raw: unknown, se
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       ...(artifactExt !== undefined ? { artifactExt } : {}),
       signal: cancellation.signal,
+      verifyTarget,
     });
     return send(ctx.socket, { id, result });
+  } catch (cause) {
+    return mapTargetError(cause);
   } finally {
     ctx.socket.off('close', cancel);
   }
