@@ -1369,9 +1369,28 @@ describe('HostedAgentExecutor', () => {
       });
       expect(stopRes.code).toBe(0);
       expect(stopRes.artifact).toBeDefined();
-      const rec = await readAllArtifactChunks(autoExecutor, sessionId, stopRes.artifact, 16);
-      expect(rec.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
-      autoExecutor.ackArtifact(sessionId, rec.id);
+      const recordingId = stopRes.artifact?.id ?? '';
+
+      // Read first chunk, take 4 concurrent screenshots during download, then verify remaining chunks still succeed.
+      const firstChunk = await autoExecutor.readArtifactChunk(sessionId, recordingId, 0, 5);
+      expect(firstChunk.eof).toBe(false);
+      for (let i = 0; i < 4; i++) {
+        const shot = await autoExecutor.exec({
+          target: iosTarget,
+          driver: 'agent-device',
+          args: ['screenshot'],
+        });
+        expect(shot.code).toBe(0);
+        expect(shot.artifact).toBeDefined();
+      }
+      const secondChunk = await autoExecutor.readArtifactChunk(sessionId, recordingId, 5, 32);
+      expect(secondChunk.eof).toBe(true);
+      const combined = Buffer.concat([
+        Buffer.from(firstChunk.base64, 'base64'),
+        Buffer.from(secondChunk.base64, 'base64'),
+      ]);
+      expect(combined.toString('utf8')).toBe('FAKE_MP4_BYTES');
+      autoExecutor.ackArtifact(sessionId, recordingId);
 
       // A transient driver failure during auto-stop retains the reservation so a manual stop can recover it.
       extraEnv.TEST_RECORD_STOP_FAIL = '1';

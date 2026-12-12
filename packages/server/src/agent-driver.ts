@@ -111,6 +111,7 @@ type FinalizeArtifactOp =
 
 interface RegisteredArtifact {
   id: string;
+  kind: 'screenshot' | 'recording';
   path: string;
   bytes: number;
   sha256: string;
@@ -123,7 +124,8 @@ interface ToolServerSnapshotEntry {
 
 const DEFAULT_MAX_ARTIFACT_BYTES = MAX_HOSTED_AGENT_ARTIFACT_BYTES;
 const MAX_ARTIFACT_CHUNK_BYTES = MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES;
-const MAX_ARTIFACTS_PER_SESSION = 4;
+const MAX_SCREENSHOT_ARTIFACTS_PER_SESSION = 4;
+const MAX_RECORDING_ARTIFACTS_PER_SESSION = 2;
 const OPEN_READ_NOFOLLOW =
   fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0);
 const DEFAULT_MAX_REPLY_BYTES = MAX_SERVER_MESSAGE_BYTES - 64 * 1024;
@@ -994,6 +996,7 @@ export class HostedAgentExecutor {
   private async registerArtifact(
     session: string,
     tempPath: string,
+    kind: 'screenshot' | 'recording',
   ): Promise<{ artifact: HostedAgentArtifact; realPath: string } | { refusal: HostedAgentRefusal } | null> {
     if (!existsSync(tempPath)) return null;
     const maxBytes = this.options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
@@ -1061,10 +1064,19 @@ export class HostedAgentExecutor {
       this.artifacts.set(session, map);
     }
     const pinnedArtifactId = this.recordings.get(session)?.autoStoppedResult?.artifact?.id;
-    while (map.size >= MAX_ARTIFACTS_PER_SESSION) {
+    const maxForKind =
+      kind === 'screenshot' ? MAX_SCREENSHOT_ARTIFACTS_PER_SESSION : MAX_RECORDING_ARTIFACTS_PER_SESSION;
+    const countForKind = () => {
+      let count = 0;
+      for (const entry of map.values()) {
+        if (entry.kind === kind) count += 1;
+      }
+      return count;
+    };
+    while (countForKind() >= maxForKind) {
       let oldestKey: string | undefined;
-      for (const key of map.keys()) {
-        if (key !== pinnedArtifactId) {
+      for (const [key, entry] of map) {
+        if (entry.kind === kind && key !== pinnedArtifactId) {
           oldestKey = key;
           break;
         }
@@ -1075,7 +1087,7 @@ export class HostedAgentExecutor {
       if (oldest) rmSync(oldest.path, { force: true });
     }
     const id = randomUUID();
-    map.set(id, { id, path: realPath, bytes: totalBytes, sha256 });
+    map.set(id, { id, kind, path: realPath, bytes: totalBytes, sha256 });
     return { artifact: { id, bytes: totalBytes, sha256 }, realPath };
   }
 
@@ -1815,7 +1827,7 @@ export class HostedAgentExecutor {
 
     if (artifactOp.kind === 'screenshot') {
       if (exit.code === 0 && exit.signal === null) {
-        const registered = await this.registerArtifact(session, artifactOp.tempPath);
+        const registered = await this.registerArtifact(session, artifactOp.tempPath, 'screenshot');
         if (registered && 'refusal' in registered) {
           rmSync(artifactOp.tempPath, { force: true });
           return refusedResult(registered.refusal);
@@ -1935,7 +1947,7 @@ export class HostedAgentExecutor {
       });
     }
 
-    const registered = await this.registerArtifact(session, sourcePath);
+    const registered = await this.registerArtifact(session, sourcePath, 'recording');
     if (!registered) {
       if (artifactOp.tempPath) rmSync(artifactOp.tempPath, { force: true });
       return refusedResult({
