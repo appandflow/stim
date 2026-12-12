@@ -25,11 +25,13 @@ export async function windowsHost(
   remote: string | undefined,
   buildMachine: string,
   signal: AbortSignal,
+  previousHost?: WindowsAppRecord['host'],
 ): Promise<string | undefined> {
   if (!remote) return undefined;
   const word = placementWord(remote);
   if (word === 'local') return undefined;
   if (!word) return remote.trim();
+  if (previousHost) return previousHost.machine;
   const { placement } = await automaticDevicePlacement({
     root,
     slot: 'default',

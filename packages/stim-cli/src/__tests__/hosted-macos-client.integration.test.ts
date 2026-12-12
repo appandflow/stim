@@ -31,6 +31,8 @@ import { reclaimProject } from '../devices/reclaim.ts';
 import * as stimdClient from '../daemon/client.ts';
 import { type ExecOptions, getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { windowsHost, placeHostedWindows } from '../device-host/hosted-windows.ts';
+import { runWindows } from '../commands/windows.ts';
+import * as windowsOffload from '../windows/offload.ts';
 import { stopWindowsApp } from '../windows/stop.ts';
 import { stopMacosApp } from '../macos/stop.ts';
 import * as offload from '../offload/client.ts';
@@ -298,6 +300,41 @@ afterEach(() => {
   resetExecutor();
   rmSync(dir, { recursive: true, force: true });
   delete process.env.STIM_HOME;
+});
+
+describe('hosted Windows app', () => {
+  beforeEach(async () => {
+    writeFileSync(join(root, '.stim.json'), JSON.stringify({ windows: { executable: 'Fixture.exe' } }));
+    vi.spyOn(windowsOffload, 'offloadWindows').mockImplementation(async (_root, _plan, appDir) => {
+      mkdirSync(appDir, { recursive: true });
+      const executable = join(appDir, 'Fixture.exe');
+      writeFileSync(executable, 'binary');
+      return executable;
+    });
+    host = await fakeHost();
+  });
+
+  afterEach(async () => {
+    await host.close();
+  });
+
+  const run = (remote: string) => runWindows(testContext(), root, () => {}, remote, 'auto');
+
+  test('auto replaces its own session on a full single-slot worker', async () => {
+    const first = await run('mini');
+    host.offer = {
+      ...macosOffer({ declined: 'every hosted device reservation is occupied' }),
+      platform: 'windows',
+      choice: { architecture: 'x64', windowsVersion: '10.0.26100' },
+      capacity: { running: 1, max: 1, available: 0 },
+    };
+    await expect(run('local')).rejects.toThrow('Run stim stop before changing hosts.');
+    await expect(run('other')).rejects.toThrow('Run stim stop before changing hosts.');
+    const next = await run('auto');
+    expect(next.host?.machine).toBe('mini');
+    expect(next.host?.session).not.toBe(first.host?.session);
+    expect(host.methods).not.toContain('device-host.offer');
+  });
 });
 
 test('a Windows client uploads the staged runtime, follows a cursor and stops the recorded session', async () => {

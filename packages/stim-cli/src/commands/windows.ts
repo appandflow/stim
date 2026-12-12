@@ -175,6 +175,11 @@ async function buildAndStageWindowsApp({
   }
 }
 
+function checkWindowsHost(recorded: string | undefined, requested: string | undefined): void {
+  if (recorded && recorded !== requested)
+    throw new Error(`This Windows app runs on ${recorded}. Run stim stop before changing hosts.`);
+}
+
 export async function runWindows(
   context: StimContext,
   root: string,
@@ -200,6 +205,7 @@ export async function runWindows(
   const plan = resolveWindowsAppPlan(root, settings, configuration);
 
   if (process.platform !== 'win32' && (!remote || remote === 'local' || selected.selected === 'local')) {
+    if (remote === 'local') checkWindowsHost(requiredWindowsRecord(root)?.host?.machine, undefined);
     throw Object.assign(
       new Error('stim windows local runs require Windows. Use --remote with a Windows host and enable remote builds.'),
       {
@@ -226,9 +232,8 @@ export async function runWindows(
         'windows-launch',
         async () => {
           const previous = requiredWindowsRecord(root);
-          const machine = await windowsHost(root, remote, selected.selected, buildSignal);
-          if (previous?.host && previous.host.machine !== machine)
-            throw new Error(`This Windows app runs on ${previous.host.machine}. Run stim stop before changing hosts.`);
+          const machine = await windowsHost(root, remote, selected.selected, buildSignal, previous?.host);
+          checkWindowsHost(previous?.host?.machine, machine);
           await stopWindowsAppHeld(root, context);
           await withConfigLockAsync(() => upsertProject(root, {}));
           await recordWorkspaceUseAsync(root, new Date(), context.env, context.cwd, buildSignal);
