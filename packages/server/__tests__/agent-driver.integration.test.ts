@@ -1350,6 +1350,17 @@ describe('HostedAgentExecutor', () => {
       // Wait for the automatic stop timer to finalize the recording on the host.
       await new Promise((r) => setTimeout(r, 400));
 
+      // Four unacknowledged screenshots must not evict the pinned auto-stopped recording.
+      for (let i = 0; i < 4; i++) {
+        const shot = await autoExecutor.exec({
+          target: iosTarget,
+          driver: 'agent-device',
+          args: ['screenshot'],
+        });
+        expect(shot.code).toBe(0);
+        expect(shot.artifact).toBeDefined();
+      }
+
       // A subsequent explicit `record stop` retrieves the auto-stopped recording cleanly.
       const stopRes = await autoExecutor.exec({
         target: iosTarget,
@@ -1362,14 +1373,29 @@ describe('HostedAgentExecutor', () => {
       expect(rec.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
       autoExecutor.ackArtifact(sessionId, rec.id);
 
-      // After retrieval, a new recording can start cleanly.
-      const nextStart = await autoExecutor.exec({
+      // A transient driver failure during auto-stop retains the reservation so a manual stop can recover it.
+      extraEnv.TEST_RECORD_STOP_FAIL = '1';
+      const secondStart = await autoExecutor.exec({
         target: iosTarget,
         driver: 'agent-device',
         args: ['record', 'start'],
       });
-      expect(nextStart.code).toBe(0);
+      expect(secondStart.code).toBe(0);
+      await new Promise((r) => setTimeout(r, 400));
+
+      extraEnv.TEST_RECORD_STOP_FAIL = '0';
+      const recoveredStop = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(recoveredStop.code).toBe(0);
+      expect(recoveredStop.artifact).toBeDefined();
+      const recovered = await readAllArtifactChunks(autoExecutor, sessionId, recoveredStop.artifact, 16);
+      expect(recovered.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+      autoExecutor.ackArtifact(sessionId, recovered.id);
     } finally {
+      extraEnv.TEST_RECORD_STOP_FAIL = '0';
       await autoExecutor.close();
     }
   });

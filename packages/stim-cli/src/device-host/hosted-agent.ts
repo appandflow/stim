@@ -261,16 +261,16 @@ async function writeAll(handle: FileHandle, data: Buffer): Promise<void> {
   }
 }
 
-/**
- * Downloads a hosted artifact in bounded chunks over an open `device-host` connection into an exclusive
- * `0o600` temp file, verifies exact byte length and streaming SHA-256 before atomically renaming to `destPath`,
- * and acknowledges the host copy only after the atomic rename succeeds.
- */
 /** Unique timestamped default filename for a hosted screenshot or recording when the caller omits an output path. */
 export function defaultHostedArtifactName(kind: 'screenshot' | 'recording', ext: string): string {
   return `${kind}-${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
 }
 
+/**
+ * Downloads a hosted artifact in bounded chunks over an open `device-host` connection into an exclusive
+ * `0o600` temp file, verifies exact byte length and streaming SHA-256 before atomically renaming to `destPath`,
+ * and acknowledges the host copy only after the atomic rename succeeds.
+ */
 export async function downloadHostedArtifact(
   host: { machine: string; connection: Pick<HostConnection['connection'], 'request'> },
   session: string,

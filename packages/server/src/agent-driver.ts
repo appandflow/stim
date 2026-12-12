@@ -1060,8 +1060,15 @@ export class HostedAgentExecutor {
       map = new Map();
       this.artifacts.set(session, map);
     }
+    const pinnedArtifactId = this.recordings.get(session)?.autoStoppedResult?.artifact?.id;
     while (map.size >= MAX_ARTIFACTS_PER_SESSION) {
-      const oldestKey = map.keys().next().value;
+      let oldestKey: string | undefined;
+      for (const key of map.keys()) {
+        if (key !== pinnedArtifactId) {
+          oldestKey = key;
+          break;
+        }
+      }
       if (oldestKey === undefined) break;
       const oldest = map.get(oldestKey);
       map.delete(oldestKey);
@@ -1568,7 +1575,8 @@ export class HostedAgentExecutor {
     recording: ActiveRecording,
   ): Promise<HostedAgentExecResult> {
     const result = recording.autoStopPromise ? await recording.autoStopPromise : recording.autoStoppedResult;
-    if (this.recordings.get(session) === recording) {
+    const retryable = Boolean(result && !result.refusal && (result.code !== 0 || result.signal !== null));
+    if (this.recordings.get(session) === recording && !retryable) {
       if (recording.timer) clearTimeout(recording.timer);
       this.recordings.delete(session);
     }
@@ -1612,9 +1620,17 @@ export class HostedAgentExecutor {
     const artifactsDir = join(area, 'agent-artifacts');
     let result: HostedAgentExecResult;
 
+    const isCancelled = () =>
+      this.recordings.get(session) !== reservation ||
+      this.closing ||
+      this.closed ||
+      this.stopping.has(session) ||
+      this.stoppedSessions.has(session);
+
     try {
       if (reservation.driver === 'agent-device') {
         const bin = await this.resolveAgentDevice(hostEnv);
+        if (isCancelled()) return { code: null, signal: 'SIGTERM', stdout: '', stderr: '' };
         if (!bin) {
           result = refusedResult({
             code: 'STIM_NO_DEVICE',
@@ -1623,6 +1639,7 @@ export class HostedAgentExecutor {
           });
         } else {
           const { planHostedAgentDevice } = await import('@stim-cli/agent-driver-agent-device/plan');
+          if (isCancelled()) return { code: null, signal: 'SIGTERM', stdout: '', stderr: '' };
           const planned = planHostedAgentDevice(
             reservation.target,
             ['record', 'stop', '--session', reservation.agentSession],
@@ -1661,6 +1678,7 @@ export class HostedAgentExecutor {
         }
       } else {
         const bin = await this.resolveArgent(hostEnv);
+        if (isCancelled()) return { code: null, signal: 'SIGTERM', stdout: '', stderr: '' };
         if (!bin) {
           result = refusedResult({
             code: 'STIM_NO_DEVICE',
@@ -1669,6 +1687,7 @@ export class HostedAgentExecutor {
           });
         } else {
           const { planHostedArgent } = await import('@stim-cli/agent-driver-argent/plan');
+          if (isCancelled()) return { code: null, signal: 'SIGTERM', stdout: '', stderr: '' };
           const planned = planHostedArgent(reservation.target, ['screen-recording-stop'], {
             artifactPath: () => join(artifactsDir, `recording-${randomUUID()}${reservation.ext}`),
             activeRecording: {
@@ -1739,6 +1758,9 @@ export class HostedAgentExecutor {
       if (result.artifact && !result.refusal && result.code === 0 && result.signal === null) {
         reservation.inFlight = 'auto-stopped';
         reservation.autoStoppedResult = result;
+      } else if (!result.refusal && (result.code !== 0 || result.signal !== null)) {
+        // Transient driver failure during auto-stop: keep reservation active so an explicit stop can recover it.
+        reservation.inFlight = 'active';
       } else {
         this.recordings.delete(session);
       }
