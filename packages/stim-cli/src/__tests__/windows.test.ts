@@ -210,6 +210,27 @@ path = "src/helper.rs"
     const plan = resolveWindowsAppPlan(member, {}, 'debug');
     expect(plan.buildCommand).toEqual(['cargo', 'build', '--target-dir', join(member, 'target')]);
     expect(plan.executable).toBe(join(member, 'target', 'debug', 'desktop.exe'));
+
+    const customTargetPlan = resolveWindowsAppPlan(
+      member,
+      { windows: { executable: 'out/debug/desktop.exe' } },
+      'debug',
+    );
+    expect(customTargetPlan.buildCommand).toEqual(['cargo', 'build']);
+    expect(customTargetPlan.executable).toBe(join(member, 'out', 'debug', 'desktop.exe'));
+
+    const localTargetOverride = resolveWindowsAppPlan(
+      member,
+      { windows: { executable: 'target/release/desktop.exe' } },
+      'release',
+    );
+    expect(localTargetOverride.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(member, 'target'),
+      '--release',
+    ]);
   });
 
   test('rejects escaping symlink directory during planning', () => {
@@ -286,7 +307,33 @@ path = "src/helper.rs"
       'release',
     );
     expect(twoProjectOverridden.buildCommand).toEqual(['dotnet', 'build', nestedCsproj, '-c', 'Release']);
+    expect(() =>
+      resolveWindowsAppPlan(
+        nestedRoot,
+        { windows: { executable: 'Viewer/bin/Release/net9.0-windows/Helper.exe' } },
+        'release',
+      ),
+    ).toThrow(/Multiple Windows \.NET executable projects/);
     expect(() => resolveWindowsAppPlan(nestedRoot, {}, 'debug')).toThrow(/Multiple Windows \.NET executable projects/);
+
+    const sharedOutRoot = join(dir, 'shared-artifacts-app');
+    const sharedViewerDir = join(sharedOutRoot, 'Viewer');
+    mkdirSync(sharedViewerDir, { recursive: true });
+    writeFileSync(
+      join(sharedOutRoot, 'Helper.csproj'),
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0-windows</TargetFramework></PropertyGroup></Project>\n`,
+    );
+    const sharedViewerCsproj = join(sharedViewerDir, 'Viewer.csproj');
+    writeFileSync(
+      sharedViewerCsproj,
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework></PropertyGroup></Project>\n`,
+    );
+    const sharedArtifactsPlan = resolveWindowsAppPlan(
+      sharedOutRoot,
+      { windows: { executable: 'artifacts/bin/Viewer/release/Viewer.exe' } },
+      'release',
+    );
+    expect(sharedArtifactsPlan.buildCommand).toEqual(['dotnet', 'build', sharedViewerCsproj, '-c', 'Release']);
   });
 
   test('honors explicit windows.* settings and rejects traversal or invalid quotes', () => {

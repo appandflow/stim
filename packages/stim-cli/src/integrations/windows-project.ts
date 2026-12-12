@@ -178,21 +178,31 @@ function findDotnetProjects(root: string, includeChildren = true): DotnetProject
   return found;
 }
 
+function isInsideDirectory(parent: string, candidate: string): boolean {
+  const rel = relative(parent, candidate);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 function selectDotnetProject(root: string, projects: DotnetProject[], executableHint?: string): DotnetProject {
   const [sole] = projects;
   if (projects.length === 1 && sole !== undefined) return sole;
   if (executableHint) {
     const dirMatches = projects.filter((project) => {
       const projectDir = dirname(project.csproj);
-      const rel = relative(projectDir, executableHint);
-      return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+      if (sameDirectory(projectDir, root)) return false;
+      return isInsideDirectory(projectDir, executableHint);
     });
-    const [soleDirMatch] = dirMatches;
-    if (dirMatches.length === 1 && soleDirMatch !== undefined) return soleDirMatch;
     const exeStem = basename(executableHint, extname(executableHint)).toLowerCase();
     const nameMatches = projects.filter((project) => project.assemblyName.toLowerCase() === exeStem);
+    const [soleDirMatch] = dirMatches;
     const [soleNameMatch] = nameMatches;
-    if (nameMatches.length === 1 && soleNameMatch !== undefined) return soleNameMatch;
+    if (dirMatches.length === 1 && soleDirMatch !== undefined) {
+      if (nameMatches.length === 0 || (nameMatches.length === 1 && soleNameMatch === soleDirMatch)) {
+        return soleDirMatch;
+      }
+    } else if (dirMatches.length === 0 && nameMatches.length === 1 && soleNameMatch !== undefined) {
+      return soleNameMatch;
+    }
   }
   const listed = projects.map((project) => relative(root, project.csproj)).join(', ');
   throw Object.assign(
@@ -391,18 +401,16 @@ export function resolveWindowsAppPlan(
     }
     const executable = assertInsideRoot(root, win.executable, 'windows.executable');
     const dotnetProjects = findDotnetProjects(root);
+    const localCargoTargetDir = join(realpathSync(root), 'target');
+    const cargoTargetArgs = isInsideDirectory(localCargoTargetDir, executable)
+      ? ['--target-dir', localCargoTargetDir]
+      : [];
     const buildCommand =
       typeof win.buildCommand === 'string'
         ? splitCommandLine(win.buildCommand)
         : dotnetProjects.length > 0
           ? ['dotnet', 'build', selectDotnetProject(root, dotnetProjects, executable).csproj, '-c', label]
-          : [
-              'cargo',
-              'build',
-              '--target-dir',
-              join(realpathSync(root), 'target'),
-              ...(configuration === 'release' ? ['--release'] : []),
-            ];
+          : ['cargo', 'build', ...cargoTargetArgs, ...(configuration === 'release' ? ['--release'] : [])];
     const product = productSetting || basename(executable, extname(executable));
     return { product, configuration, buildCommand, executable, arguments: args, kind: 'custom' };
   }
