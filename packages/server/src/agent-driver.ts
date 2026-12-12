@@ -122,9 +122,6 @@ interface RegisteredArtifact {
   path: string;
   bytes: number;
   sha256: string;
-  lastReadAt: number | null;
-  eofRead: boolean;
-  inFlightReads: number;
   recording?: PendingRecordingMeta;
 }
 
@@ -137,8 +134,6 @@ const DEFAULT_MAX_ARTIFACT_BYTES = MAX_HOSTED_AGENT_ARTIFACT_BYTES;
 const MAX_ARTIFACT_CHUNK_BYTES = MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES;
 const MAX_SCREENSHOT_ARTIFACTS_PER_SESSION = 4;
 const MAX_RECORDING_ARTIFACTS_PER_SESSION = 4;
-const MAX_PROTECTED_RECORDING_ARTIFACTS_PER_SESSION = 16;
-const ACTIVE_TRANSFER_PROTECT_MS = 60_000;
 const OPEN_READ_NOFOLLOW =
   fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0);
 const DEFAULT_MAX_REPLY_BYTES = MAX_SERVER_MESSAGE_BYTES - 64 * 1024;
@@ -1076,60 +1071,31 @@ export class HostedAgentExecutor {
       map = new Map();
       this.artifacts.set(session, map);
     }
-    const maxForKind =
-      kind === 'screenshot' ? MAX_SCREENSHOT_ARTIFACTS_PER_SESSION : MAX_RECORDING_ARTIFACTS_PER_SESSION;
-    const countKind = () => {
-      let count = 0;
-      for (const entry of map.values()) {
-        if (entry.kind === kind) count += 1;
-      }
-      return count;
-    };
-    const now = Date.now();
-    const autoStoppedId = this.recordings.get(session)?.autoStoppedResult?.artifact?.id;
-    while (countKind() >= maxForKind) {
-      let evictKey: string | undefined;
-      for (const [key, entry] of map) {
-        if (entry.kind !== kind) continue;
-        if (kind === 'recording' && (entry.id === autoStoppedId || this.isActivelyTransferring(entry, now))) {
-          continue;
+    if (kind === 'screenshot') {
+      const countScreenshots = () => {
+        let count = 0;
+        for (const entry of map.values()) {
+          if (entry.kind === 'screenshot') count += 1;
         }
-        evictKey = key;
-        break;
-      }
-      if (evictKey === undefined) {
-        if (kind === 'recording' && countKind() < MAX_PROTECTED_RECORDING_ARTIFACTS_PER_SESSION) {
-          break;
-        }
+        return count;
+      };
+      while (countScreenshots() >= MAX_SCREENSHOT_ARTIFACTS_PER_SESSION) {
+        let oldestKey: string | undefined;
         for (const [key, entry] of map) {
-          if (entry.kind === kind && entry.id !== autoStoppedId && entry.inFlightReads === 0) {
-            evictKey = key;
+          if (entry.kind === 'screenshot') {
+            oldestKey = key;
             break;
           }
         }
-        if (evictKey === undefined) break;
+        if (oldestKey === undefined) break;
+        const oldest = map.get(oldestKey);
+        map.delete(oldestKey);
+        if (oldest) rmSync(oldest.path, { force: true });
       }
-      const evicted = map.get(evictKey);
-      map.delete(evictKey);
-      if (evicted) rmSync(evicted.path, { force: true });
     }
     const id = randomUUID();
-    map.set(id, {
-      id,
-      kind,
-      path: realPath,
-      bytes: totalBytes,
-      sha256,
-      lastReadAt: null,
-      eofRead: false,
-      inFlightReads: 0,
-    });
+    map.set(id, { id, kind, path: realPath, bytes: totalBytes, sha256 });
     return { artifact: { id, bytes: totalBytes, sha256 }, realPath };
-  }
-
-  private isActivelyTransferring(entry: RegisteredArtifact, now: number): boolean {
-    if (entry.inFlightReads > 0) return true;
-    return entry.lastReadAt !== null && !entry.eofRead && now - entry.lastReadAt < ACTIVE_TRANSFER_PROTECT_MS;
   }
 
   private attachRecordingResult(session: string, id: string, meta: PendingRecordingMeta): void {
@@ -1192,41 +1158,28 @@ export class HostedAgentExecutor {
         { code: 'bad-request' },
       );
     }
-    entry.inFlightReads += 1;
-    entry.lastReadAt = Date.now();
-    if (offset === 0) entry.eofRead = false;
+    const handle = await open(entry.path, OPEN_READ_NOFOLLOW);
     try {
-      const handle = await open(entry.path, OPEN_READ_NOFOLLOW);
-      try {
-        const stat = await handle.stat();
-        if (!stat.isFile()) {
-          throw Object.assign(new Error('Registered hosted artifact is not a regular file.'), {
-            code: 'action-failed',
-          });
-        }
-        const readLen = Math.min(length, MAX_ARTIFACT_CHUNK_BYTES, Math.max(0, entry.bytes - offset));
-        if (readLen === 0) {
-          entry.eofRead = true;
-          entry.lastReadAt = Date.now();
-          return { base64: '', bytes: 0, eof: true };
-        }
-        const buf = Buffer.allocUnsafe(readLen);
-        let totalRead = 0;
-        while (totalRead < readLen) {
-          const { bytesRead } = await handle.read(buf, totalRead, readLen - totalRead, offset + totalRead);
-          if (bytesRead === 0) break;
-          totalRead += bytesRead;
-        }
-        const slice = buf.subarray(0, totalRead);
-        const eof = offset + totalRead >= entry.bytes || totalRead < readLen;
-        if (eof) entry.eofRead = true;
-        entry.lastReadAt = Date.now();
-        return { base64: slice.toString('base64'), bytes: totalRead, eof };
-      } finally {
-        await handle.close();
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        throw Object.assign(new Error('Registered hosted artifact is not a regular file.'), { code: 'action-failed' });
       }
+      const readLen = Math.min(length, MAX_ARTIFACT_CHUNK_BYTES, Math.max(0, entry.bytes - offset));
+      if (readLen === 0) {
+        return { base64: '', bytes: 0, eof: true };
+      }
+      const buf = Buffer.allocUnsafe(readLen);
+      let totalRead = 0;
+      while (totalRead < readLen) {
+        const { bytesRead } = await handle.read(buf, totalRead, readLen - totalRead, offset + totalRead);
+        if (bytesRead === 0) break;
+        totalRead += bytesRead;
+      }
+      const slice = buf.subarray(0, totalRead);
+      const eof = offset + totalRead >= entry.bytes || totalRead < readLen;
+      return { base64: slice.toString('base64'), bytes: totalRead, eof };
     } finally {
-      entry.inFlightReads = Math.max(0, entry.inFlightReads - 1);
+      await handle.close();
     }
   }
 
@@ -1623,6 +1576,34 @@ export class HostedAgentExecutor {
             existing.driver === 'argent'
               ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
               : `Run \`${stopAgentDeviceCmd(existing.agentSession)}\` before starting a new recording.`,
+        };
+      }
+      let unackedRecordings = 0;
+      const sessionArtifacts = this.artifacts.get(session);
+      if (sessionArtifacts) {
+        for (const [id, entry] of sessionArtifacts) {
+          if (entry.kind !== 'recording') continue;
+          if (!existsSync(entry.path)) {
+            sessionArtifacts.delete(id);
+            continue;
+          }
+          unackedRecordings += 1;
+        }
+        if (sessionArtifacts.size === 0) this.artifacts.delete(session);
+      }
+      if (unackedRecordings >= MAX_RECORDING_ARTIFACTS_PER_SESSION) {
+        const pending = this.findPendingRecording(session);
+        const retryCmd = pending
+          ? pending.driver === 'argent'
+            ? 'stim argent screen-recording-stop'
+            : stopAgentDeviceCmd(pending.agentSession)
+          : driver === 'argent'
+            ? 'stim argent screen-recording-stop'
+            : stopAgentDeviceCmd(agentSession);
+        return {
+          code: 'STIM_DEVICE_BUSY',
+          message: `This hosted session already has ${unackedRecordings} unacknowledged recordings awaiting download.`,
+          remedy: `Wait for active downloads to finish or retry \`${retryCmd}\` to download pending recordings (or stop the hosted session with \`stim stop\`).`,
         };
       }
       this.recordings.set(session, {
