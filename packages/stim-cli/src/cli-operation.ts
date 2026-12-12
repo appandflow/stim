@@ -100,6 +100,8 @@ export function processOperation(
     if (state.handled) return exitNow(EXIT_CODES[interrupt]);
     operation.dispose();
     process.kill(process.pid, interrupt);
+    // A signal with no default action left to run (another listener took it) would otherwise leave the process parked.
+    exitNow(EXIT_CODES[interrupt]);
   };
   state.resumeExit = () => {
     if (!received || state.draining) return false;
@@ -117,7 +119,8 @@ export function processOperation(
     cancel(interrupt) {
       if (received) {
         if (handleStopInterrupt(interrupt)) return;
-        if (state.compilerEscalation) return state.compilerEscalation.abort();
+        if (state.compilerEscalation && !(interrupt === 'SIGTERM' && state.fingerprintFences > 0))
+          return state.compilerEscalation.abort();
         return exitNow(EXIT_CODES[received]);
       }
       received = interrupt;
