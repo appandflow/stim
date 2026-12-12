@@ -227,6 +227,13 @@ path = "src/helper.rs"
     expect(nestedTargetPlan.buildCommand).toEqual(['cargo', 'build']);
     expect(nestedTargetPlan.executable).toBe(join(member, 'target', 'desktop', 'debug', 'desktop.exe'));
 
+    const mixedCaseLocalOverride = resolveWindowsAppPlan(
+      member,
+      { windows: { executable: 'target/Debug/desktop.exe' } },
+      'debug',
+    );
+    expect(mixedCaseLocalOverride.buildCommand).toEqual(['cargo', 'build', '--target-dir', join(member, 'target')]);
+
     const localTargetOverride = resolveWindowsAppPlan(
       member,
       { windows: { executable: 'target/release/desktop.exe' } },

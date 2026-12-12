@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
 
@@ -402,9 +402,12 @@ export function resolveWindowsAppPlan(
     const executable = assertInsideRoot(root, win.executable, 'windows.executable');
     const dotnetProjects = findDotnetProjects(root);
     const localCargoTargetDir = join(realpathSync(root), 'target');
-    const cargoTargetArgs = sameDirectory(dirname(executable), join(localCargoTargetDir, configuration))
-      ? ['--target-dir', localCargoTargetDir]
-      : [];
+    const defaultCargoOutDir = join(localCargoTargetDir, configuration);
+    const exeDir = dirname(executable);
+    const cargoTargetArgs =
+      sameDirectory(exeDir, defaultCargoOutDir) || win32.relative(exeDir, defaultCargoOutDir) === ''
+        ? ['--target-dir', localCargoTargetDir]
+        : [];
     const buildCommand =
       typeof win.buildCommand === 'string'
         ? splitCommandLine(win.buildCommand)
