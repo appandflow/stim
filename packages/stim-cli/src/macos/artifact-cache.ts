@@ -182,7 +182,10 @@ export function swiftpmArtifactCache(
     return { ...snapshot, prefixMapped };
   };
   return {
-    peer: () => (policy.remote ? { inputs: swiftpmArtifactInputs(declaration), write: policy.write } : null),
+    peer: () =>
+      policy.remote && (build.configuration ?? 'debug') === 'debug'
+        ? { inputs: swiftpmArtifactInputs(declaration), write: policy.write }
+        : null,
     identity,
     async has(key) {
       const signal = activeSignal();

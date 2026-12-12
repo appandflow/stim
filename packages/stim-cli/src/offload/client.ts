@@ -1331,6 +1331,7 @@ export type BuildRequest =
     }
   | {
       platform: 'macos';
+      configuration?: 'debug' | 'release';
       cacheArtifact?: boolean;
       optimizations?: Optimizations['ios'];
       artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
@@ -1379,6 +1380,7 @@ function rebuiltFingerprint(
 
 function macosBuildParameters(request: Extract<BuildRequest, { platform: 'macos' }>) {
   return {
+    ...(request.configuration ? { configuration: request.configuration } : {}),
     ...(request.cacheArtifact === true ? { cacheArtifact: true } : {}),
     ...(request.optimizations ? { optimizations: request.optimizations } : {}),
     macos: {

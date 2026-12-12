@@ -46,18 +46,26 @@ export function pluginMacosProject(
 ): MacosProject {
   const local = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
   return {
-    async prepare(context, settings) {
+    async prepare(context, settings, prepareOptions) {
+      const configuration = prepareOptions?.configuration ?? 'debug';
+      const command = configuration === 'release' ? build.release : build.debug;
+      if (!command)
+        throw Object.assign(new Error(`The plugin ${plugin.package} does not declare a macOS release build command.`), {
+          code: 'STIM_BAD_ARG',
+          remedy: 'Build Debug instead, or add build.release to the plugin manifest.',
+        });
       const configured = settingValueAt(settings, 'macos.arguments');
       const manifest = `the macOS build command in the package.json of the plugin ${plugin.package}`;
       const wrote = `Check that ${manifest} writes one .app bundle to the {output} argument.`;
       const recipe: MacosArtifactRecipe = {
+        configuration,
         product: plugin.id,
         arguments: Array.isArray(configured) ? configured.filter((arg) => typeof arg === 'string') : [],
         bundleId: '',
         offload: { unsupported: local },
         async compile({ writer, note }) {
           const signal = runCancellationSignal(context) ?? context.signal;
-          const [executable, ...declared] = build.debug;
+          const [executable, ...declared] = command;
           const install = `Install ${executable}${isAbsolute(executable) ? '' : ' and put it on PATH'}, or correct ${manifest}.`;
           // @ref LLP 0014#use-fixed-invocations -- a bare name resolves on PATH from the plugin's directory, never from the project root
           const program = getExecutor().findExecutable(executable, { cwd: plugin.dir, env: context.env });
@@ -66,7 +74,7 @@ export function pluginMacosProject(
               `The plugin ${plugin.package} could not start ${executable}: it is not ${isAbsolute(executable) ? 'an executable file' : 'on PATH'}.`,
               install,
             );
-          const exportDir = join(workspaceDir(root), 'plugin-build', 'macos-debug');
+          const exportDir = join(workspaceDir(root), 'plugin-build', `macos-${configuration}`);
           await fs.rm(exportDir, { recursive: true, force: true });
           await fs.mkdir(exportDir, { recursive: true });
           const output = join(exportDir, `${plugin.id}.app`);

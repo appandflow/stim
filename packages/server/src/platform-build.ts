@@ -21,7 +21,7 @@ export function parsePlatformBuild(params: unknown): { cwd: string; options: Pla
       ? ['configuration', 'scheme', 'remoteBuild']
       : platform === 'android'
         ? ['variant', 'remoteBuild']
-        : ['remoteBuild'];
+        : ['configuration', 'remoteBuild'];
   for (const [key, value] of Object.entries(options)) {
     if (key === 'platform' || (platform === 'ios' && key === 'arch') || (platform === 'android' && key === 'abi'))
       continue;
@@ -35,7 +35,15 @@ export function parsePlatformBuild(params: unknown): { cwd: string; options: Pla
       return null;
   }
   const remoteBuild = typeof options.remoteBuild === 'string' ? options.remoteBuild : undefined;
-  if (platform === 'macos') return { cwd, options: { platform, remoteBuild } };
+  if (platform === 'macos')
+    return {
+      cwd,
+      options: {
+        platform,
+        configuration: typeof options.configuration === 'string' ? options.configuration : undefined,
+        remoteBuild,
+      },
+    };
   const buildCache = typeof options.buildCache === 'boolean' ? options.buildCache : undefined;
   if (platform === 'ios') {
     const { arch } = options;

@@ -37,6 +37,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 import { buildIos, buildAndroid, gradlewPath } from '../../integrations/react-native-build.ts';
+import { resolveMacosConfiguration } from '../../integrations/macos-project.ts';
 import { compileSwiftpm } from '../../integrations/swiftpm-compilation-cache.ts';
 import { rustCommandFor } from '../../engine/test-kinds.ts';
 import { spawnDeclared } from '../../engine/spawn-claims.ts';
@@ -1974,10 +1975,11 @@ async function compileMacos(
     return stdout.trim();
   };
   try {
+    const configuration = resolveMacosConfiguration(job.configuration);
     const extras = resolveBundleExtras(src, src, options.resources, options.assetCatalog);
     const stim = job.compat ? { compat: job.compat } : job.stimBuild ? { stimBuild: job.stimBuild } : null;
     const query: BuildSwiftpmArtifactQuery | null =
-      job.cacheArtifact && options.artifactInputs && job.expectedFingerprint && stim
+      configuration === 'debug' && job.cacheArtifact && options.artifactInputs && job.expectedFingerprint && stim
         ? {
             project: job.project,
             sourceDigest: job.expectedFingerprint,
@@ -2013,7 +2015,7 @@ async function compileMacos(
             [
               'build',
               '-c',
-              'debug',
+              configuration,
               '--product',
               options.product,
               '--scratch-path',
@@ -2027,7 +2029,7 @@ async function compileMacos(
           ),
       });
       const bin = await run(
-        ['build', '-c', 'debug', '--scratch-path', scratch, '--cache-path', job.swiftpmCache, '--show-bin-path'],
+        ['build', '-c', configuration, '--scratch-path', scratch, '--cache-path', job.swiftpmCache, '--show-bin-path'],
         true,
       );
       const bundle = join(job.area, 'out', job.job, `${options.product}.app`);

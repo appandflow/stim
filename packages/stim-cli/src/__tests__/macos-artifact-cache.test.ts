@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import * as providers from '@stim-cli/cache';
 import { swiftpmArtifactCache } from '../macos/artifact-cache.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { resolveMacosConfiguration } from '../integrations/macos-project.ts';
 import { swiftpmMacosProject } from '../integrations/swiftpm-macos.ts';
 import { makeExecutor } from './_factories.ts';
 import { testContext } from './_context.ts';
@@ -317,4 +318,44 @@ test('a provider cannot return a file outside its download directory', async () 
   const destination = join(root, 'download');
   mkdirSync(destination);
   await expect(cache.restore('key', destination)).rejects.toThrow('outside its download directory');
+});
+
+test('Release macOS builds use an isolated cache key, skip debug-only peer cache, and reject unknown configurations', async () => {
+  expect(resolveMacosConfiguration(undefined)).toBe('debug');
+  expect(resolveMacosConfiguration('Debug')).toBe('debug');
+  expect(resolveMacosConfiguration('Release')).toBe('release');
+  expect(resolveMacosConfiguration('release')).toBe('release');
+  expect(() => resolveMacosConfiguration('Beta')).toThrow('Unsupported macOS configuration');
+
+  const executor = getExecutor();
+  setExecutor({
+    ...executor,
+    runFileAsync: async (file, args, options) => {
+      if (file === 'plutil')
+        return JSON.stringify({ CFBundleIdentifier: 'com.example.App', CFBundleExecutable: 'App' });
+      if (file === 'swift') return 'Apple Swift version 6.2';
+      if (file === 'xcrun') return '25A000';
+      if (file === 'xcodebuild') return 'Xcode 26.0';
+      return executor.runFileAsync(file, args, options);
+    },
+    runFileQuietAsync: async (file, args, options) =>
+      file === 'swift' && args?.[0] === 'build' && args?.[1] === '--help'
+        ? ''
+        : executor.runFileQuietAsync(file, args, options),
+  });
+  const project = swiftpmMacosProject(root);
+  const macos = { ...settings.macos, product: build.product, infoPlist: build.infoPlist };
+  const debugRecipe = await project.prepare(testContext(), { macos }, { configuration: 'debug' });
+  const releaseRecipe = await project.prepare(testContext(), { macos }, { configuration: 'release' });
+  assert(debugRecipe.cache && releaseRecipe.cache);
+  assert(!('unsupported' in debugRecipe.offload) && !('unsupported' in releaseRecipe.offload));
+
+  const debugIdentity = await debugRecipe.cache.identity();
+  const releaseIdentity = await releaseRecipe.cache.identity();
+  expect(releaseIdentity.hash).not.toBe(debugIdentity.hash);
+  expect(releaseIdentity.key).not.toBe(debugIdentity.key);
+  expect(debugRecipe.cache.peer?.()).not.toBeNull();
+  expect(releaseRecipe.cache.peer?.()).toBeNull();
+  expect(debugRecipe.offload.request('com.example.App').configuration).toBeUndefined();
+  expect(releaseRecipe.offload.request('com.example.App').configuration).toBe('release');
 });

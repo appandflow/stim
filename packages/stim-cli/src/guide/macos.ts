@@ -8,9 +8,10 @@ stim macos builds and launches the app in one command; a Swift package has no
 separate build or start step. Run it from the directory that holds
 Package.swift:
 
-  stim worktree warm      # once in a new worktree
-  stim macos              # SwiftPM Debug build, then launch
-  stim stop               # stop this workspace's owned app
+  stim worktree warm                 # once in a new worktree
+  stim macos                         # SwiftPM Debug build, then launch
+  stim macos --configuration Release # SwiftPM Release build, then launch
+  stim stop                          # stop this workspace's owned app
 
 A local launch prints "Started <product> (pid <n>)." and an agent-device
 command. --json prints one launch record: platform, product, launchId, build,
@@ -20,9 +21,9 @@ build or launch the app with swift build, swift run, xcodebuild or open: they
 skip the owned bundle, its logs and stim stop. When .stim.json lacks
 macos.product or macos.infoPlist, stim macos refuses; set them as below.
 
-The prototype builds one explicit executable product in Debug, creates an
-isolated development app and launches it. It does not use package scripts,
-Metro, simulators, Xcode projects, release builds, provisioning or store
+The prototype builds one explicit executable product in Debug (or Release with
+--configuration Release), creates an isolated app and launches it. It does not
+use package scripts, Metro, simulators, Xcode projects, provisioning or store
 distribution.
 
 CONFIGURATION
