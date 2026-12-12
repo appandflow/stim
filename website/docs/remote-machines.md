@@ -43,11 +43,11 @@ that may use it.
 
 ## What a worker can do
 
-| Worker         | Builds                                                                                     | Hosts devices                                 |
-| -------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| Mac            | iOS simulator Debug and Release, Exact iOS, Android debug and release, macOS SwiftPM Debug | iOS simulators, Android emulators, macOS apps |
-| Linux (x86_64) | Android                                                                                    | No                                            |
-| Windows        | Android                                                                                    | No                                            |
+| Worker         | Builds                                                                                                 | Hosts devices                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Mac            | iOS simulator Debug and Release, Exact iOS, Android debug and release, macOS SwiftPM Debug and Release | iOS simulators, Android emulators, macOS apps |
+| Linux (x86_64) | Android                                                                                                | No                                            |
+| Windows        | Android                                                                                                | No                                            |
 
 Physical-device builds, EAS and proxy runs, Android CAS compiler-cache builds,
 and runs with artifact caching turned off always build here. A machine without

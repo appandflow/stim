@@ -46,9 +46,9 @@ export interface ProjectPluginAndroidTarget {
  */
 export interface ProjectPluginMacosTarget {
   build: {
-    /** The command `stim macos` runs by default (Debug). */
+    /** The command `stim macos` runs. */
     debug: ProjectPluginCommand;
-    /** Optional release command run for `stim macos --configuration Release`. */
+    /** A release command, read and checked; `stim macos` builds only `debug`. */
     release?: ProjectPluginCommand;
     /**
      * What the command writes at `{output}`: one `.app` bundle. `{output}` is a path ending in `.app` in an empty

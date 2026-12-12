@@ -352,11 +352,12 @@ test('stim macos in a folder of a known plugin that is not installed prints the 
   }
 });
 
-test('plugin macOS target rejects Release when the plugin manifest omits build.release', async () => {
+test('plugin macOS target rejects Release because plugin targets build only Debug in stim macos', async () => {
   const plugin = { id: 'demo', name: 'Demo', package: 'stim-plugin-demo', dir: join(dir, 'plugin') };
   const target = {
     build: {
       debug: [process.execPath, '-e', 'process.exit(0)'] as const,
+      release: [process.execPath, '-e', 'process.exit(0)'] as const,
       output: 'app' as const,
     },
   };
@@ -365,6 +366,6 @@ test('plugin macOS target rejects Release when the plugin manifest omits build.r
     pluginMacosProject(root, plugin, target).prepare(context, {}, { configuration: 'release' }),
   ).rejects.toMatchObject({
     code: 'STIM_BAD_ARG',
-    message: expect.stringContaining('does not declare a macOS release build command'),
+    message: expect.stringContaining('builds only Debug in stim macos'),
   });
 });

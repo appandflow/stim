@@ -1146,6 +1146,61 @@ describe('native Xcode worker selection', () => {
     expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('private.key is ignored or absent') });
     expect(machine.methods).toEqual(['hello', 'job.start', 'build.offer']);
   });
+
+  test('macOS Release offload refuses an older worker before compat 15 without syncing source', async () => {
+    const oldOffer = offer(0.1);
+    oldOffer.toolchain.compat = 14;
+    const machine = await fakeMachine(
+      'old-mac',
+      oldOffer,
+      { result: { job: 'unused' } },
+      {
+        hello: () => ({
+          result: { capabilities: ['build'], peer: PEER, host: { capabilities: ['native-xcode-build'] } },
+        }),
+      },
+    );
+    machines.push(machine);
+    const choice = await chooseBuildMachine({
+      projectRoot: repo,
+      target: {
+        platform: 'macos',
+        local: {
+          stimBuild: TARGET.local.stimBuild,
+          compat: TARGET.local.compat,
+          arch: TARGET.local.arch,
+          xcode: TARGET.local.xcode,
+          macosSdk: '15.0',
+        },
+        runsOnWorker: true,
+      },
+      here: HERE,
+      selected: 'old-mac',
+      note: () => {},
+      machines: [credential('old-mac')],
+    });
+    if (typeof choice === 'string') throw new Error(choice);
+    const result = await offloadBuild({
+      choice,
+      request: {
+        platform: 'macos',
+        configuration: 'release',
+        product: 'App',
+        infoPlist: 'Info.plist',
+        bundleId: 'com.example.App',
+      },
+      stagingDir: join(repo, 'staging'),
+      onPhase: () => {},
+      onEnter: () => {},
+      onRecord: () => {},
+      note: () => {},
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('offload macOS Release builds'),
+    });
+    expect(machine.methods).toEqual(['hello', 'job.start', 'build.offer']);
+  });
 });
 
 test('native results with a different transfer digest are refused before artifact fetch', async () => {

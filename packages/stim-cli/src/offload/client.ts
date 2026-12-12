@@ -1569,10 +1569,19 @@ async function resumeJob(
   return { failure: `no connection to it within ${RESUME_WINDOW_MS / 60_000} min (${last})` };
 }
 
-function unsupportedBuild(connection: BuildConnection, request: BuildRequest): string | null {
-  return request.platform !== 'macos' && request.native?.provider === 'xcode' && !connection.can('native-xcode-build')
-    ? XCODE_UNSUPPORTED
-    : null;
+const MACOS_RELEASE_COMPAT = 15;
+const MACOS_RELEASE_UNSUPPORTED = 'update Stim on that Mac to offload macOS Release builds';
+
+function unsupportedBuild(connection: BuildConnection, offer: BuildOffer, request: BuildRequest): string | null {
+  if (request.platform !== 'macos' && request.native?.provider === 'xcode' && !connection.can('native-xcode-build'))
+    return XCODE_UNSUPPORTED;
+  if (
+    request.platform === 'macos' &&
+    request.configuration === 'release' &&
+    (offer.toolchain.compat ?? 0) < MACOS_RELEASE_COMPAT
+  )
+    return MACOS_RELEASE_UNSUPPORTED;
+  return null;
 }
 
 /** Mirrors the checkout on the machine: the manifest in pages, then every blob it lacks. */
@@ -2116,7 +2125,7 @@ export async function offloadBuild(
         if (moveOn(reason)) continue;
         return fail(reason);
       }
-      const unsupported = unsupportedBuild(choice.connection, request);
+      const unsupported = unsupportedBuild(choice.connection, choice.offer, request);
       if (unsupported) {
         if (moveOn(unsupported)) continue;
         return fail(unsupported);
