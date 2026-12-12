@@ -634,6 +634,7 @@ describe('HostedAgentExecutor', () => {
       agentDrivers: executor,
       hostedDevices: {
         clientActed: (id: string) => acted.push(id),
+        owns: (clientId: string, session: string) => clientId === 'owner-client' && session === sessionId,
         agentTarget: (clientId: string, session: string) => {
           if (clientId !== 'owner-client' || session !== sessionId) {
             throw new Error('This client has no such ready hosted session.');
@@ -1326,6 +1327,118 @@ describe('HostedAgentExecutor', () => {
       expect(secondStart.code).toBe(0);
     } finally {
       await tightExecutor.close();
+    }
+  });
+
+  test('auto-stops hosted recordings at the duration cap and delivers the finalized file on stop', async () => {
+    const autoExecutor = new HostedAgentExecutor({
+      setting: () => 'auto',
+      env: () => ({ ...process.env, ...extraEnv }),
+      sessionArea: areaFor,
+      recordingMaxDurationMs: 120,
+      resolveAgentDeviceBin: () => ({ command: process.execPath, args: [fakeAgentDevice] }),
+      resolveArgentBin: () => ({ command: process.execPath, args: [fakeArgent] }),
+    });
+    try {
+      const startRes = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'start'],
+      });
+      expect(startRes.code).toBe(0);
+
+      // Wait for the automatic stop timer to finalize the recording on the host.
+      await new Promise((r) => setTimeout(r, 400));
+
+      // A subsequent explicit `record stop` retrieves the auto-stopped recording cleanly.
+      const stopRes = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(stopRes.code).toBe(0);
+      expect(stopRes.artifact).toBeDefined();
+      const rec = await readAllArtifactChunks(autoExecutor, sessionId, stopRes.artifact, 16);
+      expect(rec.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+      autoExecutor.ackArtifact(sessionId, rec.id);
+
+      // After retrieval, a new recording can start cleanly.
+      const nextStart = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'start'],
+      });
+      expect(nextStart.code).toBe(0);
+    } finally {
+      await autoExecutor.close();
+    }
+  });
+
+  test('captured Argent PID with a foreign cwd is not signaled during teardown', async () => {
+    const sA = randomUUID();
+    const sB = randomUUID();
+    const homeA = join(areaFor(sA), 'argent');
+    const workdirB = join(areaFor(sB), 'argent', 'workdir');
+    mkdirSync(homeA, { recursive: true });
+    mkdirSync(workdirB, { recursive: true });
+
+    const readyB = join(root, 'captured-foreign-b.ready');
+    const sharedToolServer = join(root, 'captured-foreign-tool-server.cjs');
+    writeFileSync(
+      sharedToolServer,
+      `require('node:fs').writeFileSync(${JSON.stringify(readyB)}, String(process.pid)); setInterval(() => {}, 10_000);\n`,
+    );
+    const procB = spawn(process.execPath, [sharedToolServer, 'start'], { cwd: workdirB, stdio: 'ignore' });
+    try {
+      const pidB = procB.pid;
+      expect(pidB).toBeTypeOf('number');
+      await vi.waitFor(() => expect(existsSync(readyB)).toBe(true), { timeout: 5000 });
+
+      // Fake argent script writes session B's PID into session A's tool-server.json during exec so post-exec captures it.
+      const fakeArgentCapturingForeign = join(root, 'fake-argent-foreign-pid.cjs');
+      writeFileSync(
+        fakeArgentCapturingForeign,
+        `const fs = require('node:fs');
+const path = require('node:path');
+fs.writeFileSync(
+  path.join(process.env.ARGENT_HOME_DIR, 'tool-server.json'),
+  JSON.stringify({ pid: ${pidB}, bundlePath: ${JSON.stringify(sharedToolServer)}, host: '127.0.0.1', port: 45559 })
+);
+process.stdout.write(JSON.stringify({ ok: true }) + '\\n');
+`,
+      );
+      const foreignExec = new HostedAgentExecutor({
+        setting: () => 'argent',
+        env: () => ({ ...process.env, ...extraEnv }),
+        sessionArea: areaFor,
+        resolveAgentDeviceBin: () => ({ command: process.execPath, args: [fakeAgentDevice] }),
+        resolveArgentBin: () => ({ command: process.execPath, args: [fakeArgentCapturingForeign] }),
+      });
+      try {
+        const res = await foreignExec.exec({
+          target: { platform: 'ios', session: sA, udid: '11111111-1111-4111-8111-111111111111' },
+          driver: 'argent',
+          args: ['describe'],
+        });
+        expect(res.code).toBe(0);
+        await foreignExec.appStopped(sA);
+        let bAlive = false;
+        try {
+          if (pidB !== undefined) {
+            process.kill(pidB, 0);
+            bAlive = true;
+          }
+        } catch {
+          bAlive = false;
+        }
+        expect(bAlive).toBe(true);
+      } finally {
+        await foreignExec.close();
+      }
+    } finally {
+      try {
+        procB.kill('SIGKILL');
+      } catch {}
     }
   });
 });

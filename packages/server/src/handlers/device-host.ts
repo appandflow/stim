@@ -171,10 +171,8 @@ async function agentArtifactChunk(
     );
   }
   const hostedSession = raw.session;
-  try {
-    ctx.hostedDevices.agentTarget(session.id, hostedSession);
-  } catch (cause) {
-    return mapAgentTargetError(ctx, id, cause);
+  if (!ctx.hostedDevices.owns(session.id, hostedSession)) {
+    return ctx.error(id, 'unknown-session', 'This client has no such ready hosted session.');
   }
   ctx.hostedDevices.clientActed(hostedSession);
   try {
@@ -198,10 +196,8 @@ function agentArtifactAck(ctx: ConnectionContext, id: RequestId, raw: unknown, s
     return ctx.error(id, 'bad-request', 'device-host.agent.artifact.ack requires an artifact id.');
   }
   const hostedSession = raw.session;
-  try {
-    ctx.hostedDevices.agentTarget(session.id, hostedSession);
-  } catch (cause) {
-    return mapAgentTargetError(ctx, id, cause);
+  if (!ctx.hostedDevices.owns(session.id, hostedSession)) {
+    return ctx.error(id, 'unknown-session', 'This client has no such ready hosted session.');
   }
   ctx.hostedDevices.clientActed(hostedSession);
   ctx.agentDrivers.ackArtifact(hostedSession, raw.id);

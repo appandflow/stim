@@ -262,6 +262,7 @@ async function runHostedAgentDevice(
   }
   const { prepareHostedAgentDeviceClientArgs } = await import('@stim-cli/agent-driver-agent-device/plan');
   const {
+    defaultHostedArtifactName,
     peekHostedRecordingDest,
     rememberHostedRecordingDest,
     rewriteHostedArtifactPath,
@@ -295,10 +296,11 @@ async function runHostedAgentDevice(
           const localExt = prepared.artifact.ext ?? '.mp4';
           return prepared.artifact.destPath !== null
             ? resolve(prepared.artifact.destPath)
-            : (peekHostedRecordingDest(root, hostedSession, 'agent-device') ?? resolve(`recording${localExt}`));
+            : (peekHostedRecordingDest(root, hostedSession, 'agent-device') ??
+                resolve(defaultHostedArtifactName('recording', localExt)));
         }
         const localExt = prepared.artifact?.ext ?? '.png';
-        return resolve(prepared.artifact?.destPath ?? `screenshot${localExt}`);
+        return resolve(prepared.artifact?.destPath ?? defaultHostedArtifactName('screenshot', localExt));
       }
     : undefined;
 
@@ -335,7 +337,7 @@ async function runHostedAgentDevice(
     failed = result.code !== 0 || result.signal !== null;
     if (!failed && prepared.artifact?.kind === 'record-start') {
       const ext = prepared.artifact.ext ?? '.mp4';
-      const dest = resolve(prepared.artifact.destPath ?? `recording${ext}`);
+      const dest = resolve(prepared.artifact.destPath ?? defaultHostedArtifactName('recording', ext));
       rememberHostedRecordingDest(root, device.session, 'agent-device', dest);
     }
 

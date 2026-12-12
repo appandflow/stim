@@ -356,6 +356,7 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
   }
   const { prepareHostedArgentClientArgs } = await import('@stim-cli/agent-driver-argent/plan');
   const {
+    defaultHostedArtifactName,
     peekHostedRecordingDest,
     rememberHostedRecordingDest,
     rewriteHostedArtifactPath,
@@ -389,10 +390,11 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
           const localExt = prepared.artifact.ext ?? '.mp4';
           return prepared.artifact.destPath !== null
             ? resolvePath(prepared.artifact.destPath)
-            : (peekHostedRecordingDest(root, hostedSession, 'argent') ?? resolvePath(`recording${localExt}`));
+            : (peekHostedRecordingDest(root, hostedSession, 'argent') ??
+                resolvePath(defaultHostedArtifactName('recording', localExt)));
         }
         const localExt = prepared.artifact?.ext ?? '.png';
-        return resolvePath(prepared.artifact?.destPath ?? `screenshot${localExt}`);
+        return resolvePath(prepared.artifact?.destPath ?? defaultHostedArtifactName('screenshot', localExt));
       }
     : undefined;
 
@@ -430,7 +432,7 @@ async function runHostedArgent(root: string, plan: ArgentPlan, json: boolean): P
 
     if (!failed && prepared.artifact?.kind === 'record-start') {
       const ext = prepared.artifact.ext ?? '.mp4';
-      const dest = resolvePath(prepared.artifact.destPath ?? `recording${ext}`);
+      const dest = resolvePath(prepared.artifact.destPath ?? defaultHostedArtifactName('recording', ext));
       rememberHostedRecordingDest(root, device.session, 'argent', dest);
     }
 

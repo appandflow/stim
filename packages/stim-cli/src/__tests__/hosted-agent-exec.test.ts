@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { workspaceStateDir } from '@stim-cli/core';
@@ -358,4 +367,47 @@ test('stim argent mirrors hosted Android commands and artifacts over RPC without
   const macArgent = await invoke(argentCommand, ['describe']);
   expect(macArgent.code).not.toBe(0);
   expect(rpcCalls).toHaveLength(countBefore);
+});
+
+test('successive hosted recordings without an output path use distinct timestamped filenames', async () => {
+  writeFileSync(
+    join(workspaceStateDir(app), 'state.json'),
+    JSON.stringify({
+      ios: {
+        host: {
+          machine: 'mac-mini',
+          session: SESSION,
+          agent: { driver: 'agent-device', drivers: ['agent-device'], command: 'stim agent-device' },
+        },
+      },
+    }),
+  );
+
+  let stopCount = 0;
+  rpcHandler = (params) => {
+    if (params.args[0] === 'record' && params.args[1] === 'stop') {
+      stopCount += 1;
+      const bytes = Buffer.from(`RECORDING_${stopCount}`);
+      return {
+        code: 0,
+        signal: null,
+        stdout: 'stopped\n',
+        stderr: '',
+        artifact: registerMockArtifact(`rec-default-${stopCount}`, bytes),
+      };
+    }
+    return { code: 0, signal: null, stdout: 'started\n', stderr: '' };
+  };
+
+  expect((await invoke(agentDeviceCommand, ['record', 'start'])).code).toBe(0);
+  expect((await invoke(agentDeviceCommand, ['record', 'stop'])).code).toBe(0);
+  expect((await invoke(agentDeviceCommand, ['record', 'start'])).code).toBe(0);
+  expect((await invoke(agentDeviceCommand, ['record', 'stop'])).code).toBe(0);
+
+  const saved = readdirSync(app)
+    .filter((name) => /^recording-\d+-[a-f0-9]+\.mp4$/.test(name))
+    .toSorted();
+  expect(saved).toHaveLength(2);
+  const contents = saved.map((name) => readFileSync(join(app, name), 'utf8')).toSorted();
+  expect(contents).toEqual(['RECORDING_1', 'RECORDING_2']);
 });

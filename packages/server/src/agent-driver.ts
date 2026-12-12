@@ -57,6 +57,8 @@ export interface HostedAgentExecutorOptions {
   defaultTimeoutMs?: number;
   /** Timeout for `agent-device daemon stop` during teardown (defaults to AGENT_DEVICE_RETIRE_MS). */
   daemonStopTimeoutMs?: number;
+  /** Maximum duration of a hosted recording before automatic stop (default 10 minutes). */
+  recordingMaxDurationMs?: number;
   /** Maximum UTF-8 bytes kept for stdout and stderr combined (default 2 MiB). */
   maxOutputBytes?: number;
   /** Optional override for resolving `agent-device` in tests. */
@@ -84,9 +86,13 @@ interface ActiveRun {
 interface ActiveRecording {
   driver: BuiltinAgentDriver;
   agentSession: string;
+  target: HostedAgentTarget;
   tempPath?: string;
   ext: string;
-  inFlight: 'starting' | 'active' | 'stopping';
+  inFlight: 'starting' | 'active' | 'stopping' | 'auto-stopped';
+  timer?: ReturnType<typeof setTimeout>;
+  autoStopPromise?: Promise<HostedAgentExecResult>;
+  autoStoppedResult?: HostedAgentExecResult;
 }
 
 interface ChildExit {
@@ -123,6 +129,7 @@ const OPEN_READ_NOFOLLOW =
 const DEFAULT_MAX_REPLY_BYTES = MAX_SERVER_MESSAGE_BYTES - 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 600_000;
+const DEFAULT_RECORDING_MAX_DURATION_MS = 10 * 60_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MIN_AGENT_DEVICE_VERSION = [0, 21, 30] as const;
 const KILL_GRACE_MS = 2000;
@@ -352,13 +359,13 @@ async function stopVerifiedArgentToolServer(
   } else {
     const captured = captureProcessIdentity(pid);
     if (!captured.ok) return captured.code === 'NOT_FOUND' ? 'stopped' : 'unverified';
-    const candidate: ProcessRecord = { pid, processToken: captured.token };
-    const cwd = await readProcessCwd(pid);
-    const stateAfterCwd = inspectProcessIdentity(candidate);
-    if (stateAfterCwd === 'gone' || stateAfterCwd === 'different') return 'stopped';
-    if (stateAfterCwd !== 'same' || !cwd || !isSameOrInsideDir(cwd, argentHome)) return 'unverified';
-    record = candidate;
+    record = { pid, processToken: captured.token };
   }
+
+  const cwd = await readProcessCwd(pid);
+  const stateAfterCwd = inspectProcessIdentity(record);
+  if (stateAfterCwd === 'gone' || stateAfterCwd === 'different') return 'stopped';
+  if (stateAfterCwd !== 'same' || !cwd || !isSameOrInsideDir(cwd, argentHome)) return 'unverified';
 
   const confirmedCmd = await readProcessCommandLine(pid);
   if (!confirmedCmd || !matchesArgentToolServerCommand(confirmedCmd, expectedBundlePath)) {
@@ -719,6 +726,7 @@ export class HostedAgentExecutor {
 
       const recording = this.recordings.get(session);
       if (recording) {
+        if (recording.timer) clearTimeout(recording.timer);
         this.recordings.delete(session);
         if (recording.tempPath) rmSync(recording.tempPath, { force: true });
       }
@@ -989,16 +997,17 @@ export class HostedAgentExecutor {
   ): Promise<{ artifact: HostedAgentArtifact; realPath: string } | { refusal: HostedAgentRefusal } | null> {
     if (!existsSync(tempPath)) return null;
     const maxBytes = this.options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
+    let handle;
+    try {
+      handle = await open(tempPath, OPEN_READ_NOFOLLOW);
+    } catch {
+      return null;
+    }
     let realPath: string;
     try {
       realPath = realpathSync(tempPath);
     } catch {
-      return null;
-    }
-    let handle;
-    try {
-      handle = await open(realPath, OPEN_READ_NOFOLLOW);
-    } catch {
+      await handle.close();
       return null;
     }
     let totalBytes = 0;
@@ -1223,9 +1232,15 @@ export class HostedAgentExecutor {
           session,
           'agent-device',
           planned.sessionName,
+          input.target,
           planned.artifactOp,
         );
-        if (recordingCheck) return refusedResult(recordingCheck);
+        if (recordingCheck) {
+          if ('autoStop' in recordingCheck) {
+            return await this.consumeAutoStoppedRecording(session, recordingCheck.autoStop);
+          }
+          return refusedResult(recordingCheck);
+        }
 
         let recordingFinalized = false;
         try {
@@ -1358,8 +1373,19 @@ export class HostedAgentExecutor {
       });
       if ('refusal' in planned) return refusedResult(planned.refusal);
 
-      const recordingCheck = this.reserveOrValidateRecording(session, 'argent', 'argent', planned.artifactOp);
-      if (recordingCheck) return refusedResult(recordingCheck);
+      const recordingCheck = this.reserveOrValidateRecording(
+        session,
+        'argent',
+        'argent',
+        input.target,
+        planned.artifactOp,
+      );
+      if (recordingCheck) {
+        if ('autoStop' in recordingCheck) {
+          return await this.consumeAutoStoppedRecording(session, recordingCheck.autoStop);
+        }
+        return refusedResult(recordingCheck);
+      }
 
       let recordingFinalized = false;
       try {
@@ -1462,8 +1488,9 @@ export class HostedAgentExecutor {
     session: string,
     driver: BuiltinAgentDriver,
     agentSession: string,
+    target: HostedAgentTarget,
     artifactOp: FinalizeArtifactOp | null,
-  ): HostedAgentRefusal | null {
+  ): HostedAgentRefusal | { autoStop: ActiveRecording } | null {
     if (!artifactOp || artifactOp.kind === 'screenshot') return null;
 
     if (artifactOp.kind === 'record-start') {
@@ -1471,7 +1498,7 @@ export class HostedAgentExecutor {
       if (existing) {
         return {
           code: 'STIM_BAD_ARG',
-          message: `A hosted recording is already ${existing.inFlight === 'starting' ? 'starting' : 'running'} for this session (via ${existing.driver}).`,
+          message: `A hosted recording is already ${existing.inFlight === 'starting' ? 'starting' : existing.inFlight === 'auto-stopped' ? 'finished and awaiting retrieval' : 'running'} for this session (via ${existing.driver}).`,
           remedy:
             existing.driver === 'argent'
               ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
@@ -1481,6 +1508,7 @@ export class HostedAgentExecutor {
       this.recordings.set(session, {
         driver,
         agentSession,
+        target,
         ...(artifactOp.tempPath ? { tempPath: artifactOp.tempPath } : {}),
         ext: artifactOp.ext,
         inFlight: 'starting',
@@ -1517,6 +1545,9 @@ export class HostedAgentExecutor {
         remedy: `Run \`stim agent-device record stop --session ${existing.agentSession}\`.`,
       };
     }
+    if (existing.inFlight === 'auto-stopped' || existing.autoStopPromise) {
+      return { autoStop: existing };
+    }
     if (existing.inFlight !== 'active') {
       return {
         code: 'STIM_BAD_ARG',
@@ -1524,8 +1555,197 @@ export class HostedAgentExecutor {
         remedy: 'Retry once the in-flight recording command completes.',
       };
     }
+    if (existing.timer) {
+      clearTimeout(existing.timer);
+      existing.timer = undefined;
+    }
     existing.inFlight = 'stopping';
     return null;
+  }
+
+  private async consumeAutoStoppedRecording(
+    session: string,
+    recording: ActiveRecording,
+  ): Promise<HostedAgentExecResult> {
+    const result = recording.autoStopPromise ? await recording.autoStopPromise : recording.autoStoppedResult;
+    if (this.recordings.get(session) === recording) {
+      if (recording.timer) clearTimeout(recording.timer);
+      this.recordings.delete(session);
+    }
+    return (
+      result ??
+      refusedResult({
+        code: 'STIM_IO_ERROR',
+        message: 'Hosted recording stopped automatically without producing a transferable file.',
+        remedy: 'Start a new recording if needed.',
+      })
+    );
+  }
+
+  private armRecordingAutoStop(session: string, reservation: ActiveRecording): void {
+    const maxDurationMs = this.options.recordingMaxDurationMs ?? DEFAULT_RECORDING_MAX_DURATION_MS;
+    if (maxDurationMs <= 0) return;
+    if (reservation.timer) clearTimeout(reservation.timer);
+    reservation.timer = setTimeout(() => {
+      reservation.timer = undefined;
+      if (
+        this.recordings.get(session) !== reservation ||
+        reservation.inFlight !== 'active' ||
+        this.closing ||
+        this.closed ||
+        this.stopping.has(session) ||
+        this.stoppedSessions.has(session)
+      ) {
+        return;
+      }
+      reservation.inFlight = 'stopping';
+      reservation.autoStopPromise = this.runAutoStopRecording(session, reservation).finally(() => {
+        reservation.autoStopPromise = undefined;
+      });
+    }, maxDurationMs);
+    reservation.timer.unref();
+  }
+
+  private async runAutoStopRecording(session: string, reservation: ActiveRecording): Promise<HostedAgentExecResult> {
+    const hostEnv = this.options.env();
+    const area = this.area(session);
+    const artifactsDir = join(area, 'agent-artifacts');
+    let result: HostedAgentExecResult;
+
+    try {
+      if (reservation.driver === 'agent-device') {
+        const bin = await this.resolveAgentDevice(hostEnv);
+        if (!bin) {
+          result = refusedResult({
+            code: 'STIM_NO_DEVICE',
+            message: 'agent-device is unavailable on the hosting Mac to auto-stop the recording.',
+            remedy: 'Stop the hosted session with `stim stop`.',
+          });
+        } else {
+          const { planHostedAgentDevice } = await import('@stim-cli/agent-driver-agent-device/plan');
+          const planned = planHostedAgentDevice(
+            reservation.target,
+            ['record', 'stop', '--session', reservation.agentSession],
+            {
+              artifactPath: () =>
+                reservation.tempPath ?? join(artifactsDir, `recording-${randomUUID()}${reservation.ext}`),
+              activeRecording: {
+                driver: reservation.driver,
+                agentSession: reservation.agentSession,
+                ...(reservation.tempPath ? { tempPath: reservation.tempPath } : {}),
+                ext: reservation.ext,
+              },
+            },
+          );
+          if ('refusal' in planned) {
+            result = refusedResult(planned.refusal);
+          } else {
+            const stateDir = join(area, 'agent-device');
+            const childEnv = isolatedAgentDeviceEnv(hostEnv, stateDir);
+            if (reservation.target.platform === 'ios' || reservation.target.platform === 'android') {
+              const policyPath = join(stateDir, 'policy.json');
+              writeFileAtomicIfChanged(policyPath, `${JSON.stringify(devicePolicy(reservation.target))}\n`, 0o600);
+              childEnv.AGENT_DEVICE_DAEMON_POLICY = policyPath;
+            }
+            const exit = await this.spawnTracked(
+              session,
+              bin.command,
+              [...bin.args, ...planned.args],
+              childEnv,
+              this.options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS,
+            );
+            result = await this.finalizeResult(session, 'agent-device', exit, planned.artifactOp, {
+              preserveOnAutoStop: reservation,
+            });
+          }
+        }
+      } else {
+        const bin = await this.resolveArgent(hostEnv);
+        if (!bin) {
+          result = refusedResult({
+            code: 'STIM_NO_DEVICE',
+            message: 'Argent is unavailable on the hosting Mac to auto-stop the recording.',
+            remedy: 'Stop the hosted session with `stim stop`.',
+          });
+        } else {
+          const { planHostedArgent } = await import('@stim-cli/agent-driver-argent/plan');
+          const planned = planHostedArgent(reservation.target, ['screen-recording-stop'], {
+            artifactPath: () => join(artifactsDir, `recording-${randomUUID()}${reservation.ext}`),
+            activeRecording: {
+              driver: reservation.driver,
+              agentSession: reservation.agentSession,
+              ext: reservation.ext,
+            },
+          });
+          if ('refusal' in planned) {
+            result = refusedResult(planned.refusal);
+          } else {
+            const argentHome = join(area, 'argent');
+            const argentWorkdir = join(argentHome, 'workdir');
+            const argentTmp = join(artifactsDir, 'argent-tmp');
+            const childEnv: NodeJS.ProcessEnv = {
+              ...hostEnv,
+              ARGENT_HOME_DIR: argentHome,
+              ARGENT_ARTIFACTS_DIR: argentTmp,
+              ARGENT_UDID: planned.deviceId,
+              ARGENT_ALLOWED_DEVICES: planned.deviceId,
+              TMPDIR: argentTmp,
+              TEMP: argentTmp,
+              TMP: argentTmp,
+            };
+            delete childEnv.ARGENT_TOOLS_URL;
+            if (reservation.target.platform === 'ios') {
+              childEnv.ARGENT_SIMULATOR_WATCH_UDIDS = planned.deviceId;
+            } else if (reservation.target.platform === 'android') {
+              const adbPort = loopbackAdbPort(hostEnv);
+              childEnv.ANDROID_ADB_SERVER_ADDRESS = '127.0.0.1';
+              childEnv.ANDROID_ADB_SERVER_PORT = String(adbPort);
+              delete childEnv.ADB_SERVER_SOCKET;
+            }
+            const toolServersBefore = snapshotToolServerFiles(argentHome);
+            let exit: ChildExit;
+            try {
+              exit = await this.spawnTracked(
+                session,
+                bin.command,
+                [...bin.args, ...planned.args],
+                childEnv,
+                this.options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS,
+                undefined,
+                { cwd: argentWorkdir },
+              );
+            } finally {
+              this.captureArgentToolServers(session, argentHome, toolServersBefore);
+            }
+            const finalizeOp: FinalizeArtifactOp | null =
+              planned.artifactOp?.kind === 'record-stop'
+                ? { ...planned.artifactOp, allowedRoots: [argentHome, argentTmp] }
+                : planned.artifactOp;
+            result = await this.finalizeResult(session, 'argent', exit, finalizeOp, {
+              preserveOnAutoStop: reservation,
+            });
+          }
+        }
+      }
+    } catch (error) {
+      result = refusedResult({
+        code: 'STIM_IO_ERROR',
+        message: error instanceof Error ? error.message : String(error),
+        remedy: 'Start a new recording if needed.',
+      });
+    }
+
+    if (this.recordings.get(session) === reservation) {
+      if (result.artifact && !result.refusal && result.code === 0 && result.signal === null) {
+        reservation.inFlight = 'auto-stopped';
+        reservation.autoStoppedResult = result;
+      } else {
+        this.recordings.delete(session);
+      }
+    } else if (result.artifact) {
+      this.ackArtifact(session, result.artifact.id);
+    }
+    return result;
   }
 
   private rollbackRecordingReservation(session: string, artifactOp: FinalizeArtifactOp | null): void {
@@ -1533,10 +1753,12 @@ export class HostedAgentExecutor {
     const existing = this.recordings.get(session);
     if (!existing) return;
     if (artifactOp.kind === 'record-start' && existing.inFlight === 'starting') {
+      if (existing.timer) clearTimeout(existing.timer);
       this.recordings.delete(session);
       if (artifactOp.tempPath) rmSync(artifactOp.tempPath, { force: true });
-    } else if (artifactOp.kind === 'record-stop' && existing.inFlight === 'stopping') {
+    } else if (artifactOp.kind === 'record-stop' && existing.inFlight === 'stopping' && !existing.autoStopPromise) {
       existing.inFlight = 'active';
+      this.armRecordingAutoStop(session, existing);
     }
   }
 
@@ -1545,6 +1767,7 @@ export class HostedAgentExecutor {
     driver: BuiltinAgentDriver,
     exit: ChildExit,
     artifactOp: FinalizeArtifactOp | null,
+    options?: { preserveOnAutoStop?: ActiveRecording },
   ): Promise<HostedAgentExecResult> {
     const base: HostedAgentExecResult = {
       code: exit.code,
@@ -1604,8 +1827,12 @@ export class HostedAgentExecutor {
     if (artifactOp.kind === 'record-start') {
       const reservation = this.recordings.get(session);
       if (exit.code === 0 && exit.signal === null) {
-        if (reservation) reservation.inFlight = 'active';
+        if (reservation) {
+          reservation.inFlight = 'active';
+          this.armRecordingAutoStop(session, reservation);
+        }
       } else {
+        if (reservation?.timer) clearTimeout(reservation.timer);
         this.recordings.delete(session);
         if (artifactOp.tempPath) rmSync(artifactOp.tempPath, { force: true });
       }
@@ -1625,7 +1852,10 @@ export class HostedAgentExecutor {
     const reservation = this.recordings.get(session);
     if (exit.code !== 0 || exit.signal !== null || exit.timedOut || exit.aborted) {
       // Retain reservation so the caller can retry `record stop` / `screen-recording-stop`.
-      if (reservation) reservation.inFlight = 'active';
+      if (reservation && !options?.preserveOnAutoStop) {
+        reservation.inFlight = 'active';
+        this.armRecordingAutoStop(session, reservation);
+      }
       const scrubPaths = artifactOp.tempPath ? [artifactOp.tempPath] : [];
       return budgetCheck(
         scrubPaths.length > 0
@@ -1639,7 +1869,10 @@ export class HostedAgentExecutor {
     }
 
     // The driver exited 0, so it has already stopped recording and cleared its own state.
-    this.recordings.delete(session);
+    if (!options?.preserveOnAutoStop) {
+      if (reservation?.timer) clearTimeout(reservation.timer);
+      this.recordings.delete(session);
+    }
 
     let sourcePath = artifactOp.tempPath;
     if (driver === 'argent') {
