@@ -885,10 +885,8 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
     Object.assign(output, { label: options.label, port: options.port });
     if (androidOnly && options.capabilities.includes('device-host'))
       throw new SetupRefusal(
-        `Hosting simulators needs a Mac. On ${deps.platform === 'win32' ? 'Windows' : 'Linux'}, run setup with --build${deps.platform === 'linux' ? ' or --test' : ''} only.`,
+        `Hosting simulators needs a Mac. On ${deps.platform === 'win32' ? 'Windows' : 'Linux'}, run setup with --build or --test only.`,
       );
-    if (deps.platform === 'win32' && options.capabilities.includes('test'))
-      throw new SetupRefusal('A Windows machine does not take test approval yet. Run setup with --build only.');
     if (options.capabilities.includes('device-host'))
       output.permissions = { screenRecording: 'denied', deviceControl: 'denied' };
     journal = {

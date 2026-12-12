@@ -1,9 +1,12 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { signalLedGroup } from '../commands/test.ts';
+import { resetExecutor, setExecutor } from '../exec.ts';
 import { BuildHost } from '../job/offload/host.ts';
 import { TestRuns } from '../job/offload/test-host.ts';
 import { testPlacement } from '../offload/test-client.ts';
+import { makeExecutor } from './_factories.ts';
 
 const loaded = 'all 2 test slots busy';
 
@@ -86,5 +89,26 @@ test('TestRuns.offer checks the worker PATH for cargo and nextest on Rust offers
   } finally {
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('signalLedGroup on Windows terminates the process tree with taskkill only when the leader is still running or verified', () => {
+  const calls: { file: string; args: readonly string[] }[] = [];
+  setExecutor(
+    makeExecutor({
+      runFileQuiet: (file, args) => {
+        calls.push({ file, args });
+        return '';
+      },
+    }),
+  );
+  try {
+    expect(signalLedGroup({ pid: 4242, processToken: null }, 'SIGTERM', true, 'win32')).toBe(true);
+    expect(calls).toEqual([{ file: expect.stringMatching(/taskkill\.exe$/i), args: ['/PID', '4242', '/T', '/F'] }]);
+    calls.length = 0;
+    expect(signalLedGroup({ pid: 4242, processToken: null }, 'SIGTERM', false, 'win32')).toBe(false);
+    expect(calls).toEqual([]);
+  } finally {
+    resetExecutor();
   }
 });
