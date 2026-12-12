@@ -50,10 +50,9 @@ import { UsageSampler } from '../machine.ts';
 import { UsageRecorder } from '../usage-history.ts';
 import { type Controller, ControlHub } from '../control.ts';
 import { HostedPresence } from '../hosted-presence.ts';
-import { HostedAgentHost } from '../agent-driver.ts';
+import { HostedAgentExecutor } from '../agent-driver.ts';
 import { DeviceHost } from '../device-host.ts';
 import type { Duplex } from 'node:stream';
-import type { Server, IncomingMessage, ServerResponse } from 'node:http';
 import { PresenceHub } from '../presence.ts';
 import { LocalAgentPresence } from '../local-agent-presence.ts';
 import { HostedViews } from '../hosted-view.ts';
@@ -236,12 +235,6 @@ export interface ControlLimits {
 
 export type ServerSocket = WebSocket | NoiseSocket;
 
-export interface AgentLink {
-  client: string;
-  session: string;
-  busy: number;
-}
-
 export interface RequestLimits {
   connection: number;
   device: number;
@@ -349,11 +342,8 @@ export interface ConnectionContext {
   readonly controlLimits: ControlLimits;
   readonly adbEmulators: boolean;
   readonly hostedPresence: HostedPresence;
-  readonly agentDrivers: HostedAgentHost;
+  readonly agentDrivers: HostedAgentExecutor;
   readonly hostedDevices: DeviceHost;
-  readonly agentLinks: WeakMap<object, AgentLink>;
-  readonly agentStreams: Map<string, Set<Duplex>>;
-  readonly agentHttp: Server<typeof IncomingMessage, typeof ServerResponse>;
   readonly builds: BuildWorkerRoot;
   readonly jobs: OffloadJobs;
   readonly presence: PresenceHub;

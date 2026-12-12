@@ -5,13 +5,12 @@ import { join } from 'node:path';
 import { workspaceId } from '@stim-cli/core';
 import type { WorkspaceState } from '@stim-cli/core/state';
 import {
-  agentDeviceArgs,
-  needsRevive,
+  localAgentDeviceArgs,
   planAgentDevice,
   unselectedArgs,
-  workspaceDevices,
-  type WorkspaceDevice,
-} from '../commands/agent-device.ts';
+  type AgentDevicePlan,
+} from '@stim-cli/agent-driver-agent-device/plan';
+import { needsRevive, workspaceDevices, type WorkspaceDevice } from '../commands/agent-device.ts';
 import { deviceLeasePath } from '../engine/device-lease.ts';
 import type { ProjectRecord } from '../workspace/config.ts';
 
@@ -26,10 +25,17 @@ const emulator: WorkspaceDevice = {
 };
 const tablet: WorkspaceDevice = { ...sim, slot: 'tablet', id: 'SIM-2' };
 
+function defaultSessionFor(plan: AgentDevicePlan, root: string): string {
+  const { device } = plan;
+  return device.platform === 'web'
+    ? `stim-${device.slot}-web-${workspaceId(root).slice(0, 8)}`
+    : `stim-${device.slot}-${device.platform}`;
+}
+
 function args(devices: WorkspaceDevice[], argv: string[], root = '/work/app') {
   const plan = planAgentDevice(devices, argv);
   if ('refusal' in plan) return plan;
-  return agentDeviceArgs(plan, root);
+  return localAgentDeviceArgs(plan, defaultSessionFor(plan, root), remoteProfilePath(root));
 }
 
 describe('planAgentDevice', () => {
@@ -51,21 +57,25 @@ describe('planAgentDevice', () => {
     });
   });
 
-  test('a hosted default session is stable within a workspace and differs between workspaces', () => {
-    const hosted: WorkspaceDevice = {
-      ...sim,
-      kind: 'hosted',
-      id: null,
-      remoteConfig: '/stim/hosted-ios/default/c.json',
+  test('plans local macOS app commands with --platform macos --surface app and isolated bundleId', () => {
+    const macos: WorkspaceDevice = {
+      platform: 'macos',
+      slot: 'default',
+      kind: 'owned',
+      id: 'dev.stim.app.abc',
+      name: 'App',
+      bundleId: 'dev.stim.app.abc',
     };
-    const sessionOf = (root: string, extra: string[] = []) => {
-      const built = args([hosted], ['snapshot', ...extra], root);
-      if ('refusal' in built) throw new Error(built.refusal.message);
-      return built.args[built.args.indexOf('--session') + 1];
-    };
-    expect(sessionOf('/work/app')).toBe(sessionOf('/work/app'));
-    expect(sessionOf('/work/app')).not.toBe(sessionOf('/work/app-2'));
-    expect(sessionOf('/work/app-2', ['--session', 'mine'])).toBe('mine');
+    expect(args([macos], ['open'])).toEqual({
+      args: ['open', 'dev.stim.app.abc', '--platform', 'macos', '--surface', 'app', '--session', 'stim-default-macos'],
+      session: 'stim-default-macos',
+    });
+    expect(planAgentDevice([macos], ['open', 'com.apple.Finder'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG' },
+    });
+    expect(planAgentDevice([macos], ['snapshot', '--surface', 'desktop'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG' },
+    });
   });
 
   test("accepts the workspace's own UDID or serial and refuses another device", () => {
@@ -102,6 +112,9 @@ describe('planAgentDevice', () => {
       device: emulator,
     });
     expect(planAgentDevice([sim], ['snapshot', '--platform', 'macos'])).toMatchObject({
+      refusal: { code: 'STIM_NO_DEVICE' },
+    });
+    expect(planAgentDevice([sim], ['snapshot', '--platform', 'windows'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG' },
     });
   });
@@ -113,32 +126,26 @@ describe('planAgentDevice', () => {
     });
   });
 
-  test("a hosted session gets its remote config instead of a device, and a leased phone wins over the slot's simulator", () => {
+  test("a hosted session selects over RPC without remoteConfig, and a leased phone wins over the slot's simulator", () => {
     const hosted: WorkspaceDevice = {
       ...sim,
       kind: 'hosted',
       id: null,
-      remoteConfig: '/stim/hosted-ios/default/c.json',
+      machine: 'mac-mini',
+      session: '12345678-1234-1234-1234-123456789abc',
+      agent: { driver: 'agent-device', command: 'stim agent-device' },
     };
-    expect(args([hosted], ['press', '@e1', '--remote-config', '/stim/hosted-ios/default/c.json'])).toEqual({
-      args: [
-        'press',
-        '@e1',
-        '--session',
-        `stim-default-ios-${workspaceId('/work/app').slice(0, 8)}`,
-        '--remote-config',
-        '/stim/hosted-ios/default/c.json',
-      ],
-      session: null,
+    expect(planAgentDevice([hosted], ['press', '@e1'])).toMatchObject({
+      device: hosted,
+      command: 'press',
+      target: '@e1',
+      args: ['press', '@e1'],
     });
-    expect(args([hosted], ['snapshot', '-i', '--session', 'mine'])).toMatchObject({
-      args: ['snapshot', '-i', '--session', 'mine', '--remote-config', '/stim/hosted-ios/default/c.json'],
-    });
-    expect(args([hosted], ['device', 'status'])).toMatchObject({
-      args: ['device', 'status', '--remote-config', '/stim/hosted-ios/default/c.json'],
-    });
-    expect(args([{ ...hosted, remoteConfig: null }], ['snapshot'])).toMatchObject({
-      refusal: { code: 'STIM_NO_DEVICE' },
+    expect(planAgentDevice([hosted], ['snapshot', '-i', '--session', 'mine'])).toMatchObject({
+      device: hosted,
+      command: 'snapshot',
+      args: ['snapshot', '-i'],
+      session: 'mine',
     });
     const phone: WorkspaceDevice = { ...sim, kind: 'physical', id: 'PHONE-1' };
     expect(planAgentDevice([sim, phone], ['snapshot'])).toMatchObject({ device: phone });

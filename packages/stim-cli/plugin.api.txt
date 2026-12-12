@@ -4,8 +4,6 @@
 [*] declare function runContract<Kind extends keyof ContractOptions>(kind: Kind, options: ContractOptions[Kind]): Promise<ContractResults[Kind]>;
 [*] export runContract
 [*] export type HostedAgentGrant
-[*] export type HostedAgentIssuedGrant
-[*] export type HostedAgentLease
 [*] interface ContractOptions {
 [*] interface ContractOptions { @@1 "agent-driver": AgentDriverContractOptions;
 [*] interface ContractOptions { @@1 "cache-provider": CacheContractModuleOptions;
@@ -16,21 +14,12 @@
 [*] interface ContractResults { @@1 "cache-provider": CacheContractResult[];
 [*] interface ContractResults { @@1 project: ProjectContractResult[];
 [*] interface ContractResults { @@1 transport: TransportContractResult[];
-[*] interface HostedAgentIssuedGrant {
-[*] interface HostedAgentIssuedGrant { @@1 driver: string;
-[*] interface HostedAgentIssuedGrant { @@1 lease?: HostedAgentLease;
-[*] interface HostedAgentIssuedGrant { @@1 path: string;
-[*] interface HostedAgentIssuedGrant { @@1 scope: string;
-[*] interface HostedAgentIssuedGrant { @@1 token: string;
-[*] interface HostedAgentLease {
-[*] interface HostedAgentLease { @@1 backend?: "ios-instance" | "android-instance";
-[*] interface HostedAgentLease { @@1 clientId: string;
-[*] interface HostedAgentLease { @@1 deviceKey: string;
-[*] interface HostedAgentLease { @@1 runId: string;
-[*] interface HostedAgentLease { @@1 tenant: string;
+[*] type HostedAgentDriverId = string;
 [*] type HostedAgentGrant = {
 [*] type HostedAgentGrant = { @@1 driver: "none";
-[*] type HostedAgentGrant = { @branch1 @@0 } | HostedAgentIssuedGrant;
+[*] type HostedAgentGrant = { @branch1 @@0 } | {
+[*] type HostedAgentGrant = { @branch1 @@1 driver: HostedAgentDriverId;
+[*] type HostedAgentGrant = { @branch1 @@1 drivers?: HostedAgentDriverId[];
 [*] type ServeRoute = {
 [*] type ServeRoute = { @@1 port: number;
 [*] type ServeRoute = { @@1 state: "routed";
@@ -45,7 +34,7 @@
 [*] type ServeRoute = { @branch3 @@1 port: number;
 [*] type ServeRoute = { @branch3 @@1 reason: string;
 [*] type ServeRoute = { @branch3 @@1 state: "unknown";
-[agent-driver] declare const AGENT_DRIVER_API_VERSION: 1;
+[agent-driver] declare const AGENT_DRIVER_API_VERSION: 2;
 [agent-driver] declare const AGENT_DRIVER_UNAVAILABLE;
 [agent-driver] declare function agentDriverUnavailable(message: string): AgentDriverUnavailableError;
 [agent-driver] declare function isAgentDriverUnavailable(error: unknown): error is AgentDriverUnavailableError;
@@ -57,123 +46,61 @@
 [agent-driver] export agentDriverUnavailable
 [agent-driver] export isAgentDriverUnavailable
 [agent-driver] export runAgentDriverContract
-[agent-driver] export type AgentClientAccess
-[agent-driver] export type AgentClientAccessInput
-[agent-driver] export type AgentDriverClaim
-[agent-driver] export type AgentDriverClaimRefusal
-[agent-driver] export type AgentDriverClient
-[agent-driver] export type AgentDriverGrant
-[agent-driver] export type AgentDriverHost
-[agent-driver] export type AgentDriverInput
 [agent-driver] export type AgentDriverModule
-[agent-driver] export type AgentDriverProcess
-[agent-driver] export type AgentDriverProcessStatus
-[agent-driver] export type AgentDriverRecoveryInput
-[agent-driver] export type AgentDriverStopStep
-[agent-driver] export type AgentDriverTarget
 [agent-driver] export type AgentDriverUnavailableError
-[agent-driver] export type HostedAgentApp
-[agent-driver] export type HostedAgentDevice
-[agent-driver] export type HostedAgentDriver
-[agent-driver] interface AgentClientAccess {
-[agent-driver] interface AgentClientAccess { @@1 command: string;
-[agent-driver] interface AgentClientAccess { @@1 config: string;
-[agent-driver] interface AgentClientAccessInput {
-[agent-driver] interface AgentClientAccessInput { @@1 baseUrl: string;
-[agent-driver] interface AgentClientAccessInput { @@1 file: string;
-[agent-driver] interface AgentClientAccessInput { @@1 grant: HostedAgentIssuedGrant;
-[agent-driver] interface AgentClientAccessInput { @@1 platform: "macos" | "ios" | "android";
-[agent-driver] interface AgentDriverClaim {
-[agent-driver] interface AgentDriverClaim { @@1 claim: string;
-[agent-driver] interface AgentDriverClaim { @@1 path: string;
-[agent-driver] interface AgentDriverClaim { @@1 previousChild: AgentDriverProcess | null;
-[agent-driver] interface AgentDriverClaimRefusal {
-[agent-driver] interface AgentDriverClaimRefusal { @@1 held: string | null;
-[agent-driver] interface AgentDriverClaimRefusal { @@1 waitingFor: string | null;
-[agent-driver] interface AgentDriverClient {
-[agent-driver] interface AgentDriverClient { @@1 access(input: AgentClientAccessInput): AgentClientAccess | null;
+[agent-driver] export type HostedAgentArtifact
+[agent-driver] export type HostedAgentExecResult
+[agent-driver] export type HostedAgentPlatform
+[agent-driver] export type HostedAgentRefusal
+[agent-driver] export type HostedAgentTarget
 [agent-driver] interface AgentDriverContractOptions {
-[agent-driver] interface AgentDriverContractOptions { @@1 app: HostedAgentApp;
 [agent-driver] interface AgentDriverContractOptions { @@1 baseDir: string;
 [agent-driver] interface AgentDriverContractOptions { @@1 checkTimeoutMs?: number;
-[agent-driver] interface AgentDriverContractOptions { @@1 clientGrant?: HostedAgentIssuedGrant;
+[agent-driver] interface AgentDriverContractOptions { @@1 env: NodeJS.ProcessEnv;
 [agent-driver] interface AgentDriverContractOptions { @@1 id?: string;
 [agent-driver] interface AgentDriverContractOptions { @@1 reference: string;
-[agent-driver] interface AgentDriverContractOptions { @@1 unavailableInput: Omit<AgentDriverInput, "host">;
 [agent-driver] interface AgentDriverContractResult {
 [agent-driver] interface AgentDriverContractResult { @@1 error?: string;
 [agent-driver] interface AgentDriverContractResult { @@1 name: string;
 [agent-driver] interface AgentDriverContractResult { @@1 passed: boolean;
-[agent-driver] interface AgentDriverHost {
-[agent-driver] interface AgentDriverHost { @@1 claims: {
-[agent-driver] interface AgentDriverHost { @@1 processes: {
-[agent-driver] interface AgentDriverHost { @@2 capture(pid: number): Promise<AgentDriverProcess | null>;
-[agent-driver] interface AgentDriverHost { @@2 childPending(claim: string): Promise<void>;
-[agent-driver] interface AgentDriverHost { @@2 clearChild(claim: string): Promise<void>;
-[agent-driver] interface AgentDriverHost { @@2 inspect(process: AgentDriverProcess): Promise<AgentDriverProcessStatus>;
-[agent-driver] interface AgentDriverHost { @@2 release(claim: string): Promise<boolean>;
-[agent-driver] interface AgentDriverHost { @@2 removeCommand(path: string): Promise<string>;
-[agent-driver] interface AgentDriverHost { @@2 setChild(claim: string, child: AgentDriverProcess): Promise<void>;
-[agent-driver] interface AgentDriverHost { @@2 stop(process: AgentDriverProcess, options: {
-[agent-driver] interface AgentDriverHost { @@2 stopStale(root: string, label: string, options: {
-[agent-driver] interface AgentDriverHost { @@2 take(root: string, label: string): Promise<AgentDriverClaim | AgentDriverClaimRefusal>;
-[agent-driver] interface AgentDriverHost { @@2p }): Promise<boolean>;
-[agent-driver] interface AgentDriverHost { @@2p }): Promise<void>;
-[agent-driver] interface AgentDriverHost { @@3p group: boolean;
-[agent-driver] interface AgentDriverHost { @@3p own?: string;
-[agent-driver] interface AgentDriverHost { @@3p steps: AgentDriverStopStep[];
-[agent-driver] interface AgentDriverInput {
-[agent-driver] interface AgentDriverInput { @@1 claimRoot: string;
-[agent-driver] interface AgentDriverInput { @@1 device?: HostedAgentDevice;
-[agent-driver] interface AgentDriverInput { @@1 env: NodeJS.ProcessEnv;
-[agent-driver] interface AgentDriverInput { @@1 host: AgentDriverHost;
-[agent-driver] interface AgentDriverInput { @@1 stateDir: string;
 [agent-driver] interface AgentDriverModule {
-[agent-driver] interface AgentDriverModule { @@1 client?: AgentDriverClient;
-[agent-driver] interface AgentDriverModule { @@1 createAgentDriver(input: AgentDriverInput): HostedAgentDriver | Promise<HostedAgentDriver>;
-[agent-driver] interface AgentDriverModule { @@1 id: string;
-[agent-driver] interface AgentDriverModule { @@1 recover?(input: AgentDriverRecoveryInput): Promise<void>;
-[agent-driver] interface AgentDriverProcess {
-[agent-driver] interface AgentDriverProcess { @@1 readonly pid: number;
-[agent-driver] interface AgentDriverProcess { @@1 readonly token: string;
-[agent-driver] interface AgentDriverTarget {
-[agent-driver] interface AgentDriverTarget { @@1 path: string;
-[agent-driver] interface AgentDriverTarget { @@1 port: number;
-[agent-driver] interface HostedAgentDriver {
-[agent-driver] interface HostedAgentDriver { @@1 issue(app: HostedAgentApp): Promise<AgentDriverGrant>;
-[agent-driver] interface HostedAgentDriver { @@1 onExit(listener: () => void): () => void;
-[agent-driver] interface HostedAgentDriver { @@1 readonly name: string;
-[agent-driver] interface HostedAgentDriver { @@1 revoke(session: string): Promise<void>;
-[agent-driver] interface HostedAgentDriver { @@1 start(): Promise<void>;
-[agent-driver] interface HostedAgentDriver { @@1 stop(): Promise<void>;
-[agent-driver] interface HostedAgentDriver { @@1 target(session: string): Promise<AgentDriverTarget | null>;
-[agent-driver] type AgentDriverGrant = Omit<HostedAgentIssuedGrant, "path">;
-[agent-driver] type AgentDriverProcessStatus = "same" | "different" | "gone" | "unknown";
-[agent-driver] type AgentDriverRecoveryInput = Omit<AgentDriverInput, "device">;
-[agent-driver] type AgentDriverStopStep = readonly [signal: NodeJS.Signals, waitMs: number];
+[agent-driver] interface AgentDriverModule { @@1 available(env: NodeJS.ProcessEnv): boolean | Promise<boolean>;
+[agent-driver] interface AgentDriverModule { @@1 readonly id: string;
+[agent-driver] interface AgentDriverModule { @@1 readonly platforms: readonly HostedAgentPlatform[];
+[agent-driver] interface HostedAgentArtifact {
+[agent-driver] interface HostedAgentArtifact { @@1 bytes: number;
+[agent-driver] interface HostedAgentArtifact { @@1 id: string;
+[agent-driver] interface HostedAgentArtifact { @@1 sha256: string;
+[agent-driver] interface HostedAgentExecResult {
+[agent-driver] interface HostedAgentExecResult { @@1 artifact?: HostedAgentArtifact;
+[agent-driver] interface HostedAgentExecResult { @@1 code: number | null;
+[agent-driver] interface HostedAgentExecResult { @@1 refusal?: HostedAgentRefusal;
+[agent-driver] interface HostedAgentExecResult { @@1 signal: string | null;
+[agent-driver] interface HostedAgentExecResult { @@1 stderr: string;
+[agent-driver] interface HostedAgentExecResult { @@1 stdout: string;
+[agent-driver] interface HostedAgentRefusal {
+[agent-driver] interface HostedAgentRefusal { @@1 code: string;
+[agent-driver] interface HostedAgentRefusal { @@1 message: string;
+[agent-driver] interface HostedAgentRefusal { @@1 remedy: string;
 [agent-driver] type AgentDriverUnavailableError = Error & {
 [agent-driver] type AgentDriverUnavailableError = Error & { @@1 code: typeof AGENT_DRIVER_UNAVAILABLE;
-[agent-driver] type HostedAgentApp = {
-[agent-driver] type HostedAgentApp = { @@1 bundleId: string;
-[agent-driver] type HostedAgentApp = { @@1 client: string;
-[agent-driver] type HostedAgentApp = { @@1 session: string;
-[agent-driver] type HostedAgentApp = { @branch1 @@0 } & ({
-[agent-driver] type HostedAgentApp = { @branch1 @@1 avdName?: never;
-[agent-driver] type HostedAgentApp = { @branch1 @@1 pid: number;
-[agent-driver] type HostedAgentApp = { @branch1 @@1 serial?: never;
-[agent-driver] type HostedAgentApp = { @branch1 @@1 udid?: never;
-[agent-driver] type HostedAgentApp = { @branch2 @@0 } | (HostedAgentDevice & {
-[agent-driver] type HostedAgentApp = { @branch2 @@1 pid?: never;
-[agent-driver] type HostedAgentDevice = {
-[agent-driver] type HostedAgentDevice = { @@1 session: string;
-[agent-driver] type HostedAgentDevice = { @branch1 @@0 } & ({
-[agent-driver] type HostedAgentDevice = { @branch1 @@1 avdName?: never;
-[agent-driver] type HostedAgentDevice = { @branch1 @@1 serial?: never;
-[agent-driver] type HostedAgentDevice = { @branch1 @@1 udid: string;
-[agent-driver] type HostedAgentDevice = { @branch2 @@0 } | {
-[agent-driver] type HostedAgentDevice = { @branch2 @@1 avdName: string;
-[agent-driver] type HostedAgentDevice = { @branch2 @@1 serial: string;
-[agent-driver] type HostedAgentDevice = { @branch2 @@1 udid?: never;
+[agent-driver] type HostedAgentPlatform = "ios" | "android" | "macos";
+[agent-driver] type HostedAgentTarget = {
+[agent-driver] type HostedAgentTarget = { @@1 bundleId?: string;
+[agent-driver] type HostedAgentTarget = { @@1 platform: "ios";
+[agent-driver] type HostedAgentTarget = { @@1 session: string;
+[agent-driver] type HostedAgentTarget = { @@1 udid: string;
+[agent-driver] type HostedAgentTarget = { @branch1 @@0 } | {
+[agent-driver] type HostedAgentTarget = { @branch1 @@1 avdName: string;
+[agent-driver] type HostedAgentTarget = { @branch1 @@1 bundleId?: string;
+[agent-driver] type HostedAgentTarget = { @branch1 @@1 platform: "android";
+[agent-driver] type HostedAgentTarget = { @branch1 @@1 serial: string;
+[agent-driver] type HostedAgentTarget = { @branch1 @@1 session: string;
+[agent-driver] type HostedAgentTarget = { @branch2 @@0 } | {
+[agent-driver] type HostedAgentTarget = { @branch2 @@1 bundleId: string;
+[agent-driver] type HostedAgentTarget = { @branch2 @@1 pid: number;
+[agent-driver] type HostedAgentTarget = { @branch2 @@1 platform: "macos";
+[agent-driver] type HostedAgentTarget = { @branch2 @@1 session: string;
 [cache-provider] declare const CACHE_CONTRACT_CHECK_TIMEOUT_MS;
 [cache-provider] declare const CACHE_PROVIDER_API_VERSION: 1;
 [cache-provider] declare function loadCacheProvider({ projectRoot, config, env, timeoutMs }: {

@@ -800,15 +800,13 @@ test('the macos guide covers the declared command flags and project settings', (
   const keys = SETTINGS.filter((setting) => setting.key.startsWith('macos.')).map((setting) => setting.key);
   expect([...keys, ...flags].filter((name) => !body.includes(name!))).toEqual([]);
   const agentActions = body.slice(body.indexOf('AGENT ACTIONS'), body.indexOf('ON ANOTHER MAC\n'));
-  const localCommands = agentActions.split('\n').filter((line) => /^  .*agent-device /.test(line));
-  expect(localCommands).toEqual(expect.arrayContaining([expect.stringContaining('agent-device open <bundleId>')]));
-  for (const command of localCommands) {
-    expect(command.split(' agent-device ')[0]).toContain('AGENT_DEVICE_MACOS_APP_BACKEND=native');
-    expect(command.split(' agent-device ')[0]).toContain('AGENT_DEVICE_STATE_DIR=');
-  }
+  const localCommands = agentActions.split('\n').filter((line) => line.startsWith('  stim agent-device '));
+  expect(localCommands).toEqual(expect.arrayContaining([expect.stringContaining('stim agent-device open')]));
+  expect(agentActions).toContain('AGENT_DEVICE_MACOS_APP_BACKEND=native');
+  expect(agentActions).toContain('AGENT_DEVICE_STATE_DIR');
   expect(agentActions).not.toContain('lsappinfo find');
-  expect(body).toContain('<bundleId> --remote-config <path> --session <name>');
-  expect(body).toContain('agent-device disconnect --session <your-name>');
+  expect(body).toContain('device-host.agent.exec');
+  expect(body).toContain('hosting.agentDriver');
 });
 
 test.each([iosCommand, androidCommand, macosCommand])(

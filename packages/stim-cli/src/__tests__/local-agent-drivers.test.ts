@@ -327,7 +327,6 @@ test('reportIosResult switches local owned simulator hint for argent while leavi
       device: { name: 'iPhone 17 Pro', runtime: 'iOS 26.2' },
       agent: {
         driver: 'agent-device',
-        remoteConfig: '/tmp/remote.json',
         command: 'stim agent-device <command>',
       },
     },
@@ -398,7 +397,6 @@ test('reportAndroidResult switches local owned emulator hint for argent while le
       device: { name: 'Pixel 6', systemImage: 'system-images;android-35;google_apis;arm64-v8a', api: 35 },
       agent: {
         driver: 'agent-device',
-        remoteConfig: '/tmp/remote.json',
         command: 'stim agent-device <command>',
       },
     },

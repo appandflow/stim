@@ -59,6 +59,17 @@ test('falls back to a fixed folder when STIM_AGENT_DEVICE_BIN does not exist, an
   }
 });
 
+test('rejects a directory path at STIM_AGENT_DEVICE_BIN on every platform', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-agent-device-dir-')));
+  try {
+    const dirBin = join(root, 'agent-device');
+    mkdirSync(dirBin);
+    expect(() => resolveAgentDevice({ HOME: root, STIM_AGENT_DEVICE_BIN: dirBin })).toThrow(/not executable/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test.skipIf(existsSync('/opt/homebrew/bin/agent-device') || existsSync('/usr/local/bin/agent-device'))(
   'names STIM_AGENT_DEVICE_BIN, the missing path, and the searched fixed folders when nothing is found',
   () => {

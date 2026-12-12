@@ -292,14 +292,12 @@ export async function startKitWorker({
   clearTimeout(timer);
   if (first === 'timeout' || first.type === 'failed' || died) {
     const error =
-      died ??
-      new Error(
-        first === 'timeout'
-          ? `the module did not load within ${timeoutMs}ms`
-          : first.type === 'failed'
-            ? first.message
-            : 'the worker stopped during startup',
-      );
+      first !== 'timeout' && first.type === 'failed'
+        ? new Error(first.message)
+        : (died ??
+          new Error(
+            first === 'timeout' ? `the module did not load within ${timeoutMs}ms` : 'the worker stopped during startup',
+          ));
     await stop(error);
     return { unavailable: error.message };
   }

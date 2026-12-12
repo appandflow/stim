@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import {
   hostedNativeRecords,
+  macosAppState,
   parseHostedNativePlacement,
+  parseMacosRecord,
   readDeviceIdleShutdowns,
   readIdleStop,
+  type HostedAgentAccess,
   type WorkspaceState,
 } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
@@ -18,19 +21,27 @@ import type { ProjectRecord } from '../workspace/config.ts';
 type Platform = 'ios' | 'android';
 
 /**
- * A device this workspace may drive: its owned simulator or emulator, a leased phone, a hosted session, or the page
- * of its owned Chrome.
+ * A device or app this workspace may drive: its owned simulator, emulator, or macOS app, a leased phone,
+ * a Stim-hosted session, an EAS Simulator session, or the page of its owned Chrome.
  */
 export interface WorkspaceDevice {
-  platform: Platform | 'web';
+  platform: Platform | 'macos' | 'web';
   slot: string;
   kind: 'owned' | 'physical' | 'hosted' | 'eas';
-  /** The UDID or serial; null for a hosted session, and for an owned emulator that is not running. */
+  /** The UDID, serial, local macOS bundleId, or web targetId; null for hosted or stopped emulator/app. */
   id: string | null;
   name: string | null;
   /** The owned emulator's AVD, which revive names it by. */
   avdName?: string;
-  /** A hosted session's agent-device remote config; null when its host offers no agent control. */
+  /** Isolated bundleId for local or hosted macOS apps. */
+  bundleId?: string;
+  /** Hosting machine name for `kind === 'hosted'`. */
+  machine?: string;
+  /** Hosted session UUID for `kind === 'hosted'`. */
+  session?: string;
+  /** Hosted agent capability advertised by the hosting Mac. */
+  agent?: HostedAgentAccess;
+  /** EAS Simulator remote config path (`kind === 'eas'` only). */
   remoteConfig?: string | null;
   sessionId?: string;
   /** The owned Chrome's DevTools port, while the page is live. */
@@ -80,10 +91,45 @@ export function workspaceDevices(
     for (const [slot, raw] of Object.entries(hostedNativeRecords(state, platform))) {
       const placement = parseHostedNativePlacement(raw, platform);
       if (!placement) continue;
-      const remoteConfig = 'remoteConfig' in placement.agent ? placement.agent.remoteConfig : null;
       const local = devices.filter((device) => device.platform === platform && device.slot === slot);
       for (const device of local) devices.splice(devices.indexOf(device), 1);
-      devices.push({ platform, slot, kind: 'hosted', id: null, name: null, remoteConfig });
+      devices.push({
+        platform,
+        slot,
+        kind: 'hosted',
+        id: null,
+        name: null,
+        machine: placement.machine,
+        session: placement.session,
+        agent: placement.agent,
+      });
+    }
+  }
+  const macos = parseMacosRecord(state?.macos);
+  if (macos) {
+    if (macos.host) {
+      devices.push({
+        platform: 'macos',
+        slot: 'default',
+        kind: 'hosted',
+        id: null,
+        name: macos.displayName ?? macos.product,
+        bundleId: macos.host.bundleId,
+        machine: macos.host.machine,
+        session: macos.host.session,
+        agent: macos.host.agent,
+      });
+    } else {
+      const status = macosAppState(macos);
+      const running = status !== null && (status.state === 'running' || status.state === 'orphaned');
+      devices.push({
+        platform: 'macos',
+        slot: 'default',
+        kind: 'owned',
+        id: running ? macos.bundleId : null,
+        name: macos.displayName ?? macos.product,
+        bundleId: macos.bundleId,
+      });
     }
   }
   const remote = parseRemoteSession(state);
@@ -114,7 +160,7 @@ export function needsRevive(
   state: WorkspaceState | null,
   device: Pick<WorkspaceDevice, 'kind' | 'platform' | 'slot'>,
 ): boolean {
-  if (device.kind !== 'owned' || device.platform === 'web') return false;
+  if (device.kind !== 'owned' || device.platform === 'web' || device.platform === 'macos') return false;
   if (readIdleStop(state) && typeof project?.metroPort === 'number') return true;
   return deviceSlotKey(device.platform, device.slot) in readDeviceIdleShutdowns(state);
 }

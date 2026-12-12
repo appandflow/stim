@@ -2972,23 +2972,56 @@
           "additionalProperties": false,
           "properties": {
             "params": {
-              "type": "object",
-              "properties": {
-                "session": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "session"
-              ],
-              "additionalProperties": false
+              "$ref": "#/$defs/DeviceHostAgentExecParams"
             },
             "id": {
               "$ref": "#/$defs/RequestId"
             },
             "method": {
               "type": "string",
-              "const": "device-host.agent.link"
+              "const": "device-host.agent.exec"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/DeviceHostAgentArtifactChunkParams"
+            },
+            "id": {
+              "$ref": "#/$defs/RequestId"
+            },
+            "method": {
+              "type": "string",
+              "const": "device-host.agent.artifact.chunk"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/DeviceHostAgentArtifactAckParams"
+            },
+            "id": {
+              "$ref": "#/$defs/RequestId"
+            },
+            "method": {
+              "type": "string",
+              "const": "device-host.agent.artifact.ack"
             }
           },
           "required": [
@@ -8445,6 +8478,90 @@
       },
       "maxProperties": 16
     },
+    "DeviceHostAgentExecParams": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string",
+          "enum": [
+            "agent-device",
+            "argent"
+          ]
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "maxItems": 256
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000
+        },
+        "artifactExt": {
+          "type": "string",
+          "description": "Preferred file extension (including leading dot) for commands that produce an output artifact.",
+          "pattern": "^\\.[A-Za-z0-9]{1,8}$"
+        }
+      },
+      "required": [
+        "session",
+        "driver",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentArtifactChunkParams": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2097152
+        }
+      },
+      "required": [
+        "session",
+        "id",
+        "offset",
+        "length"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentArtifactAckParams": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "session",
+        "id"
+      ],
+      "additionalProperties": false
+    },
     "EngineUpdateParams": {
       "anyOf": [
         {
@@ -9090,6 +9207,12 @@
                     "ports"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "$ref": "#/$defs/DeviceHostAgentExecResult"
+                },
+                {
+                  "$ref": "#/$defs/DeviceHostAgentArtifactChunkResult"
                 },
                 {
                   "type": "object",
@@ -14881,144 +15004,36 @@
           "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/HostedAgentIssuedGrant"
-        }
-      ],
-      "description": "Agent control the host grants a client for one installed hosted app, sent only over that client's approved device-host connection and never journaled. `none` means the host's `hosting.agentDriver` starts no driver."
-    },
-    "HostedAgentIssuedGrant": {
-      "type": "object",
-      "properties": {
-        "driver": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,31}$",
-          "not": {
-            "const": "none"
-          }
-        },
-        "path": {
-          "type": "string",
-          "pattern": "^/device-host/agent/[a-f0-9-]{36}/$"
-        },
-        "token": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{32,256}$"
-        },
-        "scope": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._:-]{1,256}$"
-        },
-        "lease": {
-          "$ref": "#/$defs/HostedAgentLease"
-        }
-      },
-      "required": [
-        "driver",
-        "path",
-        "token",
-        "scope"
-      ],
-      "additionalProperties": false,
-      "description": "Agent control a driver issues for one installed hosted app. `path` is the session's base route on the host, `scope` the driver's handle that limits it to this one app, and `lease`, for a driver that allocates leases, the scope that pins the allocation."
-    },
-    "HostedAgentLease": {
-      "anyOf": [
-        {
           "type": "object",
-          "additionalProperties": false,
           "properties": {
-            "tenant": {
+            "driver": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+              "pattern": "^[a-z][a-z0-9-]{0,31}$",
+              "not": {
+                "const": "none"
+              }
             },
-            "runId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "clientId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "backend": {
-              "type": "string",
-              "const": "ios-instance"
-            },
-            "deviceKey": {
-              "type": "string",
-              "pattern": "^ios:mobile:[a-fA-F0-9-]{36}$"
+            "drivers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "not": {
+                  "const": "none"
+                }
+              },
+              "description": "Built-in drivers installed and permitted on the hosting Mac for this session.",
+              "minItems": 1,
+              "maxItems": 8
             }
           },
           "required": [
-            "backend",
-            "clientId",
-            "deviceKey",
-            "runId",
-            "tenant"
-          ]
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "tenant": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "runId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "clientId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "backend": {
-              "type": "string",
-              "const": "android-instance"
-            },
-            "deviceKey": {
-              "type": "string",
-              "pattern": "^android:mobile:emulator-[0-9]+$"
-            }
-          },
-          "required": [
-            "backend",
-            "clientId",
-            "deviceKey",
-            "runId",
-            "tenant"
-          ]
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "tenant": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "runId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "clientId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "deviceKey": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$"
-            }
-          },
-          "required": [
-            "clientId",
-            "deviceKey",
-            "runId",
-            "tenant"
-          ]
+            "driver"
+          ],
+          "additionalProperties": false
         }
       ],
-      "description": "The agent-device lease owner scope a client names on every request. `deviceKey` is `<bundleId>@<pid>` for a macOS app, or `ios:mobile:<udid>` with `backend: ios-instance` for a hosted simulator, or `android:mobile:<serial>` with `backend: android-instance` for a hosted emulator."
+      "description": "Agent control the host advertises for one hosted session over the authenticated `device-host` RPC channel. `none` means the host's `hosting.agentDriver` disables hosted agent control or no permitted driver is installed."
     },
     "HostedAppDelivery": {
       "type": "object",
@@ -15121,6 +15136,108 @@
         "records",
         "cursor",
         "more"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentExecResult": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "signal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "artifact": {
+          "$ref": "#/$defs/DeviceHostAgentArtifact"
+        },
+        "refusal": {
+          "$ref": "#/$defs/DeviceHostAgentRefusal"
+        }
+      },
+      "required": [
+        "code",
+        "signal",
+        "stdout",
+        "stderr"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentArtifact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 536870912
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "id",
+        "bytes",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentRefusal": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "remedy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "remedy"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceHostAgentArtifactChunkResult": {
+      "type": "object",
+      "properties": {
+        "base64": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2097152
+        },
+        "eof": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base64",
+        "bytes",
+        "eof"
       ],
       "additionalProperties": false
     },
@@ -17778,8 +17895,11 @@
             "driver": {
               "type": "string"
             },
-            "remoteConfig": {
-              "type": "string"
+            "drivers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "command": {
               "type": "string"
@@ -17787,13 +17907,12 @@
           },
           "required": [
             "driver",
-            "remoteConfig",
             "command"
           ],
           "additionalProperties": false
         }
       ],
-      "description": "Agent control as the client hands it to a coding agent: secrets stay in files Stim writes with mode 0600, and `command` shows how to address the hosted app. Never carries a token inline. `setting` names the hosting Mac's setting that turns a driver on."
+      "description": "Agent control as the client hands it to a coding agent: commands mirror over the authenticated `device-host` RPC channel, with no local remote-config secret file. `setting` names the hosting Mac's setting that enables a driver."
     },
     "SimulatorState": {
       "type": "object",

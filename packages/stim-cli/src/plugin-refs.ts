@@ -108,7 +108,7 @@ export async function listPlugins(context: SettingsContext): Promise<PluginEntry
     name: `${BUILTIN_PREFIX}${name}`,
     source: 'builtin',
     kinds: { [kind]: PLUGIN_API[kind] },
-    selectedBy: kind === 'agent-driver' && driver === name ? ['hosting.agentDriver'] : [],
+    selectedBy: kind === 'agent-driver' && (driver === name || driver === 'auto') ? ['hosting.agentDriver'] : [],
     accepted: true,
   }));
   const provider = context.projectPath

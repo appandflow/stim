@@ -179,8 +179,20 @@ describe('planArgent and argentArgs', () => {
     expect(planArgent([web], ['describe'])).toMatchObject({
       refusal: { code: 'STIM_NO_DEVICE', remedy: expect.stringContaining('stim guide web') },
     });
-    expect(planArgent([{ ...sim, kind: 'hosted', id: null }], ['describe'])).toMatchObject({
-      refusal: { code: 'STIM_NO_DEVICE', remedy: expect.stringContaining('stim agent-device') },
+    expect(
+      planArgent([{ ...sim, kind: 'hosted', id: null, machine: 'mini', session: 's1' }], ['describe']),
+    ).toMatchObject({
+      device: { platform: 'ios', kind: 'hosted' },
+      tool: 'describe',
+      args: [],
+    });
+    expect(
+      planArgent(
+        [{ platform: 'macos', slot: 'default', kind: 'hosted', id: null, name: 'App', bundleId: 'dev.app' }],
+        ['describe'],
+      ),
+    ).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG', remedy: expect.stringContaining('stim agent-device') },
     });
     expect(planArgent([{ ...sim, kind: 'eas', id: null }], ['describe'])).toMatchObject({
       refusal: { code: 'STIM_NO_DEVICE', remedy: expect.stringContaining('stim agent-device') },

@@ -1,19 +1,15 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { workspaceId, workspaceStateDir } from '@stim-cli/core';
-import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
-import { captureProcessToken } from '@stim-cli/core/process-identity';
+import { captureProcessIdentity, captureProcessToken } from '@stim-cli/core/process-identity';
 import {
   readAgentSnapshot,
-  stimdClaimRoot,
-  stimdSocket,
   workspaceAgentDeviceDir,
   workspaceAgentDeviceWebDir,
   workspaceLogsDir,
@@ -62,7 +58,7 @@ if (args[0] === 'press' && process.env.AGENT_DEVICE_STATE_DIR) {
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, 'events.ndjson'), JSON.stringify({ version: 1, ts: new Date().toISOString(), session, kind: 'action.recorded', command: 'press', details: { x: 200, y: 250 } }) + '\\n');
 }
-process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}), ...(process.env.AGENT_BROWSER_EXECUTABLE_PATH ? { browser: process.env.AGENT_BROWSER_EXECUTABLE_PATH } : {}), ...(process.env.AGENT_DEVICE_CONFIG ? { config: process.env.AGENT_DEVICE_CONFIG } : {}) }));
+process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_DEVICE_MACOS_APP_BACKEND ? { macosBackend: process.env.AGENT_DEVICE_MACOS_APP_BACKEND } : {}), ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}), ...(process.env.AGENT_BROWSER_EXECUTABLE_PATH ? { browser: process.env.AGENT_BROWSER_EXECUTABLE_PATH } : {}), ...(process.env.AGENT_DEVICE_CONFIG ? { config: process.env.AGENT_DEVICE_CONFIG } : {}) }));
 process.stderr.write('agent-device stderr\\n');
 process.exit(3);
 `;
@@ -157,168 +153,52 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform === 'win32')(
-  'a hosted session hands the agent to stimd at once and ends it with no gesture, which its host sends',
-  async () => {
-    const session = '4f88400a-48eb-4a07-ba6a-734c42768b2a';
-    const config = join(home, 'hosted', 'agent.json');
-    mkdirSync(workspaceStateDir(app), { recursive: true });
-    writeFileSync(
-      join(workspaceStateDir(app), 'state.json'),
-      JSON.stringify({
-        ios: {
-          host: {
-            machine: 'local:mini',
-            session,
-            agent: { driver: 'agent-device', remoteConfig: config, command: 'x' },
-          },
-        },
-      }),
-    );
-    const socket = stimdSocket();
-    mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
-    const claim = tryAcquireClaim({ root: stimdClaimRoot(), mode: 'exclusive', label: 'stimd' }).acquired;
-    const published: unknown[] = [];
-    const listener = createServer((peer) => {
-      peer.setEncoding('utf8');
-      peer.on('data', (data: string) => {
-        for (const line of data.split('\n').filter(Boolean)) {
-          const { op, params } = JSON.parse(line);
-          if (op === 'presence.publish') published.push(params);
-          peer.write(`${JSON.stringify({ op: op ?? 'hello' })}\n`);
-        }
-      });
-    });
-    await new Promise<void>((resolve) => listener.listen(socket, resolve));
-    try {
-      const child = spawn(process.execPath, [cli, 'agent-device', 'press', '@e1', '--json'], {
-        cwd: app,
-        env: { ...process.env, STIM_HOME: home, STIM_AGENT_DEVICE_BIN: bin, STIM_DAEMON: 'off' },
-      });
-      let stdout = '';
-      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk));
-      await new Promise((resolve) => child.once('close', resolve));
-      expect(JSON.parse(stdout).argv).toEqual([
-        'press',
-        '@e1',
-        '--json',
-        '--session',
-        `stim-default-ios-${workspaceId(app).slice(0, 8)}`,
-        '--remote-config',
-        config,
-      ]);
-      expect(published).toEqual([
-        { workspace: app, platform: 'ios', command: 'press', phase: 'start' },
-        { workspace: app, platform: 'ios', command: 'press', phase: 'end' },
-      ]);
-    } finally {
-      releaseClaim(claim);
-      await new Promise((resolve) => listener.close(resolve));
-    }
-  },
-  60_000,
-);
-
-describe.skipIf(process.platform === 'win32')('hosted reopen', () => {
-  test.each([
-    ['SESSION_NOT_FOUND', {}],
-    ['No active proxy device lease', { LOST_AS_LEASE: '1' }],
-  ])(
-    'a hosted command the restarted host no longer knows (%s) opens the recorded app on the same session and runs again',
-    (_message, env) => {
-      const config = join(home, 'hosted', 'agent.json');
-      mkdirSync(workspaceStateDir(app), { recursive: true });
-      writeFileSync(
-        join(workspaceStateDir(app), 'state.json'),
-        JSON.stringify({
-          ios: {
-            host: {
-              machine: 'local:mini',
-              session: '4f88400a-48eb-4a07-ba6a-734c42768b2a',
-              agent: { driver: 'agent-device', remoteConfig: config, command: 'x' },
-            },
-          },
-          launches: {
-            ios: {
-              appId: 'com.example.app',
-              deviceId: 'hosted',
-              metroPort: 8082,
-              release: false,
-              launchedAt: '2026-11-03T00:00:00.000Z',
-            },
-          },
-        }),
-      );
-      const result = run(['tap', '@e1', '--json'], app, env);
-      expect(result.status).toBe(0);
-      expect(result.stdout).toBe(`${JSON.stringify({ success: true })}\n`);
-      expect(result.stderr).toContain('opening com.example.app again');
-      expect(
-        readFileSync(join(home, 'opens'), 'utf8')
-          .trim()
-          .split('\n')
-          .map((line) => JSON.parse(line)),
-      ).toEqual([
-        [
-          'open',
-          'com.example.app',
-          '--session',
-          `stim-default-ios-${workspaceId(app).slice(0, 8)}`,
-          '--remote-config',
-          config,
-        ],
-      ]);
-      expect(readFileSync(join(home, 'taps'), 'utf8').trim().split('\n')).toHaveLength(2);
-
-      const logs = runCli(['logs', '--slot', 'default', '--source', 'agent', '--json']);
-      expect(logs.status).toBe(0);
-      expect(
-        logs.stdout
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => JSON.parse(line)),
-      ).toEqual([expect.objectContaining({ src: 'agent', event: 'agent_action', command: 'tap', platform: 'ios' })]);
-      expect(logs.stdout).not.toContain(config);
-      expect(logs.stdout).not.toContain('@e1');
-    },
-    60_000,
-  );
-});
-
-test.skipIf(process.platform === 'win32')(
-  'a multi-step hosted command is never run again after the host lost the session',
+  'drives a local macOS app with AGENT_DEVICE_MACOS_APP_BACKEND=native, isolated bundleId, and stateDir',
   () => {
-    const config = join(home, 'hosted', 'agent.json');
+    const identity = captureProcessIdentity(process.pid);
+    if (!identity.ok) throw new Error(identity.reason);
     mkdirSync(workspaceStateDir(app), { recursive: true });
     writeFileSync(
       join(workspaceStateDir(app), 'state.json'),
       JSON.stringify({
-        ios: {
-          host: {
-            machine: 'local:mini',
-            session: '4f88400a-48eb-4a07-ba6a-734c42768b2a',
-            agent: { driver: 'agent-device', remoteConfig: config, command: 'x' },
-          },
-        },
-        launches: {
-          ios: {
-            appId: 'com.example.app',
-            deviceId: 'hosted',
-            metroPort: 8082,
-            release: false,
-            launchedAt: '2026-11-03T00:00:00.000Z',
-          },
+        macos: {
+          launchId: 'launch-1',
+          arguments: [],
+          product: 'Fixture',
+          bundle: '/app/Fixture.app',
+          bundleId: 'dev.stim.fixture.abc123',
+          executable: '/app/Fixture.app/Contents/MacOS/Fixture',
+          app: { pid: process.pid, processToken: identity.token, startedAtMicros: Date.now() * 1000 },
+          build: { state: 'ok', startedAt: '2026-12-12T00:00:00Z' },
         },
       }),
     );
-    const result = run(['batch', '--json']);
-    expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout)).toMatchObject({ success: false });
-    expect(existsSync(join(home, 'opens'))).toBe(false);
 
-    const logs = runCli(['logs', '--source', 'agent', '--level', 'error', '--json']);
-    expect(logs.status).toBe(0);
-    expect(JSON.parse(logs.stdout)).toMatchObject({ src: 'agent', event: 'agent_failed', command: 'batch' });
-    expect(logs.stdout).not.toContain('SESSION_NOT_FOUND');
+    const openRes = run(['--platform', 'macos', 'open']);
+    expect(openRes.status).toBe(0);
+    expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
+      'open',
+      'dev.stim.fixture.abc123',
+      '--platform',
+      'macos',
+      '--surface',
+      'app',
+      '--session',
+      'stim-default-macos',
+      'relaunch from config',
+    ]);
+
+    const probe = run(['--platform', 'macos', 'press', '@e1']);
+    expect(probe.status).toBe(3);
+    expect(JSON.parse(probe.stdout)).toMatchObject({
+      argv: ['press', '@e1', '--platform', 'macos', '--surface', 'app', '--session', 'stim-default-macos'],
+      stateDir: workspaceAgentDeviceDir(app),
+      macosBackend: 'native',
+    });
+
+    const foreign = run(['--platform', 'macos', 'open', 'com.apple.Finder', '--json']);
+    expect(foreign.status).toBe(1);
+    expect(JSON.parse(foreign.stdout)).toMatchObject({ code: 'STIM_BAD_ARG' });
   },
   60_000,
 );
