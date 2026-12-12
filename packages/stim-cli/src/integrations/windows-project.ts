@@ -402,7 +402,7 @@ export function resolveWindowsAppPlan(
     const executable = assertInsideRoot(root, win.executable, 'windows.executable');
     const dotnetProjects = findDotnetProjects(root);
     const localCargoTargetDir = join(realpathSync(root), 'target');
-    const cargoTargetArgs = isInsideDirectory(localCargoTargetDir, executable)
+    const cargoTargetArgs = sameDirectory(dirname(executable), join(localCargoTargetDir, configuration))
       ? ['--target-dir', localCargoTargetDir]
       : [];
     const buildCommand =
