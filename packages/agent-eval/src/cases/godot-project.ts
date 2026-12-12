@@ -6,7 +6,7 @@ const GUIDES = ['lifecycle godot', 'macos'];
 const ROOT = '/Users/dev/games/dodge';
 const AGENT_DEVICE_DIR = '/Users/dev/.stim/workspaces/dodge--5e6f7a8b1c2d3e4f/agent-device.noindex';
 const AGENT_DEVICE_HINT = `  agent-device AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='${AGENT_DEVICE_DIR}' agent-device open 'dev.stim.dodge-5e6f7a8b' --platform macos --surface app --foreground\n`;
-const MACOS_OPTIONS = ['--remote-build <value>', '--json', '--plan', '--remote <placement>'];
+const MACOS_OPTIONS = ['--configuration <name>', '--remote-build <value>', '--json', '--plan', '--remote <placement>'];
 const DOCTOR_OPTIONS = ['--json', '--discovered', '--platform <platform>', '--fix'];
 
 const PROJECT = `config_version=5

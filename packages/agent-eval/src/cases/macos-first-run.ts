@@ -3,7 +3,7 @@ import type { EvalCase } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
 const GUIDES = ['macos'];
-const MACOS_OPTIONS = ['--remote-build <value>', '--json', '--plan', '--remote <placement>'];
+const MACOS_OPTIONS = ['--configuration <name>', '--remote-build <value>', '--json', '--plan', '--remote <placement>'];
 
 const PACKAGE = `// swift-tools-version:5.9
 import PackageDescription
