@@ -927,6 +927,7 @@ export function planHostedArgent(
     artifactPath: (kind: 'screenshot' | 'recording', ext: string) => string;
     artifactExt?: string;
     activeRecording?: { driver?: 'agent-device' | 'argent'; agentSession?: string; ext: string } | null;
+    pendingRecording?: { driver?: 'agent-device' | 'argent'; agentSession?: string; ext: string } | null;
   },
 ): HostedArgentPlan | { refusal: ArgentRefusal } {
   if (target.platform === 'macos') {
@@ -1042,23 +1043,37 @@ export function planHostedArgent(
     artifactOp = { kind: 'record-start', ext };
   } else if (tool === 'screen-recording-stop') {
     if (!options.activeRecording) {
-      return refusal(
-        'STIM_BAD_ARG',
-        'No recording is currently running for this hosted session.',
-        'Start one first with `stim argent screen-recording-start --output <local-path>`.',
-      );
-    }
-    if (options.activeRecording.driver && options.activeRecording.driver !== 'argent') {
+      if (options.pendingRecording) {
+        if (options.pendingRecording.driver && options.pendingRecording.driver !== 'argent') {
+          return refusal(
+            'STIM_BAD_ARG',
+            `An unacknowledged hosted recording awaits download from ${options.pendingRecording.driver}, not argent.`,
+            `Retry \`${agentDeviceStopCommand(options.pendingRecording.agentSession)}\` to download it.`,
+          );
+        }
+        artifactOp = {
+          kind: 'record-stop',
+          ext: options.pendingRecording.ext,
+        };
+      } else {
+        return refusal(
+          'STIM_BAD_ARG',
+          'No recording is currently running for this hosted session.',
+          'Start one first with `stim argent screen-recording-start --output <local-path>`.',
+        );
+      }
+    } else if (options.activeRecording.driver && options.activeRecording.driver !== 'argent') {
       return refusal(
         'STIM_BAD_ARG',
         `The active hosted recording was started with ${options.activeRecording.driver}, not argent.`,
         `Stop it with \`${agentDeviceStopCommand(options.activeRecording.agentSession)}\`.`,
       );
+    } else {
+      artifactOp = {
+        kind: 'record-stop',
+        ext: options.activeRecording.ext,
+      };
     }
-    artifactOp = {
-      kind: 'record-stop',
-      ext: options.activeRecording.ext,
-    };
   }
 
   return {

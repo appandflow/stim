@@ -239,7 +239,7 @@ test.each(['mac-mini', 'local:10.0.0.92'])(
   },
 );
 
-test('failed recording transfer leaves host artifact unacked and does not suggest retrying record stop', async () => {
+test('failed recording transfer leaves host artifact unacked and succeeds on record stop retry', async () => {
   writeFileSync(
     join(workspaceStateDir(app), 'state.json'),
     JSON.stringify({
@@ -277,12 +277,18 @@ test('failed recording transfer leaves host artifact unacked and does not sugges
   const parsed = JSON.parse(failedStop.stdout);
   expect(parsed.code).toBe('STIM_IO_ERROR');
   expect(parsed.message).toContain('simulated stream interruption');
-  expect(parsed.remedy).not.toMatch(/record stop/i);
-  expect(parsed.remedy).toContain('remains on the hosting Mac');
+  expect(parsed.remedy).toContain('stim agent-device record stop');
   // Host artifact was NOT acked and still exists on host; partial local file was not saved
   expect(ackedArtifacts).not.toContain('rec-keep');
   expect(hostArtifacts.has('rec-keep')).toBe(true);
   expect(existsSync(recDest)).toBe(false);
+
+  // Retrying `record stop` re-downloads the recording to the remembered local path and acknowledges it.
+  const retryStop = await invoke(agentDeviceCommand, ['record', 'stop']);
+  expect(retryStop.code).toBe(0);
+  expect(readFileSync(recDest)).toEqual(mp4Bytes);
+  expect(ackedArtifacts).toContain('rec-keep');
+  expect(hostArtifacts.has('rec-keep')).toBe(false);
 });
 
 test('stim argent mirrors hosted Android commands and artifacts over RPC without local binary, and refuses hosted macOS', async () => {

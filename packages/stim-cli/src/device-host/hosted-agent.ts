@@ -1,5 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants as fsConstants, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  constants as fsConstants,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -290,6 +298,14 @@ export async function downloadHostedArtifact(
   }
   if (!SHA256_HEX.test(artifact.sha256)) {
     throw new Error('Hosted artifact reported an invalid SHA-256 digest.');
+  }
+
+  try {
+    if (statSync(destPath).isDirectory()) {
+      throw Object.assign(new Error(`EISDIR: destination path is a directory: ${destPath}`), { code: 'EISDIR' });
+    }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EISDIR') throw error;
   }
 
   mkdirSync(dirname(destPath), { recursive: true });

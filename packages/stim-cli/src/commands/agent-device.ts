@@ -349,7 +349,7 @@ async function runHostedAgentDevice(
           code: 'STIM_IO_ERROR',
           message: `Could not transfer hosted ${isRecording ? 'recording' : 'screenshot'} to ${artifactError.destPath}: ${artifactError.message}`,
           remedy: isRecording
-            ? 'Check directory permissions, free disk space, and the host connection; the recording file remains on the hosting Mac until the hosted session stops.'
+            ? 'Fix the output path, directory permissions, disk space, or host connection, then retry `stim agent-device record stop` to download the recording.'
             : 'Check directory permissions and free disk space, then retry the screenshot.',
         },
         json,

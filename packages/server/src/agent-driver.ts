@@ -109,12 +109,23 @@ type FinalizeArtifactOp =
   | { kind: 'record-start'; tempPath?: string; ext: string }
   | { kind: 'record-stop'; tempPath?: string; ext: string; allowedRoots?: string[] };
 
+interface PendingRecordingMeta {
+  driver: BuiltinAgentDriver;
+  agentSession: string;
+  ext: string;
+  result: HostedAgentExecResult;
+}
+
 interface RegisteredArtifact {
   id: string;
   kind: 'screenshot' | 'recording';
   path: string;
   bytes: number;
   sha256: string;
+  lastReadAt: number | null;
+  eofRead: boolean;
+  inFlightReads: number;
+  recording?: PendingRecordingMeta;
 }
 
 interface ToolServerSnapshotEntry {
@@ -126,6 +137,8 @@ const DEFAULT_MAX_ARTIFACT_BYTES = MAX_HOSTED_AGENT_ARTIFACT_BYTES;
 const MAX_ARTIFACT_CHUNK_BYTES = MAX_HOSTED_AGENT_ARTIFACT_CHUNK_BYTES;
 const MAX_SCREENSHOT_ARTIFACTS_PER_SESSION = 4;
 const MAX_RECORDING_ARTIFACTS_PER_SESSION = 4;
+const MAX_PROTECTED_RECORDING_ARTIFACTS_PER_SESSION = 16;
+const ACTIVE_TRANSFER_PROTECT_MS = 60_000;
 const OPEN_READ_NOFOLLOW =
   fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0);
 const DEFAULT_MAX_REPLY_BYTES = MAX_SERVER_MESSAGE_BYTES - 64 * 1024;
@@ -1063,31 +1076,97 @@ export class HostedAgentExecutor {
       map = new Map();
       this.artifacts.set(session, map);
     }
-    if (kind === 'screenshot') {
-      const countScreenshots = () => {
-        let count = 0;
-        for (const entry of map.values()) {
-          if (entry.kind === 'screenshot') count += 1;
+    const maxForKind =
+      kind === 'screenshot' ? MAX_SCREENSHOT_ARTIFACTS_PER_SESSION : MAX_RECORDING_ARTIFACTS_PER_SESSION;
+    const countKind = () => {
+      let count = 0;
+      for (const entry of map.values()) {
+        if (entry.kind === kind) count += 1;
+      }
+      return count;
+    };
+    const now = Date.now();
+    const autoStoppedId = this.recordings.get(session)?.autoStoppedResult?.artifact?.id;
+    while (countKind() >= maxForKind) {
+      let evictKey: string | undefined;
+      for (const [key, entry] of map) {
+        if (entry.kind !== kind) continue;
+        if (kind === 'recording' && (entry.id === autoStoppedId || this.isActivelyTransferring(entry, now))) {
+          continue;
         }
-        return count;
-      };
-      while (countScreenshots() >= MAX_SCREENSHOT_ARTIFACTS_PER_SESSION) {
-        let oldestKey: string | undefined;
+        evictKey = key;
+        break;
+      }
+      if (evictKey === undefined) {
+        if (kind === 'recording' && countKind() < MAX_PROTECTED_RECORDING_ARTIFACTS_PER_SESSION) {
+          break;
+        }
         for (const [key, entry] of map) {
-          if (entry.kind === 'screenshot') {
-            oldestKey = key;
+          if (entry.kind === kind && entry.id !== autoStoppedId && entry.inFlightReads === 0) {
+            evictKey = key;
             break;
           }
         }
-        if (oldestKey === undefined) break;
-        const oldest = map.get(oldestKey);
-        map.delete(oldestKey);
-        if (oldest) rmSync(oldest.path, { force: true });
+        if (evictKey === undefined) break;
       }
+      const evicted = map.get(evictKey);
+      map.delete(evictKey);
+      if (evicted) rmSync(evicted.path, { force: true });
     }
     const id = randomUUID();
-    map.set(id, { id, kind, path: realPath, bytes: totalBytes, sha256 });
+    map.set(id, {
+      id,
+      kind,
+      path: realPath,
+      bytes: totalBytes,
+      sha256,
+      lastReadAt: null,
+      eofRead: false,
+      inFlightReads: 0,
+    });
     return { artifact: { id, bytes: totalBytes, sha256 }, realPath };
+  }
+
+  private isActivelyTransferring(entry: RegisteredArtifact, now: number): boolean {
+    if (entry.inFlightReads > 0) return true;
+    return entry.lastReadAt !== null && !entry.eofRead && now - entry.lastReadAt < ACTIVE_TRANSFER_PROTECT_MS;
+  }
+
+  private attachRecordingResult(session: string, id: string, meta: PendingRecordingMeta): void {
+    const entry = this.artifacts.get(session)?.get(id);
+    if (entry && entry.kind === 'recording') {
+      entry.recording = meta;
+    }
+  }
+
+  private findPendingRecording(
+    session: string,
+    filter?: { driver?: BuiltinAgentDriver; agentSession?: string },
+  ): PendingRecordingMeta | null {
+    const map = this.artifacts.get(session);
+    if (!map) return null;
+    let match: PendingRecordingMeta | null = null;
+    for (const [id, entry] of map) {
+      if (entry.kind !== 'recording' || !entry.recording) continue;
+      if (!existsSync(entry.path)) {
+        map.delete(id);
+        continue;
+      }
+      if (filter?.driver && entry.recording.driver !== filter.driver) continue;
+      if (filter?.agentSession && entry.recording.agentSession !== filter.agentSession) continue;
+      match = entry.recording;
+    }
+    if (map.size === 0) this.artifacts.delete(session);
+    return match;
+  }
+
+  private pendingRecordingForPlan(
+    session: string,
+    driver: BuiltinAgentDriver,
+  ): { driver: BuiltinAgentDriver; agentSession: string; ext: string } | null {
+    const meta = this.findPendingRecording(session, { driver }) ?? this.findPendingRecording(session);
+    if (!meta) return null;
+    return { driver: meta.driver, agentSession: meta.agentSession, ext: meta.ext };
   }
 
   /** Reads one bounded chunk of a registered session artifact for `device-host.agent.artifact.chunk`. */
@@ -1113,28 +1192,41 @@ export class HostedAgentExecutor {
         { code: 'bad-request' },
       );
     }
-    const handle = await open(entry.path, OPEN_READ_NOFOLLOW);
+    entry.inFlightReads += 1;
+    entry.lastReadAt = Date.now();
+    if (offset === 0) entry.eofRead = false;
     try {
-      const stat = await handle.stat();
-      if (!stat.isFile()) {
-        throw Object.assign(new Error('Registered hosted artifact is not a regular file.'), { code: 'action-failed' });
+      const handle = await open(entry.path, OPEN_READ_NOFOLLOW);
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile()) {
+          throw Object.assign(new Error('Registered hosted artifact is not a regular file.'), {
+            code: 'action-failed',
+          });
+        }
+        const readLen = Math.min(length, MAX_ARTIFACT_CHUNK_BYTES, Math.max(0, entry.bytes - offset));
+        if (readLen === 0) {
+          entry.eofRead = true;
+          entry.lastReadAt = Date.now();
+          return { base64: '', bytes: 0, eof: true };
+        }
+        const buf = Buffer.allocUnsafe(readLen);
+        let totalRead = 0;
+        while (totalRead < readLen) {
+          const { bytesRead } = await handle.read(buf, totalRead, readLen - totalRead, offset + totalRead);
+          if (bytesRead === 0) break;
+          totalRead += bytesRead;
+        }
+        const slice = buf.subarray(0, totalRead);
+        const eof = offset + totalRead >= entry.bytes || totalRead < readLen;
+        if (eof) entry.eofRead = true;
+        entry.lastReadAt = Date.now();
+        return { base64: slice.toString('base64'), bytes: totalRead, eof };
+      } finally {
+        await handle.close();
       }
-      const readLen = Math.min(length, MAX_ARTIFACT_CHUNK_BYTES, Math.max(0, entry.bytes - offset));
-      if (readLen === 0) {
-        return { base64: '', bytes: 0, eof: true };
-      }
-      const buf = Buffer.allocUnsafe(readLen);
-      let totalRead = 0;
-      while (totalRead < readLen) {
-        const { bytesRead } = await handle.read(buf, totalRead, readLen - totalRead, offset + totalRead);
-        if (bytesRead === 0) break;
-        totalRead += bytesRead;
-      }
-      const slice = buf.subarray(0, totalRead);
-      const eof = offset + totalRead >= entry.bytes || totalRead < readLen;
-      return { base64: slice.toString('base64'), bytes: totalRead, eof };
     } finally {
-      await handle.close();
+      entry.inFlightReads = Math.max(0, entry.inFlightReads - 1);
     }
   }
 
@@ -1232,6 +1324,7 @@ export class HostedAgentExecutor {
       if (input.driver === 'agent-device') {
         const { planHostedAgentDevice, REOPENABLE_COMMANDS } = await import('@stim-cli/agent-driver-agent-device/plan');
         const existingRecording = this.recordings.get(session) ?? null;
+        const pendingRecording = existingRecording ? null : this.pendingRecordingForPlan(session, 'agent-device');
         const planned = planHostedAgentDevice(input.target, input.args, {
           artifactPath,
           artifactExt: input.artifactExt,
@@ -1243,6 +1336,7 @@ export class HostedAgentExecutor {
                 ext: existingRecording.ext,
               }
             : null,
+          pendingRecording,
         });
         if ('refusal' in planned) return refusedResult(planned.refusal);
 
@@ -1256,6 +1350,9 @@ export class HostedAgentExecutor {
         if (recordingCheck) {
           if ('autoStop' in recordingCheck) {
             return await this.consumeAutoStoppedRecording(session, recordingCheck.autoStop);
+          }
+          if ('pendingResult' in recordingCheck) {
+            return recordingCheck.pendingResult;
           }
           return refusedResult(recordingCheck);
         }
@@ -1378,6 +1475,7 @@ export class HostedAgentExecutor {
       // driver === 'argent'
       const { planHostedArgent } = await import('@stim-cli/agent-driver-argent/plan');
       const existingRecording = this.recordings.get(session) ?? null;
+      const pendingRecording = existingRecording ? null : this.pendingRecordingForPlan(session, 'argent');
       const planned = planHostedArgent(input.target, input.args, {
         artifactPath,
         artifactExt: input.artifactExt,
@@ -1388,6 +1486,7 @@ export class HostedAgentExecutor {
               ext: existingRecording.ext,
             }
           : null,
+        pendingRecording,
       });
       if ('refusal' in planned) return refusedResult(planned.refusal);
 
@@ -1401,6 +1500,9 @@ export class HostedAgentExecutor {
       if (recordingCheck) {
         if ('autoStop' in recordingCheck) {
           return await this.consumeAutoStoppedRecording(session, recordingCheck.autoStop);
+        }
+        if ('pendingResult' in recordingCheck) {
+          return recordingCheck.pendingResult;
         }
         return refusedResult(recordingCheck);
       }
@@ -1508,7 +1610,7 @@ export class HostedAgentExecutor {
     agentSession: string,
     target: HostedAgentTarget,
     artifactOp: FinalizeArtifactOp | null,
-  ): HostedAgentRefusal | { autoStop: ActiveRecording } | null {
+  ): HostedAgentRefusal | { autoStop: ActiveRecording } | { pendingResult: HostedAgentExecResult } | null {
     if (!artifactOp || artifactOp.kind === 'screenshot') return null;
 
     if (artifactOp.kind === 'record-start') {
@@ -1521,21 +1623,6 @@ export class HostedAgentExecutor {
             existing.driver === 'argent'
               ? 'Run `stim argent screen-recording-stop` before starting a new recording.'
               : `Run \`${stopAgentDeviceCmd(existing.agentSession)}\` before starting a new recording.`,
-        };
-      }
-      let unackedRecordings = 0;
-      const sessionArtifacts = this.artifacts.get(session);
-      if (sessionArtifacts) {
-        for (const entry of sessionArtifacts.values()) {
-          if (entry.kind === 'recording') unackedRecordings += 1;
-        }
-      }
-      if (unackedRecordings >= MAX_RECORDING_ARTIFACTS_PER_SESSION) {
-        return {
-          code: 'STIM_DEVICE_BUSY',
-          message: `This hosted session already has ${unackedRecordings} unacknowledged recordings awaiting download.`,
-          remedy:
-            'Wait for an active recording download to finish (or stop the hosted session with `stim stop`) before starting another recording.',
         };
       }
       this.recordings.set(session, {
@@ -1552,6 +1639,28 @@ export class HostedAgentExecutor {
     // record-stop
     const existing = this.recordings.get(session);
     if (!existing) {
+      const pending = this.findPendingRecording(session, { driver, agentSession });
+      if (pending) {
+        return { pendingResult: pending.result };
+      }
+      const otherPending = this.findPendingRecording(session);
+      if (otherPending) {
+        if (otherPending.driver !== driver) {
+          return {
+            code: 'STIM_BAD_ARG',
+            message: `An unacknowledged hosted recording awaits download from ${otherPending.driver}, not ${driver}.`,
+            remedy:
+              otherPending.driver === 'argent'
+                ? 'Retry `stim argent screen-recording-stop` to download it.'
+                : `Retry \`${stopAgentDeviceCmd(otherPending.agentSession)}\` to download it.`,
+          };
+        }
+        return {
+          code: 'STIM_BAD_ARG',
+          message: `An unacknowledged hosted recording belongs to session ${JSON.stringify(otherPending.agentSession)}, not ${JSON.stringify(agentSession)}.`,
+          remedy: `Retry \`${stopAgentDeviceCmd(otherPending.agentSession)}\` to download it.`,
+        };
+      }
       return {
         code: 'STIM_BAD_ARG',
         message: 'No recording is currently running for this hosted session.',
@@ -1898,6 +2007,7 @@ export class HostedAgentExecutor {
 
     // record-stop
     const reservation = this.recordings.get(session);
+    const agentSession = reservation?.agentSession ?? (driver === 'argent' ? 'argent' : 'stim-hosted');
     if (exit.code !== 0 || exit.signal !== null || exit.timedOut || exit.aborted) {
       // Retain reservation so the caller can retry `record stop` / `screen-recording-stop`.
       if (reservation && !options?.preserveOnAutoStop) {
@@ -1990,6 +2100,12 @@ export class HostedAgentExecutor {
       });
     }
 
+    this.attachRecordingResult(session, registered.artifact.id, {
+      driver,
+      agentSession,
+      ext: artifactOp.ext,
+      result: scrubbed,
+    });
     return scrubbed;
   }
 

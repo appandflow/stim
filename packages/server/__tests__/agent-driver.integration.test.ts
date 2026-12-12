@@ -1414,26 +1414,95 @@ describe('HostedAgentExecutor', () => {
       expect(recovered.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
       autoExecutor.ackArtifact(sessionId, recovered.id);
 
-      // Multiple unacknowledged recordings are never silently evicted; a 5th start refuses instead of deleting clip #1.
-      const unackedIds: string[] = [];
+      // An actively-transferring recording (mid-chunk, not yet EOF) is protected even when 4+ more clips finish.
+      const clip1Start = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'start'],
+      });
+      expect(clip1Start.code).toBe(0);
+      const clip1Stop = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(clip1Stop.code).toBe(0);
+      const clip1Id = clip1Stop.artifact?.id ?? '';
+      expect(clip1Id).not.toBe('');
+      const clip1Part1 = await autoExecutor.readArtifactChunk(sessionId, clip1Id, 0, 5);
+      expect(clip1Part1.eof).toBe(false);
+
+      // Four additional unacknowledged recordings finish (e.g. failed local writes) without evicting clip #1 or wedging record start.
+      const extraIds: string[] = [];
       for (let i = 0; i < 4; i++) {
         const s = await autoExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'start'] });
         expect(s.code).toBe(0);
         const st = await autoExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'stop'] });
         expect(st.code).toBe(0);
         expect(st.artifact).toBeDefined();
-        unackedIds.push(st.artifact?.id ?? '');
+        extraIds.push(st.artifact?.id ?? '');
+      }
+
+      // Clip #1 is still intact and finishes its chunked transfer cleanly.
+      const clip1Part2 = await autoExecutor.readArtifactChunk(sessionId, clip1Id, 5, 32);
+      expect(clip1Part2.eof).toBe(true);
+      expect(
+        Buffer.concat([Buffer.from(clip1Part1.base64, 'base64'), Buffer.from(clip1Part2.base64, 'base64')]).toString(
+          'utf8',
+        ),
+      ).toBe('FAKE_MP4_BYTES');
+      autoExecutor.ackArtifact(sessionId, clip1Id);
+
+      // Retrying `record stop` after a failed download re-delivers the most recent unacknowledged recording without re-running the driver.
+      extraEnv.TEST_RECORD_STOP_FAIL = '1';
+      const retryStop = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(retryStop.code).toBe(0);
+      expect(retryStop.artifact?.id).toBe(extraIds.at(-1));
+      const retried = await readAllArtifactChunks(autoExecutor, sessionId, retryStop.artifact, 16);
+      expect(retried.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+      autoExecutor.ackArtifact(sessionId, retried.id);
+      extraEnv.TEST_RECORD_STOP_FAIL = '0';
+
+      // Clean up any remaining unacked recordings and verify a 5th recording still starts and stops cleanly.
+      for (const id of extraIds) autoExecutor.ackArtifact(sessionId, id);
+      const afterAckStop = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(afterAckStop.refusal?.code).toBe('STIM_BAD_ARG');
+
+      // Four failed downloads (read to EOF, never acked) do not block a 5th `record start` / `record stop`.
+      const failedIds: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const s = await autoExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'start'] });
+        expect(s.code).toBe(0);
+        const st = await autoExecutor.exec({ target: iosTarget, driver: 'agent-device', args: ['record', 'stop'] });
+        expect(st.code).toBe(0);
+        const full = await readAllArtifactChunks(autoExecutor, sessionId, st.artifact, 32);
+        expect(full.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+        failedIds.push(full.id);
       }
       const fifthStart = await autoExecutor.exec({
         target: iosTarget,
         driver: 'agent-device',
         args: ['record', 'start'],
       });
-      expect(fifthStart.refusal?.code).toBe('STIM_DEVICE_BUSY');
-      // First recording is still completely readable!
-      const clip1Chunk = await autoExecutor.readArtifactChunk(sessionId, unackedIds[0] ?? '', 0, 32);
-      expect(Buffer.from(clip1Chunk.base64, 'base64').toString('utf8')).toBe('FAKE_MP4_BYTES');
-      for (const id of unackedIds) autoExecutor.ackArtifact(sessionId, id);
+      expect(fifthStart.code).toBe(0);
+      const fifthStop = await autoExecutor.exec({
+        target: iosTarget,
+        driver: 'agent-device',
+        args: ['record', 'stop'],
+      });
+      expect(fifthStop.code).toBe(0);
+      const fifthData = await readAllArtifactChunks(autoExecutor, sessionId, fifthStop.artifact, 32);
+      expect(fifthData.buffer.toString('utf8')).toBe('FAKE_MP4_BYTES');
+      autoExecutor.ackArtifact(sessionId, fifthData.id);
+      for (const id of failedIds) autoExecutor.ackArtifact(sessionId, id);
     } finally {
       extraEnv.TEST_RECORD_STOP_FAIL = '0';
       await autoExecutor.close();

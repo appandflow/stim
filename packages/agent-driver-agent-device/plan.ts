@@ -49,11 +49,9 @@ export interface AgentDeviceClientArtifact {
   ext?: string;
 }
 
-export interface HostedAgentDeviceArtifactOp {
-  kind: 'screenshot' | 'record-start' | 'record-stop';
-  tempPath: string;
-  ext: string;
-}
+export type HostedAgentDeviceArtifactOp =
+  | { kind: 'screenshot' | 'record-start'; tempPath: string; ext: string }
+  | { kind: 'record-stop'; tempPath?: string; ext: string };
 
 export interface HostedAgentDevicePlan {
   command: string;
@@ -1438,6 +1436,11 @@ function planHostedArtifactOp(
       tempPath?: string;
       ext: string;
     } | null;
+    pendingRecording?: {
+      driver?: 'agent-device' | 'argent';
+      agentSession?: string;
+      ext: string;
+    } | null;
   },
 ): { artifactOp: HostedAgentDeviceArtifactOp | null } | { refusal: AgentDeviceRefusal } {
   const cmdAt = pos[0];
@@ -1505,6 +1508,21 @@ function planHostedArtifactOp(
     return { artifactOp: { kind: 'record-start', tempPath, ext } };
   }
   if (!options.activeRecording) {
+    if (options.pendingRecording) {
+      if (options.pendingRecording.driver && options.pendingRecording.driver !== 'agent-device') {
+        return refusal(
+          'STIM_BAD_ARG',
+          `An unacknowledged hosted recording awaits download from ${options.pendingRecording.driver}, not agent-device.`,
+          'Retry `stim argent screen-recording-stop` to download it.',
+        );
+      }
+      return {
+        artifactOp: {
+          kind: 'record-stop',
+          ext: options.pendingRecording.ext,
+        },
+      };
+    }
     return refusal(
       'STIM_BAD_ARG',
       'No recording is currently running for this hosted session.',
@@ -1548,6 +1566,11 @@ export function planHostedAgentDevice(
       driver?: 'agent-device' | 'argent';
       agentSession?: string;
       tempPath?: string;
+      ext: string;
+    } | null;
+    pendingRecording?: {
+      driver?: 'agent-device' | 'argent';
+      agentSession?: string;
       ext: string;
     } | null;
   },

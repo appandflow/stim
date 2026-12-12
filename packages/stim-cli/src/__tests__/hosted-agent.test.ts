@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOSTED_ARTIFACT_PATH_PLACEHOLDER, type DeviceHostMachineCredential } from '@stim-cli/core/state';
@@ -145,6 +145,15 @@ test('downloadHostedArtifact transfers multi-chunk files with SHA-256 verificati
   expect(existsSync(badShaDest)).toBe(false);
   expect(readdirSync(join(dir, 'bad-sha'))).toEqual([]);
   expect(calls.some((c) => c.method === 'device-host.agent.artifact.ack')).toBe(false);
+
+  // Existing directory destination fails before transferring chunks and does NOT call ack
+  calls.length = 0;
+  const existingDir = join(dir, 'existing-dir');
+  mkdirSync(existingDir, { recursive: true });
+  await expect(
+    downloadHostedArtifact(makeHost(), 'sess-1', { id: 'art-dir', bytes: payload.length, sha256 }, existingDir),
+  ).rejects.toThrow(/EISDIR/);
+  expect(calls).toEqual([]);
 
   // Oversized artifact fails before opening connection requests and does NOT call ack
   calls.length = 0;
