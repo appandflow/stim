@@ -73,7 +73,10 @@ export function errorRemedy(error: unknown): string | undefined {
 export function buildLedgerRecord(run: BuildLedgerRun): BuildLedgerRecord {
   const { record, extras, outcome } = run;
   const platform =
-    record.platform === 'ios' || record.platform === 'android' || record.platform === 'windows'
+    record.platform === 'ios' ||
+    record.platform === 'android' ||
+    record.platform === 'windows' ||
+    record.platform === 'linux'
       ? record.platform
       : 'macos';
   const configuration = text(record.configuration);

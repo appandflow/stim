@@ -191,6 +191,19 @@ stim macos
 Builds and launches an owned Swift Package macOS Debug app. See
 [macOS](./macos.md).
 
+### `linux`
+
+```bash
+stim linux
+stim linux --configuration Release
+stim linux --plan --json
+```
+
+Builds, stages, and launches an owned Linux desktop app (Cargo, Meson, CMake, or
+explicit `linux.buildCommand` and `linux.executable` in `.stim.json`) under a
+per-workspace POSIX process-group supervisor. Run `stim guide linux` for the
+full configuration and containment reference.
+
 ### `reload`
 
 ```bash

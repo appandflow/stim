@@ -6,6 +6,7 @@ import type { DaemonStatus } from './daemon.ts';
 import type { ArchivedWorkspace, ArchivedUsage } from './archive.ts';
 import type { MacosAppState } from './macos.ts';
 import type { WindowsAppState } from './windows.ts';
+import type { LinuxAppState } from './linux.ts';
 import type { AgentDriverChoice, LocalAgentDriverId, TunnelMode, WebViewport } from './settings-registry.ts';
 import type {
   DeviceIdleShutdownRecord,
@@ -17,8 +18,8 @@ import type {
 } from './workspace-state.ts';
 export type StatsPlatform = 'ios' | 'android';
 
-/** A platform whose build reports phases: the stats platforms, `macos`, and `windows`. */
-export type BuildPlatform = StatsPlatform | 'macos' | 'windows';
+/** A platform whose build reports phases: the stats platforms, `macos`, `windows`, and `linux`. */
+export type BuildPlatform = StatsPlatform | 'macos' | 'windows' | 'linux';
 
 export type RunOutcomeKind = 'hit' | 'cold';
 
@@ -323,6 +324,18 @@ export interface MacosBuildPlanPayload {
 /** The read-only `stim windows --plan --json` payload. */
 export interface WindowsBuildPlanPayload {
   platform: 'windows';
+  product: string;
+  configuration: 'Debug' | 'Release';
+  buildMachine: string;
+  buildCommand: string[];
+  executable: string;
+  arguments: string[];
+  remote: string | null;
+}
+
+/** The read-only `stim linux --plan --json` payload. */
+export interface LinuxBuildPlanPayload {
+  platform: 'linux';
   product: string;
   configuration: 'Debug' | 'Release';
   buildMachine: string;
@@ -782,6 +795,7 @@ export interface EnvironmentState {
   web?: WebBrowserState | null;
   macos?: MacosAppState | null;
   windows?: WindowsAppState | null;
+  linux?: LinuxAppState | null;
   supervisor?: { pid: number | null; mode: string | null; startedAt: string | null; healthy: boolean } | null;
   logs?: { dir: string; errorsSinceMarker: number } | null;
   /** `installed` is whether the agent-device executable is on the PATH of the process that ran status. */
@@ -930,6 +944,7 @@ export const MACHINE_OWNER_KINDS = [
   'browser',
   'macos',
   'windows',
+  'linux',
   'server',
   'shared',
 ] as const;

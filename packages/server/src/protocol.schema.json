@@ -10303,6 +10303,12 @@
               "items": {
                 "$ref": "#/$defs/BuildHistoryEntry"
               }
+            },
+            "linux": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BuildHistoryEntry"
+              }
             }
           },
           "additionalProperties": false,
@@ -10507,9 +10513,13 @@
         {
           "type": "string",
           "const": "windows"
+        },
+        {
+          "type": "string",
+          "const": "linux"
         }
       ],
-      "description": "A platform whose build reports phases: the stats platforms, `macos`, and `windows`."
+      "description": "A platform whose build reports phases: the stats platforms, `macos`, `windows`, and `linux`."
     },
     "BuildDiagnostic": {
       "type": "object",
@@ -16911,6 +16921,12 @@
               "items": {
                 "$ref": "#/$defs/SummaryHistoryEntry"
               }
+            },
+            "linux": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SummaryHistoryEntry"
+              }
             }
           },
           "additionalProperties": false
@@ -17038,6 +17054,79 @@
                 "host": {
                   "$ref": "#/$defs/HostedWindowsPlacement",
                   "description": "Set when `stim windows --remote` reserved a session on another Windows host; the app then has no local process."
+                },
+                "hostLaunched": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "const": "unverified"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "launchId",
+                "product",
+                "appDir",
+                "executable",
+                "build"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "linux": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "orphaned",
+                    "stopped",
+                    "unverified"
+                  ]
+                },
+                "launchId": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "product": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "appDir": {
+                  "type": "string",
+                  "description": "Staged application directory holding the executable and sibling runtime files."
+                },
+                "executable": {
+                  "type": "string"
+                },
+                "build": {
+                  "$ref": "#/$defs/LinuxBuild"
+                },
+                "supervisor": {
+                  "$ref": "#/$defs/LinuxProcess"
+                },
+                "app": {
+                  "$ref": "#/$defs/LinuxProcess"
+                },
+                "host": {
+                  "$ref": "#/$defs/HostedLinuxPlacement",
+                  "description": "Set when `stim linux --remote` reserved a session on another Linux host; the app then has no local process."
                 },
                 "hostLaunched": {
                   "anyOf": [
@@ -18075,6 +18164,101 @@
       "additionalProperties": false
     },
     "HostedWindowsPlacement": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "appSlot": {
+          "type": "number"
+        },
+        "appAttempt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "session",
+        "appSlot",
+        "appAttempt"
+      ],
+      "additionalProperties": false
+    },
+    "LinuxBuild": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "ok",
+            "failed"
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "configuration": {
+          "type": "string",
+          "enum": [
+            "Debug",
+            "Release"
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": "string"
+        },
+        "buildMachine": {
+          "type": "string"
+        },
+        "builtOn": {
+          "type": "string"
+        },
+        "offloadedTo": {
+          "type": "string"
+        },
+        "offloadFallback": {
+          "type": "string"
+        },
+        "offloadReason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "startedAt"
+      ],
+      "additionalProperties": false
+    },
+    "LinuxProcess": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "number"
+        },
+        "processToken": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "processToken"
+      ],
+      "additionalProperties": false
+    },
+    "HostedLinuxPlacement": {
       "type": "object",
       "properties": {
         "machine": {
@@ -20284,6 +20468,16 @@
             }
           ]
         },
+        "linux": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinuxAppState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "supervisor": {
           "anyOf": [
             {
@@ -20471,6 +20665,12 @@
               "items": {
                 "$ref": "#/$defs/BuildHistoryEntry"
               }
+            },
+            "linux": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BuildHistoryEntry"
+              }
             }
           },
           "additionalProperties": false,
@@ -20628,6 +20828,79 @@
         "host": {
           "$ref": "#/$defs/HostedWindowsPlacement",
           "description": "Set when `stim windows --remote` reserved a session on another Windows host; the app then has no local process."
+        },
+        "hostLaunched": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "const": "unverified"
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "orphaned",
+            "stopped",
+            "unverified"
+          ]
+        }
+      },
+      "required": [
+        "appDir",
+        "arguments",
+        "build",
+        "executable",
+        "launchId",
+        "product",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "LinuxAppState": {
+      "type": "object",
+      "properties": {
+        "launchId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "product": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "appDir": {
+          "type": "string",
+          "description": "Staged application directory holding the executable and sibling runtime files."
+        },
+        "executable": {
+          "type": "string"
+        },
+        "build": {
+          "$ref": "#/$defs/LinuxBuild"
+        },
+        "supervisor": {
+          "$ref": "#/$defs/LinuxProcess"
+        },
+        "app": {
+          "$ref": "#/$defs/LinuxProcess"
+        },
+        "host": {
+          "$ref": "#/$defs/HostedLinuxPlacement",
+          "description": "Set when `stim linux --remote` reserved a session on another Linux host; the app then has no local process."
         },
         "hostLaunched": {
           "anyOf": [
@@ -21278,6 +21551,7 @@
         "browser",
         "macos",
         "windows",
+        "linux",
         "server",
         "shared"
       ]

@@ -1418,6 +1418,7 @@
 [*] interface StopOutcomes {
 [*] interface StopOutcomes { @@1 collectors: CollectorsOutcome;
 [*] interface StopOutcomes { @@1 device: DeviceOutcome;
+[*] interface StopOutcomes { @@1 linux?: {
 [*] interface StopOutcomes { @@1 macos?: {
 [*] interface StopOutcomes { @@1 metro: MetroOutcome;
 [*] interface StopOutcomes { @@1 metroTunnel: TunnelOutcome;

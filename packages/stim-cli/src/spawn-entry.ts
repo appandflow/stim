@@ -9,6 +9,7 @@ export type SpawnEntryName =
   | 'console-run'
   | 'macos-run'
   | 'windows-run'
+  | 'linux-run'
   | 'metro-run'
   | 'stimd-thread'
   | 'stimd-status'
@@ -23,6 +24,7 @@ const DEV_ENTRIES: Record<SpawnEntryName, string> = {
   'console-run': './stimd/logs/console-run.ts',
   'macos-run': './macos/run.ts',
   'windows-run': './windows/run.ts',
+  'linux-run': './linux/run.ts',
   'metro-run': './stimd/metro/run.ts',
   'stimd-thread': './stimd/threads.ts',
   'stimd-status': './stimd/status-thread.ts',

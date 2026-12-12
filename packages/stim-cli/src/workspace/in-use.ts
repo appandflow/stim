@@ -7,9 +7,12 @@ import {
   readMacosRecord,
   windowsAppState,
   readWindowsRecord,
+  linuxAppState,
+  readLinuxRecord,
 } from '@stim-cli/core/state';
 import { macosRuntimeClaim } from '../macos/state.ts';
 import { windowsRuntimeClaim } from '../windows/state.ts';
+import { linuxRuntimeClaim } from '../linux/state.ts';
 import { bundleInstancePids, bundleInstancePidsAsync } from '../macos/instances.ts';
 import { lstatSync, rmdirSync } from 'node:fs';
 import { lstat, readdir, rm, unlink } from 'node:fs/promises';
@@ -50,6 +53,55 @@ interface InUseChecks {
   hostedMacos?: boolean;
 }
 
+function desktopRuntimeClaimReason(label: string, claimRoot: string): string | null {
+  const runtime = readClaimSet(claimRoot);
+  if (runtime.live.length) return `its ${label} runtime claim is held`;
+  if (runtime.unresolved[0]) return `its ${label} runtime cannot be verified: ${runtime.unresolved[0].reason}`;
+  return null;
+}
+
+function desktopAppInUseReasons(
+  root: string,
+  hostedMacos: boolean,
+  bundleInstances: (root: string) => number[],
+): string[] {
+  const reasons: string[] = [];
+  const macos = macosAppState(readMacosRecord(root));
+  if (macos?.host) {
+    if (hostedMacos) reasons.push(`its macOS app runs on ${macos.host.machine}`);
+  } else if (macos?.state === 'running' || macos?.state === 'orphaned' || macos?.build.state === 'running')
+    reasons.push('its macOS app or build is running');
+  else if (macos?.state === 'unverified' || (!macos && readWorkspaceState(root)?.macos !== undefined))
+    reasons.push('its macOS process owner cannot be verified');
+  else {
+    try {
+      const pids = bundleInstances(root);
+      if (pids.length) reasons.push(`its macOS app is running (pid ${pids.join(', ')})`);
+    } catch (error) {
+      reasons.push(`its running macOS apps cannot be listed: ${(error as Error).message}`);
+    }
+  }
+  const windows = windowsAppState(readWindowsRecord(root));
+  if (windows?.state === 'running' || windows?.state === 'orphaned' || windows?.build.state === 'running')
+    reasons.push('its Windows app or build is running');
+  else if (windows?.state === 'unverified' || (!windows && readWorkspaceState(root)?.windows !== undefined))
+    reasons.push('its Windows process owner cannot be verified');
+  const linux = linuxAppState(readLinuxRecord(root));
+  if (linux?.state === 'running' || linux?.state === 'orphaned' || linux?.build.state === 'running')
+    reasons.push('its Linux app or build is running');
+  else if (linux?.state === 'unverified' || (!linux && readWorkspaceState(root)?.linux !== undefined))
+    reasons.push('its Linux process owner cannot be verified');
+  for (const [label, claimRoot] of [
+    ['macOS', macosRuntimeClaim(root)],
+    ['Windows', windowsRuntimeClaim(root)],
+    ['Linux', linuxRuntimeClaim(root)],
+  ] as const) {
+    const reason = desktopRuntimeClaimReason(label, claimRoot);
+    if (reason) reasons.push(reason);
+  }
+  return reasons;
+}
+
 export function workspaceInUse(
   root: string,
   {
@@ -79,36 +131,7 @@ export function workspaceInUse(
       reasons.push(`its owned Chrome (pid ${browser.record.chromeProcess?.pid}) is running`);
     } else if (browser?.status === 'unverified') reasons.push('its owned Chrome cannot be verified');
   }
-  if (supervisor) {
-    const macos = macosAppState(readMacosRecord(root));
-    if (macos?.host) {
-      if (hostedMacos) reasons.push(`its macOS app runs on ${macos.host.machine}`);
-    } else if (macos?.state === 'running' || macos?.state === 'orphaned' || macos?.build.state === 'running')
-      reasons.push('its macOS app or build is running');
-    else if (macos?.state === 'unverified' || (!macos && readWorkspaceState(root)?.macos !== undefined))
-      reasons.push('its macOS process owner cannot be verified');
-    else {
-      try {
-        const pids = bundleInstances(root);
-        if (pids.length) reasons.push(`its macOS app is running (pid ${pids.join(', ')})`);
-      } catch (error) {
-        reasons.push(`its running macOS apps cannot be listed: ${(error as Error).message}`);
-      }
-    }
-    const windows = windowsAppState(readWindowsRecord(root));
-    if (windows?.state === 'running' || windows?.state === 'orphaned' || windows?.build.state === 'running')
-      reasons.push('its Windows app or build is running');
-    else if (windows?.state === 'unverified' || (!windows && readWorkspaceState(root)?.windows !== undefined))
-      reasons.push('its Windows process owner cannot be verified');
-    const runtime = readClaimSet(macosRuntimeClaim(root));
-    if (runtime.live.length) reasons.push('its macOS runtime claim is held');
-    else if (runtime.unresolved[0])
-      reasons.push(`its macOS runtime cannot be verified: ${runtime.unresolved[0].reason}`);
-    const winRuntime = readClaimSet(windowsRuntimeClaim(root));
-    if (winRuntime.live.length) reasons.push('its Windows runtime claim is held');
-    else if (winRuntime.unresolved[0])
-      reasons.push(`its Windows runtime cannot be verified: ${winRuntime.unresolved[0].reason}`);
-  }
+  if (supervisor) reasons.push(...desktopAppInUseReasons(root, hostedMacos, bundleInstances));
   if (nativeRun) {
     const claims = readClaimSet(workspaceProcessLockPath(workspaceDir(root), NATIVE_RUN, true));
     if (claims.live.length) reasons.push(NATIVE_RUN_HELD);

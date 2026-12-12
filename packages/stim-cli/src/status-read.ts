@@ -87,6 +87,8 @@ import {
   readMacosRecord,
   windowsAppState,
   readWindowsRecord,
+  linuxAppState,
+  readLinuxRecord,
   readBuildDetail,
   readDeviceIdleShutdowns,
   currentSourceDependencies,
@@ -353,6 +355,7 @@ function applyDesktopAppStates(
   macos: ReturnType<typeof macosAppState>,
   macosWarning: string | undefined,
   windows: ReturnType<typeof windowsAppState>,
+  linux: ReturnType<typeof linuxAppState>,
 ): void {
   if (macos) {
     state.macos = macos;
@@ -362,6 +365,10 @@ function applyDesktopAppStates(
   if (windows) {
     state.windows = windows;
     state.live ||= windows.state === 'running' || windows.state === 'orphaned' || windows.build.state === 'running';
+  }
+  if (linux) {
+    state.linux = linux;
+    state.live ||= linux.state === 'running' || linux.state === 'orphaned' || linux.build.state === 'running';
   }
 }
 
@@ -462,6 +469,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     const macosFacts = await macosReads[i]!;
     const macos = macosAppState(macosFacts.record);
     const windows = windowsAppState(readWindowsRecord(path));
+    const linux = linuxAppState(readLinuxRecord(path));
     const activeBuild = parseActiveBuild(saved?.[ACTIVE_BUILD_KEY]);
     roots.push({
       path,
@@ -472,6 +480,9 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
           : null,
       browserPids: browserPids(web),
       macosPids: [macos?.supervisor, macos?.app].flatMap((owner) =>
+        owner && inspectProcessIdentity(owner) === 'same' ? [owner.pid] : [],
+      ),
+      linuxPids: [linux?.supervisor, linux?.app].flatMap((owner) =>
         owner && inspectProcessIdentity(owner) === 'same' ? [owner.pid] : [],
       ),
     });
@@ -536,7 +547,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
       if (state.metro && tunnel?.kind === 'managed' && tunnel.port === state.metro.port && pidExists(tunnel.pid)) {
         state.metro.tunnel = { provider: tunnel.provider, url: tunnel.url };
       }
-      applyDesktopAppStates(state, macos, macosFacts.warning, windows);
+      applyDesktopAppStates(state, macos, macosFacts.warning, windows, linux);
       if (!state.live) applyStages(state, saved);
       const sourceDependencies = currentSourceDependencies(saved);
       if (sourceDependencies) state.sourceDependenciesCleared = sourceDependencies;
@@ -889,7 +900,7 @@ function workspaceBuilds(
   return {
     build: workspaceBuild(path, saved, history),
     ...(lastBuilds.ios || lastBuilds.android ? { lastBuilds } : {}),
-    ...(builds.ios || builds.android || builds.macos || builds.windows ? { builds } : {}),
+    ...(builds.ios || builds.android || builds.macos || builds.windows || builds.linux ? { builds } : {}),
   };
 }
 
