@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWindowsRecord, type WindowsAppRecord, type WindowsProcess } from '@stim-cli/core/state';
-import { captureProcessToken, processStartMicros, sameProcessRecord } from '../process-identity.ts';
+import { captureProcessToken, sameProcessRecord } from '../process-identity.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { readWorkspaceState, updateWorkspaceState } from '../workspace/workspace-state.ts';
 
@@ -18,14 +18,13 @@ export const windowsAppPresent = (root: string): boolean =>
 
 export function windowsProcess(pid: number): WindowsProcess {
   const processToken = captureProcessToken(pid);
-  const start = processStartMicros(pid);
-  if (!processToken || start.status !== 'running') {
+  if (!processToken) {
     throw Object.assign(new Error(`Cannot verify Windows process ${pid}; refusing unmanaged launch.`), {
       code: 'STIM_CLAIM_UNAVAILABLE',
       remedy: 'Ensure the process is still running and retry `stim windows`.',
     });
   }
-  return { pid, processToken, startedAtMicros: start.startedAtMicros };
+  return { pid, processToken };
 }
 
 export function requiredWindowsRecord(root: string): WindowsAppRecord | null {

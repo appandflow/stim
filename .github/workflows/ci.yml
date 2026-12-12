@@ -419,6 +419,10 @@ jobs:
           pnpm test packages/stim-cli/src/__tests__/test-command.integration.test.ts
           -t 'stim test on Windows'
 
+      - name: Windows app lifecycle
+        run: >-
+          pnpm test packages/stim-cli/src/__tests__/windows.integration.test.ts
+
   # worktree add clones on APFS, btrfs and XFS, worktree warm also on ReFS, and both copy on ext4 and NTFS. test (macos)
   # covers APFS; the loopback mounts and the ReFS virtual disk are the ones cow-clone's own CI makes.
   clone-volumes:

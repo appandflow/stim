@@ -10,20 +10,25 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseWindowsRecord, type WindowsAppRecord } from '@stim-cli/core/state';
+import { parseWindowsRecord, readBuildLedger, type WindowsAppRecord } from '@stim-cli/core/state';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { runWindows } from '../commands/windows.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
+import { buildLedgerRecord } from '../engine/build-ledger.ts';
+import { parseActiveBuild, recordFinishedBuild, startBuildProgress } from '../engine/build-progress.ts';
+import { decideStopAction } from '../engine/native-run.ts';
 import {
   detectWindowsProject,
   resolveWindowsAppPlan,
   resolveWindowsConfiguration,
   stageWindowsApp,
 } from '../integrations/windows-project.ts';
+import { releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { planWindows } from '../windows/plan.ts';
 import { windowsRuntimeClaim } from '../windows/state.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { ensureWorkspaceStorage, workspaceDir } from '../workspace/paths.ts';
 import { findProjectRoot } from '../workspace/project.ts';
+import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import { testContext } from './_context.ts';
 
 let dir: string;
@@ -53,12 +58,12 @@ describe('parseWindowsRecord', () => {
         configuration: 'Release',
         builtOn: 'local',
       },
-      supervisor: { pid: 100, processToken: 'tok-sup', startedAtMicros: 12345 },
-      app: { pid: 200, processToken: 'tok-app', startedAtMicros: 12346 },
+      supervisor: { pid: 100, processToken: 'tok-sup' },
+      app: { pid: 200, processToken: 'tok-app' },
     };
     expect(parseWindowsRecord(valid)).toEqual(valid);
     expect(parseWindowsRecord({ ...valid, build: { ...valid.build, state: 'invalid' } })).toBeNull();
-    expect(parseWindowsRecord({ ...valid, app: { pid: -1, processToken: 'x', startedAtMicros: 1 } })).toBeNull();
+    expect(parseWindowsRecord({ ...valid, app: { pid: -1, processToken: 'x' } })).toBeNull();
     expect(
       parseWindowsRecord({
         ...valid,
@@ -120,6 +125,82 @@ describe('resolveWindowsAppPlan', () => {
       arguments: [],
       kind: 'cargo',
     });
+  });
+
+  test('resolves single explicitly named Cargo [[bin]] and rejects ambiguous multi-bin packages', () => {
+    writeFileSync(
+      join(root, 'Cargo.toml'),
+      `[package]
+name = "desktop-suite"
+version = "0.1.0"
+
+[[bin]]
+name = "viewer"
+path = "src/viewer.rs"
+`,
+    );
+    expect(detectWindowsProject(root, {})).toBe(true);
+    expect(findProjectRoot(root)).toBe(root);
+    const singlePlan = resolveWindowsAppPlan(root, {}, 'debug');
+    expect(singlePlan).toEqual({
+      product: 'viewer',
+      configuration: 'debug',
+      buildCommand: ['cargo', 'build', '--bin', 'viewer'],
+      executable: join(root, 'target', 'debug', 'viewer.exe'),
+      arguments: [],
+      kind: 'cargo',
+    });
+
+    writeFileSync(
+      join(root, 'Cargo.toml'),
+      `[package]
+name = "desktop-suite"
+version = "0.1.0"
+
+[[bin]]
+name = "viewer"
+path = "src/viewer.rs"
+
+[[bin]]
+name = "helper"
+path = "src/helper.rs"
+`,
+    );
+    expect(() => resolveWindowsAppPlan(root, {}, 'debug')).toThrow(/multiple binary targets.*helper.*viewer/i);
+
+    writeFileSync(
+      join(root, 'Cargo.toml'),
+      `[package]
+name = "desktop-suite"
+version = "0.1.0"
+default-run = "viewer"
+
+[[bin]]
+name = "viewer"
+path = "src/viewer.rs"
+
+[[bin]]
+name = "helper"
+path = "src/helper.rs"
+`,
+    );
+    const defaultRunPlan = resolveWindowsAppPlan(root, {}, 'release');
+    expect(defaultRunPlan.product).toBe('viewer');
+    expect(defaultRunPlan.executable).toBe(join(root, 'target', 'release', 'viewer.exe'));
+    expect(defaultRunPlan.buildCommand).toEqual(['cargo', 'build', '--release', '--bin', 'viewer']);
+  });
+
+  test('rejects escaping symlink directory during planning', () => {
+    const outsideDir = join(dir, 'outside-dir');
+    mkdirSync(outsideDir, { recursive: true });
+    symlinkSync(outsideDir, join(root, 'linked-out'));
+    expect(() =>
+      resolveWindowsAppPlan(
+        root,
+        { windows: { buildCommand: 'dotnet build', executable: 'linked-out/App.exe' } },
+        'debug',
+      ),
+    ).toThrow(/resolves outside the project root/);
   });
 
   test('discovers standalone .stim.json Windows projects via findProjectRoot', () => {
@@ -286,6 +367,121 @@ describe('planWindows and runWindows refusals', () => {
       expect(result.failedDevices.some((item) => item.name === 'Windows app')).toBe(true);
       expect(existsSync(workspaceDir(root))).toBe(true);
     } finally {
+      if (prevHome === undefined) delete process.env.STIM_HOME;
+      else process.env.STIM_HOME = prevHome;
+    }
+  });
+
+  test('decideStopAction interrupts live Windows runs on workspace stop', () => {
+    expect(
+      decideStopAction({
+        stopSlot: undefined,
+        holder: { command: 'windows', platform: 'windows', slot: 'default' },
+        ownerIdentity: 'same',
+        deviceSlots: [],
+      }),
+    ).toEqual({ action: 'interrupt' });
+    expect(
+      decideStopAction({
+        stopSlot: 's1',
+        holder: { command: 'windows', platform: 'windows', slot: 'default' },
+        ownerIdentity: 'same',
+        deviceSlots: ['s1'],
+      }),
+    ).toEqual({ action: 'proceed' });
+    expect(
+      decideStopAction({
+        stopSlot: undefined,
+        holder: { command: 'windows', platform: 'windows', slot: 'default' },
+        ownerIdentity: 'unknown',
+        deviceSlots: [],
+      }),
+    ).toEqual({ action: 'refuse' });
+  });
+
+  test('build progress and ledger preserve windows platform and phase durations', () => {
+    const prevHome = process.env.STIM_HOME;
+    const stimHome = join(dir, 'stim-home');
+    mkdirSync(stimHome, { recursive: true });
+    process.env.STIM_HOME = stimHome;
+    ensureWorkspaceStorage(root);
+    const attempt = tryAcquireClaim({
+      root: join(workspaceDir(root), 'native-run.lock'),
+      mode: 'exclusive',
+      label: 'native-run lock',
+    });
+    const claim = attempt.acquired;
+    expect(claim).toBeTruthy();
+    if (!claim) throw new Error('expected claim');
+    try {
+      let clock = Date.parse('2026-12-12T12:00:00.000Z');
+      const progress = startBuildProgress({
+        root,
+        platform: 'windows',
+        slot: 'default',
+        claim,
+        now: () => clock,
+      });
+      clock += 250;
+      progress.step('compile');
+      clock += 750;
+
+      const active = parseActiveBuild(readWorkspaceState(root)?.activeBuild);
+      expect(active?.platform).toBe('windows');
+      expect(active?.phase).toBe('compile');
+
+      recordFinishedBuild(
+        root,
+        {
+          platform: 'windows',
+          status: 'ok',
+          configuration: 'Debug',
+          fingerprint: null,
+          cacheKey: null,
+          cacheHit: false,
+          cacheSkipped: true,
+          durationMs: 1000,
+          startedAt: '2026-12-12T12:00:00.000Z',
+          buildMachine: 'local',
+          builtOn: 'local',
+        },
+        { now: () => clock },
+      );
+      progress.clear();
+
+      const ledger = readBuildLedger();
+      expect(ledger).toHaveLength(1);
+      expect(ledger[0]?.platform).toBe('windows');
+      expect(ledger[0]?.outcome).toBe('succeeded');
+      expect(ledger[0]?.phases.prepare).toBe(250);
+      expect(ledger[0]?.phases.compile).toBe(750);
+      expect(ledger[0]?.msg).toContain('windows build succeeded');
+
+      const built = buildLedgerRecord({
+        id: 'win-1',
+        now: clock,
+        root,
+        workspace: 'repo',
+        branch: 'main',
+        version: '0.0.0',
+        outcome: 'cancelled',
+        record: {
+          platform: 'windows',
+          status: 'failed',
+          errorCode: 'STIM_CANCELLED',
+          configuration: 'Debug',
+          durationMs: 400,
+          startedAt: '2026-12-12T12:00:00.000Z',
+          cacheSkipped: true,
+        },
+        extras: { message: 'Windows build cancelled.' },
+        phases: { compile: 400 },
+        phase: 'compile',
+      });
+      expect(built.platform).toBe('windows');
+      expect(built.outcome).toBe('cancelled');
+    } finally {
+      if (attempt.acquired) releaseClaim(attempt.acquired);
       if (prevHome === undefined) delete process.env.STIM_HOME;
       else process.env.STIM_HOME = prevHome;
     }

@@ -9,7 +9,6 @@ import { validRunId } from './run-id.ts';
 export interface WindowsProcess {
   pid: number;
   processToken: string;
-  startedAtMicros: number;
 }
 
 export interface WindowsBuild {
@@ -69,12 +68,10 @@ function parseBuildState(value: unknown): WindowsBuild['state'] | null {
 
 function processRecord(value: unknown): WindowsProcess | undefined {
   if (!isRecord(value)) return undefined;
-  const { pid, processToken, startedAtMicros } = value;
+  const { pid, processToken } = value;
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || typeof processToken !== 'string')
     return undefined;
-  if (typeof startedAtMicros !== 'number' || !Number.isSafeInteger(startedAtMicros) || startedAtMicros <= 0)
-    return undefined;
-  return { pid, processToken, startedAtMicros };
+  return { pid, processToken };
 }
 
 function parseHostedWindowsPlacement(value: unknown): HostedWindowsPlacement | null {

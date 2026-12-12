@@ -1,15 +1,20 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readWindowsRecord, windowsAppState } from '@stim-cli/core/state';
+import { buildSlotsDir, readBuildLedger, readWindowsRecord, windowsAppState } from '@stim-cli/core/state';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { runWindows } from '../commands/windows.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
+import { releaseBuildSlot, tryAcquireBuildSlot } from '../engine/build-slots.ts';
+import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { readClaimSet } from '../ownership-claim.ts';
 import { inspectProcessIdentity } from '../process-identity.ts';
 import { stopWindowsApp } from '../windows/stop.ts';
 import { workspaceDir } from '../workspace/paths.ts';
+import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import { testContext } from './_context.ts';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url));
@@ -143,6 +148,9 @@ copyFileSync(process.execPath, ${JSON.stringify(join(root, 'out', 'TestWinApp.ex
 
     const state = windowsAppState(readWindowsRecord(root));
     expect(state?.state).toBe('running');
+    expect(readWorkspaceState(root)?.activeBuild).toBeUndefined();
+    const ledger = readBuildLedger();
+    expect(ledger.some((entry) => entry.platform === 'windows' && entry.outcome === 'succeeded')).toBe(true);
 
     const deadline = Date.now() + 10_000;
     while ((!existsSync(markerFile) || !existsSync(selfPidFile)) && Date.now() < deadline) {
@@ -209,6 +217,7 @@ setInterval(() => {}, 60000);
     ac.abort();
 
     await expect(run).rejects.toThrow(/cancelled/i);
+    expect(readWindowsRecord(root)?.build.errorCode).toBe('STIM_CANCELLED');
     let alive = true;
     try {
       process.kill(buildChildPid, 0);
@@ -216,6 +225,153 @@ setInterval(() => {}, 60000);
       alive = false;
     }
     expect(alive).toBe(false);
+  },
+  60_000,
+);
+
+test.skipIf(process.platform !== 'win32')(
+  'concurrent stim stop CLI cancels an active stim windows CLI build and drains its child tree',
+  async () => {
+    const childPidFile = join(dir, 'cli-stop-child.pid');
+    const buildScript = join(root, 'cli-slow-build.mjs');
+    writeFileSync(
+      buildScript,
+      `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], { stdio: 'ignore' });
+writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid));
+setInterval(() => {}, 60000);
+`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        windows: {
+          product: 'CliStopApp',
+          buildCommand: `"${process.execPath}" "${buildScript}"`,
+          executable: 'out/CliStopApp.exe',
+        },
+      }),
+    );
+
+    const env = { ...process.env, STIM_HOME: stimHome };
+    const winCli = spawn(process.execPath, [CLI_ENTRY, 'windows'], {
+      cwd: root,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const exited = new Promise<number | null>((resolve) => winCli.once('close', (code) => resolve(code)));
+    try {
+      const deadline = Date.now() + 20_000;
+      while (!existsSync(childPidFile) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(existsSync(childPidFile)).toBe(true);
+      const buildChildPid = Number(readFileSync(childPidFile, 'utf8').trim());
+
+      execFileSync(process.execPath, [CLI_ENTRY, 'stop'], {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+
+      const exitCode = await exited;
+      expect(exitCode).not.toBe(0);
+      expect(readWindowsRecord(root)?.build.errorCode).toBe('STIM_CANCELLED');
+      expect(readBuildLedger().some((entry) => entry.platform === 'windows' && entry.outcome === 'cancelled')).toBe(
+        true,
+      );
+      let alive = true;
+      try {
+        process.kill(buildChildPid, 0);
+      } catch {
+        alive = false;
+      }
+      expect(alive).toBe(false);
+    } finally {
+      if (winCli.exitCode === null) {
+        try {
+          winCli.kill('SIGKILL');
+        } catch {}
+      }
+    }
+  },
+  60_000,
+);
+
+test.skipIf(process.platform !== 'win32')(
+  'respects concurrency.maxBuilds across worktrees and retains claims on unconfirmed drain',
+  async () => {
+    const buildStartedFile = join(dir, 'slot-build-started');
+    const buildScript = join(root, 'slot-build.mjs');
+    writeFileSync(
+      buildScript,
+      `import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(buildStartedFile)}, 'started');
+mkdirSync(${JSON.stringify(join(root, 'out'))}, { recursive: true });
+copyFileSync(process.execPath, ${JSON.stringify(join(root, 'out', 'SlotWinApp.exe'))});
+`,
+    );
+    const appScript = join(root, 'slot-app.mjs');
+    writeFileSync(appScript, 'setInterval(() => {}, 60000);\n');
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        windows: {
+          product: 'SlotWinApp',
+          buildCommand: `"${process.execPath}" "${buildScript}"`,
+          executable: 'out/SlotWinApp.exe',
+          arguments: [appScript],
+        },
+      }),
+    );
+
+    const prevMaxBuilds = process.env.STIM_MAX_BUILDS;
+    process.env.STIM_MAX_BUILDS = '1';
+    const held = tryAcquireBuildSlot({ max: 1, root: join(dir, 'other-worktree') });
+    expect(held).toBeTruthy();
+    try {
+      const ctx = testContext({ cwd: root, env: { ...process.env, STIM_HOME: stimHome, STIM_MAX_BUILDS: '1' } });
+      const run = runWindows(ctx, root, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(existsSync(buildStartedFile)).toBe(false);
+      releaseBuildSlot(held);
+      const record = await run;
+      expect(record.build.state).toBe('ok');
+      expect(existsSync(buildStartedFile)).toBe(true);
+      await stopWindowsApp(root);
+    } finally {
+      releaseBuildSlot(held);
+      if (prevMaxBuilds === undefined) delete process.env.STIM_MAX_BUILDS;
+      else process.env.STIM_MAX_BUILDS = prevMaxBuilds;
+    }
+
+    const base = getExecutor();
+    setExecutor({
+      ...base,
+      spawn(file, args, opts) {
+        const startedIdx = args.indexOf('-StartedPath');
+        const startedPath = startedIdx >= 0 ? args[startedIdx + 1] : undefined;
+        if (startedPath) {
+          writeFileSync(startedPath, '');
+          return base.spawn(process.execPath, ['-e', 'process.exit(0)'], opts);
+        }
+        return base.spawn(file, args, opts);
+      },
+    });
+    try {
+      const ctx = testContext({ cwd: root, env: { ...process.env, STIM_HOME: stimHome } });
+      await expect(runWindows(ctx, root, () => {})).rejects.toBeInstanceOf(WorkspaceProcessCleanupError);
+      const nativeClaims = readClaimSet(join(workspaceDir(root), 'native-run.lock'));
+      const launchClaims = readClaimSet(join(workspaceDir(root), 'windows-launch.lock'));
+      const slotClaims = readClaimSet(join(buildSlotsDir(), 'slot-0'));
+      expect(nativeClaims.unresolved.length + nativeClaims.live.length).toBeGreaterThan(0);
+      expect(launchClaims.unresolved.length + launchClaims.live.length).toBeGreaterThan(0);
+      expect(slotClaims.unresolved.length + slotClaims.live.length).toBeGreaterThan(0);
+    } finally {
+      resetExecutor();
+    }
   },
   60_000,
 );

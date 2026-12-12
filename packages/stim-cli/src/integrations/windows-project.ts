@@ -77,6 +77,15 @@ function assertInsideRoot(root: string, candidate: string, label: string): strin
       remedy: `Set ${label} to a path inside the project root.`,
     });
   }
+  let probe = resolved;
+  while (probe !== canonicalRoot && !existsSync(probe)) {
+    const parent = dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  if (probe !== canonicalRoot && existsSync(probe)) {
+    assertCanonicalInsideRoot(canonicalRoot, probe, label);
+  }
   return resolved;
 }
 
@@ -141,7 +150,45 @@ function findDotnetProject(root: string): { csproj: string; tfm: string; assembl
   return null;
 }
 
-function findCargoBinary(root: string): { packageName: string } | null {
+function stripTomlComment(line: string): string {
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === undefined) continue;
+    if (quote === '"') {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '#') return line.slice(0, i);
+  }
+  return line;
+}
+
+interface CargoBinaryInfo {
+  packageName: string;
+  defaultRun: string | null;
+  binaries: string[];
+  hasExplicitBins: boolean;
+}
+
+function findCargoBinary(root: string): CargoBinaryInfo | null {
   const cargoToml = join(root, 'Cargo.toml');
   if (!existsSync(cargoToml)) return null;
   let text: string;
@@ -150,10 +197,80 @@ function findCargoBinary(root: string): { packageName: string } | null {
   } catch {
     return null;
   }
-  const pkgMatch = /\[package\][\s\S]*?\bname\s*=\s*"([^"]+)"/.exec(text);
-  if (!pkgMatch?.[1]) return null;
-  if (!existsSync(join(root, 'src', 'main.rs')) && !/\[\[bin\]\]/.test(text)) return null;
-  return { packageName: pkgMatch[1] };
+  let section: 'none' | 'package' | 'bin' | 'other' = 'none';
+  let packageName: string | null = null;
+  let defaultRun: string | null = null;
+  let autobins = true;
+  const binTables: { name?: string; path?: string }[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) continue;
+    const arrayHeader = /^\[\[\s*([^\]]+)\s*\]\]$/.exec(line);
+    if (arrayHeader) {
+      if (arrayHeader[1]?.trim() === 'bin') {
+        section = 'bin';
+        binTables.push({});
+      } else {
+        section = 'other';
+      }
+      continue;
+    }
+    const tableHeader = /^\[\s*([^\]]+)\s*\]$/.exec(line);
+    if (tableHeader) {
+      section = tableHeader[1]?.trim() === 'package' ? 'package' : 'other';
+      continue;
+    }
+    const strMatch = /^([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"$/.exec(line);
+    if (section === 'package') {
+      if (strMatch?.[1] === 'name' && strMatch[2]) packageName = strMatch[2];
+      if (strMatch?.[1] === 'default-run' && strMatch[2]) defaultRun = strMatch[2];
+      if (/^autobins\s*=\s*false\b/.test(line)) autobins = false;
+    } else if (section === 'bin') {
+      const current = binTables.at(-1);
+      if (current && strMatch?.[1] === 'name' && strMatch[2]) current.name = strMatch[2];
+      if (current && strMatch?.[1] === 'path' && strMatch[2]) current.path = strMatch[2];
+    }
+  }
+  if (!packageName) return null;
+  const binaries = new Set<string>();
+  let claimsMainRs = false;
+  for (const bin of binTables) {
+    if (bin.name) binaries.add(bin.name);
+    if (bin.path && bin.path.replace(/^\.\//, '').replace(/\\/g, '/') === 'src/main.rs') {
+      claimsMainRs = true;
+    }
+  }
+  if (autobins) {
+    if (existsSync(join(root, 'src', 'main.rs')) && !claimsMainRs) binaries.add(packageName);
+    const srcBinDir = join(root, 'src', 'bin');
+    if (existsSync(srcBinDir)) {
+      try {
+        for (const entry of readdirSync(srcBinDir, { withFileTypes: true })) {
+          if (entry.isFile() && entry.name.endsWith('.rs')) binaries.add(basename(entry.name, '.rs'));
+          else if (entry.isDirectory() && existsSync(join(srcBinDir, entry.name, 'main.rs'))) binaries.add(entry.name);
+        }
+      } catch {}
+    }
+  }
+  const list = [...binaries].toSorted();
+  if (!list.length) return null;
+  return { packageName, defaultRun, binaries: list, hasExplicitBins: binTables.length > 0 };
+}
+
+function selectCargoBinary(cargo: CargoBinaryInfo, productSetting: string): string {
+  if (cargo.defaultRun) return cargo.defaultRun;
+  const [sole] = cargo.binaries;
+  if (cargo.binaries.length === 1 && sole !== undefined) return sole;
+  if (productSetting && cargo.binaries.includes(productSetting)) return productSetting;
+  throw Object.assign(
+    new Error(
+      `Cargo.toml defines multiple binary targets (${cargo.binaries.join(', ')}). Set default-run in Cargo.toml, or set windows.product or windows.executable in .stim.json.`,
+    ),
+    {
+      code: 'STIM_BAD_ARG',
+      remedy: 'Set default-run in Cargo.toml, or set windows.executable and windows.buildCommand in .stim.json.',
+    },
+  );
 }
 
 function hasExplicitWindowsSettingsFile(root: string): boolean {
@@ -247,16 +364,18 @@ export function resolveWindowsAppPlan(
 
   const cargo = findCargoBinary(root);
   if (cargo) {
-    const product = productSetting || cargo.packageName;
+    const binaryName = selectCargoBinary(cargo, productSetting);
+    const product = productSetting || binaryName;
     const executable = assertInsideRoot(
       root,
-      join(root, 'target', configuration, `${cargo.packageName}.exe`),
+      join(root, 'target', configuration, `${binaryName}.exe`),
       'Windows executable',
     );
+    const binArgs = cargo.hasExplicitBins || cargo.binaries.length > 1 ? ['--bin', binaryName] : [];
     return {
       product,
       configuration,
-      buildCommand: ['cargo', 'build', ...(configuration === 'release' ? ['--release'] : [])],
+      buildCommand: ['cargo', 'build', ...(configuration === 'release' ? ['--release'] : []), ...binArgs],
       executable,
       arguments: args,
       kind: 'cargo',

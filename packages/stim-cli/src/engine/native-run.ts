@@ -109,7 +109,7 @@ export function decideStopAction({
   ownerIdentity: ProcessIdentityStatus;
   deviceSlots: readonly string[];
 }): StopHolderAction {
-  if (holder.command === 'macos' || holder.command === 'build') {
+  if (holder.command === 'macos' || holder.command === 'windows' || holder.command === 'build') {
     if (stopSlot !== undefined) return { action: 'proceed' };
     return ownerIdentity === 'same' ? { action: 'interrupt' } : { action: 'refuse' };
   }
@@ -275,7 +275,7 @@ export function withNativeBuildRun<T>(
       signal: context.signal,
       waitMs: NATIVE_RUN_WAIT_MS,
       declareSpawnsFor: context,
-      details: { ...details, interrupt: state.takesSignals ? 'signal' : 'request' },
+      details: { ...details, interrupt: state.takesSignals && process.platform !== 'win32' ? 'signal' : 'request' },
       onHeld: (holder) => notice(holder),
     },
   );

@@ -17947,15 +17947,11 @@
         },
         "processToken": {
           "type": "string"
-        },
-        "startedAtMicros": {
-          "type": "number"
         }
       },
       "required": [
         "pid",
-        "processToken",
-        "startedAtMicros"
+        "processToken"
       ],
       "additionalProperties": false
     },

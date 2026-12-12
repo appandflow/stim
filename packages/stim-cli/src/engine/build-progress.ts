@@ -306,7 +306,7 @@ export function startBuildProgress({
   };
   const settle = (outcome: RunOutcomeKind): void => {
     record.outcome = outcome;
-    if (projectKey && platform !== 'macos')
+    if (projectKey && platform !== 'macos' && platform !== 'windows')
       record.estimate = estimateBuild(
         projectHistory(projectKey),
         platform,
@@ -326,7 +326,8 @@ export function startBuildProgress({
       phases.enter(phase);
       if (phase !== 'wait') delete record.waitingOn;
       delete record.activity;
-      const outcome = record.outcome || platform === 'macos' ? null : settledOutcome(phase, record.phases);
+      const outcome =
+        record.outcome || platform === 'macos' || platform === 'windows' ? null : settledOutcome(phase, record.phases);
       if (outcome) settle(outcome);
       write();
     },
@@ -337,7 +338,7 @@ export function startBuildProgress({
       write();
     },
     estimate(key) {
-      if (platform === 'macos') return;
+      if (platform === 'macos' || platform === 'windows') return;
       projectKey = key;
       record.estimate = estimateBuild(
         projectHistory(key),
@@ -549,7 +550,10 @@ export function recordFinishedBuild(
 ): void {
   const { ledger: extras, ...record } = recorded;
   const ran: Partial<Parameters<typeof writeBuildLedger>[1]> = {};
-  const platform = record.platform === 'ios' || record.platform === 'android' ? record.platform : 'macos';
+  const platform =
+    record.platform === 'ios' || record.platform === 'android' || record.platform === 'windows'
+      ? record.platform
+      : 'macos';
   const bytes = takeBuildBytes(root, platform);
   try {
     updateFinishedBuild(root, record, ran, { update, now, artifactOnly });
@@ -661,7 +665,13 @@ export function parseActiveBuild(value: unknown): ActiveBuildRecord | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Partial<ActiveBuildRecord>;
   const claim = record.claim as Partial<ActiveBuildClaim> | undefined;
-  if (record.platform !== 'ios' && record.platform !== 'android' && record.platform !== 'macos') return null;
+  if (
+    record.platform !== 'ios' &&
+    record.platform !== 'android' &&
+    record.platform !== 'macos' &&
+    record.platform !== 'windows'
+  )
+    return null;
   if (!isPhase(record.phase)) return null;
   if (typeof record.startedAt !== 'string' || typeof record.phaseStartedAt !== 'string') return null;
   if (!claim || typeof claim.root !== 'string' || typeof claim.claimId !== 'string') return null;
