@@ -209,6 +209,19 @@ configured host and build placement. Desktop and Mobile show app status,
 build history and logs. Live window viewing and input are unavailable for
 Windows apps.
 
+### `linux`
+
+```bash
+stim linux
+stim linux --configuration Release
+stim linux --plan --json
+```
+
+Builds, stages, and launches an owned Linux desktop app (Cargo, Meson, CMake, or
+explicit `linux.buildCommand` and `linux.executable` in `.stim.json`) under a
+per-workspace POSIX process-group supervisor. Run `stim guide linux` for the
+full configuration and containment reference.
+
 ### `reload`
 
 ```bash

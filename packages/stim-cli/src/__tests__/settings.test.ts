@@ -197,6 +197,19 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
     invalid: 'proxy',
     expected: 'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas or proxy backend)',
   },
+  'linux.product': { valid: 'Anvilpass', invalid: {}, expected: 'a string' },
+  'linux.buildCommand': { valid: 'cargo build', invalid: [], expected: 'a string' },
+  'linux.executable': {
+    valid: 'target/debug/anvilpass-linux',
+    invalid: {},
+    expected: 'a string path',
+  },
+  'linux.arguments': { valid: ['--dev'], invalid: ['--dev', 7], expected: 'an array of strings' },
+  'linux.remote': {
+    valid: 'remote-only',
+    invalid: 'proxy',
+    expected: 'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas or proxy backend)',
+  },
   'test.remote': {
     valid: 'auto',
     invalid: 'proxy',

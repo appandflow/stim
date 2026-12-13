@@ -630,6 +630,42 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Where stim windows launches the app: local here; auto here unless this machine cannot run Windows apps or is busy, then a remote.machines entry; remote on a remote.machines entry in order; remote-only never here; a machine name exactly that machine. The --remote flag overrides it',
   },
   {
+    key: 'linux.product',
+    type: { kind: 'string', pattern: '^[A-Za-z0-9._-]+$', patternHelp: 'a Linux executable or product name' },
+    scopes: PROJECT,
+    description: 'The Linux desktop application name stim linux builds and launches.',
+  },
+  {
+    key: 'linux.buildCommand',
+    type: { kind: 'string', pattern: '^\\S[\\s\\S]*$', patternHelp: 'a non-empty build command line' },
+    scopes: PROJECT,
+    description:
+      'Optional shell command run from the project root to build the Linux app; unset auto-detects Cargo, Meson, or CMake.',
+  },
+  {
+    key: 'linux.executable',
+    type: RELATIVE_PATH,
+    scopes: PROJECT,
+    description: 'Path relative to the project root of the built Linux executable to stage and launch.',
+  },
+  {
+    key: 'linux.arguments',
+    type: { kind: 'strings' },
+    scopes: PROJECT,
+    description: 'Arguments passed directly to the owned Linux development executable.',
+  },
+  {
+    key: 'linux.remote',
+    type: {
+      kind: 'string',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas or proxy backend)',
+    },
+    scopes: EVERY,
+    description:
+      'Where stim linux launches the app: local here; auto here unless this machine cannot run Linux apps or is busy, then a remote.machines entry; remote on a remote.machines entry in order; remote-only never here; a machine name exactly that machine. The --remote flag overrides it',
+  },
+  {
     key: 'web.url',
     type: {
       kind: 'string',

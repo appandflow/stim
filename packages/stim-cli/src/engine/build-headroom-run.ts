@@ -27,7 +27,7 @@ export class BuildHeadroomRefusal extends Error {
 }
 
 function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildProjectType {
-  if (platform === 'macos' || platform === 'windows') return 'native';
+  if (platform === 'macos' || platform === 'windows' || platform === 'linux') return 'native';
   const selected = platform === 'ios' ? projectRegistry.selectIos(root) : projectRegistry.selectAndroid(root);
   const id = 'id' in selected ? selected.id : null;
   // @ref LLP 0023#project-plugin-manifest-data -- a plugin build takes the headroom of the plugin that serves it

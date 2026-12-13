@@ -158,6 +158,12 @@ export type PhoneWindowsAppState = Omit<State.WindowsAppRecord, 'build' | 'hostL
   build: Omit<State.WindowsBuild, 'state'> & { state: string };
   hostLaunched?: boolean | string;
 };
+export type PhoneLinuxAppState = Omit<State.LinuxAppRecord, 'build' | 'hostLaunched' | 'arguments' | 'runId'> & {
+  arguments?: string[];
+  state: string;
+  build: Omit<State.LinuxBuild, 'state'> & { state: string };
+  hostLaunched?: boolean | string;
+};
 export type PhoneEnvironmentState = Omit<
   State.EnvironmentState,
   | 'slots'
@@ -169,6 +175,7 @@ export type PhoneEnvironmentState = Omit<
   | 'web'
   | 'macos'
   | 'windows'
+  | 'linux'
   | 'phase'
   | 'stage'
   | 'warmStep'
@@ -192,6 +199,7 @@ export type PhoneEnvironmentState = Omit<
   memorySource?: string;
   macos?: PhoneMacosAppState | null;
   windows?: PhoneWindowsAppState | null;
+  linux?: PhoneLinuxAppState | null;
   worktree?: PhoneWorktreeFacts | null;
   remoteDevices?: PhoneRemoteDeviceState[];
   physicalDevices?: PhonePhysicalDeviceState[];

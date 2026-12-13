@@ -14,6 +14,8 @@ import { stopMacosApp } from '../macos/stop.ts';
 import { macosAppPresent } from '../macos/state.ts';
 import { stopWindowsApp } from '../windows/stop.ts';
 import { windowsAppPresent } from '../windows/state.ts';
+import { stopLinuxApp } from '../linux/stop.ts';
+import { linuxAppPresent } from '../linux/state.ts';
 import { WorkspaceProcessCleanupError, withWorkspaceProcessLock } from '../engine/workspace-process-lock.ts';
 import {
   NATIVE_RUN_LOCK,
@@ -306,6 +308,7 @@ interface StopOutcomes {
   device: DeviceOutcome;
   macos?: { status: string; reason?: string };
   windows?: { status: string; reason?: string };
+  linux?: { status: string; reason?: string };
   port: PortOutcome;
   metroTunnel: TunnelOutcome;
   releasedLeases: ReleasedLease[];
@@ -556,6 +559,21 @@ async function stopWorkspaceWindows(
   if (enabled === false || !windowsAppPresent(root)) return undefined;
   try {
     return (await stopWindowsApp(root)) ? { status: 'stopped' } : undefined;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    failed(reason);
+    return { status: 'failed', reason };
+  }
+}
+
+async function stopWorkspaceLinux(
+  root: string,
+  failed: (reason: string) => void,
+  enabled: boolean | undefined,
+): Promise<StopOutcomes['linux']> {
+  if (enabled === false || !linuxAppPresent(root)) return undefined;
+  try {
+    return (await stopLinuxApp(root)) ? { status: 'stopped' } : undefined;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     failed(reason);
@@ -882,6 +900,14 @@ async function stopWorkspace({
     stopMacos,
   );
   outcomes.windows = await stopWorkspaceWindows(
+    root,
+    (reason) => {
+      ok = false;
+      report(reason);
+    },
+    stopMacos,
+  );
+  outcomes.linux = await stopWorkspaceLinux(
     root,
     (reason) => {
       ok = false;
@@ -1537,6 +1563,8 @@ function summarize(root: string, outcomes: StopOutcomes, ok: boolean): string {
   if (outcomes.macos?.status === 'failed') parts.push('macOS app could not be stopped');
   if (outcomes.windows?.status === 'stopped') parts.push('Windows app stopped');
   if (outcomes.windows?.status === 'failed') parts.push('Windows app could not be stopped');
+  if (outcomes.linux?.status === 'stopped') parts.push('Linux app stopped');
+  if (outcomes.linux?.status === 'failed') parts.push('Linux app could not be stopped');
   if (outcomes.supervisor.status === 'stopped') parts.push(`supervisor pid ${outcomes.supervisor.pid} stopped`);
   if (outcomes.supervisor.status === 'already-stopped') parts.push('supervisor already stopped');
   if (outcomes.supervisor.status === 'timeout') parts.push(`supervisor pid ${outcomes.supervisor.pid} still running`);

@@ -708,7 +708,7 @@ export function readBuildHistory(
 ): Partial<Record<BuildPlatform, BuildHistoryEntry[]>> {
   const history = state?.[BUILD_HISTORY_KEY] as Record<string, unknown> | undefined;
   const builds: Partial<Record<BuildPlatform, BuildHistoryEntry[]>> = {};
-  for (const platform of ['ios', 'android', 'macos', 'windows'] as const) {
+  for (const platform of ['ios', 'android', 'macos', 'windows', 'linux'] as const) {
     const list = history?.[platform];
     if (!Array.isArray(list)) continue;
     const entries = list

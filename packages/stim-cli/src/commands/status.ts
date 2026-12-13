@@ -306,6 +306,17 @@ function windowsStatusLine(windows: NonNullable<EnvironmentState['windows']>): s
   return `  Windows ${windows.product}: ${windows.state}${where}; build ${build.state}${placement}`;
 }
 
+function linuxStatusLine(linux: NonNullable<EnvironmentState['linux']>): string {
+  const host = linux.host;
+  const where = host ? ` on ${host.machine}${chalk.dim(` (session ${host.session})`)}` : '';
+  const build = linux.build;
+  const placement =
+    build.buildMachine === undefined
+      ? ''
+      : `; build placement ${build.buildMachine}, built on ${build.builtOn ?? 'none'}`;
+  return `  Linux ${linux.product}: ${linux.state}${where}; build ${build.state}${placement}`;
+}
+
 function macosStatusLines(macos: NonNullable<EnvironmentState['macos']>): string[] {
   const host = macos.host;
   const where = host ? ` on ${host.machine} as ${host.bundleId}${chalk.dim(` (session ${host.session})`)}` : '';
@@ -476,6 +487,7 @@ export function renderStatus(
     }
     if (state.macos) out.push(...macosStatusLines(state.macos));
     if (state.windows) out.push(windowsStatusLine(state.windows));
+    if (state.linux) out.push(linuxStatusLine(state.linux));
     if (state.web) {
       const browser = state.web.running
         ? chalk.green(`running (pid ${state.web.pid}, DevTools ${state.web.cdpEndpoint})`)

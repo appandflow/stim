@@ -306,7 +306,7 @@ export function startBuildProgress({
   };
   const settle = (outcome: RunOutcomeKind): void => {
     record.outcome = outcome;
-    if (projectKey && platform !== 'macos' && platform !== 'windows')
+    if (projectKey && platform !== 'macos' && platform !== 'windows' && platform !== 'linux')
       record.estimate = estimateBuild(
         projectHistory(projectKey),
         platform,
@@ -327,7 +327,9 @@ export function startBuildProgress({
       if (phase !== 'wait') delete record.waitingOn;
       delete record.activity;
       const outcome =
-        record.outcome || platform === 'macos' || platform === 'windows' ? null : settledOutcome(phase, record.phases);
+        record.outcome || platform === 'macos' || platform === 'windows' || platform === 'linux'
+          ? null
+          : settledOutcome(phase, record.phases);
       if (outcome) settle(outcome);
       write();
     },
@@ -338,7 +340,7 @@ export function startBuildProgress({
       write();
     },
     estimate(key) {
-      if (platform === 'macos' || platform === 'windows') return;
+      if (platform === 'macos' || platform === 'windows' || platform === 'linux') return;
       projectKey = key;
       record.estimate = estimateBuild(
         projectHistory(key),
@@ -551,7 +553,10 @@ export function recordFinishedBuild(
   const { ledger: extras, ...record } = recorded;
   const ran: Partial<Parameters<typeof writeBuildLedger>[1]> = {};
   const platform =
-    record.platform === 'ios' || record.platform === 'android' || record.platform === 'windows'
+    record.platform === 'ios' ||
+    record.platform === 'android' ||
+    record.platform === 'windows' ||
+    record.platform === 'linux'
       ? record.platform
       : 'macos';
   const bytes = takeBuildBytes(root, platform);
@@ -599,7 +604,8 @@ function updateFinishedBuild(
       slot: own?.slot ?? 'default',
       phases,
     };
-    if (artifactOnly || platform === 'macos' || platform === 'windows') return withHistoryEntry(state, platform, entry);
+    if (artifactOnly || platform === 'macos' || platform === 'windows' || platform === 'linux')
+      return withHistoryEntry(state, platform, entry);
     const slot = own?.slot ?? 'default';
     const slots = isJsonObject(state.deviceSlots) ? state.deviceSlots : {};
     const savedSlot = isJsonObject(slots[slot]) ? slots[slot] : {};
@@ -669,7 +675,8 @@ export function parseActiveBuild(value: unknown): ActiveBuildRecord | null {
     record.platform !== 'ios' &&
     record.platform !== 'android' &&
     record.platform !== 'macos' &&
-    record.platform !== 'windows'
+    record.platform !== 'windows' &&
+    record.platform !== 'linux'
   )
     return null;
   if (!isPhase(record.phase)) return null;
@@ -819,7 +826,8 @@ export function estimateBuild(
   deviceSetup?: boolean,
   incremental?: boolean,
 ): BuildEstimate {
-  const lists = platform === 'macos' || platform === 'windows' ? undefined : history?.[platform];
+  const lists =
+    platform === 'macos' || platform === 'windows' || platform === 'linux' ? undefined : history?.[platform];
   const outcome = known ?? latestOutcome(lists);
   const comparable = ((outcome && lists?.[outcome]) || []).filter(
     (sample) => incremental === undefined || sample.incremental === incremental,
