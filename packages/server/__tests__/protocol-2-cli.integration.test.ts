@@ -53,8 +53,6 @@ process.exit(code);
     serverVersion: '1.2.3',
     env: { ...process.env },
     buildLimits: { minFreeBytes: 0, evictionMarginBytes: 0 },
-    // The last test asks for device-host access, which the server grants only on a Mac unless told it hosts devices.
-    hostsDevices: true,
     tailscale: null,
     tailscaleState: { state: 'not-running', backendState: 'Stopped' },
     statusAtBoot: false,

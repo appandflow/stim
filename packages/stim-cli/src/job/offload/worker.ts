@@ -37,6 +37,8 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 import { buildIos, buildAndroid, gradlewPath } from '../../integrations/react-native-build.ts';
+import { buildLinuxApp } from '../../linux/build.ts';
+import { resolveLinuxAppPlan, resolveLinuxConfiguration } from '../../integrations/linux-project.ts';
 import { runWindowsBuildStep } from '../../windows/build-step.ts';
 import {
   resolveWindowsAppPlan,
@@ -179,8 +181,9 @@ interface WorkerJob extends Pick<
   fingerprintTemp: string;
   blobs: string;
   manifest: ManifestEntry[];
-  platform: 'ios' | 'android' | 'macos' | 'windows';
+  platform: 'ios' | 'android' | 'macos' | 'windows' | 'linux';
   windows?: Extract<BuildStartParams, { platform: 'windows' }>['windows'];
+  linux?: Extract<BuildStartParams, { platform: 'linux' }>['linux'];
   macos: {
     product: string;
     infoPlist: string;
@@ -1081,8 +1084,8 @@ async function prepareReplayNative(
   return mutations;
 }
 
-function desktopBuild(platform: WorkerJob['platform']): platform is 'windows' | 'macos' {
-  return platform === 'windows' || platform === 'macos';
+function desktopBuild(platform: WorkerJob['platform']): platform is 'windows' | 'linux' | 'macos' {
+  return platform === 'linux' || platform === 'windows' || platform === 'macos';
 }
 
 async function build(job: WorkerJob): Promise<WorkerResult> {
@@ -1449,30 +1452,44 @@ async function compileSyncedManifest(
       code: 'fingerprint-mismatch',
       message: `the manifest there fingerprints ${digest.slice(0, 12)}, here ${job.expectedFingerprint?.slice(0, 12)}`,
     };
-  if (job.platform === 'windows') {
-    if (process.platform !== 'win32' || !job.windows)
+  if (job.platform === 'windows' || job.platform === 'linux') {
+    const platform = job.platform;
+    const label = platform === 'linux' ? 'Linux' : 'Windows';
+    if (process.platform !== (platform === 'linux' ? 'linux' : 'win32') || !job[platform])
       return {
         ok: false,
         code: 'bad-request',
-        message: 'Windows builds require a Windows worker and project settings.',
+        message: `${label} builds require a ${label} worker and project settings.`,
       };
-    const windows = job.windows;
     return time('buildMs', () =>
       workerOperation(realRoot, async (context): Promise<Compiled> => {
         try {
-          const plan = resolveWindowsAppPlan(realRoot, { windows }, resolveWindowsConfiguration(job.configuration));
-          note('build', `Building ${plan.product} on Windows`);
-          await runWindowsBuildStep(context, context.signal, realRoot, plan.buildCommand, log, (msg) =>
-            note('build', msg),
-          );
-          const path = join(job.area, 'out', job.job, 'WindowsApp');
-          stageWindowsApp(realRoot, plan.executable, path);
+          const path = join(job.area, 'out', job.job, label + 'App');
+          const progress = (msg: string) => note('build', msg);
+          if (platform === 'linux') {
+            const plan = resolveLinuxAppPlan(
+              realRoot,
+              { linux: job.linux },
+              resolveLinuxConfiguration(job.configuration),
+              context.env,
+            );
+            await buildLinuxApp(context, context.signal, realRoot, plan, path, log, progress);
+          } else {
+            const plan = resolveWindowsAppPlan(
+              realRoot,
+              { windows: job.windows },
+              resolveWindowsConfiguration(job.configuration),
+            );
+            progress(`Building ${plan.product} on Windows`);
+            await runWindowsBuildStep(context, context.signal, realRoot, plan.buildCommand, log, progress);
+            stageWindowsApp(realRoot, plan.executable, path);
+          }
           return { ok: true, path, cache: {} };
         } catch (error) {
           if (error instanceof Error && 'reportCleanup' in error) throw error;
           return {
             ok: false,
-            code: 'windows-build-failed',
+            code: platform + '-build-failed',
             message: error instanceof Error ? error.message : String(error),
           };
         }

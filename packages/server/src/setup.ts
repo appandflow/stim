@@ -664,7 +664,7 @@ const nounList = (capabilities: SetupCapability[]) => capabilities.map(capabilit
 
 function approvalQuestion(concise: boolean, capability: SetupCapability, here: string): string {
   if (capability === 'device-host' && here === 'this machine')
-    return 'Approve the machine holding this ticket to run Windows apps here as this user, without a sandbox? [Y/n] ';
+    return 'Approve the machine holding this ticket to run desktop apps here as this user, without a sandbox? [Y/n] ';
   if (capability === 'settings')
     return concise
       ? `Approve the machine holding this ticket to change the Stim settings of ${here}, cleanup and retention included, so Stim may delete recordings, archives or worktrees sooner? [Y/n] `
@@ -685,7 +685,7 @@ function approvalQuestion(concise: boolean, capability: SetupCapability, here: s
 function approvalExplanation(capability: SetupCapability, here: string): string {
   if (capability === 'build') return `This runs its project code on ${here} to build.`;
   if (capability === 'device-host' && here === 'this machine')
-    return 'Windows apps run here as this user, without a sandbox.';
+    return 'Desktop apps run here as this user, without a sandbox.';
   if (capability === 'device-host') return 'This runs its native app code in session-owned simulators on this Mac.';
   if (capability === 'settings')
     return `This is full trust in that machine: it can change the machine settings of ${here}, including cleanup, retention, recording and disk thresholds, so Stim may delete archives, recordings or worktrees sooner. Approvals, pairing, network exposure, the code Stim runs and the folders it writes or cleans stay with a person here.`;
@@ -883,8 +883,6 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
   try {
     options = parseSetupArgs(args, deps.now(), deps.ticket);
     Object.assign(output, { label: options.label, port: options.port });
-    if (deps.platform === 'linux' && options.capabilities.includes('device-host'))
-      throw new SetupRefusal(`Hosting simulators needs a Mac. On Linux, run setup with --build or --test only.`);
     if (!androidOnly && options.capabilities.includes('device-host'))
       output.permissions = { screenRecording: 'denied', deviceControl: 'denied' };
     journal = {

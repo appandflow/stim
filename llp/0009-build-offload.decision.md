@@ -562,7 +562,8 @@ route; it never enables Funnel, never runs sudo or elevates, and never touches p
 `$STIM_HOME/server` or settings. With the Stim engine installed, a launchd
 or systemd unit names the engine's `bin/stimd` shim and follows the engine. `stim engine update`
 and `stim engine rollback` move it through the engine store's drain and switch,
-and a crash-looping build is rolled back to `previous` by its own next boot. Linux workers take Android builds and refuse `device-host`.
+and a crash-looping build is rolled back to `previous` by its own next boot. Linux workers take Android and Linux builds and can separately approve
+`device-host` for Linux apps (LLP 0037).
 Windows workers take Android and Windows builds and can separately approve
 `device-host` for Windows apps (LLP 0036). A client approved for `build`,
 `device-host` or `test` can update this machine's engine over an authenticated network connection

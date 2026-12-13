@@ -78,6 +78,7 @@ export function offerHostedApp(
         attempt: offer.attempt,
         bundleId: offer.bundleId,
         ...(offer.windowsExecutable ? { windowsExecutable: offer.windowsExecutable } : {}),
+        ...(offer.linuxExecutable ? { linuxExecutable: offer.linuxExecutable } : {}),
         mode: offer.mode,
         ...(offer.devClientScheme ? { devClientScheme: offer.devClientScheme } : {}),
         ...(offer.arguments ? { arguments: offer.arguments } : {}),
@@ -103,6 +104,7 @@ export function offerHostedApp(
             attempt: stored.attempt,
             bundleId: stored.bundleId,
             ...(stored.windowsExecutable ? { windowsExecutable: stored.windowsExecutable } : {}),
+            ...(stored.linuxExecutable ? { linuxExecutable: stored.linuxExecutable } : {}),
             mode: stored.mode,
             ...(stored.devClientScheme ? { devClientScheme: stored.devClientScheme } : {}),
             ...(stored.arguments ? { arguments: stored.arguments } : {}),
@@ -222,7 +224,7 @@ export async function chunkHostedApp(record: HostedAppRecord, params: unknown): 
 export async function handOverHostedApp(
   record: HostedAppRecord,
   bundle: string,
-  platform?: 'ios' | 'android' | 'macos' | 'windows',
+  platform?: 'ios' | 'android' | 'macos' | 'windows' | 'linux',
 ): Promise<{ files: number; bytes: number }> {
   const blobs = hostedAppBlobs(record.session);
   const apk = lstatSync(bundle).isFile();

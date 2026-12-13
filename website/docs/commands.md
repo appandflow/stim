@@ -215,12 +215,17 @@ Windows apps.
 stim linux
 stim linux --configuration Release
 stim linux --plan --json
+stim linux --remote ubuntu --remote-build ubuntu
+stim linux --remote auto --remote-build auto
 ```
 
 Builds, stages, and launches an owned Linux desktop app (Cargo, Meson, CMake, or
 explicit `linux.buildCommand` and `linux.executable` in `.stim.json`) under a
-per-workspace POSIX process-group supervisor. Run `stim guide linux` for the
-full configuration and containment reference.
+per-workspace POSIX process-group supervisor. Choose a [Linux worker](./remote-machines.md#linux-worker)
+for the build with `--remote-build` and for the app with `--remote`. Set
+`linux.remoteBuild` and `linux.remote` for project defaults. Use `stim status`
+to check the host, `stim logs --source client` for app output and `stim stop`
+to end the session before changing hosts.
 
 ### `reload`
 

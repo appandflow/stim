@@ -45,6 +45,7 @@ import {
   validRunId,
   hostedDesktop,
   parseHostedWindowsDevice,
+  parseHostedLinuxDevice,
   parseHostedMacosDevice,
   parseHostedPlatformDevice,
   hostedDeviceId,
@@ -57,6 +58,8 @@ import {
   readHostedDeviceLedger,
   readHostedWindowsApp,
   windowsAppState,
+  readHostedLinuxApp,
+  linuxAppState,
   readHostedMacosApp,
   macosAppState,
   readJsonObject,
@@ -203,6 +206,7 @@ const HOSTED_PLATFORM_CAPS = {
   ios: { setting: 'concurrency.maxIosDevices', label: 'iOS', noun: 'iOS simulator' },
   android: { setting: 'concurrency.maxAndroidDevices', label: 'Android', noun: 'Android emulator' },
   windows: { setting: 'concurrency.maxDevices', label: 'Windows', noun: 'Windows app' },
+  linux: { setting: 'concurrency.maxDevices', label: 'Linux', noun: 'Linux app' },
   macos: { setting: 'concurrency.maxMacosApps', label: 'macOS', noun: 'macOS app' },
 } as const;
 
@@ -410,7 +414,9 @@ export class DeviceHost {
     try {
       const max = getConcurrencyLimits({ env: this.options.env }).maxDevices;
       const cap =
-        request.platform === 'windows' ? 0 : getPlatformDeviceLimits({ env: this.options.env })[request.platform];
+        request.platform === 'windows' || request.platform === 'linux'
+          ? 0
+          : getPlatformDeviceLimits({ env: this.options.env })[request.platform];
       const counted = !hostedDesktop(request.platform) && (max > 0 || cap > 0);
       const recordsBefore = readHostedSessions();
       const result = await this.probe(client, {
@@ -440,7 +446,9 @@ export class DeviceHost {
           ? 'Hosted sessions are paused; resume with stim settings set server.devicesPaused false'
           : null) ??
         native.declined ??
-        (request.platform === 'windows' ? null : hostedMemoryRefusal(native.resources.memoryPressure));
+        (request.platform === 'windows' || request.platform === 'linux'
+          ? null
+          : hostedMemoryRefusal(native.resources.memoryPressure));
       if (request.platform === 'android' || hostedDesktop(request.platform)) {
         try {
           if (request.platform === 'android') reserveAndroidPort(records);
@@ -494,13 +502,15 @@ export class DeviceHost {
     if (!request)
       return refused(
         'bad-request',
-        'reserve needs an iOS, Android, macOS or Windows workspace, slot, attempt and valid optional selectors.',
+        'reserve needs an iOS, Android, macOS, Linux or Windows workspace, slot, attempt and valid optional selectors.',
       );
     let start: HostedDeviceSession | null = null;
     try {
       const max = getConcurrencyLimits({ env: this.options.env }).maxDevices;
       const cap =
-        request.platform === 'windows' ? 0 : getPlatformDeviceLimits({ env: this.options.env })[request.platform];
+        request.platform === 'windows' || request.platform === 'linux'
+          ? 0
+          : getPlatformDeviceLimits({ env: this.options.env })[request.platform];
       const recordsBefore = readHostedSessions();
       const candidate = await this.parkedCandidate(client, request, recordsBefore);
       if (this.closed || !this.options.allowed(client))
@@ -1297,7 +1307,8 @@ export class DeviceHost {
         throw new Error('The hosted Android device identity or running ABI changed.');
       return { platform: 'android', session: { ...record, device: record.device }, home, claim: owned.claim };
     }
-    if (record.platform === 'windows') throw new Error('Hosted Windows apps do not support view or control.');
+    if (record.platform === 'windows' || record.platform === 'linux')
+      throw new Error('Hosted Windows and Linux apps do not support view or control.');
     if (record.platform === 'macos') {
       if (!('macosVersion' in record.device) || record.device.appSlot !== record.appSlot)
         throw new Error('The device record no longer matches this session.');
@@ -1430,6 +1441,13 @@ export class DeviceHost {
     try {
       const record = this.appSession(client, offer);
       if (
+        (record.platform === 'linux') !== !!offer.linuxExecutable ||
+        (record.platform === 'linux' && (offer.mode !== 'release' || offer.devClientScheme !== undefined))
+      )
+        throw new Error(
+          'Only Linux sessions take a Linux executable, in release mode without a development client scheme.',
+        );
+      if (
         (record.platform === 'windows') !== !!offer.windowsExecutable ||
         (record.platform === 'windows' && (offer.mode !== 'release' || offer.devClientScheme !== undefined))
       )
@@ -1560,7 +1578,7 @@ export class DeviceHost {
       return refused('bad-request', 'App state requires a session and app attempt.');
     try {
       const record = this.appSession(client, params);
-      if (record.platform === 'windows') {
+      if (record.platform === 'windows' || record.platform === 'linux') {
         const owned = this.owned.get(record.id);
         if (
           record.state !== 'ready' ||
@@ -1569,8 +1587,12 @@ export class DeviceHost {
           owned.installing ||
           owned.installedAttempt !== params.attempt
         )
-          throw new Error('Windows app state requires the current installed attempt.');
-        const app = windowsAppState(readHostedWindowsApp(join(deviceHostArea(record.id), 'home')));
+          throw new Error('Desktop app state requires the current installed attempt.');
+        const home = join(deviceHostArea(record.id), 'home');
+        const app =
+          record.platform === 'windows'
+            ? windowsAppState(readHostedWindowsApp(home))
+            : linuxAppState(readHostedLinuxApp(home));
         return { result: { state: app?.state === 'running' || app?.state === 'stopped' ? app.state : 'unknown' } };
       }
       if (record.platform !== 'ios' && record.platform !== 'android')
@@ -1849,7 +1871,7 @@ export class DeviceHost {
   }
 
   private async startAgent(record: HostedDeviceSession): Promise<void> {
-    if (record.platform === 'windows') return;
+    if (record.platform === 'windows' || record.platform === 'linux') return;
     try {
       await this.options.agents.appRunning(record.id, record.platform);
     } catch (error) {
@@ -2966,7 +2988,10 @@ function ownsNoDevice(home: string, platform: HostedDeviceSession['platform'] | 
   if (!existsSync(join(home, 'hosted-device.json'))) return true;
   const device = readJsonObject(join(home, 'hosted-device.json'));
   return (
-    platform === undefined && (parseHostedMacosDevice(device) !== null || parseHostedWindowsDevice(device) !== null)
+    platform === undefined &&
+    (parseHostedMacosDevice(device) !== null ||
+      parseHostedWindowsDevice(device) !== null ||
+      parseHostedLinuxDevice(device) !== null)
   );
 }
 

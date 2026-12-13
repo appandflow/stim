@@ -10,6 +10,7 @@ import {
   hostedMacosAppSlot,
   isJsonObject,
   readDeviceHostMachines,
+  type HostedDevicePlatform,
   type DeviceHostMachineCredential,
 } from '@stim-cli/core/state';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
@@ -204,7 +205,7 @@ export async function call(
 export function hostedSession(
   host: HostConnection,
   value: Record<string, unknown>,
-  platform: 'ios' | 'android' | 'macos' | 'windows' = 'macos',
+  platform: HostedDevicePlatform = 'macos',
 ): HostedSession {
   if (typeof value.id !== 'string' || typeof value.state !== 'string' || value.platform !== platform) {
     throw new Error(`${host.machine} answered with a session that is not a hosted ${platform} session.`);
@@ -225,7 +226,7 @@ export async function attach(
   host: HostConnection,
   session: string,
   timeoutMs?: number,
-  platform: 'ios' | 'android' | 'macos' | 'windows' = 'macos',
+  platform: HostedDevicePlatform = 'macos',
 ): Promise<HostedSession> {
   return hostedSession(host, await call(host, 'device-host.attach', { session }, timeoutMs), platform);
 }
@@ -248,7 +249,7 @@ export function probeHostedSession(
     machine: string;
     session: string;
     device?: unknown;
-    platform?: 'ios' | 'android' | 'windows';
+    platform?: 'ios' | 'android' | 'windows' | 'linux';
     appAttempt?: string;
   },
   { timeoutMs = 3000, ttlMs = 10_000 }: ProbeOptions = {},
@@ -275,7 +276,7 @@ async function probeSession(
     machine: string;
     session: string;
     device?: unknown;
-    platform?: 'ios' | 'android' | 'windows';
+    platform?: 'ios' | 'android' | 'windows' | 'linux';
     appAttempt?: string;
   },
   timeoutMs: number,
@@ -294,7 +295,7 @@ async function probeSession(
             ? 'android'
             : 'ios'),
     );
-    if (session.state === 'ready' && placement.platform === 'windows') {
+    if (session.state === 'ready' && (placement.platform === 'windows' || placement.platform === 'linux')) {
       const result = await call(
         host,
         'device-host.app.state',
@@ -324,7 +325,7 @@ export async function settle(
   session: HostedSession,
   passing: string[],
   timeoutMs: number,
-  platform: 'ios' | 'android' | 'macos' | 'windows' = 'macos',
+  platform: HostedDevicePlatform = 'macos',
   signal?: AbortSignal,
 ): Promise<HostedSession> {
   const deadline = Date.now() + timeoutMs;

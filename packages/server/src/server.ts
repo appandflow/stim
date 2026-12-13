@@ -536,14 +536,17 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
       if (done) unsubscribe();
     });
-  const hostsDevices = options.hostsDevices ?? (process.platform === 'darwin' || process.platform === 'win32');
+  const deviceHostPlatform =
+    options.deviceHostPlatform ??
+    ((process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux') &&
+      process.platform);
   const frameLimits: FrameLimits = { ...DEFAULT_FRAME_LIMITS, ...options.frameLimits };
   let helperPath = options.frameHelper ?? null;
   let helperBuilding = false;
   let helperRetryAt = 0;
   const helperAbort = new AbortController();
   const buildHelper = () => {
-    if (!hostsDevices) return;
+    if (deviceHostPlatform !== 'darwin') return;
     helperBuilding = true;
     void (async () => {
       try {
@@ -1272,7 +1275,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       statusFeed,
       viewsOf,
       currentStatus,
-      hostsDevices,
+      deviceHostPlatform,
       frameHelper,
       get nativeViewerOpened() {
         return nativeViewerOpened;

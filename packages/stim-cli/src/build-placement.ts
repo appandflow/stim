@@ -178,7 +178,10 @@ export function buildPlacementSettings(selected: string): PlacementSetting[] {
   ];
 }
 
-export function resolveBuildPlacement(flag?: string): {
+export function resolveBuildPlacement(
+  flag?: string,
+  projectSetting?: unknown,
+): {
   selected: string;
   failure?: { code: string; message: string; remedy: string };
 } {
@@ -186,7 +189,7 @@ export function resolveBuildPlacement(flag?: string): {
   operationState(ambientContext()).buildMachineFlag = flag;
   let selected = 'auto';
   try {
-    selected = resolveBuildMachine(flag, ambientEnv().STIM_REMOTE_BUILD, remote?.build);
+    selected = resolveBuildMachine(flag, ambientEnv().STIM_REMOTE_BUILD, projectSetting ?? remote?.build);
     selected = requireConfiguredMachine(selected, remote?.machines);
     if (
       namedBuildMachine(selected) &&

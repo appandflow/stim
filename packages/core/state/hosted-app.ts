@@ -25,6 +25,7 @@ export interface HostedAppOffer {
   attempt: string;
   bundleId: string;
   windowsExecutable?: string;
+  linuxExecutable?: string;
   mode: 'development' | 'release' | 'process';
   /** @pattern ^[a-zA-Z][a-zA-Z0-9+.-]{0,127}$ */
   devClientScheme?: string;
@@ -148,12 +149,22 @@ export function parseHostedAppOffer(value: unknown): HostedAppOffer | null {
       !/^[^\\/:*?"<>|\p{Cc}]{1,251}\.exe$/iu.test(value.windowsExecutable))
   )
     return null;
+  if (
+    value.linuxExecutable !== undefined &&
+    (value.windowsExecutable !== undefined ||
+      typeof value.linuxExecutable !== 'string' ||
+      !/^[^\\/\p{Cc}]{1,255}$/u.test(value.linuxExecutable) ||
+      value.linuxExecutable === '.' ||
+      value.linuxExecutable === '..')
+  )
+    return null;
   if (value.arguments !== undefined && !validHostedAppArguments(value.arguments)) return null;
   return {
     session: value.session,
     attempt: value.attempt,
     bundleId: value.bundleId,
     ...(value.windowsExecutable ? { windowsExecutable: value.windowsExecutable } : {}),
+    ...(value.linuxExecutable ? { linuxExecutable: value.linuxExecutable } : {}),
     mode: value.mode,
     ...(typeof value.devClientScheme === 'string' ? { devClientScheme: value.devClientScheme } : {}),
     ...(Array.isArray(value.arguments) && value.arguments.length ? { arguments: value.arguments as string[] } : {}),
@@ -162,7 +173,11 @@ export function parseHostedAppOffer(value: unknown): HostedAppOffer | null {
 }
 
 /** Relative normalized paths, with no file or link as another entry's ancestor. */
-export function parseHostedAppManifest(value: unknown, windowsExecutable?: string): HostedAppFile[] | null {
+export function parseHostedAppManifest(
+  value: unknown,
+  windowsExecutable?: string,
+  linuxExecutable?: string,
+): HostedAppFile[] | null {
   if (!Array.isArray(value) || !value.length || value.length > 20000) return null;
   const files: HostedAppFile[] = [];
   const paths = new Set<string>();
@@ -200,7 +215,13 @@ export function parseHostedAppManifest(value: unknown, windowsExecutable?: strin
       ancestor = posix.dirname(ancestor);
     }
   }
-  if (windowsExecutable) {
+  if (linuxExecutable) {
+    if (
+      !files.some((file) => file.path === linuxExecutable && file.kind === 'exec') ||
+      files.some((file) => file.kind === 'link')
+    )
+      return null;
+  } else if (windowsExecutable) {
     if (
       !files.some((file) => file.path === windowsExecutable) ||
       files.some(
@@ -261,7 +282,11 @@ export function readHostedApp(session: string, attempt: string, workerHome?: str
   if (existsSync(manifest) && !validHostedAppBlob(manifest, record.manifest))
     throw new Error('The hosted app manifest differs from its digest.');
   const files = existsSync(manifest)
-    ? parseHostedAppManifest(JSON.parse(readFileSync(manifest, 'utf8')), record.windowsExecutable)
+    ? parseHostedAppManifest(
+        JSON.parse(readFileSync(manifest, 'utf8')),
+        record.windowsExecutable,
+        record.linuxExecutable,
+      )
     : [];
   if (!files || (!files.length && record.state !== 'receiving'))
     throw new Error('The hosted app manifest is missing or malformed.');

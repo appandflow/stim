@@ -242,7 +242,7 @@ test('automatic hosting considers only the remote machines this machine asked fo
   await inspectDeviceHostMachines({ fix: true }, fakeIo([notYet]).io, ['mini']);
   expect(await hostingMachines(() => status())).toEqual(['mini']);
   expect(await hostingMachines(() => null)).toEqual(['mini']);
-  expect(await hostingMachines(async () => status('linux'))).toEqual([]);
+  expect(await hostingMachines(async () => status('linux'))).toEqual(['mini']);
   expect(await hostingMachines(async () => status('windows'))).toEqual(['mini']);
   writeFileSync(getConfigPath(), JSON.stringify({ remote: { machines: 'mini' } }));
   expect(await hostingMachines(() => status())).toBeNull();

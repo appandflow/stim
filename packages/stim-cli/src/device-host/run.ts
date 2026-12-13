@@ -13,12 +13,27 @@ import { runHostedDevice } from './worker.ts';
 import { hostedAppState } from './app-state.ts';
 import { runHostedAndroidDevice } from './android.ts';
 import type { HostedAndroidReverses } from './android-app.ts';
-import { runHostedWindowsApp } from './windows.ts';
+import { runHostedDesktopApp } from './desktop.ts';
 import { runHostedMacosApp } from './macos.ts';
 import { inspectHostedDevice } from './offer.ts';
 import { androidImageInstallPolicy, ensureSystemImage } from '../devices/android-image.ts';
 import { loadConfig } from '../workspace/config.ts';
 import { countLiveOwnedDevicesByPlatform, type DeviceCountExclusion } from '../engine/device-capacity.ts';
+
+function readExclusions(exclude: unknown): DeviceCountExclusion[] | undefined {
+  if (exclude === undefined) return undefined;
+  if (
+    !Array.isArray(exclude) ||
+    exclude.some(
+      (device) =>
+        !isJsonObject(device) ||
+        (device.platform !== 'ios' && device.platform !== 'android') ||
+        (device.key !== undefined && typeof device.key !== 'string'),
+    )
+  )
+    throw new Error('Invalid hosted device exclusions.');
+  return exclude;
+}
 
 async function main(): Promise<void> {
   const chunks: Buffer[] = [];
@@ -50,20 +65,7 @@ async function main(): Promise<void> {
     ].includes(String(input.mode))
   )
     throw new Error('Invalid hosted worker request.');
-  let exclude: DeviceCountExclusion[] | undefined;
-  if (input.exclude !== undefined) {
-    if (
-      !Array.isArray(input.exclude) ||
-      input.exclude.some(
-        (device) =>
-          !isJsonObject(device) ||
-          (device.platform !== 'ios' && device.platform !== 'android') ||
-          (device.key !== undefined && typeof device.key !== 'string'),
-      )
-    )
-      throw new Error('Invalid hosted device exclusions.');
-    exclude = input.exclude as DeviceCountExclusion[];
-  }
+  const exclude = readExclusions(input.exclude);
   if (input.mode === 'runtime') {
     if (typeof input.runtime !== 'string' || !/^(?:iOS )?\d+\.\d+(?:\.\d+)?$/.test(input.runtime))
       throw new Error('Invalid iOS runtime version.');
@@ -95,7 +97,8 @@ async function main(): Promise<void> {
     );
     return;
   }
-  if (input.platform === 'windows' ? process.platform !== 'win32' : process.platform !== 'darwin') {
+  const requiredOS = input.platform === 'windows' ? 'win32' : input.platform === 'linux' ? 'linux' : 'darwin';
+  if (process.platform !== requiredOS) {
     process.stdout.write(
       `${JSON.stringify({ state: input.mode === 'prepare' ? 'stopped' : 'unknown', device: null, notice: 'The worker OS does not support this hosted platform.' })}\n`,
     );
@@ -139,14 +142,15 @@ async function main(): Promise<void> {
       throw new Error('Invalid hosted Android reverse ports request.');
     reverses = { add, removed };
   }
-  if (input.platform === 'windows') {
+  if (input.platform === 'windows' || input.platform === 'linux') {
     if (
       !hostedMacosAppSlot(input.appSlot) ||
       typeof input.session !== 'string' ||
       (input.mode !== 'prepare' && input.mode !== 'stop' && input.mode !== 'install')
     )
-      throw new Error('Invalid Windows session request.');
-    const result = await runHostedWindowsApp(
+      throw new Error('Invalid desktop session request.');
+    const result = await runHostedDesktopApp(
+      input.platform,
       input.mode,
       process.env.STIM_HOME,
       input.session,

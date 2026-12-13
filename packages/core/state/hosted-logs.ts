@@ -40,7 +40,7 @@ export function parseHostedLogsCursor(value: unknown): HostedLogsCursor | null {
   return cursor;
 }
 
-export function hostedMacosLogsDir(home: string, platform: 'macos' | 'windows' = 'macos'): string | null {
+export function hostedMacosLogsDir(home: string, platform: 'macos' | 'windows' | 'linux' = 'macos'): string | null {
   try {
     return join(home, 'workspaces', workspaceName(realpathSync(join(home, `${platform}-app`))), 'logs');
   } catch {

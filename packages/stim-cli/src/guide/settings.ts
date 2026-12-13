@@ -655,19 +655,15 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         macos.remote ("local", "auto", "remote", "remote-only",
                         or a paired machine name; no "eas" or "proxy"). See
                         stim guide windows.
-  linux.product         display name of the owned Linux desktop app built and
-                        staged by stim linux; defaults to the detected target
-                        or executable name
-  linux.buildCommand    explicit build command string for stim linux when not
-                        using auto-detected Cargo, Meson, or CMake defaults
-  linux.executable      path relative to the project root of the built Linux
-                        executable staged by stim linux; requires
-                        linux.buildCommand
-  linux.arguments       string array passed directly to the Linux executable
-  linux.remote          where stim linux launches the app, with the words of
-                        macos.remote ("local", "auto", "remote", "remote-only",
-                        or a paired machine name; no "eas" or "proxy"). See
-                        stim guide linux.
+  linux.product         Linux app target. Defaults to the detected target or
+                        executable name.
+  linux.buildCommand    custom build command in place of Cargo, Meson or CMake
+  linux.executable      project-relative executable. Set with linux.buildCommand.
+  linux.arguments       string array passed to the Linux app
+  linux.remoteBuild     build placement. Overrides remote.build. STIM_REMOTE_BUILD
+                        and --remote-build take precedence.
+  linux.remote          app host. Both placements accept local, auto, remote,
+                        remote-only or a paired machine. See stim guide linux.
   test.remote           where stim test runs a command, with the words of
                         macos.remote: "auto", the default, here unless every
                         concurrency.maxTests slot is taken or the load per
@@ -1588,7 +1584,7 @@ server.acceptClientBuilds is true. A worker on an older peer is refused with
 peer-too-old, whose message names the update.
 
 \`remote.build\` (machine scope, default auto) selects placement for
-\`ios\`, \`android\` and \`macos\`. \`--remote-build <local|auto|remote|remote-only|name>\`
+\`ios\`, \`android\`, \`macos\`, \`windows\` and \`linux\`. \`--remote-build <local|auto|remote|remote-only|name>\`
 overrides STIM_REMOTE_BUILD, which overrides the setting. A blank environment
 value is unset. \`doctor\` flags an invalid value in the machine config or in
 STIM_REMOTE_BUILD before a build refuses on it. Trimmed placement words are case-insensitive. Machine names match
