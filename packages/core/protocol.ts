@@ -2,6 +2,7 @@ import type {
   BuildPlanPayload,
   MacosBuildPlanPayload,
   WindowsPlanReport,
+  LinuxPlanReport,
   BuildHistoryEntry,
   HostedDeviceRequest,
   HostedDeviceOfferRequest,
@@ -2697,9 +2698,9 @@ export interface Methods {
   'desktop.plan.get': {
     params: { cwd: PathText; request?: PlanRequestId } & (
       | { platform: 'ios' | 'android'; slot?: SlotName }
-      | { platform: 'macos' | 'windows' }
+      | { platform: 'macos' | 'windows' | 'linux' }
     );
-    result: BuildPlanPayload | MacosBuildPlanPayload | WindowsPlanReport | DesktopPlanRefusal;
+    result: BuildPlanPayload | MacosBuildPlanPayload | WindowsPlanReport | LinuxPlanReport | DesktopPlanRefusal;
   };
   'desktop.plan.cancel': {
     params: { request: PlanRequestId };
@@ -3305,7 +3306,7 @@ export type PlatformRunOptions =
       deviceProfile?: string;
     })
   | {
-      platform: 'macos' | 'windows';
+      platform: 'macos' | 'windows' | 'linux';
       /**
        * @minLength 1
        * @maxLength 1024

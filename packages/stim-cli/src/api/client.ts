@@ -47,6 +47,8 @@ import { runAndroidOperation } from '../commands/android.ts';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { runIosOperation } from '../commands/ios.ts';
 import { buildMacosOperation } from '../commands/macos-build.ts';
+import { runLinux } from '../commands/linux.ts';
+import { planLinux } from '../linux/plan.ts';
 import { runWindows } from '../commands/windows.ts';
 import { planWindows } from '../windows/plan.ts';
 import { runMacos } from '../commands/macos.ts';
@@ -325,10 +327,11 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
     plan: ({ signal, ...request }: StimPlanOptions) =>
       report('plan', signal, (context) => {
         const task = Promise.resolve().then(async () => {
-          if (request.platform === 'macos' || request.platform === 'windows') {
+          if (request.platform === 'macos' || request.platform === 'windows' || request.platform === 'linux') {
             try {
-              if (request.platform === 'windows') {
-                const { platform, product, configuration, buildMachine, remote } = await planWindows(
+              if (request.platform !== 'macos') {
+                const plan = request.platform === 'linux' ? planLinux : planWindows;
+                const { platform, product, configuration, buildMachine, remote } = await plan(
                   context,
                   context.projectRoot,
                 );
@@ -357,9 +360,11 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
               const remedy =
                 cause instanceof Error && 'remedy' in cause && typeof cause.remedy === 'string'
                   ? cause.remedy
-                  : request.platform === 'windows'
-                    ? 'Check the Windows project settings with stim windows --plan.'
-                    : 'Check the macOS project settings in stim guide macos.';
+                  : request.platform === 'linux'
+                    ? 'Check the Linux project settings with stim linux --plan.'
+                    : request.platform === 'windows'
+                      ? 'Check the Windows project settings with stim windows --plan.'
+                      : 'Check the macOS project settings in stim guide macos.';
               throw new StimError({
                 code,
                 message: cause instanceof Error ? cause.message : String(cause),
@@ -370,8 +375,8 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
           if (request.platform !== 'ios' && request.platform !== 'android')
             throw new StimError({
               code: 'STIM_BAD_ARG',
-              message: 'platform must be ios, android, macos or windows.',
-              remedy: 'Pass platform ios, android, macos or windows.',
+              message: 'platform must be ios, android, macos, windows or linux.',
+              remedy: 'Pass platform ios, android, macos, windows or linux.',
             });
           const selectors = { slot: validateDeviceSlot(request.slot) };
           const result = await (
@@ -1116,8 +1121,10 @@ async function run(
         },
       };
     }
-    case 'windows': {
-      const record = await runWindows(
+    case 'windows':
+    case 'linux': {
+      const runApp = options.platform === 'linux' ? runLinux : runWindows;
+      const record = await runApp(
         context,
         root,
         note(context),
@@ -1126,7 +1133,7 @@ async function run(
         options.configuration,
       );
       return {
-        platform: 'windows',
+        platform: options.platform,
         facts: {
           product: record.product,
           appDir: record.appDir,
@@ -1148,7 +1155,7 @@ async function run(
       throw new StimError({
         code: 'STIM_BAD_ARG',
         message: 'Unknown Stim platform.',
-        remedy: 'Pass platform ios, android, macos, windows or web.',
+        remedy: 'Pass platform ios, android, macos, windows, linux or web.',
       });
   }
 }

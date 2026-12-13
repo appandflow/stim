@@ -9,7 +9,7 @@ export { applyKeyedDelta } from './state/keyed-delta.ts';
 export { statusViews } from './state/status-views.ts';
 
 export type PhonePlatform = Wire.BuildPlanParams['platform'];
-export type PhoneDevicePlatform = Wire.Platform;
+export type PhoneDevicePlatform = Wire.Platform | 'linux';
 export type PhoneReloadPlatform = Wire.ReloadPlatform;
 /**
  * What a protocol 2 pairing QR code carries, as JSON with `v: 2`; readers ignore other fields. `fingerprint` is
@@ -628,6 +628,7 @@ export type {
   PhoneWebBrowserState as WebBrowserState,
   PhoneMacosAppState as MacosAppState,
   PhoneWindowsAppState as WindowsAppState,
+  PhoneLinuxAppState as LinuxAppState,
   PhoneEnvironmentState as EnvironmentState,
   PhoneAgentSession as AgentSession,
   PhoneEndedAgentSession as EndedAgentSession,

@@ -21,6 +21,10 @@ public enum PhysicalScreen: Equatable, Sendable {
 
   /// `now` decides an expired lease before `stim status` drops the device.
   public init(device: DeviceRef, link: ServerLink, now: Date) {
+    if case .linux = device {
+      self = .message("Live view is unavailable for Linux apps.")
+      return
+    }
     if case .windows = device {
       guard device.isRunning else {
         self = .message("Windows app: \(device.state)")
@@ -99,6 +103,9 @@ public enum PhysicalScreen: Equatable, Sendable {
   /// machine. A remedy would be a command for that machine, so none is offered.
   public init(pairedDevice device: DeviceRef, server: String, link: ServerLink, now: Date) {
     switch device {
+    case .linux:
+      self = .message("Live view is unavailable for Linux apps.")
+      return
     case .windows where !device.isRunning:
       self = .message("Windows app: \(device.state)")
       return

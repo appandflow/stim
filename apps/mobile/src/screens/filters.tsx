@@ -31,7 +31,7 @@ import {
 import { platformName } from '@/lib/workspaces';
 import type { DevicePlatform } from '@/protocol/types';
 
-const PLATFORMS: DevicePlatform[] = ['ios', 'android', 'web', 'macos', 'windows'];
+const PLATFORMS: DevicePlatform[] = ['ios', 'android', 'web', 'macos', 'windows', 'linux'];
 
 const toggled = <T extends string>(list: T[], value: T) =>
   list.includes(value) ? list.filter((v) => v !== value) : [...list, value];

@@ -38,7 +38,11 @@ public struct DeviceTileStatus: Equatable, Sendable {
     platform: String, hostedMachine: String?, state: String, isRunning: Bool, isPhysical: Bool = false, canControl: Bool,
     building: Bool
   ) {
-    let noun = ["android": "emulator", "macos": "app", "windows": "app", "web": "page"][platform] ?? "simulator"
+    if platform == "linux", isRunning {
+      self.init(.live, message: "Running. Live view is unavailable for Linux apps.")
+      return
+    }
+    let noun = ["android": "emulator", "macos": "app", "windows": "app", "linux": "app", "web": "page"][platform] ?? "simulator"
     if let machine = hostedMachine {
       let name = machineName(machine)
       switch state {

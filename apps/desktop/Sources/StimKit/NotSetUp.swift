@@ -24,7 +24,8 @@ public func notSetUpApps(
     let path = relative.map { worktree.path + "/" + $0 } ?? worktree.path
     let platforms = Set((apps[path]?.platforms ?? []) + (env.runPlatforms.isEmpty ? ["ios", "android"] : env.runPlatforms))
     apps[path] = NotSetUpApp(
-      path: path, label: relative, platforms: ["ios", "android", "macos", "windows", "web"].filter { platforms.contains($0) })
+      path: path, label: relative,
+      platforms: ["ios", "android", "macos", "windows", "linux", "web"].filter { platforms.contains($0) })
   }
   if apps.isEmpty { return [NotSetUpApp(path: worktree.path, label: nil, platforms: ["ios", "android"])] }
   return apps.values.sorted { ($0.label ?? "") < ($1.label ?? "") }

@@ -2,6 +2,8 @@
 
 ## Removed (breaking)
 
+- **stim 6 adds `linux` to the platform, plan and run result unions in `stim` and `stim/ci`.** Exhaustive switches over `StimPlatform`, `StimPlanOptions`, `StimPlan`, `PlatformRunOptions` and `StimRunResult` must handle Linux builds and apps. [#7324](https://github.com/appandflow/stim/issues/7324)
+
 - **stim 5 adds `windows-window` to the host capability union.** Callers that switch exhaustively over the capabilities in `HelloHost` must handle live Windows app windows. [#7320](https://github.com/appandflow/stim/issues/7320)
 
 - **stim 4: added `'windows'` to the `stim` and `stim/ci` platform, plan, and run result unions.** `StimPlatform`, `StimPlanOptions`, `StimPlan`, `PlatformRunOptions`, and `StimRunResult` now include the `'windows'` branch (`WindowsPlanReport` and `WindowsBuild`), so exhaustive switches over those unions must handle `'windows'`. [#7319](https://github.com/appandflow/stim/issues/7319)

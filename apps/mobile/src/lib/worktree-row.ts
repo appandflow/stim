@@ -6,7 +6,7 @@ import type { HomeItem } from '@/lib/home';
 import { rowHosts, rowProblems, rowStatus, type RowHosts, type RowProblem, type RowStatus } from '@/lib/home-list';
 import { worktreePage } from '@/lib/worktree-page';
 import { gitChip } from '@/lib/workspace-view';
-import { devicesOf, isActive, platformName, runningBuild, visibleDevices } from '@/lib/workspaces';
+import { isDesktopPlatform, devicesOf, isActive, platformName, runningBuild, visibleDevices } from '@/lib/workspaces';
 import type { AgentSession, DevicePlatform, EnvironmentState } from '@/protocol/types';
 
 export interface PlatformState {
@@ -14,7 +14,7 @@ export interface PlatformState {
   kind: 'building' | 'failed' | 'running' | 'idle';
 }
 
-const PLATFORM_ORDER: DevicePlatform[] = ['ios', 'android', 'macos', 'windows', 'web'];
+const PLATFORM_ORDER: DevicePlatform[] = ['ios', 'android', 'macos', 'windows', 'linux', 'web'];
 
 const KIND_RANK: Record<PlatformState['kind'], number> = {
   failed: 0,
@@ -48,12 +48,12 @@ export function platformStates(env: EnvironmentState, now: number): PlatformStat
     const state = (kind: PlatformState['kind']): PlatformState[] => [{ platform, kind }];
     if (
       build?.platform === platform ||
-      (!env.pathMissing && (platform === 'macos' || platform === 'windows') && env[platform]?.build.state === 'running')
+      (!env.pathMissing && isDesktopPlatform(platform) && env[platform]?.build.state === 'running')
     )
       return state('building');
     let failed: boolean;
     let failedAt: string | null | undefined;
-    if (platform === 'macos' || platform === 'windows') {
+    if (isDesktopPlatform(platform)) {
       failed = env[platform]?.build.state === 'failed';
       failedAt = env[platform]?.build.finishedAt ?? env[platform]?.build.startedAt;
     } else if (platform === 'web') {

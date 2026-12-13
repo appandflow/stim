@@ -31,7 +31,7 @@ struct BuildsView: View {
             title: filter == LedgerFilter() ? "No Builds Yet" : "Nothing Matches",
             message: filter == LedgerFilter()
               ? (history.loaded
-                ? "Every iOS, Android, macOS and Windows build Stim runs is recorded here, even after its workspace is removed."
+                ? "Every iOS, Android, macOS, Windows and Linux build Stim runs is recorded here, even after its workspace is removed."
                 : "Loading\u{2026}")
               : "No recorded build matches these filters."
           )
@@ -110,6 +110,7 @@ struct BuildsView: View {
     case "android": return "Android"
     case "macos": return "macOS"
     case "windows": return "Windows"
+    case "linux": return "Linux"
     default: return platform
     }
   }

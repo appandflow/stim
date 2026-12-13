@@ -7,7 +7,14 @@ import {
   workspaceUsage,
   type Usage,
 } from '@/lib/workspace-view';
-import { orderDevices, platformName, visibleDevices, type DeviceRef } from '@/lib/workspaces';
+import {
+  isDesktopPlatform,
+  type DesktopPlatform,
+  orderDevices,
+  platformName,
+  visibleDevices,
+  type DeviceRef,
+} from '@/lib/workspaces';
 import type {
   AgentSession,
   DevicePlatform,
@@ -23,7 +30,7 @@ export interface WorktreeEntry {
   platform: DevicePlatform;
 }
 
-const PLATFORMS: DevicePlatform[] = ['ios', 'android', 'macos', 'windows', 'web'];
+const PLATFORMS: DevicePlatform[] = ['ios', 'android', 'macos', 'windows', 'linux', 'web'];
 
 export function worktreeApps(path: string, environments: EnvironmentState[]): EnvironmentState[] {
   const selected = environments.find((env) => env.path === path);
@@ -106,10 +113,12 @@ export function buildEntries(apps: EnvironmentState[], tabs = false) {
         (platform): platform is Platform => platform === 'ios' || platform === 'android',
       );
       const windows = env.windows || (tabs && (env.build?.platform === 'windows' || env.builds?.windows?.length));
-      const platforms: (Platform | 'macos' | 'windows')[] = [
-        ...(tabs && !env.macos && !windows ? ['ios' as const, 'android' as const] : native),
+      const linux = env.linux || (tabs && (env.build?.platform === 'linux' || env.builds?.linux?.length));
+      const platforms: (Platform | DesktopPlatform)[] = [
+        ...(tabs && !env.macos && !windows && !linux ? ['ios' as const, 'android' as const] : native),
         ...(env.macos ? ['macos' as const] : []),
         ...(windows ? ['windows' as const] : []),
+        ...(linux ? ['linux' as const] : []),
       ];
       return platforms.map((platform) => ({ path: env.path, platform, env }));
     })
@@ -117,7 +126,10 @@ export function buildEntries(apps: EnvironmentState[], tabs = false) {
 }
 
 export function hasBuildTabs(apps: EnvironmentState[]) {
-  return apps.length > 1 || (apps.some((env) => env.macos || env.windows) && buildEntries(apps, true).length > 1);
+  return (
+    apps.length > 1 ||
+    (apps.some((env) => env.macos || env.windows || env.linux) && buildEntries(apps, true).length > 1)
+  );
 }
 
 export function worktreeDevices(apps: EnvironmentState[], now: number) {
@@ -125,8 +137,7 @@ export function worktreeDevices(apps: EnvironmentState[], now: number) {
   for (const env of apps) {
     const devices = orderDevices(visibleDevices(env));
     const stopped = workspaceStage(env, now).kind === 'stopped';
-    for (const device of devices)
-      if (!stopped || device.platform === 'macos' || device.platform === 'windows') owners.set(device, env);
+    for (const device of devices) if (!stopped || isDesktopPlatform(device.platform)) owners.set(device, env);
   }
   return orderDevices([...owners.keys()]).map((device) => ({
     device,

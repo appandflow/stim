@@ -204,26 +204,26 @@ import Testing
     #expect(plan.bundleId == "com.example.app" && plan.buildPlacement?.preference == "local")
   }
 
-  @Test func windowsBuildUsesItsOwnHistoryAndRemotePlan() throws {
+  @Test(arguments: ["windows", "linux"]) func desktopBuildUsesItsOwnHistoryAndRemotePlan(platform: String) throws {
     let workspace = try decode(
       Workspace.self,
       """
-      {"path":"/w","live":false,"warnings":[],"builds":{"windows":[
-        {"platform":"windows","status":"ok","cacheHit":false,"cacheSkipped":true,"offloadedTo":"worker:7443",
+      {"path":"/w","live":false,"warnings":[],"builds":{"\(platform)":[
+        {"platform":"\(platform)","status":"ok","cacheHit":false,"cacheSkipped":true,"offloadedTo":"worker:7443",
          "startedAt":"2026-12-12T12:00:00Z","result":"succeeded","slot":"default","configuration":"Release","phases":{"compile":4000}}]}}
       """)
-    let history = try #require(workspace.builds?.builds(for: "windows"))
-    let run = try #require(BuildRun.runs(platform: "windows", running: nil, history: history, last: nil).first)
-    #expect(workspace.supportedPlatforms == ["windows"])
+    let history = try #require(workspace.builds?.builds(for: platform))
+    let run = try #require(BuildRun.runs(platform: platform, running: nil, history: history, last: nil).first)
+    #expect(workspace.supportedPlatforms == [platform])
     #expect(run.summary == "Built on worker")
     #expect(run.pillLabel == "Succeeded" && run.tone == .success && run.configurationLabel == "Release")
     let plan = try decode(
       BuildPlan.self,
       """
-      {"platform":"windows","product":"Notes","configuration":"Debug","buildMachine":"auto",
+      {"platform":"\(platform)","product":"Notes","configuration":"Debug","buildMachine":"auto",
        "remote":"worker","cacheHit":false,"cacheSkipped":true,"basis":0}
       """)
-    #expect(plan.nextBuild == "Windows Debug build" && plan.detail?.contains("worker") == true)
+    #expect(plan.nextBuild == "\(platform.capitalized) Debug build" && plan.detail?.contains("worker") == true)
   }
 
   @Test func windowsTilesRespectTheirOwningServerControlGrant() throws {
@@ -251,6 +251,30 @@ import Testing
     workspace.windows?.state = "stopped"
     workspace.windows?.build.state = "running"
     #expect(workspace.platformStates(now: Date()).first?.kind == .building)
+  }
+
+  @Test func linuxTilesKeepTheirHostWithoutOfferingLiveViewOrControl() throws {
+    var workspace = try decode(
+      Workspace.self,
+      """
+      {"path":"/w","live":false,"warnings":[],"linux":{"launchId":"launch","product":"Notes","state":"running",
+       "host":{"machine":"worker:7443","session":"session","appSlot":1,"appAttempt":"attempt"},
+       "build":{"state":"ok","startedAt":"2026-12-12T12:00:00Z"}}}
+      """)
+    let hosted = try #require(workspace.devices.first)
+    #expect(workspace.isActive && hosted.isRunning && hosted.id == "linux:hosted:session")
+    #expect(workspace.runCommand(platform: "linux").arguments == ["linux", "--remote", "worker:7443"])
+    #expect(workspace.platformStates(now: Date()).first?.kind == .running)
+    workspace.linux?.host = nil
+    let local = try #require(workspace.devices.first)
+    #expect(local.id == "linux:local" && local.label == "Notes")
+    for owned in [OwnedDevice(owner: .paired("worker"), ref: local), OwnedDevice(owner: .local, ref: hosted)] {
+      let control = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
+      #expect(!owned.offersControl(link: control, now: Date()))
+      let status = DeviceTileStatus(device: owned.ref, canControl: true, building: false)
+      #expect(status.phase == .live && status.headerAction == nil && status.message != nil)
+    }
+    #expect(stopCommand(for: hosted, cwd: workspace.path).arguments == ["stop"])
   }
 
   @Test func macosPlanDoesNotClaimAColdBuildOrCacheMiss() throws {

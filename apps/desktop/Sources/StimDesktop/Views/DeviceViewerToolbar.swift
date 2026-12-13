@@ -158,6 +158,7 @@ struct DeviceViewerToolbar: View {
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"
     case .windows: return "Windows app"
+    case .linux: return "Linux app"
     }
   }
 

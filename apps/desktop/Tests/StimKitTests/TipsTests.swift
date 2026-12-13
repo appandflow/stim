@@ -68,6 +68,7 @@ struct TipsTests {
     inputs.hasEASProject = true
     inputs.hasMacosTarget = true
     inputs.hasWindowsTarget = true
+    inputs.hasLinuxTarget = true
     inputs.archived = [try archive("a")]
     inputs.serverRunning = true
     inputs.now = now
@@ -86,6 +87,7 @@ struct TipsTests {
       case .hostedSimulators: negative.machines = ["mini"]
       case .easProfile: negative.hasEASProject = false
       case .windows: negative.hasWindowsTarget = false
+      case .linux: negative.hasLinuxTarget = false
       case .macos:
         negative.workspaces = [
           try workspace(
@@ -263,6 +265,7 @@ struct TipsTests {
     inputs.hasEASProject = true
     inputs.hasMacosTarget = true
     inputs.hasWindowsTarget = true
+    inputs.hasLinuxTarget = true
     inputs.archived = [try archive("a")]
     inputs.serverRunning = true
     inputs.now = now

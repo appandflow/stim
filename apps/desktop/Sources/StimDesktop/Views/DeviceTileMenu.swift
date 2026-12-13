@@ -15,7 +15,7 @@ struct DeviceTileMenu: View {
   static func applies(to device: DeviceRef, owner: ServerOwner) -> Bool {
     if device.isPhysical || !owner.isLocal { return false }
     switch device {
-    case .ios, .android, .macos, .windows: return true
+    case .ios, .android, .macos, .windows, .linux: return true
     case .remote, .web: return false
     }
   }
@@ -67,7 +67,11 @@ struct DeviceTileMenuItems: View {
       }
       .disabled(
         !(device.isRunning || device.state == "orphaned" || device.hostedMachine != nil && device.state != "stopped") || busy)
-      if device.desktopBuild != nil, let choice {
+      if case .linux = device {
+        if let openBuildLogs {
+          Button("Build Logs", systemImage: "doc.text.magnifyingglass", action: openBuildLogs)
+        }
+      } else if device.desktopBuild != nil, let choice {
         MacosWindowItems(
           choice: choice, hosted: device.hostedMachine != nil || device.platform == "windows", openBuildLogs: openBuildLogs)
       }
@@ -109,7 +113,7 @@ extension DeviceRef {
   var canShare: Bool {
     switch self {
     case .ios, .android: isRunning && !isPhysical && hostedMachine == nil
-    case .remote, .web, .macos, .windows: false
+    case .remote, .web, .macos, .windows, .linux: false
     }
   }
 }

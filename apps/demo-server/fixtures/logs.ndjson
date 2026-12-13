@@ -25,3 +25,5 @@
 {"ts":1790310149012,"src":"client","level":"info","event":"client_log","msg":"[search] 5 results","workspace":"/Users/demo/Developer/habitat-app/.worktrees/search-screen"}
 {"ts":1790310219012,"src":"metro","level":"info","event":"expo_stdout","raw":true,"msg":"Android Bundled 3120ms index.ts (1301 modules)","workspace":"/Users/demo/Developer/habitat-app/.worktrees/search-screen"}
 {"ts":1790310009012,"src":"build","level":"error","event":"build_failed","platform":"ios","slot":"default","msg":"No provisioning profile found for com.example.habitat.","workspace":"/Users/demo/Developer/habitat-app/.worktrees/update-expo-sdk"}
+{"ts":1790310123000,"src":"build","level":"info","platform":"linux","slot":"default","msg":"Compiling Notes","workspace":"/Users/demo/Developer/notes-app/.worktrees/sync-folders"}
+{"ts":1790310141000,"src":"client","level":"info","platform":"linux","slot":"default","msg":"Notes is ready","workspace":"/Users/demo/Developer/notes-app/.worktrees/sync-folders"}

@@ -46,7 +46,7 @@ extension Workspace {
     switch device {
     case .ios(_, let d): reported = d.physical ? nil : d.appPresence
     case .android(_, let d): reported = d.physical ? nil : d.appPresence
-    case .web, .remote, .macos, .windows: reported = nil
+    case .web, .remote, .macos, .windows, .linux: reported = nil
     }
     switch reported {
     case "none": return AppPresence.none
@@ -130,7 +130,7 @@ extension DeviceRef {
     switch self {
     case .ios(_, let d): return d.disk?.bytes
     case .android(_, let d): return d.disk?.bytes
-    case .remote, .web, .macos, .windows: return nil
+    case .remote, .web, .macos, .windows, .linux: return nil
     }
   }
 }
@@ -166,7 +166,7 @@ extension Workspace {
     case .ios: kind = .simulator
     case .android: kind = .emulator
     case .web: kind = .browser
-    case .remote, .macos, .windows: return nil
+    case .remote, .macos, .windows, .linux: return nil
     }
     return machine?.owners(of: path).first { $0.kind == kind && ($0.slot ?? DeviceRef.defaultSlot) == device.slot }
   }

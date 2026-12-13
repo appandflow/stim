@@ -52,11 +52,11 @@ struct BuildSheet: View {
 
   private var app: Workspace { page?.apps.first { $0.path == selectedEntry.path } ?? env }
   private var platform: String { page == nil ? nativePlatform : selectedEntry.platform }
-  private var isDesktop: Bool { platform == "macos" || platform == "windows" }
+  private var isDesktop: Bool { ["macos", "windows", "linux"].contains(platform) }
 
   private var running: Build? { app.build.flatMap { $0.isRunning ? $0 : nil } }
   private var platforms: [String] {
-    ["ios", "android", "macos", "windows"].filter {
+    ["ios", "android", "macos", "windows", "linux"].filter {
       app.runPlatforms.contains($0) || running?.platform == $0 || !history($0).isEmpty || $0 == platform
     }
   }
@@ -113,7 +113,8 @@ struct BuildSheet: View {
             workspace: app.path, builds: [platform: buildKey],
             finishedAt: finishedAt.map { [platform: $0] } ?? [:])
         } else {
-          checks.cancel(workspace: app.path, platforms: page == nil ? ["ios", "android", "macos", "windows"] : [platform])
+          checks.cancel(
+            workspace: app.path, platforms: page == nil ? ["ios", "android", "macos", "windows", "linux"] : [platform])
         }
         try? await Task.sleep(for: .seconds(30))
       }
@@ -466,7 +467,7 @@ private struct BuildRunDetail: View {
     }
     if run.slot != DeviceRef.defaultSlot { parts.append("slot \(run.slot)") }
     if let configuration = run.configurationLabel { parts.append(configuration) }
-    if run.isDesktop, let product = run.platform == "windows" ? env.windows?.product : env.macos?.product {
+    if run.isDesktop, let product = env.devices.first(where: { $0.platform == run.platform })?.desktopProduct {
       parts.append(product)
     }
     if let fingerprint = run.last?.fingerprint { parts.append("fingerprint \(fingerprint.prefix(8))") }

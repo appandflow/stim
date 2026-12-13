@@ -86,6 +86,9 @@ import {
 } from '@/lib/workspace-view';
 import { workspaceTitleAt } from '@/lib/workspace-names';
 import {
+  DESKTOP_PLATFORMS,
+  isDesktopPlatform,
+  type DesktopPlatform,
   deviceWarnings,
   deviceKey,
   devicesOf,
@@ -142,13 +145,13 @@ function ArchivedDetail({ archive: id }: { archive: string }) {
   const { env } = page;
   const lines = Object.keys(env.lastBuilds ?? {})
     .filter(
-      (platform): platform is Platform | 'windows' =>
-        platform === 'ios' || platform === 'android' || platform === 'windows',
+      (platform): platform is Platform | 'windows' | 'linux' =>
+        platform === 'ios' || platform === 'android' || platform === 'windows' || platform === 'linux',
     )
     .map((platform) => buildLine(platform, env.lastBuilds?.[platform], undefined));
   const open = (
     pathname: '/mac/[id]/resources' | '/mac/[id]/build' | '/mac/[id]/work' | '/mac/[id]/logs',
-    platform?: Platform | 'windows',
+    platform?: Platform | 'windows' | 'linux',
   ) =>
     router.push({
       pathname,
@@ -315,9 +318,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
             entries
               .filter((entry) => entry.path === app.path)
               .flatMap((entry) =>
-                entry.platform === 'macos' || entry.platform === 'windows'
-                  ? []
-                  : [[entry.platform, planKey(app.lastBuilds?.[entry.platform])]],
+                isDesktopPlatform(entry.platform) ? [] : [[entry.platform, planKey(app.lastBuilds?.[entry.platform])]],
               ),
           ),
           building: runningBuild(app) !== null,
@@ -377,7 +378,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
 
   const perform = async (
     action: ActionName,
-    platform?: Exclude<DevicePlatform, 'macos' | 'windows'>,
+    platform?: Exclude<DevicePlatform, DesktopPlatform>,
     workspace: string | string[] = path,
   ) => {
     if (actions.pending !== null) return;
@@ -413,7 +414,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
     if (multi) {
       const live = apps.flatMap((app) =>
         (app.devServer === false ? [] : livePlatforms(app))
-          .filter((platform) => platform !== 'macos' && platform !== 'windows')
+          .filter((platform) => !isDesktopPlatform(platform))
           .map((platform) => ({ path: app.path, platform })),
       );
       if (live.length === 1) return void perform('reload', live[0].platform, live[0].path);
@@ -427,9 +428,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
       );
       return;
     }
-    const platforms = env
-      ? livePlatforms(env).filter((platform) => platform !== 'macos' && platform !== 'windows')
-      : [];
+    const platforms = env ? livePlatforms(env).filter((platform) => !isDesktopPlatform(platform)) : [];
     if (platforms.length < 2) return void perform('reload', platforms[0] === 'web' ? 'web' : undefined);
     const names = platforms.map(platformName);
     const rest = names.slice(0, -1).join(', ');
@@ -464,16 +463,18 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
           { text: t`Stop`, style: 'destructive', onPress: () => void perform('stop') },
         ]);
 
-  const logsFor = (app: EnvironmentState, errors: boolean) =>
-    router.push({
+  const logsFor = (app: EnvironmentState, errors: boolean) => {
+    const desktop = DESKTOP_PLATFORMS.filter((platform) => app[platform]);
+    return router.push({
       pathname: '/mac/[id]/logs',
       params: {
         id: macId,
         path: app.path,
         ...(errors ? { errors: '1' } : {}),
-        ...(app.windows && !app.macos ? { source: 'windows' } : app.macos && !app.windows ? { source: 'macos' } : {}),
+        ...(desktop.length === 1 ? { source: desktop[0] } : {}),
       },
     });
+  };
   const openLogs = (errors: boolean) => {
     if (!multi)
       return router.push({
@@ -517,13 +518,12 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
               (multi
                 ? apps.some(
                     (app) =>
-                      app.devServer !== false &&
-                      livePlatforms(app).some((platform) => platform !== 'macos' && platform !== 'windows'),
+                      app.devServer !== false && livePlatforms(app).some((platform) => !isDesktopPlatform(platform)),
                   )
                 : !env.pathMissing &&
                   env.devServer !== false &&
-                  ((!env.macos && !env.windows) ||
-                    livePlatforms(env).some((platform) => platform !== 'macos' && platform !== 'windows'))) ? (
+                  ((!env.macos && !env.windows && !env.linux) ||
+                    livePlatforms(env).some((platform) => !isDesktopPlatform(platform)))) ? (
                 <Stack.Toolbar.MenuAction icon="arrow.clockwise" disabled={actions.pending !== null} onPress={reload}>
                   {t`Reload`}
                 </Stack.Toolbar.MenuAction>
@@ -638,13 +638,10 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
   const { byDevice, general } = deviceWarnings(env.warnings, all);
   const build = runningBuild(env);
   const stage = workspaceStage(env, now);
-  const devices =
-    stage.kind === 'stopped'
-      ? all.filter((device) => device.platform === 'macos' || device.platform === 'windows')
-      : all;
+  const devices = stage.kind === 'stopped' ? all.filter((device) => isDesktopPlatform(device.platform)) : all;
   const open = (
     pathname: '/mac/[id]/resources' | '/mac/[id]/build' | '/mac/[id]/work',
-    platform?: Platform | 'macos' | 'windows',
+    platform?: Platform | DesktopPlatform,
   ) => router.push({ pathname, params: { id: macId, path, ...(platform ? { platform } : {}) } });
   const lines = platforms.map((platform) => buildLine(platform, env.lastBuilds?.[platform], plan(platform)));
   const failed = lines.find((line) => line.tone === 'error')?.platform;
@@ -689,7 +686,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
                 usage={workspaceUsage(env, machine)}
                 onPress={() => open('/mac/[id]/resources')}
               />
-              {(['macos', 'windows'] as const).map((platform) => {
+              {DESKTOP_PLATFORMS.map((platform) => {
                 const app = env[platform];
                 return app ? (
                   <DesktopBuildCard
@@ -709,7 +706,9 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
                 metro={health}
                 bundle={bundleLine(env, now, reportsBundles)}
                 onPress={() =>
-                  env.macos || env.windows ? logsFor(env, false) : openLogs((env.logs?.errorsSinceMarker ?? 0) > 0)
+                  env.macos || env.windows || env.linux
+                    ? logsFor(env, false)
+                    : openLogs((env.logs?.errorsSinceMarker ?? 0) > 0)
                 }
               />
               <WorkCard
@@ -726,10 +725,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
                 onPress={() =>
                   open(
                     '/mac/[id]/build',
-                    build.platform === 'ios' ||
-                      build.platform === 'android' ||
-                      build.platform === 'windows' ||
-                      build.platform === 'macos'
+                    build.platform === 'ios' || build.platform === 'android' || isDesktopPlatform(build.platform)
                       ? build.platform
                       : undefined,
                   )
@@ -835,7 +831,7 @@ function WorktreeContent({
   });
   const lines: BuildCardLine[] = entries.map((entry, i) => {
     const key = `${entry.path}\n${entry.platform}`;
-    if (entry.platform !== 'macos' && entry.platform !== 'windows') {
+    if (!isDesktopPlatform(entry.platform)) {
       const line = buildLine(entry.platform, entry.env.lastBuilds?.[entry.platform], plan(entry.path, entry.platform));
       const project = page.subtitles[i];
       return { ...line, key, project, spoken: project ? `${line.spoken}, ${project}` : line.spoken };
@@ -903,10 +899,7 @@ function WorktreeContent({
               open(
                 '/mac/[id]/build',
                 env.path,
-                build.platform === 'ios' ||
-                  build.platform === 'android' ||
-                  build.platform === 'windows' ||
-                  build.platform === 'macos'
+                build.platform === 'ios' || build.platform === 'android' || isDesktopPlatform(build.platform)
                   ? build.platform
                   : undefined,
               )

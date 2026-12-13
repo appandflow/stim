@@ -32,7 +32,13 @@ export default function DeviceRoute() {
     at?: string;
   }>();
   const known =
-    platform === 'android' || platform === 'web' || platform === 'macos' || platform === 'windows' ? platform : 'ios';
+    platform === 'android' ||
+    platform === 'web' ||
+    platform === 'macos' ||
+    platform === 'windows' ||
+    platform === 'linux'
+      ? platform
+      : 'ios';
   const loaded = useHasStatus(id);
   const cached = useMachinePresence(id).cached;
   const hasStatus = loaded && !cached;
