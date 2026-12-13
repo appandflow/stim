@@ -2,6 +2,7 @@ import { deviceSlotKey, parseDeviceSlotOption, projectDeviceSlots } from '../dev
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { clockTime } from '../command-output.ts';
+import { deviceViewerOps } from './device-viewer.ts';
 import { deviceToolOps } from './device-tools.ts';
 import { runProvision } from './device-provision.ts';
 import { runProcessOperation } from '../cli-operation.ts';
@@ -505,8 +506,8 @@ export function deviceOp(deps: Partial<DeviceDeps> = {}): Op {
   return defineOp({
     name: 'device',
     description:
-      "Lease a connected physical device to this workspace, give it back, provision iOS signing for it, or change the workspace's own simulator or emulator",
-    commands: [lockCommand, unlockCommand, provisionCommand, ...deviceToolOps()],
+      "Lease a connected physical device to this workspace, give it back, provision iOS signing for it, or inspect and control the workspace's owned app or device",
+    commands: [lockCommand, unlockCommand, provisionCommand, ...deviceToolOps(), ...deviceViewerOps()],
   });
 }
 

@@ -5178,7 +5178,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5195,6 +5195,17 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "mouseButton": {
+          "type": "string",
+          "enum": [
+            "right",
+            "middle"
+          ]
+        },
+        "clickCount": {
+          "type": "number",
+          "const": 2
         },
         "x2": {
           "type": "number",
@@ -5234,7 +5245,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5274,7 +5285,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5291,7 +5302,7 @@
         "text"
       ],
       "additionalProperties": false,
-      "description": "Printable text (ASCII outside Linux), where `\\n` presses Return, `\\t` Tab and `\\b` Delete."
+      "description": "Printable text (ASCII on simulators and emulators), where `\\n` presses Return, `\\t` Tab and `\\b` Delete."
     },
     "InputButtonParams": {
       "type": "object",
@@ -5417,7 +5428,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5459,7 +5470,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5547,7 +5558,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -13925,6 +13936,11 @@
             "$ref": "#/$defs/DevicePosture"
           },
           "uniqueItems": true
+        },
+        "mouseButtons": {
+          "type": "boolean",
+          "const": true,
+          "description": "Secondary buttons and native double clicks are supported by this desktop host."
         },
         "simulator": {
           "$ref": "#/$defs/SimulatorOptions"

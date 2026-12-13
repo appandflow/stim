@@ -379,13 +379,13 @@ test('the wire schema accepts each input request, including a Duo touch revision
   const duoTouch = { ...touch, duoRevision } satisfies Required<
     Omit<Server.DuoInputTouchParams, 'x2' | 'y2' | 'display'>
   >;
-  const standardTouch = { ...touch, x2, y2, display } satisfies Required<
+  const standardTouch = { ...touch, x2, y2, display, mouseButton: 'middle', clickCount: 2 } satisfies Required<
     Omit<Server.StandardInputTouchParams, 'duoRevision'>
   >;
   type InputMethod = Extract<keyof Server.Methods, `input.${string}`>;
   const paramsByMethod = {
     'input.touch': [duoTouch, standardTouch],
-    'input.text': [{ session, confirm: true, text: 'caf\u00e9' }],
+    'input.text': [{ session, text: 'caf\u00e9\ud83d\ude00', confirm: true }],
     'input.scroll': [{ session, confirm: true, x: 0.25, y: 0.75, deltaX: 0, deltaY: -100 }],
     'input.key': [{ session, confirm: true, key: 'a', modifiers: ['command'] }],
     'input.window': [

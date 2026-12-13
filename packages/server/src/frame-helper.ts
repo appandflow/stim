@@ -397,6 +397,7 @@ export class HelperSource {
     }
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = null;
+    if (this.listeners.size === 0) this.last = null;
     this.listeners.set(listener, hint);
     this.configure();
     if (this.artwork !== undefined) listener.artwork?.(this.artwork);

@@ -40,6 +40,8 @@ import ImageIO
 // read the clipboard of an emulator (gRPC) or an Android device (scrcpy, where paste sends the paste key) and
 // are answered by a {"clipboard": {"id": n, "text": s}} notice, with "error" and no "text" on a failure;
 // {"clipboard": "paste"} presses Command-V on an iOS simulator, whose clipboard stim-server sets itself.
+// Touch, text, key and scroll commands with an id receive an inputReply notice with the same id after dispatch,
+// or an error if dispatch failed.
 // stdout carries messages framed as a 4-byte big-endian length, then a kind byte:
 // 1 is a frame (2-byte width, 2-byte height, JPEG bytes), 2 is a JSON notice
 // ({"error": message} before a failed exit, {"inputError": message}, on a simulator
@@ -173,6 +175,16 @@ enum Output {
     if let text { reply["text"] = text }
     if let error { reply["error"] = error }
     notice(["clipboard": reply])
+  }
+
+  static func inputReply(_ id: Int?, error: String? = nil) {
+    guard let id else {
+      if let error { notice(["inputError": error]) }
+      return
+    }
+    var reply: [String: Any] = ["id": id]
+    if let error { reply["error"] = error }
+    notice(["inputReply": reply])
   }
 
   static func notice(_ object: [String: Any]) {
@@ -745,32 +757,32 @@ extension AndroidDeviceSource {
 }
 
 extension AndroidDeviceSource: Source {
-  func input(_ command: Command) {
+  func input(_ command: Command, id: Int?) {
+    var data = Data()
     switch command {
-    case .touch(let phase, let point, let second, let display):
-      guard display == 0 else { return Output.notice(["inputError": "Input goes to the device's main display only."]) }
-      guard let size = stream.size else { return Output.notice(["inputError": "The device has sent no frame yet."]) }
+    case .touch(let phase, let point, let second, let display, _, _):
+      guard display == 0 else { return Output.inputReply(id, error: "Input goes to the device's main display only.") }
+      guard let size = stream.size else { return Output.inputReply(id, error: "The device has sent no frame yet.") }
       let action: Scrcpy.TouchAction = phase == .down ? .down : phase == .up ? .up : .move
       var fingers = [(pointer: Scrcpy.fingerPointer, point: point)]
       if let second { fingers.append((pointer: virtualFingerPointer, point: second)) }
       for finger in phase == .up ? fingers.reversed() : fingers {
-        stream.send(
-          Scrcpy.touch(
-            action, pointer: finger.pointer, x: Int32((finger.point.x * Double(size.width - 1)).rounded()),
-            y: Int32((finger.point.y * Double(size.height - 1)).rounded()), width: UInt16(size.width),
-            height: UInt16(size.height)))
+        data += Scrcpy.touch(
+          action, pointer: finger.pointer, x: Int32((finger.point.x * Double(size.width - 1)).rounded()),
+          y: Int32((finger.point.y * Double(size.height - 1)).rounded()), width: UInt16(size.width),
+          height: UInt16(size.height))
       }
     case .text(let text):
       var run = ""
-      let flush = {
-        if !run.isEmpty { self.stream.send(Scrcpy.text(run)) }
+      func flush() {
+        if !run.isEmpty { data += Scrcpy.text(run) }
         run = ""
       }
       for character in text {
         if let key = Scrcpy.keycodes[String(character)] {
           flush()
-          stream.send(Scrcpy.keycode(.down, key))
-          stream.send(Scrcpy.keycode(.up, key))
+          data += Scrcpy.keycode(.down, key)
+          data += Scrcpy.keycode(.up, key)
         } else {
           run.append(character)
         }
@@ -778,16 +790,16 @@ extension AndroidDeviceSource: Source {
       flush()
     case .button(let name):
       guard ["home", "back", "app-switch", "lock"].contains(name), let key = Scrcpy.keycodes[name] else {
-        return Output.notice(["inputError": "Android has no \(name) button."])
+        return Output.inputReply(id, error: "Android has no \(name) button.")
       }
-      stream.send(Scrcpy.keycode(.down, key))
-      stream.send(Scrcpy.keycode(.up, key))
+      data += Scrcpy.keycode(.down, key)
+      data += Scrcpy.keycode(.up, key)
     case .key(let name, _):
-      guard let key = deviceKeys[name] else { return Output.notice(["inputError": "Android takes no \(name) key."]) }
-      stream.send(Scrcpy.keycode(.down, key.androidCode))
-      stream.send(Scrcpy.keycode(.up, key.androidCode))
+      guard let key = deviceKeys[name] else { return Output.inputReply(id, error: "Android takes no \(name) key.") }
+      data += Scrcpy.keycode(.down, key.androidCode)
+      data += Scrcpy.keycode(.up, key.androidCode)
     case .rotate, .posture:
-      Output.notice(["inputError": "A physical device rotates and folds only in hand."])
+      Output.inputReply(id, error: "A physical device rotates and folds only in hand.")
     case .clipboard(.set(let id, let text, let paste)):
       stream.send(Scrcpy.setClipboard(text, sequence: clipboards.startSet(id: id), paste: paste))
       expireClipboard(id)
@@ -796,14 +808,18 @@ extension AndroidDeviceSource: Source {
       stream.send(Scrcpy.getClipboard)
       expireClipboard(id)
     case .clipboard(.paste):
-      Output.notice(["inputError": "A scrcpy device pastes with SET_CLIPBOARD."])
+      Output.inputReply(id, error: "A scrcpy device pastes with SET_CLIPBOARD.")
     case .config, .keyframe, .recordKeyframe, .control, .scoped, .scroll, .window, .duoTouch, .duoRelease, .deviceKeyboard:
-      break
+      if let id { Output.inputReply(id, error: "Unsupported Android input.") }
+    }
+    guard !data.isEmpty else { return }
+    stream.send(data) { sent in
+      Output.inputReply(id, error: sent ? nil : "Could not send input to the Android device.")
     }
   }
 }
 
-final class WebSource {
+final class WebSource: @unchecked Sendable {
   let queue = DispatchQueue(label: "stim.frames.web")
   private let endpoint: URL
   private let chromePid: Int32
@@ -820,7 +836,7 @@ final class WebSource {
   private var pixels: CVPixelBufferPool?
   private var pixelSize = (width: 0, height: 0)
   private var encodedAt: Double?
-  private var waiting: [Command] = []
+  private var waiting: [(Command, Int?)] = []
 
   init(endpoint: URL, chromePid: Int32, targetId: String) {
     self.endpoint = endpoint
@@ -848,7 +864,7 @@ final class WebSource {
           self.updateScreencast()
           let waiting = self.waiting
           self.waiting = []
-          for command in waiting { self.apply(command, on: page) }
+          for (command, id) in waiting { self.apply(command, id: id, on: page) }
         }
       }
     }
@@ -942,16 +958,16 @@ final class WebSource {
 }
 
 extension WebSource: Source {
-  func input(_ command: Command) {
+  func input(_ command: Command, id: Int?) {
     queue.async {
-      guard let page = self.page else { return self.waiting.append(command) }
-      self.apply(command, on: page)
+      guard let page = self.page else { return self.waiting.append((command, id)) }
+      self.apply(command, id: id, on: page)
     }
   }
 
-  private func apply(_ command: Command, on page: WebPage) {
+  private func apply(_ command: Command, id: Int?, on page: WebPage) {
     switch command {
-    case .touch(let phase, let point, _, _):
+    case .touch(let phase, let point, _, _, _, _):
       switch phase {
       case .down: page.touch(.down, x: point.x, y: point.y)
       case .move: page.touch(.move, x: point.x, y: point.y)
@@ -967,8 +983,10 @@ extension WebSource: Source {
     case .clipboard(let request):
       refuseClipboard(request, "A web page has no device clipboard.")
     case .config, .keyframe, .recordKeyframe, .control, .scoped, .scroll, .key, .window, .duoTouch, .duoRelease, .deviceKeyboard:
-      break
+      if let id { Output.inputReply(id, error: "Unsupported web input.") }
+      return
     }
+    if let id { page.afterInput { Output.inputReply(id) } }
   }
 }
 
@@ -981,7 +999,7 @@ indirect enum Command {
   case config(Config)
   case keyframe
   case recordKeyframe
-  case touch(TouchPhase, CGPoint, second: CGPoint?, display: Int)
+  case touch(TouchPhase, CGPoint, second: CGPoint?, display: Int, button: String, count: Int)
   case duoTouch(TouchPhase, CGPoint, revision: String)
   case duoRelease
   case text(String)
@@ -1008,17 +1026,13 @@ func refuseClipboard(_ request: ClipboardRequest, _ message: String) {
   }
 }
 
-func parseCommand(_ line: String, base: Config) -> Command? {
-  guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
+func parseCommand(_ object: [String: Any], base: Config) -> Command? {
   if let control = object["control"] as? [String: Any], let session = control["session"] as? String,
     let enabled = control["enabled"] as? Bool { return .control(session, enabled: enabled) }
   if let session = object["controlSession"] as? String {
     var unscoped = object
     unscoped.removeValue(forKey: "controlSession")
-    guard let data = try? JSONSerialization.data(withJSONObject: unscoped),
-      let command = parseCommand(String(decoding: data, as: UTF8.self), base: base)
-    else { return nil }
-    return .scoped(session, command)
+    return parseCommand(unscoped, base: base).map { .scoped(session, $0) }
   }
   if let action = object["clipboard"] as? String {
     switch (action, object["id"] as? Int) {
@@ -1047,7 +1061,8 @@ func parseCommand(_ line: String, base: Config) -> Command? {
       else { return nil }
       second = CGPoint(x: x2, y: y2)
     }
-    return .touch(phase, CGPoint(x: x, y: y), second: second, display: object["display"] as? Int ?? 0)
+    return .touch(phase, CGPoint(x: x, y: y), second: second, display: object["display"] as? Int ?? 0,
+      button: object["mouseButton"] as? String ?? "left", count: object["clickCount"] as? Int ?? 1)
   case "scroll":
     guard let x = object["x"] as? Double, let y = object["y"] as? Double,
       let dx = object["deltaX"] as? Double, let dy = object["deltaY"] as? Double,
@@ -1106,7 +1121,7 @@ protocol Source: AnyObject {
   func configure(_ config: Config)
   func keyframe()
   func recordKeyframe()
-  func input(_ command: Command)
+  func input(_ command: Command, id: Int?)
 }
 
 func readCommands(_ source: Source) {
@@ -1123,7 +1138,9 @@ func readCommands(_ source: Source) {
       while let newline = buffer.firstIndex(of: 0x0a) {
         let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
         buffer.removeSubrange(buffer.startIndex...newline)
-        switch parseCommand(line, base: config) {
+        let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
+        let id = object?["input"] == nil ? nil : object?["id"] as? Int
+        switch object.flatMap({ parseCommand($0, base: config) }) {
         case .config(let parsed)?:
           config = parsed
           source.configure(config)
@@ -1132,8 +1149,12 @@ func readCommands(_ source: Source) {
         case .recordKeyframe?:
           source.recordKeyframe()
         case let command?:
-          source.input(command)
+          source.input(command, id: id)
         case nil:
+          if let id {
+            Output.inputReply(id, error: "stim-frames could not read the input command.")
+            continue
+          }
           let shown = line.contains("\"clipboard\"") ? "a clipboard command" : String(line.prefix(80))
           Output.notice(["inputError": "stim-frames could not read \(shown)"])
         }
@@ -1172,13 +1193,18 @@ func pressChord(_ name: String, modifiers: [UInt16], gap: UInt32, press: (UInt16
 }
 
 extension SimulatorSource: Source {
-  func input(_ command: Command) {
+  func input(_ command: Command, id: Int?) {
     if case .duoTouch(let phase, let point, let revision) = command {
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          guard let touch = self.duo?.touch(phase, point: point, revision: revision) else { return }
+          guard let touch = self.duo?.touch(phase, point: point, revision: revision) else {
+            if let id { Output.inputReply(id, error: "The simulator display changed.") }
+            return
+          }
           self.inputQueue.async {
-            self.openHID()?.touch(phase, at: touch.point, screenID: touch.screenID)
+            guard let hid = self.openHID() else { return Output.inputReply(id, error: "Simulator input is unavailable.") }
+            hid.touch(phase, at: touch.point, screenID: touch.screenID)
+            self.confirm(id, hid)
           }
         }
       }
@@ -1188,7 +1214,7 @@ extension SimulatorSource: Source {
       DispatchQueue.main.async { MainActor.assumeIsolated { self.releaseDuo(self.duo?.release()) } }
       return
     }
-    inputQueue.async { self.apply(command) }
+    inputQueue.async { self.apply(command, id: id) }
   }
 
   private func openHID() -> SimulatorHID? {
@@ -1201,27 +1227,31 @@ extension SimulatorSource: Source {
     inputQueue.async { self.hid?.touch(.up, at: touch.point, screenID: touch.screenID) }
   }
 
-  private func apply(_ command: Command) {
+  private func confirm(_ id: Int?, _ hid: SimulatorHID) {
+    if let id { Output.inputReply(id, error: hid.flush() ? nil : "Could not send input to the simulator.") }
+  }
+
+  private func apply(_ command: Command, id: Int?) {
     if case .rotate(let clockwise) = command {
       if SimulatorRotation.rotate(udid: udid, clockwise: clockwise) {
         pacer.changed()
       } else {
-        Output.notice(["inputError": "\(udid) did not take the rotation."])
+        Output.inputReply(id, error: "\(udid) did not take the rotation.")
       }
       return
     }
     if case .deviceKeyboard(let enabled) = command {
       deviceKeyboard = enabled
-      guard let hid = openHID() else { return Output.notice(["inputError": "\(udid) could not be opened for input."]) }
+      guard let hid = openHID() else { return Output.inputReply(id, error: "\(udid) could not be opened for input.") }
       hid.setHardwareKeyboard(!enabled)
       return
     }
-    guard let hid = openHID() else { return Output.notice(["inputError": "\(udid) could not be opened for input."]) }
+    guard let hid = openHID() else { return Output.inputReply(id, error: "\(udid) could not be opened for input.") }
     switch command {
-    case .touch(let phase, let point, let second, let index):
+    case .touch(let phase, let point, let second, let index, _, _):
       let displays = CoreSimulator.displays(udid: udid)
       guard displays.indices.contains(index), let properties = displays[index].screenProperties else {
-        return Output.notice(["inputError": "\(udid) has no display \(index)."])
+        return Output.inputReply(id, error: "\(udid) has no display \(index).")
       }
       let orientation = displayedOrientation(of: displays[index], in: displays)
       hid.touch(
@@ -1239,14 +1269,14 @@ extension SimulatorSource: Source {
       }
     case .button(let name):
       let buttons: [String: SimulatorButton] = ["home": .home, "lock": .lock]
-      guard let button = buttons[name] else { return Output.notice(["inputError": "iOS has no \(name) button."]) }
+      guard let button = buttons[name] else { return Output.inputReply(id, error: "iOS has no \(name) button.") }
       hid.button(button, down: true)
       usleep(100_000)
       hid.button(button, down: false)
     case .key(let name, let modifiers):
       let held = modifiers.compactMap { modifierKeyCodes[$0] }
       let pressed = pressChord(name, modifiers: held, gap: 10_000) { hid.hardwareKey(code: $0, down: $1) }
-      if !pressed { Output.notice(["inputError": "iOS takes no \(name) key."]) }
+      if !pressed { return Output.inputReply(id, error: "iOS takes no \(name) key.") }
     case .clipboard(.paste):
       let command: UInt16 = 0x37
       let v: UInt16 = 0x09
@@ -1259,8 +1289,10 @@ extension SimulatorSource: Source {
       refuseClipboard(request, "stim-server sets an iOS simulator's clipboard itself.")
     case .config, .keyframe, .recordKeyframe, .rotate, .posture, .control, .scoped, .scroll, .window, .duoTouch, .duoRelease,
       .deviceKeyboard:
-      break
+      if let id { Output.inputReply(id, error: "Unsupported simulator input.") }
+      return
     }
+    confirm(id, hid)
   }
 }
 
@@ -1269,42 +1301,55 @@ private final class Applied: @unchecked Sendable {
 }
 
 extension EmulatorSource: Source {
-  func input(_ command: Command) {
-    inputQueue.async { self.apply(command) }
+  func input(_ command: Command, id: Int?) {
+    inputQueue.async { self.apply(command, id: id) }
   }
 
-  private func apply(_ command: Command) {
-    guard let input = inputClient() else { return Output.notice(["inputError": "\(serial) has no gRPC endpoint for input."]) }
+  private func apply(_ command: Command, id: Int?) {
+    guard let input = inputClient() else { return Output.inputReply(id, error: "\(serial) has no gRPC endpoint for input.") }
+    func send(_ key: Data) -> Bool {
+      let done = DispatchSemaphore(value: 0)
+      var sent = false
+      input.call("sendKey", key) { reply in
+        sent = reply != nil
+        done.signal()
+      }
+      let completed = done.wait(timeout: .now() + 5) == .success
+      return id == nil || (completed && sent)
+    }
     switch command {
-    case .touch(let phase, let point, let second, let index):
-      guard index == 0 else { return Output.notice(["inputError": "Input goes to the emulator's main display only."]) }
+    case .touch(let phase, let point, let second, let index, _, _):
+      guard index == 0 else { return Output.inputReply(id, error: "Input goes to the emulator's main display only.") }
       guard let size = readStatus(input)?.size else {
-        return Output.notice(["inputError": "\(serial) did not report its display size."])
+        return Output.inputReply(id, error: "\(serial) did not report its display size.")
       }
       let rotation = queue.sync { latest?.rotation ?? 0 }
       let pixels = ([point] + (second.map { [$0] } ?? [])).map { displayPixel($0, rotation: rotation, displaySize: size) }
-      input.call("sendTouch", InputMessages.touches(pixels, pressed: phase != .up))
+      input.call("sendTouch", InputMessages.touches(pixels, pressed: phase != .up)) { reply in
+        if let id { Output.inputReply(id, error: reply == nil ? "The emulator did not accept the touch." : nil) }
+      }
+      return
     case .text(let text):
-      guard readStatus(input)?.keyboard == true else { return noKeyboard() }
+      guard readStatus(input)?.keyboard == true else { return noKeyboard(id) }
       for character in text {
         guard let key = keyCodes[character] else { continue }
-        if key.shift { send(input, InputMessages.key(macKeyCode: 0x38, down: true)) }
-        send(input, InputMessages.key(macKeyCode: key.code, down: true))
-        send(input, InputMessages.key(macKeyCode: key.code, down: false))
-        if key.shift { send(input, InputMessages.key(macKeyCode: 0x38, down: false)) }
+        if key.shift && !send(InputMessages.key(macKeyCode: 0x38, down: true)) { return keyFailed(id) }
+        guard send(InputMessages.key(macKeyCode: key.code, down: true)) else { return keyFailed(id) }
+        guard send(InputMessages.key(macKeyCode: key.code, down: false)) else { return keyFailed(id) }
+        if key.shift && !send(InputMessages.key(macKeyCode: 0x38, down: false)) { return keyFailed(id) }
         // The emulator reorders a shifted key and the next one when they arrive back to back.
         usleep(30_000)
       }
     case .button(let name):
-      guard readStatus(input)?.keyboard == true else { return noKeyboard() }
+      guard readStatus(input)?.keyboard == true else { return noKeyboard(id) }
       let keys = ["home": "GoHome", "back": "GoBack", "app-switch": "AppSwitch", "lock": "Power"]
-      guard let key = keys[name] else { return Output.notice(["inputError": "Android has no \(name) button."]) }
+      guard let key = keys[name] else { return Output.inputReply(id, error: "Android has no \(name) button.") }
       input.call("sendKey", InputMessages.namedKey(key))
     case .key(let name, _):
-      guard readStatus(input)?.keyboard == true else { return noKeyboard() }
-      guard let key = deviceKeys[name] else { return Output.notice(["inputError": "Android takes no \(name) key."]) }
-      send(input, InputMessages.key(macKeyCode: key.macCode, down: true))
-      send(input, InputMessages.key(macKeyCode: key.macCode, down: false))
+      guard readStatus(input)?.keyboard == true else { return noKeyboard(id) }
+      guard let key = deviceKeys[name] else { return Output.inputReply(id, error: "Android takes no \(name) key.") }
+      guard send(InputMessages.key(macKeyCode: key.macCode, down: true)) else { return keyFailed(id) }
+      guard send(InputMessages.key(macKeyCode: key.macCode, down: false)) else { return keyFailed(id) }
     case .rotate(let clockwise):
       wait("rotation") { await EmulatorRotation.rotate(serial: self.serial, clockwise: clockwise) }
     case .posture(let posture):
@@ -1320,10 +1365,12 @@ extension EmulatorSource: Source {
         }
       }
     case .clipboard(.paste):
-      Output.notice(["inputError": "stim-server pastes on an emulator through adb."])
+      Output.inputReply(id, error: "stim-server pastes on an emulator through adb.")
     case .config, .keyframe, .recordKeyframe, .control, .scoped, .scroll, .window, .duoTouch, .duoRelease, .deviceKeyboard:
-      break
+      if let id { Output.inputReply(id, error: "Unsupported emulator input.") }
+      return
     }
+    Output.inputReply(id)
   }
 
   private func wait(_ change: String, _ operation: @escaping () async -> Bool) {
@@ -1338,14 +1385,12 @@ extension EmulatorSource: Source {
     }
   }
 
-  private func send(_ input: EmulatorInput, _ key: Data) {
-    let done = DispatchSemaphore(value: 0)
-    input.call("sendKey", key) { _ in done.signal() }
-    _ = done.wait(timeout: .now() + 5)
+  private func keyFailed(_ id: Int?) {
+    Output.inputReply(id, error: "The emulator did not accept the key.")
   }
 
-  private func noKeyboard() {
-    Output.notice(["inputError": "\(serial) has no hardware keyboard (hw.keyboard=no), so it drops key events."])
+  private func noKeyboard(_ id: Int?) {
+    Output.inputReply(id, error: "\(serial) has no hardware keyboard (hw.keyboard=no), so it drops key events.")
   }
 
   private func inputClient() -> EmulatorInput? {

@@ -1108,6 +1108,8 @@ export interface ControlBeginResult {
   lease: { grantedAt: IsoDateTime | null; expiresAt: IsoDateTime } | null;
   /** @uniqueItems true */
   postures: DevicePosture[];
+  /** Secondary buttons and native double clicks are supported by this desktop host. */
+  mouseButtons?: true;
   simulator?: SimulatorOptions;
 }
 
@@ -1130,7 +1132,7 @@ export const TOUCH_PHASES = ['down', 'move', 'up'] as const;
 export type TouchPhase = (typeof TOUCH_PHASES)[number];
 
 interface InputOptions {
-  /** Wait for the Linux helper to dispatch input before ending a short-lived session. */
+  /** Wait for the helper to dispatch input before ending a short-lived session. */
   confirm?: true;
 }
 
@@ -1142,6 +1144,8 @@ export interface InputTouchParamsBase extends InputOptions {
 }
 
 export interface StandardInputTouchParams extends InputTouchParamsBase {
+  mouseButton?: 'right' | 'middle';
+  clickCount?: 2;
   x2?: UnitFraction;
   y2?: UnitFraction;
   /**
@@ -1263,7 +1267,7 @@ export interface InputKeyParams extends InputOptions {
 
 export const MAX_INPUT_TEXT = 256;
 
-/** Printable text (ASCII outside Linux), where `\n` presses Return, `\t` Tab and `\b` Delete. */
+/** Printable text (ASCII on simulators and emulators), where `\n` presses Return, `\t` Tab and `\b` Delete. */
 export interface InputTextParams extends InputOptions {
   session: string;
   /**
