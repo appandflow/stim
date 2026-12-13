@@ -62,7 +62,7 @@ desktop app windows have no recording or replay. The Windows helper sends
 JPEGs and reuses the `macos-windows` inventory event and `input.window` selector.
 The hosted relay uses the workspace's recorded session. The worker checks the
 owner, ready session, held claim, slot, installed attempt and staged executable
-before using the same helper as a local launch. Agent commands remain unavailable.
+before using the same helper as a local launch. The agent-device and Argent drivers remain unavailable on Windows.
 
 The helper matches the recorded PID, Windows creation time and executable.
 Only visible, restored top-level windows of that process are candidates.

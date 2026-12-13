@@ -312,8 +312,8 @@ export class HelperSource {
   private readonly foldHelper: (() => Promise<string>) | undefined;
   private hingeHelper: string | undefined;
   private hingeHelperRequested = false;
-  private clipboardId = 0;
-  private readonly clipboards = new Map<
+  private requestId = 0;
+  private readonly pendingRequests = new Map<
     number,
     {
       resolve: (text: string | null) => void;
@@ -373,6 +373,7 @@ export class HelperSource {
     }
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = null;
+    if (this.listeners.size === 0) this.last = null;
     this.listeners.set(listener, hint);
     this.configure();
     if (this.artwork !== undefined) listener.artwork?.(this.artwork);
@@ -398,7 +399,7 @@ export class HelperSource {
     if (this.keyframeTimer) clearTimeout(this.keyframeTimer);
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.listeners.clear();
-    this.settleClipboards(new Error('The capture helper stopped.'));
+    this.settleRequests(new Error('The capture helper stopped.'));
     this.child.stdin!.end();
     const stopped = terminate(this.child).then(() => {
       return this.claim ? clearClaimChild(this.claim) : undefined;
@@ -436,26 +437,34 @@ export class HelperSource {
   }
 
   clipboard(request: { text: string; paste: boolean } | null): Promise<string | null> {
+    return this.request(
+      request ? { clipboard: 'set', text: request.text, paste: request.paste } : { clipboard: 'get' },
+    );
+  }
+
+  request(command: Record<string, unknown>): Promise<string | null> {
     if (this.stopped) return Promise.reject(new Error('The capture helper stopped.'));
-    const id = ++this.clipboardId;
+    const id = ++this.requestId;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.clipboards.delete(id);
-        reject(new Error(`The device did not answer the clipboard request within ${CLIPBOARD_TIMEOUT_MS / 1000} s.`));
+        this.pendingRequests.delete(id);
+        reject(
+          new Error(
+            `The device did not answer ${command.clipboard ? 'the clipboard request' : 'input'} within ${CLIPBOARD_TIMEOUT_MS / 1000} s.`,
+          ),
+        );
       }, CLIPBOARD_TIMEOUT_MS);
-      this.clipboards.set(id, { resolve, reject, timer });
-      this.send(
-        request ? { clipboard: 'set', id, text: request.text, paste: request.paste } : { clipboard: 'get', id },
-      );
+      this.pendingRequests.set(id, { resolve, reject, timer });
+      this.send({ ...command, id });
     });
   }
 
-  private settleClipboards(error: Error): void {
-    for (const pending of this.clipboards.values()) {
+  private settleRequests(error: Error): void {
+    for (const pending of this.pendingRequests.values()) {
       clearTimeout(pending.timer);
       pending.reject(error);
     }
-    this.clipboards.clear();
+    this.pendingRequests.clear();
   }
 
   private configure(): void {
@@ -653,14 +662,14 @@ export class HelperSource {
       if (typeof error === 'string') this.notice = error;
       const keyboard = (notice as { keyboard?: unknown } | null)?.keyboard;
       if (keyboard === 'yes' || keyboard === 'no') this.keyboard = keyboard === 'yes';
-      const clipboard = isJsonObject(notice) ? notice.clipboard : undefined;
-      if (isJsonObject(clipboard) && typeof clipboard.id === 'number') {
-        const pending = this.clipboards.get(clipboard.id);
-        this.clipboards.delete(clipboard.id);
+      const reply = isJsonObject(notice) ? (notice.clipboard ?? notice.inputReply) : undefined;
+      if (isJsonObject(reply) && typeof reply.id === 'number') {
+        const pending = this.pendingRequests.get(reply.id);
+        this.pendingRequests.delete(reply.id);
         if (pending) {
           clearTimeout(pending.timer);
-          if (typeof clipboard.error === 'string') pending.reject(new Error(clipboard.error));
-          else pending.resolve(typeof clipboard.text === 'string' ? clipboard.text : null);
+          if (typeof reply.error === 'string') pending.reject(new Error(reply.error));
+          else pending.resolve(typeof reply.text === 'string' ? reply.text : null);
         }
       }
       const inputError = (notice as { inputError?: unknown } | null)?.inputError;

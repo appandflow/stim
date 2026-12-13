@@ -43,6 +43,23 @@ when a script needs structured data. `doctor`, `worktree warm`, `start`, `ios` a
 `android` run project code, such as `fingerprint.config.js`,
 so run them only in a checkout you trust.
 
+## Inspect and control a running app
+
+From the app directory, capture the owned window or device and click using
+pixels measured from the top left of the JPEG. Hosted apps use the session
+recorded at launch.
+
+```sh
+stim device screenshot screen.jpg --platform windows --json
+stim device click 120 80 --platform windows
+stim device type "Project notes" --platform windows
+stim device key return --platform windows
+stim device scroll 240 180 --dx 0 --dy -120 --platform windows
+```
+
+Use `--slot` for a named device and `--platform` when several targets share a
+slot. See `stim guide lifecycle tools` for supported keys and platform limits.
+
 ## Programmatic API
 
 Install `stim` as a dependency with `npm install --save-dev stim`, then import

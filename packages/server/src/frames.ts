@@ -39,6 +39,7 @@ export interface Frame {
 }
 
 export interface DeviceInput {
+  confirm?: (command: Record<string, unknown>) => Promise<string | null>;
   send: (command: Record<string, unknown>) => void;
   /** Whether the helper can type and press buttons on an emulator: once it reports a hardware keyboard. */
   keys: () => boolean;
@@ -999,6 +1000,7 @@ export class FramePool {
     );
     if (controlSession) source.send({ control: { session: controlSession, enabled: true } });
     return {
+      confirm: (command) => source.request(controlSession ? { ...command, controlSession } : command),
       send: (command) => source.send(controlSession ? { ...command, controlSession } : command),
       keys: () => source.keyboard === true,
       clipboard: (request) => source.clipboard(request),

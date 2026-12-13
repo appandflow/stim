@@ -1107,6 +1107,8 @@ export interface ControlBeginResult {
   lease: { grantedAt: IsoDateTime | null; expiresAt: IsoDateTime } | null;
   /** @uniqueItems true */
   postures: DevicePosture[];
+  /** Secondary buttons and native double clicks are supported by this desktop host. */
+  mouseButtons?: true;
   simulator?: SimulatorOptions;
 }
 
@@ -1128,7 +1130,12 @@ export const TOUCH_PHASES = ['down', 'move', 'up'] as const;
 
 export type TouchPhase = (typeof TOUCH_PHASES)[number];
 
-export interface InputTouchParamsBase {
+interface InputOptions {
+  /** Wait for the helper to dispatch input before ending a short-lived session. */
+  confirm?: true;
+}
+
+export interface InputTouchParamsBase extends InputOptions {
   session: string;
   phase: TouchPhase;
   x: UnitFraction;
@@ -1136,6 +1143,8 @@ export interface InputTouchParamsBase {
 }
 
 export interface StandardInputTouchParams extends InputTouchParamsBase {
+  mouseButton?: 'right' | 'middle';
+  clickCount?: 2;
   x2?: UnitFraction;
   y2?: UnitFraction;
   /**
@@ -1171,8 +1180,8 @@ export interface DuoInputTouchParams extends InputTouchParamsBase {
  */
 export type InputTouchParams = StandardInputTouchParams | DuoInputTouchParams;
 
-/** Native macOS pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
-export interface InputScrollParams {
+/** Native desktop pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
+export interface InputScrollParams extends InputOptions {
   session: string;
   x: UnitFraction;
   y: UnitFraction;
@@ -1244,8 +1253,8 @@ export interface InputWindowParams {
   window: Uint32 | null;
 }
 
-/** A fixed native macOS key and optional modifiers, sent only to the captured owned app window. */
-export interface InputKeyParams {
+/** A fixed native key and optional modifiers, sent only to the captured owned app window. */
+export interface InputKeyParams extends InputOptions {
   session: string;
   key: InputKey;
   /**
@@ -1257,13 +1266,13 @@ export interface InputKeyParams {
 
 export const MAX_INPUT_TEXT = 256;
 
-/** Printable ASCII, where `\n` presses Return, `\t` Tab and `\b` Delete. */
-export interface InputTextParams {
+/** Printable text (ASCII on simulators and emulators), where `\n` presses Return, `\t` Tab and `\b` Delete. */
+export interface InputTextParams extends InputOptions {
   session: string;
   /**
    * @minLength 1
    * @stimMaxLength MAX_INPUT_TEXT
-   * @pattern ^[\x20-\x7e\n\t\b]+$
+   * @pattern ^[^\x00-\x07\x0b-\x1f\x7f-\x9f]+$
    */
   text: string;
 }

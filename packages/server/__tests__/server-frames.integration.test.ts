@@ -1,10 +1,23 @@
-import { fakeTailscale, root, workspace, pair, returning, desktop, alive, until, authed } from './server-harness.ts';
+import { deviceCli } from './device-cli.ts';
+import {
+  fakeTailscale,
+  root,
+  workspace,
+  server,
+  pair,
+  returning,
+  desktop,
+  alive,
+  until,
+  authed,
+} from './server-harness.ts';
 import assert from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import {
+  workspaceStateFile,
   type StatusPayload,
   readWorkspaceState,
   deviceHostArea,
@@ -639,7 +652,7 @@ describe('frames.subscribe', () => {
           .replace('run.configs.push(line);', 'run.configs.push(line); record();'),
       );
       const port = await startWithTools(
-        { FAKE_STIM_PAYLOADS: statusWith({ ios: OWNED_SIM }) },
+        { FAKE_STIM_PAYLOADS: statusWith({ ios: OWNED_SIM }), FAKE_HELPER_INPUT_ERROR: 'HID unavailable' },
         undefined,
         captureHelper,
       );
@@ -726,6 +739,9 @@ describe('frames.subscribe', () => {
       expect(
         await first.request('device-host.input.touch', { session: controlSession, phase: 'up', x: 0, y: 1 }),
       ).toHaveProperty('result');
+      expect(
+        await first.request('device-host.input.text', { session: controlSession, text: 'hello', confirm: true }),
+      ).toMatchObject({ error: { code: 'action-failed', message: 'HID unavailable' } });
       const sameClient = await open();
       const joined = await sameClient.request('device-host.control.begin', { session });
       assert(
@@ -844,40 +860,74 @@ describe('frames.subscribe', () => {
     10_000,
   );
 
+  const ownedWindows = {
+    launchId: 'w1',
+    product: 'Notes',
+    arguments: [],
+    appDir: 'C:/app',
+    executable: 'C:/app/Notes.exe',
+    build: { state: 'ok', startedAt: new Date().toISOString() },
+    state: 'running',
+    app: {
+      pid: 4242,
+      processToken:
+        'upid1.' +
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            platform: 'win32',
+            pid: 4242,
+            bootId: null,
+            startTime: '134100000000000000',
+          }),
+        ).toString('base64url'),
+    },
+    supervisor: { pid: 4241, processToken: 'owner' },
+  };
+  test(
+    'dispatches CLI clicks, UTF-8 text and shortcuts to the owned Windows helper',
+    { skip: !fakeTailscale, timeout: 10_000 },
+    async () => {
+      const inputFile = join(root, 'inputs');
+      await startWithTools(
+        { FAKE_STIM_PAYLOADS: statusWith({ windows: ownedWindows }), FAKE_HELPER_INPUTS: inputFile },
+        undefined,
+        fakeHelper(),
+      );
+      if (!server) throw new Error('Server did not start.');
+      const run = await deviceCli(server, workspace);
+      const state = workspaceStateFile(workspace);
+      mkdirSync(dirname(state), { recursive: true });
+      writeFileSync(state, JSON.stringify({ windows: ownedWindows }));
+      expect(await run('click', '195', '211', '--button', 'right', '--double')).toHaveProperty('tool', 'click');
+      expect(await run('type', 'caf\u00e9')).toHaveProperty('tool', 'type');
+      expect(await run('key', 'a', '--modifiers', 'control,shift')).toHaveProperty('tool', 'key');
+      const inputs = readFileSync(inputFile, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(inputs).toMatchObject([
+        { input: 'touch', phase: 'down', x: 0.5, y: 0.25, mouseButton: 'right' },
+        { input: 'touch', phase: 'up', x: 0.5, y: 0.25, mouseButton: 'right' },
+        { input: 'touch', phase: 'down', clickCount: 2, mouseButton: 'right' },
+        { input: 'touch', phase: 'up', clickCount: 2, mouseButton: 'right' },
+        { input: 'text', text: 'caf\u00e9' },
+        { input: 'key', key: 'a', modifiers: ['control', 'shift'] },
+      ]);
+    },
+  );
   test(
     'streams the owned Windows client area as JPEG and refuses non-running or foreign targets',
     { skip: !fakeTailscale, timeout: 10_000 },
     async () => {
-      const windows = {
-        launchId: 'w1',
-        product: 'Notes',
-        arguments: [],
-        appDir: 'C:/app',
-        executable: 'C:/app/Notes.exe',
-        build: { state: 'ok', startedAt: new Date().toISOString() },
-        state: 'running',
-        app: {
-          pid: 4242,
-          processToken:
-            'upid1.' +
-            Buffer.from(
-              JSON.stringify({
-                version: 1,
-                platform: 'win32',
-                pid: 4242,
-                bootId: null,
-                startTime: '134100000000000000',
-              }),
-            ).toString('base64url'),
-        },
-        supervisor: { pid: 4241, processToken: 'owner' },
-      };
       const target = { workspace, platform: 'windows' as const };
       for (const invalid of [{ state: 'orphaned' }, { supervisor: undefined }, { host: { machine: 'other' } }]) {
-        expect(typeof ownedDevice(deviceStatus({ windows: { ...windows, ...invalid } }), target, null)).toBe('string');
+        expect(typeof ownedDevice(deviceStatus({ windows: { ...ownedWindows, ...invalid } }), target, null)).toBe(
+          'string',
+        );
       }
       const port = await startWithTools(
-        { FAKE_STIM_PAYLOADS: statusWith({ windows }), FAKE_FRAMES: '[]', FAKE_HELPER_INTERVAL_MS: '10' },
+        { FAKE_STIM_PAYLOADS: statusWith({ windows: ownedWindows }), FAKE_FRAMES: '[]', FAKE_HELPER_INTERVAL_MS: '10' },
         undefined,
         fakeHelper(),
       );
@@ -1273,11 +1323,13 @@ describe('frames.subscribe', () => {
         expect(frame).toMatchObject({ event: 'frame', subscription });
         let done = await client.request('unsubscribe', { subscription });
         while (!('id' in done)) done = await client.next();
+        assert('data' in frame);
+        return frame.data;
       };
       const started = () => readFileSync(`${toolCalls}.started`, 'utf8').split('\n').filter(Boolean);
-      await oneFrame();
+      const first = await oneFrame();
       await new Promise((resolve) => setTimeout(resolve, 300));
-      await oneFrame();
+      expect(await oneFrame()).not.toBe(first);
       await new Promise((resolve) => setTimeout(resolve, 300));
       await oneFrame();
       expect(started()).toHaveLength(1);
@@ -1471,6 +1523,21 @@ describe('frames.subscribe', () => {
       viewer.socket.close();
     },
   );
+
+  test.skipIf(!fakeTailscale)('waits for the Android helper to accept or refuse a confirmed touch', async () => {
+    const port = await startControl({ FAKE_HELPER_INPUT_ERROR: 'No display size' });
+    const driver = await authed(port, true);
+    const begun = await driver.request('control.begin', { workspace, platform: 'android' });
+    if (!('result' in begun)) throw new Error(JSON.stringify(begun));
+    const result: unknown = begun.result;
+    assert(isJsonObject(result) && typeof result.session === 'string');
+    expect(
+      await driver.request('input.touch', { session: result.session, phase: 'down', x: 0.5, y: 0.5, confirm: true }),
+    ).toMatchObject({
+      error: { code: 'action-failed', message: 'No display size' },
+    });
+    await driver.request('control.end', { session: result.session });
+  });
 
   test.skipIf(!fakeTailscale)('sends a second finger to the helper and refuses half a pair', async () => {
     const inputs = join(root, 'two-finger-inputs.ndjson');

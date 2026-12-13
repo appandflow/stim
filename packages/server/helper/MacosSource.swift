@@ -42,10 +42,11 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
   private let inputQueue = DispatchQueue(label: "stim.frames.macos.input")
   private var controlSession: String?
   private var heldMouse:
-    (session: String, window: (windowID: CGWindowID, frame: CGRect), accessible: AXUIElement, position: CGPoint)?
+    (session: String, window: (windowID: CGWindowID, frame: CGRect), accessible: AXUIElement, position: CGPoint, up: NSEvent.EventType)?
   private var lastInput: Task<Void, Never>?
   private var stream: SCStream?
   private var pixels: CVPixelBuffer?
+  private var captureReady = false
   private var ownershipTimer: DispatchSourceTimer?
 
   init(app: OwnedApp) {
@@ -116,6 +117,8 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
       self.window = window
       report(selection)
     }
+    pacer.queue.sync { captureReady = true }
+    pacer.changed()
     return true
   }
 
@@ -255,7 +258,7 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
     }
   }
 
-  func input(_ command: Command) {
+  func input(_ command: Command, id: Int?) {
     inputQueue.async {
       switch command {
       case .control(let session, let enabled):
@@ -272,11 +275,20 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
         let previous = self.lastInput
         self.lastInput = Task {
           await previous?.value
-          guard self.isActive(session) else { return }
-          do { try await self.apply(action, session: session) } catch is CancellationError {
+          func reply(_ error: String? = nil) {
+            if let id { Output.inputReply(id, error: error) }
+          }
+          guard self.isActive(session) else { return reply("The control session ended.") }
+          do {
+            try await self.apply(action, session: session)
+            reply()
+          } catch is CancellationError {
+            reply("The control session ended.")
           } catch let changed as Dropped {
+            reply(changed.localizedDescription)
             Output.notice(["inputError": changed.localizedDescription])
           } catch {
+            reply(error.localizedDescription)
             if self.endControl(session) { Output.notice(["inputError": error.localizedDescription, "controlSession": session]) }
           }
         }
@@ -321,13 +333,14 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
         AXUIElementCreateApplication(app.app.pid), kAXFocusedWindowAttribute as CFString, &focused) == .success,
       let focused, CFEqual(focused, held.accessible),
       let native = NSEvent.mouseEvent(
-        with: .leftMouseUp,
+        with: held.up,
         location: CGPoint(x: held.position.x - held.window.frame.minX, y: held.window.frame.maxY - held.position.y),
         modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(held.window.windowID),
         context: nil, eventNumber: 0, clickCount: 1, pressure: 0), let event = native.cgEvent,
       let setWindowLocation = Self.windowLocation,
       matches()
     else { return }
+    if held.up == .otherMouseUp { event.setIntegerValueField(.mouseEventButtonNumber, value: 2) }
     event.location = held.position
     setWindowLocation(event, CGPoint(x: held.position.x - held.window.frame.minX, y: held.position.y - held.window.frame.minY))
     event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(held.window.windowID))
@@ -513,16 +526,18 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
           event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(target.windowID))
           event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(target.windowID))
           // AppKit PID-targeted pointer events need CoreGraphics' private window-local annotation.
-          if [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .scrollWheel].contains(event.type) {
+          if [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+            .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel].contains(event.type) {
             setWindowLocation(event, CGPoint(x: event.location.x - target.frame.minX, y: event.location.y - target.frame.minY))
           }
           event.postToPid(self.app.app.pid)
           switch event.type {
-          case .leftMouseDown:
-            self.heldMouse = (session, target, focused, event.location)
-          case .leftMouseDragged:
+          case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            let up: NSEvent.EventType = event.type == .rightMouseDown ? .rightMouseUp : event.type == .otherMouseDown ? .otherMouseUp : .leftMouseUp
+            self.heldMouse = (session, target, focused, event.location, up)
+          case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             if self.heldMouse?.session == session { self.heldMouse?.position = event.location }
-          case .leftMouseUp:
+          case .leftMouseUp, .rightMouseUp, .otherMouseUp:
             if self.heldMouse?.session == session { self.heldMouse = nil }
           default: break
           }
@@ -545,8 +560,13 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
       try post(events, window)
     }
     switch command {
-    case .touch(let phase, let point, _, _):
-      let type: NSEvent.EventType = phase == .down ? .leftMouseDown : phase == .up ? .leftMouseUp : .leftMouseDragged
+    case .touch(let phase, let point, _, _, let button, let count):
+      let type: NSEvent.EventType
+      switch button {
+      case "right": type = phase == .down ? .rightMouseDown : phase == .up ? .rightMouseUp : .rightMouseDragged
+      case "middle": type = phase == .down ? .otherMouseDown : phase == .up ? .otherMouseUp : .otherMouseDragged
+      default: type = phase == .down ? .leftMouseDown : phase == .up ? .leftMouseUp : .leftMouseDragged
+      }
       let global = location(point)
       let target = inputQueue.sync {
         if phase != .down, let held = heldMouse, held.session == session { return held.window }
@@ -556,8 +576,9 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
         let native = NSEvent.mouseEvent(
           with: type, location: CGPoint(x: global.x - target.frame.minX, y: target.frame.maxY - global.y),
           modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(target.windowID),
-          context: nil, eventNumber: 0, clickCount: 1, pressure: phase == .up ? 0 : 1), let event = native.cgEvent
+          context: nil, eventNumber: 0, clickCount: count, pressure: phase == .up ? 0 : 1), let event = native.cgEvent
       else { throw refusal("The native mouse event could not be created.") }
+      if button == "middle" { event.setIntegerValueField(.mouseEventButtonNumber, value: 2) }
       event.location = global
       try post([event], target)
     case .scroll(let point, let delta):
@@ -651,7 +672,7 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
 
   private func render(_ config: Config) {
     guard matches() else { fail("The owned macOS app process changed or exited.") }
-    guard let pixels else { return }
+    guard captureReady, let pixels else { return }
     if config.video { video.encode(pixels, quarterTurns: 0, capturedAt: now()) }
     if config.jpeg, jpegGate.admit(config, pacer: pacer),
       let (data, width, height) = jpeg(CIImage(cvPixelBuffer: pixels), config: config)

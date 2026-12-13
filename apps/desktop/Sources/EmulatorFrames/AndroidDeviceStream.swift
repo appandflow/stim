@@ -58,11 +58,11 @@ final class AndroidDeviceStream {
     }
   }
 
-  func send(_ message: Data) {
+  func send(_ message: Data, completion: ((Bool) -> Void)? = nil) {
     writes.async { [self] in
       let socket = lock.withLock { controlSocket }
-      guard socket >= 0 else { return }
-      _ = message.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
+      let sent = socket >= 0 && message.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) == $0.count }
+      completion?(sent)
     }
   }
 

@@ -34,6 +34,10 @@ to override windows.remote. Stop the session before changing hosts.
 
 VIEWING AND CONTROL
 
+From the app directory, run stim device screenshot --platform windows.
+Use the JPEG's pixel coordinates with stim device click 120 80 --platform
+windows. See stim guide lifecycle tools for type, key and scroll.
+
 Open the running app's card in Stim Desktop. Control lets you click, drag,
 scroll, type and choose a window of the launched process. A paired Desktop
 needs control access. Stim Mobile shows a read-only live preview.
