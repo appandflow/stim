@@ -37,9 +37,21 @@ a remote build flag or linux.remoteBuild also selects automatic hosting unless
 you choose a host. Automatic reruns stay on the recorded host. Run stim stop
 before changing hosts.
 
-For headless GUI checks, use a project launcher that starts a private display
-with xvfb-run -a or a headless Wayland compositor. Capture the app in that
-display from your launcher. Stim forwards logs and process state only.
+LIVE APP WINDOWS
+
+Open the running app in Stim Desktop. Choose Control to click, scroll, type
+or select another window of the same process. A paired Desktop needs control
+access. Stim Mobile shows a read-only preview. There is no recording or replay.
+
+Run the app and Stim server on the same X11 DISPLAY with Composite and XRes
+1.2. For headless hosts use Xvfb. On Wayland run the app through XWayland.
+On Ubuntu install the helper build dependencies on the host:
+
+  sudo apt install build-essential libx11-dev libxcomposite-dev libxres-dev libjpeg-dev libjson-c-dev
+
+Keep the window visible. Launch the GUI executable directly. Windows created
+by child processes are excluded. Apps that ignore synthetic X11 events may
+show frames without responding to input.
 
 PROJECT DETECTION AND CONFIGURATION
 

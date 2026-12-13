@@ -28,7 +28,7 @@ public struct ClipboardTooLarge: Error, Equatable, LocalizedError, Sendable {
     /// clipboard to reach: a physical iPhone, a macOS app and a web page refuse it.
     /// `server` names the paired machine that owns the device, or is nil for this Mac's server.
     public init(platform: String, physical: Bool, link: ServerLink, control: PhysicalStream.Control, server: String?) {
-      guard platform == "android" || (platform == "ios" && !physical), case .open(let desktopApi, _) = link else {
+      guard platform == "android" || (platform == "ios" && !physical), case .open(let desktopApi, _, _) = link else {
         self = .none
         return
       }

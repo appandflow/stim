@@ -371,14 +371,23 @@ libraries. On other operating systems, specify a Linux host or use automatic
 hosting. Automatic placement keeps a live app on its recorded host. Run
 `stim stop` before switching hosts.
 
-For a headless GUI check, stage a launcher as `linux.executable` and put the
-app and its verification script in the sibling `resources/` directory. The
-launcher can run `exec xvfb-run -a "$(dirname "$0")/resources/check"` to
-give the check its own X display. Have the script start the app, wait for
-its window, capture that window and print the result to stdout. For Wayland,
-use a private headless compositor and its capture tool. The launcher and its
-children must stay in the supervised process group. Stim forwards logs and
-process state. It does not stream the worker's screen or provide input control.
+For live previews, run the Stim server and app on the same local X11
+`DISPLAY` with Composite and XRes 1.2. Use Xvfb for a headless display.
+On Wayland, choose an XWayland backend for the app, such as
+`GDK_BACKEND=x11` for GTK. Native Wayland windows are unavailable.
+
+Install the capture helper's build dependencies on the Linux host. On Ubuntu run
+
+```bash
+sudo apt install build-essential libx11-dev libxcomposite-dev libxres-dev libjpeg-dev libjson-c-dev
+```
+
+Launch the GUI executable directly and keep its window mapped. Stim checks
+the window's `_NET_WM_PID` and XRes owner against the launched process.
+Separate UI processes and windows containing another client's surfaces are
+excluded. Some apps ignore synthetic X11 input. For these apps or native
+Wayland, a project launcher can run its own GUI checks on a private display
+and report results through `stim logs --source client`.
 
 ### Android builds
 

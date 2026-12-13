@@ -81,6 +81,7 @@ export const HOST_CAPABILITIES = [
   'physical-ios',
   'physical-android',
   'windows-window',
+  'linux-window',
   'macos-window',
   'macos-windows',
   'macos-window-select',
@@ -715,7 +716,7 @@ export interface DesktopReportEvent {
 }
 
 /** `web` is the workspace's Stim-owned Chrome page, from `stim web`; it has only the default slot. */
-export const PLATFORMS = ['ios', 'android', 'web', 'macos', 'windows'] as const;
+export const PLATFORMS = ['ios', 'android', 'web', 'macos', 'windows', 'linux'] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 
@@ -1128,7 +1129,12 @@ export const TOUCH_PHASES = ['down', 'move', 'up'] as const;
 
 export type TouchPhase = (typeof TOUCH_PHASES)[number];
 
-export interface InputTouchParamsBase {
+interface InputOptions {
+  /** Wait for the Linux helper to dispatch input before ending a short-lived session. */
+  confirm?: true;
+}
+
+export interface InputTouchParamsBase extends InputOptions {
   session: string;
   phase: TouchPhase;
   x: UnitFraction;
@@ -1171,8 +1177,8 @@ export interface DuoInputTouchParams extends InputTouchParamsBase {
  */
 export type InputTouchParams = StandardInputTouchParams | DuoInputTouchParams;
 
-/** Native macOS pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
-export interface InputScrollParams {
+/** Native desktop pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
+export interface InputScrollParams extends InputOptions {
   session: string;
   x: UnitFraction;
   y: UnitFraction;
@@ -1239,13 +1245,13 @@ export const KEY_MODIFIERS = ['command', 'shift', 'option', 'control'] as const;
 export type KeyModifier = (typeof KEY_MODIFIERS)[number];
 
 /** Pins an owned desktop app window by id, or resumes following its front window with null. */
-export interface InputWindowParams {
+export interface InputWindowParams extends InputOptions {
   session: string;
   window: Uint32 | null;
 }
 
-/** A fixed native macOS key and optional modifiers, sent only to the captured owned app window. */
-export interface InputKeyParams {
+/** A fixed native key and optional modifiers, sent only to the captured owned app window. */
+export interface InputKeyParams extends InputOptions {
   session: string;
   key: InputKey;
   /**
@@ -1257,13 +1263,13 @@ export interface InputKeyParams {
 
 export const MAX_INPUT_TEXT = 256;
 
-/** Printable ASCII, where `\n` presses Return, `\t` Tab and `\b` Delete. */
-export interface InputTextParams {
+/** Printable text (ASCII outside Linux), where `\n` presses Return, `\t` Tab and `\b` Delete. */
+export interface InputTextParams extends InputOptions {
   session: string;
   /**
    * @minLength 1
    * @stimMaxLength MAX_INPUT_TEXT
-   * @pattern ^[\x20-\x7e\n\t\b]+$
+   * @pattern ^[^\x00-\x07\x0b-\x1f\x7f-\x9f]+$
    */
   text: string;
 }

@@ -51,7 +51,7 @@ function frameTargetError(target: JsonObject, hosted: boolean): string | null {
     return 'Archived frames require params.at and cannot be physical.';
   }
   if (!PLATFORMS.includes(platform as Platform)) {
-    return 'frames.subscribe needs params.workspace or params.archive and params.platform (ios, android, web, macos or windows).';
+    return 'frames.subscribe needs params.workspace or params.archive and params.platform (ios, android, web, macos, windows or linux).';
   }
   if (slot !== undefined && (typeof slot !== 'string' || !SLOT_NAME.test(slot))) {
     return 'slot must be 1-64 letters, digits, underscores or hyphens.';
@@ -175,6 +175,7 @@ export function subscribeFrames(
   }
   const offersVideo =
     platform !== 'windows' &&
+    platform !== 'linux' &&
     wantsVideo &&
     !wantsDuo &&
     (archive !== undefined || ctx.frameHelper(platform as Platform) !== null);

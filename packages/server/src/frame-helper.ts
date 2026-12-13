@@ -9,7 +9,7 @@ import {
   setClaimChild,
   type ClaimHandle,
 } from '@stim-cli/core/ownership-claim';
-import { captureProcessIdentity, unlessChildExits, windowsCreationTime } from '@stim-cli/core/process-identity';
+import { captureProcessIdentity, unlessChildExits, appStartTime } from '@stim-cli/core/process-identity';
 import { isJsonObject } from '@stim-cli/core/state';
 import { defaultAndroidSdkRoot } from '@stim-cli/core/toolchain';
 import type { Device, Frame, FrameListener, Posture } from './frames.ts';
@@ -86,9 +86,14 @@ export function adbPath(env: NodeJS.ProcessEnv): string {
 }
 
 function helperArgs(device: Device, env: NodeJS.ProcessEnv): string[] {
-  if (device.platform === 'windows') {
+  if (device.platform === 'windows' || device.platform === 'linux') {
     const { app, executable } = device.app;
-    return ['windows', String(app.pid), windowsCreationTime(app) ?? '', executable];
+    return [
+      device.platform,
+      String(app.pid),
+      appStartTime(device.platform === 'linux' ? 'linux' : 'win32', app) ?? '',
+      executable,
+    ];
   }
   if (device.platform === 'macos') return ['macos', JSON.stringify(device.app)];
   if (device.platform === 'web') return ['web', device.endpoint, String(device.pid), device.targetId];
@@ -169,7 +174,7 @@ export async function simulatorOptions(
 }
 
 /**
- * Compiles the `stim-frames` helper from the Swift sources shipped in `dist/stim-frames/` into
+ * Compiles the `stim-frames` helper from the native sources shipped in `dist/stim-frames/` into
  * `$STIM_HOME/server/helpers/`, named by a hash of the sources and the compiler version. Resolves to the
  * helper's path, or rejects with the reason it cannot be built.
  */
@@ -207,7 +212,26 @@ export async function buildFrameHelper(
       },
     });
   }
-  if (process.platform !== 'darwin') throw new Error('stim-frames requires macOS or Windows.');
+  if (process.platform === 'linux') {
+    const source = join(sourcesDir, 'LinuxFrames.c');
+    const version = await run('cc', ['--version'], env, VERSION_TIMEOUT_MS, signal);
+    return compiledHelper({
+      dir: join(serverDir(), 'helpers'),
+      name: 'stim-frames',
+      inputs: [source],
+      version,
+      compile: async (output) => {
+        await run(
+          'cc',
+          ['-std=c11', '-O2', '-o', output, source, '-lX11', '-lXcomposite', '-lXRes', '-ljpeg', '-ljson-c'],
+          env,
+          BUILD_TIMEOUT_MS,
+          signal,
+        );
+      },
+    });
+  }
+  if (process.platform !== 'darwin') throw new Error('stim-frames requires macOS, Windows or Linux.');
   const sources = readdirSync(sourcesDir)
     .filter((name) => name.endsWith('.swift'))
     .toSorted()
@@ -312,8 +336,8 @@ export class HelperSource {
   private readonly foldHelper: (() => Promise<string>) | undefined;
   private hingeHelper: string | undefined;
   private hingeHelperRequested = false;
-  private clipboardId = 0;
-  private readonly clipboards = new Map<
+  private requestId = 0;
+  private readonly pendingRequests = new Map<
     number,
     {
       resolve: (text: string | null) => void;
@@ -398,7 +422,7 @@ export class HelperSource {
     if (this.keyframeTimer) clearTimeout(this.keyframeTimer);
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.listeners.clear();
-    this.settleClipboards(new Error('The capture helper stopped.'));
+    this.settleRequests(new Error('The capture helper stopped.'));
     this.child.stdin!.end();
     const stopped = terminate(this.child).then(() => {
       return this.claim ? clearClaimChild(this.claim) : undefined;
@@ -436,26 +460,34 @@ export class HelperSource {
   }
 
   clipboard(request: { text: string; paste: boolean } | null): Promise<string | null> {
+    return this.request(
+      request ? { clipboard: 'set', text: request.text, paste: request.paste } : { clipboard: 'get' },
+    );
+  }
+
+  request(command: Record<string, unknown>): Promise<string | null> {
     if (this.stopped) return Promise.reject(new Error('The capture helper stopped.'));
-    const id = ++this.clipboardId;
+    const id = ++this.requestId;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.clipboards.delete(id);
-        reject(new Error(`The device did not answer the clipboard request within ${CLIPBOARD_TIMEOUT_MS / 1000} s.`));
+        this.pendingRequests.delete(id);
+        reject(
+          new Error(
+            `The device did not answer ${command.clipboard ? 'the clipboard request' : 'input'} within ${CLIPBOARD_TIMEOUT_MS / 1000} s.`,
+          ),
+        );
       }, CLIPBOARD_TIMEOUT_MS);
-      this.clipboards.set(id, { resolve, reject, timer });
-      this.send(
-        request ? { clipboard: 'set', id, text: request.text, paste: request.paste } : { clipboard: 'get', id },
-      );
+      this.pendingRequests.set(id, { resolve, reject, timer });
+      this.send({ ...command, id });
     });
   }
 
-  private settleClipboards(error: Error): void {
-    for (const pending of this.clipboards.values()) {
+  private settleRequests(error: Error): void {
+    for (const pending of this.pendingRequests.values()) {
       clearTimeout(pending.timer);
       pending.reject(error);
     }
-    this.clipboards.clear();
+    this.pendingRequests.clear();
   }
 
   private configure(): void {
@@ -653,14 +685,14 @@ export class HelperSource {
       if (typeof error === 'string') this.notice = error;
       const keyboard = (notice as { keyboard?: unknown } | null)?.keyboard;
       if (keyboard === 'yes' || keyboard === 'no') this.keyboard = keyboard === 'yes';
-      const clipboard = isJsonObject(notice) ? notice.clipboard : undefined;
-      if (isJsonObject(clipboard) && typeof clipboard.id === 'number') {
-        const pending = this.clipboards.get(clipboard.id);
-        this.clipboards.delete(clipboard.id);
+      const reply = isJsonObject(notice) ? (notice.clipboard ?? notice.inputReply) : undefined;
+      if (isJsonObject(reply) && typeof reply.id === 'number') {
+        const pending = this.pendingRequests.get(reply.id);
+        this.pendingRequests.delete(reply.id);
         if (pending) {
           clearTimeout(pending.timer);
-          if (typeof clipboard.error === 'string') pending.reject(new Error(clipboard.error));
-          else pending.resolve(typeof clipboard.text === 'string' ? clipboard.text : null);
+          if (typeof reply.error === 'string') pending.reject(new Error(reply.error));
+          else pending.resolve(typeof reply.text === 'string' ? reply.text : null);
         }
       }
       const inputError = (notice as { inputError?: unknown } | null)?.inputError;

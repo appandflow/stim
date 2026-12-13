@@ -90,7 +90,7 @@ export function parseControlBegin(params: unknown): Parsed<ControlBeginParams> {
     return { code: 'bad-request', message: 'params.workspace must be an environment path from a status payload.' };
   }
   if (!PLATFORMS.includes(platform as Platform)) {
-    return { code: 'bad-request', message: 'params.platform must be ios, android, web, macos or windows.' };
+    return { code: 'bad-request', message: 'params.platform must be ios, android, web, macos, windows or linux.' };
   }
   if (slot !== undefined && (typeof slot !== 'string' || !SLOT_NAME.test(slot))) {
     return { code: 'bad-request', message: 'params.slot must be 1-64 letters, digits, underscores or hyphens.' };
@@ -428,10 +428,12 @@ export function parseInput(
   }
   if (method === 'input.text') {
     const { text } = params;
-    if (typeof text !== 'string' || !text.length || text.length > MAX_INPUT_TEXT || !TEXT.test(text)) {
+    const [pattern, alphabet] =
+      platform === 'linux' ? ([/^[\x20-\x7e\xa0-\uFFFF\n\t\b]+$/, ''] as const) : ([TEXT, 'ASCII '] as const);
+    if (typeof text !== 'string' || !text.length || text.length > MAX_INPUT_TEXT || !pattern.test(text)) {
       return {
         code: 'bad-request',
-        message: `input.text takes 1 to ${MAX_INPUT_TEXT} printable ASCII characters, with \\n, \\t and \\b.`,
+        message: `input.text takes 1 to ${MAX_INPUT_TEXT} printable ${alphabet}characters, with \\n, \\t and \\b.`,
       };
     }
     return { value: { session, command: { input: 'text', text } } };
@@ -445,6 +447,7 @@ export function parseInput(
       web: 'A web page',
       macos: 'A native macOS app',
       windows: 'A Windows app',
+      linux: 'A Linux app',
     }[platform];
     return { code: 'bad-request', message: `${device} takes these buttons: ${allowed.join(', ')}.` };
   }
@@ -651,6 +654,7 @@ const DEVICE_NOUN = {
   web: 'web page',
   macos: 'native macOS app',
   windows: 'Windows app',
+  linux: 'Linux app',
 } as const;
 
 function conflictAbout(payload: StatusPayload, target: ControlBeginParams): Omit<ControlConflict, 'body'> {
@@ -1086,6 +1090,7 @@ export class ControlHub {
     id: string,
     command: InputCommand,
     participant?: PresenceParticipant,
+    confirm = false,
   ): Promise<Refusal | BusyRefusal | SimulatorOptions | InputClipboardGetResult | InputClipboardSetResult | null> {
     const session = this.sessions.get(id);
     if (!session || session.owner !== owner || session.ended) {
@@ -1131,11 +1136,17 @@ export class ControlHub {
       command.input === 'posture' ||
       (control.input.keys() && !(command.input === 'key' && isExtendedDeviceKey(command.key, command.modifiers)))
     ) {
-      control.input.send(
+      const input =
         command.input === 'touch' && command.display === undefined && command.duoRevision === undefined
           ? { ...command, display: control.frames.litDisplay(control.device) }
-          : command,
-      );
+          : command;
+      if (confirm && control.device.platform === 'linux' && control.input.confirm) {
+        return control.input.confirm(input).then(
+          () => null,
+          (cause: Error) => ({ code: 'action-failed' as const, message: cause.message }),
+        );
+      }
+      control.input.send(input);
       return Promise.resolve(null);
     }
     const serial = control.device.serial;
@@ -1263,7 +1274,12 @@ export class ControlHub {
   ): BusyRefusal | null | undefined {
     const { control } = session;
     const who = participant ?? this.host(session);
-    if (control.device.platform === 'windows' && command.phase === 'move' && !control.grab.holder) return undefined;
+    if (
+      (control.device.platform === 'windows' || control.device.platform === 'linux') &&
+      command.phase === 'move' &&
+      !control.grab.holder
+    )
+      return undefined;
     const verdict = control.grab.admit({ id: who.id, name: who.name, who, session: session.id }, command);
     if (!verdict.admit) {
       return verdict.busy === undefined

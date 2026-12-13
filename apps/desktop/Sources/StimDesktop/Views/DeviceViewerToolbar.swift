@@ -167,7 +167,7 @@ struct DeviceViewerToolbar: View {
       localCommands
     } else {
       takeOverButton
-      if case .windows = device, windowChoice.windows.count > 1 || windowChoice.pinned {
+      if device.platform == "windows" || device.platform == "linux", windowChoice.windows.count > 1 || windowChoice.pinned {
         Menu("Windows", systemImage: "macwindow") {
           MacosWindowItems(choice: windowChoice, hosted: true, openBuildLogs: nil)
         }

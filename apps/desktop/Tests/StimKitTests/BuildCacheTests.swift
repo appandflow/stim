@@ -253,7 +253,7 @@ import Testing
     #expect(workspace.platformStates(now: Date()).first?.kind == .building)
   }
 
-  @Test func linuxTilesKeepTheirHostWithoutOfferingLiveViewOrControl() throws {
+  @Test func linuxTilesRequireWindowSupportAndControlAccess() throws {
     var workspace = try decode(
       Workspace.self,
       """
@@ -269,10 +269,19 @@ import Testing
     let local = try #require(workspace.devices.first)
     #expect(local.id == "linux:local" && local.label == "Notes")
     for owned in [OwnedDevice(owner: .paired("worker"), ref: local), OwnedDevice(owner: .local, ref: hosted)] {
-      let control = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
-      #expect(!owned.offersControl(link: control, now: Date()))
-      let status = DeviceTileStatus(device: owned.ref, canControl: true, building: false)
-      #expect(status.phase == .live && status.headerAction == nil && status.message != nil)
+      let previous = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
+      #expect(!owned.offersControl(link: previous, now: Date()))
+      let read = ServerLink.open(
+        desktopApi: ServerProtocol.desktopApi, capabilities: ["read"], hostCapabilities: ["linux-window"])
+      guard case .stream(let reason) = owned.screen(link: read, now: Date(), server: "worker") else {
+        Issue.record("A read pairing should stream Linux windows")
+        return
+      }
+      #expect(reason != nil)
+      let control = ServerLink.open(
+        desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"], hostCapabilities: ["linux-window"])
+      #expect(owned.offersControl(link: control, now: Date()))
+      #expect(DeviceTileStatus(device: owned.ref, canControl: true, building: false).headerAction == .control)
     }
     #expect(stopCommand(for: hosted, cwd: workspace.path).arguments == ["stop"])
   }

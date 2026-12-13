@@ -135,9 +135,9 @@ struct PhysicalDeviceScreen: View {
   }
 
   private var keyboardChords: Bool {
-    if device.platform == "windows" { return true }
+    if device.platform == "windows" || device.platform == "linux" { return true }
     guard !device.isPhysical, device.platform == "ios" || device.platform == "android",
-      case .open(let desktopApi, _) = ServerSession.session(for: owner)?.link ?? .connecting
+      case .open(let desktopApi, _, _) = ServerSession.session(for: owner)?.link ?? .connecting
     else { return false }
     return desktopApi == ServerProtocol.desktopApi
   }
@@ -361,7 +361,9 @@ final class PhysicalDisplayView: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { interactive }
 
   override func mouseMoved(with event: NSEvent) {
-    guard interactive, stream?.target.platform == "windows", let point = point(event, clamped: false) else {
+    guard interactive, stream?.target.platform == "windows" || stream?.target.platform == "linux",
+      let point = point(event, clamped: false)
+    else {
       return super.mouseMoved(with: event)
     }
     stream?.hover(x: point.x, y: point.y)
@@ -398,7 +400,9 @@ final class PhysicalDisplayView: NSView {
 
   override func scrollWheel(with event: NSEvent) {
     if twoFinger.isActive { return }
-    if interactive, stream?.target.platform == "windows", let point = point(event, clamped: false) {
+    if interactive, stream?.target.platform == "windows" || stream?.target.platform == "linux",
+      let point = point(event, clamped: false)
+    {
       let scale = event.hasPreciseScrollingDeltas ? 1.0 : 120.0
       stream?.scroll(x: point.x, y: point.y, deltaX: event.scrollingDeltaX * scale, deltaY: event.scrollingDeltaY * scale)
       return
@@ -426,7 +430,8 @@ final class PhysicalDisplayView: NSView {
       let input = physicalKeyInput(
         characters: event.characters, charactersIgnoringModifiers: event.charactersIgnoringModifiers,
         keyCode: event.keyCode, command: flags.contains(.command), control: flags.contains(.control),
-        option: flags.contains(.option), shift: flags.contains(.shift), chords: stream?.keyboardChords == true)
+        option: flags.contains(.option), shift: flags.contains(.shift), chords: stream?.keyboardChords == true,
+        unicode: stream?.target.platform == "linux")
     else { return super.keyDown(with: event) }
     switch input {
     case .text(let text): stream?.text(text)

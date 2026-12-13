@@ -62,6 +62,7 @@ public struct HelloResult: Decodable, Equatable, Sendable {
   public var desktopApi: Int?
   public struct Host: Decodable, Equatable, Sendable {
     public var owner: String?
+    public var capabilities: [String]?
   }
   public var host: Host?
   /// The `action` names this connection may run; nil from a server older than it.

@@ -1190,9 +1190,7 @@ struct DeviceTile: View {
 
   @ViewBuilder private var screen: some View {
     switch device {
-    case .linux(let app):
-      placeholder(status?.message ?? "Linux app: \(app.state)")
-    case _ where device.hostedMachine != nil || device.platform == "windows":
+    case _ where device.hostedMachine != nil || device.platform == "windows" || device.platform == "linux":
       if let hostedPreview {
         switch hostedPreview {
         case .message(let text, let remedy): PhysicalMessage(text: text, remedy: remedy)
@@ -1202,7 +1200,8 @@ struct DeviceTile: View {
         PhysicalDeviceScreen(
           device: device, owner: owner, workspace: workspace, interactive: interactive, covered: buildCovered,
           onPixelSizeChange: { pixelSizes[1] = pointSize($0) }, onControlLost: onControlLost, windowChoice: choice,
-          quality: device.platform == "windows" ? .standard : streamQuality, clipboard: serverClipboard
+          quality: device.platform == "windows" || device.platform == "linux" ? .standard : streamQuality,
+          clipboard: serverClipboard
         )
         .id([device.id, owned.activityKey].compactMap { $0 }.joined(separator: "|"))
         .frame(width: screenWidth(1))

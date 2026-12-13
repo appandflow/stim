@@ -46,7 +46,7 @@ const hostError = (error: ProtocolError): Error =>
 
 export const CONGESTION_NOTICE_MS = 250;
 type Placement = { machine: string; session: string };
-type RelayTarget = { platform: 'ios' | 'android' | 'macos' | 'windows'; slot: string };
+type RelayTarget = { platform: 'ios' | 'android' | 'macos' | 'windows' | 'linux'; slot: string };
 type Reply = { result: unknown } | { error: ProtocolError };
 type Event = Record<string, unknown> | Buffer;
 
@@ -432,7 +432,7 @@ export class HostedRelay {
   ): Promise<void> {
     let lease: Lease | undefined;
     const platform =
-      params.platform === 'ios' || params.platform === 'android' || params.platform === 'windows'
+      params.platform === 'ios' || params.platform === 'android' || hostedDesktop(params.platform)
         ? params.platform
         : 'macos';
     const slot = typeof params.slot === 'string' ? params.slot : 'default';
@@ -633,7 +633,7 @@ export class HostedRelay {
     context: {
       workspace: string;
       device: { id: string; name: string };
-      platform?: 'ios' | 'android' | 'macos' | 'windows';
+      platform?: 'ios' | 'android' | 'macos' | 'windows' | 'linux';
       slot?: string;
     },
   ): Promise<void> {

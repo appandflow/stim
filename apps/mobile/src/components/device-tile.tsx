@@ -161,10 +161,7 @@ export function DeviceTile({
   ) : noApp ? (
     <Placeholder title={t`No App Installed`} subtitle={t`Fix the build and run it again`} />
   ) : !streams ? (
-    <Placeholder
-      title={device.platform === 'linux' ? t`Running` : t`No Live Screen`}
-      subtitle={unservedReason(device)}
-    />
+    <Placeholder title={t`No Live Screen`} subtitle={unservedReason(device)} />
   ) : null;
   return (
     <Card>

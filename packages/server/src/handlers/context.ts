@@ -1,6 +1,8 @@
 import {
   readMacosRecord,
   readWindowsRecord,
+  readLinuxRecord,
+  type HostedLinuxPlacement,
   type HostedWindowsPlacement,
   hostedIosPlacements,
   readWorkspaceState,
@@ -85,13 +87,20 @@ export function viewHostedPlacement(
   platform: string,
   slot: string | undefined,
   physical: unknown,
-): HostedWindowsPlacement | HostedMacosPlacement | HostedIosPlacement | HostedAndroidPlacement | undefined {
+):
+  | HostedLinuxPlacement
+  | HostedWindowsPlacement
+  | HostedMacosPlacement
+  | HostedIosPlacement
+  | HostedAndroidPlacement
+  | undefined {
   return (platform === 'ios' || platform === 'android') && physical === true
     ? undefined
     : hostedPlacement(dir, platform, slot);
 }
 
 function hostedPlacement(dir: string, platform: string, slot = 'default') {
+  if (platform === 'linux') return readLinuxRecord(dir)?.host;
   if (platform === 'windows') return readWindowsRecord(dir)?.host;
   if (platform === 'macos') return readMacosRecord(dir)?.host;
   if (platform === 'ios') return hostedIosPlacements(readWorkspaceState(dir))[slot];

@@ -6,7 +6,7 @@ import type { FrameHint } from './frame-helper.ts';
 import type { ControlBeginResult, ProtocolError } from './protocol.ts';
 
 interface HostedView {
-  device: Extract<Device, { platform: 'ios' | 'android' | 'macos' | 'windows' }>;
+  device: Extract<Device, { platform: 'ios' | 'android' | 'macos' | 'windows' | 'linux' }>;
   frames: FramePool;
   home: string;
   claim: ClaimHandle;
@@ -22,9 +22,9 @@ function sameTarget(device: HostedView['device'], target: ReturnType<DeviceHost[
   if (device.platform === 'ios') return target.platform === 'ios' && device.udid === target.session.device.udid;
   if (device.platform === 'android')
     return target.platform === 'android' && device.serial === target.session.device.serial;
-  if (device.platform === 'windows')
+  if (device.platform === 'windows' || device.platform === 'linux')
     return (
-      target.platform === 'windows' &&
+      target.platform === device.platform &&
       device.app.launchId === target.app.launchId &&
       device.app.app.pid === target.app.app.pid &&
       device.app.app.processToken === target.app.app.processToken
@@ -69,17 +69,19 @@ export class HostedViews {
     if (!helper)
       throw new Error('Hosted view and input need the stim-frames helper, which this machine has not built.');
     const device: HostedView['device'] =
-      target.platform === 'windows'
-        ? { platform: 'windows', app: target.app }
-        : target.platform === 'macos'
-          ? { platform: 'macos', app: target.app }
-          : target.platform === 'android'
-            ? { platform: 'android', serial: target.session.device.serial, physical: true }
-            : {
-                platform: 'ios',
-                udid: target.session.device.udid,
-                foldable: /\bDuo\b/.test(target.session.device.name),
-              };
+      target.platform === 'linux'
+        ? { platform: 'linux', app: target.app }
+        : target.platform === 'windows'
+          ? { platform: 'windows', app: target.app }
+          : target.platform === 'macos'
+            ? { platform: 'macos', app: target.app }
+            : target.platform === 'android'
+              ? { platform: 'android', serial: target.session.device.serial, physical: true }
+              : {
+                  platform: 'ios',
+                  udid: target.session.device.udid,
+                  foldable: /\bDuo\b/.test(target.session.device.name),
+                };
     const view: HostedView = {
       device,
       frames: new FramePool(

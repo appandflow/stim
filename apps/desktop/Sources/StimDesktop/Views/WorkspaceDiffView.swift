@@ -94,7 +94,7 @@ struct WorkspaceDiffView: View {
 
   private var unavailable: String {
     switch server.link {
-    case .open(let desktopApi, let capabilities):
+    case .open(let desktopApi, let capabilities, _):
       if !capabilities.contains("read") { return "This connection needs read access to review changes." }
       if desktopApi != ServerProtocol.desktopApi {
         return "This server does not offer workspace diffs. Update stim-server and reconnect."

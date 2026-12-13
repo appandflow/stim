@@ -306,7 +306,7 @@ export class DemoConnection {
             stim: machine.fixtures.stimVersion,
             home: machine.fixtures.home,
           },
-          hostCapabilities: ['physical-ios', 'physical-android', 'macos-window', 'windows-window'],
+          hostCapabilities: ['physical-ios', 'physical-android', 'macos-window', 'windows-window', 'linux-window'],
           features: [
             'physical-ios',
             'physical-android',
@@ -314,6 +314,7 @@ export class DemoConnection {
             'workspace-diff',
             'macos-window',
             'windows-window',
+            'linux-window',
           ],
           device,
         },

@@ -64,6 +64,15 @@ beforeEach(async () => {
   writeFileSync(
     file,
     JSON.stringify({
+      linux: {
+        launchId: 'linux-launch',
+        arguments: [],
+        product: 'Notes',
+        appDir: '/app',
+        executable: '/app/Notes',
+        build: { state: 'ok', startedAt: new Date().toISOString() },
+        host: { machine: 'mini', session: HOST_SESSION, appSlot: 1, appAttempt: 'linux-attempt' },
+      },
       windows: {
         launchId: 'windows-launch',
         arguments: [],
@@ -371,29 +380,32 @@ it('routes hosted frames and video to the local subscription and forwards keyfra
   });
 });
 
-it('keeps Windows frames and window control bound to the recorded hosted session', async () => {
-  const local = await client();
-  const windows = { workspace, platform: 'windows' };
-  expect(await local.request('frames.subscribe', { ...windows, slot: 'extra' })).toHaveProperty(
-    'error.code',
-    'bad-request',
-  );
-  const reply = await local.request('frames.subscribe', windows);
-  expect(await local.next()).toMatchObject({
-    event: 'frame',
-    platform: 'windows',
-    subscription: reply.result.subscription,
-  });
-  const begun = await local.request('control.begin', windows);
-  const session = begun.result.session!;
-  expect(await local.request('input.window', { session, window: 23 })).toMatchObject({ result: {} });
-  expect(requests.at(-1)).toMatchObject({
-    method: 'device-host.input.window',
-    params: { session: CONTROL, window: 23 },
-  });
-  expect(await local.request('input.clipboard.get', { session })).toHaveProperty('error.code', 'bad-request');
-  expect(await local.request('control.end', { session })).toMatchObject({ result: {} });
-});
+it.each(['windows', 'linux'])(
+  'keeps %s frames and window control bound to the recorded hosted session',
+  async (platform) => {
+    const local = await client();
+    const app = { workspace, platform };
+    expect(await local.request('frames.subscribe', { ...app, slot: 'extra' })).toHaveProperty(
+      'error.code',
+      'bad-request',
+    );
+    const reply = await local.request('frames.subscribe', app);
+    expect(await local.next()).toMatchObject({
+      event: 'frame',
+      platform,
+      subscription: reply.result.subscription,
+    });
+    const begun = await local.request('control.begin', app);
+    const session = begun.result.session!;
+    expect(await local.request('input.window', { session, window: 23 })).toMatchObject({ result: {} });
+    expect(requests.at(-1)).toMatchObject({
+      method: 'device-host.input.window',
+      params: { session: CONTROL, window: 23 },
+    });
+    expect(await local.request('input.clipboard.get', { session })).toHaveProperty('error.code', 'bad-request');
+    expect(await local.request('control.end', { session })).toMatchObject({ result: {} });
+  },
+);
 
 it('routes input using the host control id and closes upstream after control.end', async () => {
   const local = await client();

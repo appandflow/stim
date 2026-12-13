@@ -93,6 +93,8 @@ import Testing
     #expect(physicalInputText(characters: "\u{7F}", keyCode: 0x33) == "\u{8}")
     #expect(physicalInputText(characters: "\u{F702}", keyCode: 0x7B) == nil)
     #expect(physicalInputText(characters: "\u{E9}", keyCode: 0) == nil)
+    #expect(physicalInputText(characters: "\u{E9}", keyCode: 0, unicode: true) == "\u{E9}")
+    #expect(physicalInputText(characters: "\u{F704}", keyCode: 0x7A, unicode: true) == nil)
   }
 
   @Test func mapsKeysToKeysAndChordsOnlyWhenTheServerTakesThem() {

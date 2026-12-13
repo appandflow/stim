@@ -365,7 +365,13 @@ test('the wire schema accepts each input request, including a Duo touch revision
   validator.addSchema(protocolJsonSchema(), 'protocol');
   const accepts = validator.compile({ $ref: 'protocol#/$defs/ClientRequest' });
   const session = 'control-session';
-  const touch = { session, phase: 'down' as const, x: 0.25, y: 0.75 } satisfies Required<Server.InputTouchParamsBase>;
+  const touch = {
+    session,
+    confirm: true,
+    phase: 'down' as const,
+    x: 0.25,
+    y: 0.75,
+  } satisfies Required<Server.InputTouchParamsBase>;
   const duoRevision = '123e4567-E89B-42d3-a456-426614174000';
   const x2 = 0.75;
   const y2 = 0.25;
@@ -379,12 +385,12 @@ test('the wire schema accepts each input request, including a Duo touch revision
   type InputMethod = Extract<keyof Server.Methods, `input.${string}`>;
   const paramsByMethod = {
     'input.touch': [duoTouch, standardTouch],
-    'input.text': [{ session, text: 'hello' }],
-    'input.scroll': [{ session, x: 0.25, y: 0.75, deltaX: 0, deltaY: -100 }],
-    'input.key': [{ session, key: 'a', modifiers: ['command'] }],
+    'input.text': [{ session, confirm: true, text: 'caf\u00e9' }],
+    'input.scroll': [{ session, confirm: true, x: 0.25, y: 0.75, deltaX: 0, deltaY: -100 }],
+    'input.key': [{ session, confirm: true, key: 'a', modifiers: ['command'] }],
     'input.window': [
-      { session, window: null },
-      { session, window: 1 },
+      { session, confirm: true, window: null },
+      { session, confirm: true, window: 1 },
     ],
     'input.clipboard.set': [{ session, text: 'hello', paste: true }],
     'input.clipboard.get': [{ session }],

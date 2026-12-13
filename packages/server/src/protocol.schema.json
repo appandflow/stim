@@ -4746,7 +4746,8 @@
         "android",
         "web",
         "macos",
-        "windows"
+        "windows",
+        "linux"
       ]
     },
     "VideoCodec": {
@@ -5174,6 +5175,11 @@
     "StandardInputTouchParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -5225,6 +5231,11 @@
     "DuoInputTouchParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -5260,6 +5271,11 @@
     "InputTextParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -5267,7 +5283,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "pattern": "^[\\x20-\\x7e\\n\\t\\b]+$"
+          "pattern": "^[^\\x00-\\x07\\x0b-\\x1f\\x7f-\\x9f]+$"
         }
       },
       "required": [
@@ -5275,7 +5291,7 @@
         "text"
       ],
       "additionalProperties": false,
-      "description": "Printable ASCII, where `\\n` presses Return, `\\t` Tab and `\\b` Delete."
+      "description": "Printable text (ASCII outside Linux), where `\\n` presses Return, `\\t` Tab and `\\b` Delete."
     },
     "InputButtonParams": {
       "type": "object",
@@ -5398,6 +5414,11 @@
     "InputScrollParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -5430,11 +5451,16 @@
         "deltaY"
       ],
       "additionalProperties": false,
-      "description": "Native macOS pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels."
+      "description": "Native desktop pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels."
     },
     "InputKeyParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -5455,7 +5481,7 @@
         "key"
       ],
       "additionalProperties": false,
-      "description": "A fixed native macOS key and optional modifiers, sent only to the captured owned app window."
+      "description": "A fixed native key and optional modifiers, sent only to the captured owned app window."
     },
     "InputKey": {
       "type": "string",
@@ -5518,6 +5544,11 @@
     "InputWindowParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the Linux helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -10357,6 +10388,7 @@
         "physical-ios",
         "physical-android",
         "windows-window",
+        "linux-window",
         "macos-window",
         "macos-windows",
         "macos-window-select",

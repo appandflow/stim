@@ -114,7 +114,9 @@ import StimKit
     guard let controller else {
       switch state {
       case .idle, .connecting: return .connecting
-      case .open(let hello): return .open(desktopApi: hello.desktopApi, capabilities: hello.capabilities)
+      case .open(let hello):
+        return .open(
+          desktopApi: hello.desktopApi, capabilities: hello.capabilities, hostCapabilities: hello.host?.capabilities ?? [])
       case .waiting(_, let reason): return .unavailable("Can't reach \(name): \(reason) Retrying.")
       case .refused(let error): return .unavailable(error.message)
       }
@@ -129,7 +131,9 @@ import StimKit
     }
     switch state {
     case .idle, .connecting: return .connecting
-    case .open(let hello): return .open(desktopApi: hello.desktopApi, capabilities: hello.capabilities)
+    case .open(let hello):
+      return .open(
+        desktopApi: hello.desktopApi, capabilities: hello.capabilities, hostCapabilities: hello.host?.capabilities ?? [])
     case .waiting(_, let reason): return .unavailable("stimd is unreachable: \(reason) Retrying.")
     case .refused(let error): return .unavailable(error.message)
     }

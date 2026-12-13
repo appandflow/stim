@@ -123,6 +123,11 @@ process.stdin.on('data', (chunk) => {
     const line = JSON.parse(lines.slice(0, at));
     run.configs.push(line);
     if (line.input && env.FAKE_HELPER_INPUTS) appendFileSync(env.FAKE_HELPER_INPUTS, JSON.stringify(line) + '\\n');
+    if (line.input && line.id) {
+      const reply = { id: line.id };
+      if (line.window === 999) reply.error = 'Unknown window';
+      message(2, Buffer.from(JSON.stringify({ inputReply: reply })));
+    }
     if (line.keyframe) keyframe = true;
     else if (line.recordKeyframe) recordKeyframe = true;
     else if (!line.input) {
