@@ -1751,6 +1751,10 @@ describe('installAndroidApp transient adb device state', () => {
     const exec: Executor = {
       ...recordingExec(),
       async runFileAsync(_file, args, opts) {
+        if (args[2] === 'shell') {
+          await new Promise((resolve) => setTimeout(resolve, 10_000));
+          return '';
+        }
         if (args[2] === 'install') {
           installCalls += 1;
           installTimeouts.push(typeof opts?.timeoutMs === 'number' ? opts.timeoutMs : -1);
@@ -1768,14 +1772,17 @@ describe('installAndroidApp transient adb device state', () => {
       },
     };
 
-    const pending = installAndroidApp({ serial: 'emulator-5634', apkPath: '/tmp/app.apk' }, { exec });
-    await vi.advanceTimersByTimeAsync(21_000);
+    const pending = installAndroidApp(
+      { serial: 'emulator-5634', apkPath: '/tmp/app.apk', packageName: 'com.example.app' },
+      { exec },
+    );
+    await vi.advanceTimersByTimeAsync(31_000);
     const result = await pending;
     expect(result).toEqual({ ok: true, apkPath: '/tmp/app.apk' });
     expect(installCalls).toBe(2);
     expect(stateCalls).toBe(2);
-    expect(installTimeouts[0]).toBe(300_000);
-    expect(installTimeouts[1]).toBeLessThanOrEqual(280_000);
+    expect(installTimeouts[0]).toBeLessThanOrEqual(290_000);
+    expect(installTimeouts[1]).toBeLessThanOrEqual(270_000);
   });
 
   test('propagates cancellation immediately while waiting for adb get-state', async () => {

@@ -1080,6 +1080,7 @@ export async function finishAndroidRun({
       try {
         ({ serial, installed } = await installOnAdoptedAvd(room, serial, installApk));
       } catch (error) {
+        throwIfCancelled(cancellation, 'Android launch');
         return fail(
           INSTALL_FAILED,
           `Could not make room on adopted emulator ${device.avdName}: ${String((error as Error)?.message || error)}`,

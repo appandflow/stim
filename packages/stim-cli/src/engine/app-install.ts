@@ -583,10 +583,10 @@ export async function installAndroidApp(
   const e = exec || getExecutor();
   const activeSignal = signal ?? e.reportSignal?.();
   throwIfCancelled(activeSignal, 'Android install');
+  const installDeadline = Date.now() + ADB_INSTALL_TIMEOUT_MS;
   if (packageName && (await deviceHoldsApk({ serial, packageName, apkPath }, { exec: e }))) {
     return { ok: true, apkPath, skipped: true };
   }
-  const installDeadline = Date.now() + ADB_INSTALL_TIMEOUT_MS;
   const install = async () => {
     let waitDeadline: number | null = null;
     for (let attempt = 0; ; attempt++) {
