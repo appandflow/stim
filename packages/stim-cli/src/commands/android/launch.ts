@@ -1053,12 +1053,15 @@ export async function finishAndroidRun({
         physical,
         msg: `installing APK on ${target}`,
       });
-      return install({
-        serial: target,
-        apkPath: apkPath!,
-        packageName: androidPackage,
-        allowUninstall: release || adopting,
-      });
+      return install(
+        {
+          serial: target,
+          apkPath: apkPath!,
+          packageName: androidPackage,
+          allowUninstall: release || adopting,
+        },
+        ...(cancellation ? [{ signal: cancellation }] : []),
+      );
     };
     let installed: InstallResultLike;
     if (adopting && device.avdName && apkPath) {
@@ -1087,7 +1090,13 @@ export async function finishAndroidRun({
     if (installed.failed) {
       const installRemedy =
         remoteDevice?.failureRemedy() ??
-        localInstallRemedy({ reason: installed.reason, packageName: androidPackage, serial, useBuildCache });
+        localInstallRemedy({
+          reason: installed.reason,
+          packageName: androidPackage,
+          serial,
+          physical,
+          useBuildCache,
+        });
       return fail(installed.code || INSTALL_FAILED, installed.reason, installRemedy, { lastBuildStatus: true });
     }
     if (adopting) {
@@ -1389,21 +1398,27 @@ function localInstallRemedy({
   reason,
   packageName,
   serial,
+  physical,
   useBuildCache,
 }: {
   reason: string | undefined;
   packageName: string | null | undefined;
   serial: string;
+  physical: boolean;
   useBuildCache: boolean;
 }): string {
   const conflict = installConflictKind(reason);
   if (!conflict) {
     const transient = transientAdbDeviceState(reason);
     if (transient === 'authorizing') {
-      return `${serial} is still authorizing with adb. Wait for \`adb -s ${serial} get-state\` to report \`device\` (or unlock and accept USB debugging on a physical device), then retry.`;
+      return physical
+        ? `${serial} is still authorizing with adb. Unlock the device and accept the USB debugging prompt until \`adb -s ${serial} get-state\` reports \`device\`, then retry.`
+        : `${serial} is still authorizing with adb. Wait for \`adb -s ${serial} get-state\` to report \`device\`, then retry.`;
     }
     if (transient === 'offline') {
-      return `${serial} is offline in adb. Wait for \`adb -s ${serial} get-state\` to report \`device\` or restart the emulator, then retry.`;
+      return physical
+        ? `${serial} is offline in adb. Reconnect the device or run \`adb reconnect\` until \`adb -s ${serial} get-state\` reports \`device\`, then retry.`
+        : `${serial} is offline in adb. Wait for \`adb -s ${serial} get-state\` to report \`device\` or restart the emulator with \`stim stop\` and \`stim android\`, then retry.`;
     }
     return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
   }
