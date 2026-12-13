@@ -492,73 +492,131 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
     expect(await listens(port)).toBe(false);
   });
 
-  test('stop, teardown and run-by-hand reuse the Docker env captured at start', async () => {
+  test('stop, teardown and run-by-hand reuse the Docker env captured at start and honor overrides', async () => {
     const dockerHost = 'unix:///tmp/colima-test/docker.sock';
-    const dockerContext = 'colima';
+    const dockerConfig = '/tmp/my docker config';
+    const envFileHost = 'unix:///tmp/envfile/docker.sock';
+    const declaredHost = 'unix:///tmp/declared/docker.sock';
+    const baseEnv = { ...ctx().env };
+    for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) {
+      delete baseEnv[key];
+    }
     const checkScript = join(scripts, 'docker-check.mjs');
     writeFileSync(
       checkScript,
       [
         "import { writeFileSync } from 'node:fs';",
-        'const [mode, expectedHost, expectedContext, marker] = process.argv.slice(2);',
+        'const [mode, expectedHost, expectedContext, expectedConfig, marker] = process.argv.slice(2);',
         "if (mode === 'fail') { console.error('daemon unreachable'); process.exit(1); }",
-        'if (process.env.DOCKER_HOST !== expectedHost || process.env.DOCKER_CONTEXT !== expectedContext) {',
-        '  console.error(`bad env: ${process.env.DOCKER_HOST} / ${process.env.DOCKER_CONTEXT}`);',
-        '  process.exit(1);',
-        '}',
-        'if (marker) writeFileSync(marker, `${process.env.DOCKER_HOST}|${process.env.DOCKER_CONTEXT}`);',
+        'const actual = JSON.stringify({ host: process.env.DOCKER_HOST ?? "", context: process.env.DOCKER_CONTEXT ?? "", config: process.env.DOCKER_CONFIG ?? "" });',
+        'const expected = JSON.stringify({ host: expectedHost, context: expectedContext, config: expectedConfig });',
+        'if (actual !== expected) { console.error(`bad env: ${actual} !== ${expected}`); process.exit(1); }',
+        'if (marker) writeFileSync(marker, actual);',
       ].join('\n'),
     );
-    const marker = join(home, 'teardown-docker-env');
+    const stopScript = join(scripts, 'docker-stop.mjs');
+    writeFileSync(
+      stopScript,
+      [
+        "import { execFileSync } from 'node:child_process';",
+        `execFileSync(process.execPath, [${JSON.stringify(checkScript)}, 'check', ...process.argv.slice(2)], { stdio: 'inherit' });`,
+        `execFileSync(process.execPath, [${JSON.stringify(join(scripts, 'db.mjs'))}, 'stop'], { stdio: 'inherit' });`,
+      ].join('\n'),
+    );
+    const stopMarker = join(home, 'stop-docker-env');
+    const teardownMarker = join(home, 'teardown-docker-env');
+    const overrideMarker = join(home, 'override-docker-env');
+    const fileStopMarker = join(home, 'file-stop-docker-env');
+    writeFileSync(join(root, '.env.docker'), `DOCKER_HOST=${envFileHost}\n`);
     declare({
       db: {
         ports: { pg: 'DB_PORT' },
         start: run('start'),
-        stop: run('stop'),
-        teardown: [process.execPath, checkScript, 'check', dockerHost, dockerContext, marker],
+        stop: [process.execPath, stopScript, dockerHost, '', dockerConfig, stopMarker],
+        teardown: [process.execPath, checkScript, 'check', dockerHost, '', dockerConfig, teardownMarker],
       },
-      broken: {
-        ports: { brokenPg: 'DB_PORT' },
+      'from-file': {
+        ports: { 'file-pg': 'DB_PORT' },
+        envFile: '.env.docker',
+        start: run('start'),
+        stop: [process.execPath, stopScript, envFileHost, '', dockerConfig, fileStopMarker],
+        teardown: [process.execPath, checkScript, 'fail', envFileHost, '', dockerConfig],
+      },
+      declared: {
+        ports: { 'dec-pg': 'DB_PORT' },
+        env: { DOCKER_HOST: declaredHost },
         start: run('start'),
         stop: run('stop'),
-        teardown: [process.execPath, checkScript, 'fail', dockerHost, dockerContext],
+        teardown: [process.execPath, checkScript, 'check', declaredHost, '', dockerConfig, overrideMarker],
       },
     });
     expect(await servicesEnv(root, 'db')).toEqual({ db: { DB_PORT: expect.any(String) } });
 
     const startOp = testContext({
-      env: { ...ctx().env, DOCKER_HOST: dockerHost, DOCKER_CONTEXT: dockerContext },
+      env: { ...baseEnv, DOCKER_HOST: dockerHost, DOCKER_CONFIG: dockerConfig, UNRELATED_CALLER_VAR: 'ignore-me' },
     });
     expect(await startServices(root, 'db', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
     const { port: dbPort } = recorded('db');
     pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
     expect(serviceRecords(root).db?.callerEnv).toEqual({
       DOCKER_HOST: dockerHost,
-      DOCKER_CONTEXT: dockerContext,
+      DOCKER_CONFIG: dockerConfig,
     });
 
-    // Teardown from a shell with neither DOCKER_HOST nor DOCKER_CONTEXT set still reaches the recorded daemon env.
-    const cleanEnv = { ...ctx().env };
-    delete cleanEnv.DOCKER_HOST;
-    delete cleanEnv.DOCKER_CONTEXT;
-    const cleanOp = testContext({ env: cleanEnv });
-    expect(await stopServices(root, 'db', 'command', { operation: cleanOp })).toMatchObject([{ outcome: 'stopped' }]);
-    expect(await listens(dbPort)).toBe(false);
-    expect(await teardownServices(root, { operation: cleanOp })).toMatchObject([{ name: 'db', outcome: 'torn-down' }]);
-    expect(readFileSync(marker, 'utf8')).toBe(`${dockerHost}|${dockerContext}`);
-
-    // A failing teardown includes the recorded Docker env in its run-by-hand hint.
-    expect(await startServices(root, 'broken', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
-    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
-    expect(await stopServices(root, 'broken', 'command', { operation: cleanOp })).toMatchObject([
+    const conflictingOp = testContext({
+      env: { ...baseEnv, DOCKER_HOST: 'unix:///tmp/wrong.sock', DOCKER_CONTEXT: 'wrong-context' },
+    });
+    expect(await stopServices(root, 'db', 'command', { operation: conflictingOp })).toMatchObject([
       { outcome: 'stopped' },
     ]);
-    await expect(teardownServices(root, { operation: cleanOp })).rejects.toThrow(
-      new RegExp(
-        `run by hand in .*: .*DOCKER_HOST=${dockerHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*DOCKER_CONTEXT=${dockerContext}`,
-      ),
-    );
-    await teardownServices(root, { force: true, operation: cleanOp });
+    expect(await listens(dbPort)).toBe(false);
+    expect(JSON.parse(readFileSync(stopMarker, 'utf8'))).toEqual({
+      host: dockerHost,
+      context: '',
+      config: dockerConfig,
+    });
+    expect(await teardownServices(root, { operation: conflictingOp })).toMatchObject([
+      { name: 'db', outcome: 'torn-down' },
+    ]);
+    expect(JSON.parse(readFileSync(teardownMarker, 'utf8'))).toEqual({
+      host: dockerHost,
+      context: '',
+      config: dockerConfig,
+    });
+
+    expect(await startServices(root, 'declared', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'declared', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    expect(await teardownServices(root, { operation: conflictingOp })).toMatchObject([
+      { name: 'declared', outcome: 'torn-down' },
+    ]);
+    expect(JSON.parse(readFileSync(overrideMarker, 'utf8'))).toEqual({
+      host: declaredHost,
+      context: '',
+      config: dockerConfig,
+    });
+
+    expect(await startServices(root, 'from-file', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'from-file', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    expect(JSON.parse(readFileSync(fileStopMarker, 'utf8'))).toEqual({
+      host: envFileHost,
+      context: '',
+      config: dockerConfig,
+    });
+    let message = '';
+    try {
+      await teardownServices(root, { operation: conflictingOp });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain(`DOCKER_CONFIG='${dockerConfig}'`);
+    expect(message).not.toContain(`DOCKER_HOST=${dockerHost}`);
+    await teardownServices(root, { force: true, operation: conflictingOp });
   });
 
   test('a service started while a reclaim runs keeps the workspace instead of losing its record', async () => {
