@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { IndexSession } from '../fingerprint/index-store.ts';
 import { patches, staticInputs } from '../fingerprint/inputs.ts';
 import { preimage, preimageHash } from '../fingerprint/key.ts';
-import { lockfileClassifier } from '../fingerprint/provenance.ts';
+import { lockfileClassifier, parseJsonc } from '../fingerprint/provenance.ts';
 
 const temps: string[] = [];
 afterEach(() => {
@@ -362,6 +363,18 @@ describe('package provenance from the lockfile', () => {
       { mode: 'content' },
     ],
     [
+      'bun patched registry tuple with multiple .bun-tag markers falls back to content',
+      {
+        'bun.lock': bunLock,
+        'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat/.bun-tag-1111111111111111': '',
+        'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat/.bun-tag-2222222222222222': '',
+      },
+      'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat',
+      'pat',
+      '1.0.0',
+      { mode: 'content' },
+    ],
+    [
       'bun unpatched registry tuple with unexpected .bun-tag marker falls back to content',
       {
         'bun.lock': bunLock,
@@ -526,5 +539,169 @@ describe('package provenance from the lockfile', () => {
       integrity: 'sha512-pat',
       patch: 'vendor-patches/pat@1.0.0.patch#.bun-tag-2222222222222222',
     });
+  });
+
+  test('parseJsonc separates comment-split tokens and ends line comments on bare CR', () => {
+    expect(() => parseJsonc('{"a":1/* comment */2}')).toThrow(SyntaxError);
+    expect(parseJsonc('// comment\r{"a":1,}')).toEqual({ a: 1 });
+  });
+
+  test('IndexSession invalidates cached Bun patch provenance when .bun-tag changes with byte-identical package.json', () => {
+    const base = mkdtempSync(join(tmpdir(), 'stim-fp-bun-idx-patch-'));
+    temps.push(base);
+    const home = join(base, 'home');
+    const idxDir = join(base, 'index');
+    const rootA = join(base, 'wt-a');
+    const rootB = join(base, 'wt-b');
+    const patManifest = JSON.stringify({ name: 'pat', version: '1.0.0' });
+    const seedWorktree = (root: string, tag: string) => {
+      const patDir = join(root, 'node_modules/.bun/pat@1.0.0/node_modules/pat');
+      mkdirSync(patDir, { recursive: true });
+      mkdirSync(join(root, 'vendor-patches'), { recursive: true });
+      writeFileSync(join(root, 'bun.lock'), bunLock);
+      writeFileSync(join(root, 'vendor-patches/pat@1.0.0.patch'), '--- a/index.js\n+++ b/index.js\n+// v2\n');
+      writeFileSync(join(root, 'vendor-patches/comma,].patch'), '--- a/index.js\n+++ b/index.js\n+// c\n');
+      writeFileSync(join(patDir, 'package.json'), patManifest);
+      writeFileSync(join(patDir, tag), '');
+      return patDir;
+    };
+
+    const patDirA = seedWorktree(rootA, '.bun-tag-1111111111111111');
+    const patDirB = seedWorktree(rootB, '.bun-tag-1111111111111111');
+    const key = { evaluator: 'test', runtime: 'node' };
+    const futureSince = () => BigInt(Date.now() + 10_000) * 1_000_000n;
+
+    // Session 1 (pre-install): caches provenance with .bun-tag-1111111111111111.
+    const s1 = new IndexSession(idxDir, { project: rootA, install: rootA }, key, futureSince(), true, home);
+    const e1 = s1.pkg(patDirA);
+    e1.name = 'pat';
+    e1.version = '1.0.0';
+    e1.provenance = lockfileClassifier(rootA).classify(patDirA, { name: 'pat', version: '1.0.0' });
+    expect(e1.provenance).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-pat',
+      patch: 'vendor-patches/pat@1.0.0.patch#.bun-tag-1111111111111111',
+    });
+    s1.save();
+
+    // Simulate frozen bun install: .bun-tag changes, package.json rewritten byte-identically, bun.lock/patch unchanged.
+    rmSync(join(patDirA, '.bun-tag-1111111111111111'));
+    writeFileSync(join(patDirA, '.bun-tag-2222222222222222'), '');
+    writeFileSync(join(patDirA, 'package.json'), patManifest);
+
+    const s2 = new IndexSession(idxDir, { project: rootA, install: rootA }, key, futureSince(), true, home);
+    const e2 = s2.pkg(patDirA);
+    expect(e2.provenance).toBeUndefined();
+    e2.name = 'pat';
+    e2.version = '1.0.0';
+    e2.provenance = lockfileClassifier(rootA).classify(patDirA, { name: 'pat', version: '1.0.0' });
+    expect(e2.provenance).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-pat',
+      patch: 'vendor-patches/pat@1.0.0.patch#.bun-tag-2222222222222222',
+    });
+    s2.save();
+
+    // Sibling worktree B still has .bun-tag-1111111111111111 and must not reuse rootA's .bun-tag-2222222222222222.
+    const sB = new IndexSession(idxDir, { project: rootB, install: rootB }, key, futureSince(), true, home);
+    const eB = sB.pkg(patDirB);
+    expect(eB.provenance).toBeUndefined();
+    expect(lockfileClassifier(rootB).classify(patDirB, { name: 'pat', version: '1.0.0' })).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-pat',
+      patch: 'vendor-patches/pat@1.0.0.patch#.bun-tag-1111111111111111',
+    });
+  });
+
+  test('IndexSession invalidates Bun globalStore closure, pkg, and part when .bun symlink retargets', () => {
+    const base = mkdtempSync(join(tmpdir(), 'stim-fp-bun-idx-global-'));
+    temps.push(base);
+    const home = join(base, 'home');
+    const idxDir = join(base, 'index');
+    const rootA = join(base, 'wt-a');
+    const rootB = join(base, 'wt-b');
+    const storeA = join(base, '.bun/install/cache/links/reg@1.0.0+0a57719f75d98280-30f1804eac11bd72');
+    const storeB = join(base, '.bun/install/cache/links/reg@1.0.0+0a57719f75d98280-ffffffffffffffff');
+    const pkgA = join(storeA, 'node_modules/reg');
+    const pkgB = join(storeB, 'node_modules/reg');
+    const regManifest = JSON.stringify({ name: 'reg', version: '1.0.0' });
+    mkdirSync(pkgA, { recursive: true });
+    mkdirSync(pkgB, { recursive: true });
+    writeFileSync(join(pkgA, 'package.json'), regManifest);
+    writeFileSync(join(pkgB, 'package.json'), regManifest);
+
+    const seedWorktree = (root: string, targetStore: string) => {
+      mkdirSync(join(root, 'node_modules/.bun'), { recursive: true });
+      mkdirSync(join(root, 'vendor-patches'), { recursive: true });
+      writeFileSync(join(root, 'bun.lock'), bunLock);
+      writeFileSync(join(root, 'vendor-patches/pat@1.0.0.patch'), '');
+      writeFileSync(join(root, 'vendor-patches/comma,].patch'), '');
+      symlinkSync(targetStore, join(root, 'node_modules/.bun/reg@1.0.0+0a57719f75d98280'), 'dir');
+    };
+    seedWorktree(rootA, storeA);
+    seedWorktree(rootB, storeB);
+
+    const key = { evaluator: 'test', runtime: 'node' };
+    const futureSince = () => BigInt(Date.now() + 10_000) * 1_000_000n;
+
+    // Session 1 in rootA caches closure, pkg, and a shareable autolinking part pointing at pkgA.
+    const s1 = new IndexSession(idxDir, { project: rootA, install: rootA }, key, futureSince(), true, home);
+    const e1 = s1.pkg(pkgA);
+    e1.name = 'reg';
+    e1.version = '1.0.0';
+    e1.provenance = lockfileClassifier(rootA).classify(pkgA, { name: 'reg', version: '1.0.0' });
+    expect(e1.provenance).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-reg',
+      resolved: 'bun-store:30f1804eac11bd72',
+    });
+    expect(s1.closure(() => ({ dirs: [pkgA], missing: [] }))).toEqual({ dirs: [pkgA], missing: [] });
+    s1.keep('autolinking', {
+      startedAtNs: '0',
+      env: [],
+      envNames: [],
+      reads: [],
+      output: { from: 'storeA' },
+      wrapped: false,
+      derived: {
+        rows: [],
+        packages: [pkgA],
+        modules: [],
+        opaque: [],
+        enumerated: false,
+        portable: true,
+        autolinking: null,
+      },
+    });
+    s1.save();
+
+    // Sibling worktree B points to storeB: must not reuse storeA closure, pkg, or part.
+    const sB = new IndexSession(idxDir, { project: rootB, install: rootB }, key, futureSince(), true, home);
+    expect(sB.pkg(pkgA).provenance).toBeUndefined();
+    expect(sB.part('autolinking', () => null)).toBeNull();
+    let recomputedB = 0;
+    expect(
+      sB.closure(() => {
+        recomputedB += 1;
+        return { dirs: [pkgB], missing: [] };
+      }),
+    ).toEqual({ dirs: [pkgB], missing: [] });
+    expect(recomputedB).toBe(1);
+
+    // Retarget rootA's own .bun link from storeA to storeB while storeA remains intact on disk.
+    rmSync(join(rootA, 'node_modules/.bun/reg@1.0.0+0a57719f75d98280'));
+    symlinkSync(storeB, join(rootA, 'node_modules/.bun/reg@1.0.0+0a57719f75d98280'), 'dir');
+
+    const s2 = new IndexSession(idxDir, { project: rootA, install: rootA }, key, futureSince(), true, home);
+    expect(s2.pkg(pkgA).provenance).toBeUndefined();
+    expect(s2.part('autolinking', () => null)).toBeNull();
+    let recomputedA = 0;
+    expect(
+      s2.closure(() => {
+        recomputedA += 1;
+        return { dirs: [pkgB], missing: [] };
+      }),
+    ).toEqual({ dirs: [pkgB], missing: [] });
+    expect(recomputedA).toBe(1);
   });
 });

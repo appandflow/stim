@@ -192,13 +192,16 @@ export function parseJsonc(text: string): unknown {
       continue;
     }
     if (ch === '/' && text[i + 1] === '/') {
-      const nl = text.indexOf('\n', i + 2);
-      i = nl === -1 ? text.length : nl;
+      let end = i + 2;
+      while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end += 1;
+      stripped += ' ';
+      i = end;
       continue;
     }
     if (ch === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       if (end === -1) throw new SyntaxError('Unterminated block comment in JSONC');
+      stripped += ' ';
       i = end + 2;
       continue;
     }
@@ -239,7 +242,7 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(out);
 }
 
-function bunPatchTags(dir: string): string[] {
+export function bunPatchTags(dir: string): string[] {
   try {
     return readdirSync(dir)
       .filter((entry) => /^\.bun-tag-[0-9a-f]+$/.test(entry))
@@ -247,6 +250,36 @@ function bunPatchTags(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+export function parseBunGlobalStorePath(
+  dir: string,
+  lockDir: string,
+  name: string,
+  version: string,
+): { link: string; storeDir: string; hash: string } | null {
+  const escapedPrefix = `${name.replace('/', '+')}@${version}`;
+  const segments = dir.split(sep);
+  const lastNm = segments.lastIndexOf('node_modules');
+  const pkgTail = lastNm === -1 ? '' : segments.slice(lastNm + 1).join('/');
+  const parent = lastNm >= 1 ? (segments[lastNm - 1] ?? null) : null;
+  const grandParent = lastNm >= 2 ? (segments[lastNm - 2] ?? null) : null;
+  if (pkgTail !== name || grandParent !== 'links' || parent === null || !parent.startsWith(escapedPrefix)) {
+    return null;
+  }
+  const match = /^(\+[0-9a-f]+)?-([0-9a-f]+)$/.exec(parent.slice(escapedPrefix.length));
+  if (!match?.[2]) return null;
+  return {
+    link: join(lockDir, 'node_modules', '.bun', `${escapedPrefix}${match[1] ?? ''}`),
+    storeDir: segments.slice(0, lastNm).join(sep),
+    hash: match[2],
+  };
+}
+
+export function bunGlobalStoreAnchored(parsed: { link: string; storeDir: string }): boolean {
+  const linkedTarget = realOf(parsed.link);
+  const resolvedStoreDir = realOf(parsed.storeDir);
+  return Boolean(linkedTarget && resolvedStoreDir && linkedTarget === resolvedStoreDir);
 }
 
 function bunRegistryTuple(tuple: unknown, spec: string): { integrity: string; resolved: string } | null {
@@ -288,8 +321,8 @@ function bun(text: string, lockDir: string): Classifier | null {
     let patch: string | null = null;
     if (patched && typeof patched === 'object' && Object.hasOwn(patched, spec)) {
       const path = field(patched, spec);
-      if (typeof path !== 'string' || !path || tags.length === 0) return CONTENT;
-      patch = `${path}#${tags.join(',')}`;
+      if (typeof path !== 'string' || !path || tags.length !== 1) return CONTENT;
+      patch = `${path}#${tags[0]}`;
     } else if (tags.length > 0) {
       return CONTENT;
     }
@@ -332,22 +365,9 @@ function bun(text: string, lockDir: string): Classifier | null {
       /^(?:$|\+[0-9a-f]+)$/.test(localBunEntry.slice(escapedPrefix.length));
     let globalStoreHash: string | null = null;
     if (!isLocalBun) {
-      const segments = dir.split(sep);
-      const lastNm = segments.lastIndexOf('node_modules');
-      const pkgTail = lastNm === -1 ? '' : segments.slice(lastNm + 1).join('/');
-      const parent = lastNm >= 1 ? (segments[lastNm - 1] ?? null) : null;
-      const grandParent = lastNm >= 2 ? (segments[lastNm - 2] ?? null) : null;
-      if (pkgTail === name && grandParent === 'links' && parent !== null && parent.startsWith(escapedPrefix)) {
-        const match = /^(\+[0-9a-f]+)?-([0-9a-f]+)$/.exec(parent.slice(escapedPrefix.length));
-        if (match?.[2]) {
-          const localLink = join(lockDir, 'node_modules', '.bun', `${escapedPrefix}${match[1] ?? ''}`);
-          const storeDir = segments.slice(0, lastNm).join(sep);
-          const linkedTarget = realOf(localLink);
-          const resolvedStoreDir = realOf(storeDir);
-          if (linkedTarget && resolvedStoreDir && linkedTarget === resolvedStoreDir) {
-            globalStoreHash = match[2];
-          }
-        }
+      const parsed = parseBunGlobalStorePath(dir, lockDir, name, version);
+      if (parsed && bunGlobalStoreAnchored(parsed)) {
+        globalStoreHash = parsed.hash;
       }
     }
     if (!isLocalBun && !globalStoreHash) return CONTENT;
