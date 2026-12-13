@@ -204,7 +204,7 @@ export async function call(
 export function hostedSession(
   host: HostConnection,
   value: Record<string, unknown>,
-  platform: 'ios' | 'android' | 'macos' = 'macos',
+  platform: 'ios' | 'android' | 'macos' | 'windows' = 'macos',
 ): HostedSession {
   if (typeof value.id !== 'string' || typeof value.state !== 'string' || value.platform !== platform) {
     throw new Error(`${host.machine} answered with a session that is not a hosted ${platform} session.`);
@@ -225,7 +225,7 @@ export async function attach(
   host: HostConnection,
   session: string,
   timeoutMs?: number,
-  platform: 'ios' | 'android' | 'macos' = 'macos',
+  platform: 'ios' | 'android' | 'macos' | 'windows' = 'macos',
 ): Promise<HostedSession> {
   return hostedSession(host, await call(host, 'device-host.attach', { session }, timeoutMs), platform);
 }
@@ -244,7 +244,13 @@ interface ProbeOptions {
 const probeCache = new Map<string, { expiresAt: number; promise: Promise<HostedSessionProbe> }>();
 
 export function probeHostedSession(
-  placement: { machine: string; session: string; device?: unknown; platform?: 'ios' | 'android' },
+  placement: {
+    machine: string;
+    session: string;
+    device?: unknown;
+    platform?: 'ios' | 'android' | 'windows';
+    appAttempt?: string;
+  },
   { timeoutMs = 3000, ttlMs = 10_000 }: ProbeOptions = {},
 ): Promise<HostedSessionProbe> {
   const key = JSON.stringify([configDir(), placement.machine, placement.session]);
@@ -265,7 +271,13 @@ export function probeHostedSession(
 }
 
 async function probeSession(
-  placement: { machine: string; session: string; device?: unknown; platform?: 'ios' | 'android' },
+  placement: {
+    machine: string;
+    session: string;
+    device?: unknown;
+    platform?: 'ios' | 'android' | 'windows';
+    appAttempt?: string;
+  },
   timeoutMs: number,
 ): Promise<HostedSessionProbe> {
   let host: HostConnection | undefined;
@@ -282,6 +294,15 @@ async function probeSession(
             ? 'android'
             : 'ios'),
     );
+    if (session.state === 'ready' && placement.platform === 'windows') {
+      const result = await call(
+        host,
+        'device-host.app.state',
+        { session: placement.session, attempt: placement.appAttempt },
+        timeoutMs,
+      );
+      return { state: result.state === 'running' ? 'ready' : result.state === 'stopped' ? 'stopped' : 'unknown' };
+    }
     if (session.state === 'ready' || session.state === 'stopped') return { state: session.state };
     return {
       state: 'unknown',
@@ -303,7 +324,7 @@ export async function settle(
   session: HostedSession,
   passing: string[],
   timeoutMs: number,
-  platform: 'ios' | 'android' | 'macos' = 'macos',
+  platform: 'ios' | 'android' | 'macos' | 'windows' = 'macos',
   signal?: AbortSignal,
 ): Promise<HostedSession> {
   const deadline = Date.now() + timeoutMs;

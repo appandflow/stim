@@ -13,6 +13,7 @@ import { runHostedDevice } from './worker.ts';
 import { hostedAppState } from './app-state.ts';
 import { runHostedAndroidDevice } from './android.ts';
 import type { HostedAndroidReverses } from './android-app.ts';
+import { runHostedWindowsApp } from './windows.ts';
 import { runHostedMacosApp } from './macos.ts';
 import { inspectHostedDevice } from './offer.ts';
 import { androidImageInstallPolicy, ensureSystemImage } from '../devices/android-image.ts';
@@ -94,9 +95,9 @@ async function main(): Promise<void> {
     );
     return;
   }
-  if (process.platform !== 'darwin') {
+  if (input.platform === 'windows' ? process.platform !== 'win32' : process.platform !== 'darwin') {
     process.stdout.write(
-      `${JSON.stringify({ state: input.mode === 'prepare' ? 'stopped' : 'unknown', device: null, notice: 'Hosted device sessions require a Mac.' })}\n`,
+      `${JSON.stringify({ state: input.mode === 'prepare' ? 'stopped' : 'unknown', device: null, notice: 'The worker OS does not support this hosted platform.' })}\n`,
     );
     return;
   }
@@ -137,6 +138,23 @@ async function main(): Promise<void> {
     )
       throw new Error('Invalid hosted Android reverse ports request.');
     reverses = { add, removed };
+  }
+  if (input.platform === 'windows') {
+    if (
+      !hostedMacosAppSlot(input.appSlot) ||
+      typeof input.session !== 'string' ||
+      (input.mode !== 'prepare' && input.mode !== 'stop' && input.mode !== 'install')
+    )
+      throw new Error('Invalid Windows session request.');
+    const result = await runHostedWindowsApp(
+      input.mode,
+      process.env.STIM_HOME,
+      input.session,
+      input.appSlot,
+      typeof input.attempt === 'string' ? input.attempt : undefined,
+    );
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return;
   }
   if (input.platform === 'macos' && ['park', 'inspect', 'adopt', 'resume'].includes(String(input.mode)))
     throw new Error('Hosted parking and resuming require iOS or Android.');

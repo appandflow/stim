@@ -24,12 +24,16 @@ import { deviceHostMachinesFile, macosAppState, readMacosRecord } from '@stim-cl
 import * as coreState from '@stim-cli/core/state';
 import logsOp from '../commands/logs.ts';
 import macosCommand, { runMacos } from '../commands/macos.ts';
-import { followHostedMacosLogs, syncHostedMacosLogs } from '../device-host/hosted-logs-sync.ts';
+import { followHostedMacosLogs, syncHostedLogs, syncHostedMacosLogs } from '../device-host/hosted-logs-sync.ts';
 import { connectHost, placeHostedMacos, probeHostedMacos } from '../device-host/hosted-macos.ts';
 import { readHostedMacosStatus } from '../device-host/hosted-macos-status.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import * as stimdClient from '../daemon/client.ts';
 import { type ExecOptions, getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { windowsHost, placeHostedWindows } from '../device-host/hosted-windows.ts';
+import { runWindows } from '../commands/windows.ts';
+import * as windowsOffload from '../windows/offload.ts';
+import { stopWindowsApp } from '../windows/stop.ts';
 import { stopMacosApp } from '../macos/stop.ts';
 import * as offload from '../offload/client.ts';
 import { BuildConnection } from '../offload/client.ts';
@@ -156,6 +160,7 @@ async function fakeHost(): Promise<FakeHost> {
           }),
         );
       }
+      if (method === 'device-host.app.state') return reply({ state: 'running' });
       if (method === 'device-host.offer') return reply(host.offer);
       if (method === 'device-host.reserve') {
         session = { id: randomUUID(), platform: 'macos', state: 'preparing', appSlot: 3, device: null, ...params };
@@ -167,7 +172,14 @@ async function fakeHost(): Promise<FakeHost> {
           return reply({ ...session, ...host.attachReply });
         }
         if (session!.state === 'preparing')
-          session = { ...session, state: 'ready', device: { architecture: 'arm64', macosVersion: '27.0', appSlot: 3 } };
+          session = {
+            ...session,
+            state: 'ready',
+            device:
+              session?.platform === 'windows'
+                ? { architecture: 'x64', windowsVersion: '10.0.26100', appSlot: 3 }
+                : { architecture: 'arm64', macosVersion: '27.0', appSlot: 3 },
+          };
         if (session!.state === 'stopping') session = { ...session, state: 'stopped' };
         return reply(session);
       }
@@ -209,11 +221,12 @@ async function fakeHost(): Promise<FakeHost> {
         host.logQueries.push(params);
         if (host.logsRefused)
           return socket.send(JSON.stringify({ id, error: { code: 'forbidden', message: 'needs read access' } }));
-        const from = params.cursor?.['macos.ndjson'] ?? 0;
+        const stream = session?.platform === 'windows' ? 'windows.ndjson' : 'macos.ndjson';
+        const from = params.cursor?.[stream] ?? 0;
         const to = Math.min(host.logs.length, from + host.logPage);
         return reply({
           records: host.logs.slice(from, to),
-          cursor: { 'macos.ndjson': to },
+          cursor: { [stream]: to },
           more: to < host.logs.length,
         });
       }
@@ -287,6 +300,113 @@ afterEach(() => {
   resetExecutor();
   rmSync(dir, { recursive: true, force: true });
   delete process.env.STIM_HOME;
+});
+
+describe('hosted Windows app', () => {
+  beforeEach(async () => {
+    writeFileSync(join(root, '.stim.json'), JSON.stringify({ windows: { executable: 'Fixture.exe' } }));
+    vi.spyOn(windowsOffload, 'offloadWindows').mockImplementation(async (_root, _plan, appDir) => {
+      mkdirSync(appDir, { recursive: true });
+      const executable = join(appDir, 'Fixture.exe');
+      writeFileSync(executable, 'binary');
+      return executable;
+    });
+    host = await fakeHost();
+  });
+
+  afterEach(async () => {
+    await host.close();
+  });
+
+  const run = (remote: string) => runWindows(testContext(), root, () => {}, remote, 'auto');
+
+  test('auto replaces its own session on a full single-slot worker', async () => {
+    const first = await run('mini');
+    host.offer = {
+      ...macosOffer({ declined: 'every hosted device reservation is occupied' }),
+      platform: 'windows',
+      choice: { architecture: 'x64', windowsVersion: '10.0.26100' },
+      capacity: { running: 1, max: 1, available: 0 },
+    };
+    await expect(run('local')).rejects.toThrow('Run stim stop before changing hosts.');
+    await expect(run('other')).rejects.toThrow('Run stim stop before changing hosts.');
+    const next = await run('auto');
+    expect(next.host?.machine).toBe('mini');
+    expect(next.host?.session).not.toBe(first.host?.session);
+    expect(host.methods).not.toContain('device-host.offer');
+  });
+
+  test('stim logs reads the worker after a silent build with no local logs', async () => {
+    await run('mini');
+    expect(coreState.logFiles(workspaceLogsDir(root))).toEqual([]);
+    host.logs.push({ ts: Date.now(), src: 'client', platform: 'windows', level: 'info', msg: 'worker output' });
+    const cwd = process.cwd();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    process.chdir(root);
+    try {
+      await runCli(logsOp, ['--json'], { version: '9.9.9' });
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(log.mock.calls.map(([line]) => JSON.parse(line).msg)).toEqual(['worker output']);
+    expect(coreState.logFiles(workspaceLogsDir(root))).toContain('windows-host.ndjson');
+  });
+});
+
+test('a Windows client uploads the staged runtime, follows a cursor and stops the recorded session', async () => {
+  host = await fakeHost();
+  try {
+    const appDir = join(root, 'stage');
+    mkdirSync(appDir);
+    const executable = join(appDir, 'Fixture.exe');
+    writeFileSync(executable, 'binary');
+    writeFileSync(join(appDir, 'Fixture.dll'), 'sibling');
+    const record = {
+      product: 'Fixture',
+      launchId: randomUUID(),
+      appDir,
+      executable,
+      arguments: ['two words'],
+      build: { state: 'ok' as const, startedAt: new Date().toISOString() },
+    };
+    const place = () => placeHostedWindows(root, 'mini', record, new AbortController().signal, () => {});
+    credentials('pending');
+    await expect(place()).rejects.toThrow('has not confirmed hosting access');
+    expect(host.methods).toEqual([]);
+    credentials();
+    const offer = macosOffer();
+    host.offer = {
+      ...offer,
+      platform: 'windows',
+      choice: { architecture: 'x64', windowsVersion: '10.0.26100' },
+      resources: { ...offer.resources, memoryPressure: null },
+    };
+    expect(await windowsHost(root, 'remote-only', 'auto', new AbortController().signal)).toBe('mini');
+    const result = await place();
+    if (!result.host) throw new Error('Missing hosted Windows placement');
+    expect(await probeHostedMacos({ ...result.host, platform: 'windows' })).toEqual({ state: 'ready' });
+    expect(host.methods).toContain('device-host.app.state');
+    expect(result.hostLaunched).toBe(true);
+    expect(coreState.readWindowsRecord(root)?.host).toEqual(result.host);
+    expect(host.offers.at(-1)).toMatchObject({ windowsExecutable: 'Fixture.exe', arguments: ['two words'] });
+    expect(host.blobs.get(sha256(Buffer.from('sibling')))?.toString()).toBe('sibling');
+    host.logs.push({
+      ts: new Date().toISOString(),
+      src: 'windows',
+      platform: 'windows',
+      level: 'info',
+      msg: 'hosted-marker',
+    });
+    await syncHostedLogs(root);
+    await stopWindowsApp(root);
+    expect(host.methods).toContain('device-host.stop');
+    expect(coreState.readWindowsRecord(root)?.host).toBeUndefined();
+    expect(
+      readFileSync(join(workspaceLogsDir(root), 'windows-host.ndjson'), 'utf8').match(/hosted-marker/g),
+    ).toHaveLength(1);
+  } finally {
+    await host.close();
+  }
 });
 
 test('macos rejects reserved remote backends and the retired option before state access or a connection', async () => {

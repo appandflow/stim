@@ -363,6 +363,8 @@ function runtimeProblem(runtime: string, worker: WorkerToolchain, followsXcode: 
 export function toolchainMismatches(target: BuildTarget, worker: WorkerToolchain): OffloadProblem[] {
   const { local } = target;
   const out: OffloadProblem[] = [];
+  if (target.platform === 'windows')
+    return worker.os === 'win32' ? [] : [{ code: 'platform', reason: 'Windows builds require a Windows worker' }];
   if (target.platform === 'android') return [...out, ...androidMismatches(target.local, target.requires, worker)];
   if (worker.os !== undefined && worker.os !== 'darwin') {
     const name = target.platform === 'ios' ? 'iOS' : 'macOS';

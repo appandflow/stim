@@ -44,6 +44,7 @@ export * from './device-host-machines.ts';
 export * from './macos.ts';
 export * from './windows.ts';
 export * from './hosted-macos.ts';
+export * from './hosted-windows.ts';
 export * from './hosted-ios.ts';
 export * from './hosted-android.ts';
 export * from './hosted-native.ts';

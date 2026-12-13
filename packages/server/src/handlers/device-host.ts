@@ -211,6 +211,20 @@ export async function hostedMethod(
   raw: unknown,
   session: PairedDevice,
 ): Promise<void> {
+  if (
+    process.platform === 'win32' &&
+    (method === 'device-host.runtime.install' ||
+      ((method === 'device-host.offer' || method === 'device-host.reserve') &&
+        (!isJsonObject(raw) || raw.platform !== 'windows')))
+  )
+    return ctx.error(id, 'bad-request', 'Windows workers host only Windows apps.');
+  if (
+    process.platform !== 'win32' &&
+    (method === 'device-host.reserve' || method === 'device-host.offer') &&
+    isJsonObject(raw) &&
+    raw.platform === 'windows'
+  )
+    return ctx.error(id, 'bad-request', 'Windows apps require a Windows worker.');
   if (ctx.options.attached && ATTACHED_WORK.has(method))
     return ctx.error(
       id,

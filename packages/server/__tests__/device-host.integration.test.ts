@@ -107,7 +107,7 @@ if(input.mode === 'count') {
 }
 const home = process.env.STIM_HOME;
 const iosDevice = {udid:'12345678-1234-1234-1234-123456789abc',name:'stim-hosted',deviceTypeId:'iphone',runtimeId:'ios',deviceType:'iPhone',runtime:'27.1',architecture:'arm64'};
-const device = input.platform === 'macos' ? {architecture:'arm64',macosVersion:'27.0',appSlot:input.appSlot} : input.platform === 'android' ? {avdName:'stim-hosted-'+input.session,serial:'emulator-'+input.consolePort,consolePort:input.consolePort,systemImage:'system-images;android-30;google_apis;arm64-v8a',deviceProfile:'pixel_6',architecture:'arm64-v8a'} : iosDevice;
+const device = input.platform === 'windows' ? {architecture:'x64',windowsVersion:'10.0.26100',appSlot:input.appSlot} : input.platform === 'macos' ? {architecture:'arm64',macosVersion:'27.0',appSlot:input.appSlot} : input.platform === 'android' ? {avdName:'stim-hosted-'+input.session,serial:'emulator-'+input.consolePort,consolePort:input.consolePort,systemImage:'system-images;android-30;google_apis;arm64-v8a',deviceProfile:'pixel_6',architecture:'arm64-v8a'} : iosDevice;
 const out = value => process.stdout.write(JSON.stringify(value));
 appendFileSync(join(home,'modes'),input.mode+'\\n');
 if(input.mode === 'inspect') {
@@ -140,7 +140,7 @@ if(input.mode === 'inspect') {
   }
   else {
     writeFileSync(join(home,'hosted-device.json'),JSON.stringify(device));
-    if(input.platform !== 'macos') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:input.platform==='android'?[]:[device.udid],android:input.platform==='android'?[device.avdName]:[],web:[]}));
+    if(input.platform !== 'windows' && input.platform !== 'macos') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:input.platform==='android'?[]:[device.udid],android:input.platform==='android'?[device.avdName]:[],web:[]}));
     if(input.deviceType === 'descendant') {
       spawn(process.execPath,['--input-type=module','-e',
         "import {writeFileSync} from 'node:fs'; process.on('SIGTERM',()=>{}); writeFileSync(process.env.STIM_HOME+'/descendant',String(process.pid)); setInterval(()=>{},1000);"
@@ -217,7 +217,7 @@ if(input.mode === 'inspect') {
   const stored=JSON.parse(readFileSync(join(home,'hosted-device.json'),'utf8'));
   if(input.deviceType === 'delayed-stop') while(!existsSync(join(home,'release-stop'))) await new Promise(resolve=>setTimeout(resolve,20));
   if(input.deviceType === 'fail-stop') throw new Error('retirement failed');
-  if(input.platform !== 'macos' && input.deviceType !== 'uncertain-stop' && input.deviceType !== 'wrong-stop') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:[],android:[],web:[]}));
+  if(input.platform !== 'windows' && input.platform !== 'macos' && input.deviceType !== 'uncertain-stop' && input.deviceType !== 'wrong-stop') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:[],android:[],web:[]}));
   out({state:input.deviceType === 'uncertain-stop'?'unknown':'stopped',device:input.deviceType === 'wrong-stop'?{...stored,udid:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}:stored});
 }
 `;
@@ -1456,7 +1456,14 @@ function appOffer(session: string, attempt = 'app-first', platform = 'ios') {
   const sha256 = createHash('sha256').update(content).digest('hex');
   const files = [
     {
-      path: platform === 'android' ? 'App.apk' : platform === 'macos' ? 'Contents/Info.plist' : 'Info.plist',
+      path:
+        platform === 'windows'
+          ? 'Fixture.exe'
+          : platform === 'android'
+            ? 'App.apk'
+            : platform === 'macos'
+              ? 'Contents/Info.plist'
+              : 'Info.plist',
       kind: 'file',
       size: content.length,
       sha256,
@@ -1473,6 +1480,7 @@ function appOffer(session: string, attempt = 'app-first', platform = 'ios') {
       attempt,
       bundleId: 'dev.stim.fixture',
       mode: 'release',
+      ...(platform === 'windows' ? { windowsExecutable: 'Fixture.exe' } : {}),
       manifest: { size: manifest.length, sha256: createHash('sha256').update(manifest).digest('hex') },
     },
   };
@@ -1674,6 +1682,24 @@ async function installApp(platform: string, access?: AgentAccess) {
   });
   return { id: first.id, params: app.params };
 }
+
+test('a Windows app owns a desktop slot until stop and admits only Windows deliveries', async () => {
+  const { id } = await installApp('windows');
+  expect(await state(id, 'ready')).toMatchObject({
+    platform: 'windows',
+    appSlot: 1,
+    device: { appSlot: 1, windowsVersion: '10.0.26100' },
+  });
+  expect(host.appOffer('client', appOffer(id, 'wrong', 'macos').params)).toHaveProperty('error');
+  expect(host.stop('other', { session: id })).toHaveProperty('error.code', 'unknown-session');
+  expect(host.stop('client', { session: id })).toHaveProperty('result.state', 'stopping');
+  await state(id, 'stopped');
+  const next = await reserve({ platform: 'windows', attempt: 'again' });
+  expect(next.appSlot).toBe(1);
+  await state(next.id, 'ready');
+  host.stop('client', { session: next.id });
+  await state(next.id, 'stopped');
+});
 
 describe('hosted agent control', () => {
   test('reports the notice that explains a missing driver without storing it', async () => {

@@ -461,7 +461,13 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     const web = webFacts(readWebRecord(path));
     const macosFacts = await macosReads[i]!;
     const macos = macosAppState(macosFacts.record);
-    const windows = windowsAppState(readWindowsRecord(path));
+    const windowsRecord = readWindowsRecord(path);
+    if (windowsRecord?.host && windowsRecord.hostLaunched) {
+      const { probeHostedSession } = await import('./device-host/hosted-client.ts');
+      const result = await probeHostedSession({ ...windowsRecord.host, platform: 'windows' });
+      windowsRecord.hostLaunched = result.state === 'ready' ? true : result.state === 'stopped' ? false : 'unverified';
+    }
+    const windows = windowsAppState(windowsRecord);
     const activeBuild = parseActiveBuild(saved?.[ACTIVE_BUILD_KEY]);
     roots.push({
       path,

@@ -348,6 +348,24 @@ function androidOptions(value: unknown): BuildAndroidOptions | null {
   return { variant, abi, gradleBuildCache, pch, compilerCache, gradleRoot, module };
 }
 
+function validateWindowsBuild(params: Record<string, unknown>): Refusal | null {
+  if (params.platform === 'windows') {
+    if (process.platform !== 'win32') return refusal('build-refused', 'Windows builds require a Windows worker.');
+    const options = params.windows;
+    if (
+      !isJsonObject(options) ||
+      typeof options.product !== 'string' ||
+      (options.buildCommand !== undefined && typeof options.buildCommand !== 'string') ||
+      (options.executable !== undefined && (!validBuildPath(options.executable) || /[\\:]/.test(options.executable))) ||
+      (params.configuration !== 'debug' && params.configuration !== 'release') ||
+      params.plugin !== undefined ||
+      params.native !== undefined
+    )
+      return refusal('bad-request', 'A Windows build needs valid Windows project options and configuration.');
+  }
+  return null;
+}
+
 function macosBuildOptions(
   params: Record<string, unknown>,
 ): { options: NonNullable<BuildStartParams['macos']> } | Refusal {
@@ -652,7 +670,10 @@ export class BuildHost {
       return refusal('bad-request', 'build.offer supports native Xcode or Gradle toolchains.');
     const warmth = params.warmth === undefined ? undefined : warmthParam(params.warmth);
     if (warmth === null)
-      return refusal('bad-request', 'build.offer warmth needs ios, android or macos and a 16-digit hex project id.');
+      return refusal(
+        'bad-request',
+        'build.offer warmth needs ios, android, macos or windows and a 16-digit hex project id.',
+      );
     const plugin = params.plugin === undefined ? undefined : await this.offerPlugin(params.plugin, signal);
     if (plugin && 'error' in plugin) return plugin;
     if (plugin && params.native !== undefined) return refusal('bad-request', plugin.malformed);
@@ -1708,7 +1729,7 @@ function warmthParam(value: unknown): BuildWarmth | null {
   if (!isJsonObject(value)) return null;
   const { platform } = value;
   const project = warmthProject(value.project);
-  return (platform === 'ios' || platform === 'android' || platform === 'macos') && project
+  return (platform === 'ios' || platform === 'android' || platform === 'macos' || platform === 'windows') && project
     ? { platform, project }
     : null;
 }
@@ -2003,9 +2024,11 @@ export class BuildSession {
       return refusal('bad-request', `build.start needs params.${strings.join(', params.')}.`);
     }
     const platform = params.platform;
-    if (platform !== 'ios' && platform !== 'android' && platform !== 'macos') {
-      return refusal('bad-request', 'params.platform must be ios, android or macos.');
+    if (typeof platform !== 'string' || !['ios', 'android', 'macos', 'windows'].includes(platform)) {
+      return refusal('bad-request', 'params.platform must be ios, android, macos or windows.');
     }
+    const windowsRefusal = validateWindowsBuild(params);
+    if (windowsRefusal) return windowsRefusal;
     if (platform === 'ios' && (typeof params.runtime !== 'string' || !params.runtime)) {
       return refusal('bad-request', 'An ios build needs params.runtime.');
     }
@@ -2079,7 +2102,7 @@ export class BuildSession {
       | 'fingerprintInputs'
       | 'fingerprintPodspecs'
     > = {};
-    if (!native && platform !== 'macos' && params.plugin === undefined) {
+    if (!native && platform !== 'macos' && platform !== 'windows' && params.plugin === undefined) {
       const parsed = fingerprintReplay(params, expectedSources);
       if (!parsed) return refusal('bad-request', 'build.start needs a compatible fingerprint replay description.');
       replay = parsed;
@@ -2124,6 +2147,7 @@ export class BuildSession {
         ...(native ? { native } : {}),
         android,
         macos,
+        ...(platform === 'windows' ? { windows: params.windows } : {}),
         project: params.project,
         ...(warmth ? { warmthProject: warmth } : {}),
         isExpo: params.isExpo === true,

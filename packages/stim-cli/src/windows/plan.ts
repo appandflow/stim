@@ -1,7 +1,7 @@
 import type { StimContext } from '@stim-cli/core';
 import { realpathSync } from 'node:fs';
-import type { WindowsBuildPlanPayload } from '@stim-cli/core/state';
-import { namedBuildMachine, OffloadRefusal, requireLocalBuild, resolveBuildPlacement } from '../build-placement.ts';
+import { placementWord, type WindowsBuildPlanPayload } from '@stim-cli/core/state';
+import { resolveBuildPlacement } from '../build-placement.ts';
 import {
   resolveWindowsAppPlan,
   resolveWindowsConfiguration,
@@ -14,12 +14,9 @@ import {
   SETTING_SHAPE_REMEDY,
 } from '../workspace/settings.ts';
 
-const WINDOWS_PHASE1_BUILD_REASON = 'remote Windows build offload is not yet enabled on this CLI';
-const WINDOWS_PHASE1_BUILD_REMEDY = 'Run with --remote-build local or --remote-build auto on a Windows host.';
-
 export function refuseWindowsDeviceBackend(value: string | undefined): void {
   if (!value) return;
-  const lower = value.toLowerCase();
+  const lower = value.trim().toLowerCase();
   if (lower === 'eas' || lower === 'proxy') {
     throw Object.assign(new Error(`stim windows has no ${value} backend. Use local or a remote Windows machine.`), {
       code: 'STIM_BAD_ARG',
@@ -28,11 +25,12 @@ export function refuseWindowsDeviceBackend(value: string | undefined): void {
   }
 }
 
-export function enforcePhase1WindowsBuildPlacement(selected: string): void {
-  requireLocalBuild(selected, WINDOWS_PHASE1_BUILD_REASON, WINDOWS_PHASE1_BUILD_REMEDY);
-  if (namedBuildMachine(selected)) {
-    throw new OffloadRefusal(selected, WINDOWS_PHASE1_BUILD_REASON, WINDOWS_PHASE1_BUILD_REMEDY);
+export function windowsRemote(requested: unknown, buildFlag: string | undefined, selected: string): string | undefined {
+  if (typeof requested === 'string') {
+    refuseWindowsDeviceBackend(requested);
+    return placementWord(requested) ?? requested.trim();
   }
+  return process.platform !== 'win32' && buildFlag && selected !== 'local' ? 'auto' : undefined;
 }
 
 export async function planWindows(
@@ -53,10 +51,8 @@ export async function planWindows(
   if (shape) throw new Error(`${shape} ${SETTING_SHAPE_REMEDY}`);
   const selected = resolveBuildPlacement(buildMachineFlag);
   if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
-  enforcePhase1WindowsBuildPlacement(selected.selected);
   const configuredRemote = settingValueAt(settings, 'windows.remote');
-  const remote = remoteFlag ?? (typeof configuredRemote === 'string' ? configuredRemote : null);
-  refuseWindowsDeviceBackend(remote ?? undefined);
+  const remote = windowsRemote(remoteFlag ?? configuredRemote, buildMachineFlag, selected.selected) ?? null;
   const plan = resolveWindowsAppPlan(root, settings, configuration);
   return {
     platform: 'windows',

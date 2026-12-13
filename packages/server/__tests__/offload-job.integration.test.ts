@@ -11,12 +11,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeSecret, newSecret } from '@stim-cli/core/noise-session';
 import {
+  deviceHostArea,
+  readHostedWindowsApp,
+  windowsAppState,
+  deviceHostMachinesFile,
   loadConfig,
   readWorkspaceState,
   readWorkspaceTests,
@@ -71,6 +76,7 @@ async function startWorker(attached = false, busy?: (count: number) => void): Pr
     hosts: ['127.0.0.1'],
     port: 0,
     stimCli,
+    buildLimits: process.platform === 'win32' ? { minFreeBytes: 1024 ** 3 } : undefined,
     name: 'Worker',
     attached,
     stimVersion: version,
@@ -182,6 +188,98 @@ function stimTest(app: string, machine: string | null, script: string, onStdout?
   );
   return { child, exited };
 }
+
+test('a build-only approval cannot reserve a hosted Windows app', async () => {
+  const { endpoint, credential } = await paired();
+  const connection = await open(endpoint, credential);
+  try {
+    expect(
+      await connection.request('device-host.reserve', {
+        workspace: home,
+        platform: 'windows',
+        slot: 'default',
+        attempt: 'test',
+      }),
+    ).toHaveProperty('error');
+    expect(await BuildConnection.open(endpoint, credential.serverKey ?? '', 5000, 'device-host')).toMatchObject({
+      refused: true,
+    });
+  } finally {
+    connection.close();
+  }
+});
+
+test('a hosting approval cannot start a build after the build approval is removed', async () => {
+  const { endpoint, credential } = await paired(false, undefined, ['build', 'device-host']);
+  revokeDevice(readBuildClients()[0]?.id ?? '');
+  expect(registry.readDeviceHostClients()).toHaveLength(1);
+  expect(await BuildConnection.open(endpoint, credential.serverKey ?? '', 5000)).toMatchObject({ refused: true });
+  expect(await runningJobs()).toBe(0);
+});
+
+test.skipIf(process.platform !== 'win32')(
+  'Windows offload builds, hosts, streams logs and drains the owned app on stop',
+  async () => {
+    const { credential } = await paired(false, undefined, ['build', 'device-host']);
+    const machine = `local:127.0.0.1:${port}`;
+    const local = { ...credential, machine, transport: 'local', address: '127.0.0.1' };
+    writeFileSync(
+      join(home, 'config.json'),
+      JSON.stringify({
+        server: { maxLoadPerCore: 1000 },
+        concurrency: { maxBuilds: 1 },
+        remote: { machines: [machine] },
+      }),
+    );
+    writeFileSync(join(home, 'build-machines.json'), JSON.stringify({ version: 2, machines: [local] }));
+    writeFileSync(
+      deviceHostMachinesFile(),
+      JSON.stringify({ version: 2, machines: [{ ...local, deviceId: registry.readDeviceHostClients()[0]?.id }] }),
+    );
+    const app = checkout({
+      '.stim.json': {
+        windows: {
+          buildCommand:
+            'powershell.exe -NoProfile -NonInteractive -Command "New-Item out -ItemType Directory -Force | Out-Null; Add-Type -Path Runner.cs -OutputAssembly out/Runner.exe -OutputType ConsoleApplication -ErrorAction Stop; Write-Output build-marker"',
+          executable: 'out/Runner.exe',
+          arguments: ['hosted-marker'],
+        },
+      },
+    });
+    writeFileSync(
+      join(app, 'Runner.cs'),
+      'class Runner { static void Main(string[] args) { System.Console.WriteLine(args[0]); System.Threading.Thread.Sleep(-1); } }',
+    );
+    const cli = async (...args: string[]) =>
+      (
+        await promisify(execFile)(process.execPath, [stimCli, ...args, '--json'], {
+          cwd: app,
+          env: process.env,
+          timeout: 120000,
+        })
+      ).stdout;
+    const result = JSON.parse(await cli('windows', '--remote', machine, '--remote-build', machine));
+    const launched = readHostedWindowsApp(join(deviceHostArea(result.host.session), 'home'));
+    try {
+      expect(result).toMatchObject({
+        build: { state: 'ok', offloadedTo: machine },
+        host: { machine },
+        launched: true,
+        pid: null,
+      });
+      expect(windowsAppState(launched)?.state).toBe('running');
+      expect(await cli('status')).toContain(result.host.session);
+      const logs = await cli('logs');
+      expect(logs).toContain('build-marker');
+      expect(logs).toContain('hosted-marker');
+    } finally {
+      await cli('stop');
+    }
+    expect(windowsAppState(launched)?.state).toBe('stopped');
+    expect(await runningJobs()).toBe(0);
+  },
+  180000,
+);
 
 test('counts an offload from the accepted package upload until its connection ends', async () => {
   const counts: number[] = [];

@@ -34,11 +34,21 @@ Maintainer decision: "Actually stim doesnt have windows app support does it? Is 
 
 Maintainer decision: "1. good" (approving `stim windows` with `--configuration` defaulting to `Debug`, `--plan`, `--json`, `--remote`, `--remote-build`, and `.stim.json` settings `windows.product`, `windows.buildCommand`, `windows.executable`, `windows.arguments`, `windows.remote`), 2026-12-12 ([#7303](https://github.com/appandflow/stim/issues/7303), [#7311](https://github.com/appandflow/stim/pull/7311#issuecomment-7655771139)).
 
-## Phasing
+## Remote builds and hosted apps
 
-1. **Phase 1 (this change):** Core `windows.*` settings & state, `stim windows` local
-   build/stage/supervise/stop/status/plan/guide support with Windows Job Object
-   containment.
-2. **Phase 2 (stacked follow-up):** Remote Windows build offload (`--remote-build`)
-   and hosted Windows app sessions (`--remote`) on approved Windows `stim serve`
-   workers under `build` and `device-host` approvals (LLP 0009 / LLP 0010).
+A Windows worker needs `build` approval to compile. The build job syncs the
+checkout, resolves paths on the worker, claims a `concurrency.maxBuilds` slot,
+and returns the staged executable directory. The client can run that directory
+locally on Windows or deliver it to a separate Windows worker.
+
+Hosting requires `device-host` approval. The app runs as the host user without
+a sandbox. The worker accepts a named executable and a digest-checked manifest
+of regular files, stages them in the session's private directory, and runs the
+same Job Object supervisor as a local launch. Windows sessions provide process
+state and logs. They do not provide screen sharing or agent control.
+
+The CLI records the session before uploading. Closing the CLI leaves a launched
+app running. `stim status` probes the current app attempt and `stim logs` copies
+new records by cursor. Explicit stop, revocation, and idle reclamation use the
+hosted session lifecycle in LLP 0010. Stop the existing session before changing
+hosts.

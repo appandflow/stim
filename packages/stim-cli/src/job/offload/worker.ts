@@ -37,6 +37,12 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 import { buildIos, buildAndroid, gradlewPath } from '../../integrations/react-native-build.ts';
+import { runWindowsBuildStep } from '../../windows/build-step.ts';
+import {
+  resolveWindowsAppPlan,
+  resolveWindowsConfiguration,
+  stageWindowsApp,
+} from '../../integrations/windows-project.ts';
 import { resolveMacosConfiguration } from '../../integrations/macos-project.ts';
 import { compileSwiftpm } from '../../integrations/swiftpm-compilation-cache.ts';
 import { rustCommandFor } from '../../engine/test-kinds.ts';
@@ -173,7 +179,8 @@ interface WorkerJob extends Pick<
   fingerprintTemp: string;
   blobs: string;
   manifest: ManifestEntry[];
-  platform: 'ios' | 'android' | 'macos';
+  platform: 'ios' | 'android' | 'macos' | 'windows';
+  windows?: Extract<BuildStartParams, { platform: 'windows' }>['windows'];
   macos: {
     product: string;
     infoPlist: string;
@@ -1074,6 +1081,10 @@ async function prepareReplayNative(
   return mutations;
 }
 
+function desktopBuild(platform: WorkerJob['platform']): platform is 'windows' | 'macos' {
+  return platform === 'windows' || platform === 'macos';
+}
+
 async function build(job: WorkerJob): Promise<WorkerResult> {
   const timings: WorkerTimings = {
     syncMs: 0,
@@ -1160,7 +1171,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
       return failed('source-moved', (error as Error).message);
     }
     fingerprint = job.expectedFingerprint;
-  } else if (job.platform === 'macos' || job.plugin) {
+  } else if (desktopBuild(job.platform) || job.plugin) {
     fingerprint = job.expectedFingerprint;
     compiled = await compileSyncedManifest(job, root, realRoot, log, time);
   } else {
@@ -1272,7 +1283,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
   if (!compiled.ok) return failed(compiled.code, compiled.message);
   try {
     const out = join(job.area, 'out', job.job);
-    if (job.platform !== 'macos') rmSync(out, { recursive: true, force: true });
+    if (!desktopBuild(job.platform)) rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     const archive = join(out, 'app.tgz');
     const name = basename(compiled.path);
@@ -1438,6 +1449,36 @@ async function compileSyncedManifest(
       code: 'fingerprint-mismatch',
       message: `the manifest there fingerprints ${digest.slice(0, 12)}, here ${job.expectedFingerprint?.slice(0, 12)}`,
     };
+  if (job.platform === 'windows') {
+    if (process.platform !== 'win32' || !job.windows)
+      return {
+        ok: false,
+        code: 'bad-request',
+        message: 'Windows builds require a Windows worker and project settings.',
+      };
+    const windows = job.windows;
+    return time('buildMs', () =>
+      workerOperation(realRoot, async (context): Promise<Compiled> => {
+        try {
+          const plan = resolveWindowsAppPlan(realRoot, { windows }, resolveWindowsConfiguration(job.configuration));
+          note('build', `Building ${plan.product} on Windows`);
+          await runWindowsBuildStep(context, context.signal, realRoot, plan.buildCommand, log, (msg) =>
+            note('build', msg),
+          );
+          const path = join(job.area, 'out', job.job, 'WindowsApp');
+          stageWindowsApp(realRoot, plan.executable, path);
+          return { ok: true, path, cache: {} };
+        } catch (error) {
+          if (error instanceof Error && 'reportCleanup' in error) throw error;
+          return {
+            ok: false,
+            code: 'windows-build-failed',
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }),
+    );
+  }
   return job.plugin
     ? compilePlugin(job, job.plugin, realRoot, log, time)
     : workerOperation(root, (context) => compileMacos(context, job, root, log, time));
