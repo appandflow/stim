@@ -233,17 +233,25 @@ public struct HostedOnMachine: Hashable, Sendable {
   }
 }
 
-/// The hosted simulators and emulators this Mac's workspaces run on `machine`, a `remote.machines` entry. A hosted
-/// macOS app is left out: its `stim stop` ends the whole workspace.
+/// The hosted simulators and emulators this Mac's workspaces run on `machine`, a `remote.machines` entry. Hosted
+/// desktop apps are left out: their `stim stop` ends the whole workspace.
 public func hostedDevices(on machine: String, in workspaces: [Workspace]) -> [HostedOnMachine] {
-  workspaces.flatMap { workspace in
-    workspace.devices.compactMap { device -> HostedOnMachine? in
-      if device.desktopBuild != nil { return nil }
-      guard let host = device.hostedMachine, isSameMachine(machine, host) else { return nil }
-      return HostedOnMachine(
-        workspace: workspace.names.title, device: device.label, stop: stopCommand(for: device, cwd: workspace.path))
+  var hosted: [HostedOnMachine] = []
+  for workspace in workspaces {
+    for device in workspace.devices {
+      let host: String?
+      switch device {
+      case .ios(_, let ios): host = ios.host?.machine
+      case .android(_, let android): host = android.host?.machine
+      case .remote, .web, .macos, .windows: host = nil
+      }
+      guard let host, isSameMachine(machine, host) else { continue }
+      hosted.append(
+        HostedOnMachine(
+          workspace: workspace.names.title, device: device.label, stop: stopCommand(for: device, cwd: workspace.path)))
     }
   }
+  return hosted
 }
 
 /// Whether two `remote.machines` entries or reported hosts name one machine: the same name without its port, or a
