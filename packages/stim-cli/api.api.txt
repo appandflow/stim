@@ -16,7 +16,7 @@
 [*] declare const LOG_SOURCES: readonly ["metro", "client", "device", "build", "agent", "maintenance", "placement"];
 [*] declare const PLACEMENT_DECISIONS: readonly ["here", "offloaded", "fell-back"];
 [*] declare const RUN_OP_WIRE: 1;
-[*] declare const STIM_API_VERSION: 3;
+[*] declare const STIM_API_VERSION: 4;
 [*] declare const WATCHMAN_KIND;
 [*] declare const WEB_PAGE_STATES: readonly ["loading", "loaded", "failed"];
 [*] declare const WEB_VIEWPORTS: readonly ["desktop", "phone"];
@@ -1594,6 +1594,31 @@
 [*] interface WebPageState { @@1 route?: string;
 [*] interface WebPageState { @@1 state: (typeof WEB_PAGE_STATES)[number];
 [*] interface WebPageState { @@1 url: string;
+[*] interface WindowsBuild {
+[*] interface WindowsBuild { @@1 buildMachine?: string;
+[*] interface WindowsBuild { @@1 builtOn?: string;
+[*] interface WindowsBuild { @@1 configuration?: "Debug" | "Release";
+[*] interface WindowsBuild { @@1 durationMs?: number;
+[*] interface WindowsBuild { @@1 error?: string;
+[*] interface WindowsBuild { @@1 errorCode?: string;
+[*] interface WindowsBuild { @@1 finishedAt?: string;
+[*] interface WindowsBuild { @@1 offloadFallback?: string;
+[*] interface WindowsBuild { @@1 offloadReason?: string;
+[*] interface WindowsBuild { @@1 offloadedTo?: string;
+[*] interface WindowsBuild { @@1 startedAt: string;
+[*] interface WindowsBuild { @@1 state: "running" | "ok" | "failed";
+[*] interface WindowsPlanReport {
+[*] interface WindowsPlanReport { @@1 basis: number;
+[*] interface WindowsPlanReport { @@1 buildMachine: string;
+[*] interface WindowsPlanReport { @@1 cacheHit: false;
+[*] interface WindowsPlanReport { @@1 cacheKey: null;
+[*] interface WindowsPlanReport { @@1 cacheSkipped: true;
+[*] interface WindowsPlanReport { @@1 configuration: "Debug" | "Release";
+[*] interface WindowsPlanReport { @@1 expectedMs: null;
+[*] interface WindowsPlanReport { @@1 fingerprint: null;
+[*] interface WindowsPlanReport { @@1 platform: "windows";
+[*] interface WindowsPlanReport { @@1 product: string;
+[*] interface WindowsPlanReport { @@1 remote: string | null;
 [*] interface WorktreeBuildState {
 [*] interface WorktreeBuildState { @@1 bytes: number | null;
 [*] interface WorktreeBuildState { @@1 dirs: {
@@ -1796,7 +1821,7 @@
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch1 @@1 variant?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@0 }) | {
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 configuration?: string;
-[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos";
+[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos" | "windows";
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remote?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remoteBuild?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch3 @@0 } | {
@@ -1872,14 +1897,14 @@
 [*] type StimGcReport = Exclude<GcPayload, {
 [*] type StimGcReport = Exclude<GcPayload, { @@1 code: string;
 [*] type StimOutput = (stream: "stdout" | "stderr", text: string) => void;
-[*] type StimPlan = BuildPlanPayload | MacosBuildPlanPayload;
+[*] type StimPlan = BuildPlanPayload | MacosBuildPlanPayload | WindowsPlanReport;
 [*] type StimPlanOptions = ({
 [*] type StimPlanOptions = ({ @@1 platform: "ios" | "android";
 [*] type StimPlanOptions = ({ @@1 slot?: string;
 [*] type StimPlanOptions = ({ @branch1 @@0 } | {
-[*] type StimPlanOptions = ({ @branch1 @@1 platform: "macos";
+[*] type StimPlanOptions = ({ @branch1 @@1 platform: "macos" | "windows";
 [*] type StimPlanOptions = ({ @branch2 @@0 }) & StimReadOptions;
-[*] type StimPlatform = "ios" | "android" | "macos" | "web";
+[*] type StimPlatform = "ios" | "android" | "macos" | "windows" | "web";
 [*] type StimReloadResult = ReloadFacts;
 [*] type StimRemoteMachines = RemoteListing;
 [*] type StimRunOptions = RunSelectors & RunExtras;
@@ -1902,8 +1927,19 @@
 [*] type StimRunResult = { @branch2 @@2 product: string;
 [*] type StimRunResult = { @branch2 @@3 dir: string;
 [*] type StimRunResult = { @branch3 @@0 } | {
-[*] type StimRunResult = { @branch3 @@1 facts: WebFacts;
-[*] type StimRunResult = { @branch3 @@1 platform: "web";
+[*] type StimRunResult = { @branch3 @@1 facts: {
+[*] type StimRunResult = { @branch3 @@1 platform: "windows";
+[*] type StimRunResult = { @branch3 @@2 appDir: string;
+[*] type StimRunResult = { @branch3 @@2 build: WindowsBuild;
+[*] type StimRunResult = { @branch3 @@2 executable: string;
+[*] type StimRunResult = { @branch3 @@2 launched: LaunchStatus;
+[*] type StimRunResult = { @branch3 @@2 logs: {
+[*] type StimRunResult = { @branch3 @@2 pid: number | null;
+[*] type StimRunResult = { @branch3 @@2 product: string;
+[*] type StimRunResult = { @branch3 @@3 dir: string;
+[*] type StimRunResult = { @branch4 @@0 } | {
+[*] type StimRunResult = { @branch4 @@1 facts: WebFacts;
+[*] type StimRunResult = { @branch4 @@1 platform: "web";
 [*] type StimSettingWriteResult = SettingWriteResult;
 [*] type StimSettings = SettingsPayload;
 [*] type StimStartResult = StartFacts;
