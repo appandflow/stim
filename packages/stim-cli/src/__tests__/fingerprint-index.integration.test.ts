@@ -31,6 +31,7 @@ import { fingerprintForBuild, fingerprintInstallWarning } from '../fingerprint/o
 import { testContext } from './_context.ts';
 import {
   checkRead,
+  IndexSession,
   indexDir,
   newRecord,
   newerThanInstall,
@@ -165,6 +166,57 @@ describe('recorded reads', () => {
     expect(kept).toHaveLength(8);
     expect(kept).toEqual(written.slice(2).toReversed());
     expect(statSync(kept[0] ?? '').mode & 0o777).toBe(0o600);
+  });
+
+  test('editing a Bun custom patchedDependencies file invalidates IndexSession, and schema-6 records are rejected', () => {
+    const root = join(base, 'bun-index');
+    const dir = join(base, 'bun-index-dir');
+    const patchFile = join(root, 'vendor-patches', 'pat@1.0.0.patch');
+    const pkgDir = join(root, 'node_modules', '.bun', 'pat@1.0.0', 'node_modules', 'pat');
+    write(
+      join(root, 'bun.lock'),
+      JSON.stringify({
+        lockfileVersion: 1,
+        patchedDependencies: { 'pat@1.0.0': 'vendor-patches/pat@1.0.0.patch' },
+        packages: { pat: ['pat@1.0.0', '', {}, 'sha512-pat'] },
+      }),
+    );
+    write(patchFile, '--- a/index.js\n+++ b/index.js\n+// v1\n');
+    write(join(pkgDir, 'package.json'), JSON.stringify({ name: 'pat', version: '1.0.0' }));
+    const r = { project: root, install: root };
+    const k = { evaluator: 'e', runtime: 'r' };
+
+    // Populate a valid record at the current schema.
+    const first = new IndexSession(dir, r, k, nowNs() + LATER);
+    first.pkg(pkgDir).provenance = { mode: 'identity', integrity: 'sha512-pat' };
+    first.save();
+
+    // Unchanged patch file serves the cached provenance.
+    const hit = new IndexSession(dir, r, k, nowNs() + LATER);
+    expect(hit.pkg(pkgDir).provenance).toEqual({ mode: 'identity', integrity: 'sha512-pat' });
+
+    // Editing the custom patch file outside default PATCH_DIRS invalidates the cached record.
+    write(patchFile, '--- a/index.js\n+++ b/index.js\n+// v2\n');
+    const miss = new IndexSession(dir, r, k, nowNs() + LATER);
+    expect(miss.pkg(pkgDir).provenance).toBeUndefined();
+
+    // A pre-upgrade schema-6 record is rejected even when its stamps match.
+    const legacyDir = join(base, 'bun-legacy-index');
+    const pkgRead = takeRead(pkgDir, 'package', r, nowNs() + LATER);
+    assert(pkgRead);
+    const legacy = {
+      ...newRecord(k, root, []),
+      schema: 6,
+      packages: {
+        'p:node_modules/.bun/pat@1.0.0/node_modules/pat': {
+          read: pkgRead,
+          provenance: { mode: 'content' as const },
+        },
+      },
+    };
+    writeRecord(legacyDir, legacy, 'legacy01');
+    const upgraded = new IndexSession(legacyDir, r, k, nowNs() + LATER);
+    expect(upgraded.pkg(pkgDir).provenance).toBeUndefined();
   });
 });
 

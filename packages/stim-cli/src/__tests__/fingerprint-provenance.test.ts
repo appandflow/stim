@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { patches } from '../fingerprint/inputs.ts';
+import { patches, staticInputs } from '../fingerprint/inputs.ts';
+import { preimage, preimageHash } from '../fingerprint/key.ts';
 import { lockfileClassifier } from '../fingerprint/provenance.ts';
 
 const temps: string[] = [];
@@ -107,14 +108,18 @@ const yarnBerryLock = `__metadata:
 `;
 
 const bunLock = `{
+  // Bun text lockfile with JSONC comment and comma-bracket filename
   "lockfileVersion": 1,
   "patchedDependencies": {
     "pat@1.0.0": "vendor-patches/pat@1.0.0.patch",
+    "comma@1.0.0": "vendor-patches/comma,].patch",
   },
   "packages": {
     "reg": ["reg@1.0.0", "", {}, "sha512-reg"],
     "@scope/pkg": ["@scope/pkg@1.2.3", "", {}, "sha512-scoped"],
     "pat": ["pat@1.0.0", "", {}, "sha512-pat"],
+    "comma": ["comma@1.0.0", "", {}, "sha512-comma"],
+    "malformed": ["malformed@1.0.0", "sha512-fake"],
     "gh": ["gh@github:a/gh#abc", {}, "a-gh-abc"],
     "parent/reg": ["reg@2.0.0", "", {}, "sha512-reg2"],
     "conflict-a": ["dup@1.0.0", "", {}, "sha512-one"],
@@ -311,28 +316,69 @@ describe('package provenance from the lockfile', () => {
       { mode: 'identity', integrity: 'sha512-reg2' },
     ],
     [
-      'bun globalStore link outside install root',
+      'bun foreign .bun store outside install root falls back to content',
+      { 'bun.lock': bunLock },
+      '../other/node_modules/.bun/reg@1.0.0+0a57719f75d98280/node_modules/reg',
+      'reg',
+      '1.0.0',
+      { mode: 'content' },
+    ],
+    [
+      'bun unlinked globalStore entry outside install root falls back to content',
       { 'bun.lock': bunLock },
       '../.bun/install/cache/links/reg@1.0.0+0a57719f75d98280-30f1804eac11bd72/node_modules/reg',
       'reg',
       '1.0.0',
-      { mode: 'identity', integrity: 'sha512-reg' },
+      { mode: 'content' },
     ],
     [
-      'bun globalStore scoped link without peer hash',
-      { 'bun.lock': bunLock },
-      '../.bun/install/cache/links/@scope+pkg@1.2.3-0dfdd7e27f28bf16/node_modules/@scope/pkg',
-      '@scope/pkg',
-      '1.2.3',
-      { mode: 'identity', integrity: 'sha512-scoped' },
+      'bun patched registry tuple in isolated store with applied .bun-tag marker',
+      {
+        'bun.lock': bunLock,
+        'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat/.bun-tag-80be430fd29c871b': '',
+      },
+      'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat',
+      'pat',
+      '1.0.0',
+      { mode: 'identity', integrity: 'sha512-pat', patch: 'vendor-patches/pat@1.0.0.patch#.bun-tag-80be430fd29c871b' },
     ],
     [
-      'bun patched registry tuple in isolated store',
+      'bun patched registry tuple with comma-bracket path in JSONC bun.lock',
+      {
+        'bun.lock': bunLock,
+        'node_modules/.bun/comma@1.0.0/node_modules/comma/.bun-tag-1122334455667788': '',
+      },
+      'node_modules/.bun/comma@1.0.0/node_modules/comma',
+      'comma',
+      '1.0.0',
+      { mode: 'identity', integrity: 'sha512-comma', patch: 'vendor-patches/comma,].patch#.bun-tag-1122334455667788' },
+    ],
+    [
+      'bun patched registry tuple without applied .bun-tag marker falls back to content',
       { 'bun.lock': bunLock },
       'node_modules/.bun/pat@1.0.0+0bc0586f1d1d4f95/node_modules/pat',
       'pat',
       '1.0.0',
-      { mode: 'identity', integrity: 'sha512-pat', patch: 'vendor-patches/pat@1.0.0.patch' },
+      { mode: 'content' },
+    ],
+    [
+      'bun unpatched registry tuple with unexpected .bun-tag marker falls back to content',
+      {
+        'bun.lock': bunLock,
+        'node_modules/.bun/reg@1.0.0/node_modules/reg/.bun-tag-80be430fd29c871b': '',
+      },
+      'node_modules/.bun/reg@1.0.0/node_modules/reg',
+      'reg',
+      '1.0.0',
+      { mode: 'content' },
+    ],
+    [
+      'bun malformed 2-element tuple falls back to content',
+      { 'bun.lock': bunLock },
+      'node_modules/malformed',
+      'malformed',
+      '1.0.0',
+      { mode: 'content' },
     ],
     [
       'bun isolated store directory of another version',
@@ -382,23 +428,103 @@ describe('package provenance from the lockfile', () => {
     expect(provenance).toEqual(expected);
   });
 
-  test('patches() reads Bun patchedDependencies from bun.lock and package.json', () => {
+  test('bun globalStore links anchored under node_modules/.bun include store hash and distinguish resolutions', () => {
+    const base = mkdtempSync(join(tmpdir(), 'stim-fp-bun-global-'));
+    temps.push(base);
+    const root = join(base, 'repo');
+    const storeA = join(base, '.bun/install/cache/links/reg@1.0.0+0a57719f75d98280-30f1804eac11bd72');
+    const storeB = join(base, '.bun/install/cache/links/reg@1.0.0+0a57719f75d98280-ffffffffffffffff');
+    const scopedStore = join(base, '.bun/install/cache/links/@scope+pkg@1.2.3-0dfdd7e27f28bf16');
+    mkdirSync(join(root, 'node_modules/.bun'), { recursive: true });
+    mkdirSync(join(storeA, 'node_modules/reg'), { recursive: true });
+    mkdirSync(join(storeB, 'node_modules/reg'), { recursive: true });
+    mkdirSync(join(scopedStore, 'node_modules/@scope/pkg'), { recursive: true });
+    writeFileSync(join(root, 'bun.lock'), bunLock);
+    symlinkSync(storeA, join(root, 'node_modules/.bun/reg@1.0.0+0a57719f75d98280'), 'dir');
+    symlinkSync(scopedStore, join(root, 'node_modules/.bun/@scope+pkg@1.2.3'), 'dir');
+
+    const classifier = lockfileClassifier(root);
+    expect(classifier.classify(join(storeA, 'node_modules/reg'), { name: 'reg', version: '1.0.0' })).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-reg',
+      resolved: 'bun-store:30f1804eac11bd72',
+    });
+    expect(
+      classifier.classify(join(scopedStore, 'node_modules/@scope/pkg'), { name: '@scope/pkg', version: '1.2.3' }),
+    ).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-scoped',
+      resolved: 'bun-store:0dfdd7e27f28bf16',
+    });
+    // Another globalStore entry not linked by this install's node_modules/.bun falls back to content.
+    expect(classifier.classify(join(storeB, 'node_modules/reg'), { name: 'reg', version: '1.0.0' })).toEqual({
+      mode: 'content',
+    });
+    // Retargeting the local .bun link to storeB changes the provenance resolved hash.
+    rmSync(join(root, 'node_modules/.bun/reg@1.0.0+0a57719f75d98280'));
+    symlinkSync(storeB, join(root, 'node_modules/.bun/reg@1.0.0+0a57719f75d98280'), 'dir');
+    expect(classifier.classify(join(storeB, 'node_modules/reg'), { name: 'reg', version: '1.0.0' })).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-reg',
+      resolved: 'bun-store:ffffffffffffffff',
+    });
+  });
+
+  test('patches() reads Bun patchedDependencies in a monorepo and changes hash when patch bytes or .bun-tag change', () => {
     const root = install({
       'bun.lock': bunLock,
       'package.json': JSON.stringify({
         name: 'root',
-        patchedDependencies: { 'extra@2.0.0': 'custom-patches/extra@2.0.0.patch' },
+        patchedDependencies: { 'extra@2.0.0': 'custom-patches/extra@2.0.0.patch', empty: '' },
       }),
+      'apps/mobile/package.json': JSON.stringify({ name: 'mobile' }),
+      'vendor-patches/pat@1.0.0.patch': '--- a/index.js\n+++ b/index.js\n+// v1\n',
+      'vendor-patches/comma,].patch': '--- a/index.js\n+++ b/index.js\n+// comma\n',
+      'custom-patches/extra@2.0.0.patch': '--- a/index.js\n+++ b/index.js\n+// extra\n',
+      'node_modules/.bun/pat@1.0.0/node_modules/pat/.bun-tag-1111111111111111': '',
     });
-    const result = patches({ project: root, install: root });
-    expect('uncertain' in result).toBe(false);
-    if ('uncertain' in result) return;
-    expect(result.files).toEqual(
+    const appDir = join(root, 'apps/mobile');
+    const before = patches({ project: appDir, install: root });
+    expect('uncertain' in before).toBe(false);
+    if ('uncertain' in before) return;
+    expect(before.files).toEqual(
       expect.arrayContaining([
         join(root, 'vendor-patches/pat@1.0.0.patch'),
+        join(root, 'vendor-patches/comma,].patch'),
         join(root, 'custom-patches/extra@2.0.0.patch'),
       ]),
     );
-    expect(result.row?.name).toBe('patched-dependencies');
+    expect(before.files).not.toContain(root);
+    expect(before.row?.name).toBe('patched-dependencies');
+
+    const staticFor = () => {
+      const inputs = staticInputs(
+        { root: appDir, tracked: new Set(), expoResolves: false },
+        { platform: 'ios', iosProjectPath: 'ios' },
+      );
+      if ('uncertain' in inputs) throw new Error(inputs.uncertain);
+      return preimageHash(
+        preimage('ios', inputs.native, { projectPath: 'ios', gradleRoot: null, module: null }, inputs.inputs),
+      );
+    };
+    const fpBefore = staticFor();
+
+    // Editing the patch file before bun install changes the fingerprint while provenance keeps the old .bun-tag.
+    const patDir = join(root, 'node_modules/.bun/pat@1.0.0/node_modules/pat');
+    const provBeforeInstall = lockfileClassifier(root).classify(patDir, { name: 'pat', version: '1.0.0' });
+    writeFileSync(join(root, 'vendor-patches/pat@1.0.0.patch'), '--- a/index.js\n+++ b/index.js\n+// v2\n');
+    expect(staticFor()).not.toBe(fpBefore);
+    expect(lockfileClassifier(root).classify(patDir, { name: 'pat', version: '1.0.0' })).toEqual(provBeforeInstall);
+
+    // After bun install updates the .bun-tag marker, provenance changes too, preventing a pre/post-install collision.
+    rmSync(join(patDir, '.bun-tag-1111111111111111'));
+    writeFileSync(join(patDir, '.bun-tag-2222222222222222'), '');
+    const provAfterInstall = lockfileClassifier(root).classify(patDir, { name: 'pat', version: '1.0.0' });
+    expect(provAfterInstall).not.toEqual(provBeforeInstall);
+    expect(provAfterInstall).toEqual({
+      mode: 'identity',
+      integrity: 'sha512-pat',
+      patch: 'vendor-patches/pat@1.0.0.patch#.bun-tag-2222222222222222',
+    });
   });
 });

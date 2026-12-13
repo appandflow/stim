@@ -57,6 +57,12 @@ const GOLDEN: Record<number, Record<'preimage' | 'cng' | 'bare' | 'monorepo', st
     bare: 'd263a604d6f4d6eff4ad83a215f8ce0c2accda9d431c52cbe31b51fec906f65d',
     monorepo: 'a0d5db379c2c405456c25dafc9e826a59ded9496c0ceb9336c8e369a74884abe',
   },
+  7: {
+    preimage: 'd1b96455e2ad3e278e0f3c9499293c810f137e8a6be402e56b90c1bb6ed9f2dc',
+    cng: '65d1e5d3fb7bc8f7a926ac91ca1e8db1c0953dd5c14754e7cd8c128808661686',
+    bare: 'a2420edd5a267d767981bef47bf50873c11669ff1ce1bd06ccb9b0d744635e5a',
+    monorepo: 'e00af0c31f9b8e1d231e94d9a6f137955b45be45ec3f8701b493c66f2aa72e2b',
+  },
 };
 
 const temps: string[] = [];

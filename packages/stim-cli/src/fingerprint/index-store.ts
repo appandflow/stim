@@ -257,6 +257,7 @@ function stampReads(roots: Roots, since: bigint): Read[] | null {
     if (!read) return null;
     reads.push(read);
   }
+  const seenFiles = new Set<string>(paths);
   for (const dir of [...new Set([roots.project, roots.install])].flatMap((root) =>
     PATCH_DIRS.map((name) => join(root, name)),
   )) {
@@ -265,10 +266,21 @@ function stampReads(roots: Roots, since: bigint): Read[] | null {
     if (!read) return null;
     reads.push(read);
     for (const name of names ?? []) {
-      const file = takeRead(join(dir, name), 'file', roots, since);
+      const full = join(dir, name);
+      seenFiles.add(full);
+      const file = takeRead(full, 'file', roots, since);
       if (!file) return null;
       reads.push(file);
     }
+  }
+  const patched = patches(roots);
+  if (isUncertain(patched)) return null;
+  for (const path of patched.files) {
+    if (seenFiles.has(path)) continue;
+    seenFiles.add(path);
+    const read = takeRead(path, statSync(path, { throwIfNoEntry: false }) ? 'file' : 'absent', roots, since);
+    if (!read) return null;
+    reads.push(read);
   }
   return reads;
 }

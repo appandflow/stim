@@ -20,6 +20,7 @@ import {
   type Uncertain,
 } from './key.ts';
 import { canonicalPodfileLock } from './podfile-lock.ts';
+import { parseJsonc } from './provenance.ts';
 import {
   compileIgnore,
   field,
@@ -204,7 +205,8 @@ const unquote = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2');
 
 /**
  * Patch files wherever they live and the `patched-dependencies` row: pnpm's `patchedDependencies` (lockfile,
- * `package.json`, `pnpm-workspace.yaml`), yarn `patch:` references and the `patch-package` directory.
+ * `package.json`, `pnpm-workspace.yaml`), Bun's `patchedDependencies` (`bun.lock`, `package.json`), yarn `patch:`
+ * references and the `patch-package` directory.
  */
 export function patches(roots: Roots): { files: string[]; dirs: string[]; row: Input | null } | Uncertain {
   const files = new Set<string>();
@@ -221,21 +223,21 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
   const bunLock = readText(join(roots.install, 'bun.lock'));
   if (bunLock) {
     try {
-      const bunPatched = field(JSON.parse(bunLock.replace(/,(\s*[}\]])/g, '$1')), 'patchedDependencies');
+      const bunPatched = field(parseJsonc(bunLock), 'patchedDependencies');
       for (const path of Object.values(bunPatched && typeof bunPatched === 'object' ? bunPatched : {}))
-        if (typeof path === 'string') files.add(resolve(roots.install, path));
+        if (typeof path === 'string' && path) files.add(resolve(roots.install, path));
     } catch {}
   }
   for (const dir of new Set([roots.project, roots.install])) {
     const manifest = readJson(join(dir, 'package.json'));
     const pnpm = field(field(manifest, 'pnpm'), 'patchedDependencies');
     for (const path of Object.values(pnpm && typeof pnpm === 'object' ? pnpm : {}))
-      if (typeof path === 'string') files.add(resolve(dir, path));
+      if (typeof path === 'string' && path) files.add(resolve(dir, path));
     const bunPatchedManifest = field(manifest, 'patchedDependencies');
     for (const path of Object.values(
       bunPatchedManifest && typeof bunPatchedManifest === 'object' ? bunPatchedManifest : {},
     ))
-      if (typeof path === 'string') files.add(resolve(dir, path));
+      if (typeof path === 'string' && path) files.add(resolve(dir, path));
     for (const key of ['dependencies', 'devDependencies', 'optionalDependencies', 'resolutions']) {
       const specs = field(manifest, key);
       for (const spec of Object.values(specs && typeof specs === 'object' ? specs : {})) {
