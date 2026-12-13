@@ -132,6 +132,54 @@ test('reports duplicate document numbers and invalid metadata', () => {
   expect(result.stdout).toContain("filename type '.explainer.md' != **Type:** Decision");
 });
 
+test('index scan reads subsections, strips link fragments and ignores inline code examples', () => {
+  write(
+    'llp/0000-stim-decisions.explainer.md',
+    [
+      '# LLP 0000',
+      '**Type:** Explainer',
+      '**Status:** Active',
+      '**Systems:** Repo',
+      '**Author:** Stim',
+      '**Date:** 2026-11-12',
+      '',
+      '## Documents',
+      '',
+      '- Use `` ``` `` with [`LLP 0001`](./0001-workspace.decision.md) and `bar`.',
+      '- [LLP 0002](./0002-fragment.decision.md#some-anchor) covers fragment.',
+      '- Example: `` ``` `` and `[LLP 0003](./0003-code.decision.md)` is code only.',
+      '- Wrapped `example',
+      '  [LLP 0005](./0005-wrapped.decision.md)` stays code.',
+      '- Malformed [LLP 0006](<./0006-malformed.decision.md>`oops`) is plain text.',
+      '- Stray `backtick in one bullet does not affect the next bullet.',
+      '- [LLP 0008](./0008-next-bullet.decision.md) and `[LLP 0009](./0009-next-code.decision.md)` work independently.',
+      '### Subsection',
+      '- [LLP 0004](./0004-sub.decision.md) covers subsection.',
+      '## Notes',
+      '- [LLP 0007](./0007-after.decision.md) is outside Documents.',
+    ].join('\n'),
+  );
+  write('llp/0002-fragment.decision.md', doc.replace('LLP 0001', 'LLP 0002'));
+  write('llp/0003-code.decision.md', doc.replace('LLP 0001', 'LLP 0003'));
+  write('llp/0004-sub.decision.md', doc.replace('LLP 0001', 'LLP 0004'));
+  write('llp/0005-wrapped.decision.md', doc.replace('LLP 0001', 'LLP 0005'));
+  write('llp/0006-malformed.decision.md', doc.replace('LLP 0001', 'LLP 0006'));
+  write('llp/0007-after.decision.md', doc.replace('LLP 0001', 'LLP 0007'));
+  write('llp/0008-next-bullet.decision.md', doc.replace('LLP 0001', 'LLP 0008'));
+  write('llp/0009-next-code.decision.md', doc.replace('LLP 0001', 'LLP 0009'));
+  const result = check();
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain('index is missing LLP 0003 (llp/0003-code.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0005 (llp/0005-wrapped.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0006 (llp/0006-malformed.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0007 (llp/0007-after.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0009 (llp/0009-next-code.decision.md)');
+  expect(result.stdout).not.toContain('LLP 0001');
+  expect(result.stdout).not.toContain('LLP 0002');
+  expect(result.stdout).not.toContain('LLP 0004');
+  expect(result.stdout).not.toContain('LLP 0008');
+});
+
 test('reports LLP documents missing from the 0000 explainer index', () => {
   const header = [
     '# LLP 0000',
