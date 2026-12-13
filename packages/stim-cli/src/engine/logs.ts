@@ -8,6 +8,7 @@ import {
   readMacosRecord,
   readWorkspaceState,
   parseWindowsRecord,
+  parseLinuxRecord,
   parseMacosRecord,
   hostedIosPlacements,
   hostedAndroidPlacements,
@@ -40,6 +41,7 @@ export function hasWorkspaceLogs(root: string): boolean {
   const state = readWorkspaceState(root);
   return Boolean(
     parseWindowsRecord(state?.windows)?.host ||
+    parseLinuxRecord(state?.linux)?.host ||
     parseMacosRecord(state?.macos)?.host ||
     Object.keys(hostedIosPlacements(state)).length ||
     Object.keys(hostedAndroidPlacements(state)).length,

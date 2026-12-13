@@ -65,7 +65,8 @@ export function collectParkedHostedDevices({
   }
   const devices: ParkedHostedDeviceReport[] = [];
   for (const record of sessions) {
-    if (!record.parked || record.platform === 'macos' || record.platform === 'windows') continue;
+    if (!record.parked || record.platform === 'macos' || record.platform === 'windows' || record.platform === 'linux')
+      continue;
     if (olderThanDays !== null && now - Date.parse(record.parked.at) < olderThanDays * 86_400_000) continue;
     const id = record.device ? hostedDeviceId(record.device) : null;
     let listed: boolean | null = null;

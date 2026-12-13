@@ -1,7 +1,13 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES, withDirLockAsync, ambientWrite } from '@stim-cli/core';
-import { hostedDesktop, isJsonObject, parseHostedLogsCursor, type HostedLogsCursor } from '@stim-cli/core/state';
+import {
+  hostedDesktop,
+  isJsonObject,
+  parseHostedLogsCursor,
+  type HostedLogsCursor,
+  type HostedDevicePlatform,
+} from '@stim-cli/core/state';
 import { deviceSlotFileKey, validateDeviceSlot } from '../devices/device-slots.ts';
 import { androidLogGroups, isAndroidCrashText } from '../stimd/logs/android.ts';
 import { createNdjsonWriter, readNdjsonGenerations, type NdjsonRecord } from '../ndjson.ts';
@@ -10,7 +16,7 @@ import { call, type HostConnection } from './hosted-client.ts';
 
 const MAX_PAGES = 64;
 
-type LogTarget = { platform: 'ios' | 'android' | 'macos' | 'windows'; slot: string };
+type LogTarget = { platform: HostedDevicePlatform; slot: string };
 const MACOS: LogTarget = { platform: 'macos', slot: 'default' };
 const logsStateDir = (root: string, target: LogTarget): string =>
   hostedDesktop(target.platform)

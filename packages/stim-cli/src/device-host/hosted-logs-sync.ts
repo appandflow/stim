@@ -4,6 +4,8 @@ import { ambientWrite, configDir, type StimContext } from '@stim-cli/core';
 import {
   readWindowsRecord,
   type HostedWindowsPlacement,
+  readLinuxRecord,
+  type HostedLinuxPlacement,
   readMacosRecord,
   workspaceStateFile,
   type HostedMacosPlacement,
@@ -40,10 +42,15 @@ function warning(machine: string, error: unknown): string {
 
 export async function syncHostedMacosLogs(
   root: string,
-  placement: HostedWindowsPlacement | HostedMacosPlacement | HostedIosPlacement | HostedAndroidPlacement,
+  placement:
+    | HostedLinuxPlacement
+    | HostedWindowsPlacement
+    | HostedMacosPlacement
+    | HostedIosPlacement
+    | HostedAndroidPlacement,
   slot?: string,
   warnings?: Set<string>,
-  platform: 'ios' | 'android' | 'windows' = 'ios',
+  platform: 'ios' | 'android' | 'windows' | 'linux' = 'ios',
   context?: ReadContext,
 ): Promise<boolean> {
   let host: HostConnection | undefined;
@@ -51,7 +58,7 @@ export async function syncHostedMacosLogs(
   context?.signal.addEventListener('abort', cancel, { once: true });
   try {
     host = await connectHost(placement.machine, undefined, false, context?.signal);
-    if (slot !== undefined && platform !== 'windows')
+    if (slot !== undefined && platform !== 'windows' && platform !== 'linux')
       await pullHostedNativeLogs(
         root,
         slot,
@@ -66,7 +73,7 @@ export async function syncHostedMacosLogs(
         root,
         placement,
         host,
-        platform === 'windows' ? { platform, slot: 'default' } : undefined,
+        platform === 'windows' || platform === 'linux' ? { platform, slot: 'default' } : undefined,
         undefined,
         false,
         context?.signal,
@@ -98,7 +105,7 @@ export function followHostedMacosLogs(
     onFailed,
   }: {
     context?: ReadContext;
-    platform?: 'ios' | 'android' | 'windows';
+    platform?: 'ios' | 'android' | 'windows' | 'linux';
     failing?: boolean;
     intervalMs?: number;
     retryMs?: number;
@@ -115,16 +122,19 @@ export function followHostedMacosLogs(
   let retryAt = 0;
   let stopped = false;
   let running = false;
+  const currentPlacement = () =>
+    slot !== undefined
+      ? (platform === 'ios' ? readHostedIos(root) : readHostedAndroid(root))[slot]
+      : platform === 'linux'
+        ? readLinuxRecord(root)?.host
+        : platform === 'windows'
+          ? readWindowsRecord(root)?.host
+          : readMacosRecord(root)?.host;
   const tick = async () => {
     if (running || stopped || signal.aborted || Date.now() < retryAt) return;
     running = true;
     try {
-      const placement =
-        slot !== undefined
-          ? (platform === 'ios' ? readHostedIos(root) : readHostedAndroid(root))[slot]
-          : platform === 'windows'
-            ? readWindowsRecord(root)?.host
-            : readMacosRecord(root)?.host;
+      const placement = currentPlacement();
       if (!placement) {
         host?.connection.close();
         host = undefined;
@@ -132,7 +142,7 @@ export function followHostedMacosLogs(
       }
       host ??= await connectHost(placement.machine, undefined, false, signal);
       const through =
-        slot !== undefined && platform !== 'windows'
+        slot !== undefined && platform !== 'windows' && platform !== 'linux'
           ? await pullHostedNativeLogs(
               root,
               slot,
@@ -146,7 +156,7 @@ export function followHostedMacosLogs(
               root,
               placement,
               host,
-              platform === 'windows' ? { platform, slot: 'default' } : undefined,
+              platform === 'windows' || platform === 'linux' ? { platform, slot: 'default' } : undefined,
               undefined,
               false,
               signal,
@@ -158,17 +168,7 @@ export function followHostedMacosLogs(
       host = undefined;
       if (signal.aborted) return;
       onFailed?.();
-      if (!failing)
-        warn(
-          context,
-          (slot !== undefined
-            ? (platform === 'ios' ? readHostedIos(root) : readHostedAndroid(root))[slot]
-            : platform === 'windows'
-              ? readWindowsRecord(root)?.host
-              : readMacosRecord(root)?.host
-          )?.machine ?? 'the host',
-          error,
-        );
+      if (!failing) warn(context, currentPlacement()?.machine ?? 'the host', error);
       failing = true;
       retryAt = Date.now() + retryMs;
     } finally {
@@ -258,10 +258,12 @@ export function followHostedLaunchLogs(
 
 export async function syncHostedLogs(root: string, context?: ReadContext, includeSlots = true): Promise<boolean> {
   const windows = readWindowsRecord(root)?.host;
+  const linux = readLinuxRecord(root)?.host;
   const macos = readMacosRecord(root)?.host;
   const warnings = new Set<string>();
   const results = await Promise.all([
     ...(windows ? [syncHostedMacosLogs(root, windows, undefined, warnings, 'windows', context)] : []),
+    ...(linux ? [syncHostedMacosLogs(root, linux, undefined, warnings, 'linux', context)] : []),
     ...(macos ? [syncHostedMacosLogs(root, macos, undefined, warnings, 'ios', context)] : []),
     ...(includeSlots
       ? [
@@ -287,6 +289,10 @@ export function followHostedLogs(root: string, failing: boolean, context?: ReadC
       active.add('windows');
       if (!stops.has('windows'))
         stops.set('windows', followHostedMacosLogs(root, { failing, platform: 'windows', context }));
+    }
+    if (readLinuxRecord(root)?.host) {
+      active.add('linux');
+      if (!stops.has('linux')) stops.set('linux', followHostedMacosLogs(root, { failing, platform: 'linux', context }));
     }
     if (readMacosRecord(root)?.host) {
       active.add('macos');

@@ -163,6 +163,9 @@ stim settings set daemon.mode report --scope machine   # see what it would delet
   that machine approves it.
 - `remote.build` (default `auto`): `local`, `auto` (here while this machine has
   room), `remote`, `remote-only`, or a machine name.
+- `linux.remoteBuild` selects a Linux builder using the same choices as
+  `remote.build`. It overrides `remote.build` for Linux apps. The environment
+  variable `STIM_REMOTE_BUILD` and the flag `--remote-build` take precedence.
 - `ios.remote`, `android.remote`, `macos.remote`, `windows.remote`, `linux.remote`: where the simulator,
   emulator, or desktop app runs (`ios.remote` and `android.remote` also accept `eas` (billed) and `proxy`).
 - `server.acceptClientBuilds` (default `false`, on the worker): lets an

@@ -61,8 +61,8 @@ export async function stopWindowsAppHeld(root: string, operation?: StimContext):
   operation?.signal.throwIfAborted();
   const record = requiredWindowsRecord(root);
   if (record?.host) {
-    const { stopHostedMacos } = await import('../device-host/hosted-macos.ts');
-    await stopHostedMacos(root, record.host, operation?.signal);
+    const { stopHostedDesktop } = await import('../device-host/hosted-macos.ts');
+    await stopHostedDesktop('windows', root, record.host, operation?.signal);
     const { writeWorkspaceStateAsync } = await import('../workspace/workspace-state.ts');
     await writeWorkspaceStateAsync(root, {
       windows: { ...record, host: undefined, hostLaunched: undefined, supervisor: undefined },

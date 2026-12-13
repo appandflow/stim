@@ -365,6 +365,8 @@ export function toolchainMismatches(target: BuildTarget, worker: WorkerToolchain
   const out: OffloadProblem[] = [];
   if (target.platform === 'windows')
     return worker.os === 'win32' ? [] : [{ code: 'platform', reason: 'Windows builds require a Windows worker' }];
+  if (target.platform === 'linux')
+    return worker.os === 'linux' ? [] : [{ code: 'platform', reason: 'Linux builds require a Linux worker' }];
   if (target.platform === 'android') return [...out, ...androidMismatches(target.local, target.requires, worker)];
   if (worker.os !== undefined && worker.os !== 'darwin') {
     const name = target.platform === 'ios' ? 'iOS' : 'macOS';

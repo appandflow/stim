@@ -46,7 +46,7 @@ that may use it.
 | Worker         | Builds                                                                                                 | Hosts devices                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
 | Mac            | iOS simulator Debug and Release, Exact iOS, Android debug and release, macOS SwiftPM Debug and Release | iOS simulators, Android emulators, macOS apps |
-| Linux (x86_64) | Android                                                                                                | No                                            |
+| Linux (x86_64) | Android, Linux                                                                                         | Linux apps                                    |
 | Windows        | Android, Windows                                                                                       | Windows apps                                  |
 
 Physical-device builds, EAS and proxy runs, Android CAS compiler-cache builds,
@@ -57,7 +57,7 @@ Xcode, such as Linux, can still run
 ## Use the Desktop wizard
 
 1. In Stim Desktop, open **Settings > Connections > This machine uses > Add… > Build or Run Simulators There…**.
-2. Choose an online Tailscale peer. Select **Builds**, **Hosted simulators**, or both. Linux offers **Builds** only. Windows can also host Windows apps.
+2. Choose an online Tailscale peer. Select **Builds**, **Hosted simulators**, or both. For Linux apps, use the [CLI setup](#linux-worker) to request hosting.
 3. Copy the setup command. A person at the worker runs it in Terminal and approves each capability.
 4. Review **Tools**, choose where new builds and devices run, then try the sample build.
 
@@ -348,7 +348,41 @@ Under 10 GB free the worker declines builds.
 
 ## Linux worker
 
-An x86_64 Linux machine takes Android builds only. On Ubuntu 22.04 or 24.04, as
+### Linux apps
+
+Install Node 22.12.0 or later and Tailscale. Run `stim remote add ubuntu` on
+the client, replacing `ubuntu` with the worker name. A person on the worker
+runs the printed setup command. Approve `build` for compilation and
+`device-host` for launching apps. Each grant permits code execution as the
+worker user without a sandbox. Only approve trusted clients.
+
+```bash
+stim linux --remote ubuntu --remote-build ubuntu
+stim linux --remote auto --remote-build auto
+stim status --json
+stim logs --source client
+stim stop
+```
+
+The builder needs Cargo, Meson, CMake or the configured build tools on its PATH.
+Stim returns the staged directory to the client for local launch on Linux or
+delivery to the host. Choose machines with compatible architectures and runtime
+libraries. On other operating systems, specify a Linux host or use automatic
+hosting. Automatic placement keeps a live app on its recorded host. Run
+`stim stop` before switching hosts.
+
+For a headless GUI check, stage a launcher as `linux.executable` and put the
+app and its verification script in the sibling `resources/` directory. The
+launcher can run `exec xvfb-run -a "$(dirname "$0")/resources/check"` to
+give the check its own X display. Have the script start the app, wait for
+its window, capture that window and print the result to stdout. For Wayland,
+use a private headless compositor and its capture tool. The launcher and its
+children must stay in the supervised process group. Stim forwards logs and
+process state. It does not stream the worker's screen or provide input control.
+
+### Android builds
+
+On Ubuntu 22.04 or 24.04, as
 the user that will own the service (not root), run
 [`scripts/linux-worker/setup.sh`](https://github.com/appandflow/stim/blob/main/scripts/linux-worker/setup.sh)
 from this repository:

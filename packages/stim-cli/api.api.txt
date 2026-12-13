@@ -711,6 +711,17 @@
 [*] interface HostedIosDeviceOfferRequest { @@1 runtime?: string;
 [*] interface HostedIosDeviceOfferRequest { @@1 systemImage?: never;
 [*] interface HostedIosDeviceRequest extends HostedDeviceRequestBase, HostedIosDeviceOfferRequest {}
+[*] interface HostedLinuxChoice {
+[*] interface HostedLinuxChoice { @@1 architecture: "x64" | "arm64" | "arm";
+[*] interface HostedLinuxChoice { @@1 linuxRelease: string;
+[*] interface HostedLinuxDeviceOfferRequest {
+[*] interface HostedLinuxDeviceOfferRequest { @@1 deviceProfile?: never;
+[*] interface HostedLinuxDeviceOfferRequest { @@1 deviceType?: never;
+[*] interface HostedLinuxDeviceOfferRequest { @@1 platform: "linux";
+[*] interface HostedLinuxDeviceOfferRequest { @@1 runtime?: never;
+[*] interface HostedLinuxDeviceOfferRequest { @@1 systemImage?: never;
+[*] interface HostedLinuxState extends HostedLinuxChoice {
+[*] interface HostedLinuxState extends HostedLinuxChoice { @@1 appSlot: number;
 [*] interface HostedMacosChoice {
 [*] interface HostedMacosChoice { @@1 architecture: "arm64" | "x86_64";
 [*] interface HostedMacosChoice { @@1 macosVersion: string;
@@ -1743,9 +1754,9 @@
 [*] type HostedAndroidStatus = { @@2 api: number;
 [*] type HostedAndroidStatus = { @@2 name: string;
 [*] type HostedAndroidStatus = { @@2 systemImage: string;
-[*] type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice | HostedWindowsState;
+[*] type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice | HostedWindowsState | HostedLinuxState;
 [*] type HostedDevicePhase = "preparing" | "ready" | "stopping" | "stopped" | "unknown";
-[*] type HostedDeviceRequest = HostedIosDeviceRequest | HostedAndroidDeviceRequest | HostedMacosDeviceRequest | (HostedDeviceRequestBase & HostedWindowsDeviceOfferRequest);
+[*] type HostedDeviceRequest = HostedIosDeviceRequest | HostedAndroidDeviceRequest | HostedMacosDeviceRequest | (HostedDeviceRequestBase & HostedWindowsDeviceOfferRequest) | (HostedDeviceRequestBase & HostedLinuxDeviceOfferRequest);
 [*] type HostedDeviceSession = HostedDeviceRequest & HostedDeviceSessionFields;
 [*] type HostedIosStatus = {
 [*] type HostedIosStatus = { @@1 agent: HostedAgentAccess;

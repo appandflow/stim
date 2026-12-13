@@ -705,7 +705,7 @@ test.each(['build', 'device'] as const)(
   },
 );
 
-test('a device-pool member the tailnet reports as Linux cannot replace local, while Windows and macOS can host', async () => {
+test('only a supported device host can replace local in the device pool', async () => {
   await settings(['set', 'remote.machines', '["box"]']);
   writeFileSync(
     deviceHostMachinesFile(),
@@ -729,10 +729,10 @@ test('a device-pool member the tailnet reports as Linux cannot replace local, wh
       BackendState: 'Running',
       Peer: { box: { ID: 'nBox', DNSName: 'box.tail.ts.net.', TailscaleIPs: ['100.64.0.9'], OS: os } },
     });
-  tailscale = peer('linux');
+  tailscale = peer('iOS');
   expect((await settings(['set', 'remote.devicePoolDisabled', '["local"]'])).exitCode).toBe(1);
   expect(loadConfig()?.remote?.devicePoolDisabled).toBeUndefined();
-  for (const os of ['windows', 'macOS']) {
+  for (const os of ['windows', 'macOS', 'linux']) {
     tailscale = peer(os);
     expect((await settings(['set', 'remote.devicePoolDisabled', '["local"]'])).exitCode).toBe(0);
     expect((await settings(['unset', 'remote.devicePoolDisabled'])).exitCode).toBe(0);

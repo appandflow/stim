@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES, type StimContext } from '@stim-cli/core';
 import { validHostedAppArguments, type LinuxAppRecord, type LinuxBuild } from '@stim-cli/core/state';
-import { automaticBuild, resolveBuildPlacement } from '../build-placement.ts';
+import { automaticBuild } from '../build-placement.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { phaseLine } from '../command-output.ts';
@@ -15,45 +15,27 @@ import {
 } from '../engine/build-progress.ts';
 import { acquireBuildSlot, releaseBuildSlot } from '../engine/build-slots.ts';
 import { runCancellationSignal, withNativeBuildRun } from '../engine/native-run.ts';
-import { operationState, withDrainingCancellation } from '../engine/operation-state.ts';
-import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
-import { getExecutor } from '../exec.ts';
 import {
   crossesGitBoundary,
   linuxConfigurationLabel,
-  parseCargoJsonMessage,
-  prepareCmakeFileApiQuery,
   resolveLinuxAppPlan,
   resolveLinuxConfiguration,
-  stageLinuxApp,
-  verifyCargoBuiltExecutable,
-  verifyCmakeBuiltExecutable,
-  verifyMesonBuiltExecutable,
   type LinuxAppPlan,
 } from '../integrations/linux-project.ts';
-import { enforcePhase1LinuxBuildPlacement, planLinux, refuseLinuxDeviceBackend } from '../linux/plan.ts';
-import { waitForLinuxRegistration } from '../linux/registration.ts';
+import { linuxPlacement, planLinux, refuseLinuxDeviceBackend } from '../linux/plan.ts';
 import { linuxDir, linuxProcess, requiredLinuxRecord } from '../linux/state.ts';
-import { LINUX_SUPERVISOR_EXIT_MS, stopLinuxAppHeld, stopLinuxProcesses } from '../linux/stop.ts';
-import { createNdjsonWriter, logLines } from '../ndjson.ts';
-import { clearClaimChild, markClaimChildPending, processGroupAlive } from '../ownership-claim.ts';
-import { waitForGroupExit } from '../process-group-exit.ts';
-import { sameProcessRecord } from '../process-identity.ts';
-import { spawnEntry } from '../spawn-entry.ts';
+import { stopLinuxAppHeld } from '../linux/stop.ts';
+import { createNdjsonWriter } from '../ndjson.ts';
+import { launchLinuxApp } from '../linux/launch.ts';
+import { buildLinuxApp } from '../linux/build.ts';
+import { offloadDesktop } from '../offload/desktop.ts';
+import { desktopHost, placeHostedDesktop } from '../device-host/hosted-desktop.ts';
 import { upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { ensureWorkspaceStorageAsync, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { findProjectRoot, NO_PROJECT_REFUSAL, noProjectRefusal } from '../workspace/project.ts';
-import {
-  resolveProjectSettingsAsync,
-  settingShapeErrors,
-  settingValueAt,
-  SETTING_SHAPE_REMEDY,
-} from '../workspace/settings.ts';
+import { resolveProjectSettingsAsync, settingShapeErrors, SETTING_SHAPE_REMEDY } from '../workspace/settings.ts';
 import { recordWorkspaceUseAsync, writeWorkspaceStateAsync } from '../workspace/workspace-state.ts';
-
-const BUILD_KILL_GRACE_MS = 5000;
-const BUILD_DRAIN_WAIT_MS = 5000;
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
@@ -63,150 +45,6 @@ function errorCodeOf(error: unknown): string | undefined {
   return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
     ? error.code
     : undefined;
-}
-
-function signalBuildGroup(pid: number, sig: NodeJS.Signals): void {
-  if (!Number.isSafeInteger(pid) || pid <= 1) return;
-  try {
-    process.kill(-pid, sig);
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
-      try {
-        process.kill(pid, sig);
-      } catch {}
-    }
-  }
-}
-
-function unconfirmedDrainError(context: StimContext, cause?: unknown): WorkspaceProcessCleanupError {
-  const claims = [...operationState(context).declaring];
-  for (const claim of claims) {
-    try {
-      markClaimChildPending(claim);
-    } catch {}
-  }
-  return new WorkspaceProcessCleanupError(
-    claims,
-    'Linux build process group did not confirm drain.',
-    'Wait for any remaining compiler processes to exit and retry `stim linux`.',
-    cause instanceof Error ? cause : undefined,
-    false,
-  );
-}
-
-async function drainBuildProcessGroup(pid: number, aborted: boolean): Promise<boolean> {
-  if (!processGroupAlive(pid)) return true;
-  if (aborted) {
-    signalBuildGroup(pid, 'SIGTERM');
-    if (await waitForGroupExit(pid, BUILD_DRAIN_WAIT_MS)) return true;
-    signalBuildGroup(pid, 'SIGKILL');
-    return waitForGroupExit(pid, BUILD_DRAIN_WAIT_MS);
-  }
-  return waitForGroupExit(pid, BUILD_DRAIN_WAIT_MS);
-}
-
-async function runBuildStep(
-  context: StimContext,
-  signal: AbortSignal,
-  root: string,
-  command: string[],
-  logFile: string,
-  note: (line: string) => void,
-  onStdoutLine?: (line: string) => boolean | void,
-): Promise<void> {
-  return withDrainingCancellation(context, signal, async () => {
-    const writer = createNdjsonWriter(logFile, { maxBytes: LOG_ROTATE_BYTES });
-    const [file, ...args] = command;
-    if (!file) {
-      writer.close();
-      throw new Error('Linux build command is empty.');
-    }
-    let resolveDrained!: () => void;
-    let rejectDrained!: (error: unknown) => void;
-    const drainedPromise = new Promise<void>((resolve, reject) => {
-      resolveDrained = resolve;
-      rejectDrained = reject;
-    });
-    void drainedPromise.catch(() => {});
-    let child: ReturnType<ReturnType<typeof getExecutor>['spawn']>;
-    try {
-      child = spawnDeclared(
-        context,
-        () =>
-          getExecutor().spawn(file, args, {
-            cwd: root,
-            detached: true,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...context.env },
-          }),
-        { until: drainedPromise, forwardInterrupt: false, detached: true },
-      );
-    } catch (error) {
-      writer.close();
-      throw error;
-    }
-    const childPid = child.pid;
-    let abortTimer: ReturnType<typeof setTimeout> | undefined;
-    const onAbort = () => {
-      if (childPid !== undefined) {
-        signalBuildGroup(childPid, 'SIGTERM');
-        abortTimer = setTimeout(() => {
-          if (processGroupAlive(childPid)) signalBuildGroup(childPid, 'SIGKILL');
-        }, BUILD_KILL_GRACE_MS);
-      }
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    if (signal.aborted) onAbort();
-    let drained = false;
-    try {
-      if (child.stdout)
-        logLines(child.stdout, (line) => {
-          if (!onStdoutLine || onStdoutLine(line) !== false) {
-            writer.write({ src: 'build', platform: 'linux', level: 'info', msg: line });
-          }
-        });
-      if (child.stderr)
-        logLines(child.stderr, (line) => writer.write({ src: 'build', platform: 'linux', level: 'warn', msg: line }));
-      const code = await new Promise<number | null>((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', (exitCode) => resolve(exitCode));
-      });
-      drained = childPid === undefined || (await drainBuildProcessGroup(childPid, signal.aborted));
-      if (!drained) {
-        const drainError = unconfirmedDrainError(context);
-        rejectDrained(drainError);
-        throw drainError;
-      }
-      resolveDrained();
-      if (signal.aborted) {
-        throw Object.assign(new Error('Linux build cancelled.'), {
-          code: 'STIM_CANCELLED',
-          remedy: 'Re-run `stim linux` when ready.',
-        });
-      }
-      if (code !== 0) {
-        note(`Build failed (${command.join(' ')}); see stim logs --source build.`);
-        throw new Error(`Linux build exited with code ${code ?? 'unknown'}.`);
-      }
-    } catch (error) {
-      if (error instanceof WorkspaceProcessCleanupError) throw error;
-      if (!drained) {
-        const settled = childPid === undefined || (await drainBuildProcessGroup(childPid, true));
-        if (settled) {
-          resolveDrained();
-        } else {
-          const cleanupError = unconfirmedDrainError(context, error);
-          rejectDrained(cleanupError);
-          throw cleanupError;
-        }
-      }
-      throw error;
-    } finally {
-      clearTimeout(abortTimer);
-      signal.removeEventListener('abort', onAbort);
-      writer.close();
-    }
-  });
 }
 
 async function buildAndStageLinuxApp({
@@ -239,52 +77,26 @@ async function buildAndStageLinuxApp({
   let slot: Awaited<ReturnType<typeof acquireBuildSlot>> | undefined;
   let retainSlot = false;
   try {
-    slot = await acquireBuildSlot({
-      context,
-      signal,
-      automatic: automaticBuild(build.buildMachine ?? 'local'),
-      root,
-      logFile: buildLogFile,
-      out: note,
-      waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
-    });
-    if (plan.configureCommand) {
-      if (plan.kind === 'cmake' && plan.containmentDir) {
-        prepareCmakeFileApiQuery(plan.containmentDir);
+    const writer = createNdjsonWriter(buildLogFile, { maxBytes: LOG_ROTATE_BYTES });
+    try {
+      const staged = await offloadDesktop('linux', root, plan, appDir, build, writer, progress, note, signal);
+      if (staged) record.executable = staged;
+      else {
+        slot = await acquireBuildSlot({
+          context,
+          signal,
+          automatic: automaticBuild(build.buildMachine ?? 'local'),
+          root,
+          logFile: buildLogFile,
+          out: note,
+          waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
+        });
+        record.executable = await buildLinuxApp(context, signal, root, plan, appDir, writer, note, progress);
       }
-      note(phaseLine('Configuring', `${plan.product} (${configLabel})`));
-      await runBuildStep(context, signal, root, plan.configureCommand, buildLogFile, note);
-      if (plan.kind === 'cmake' && plan.containmentDir && plan.buildTarget) {
-        verifyCmakeBuiltExecutable(plan.containmentDir, plan.buildTarget, plan.executable);
-      } else if (plan.kind === 'meson' && plan.containmentDir && plan.buildTarget) {
-        verifyMesonBuiltExecutable(plan.containmentDir, plan.buildTarget, plan.executable);
-      }
+    } finally {
+      writer.close();
     }
-    note(phaseLine('Building', `${plan.product} (${configLabel})`));
-    progress.step('compile');
-    if (plan.kind === 'cargo' && plan.cargoTarget) {
-      const cargoMessages: Record<string, unknown>[] = [];
-      await runBuildStep(
-        context,
-        signal,
-        root,
-        [...plan.buildCommand, '--message-format=json-render-diagnostics'],
-        buildLogFile,
-        note,
-        (line) => {
-          const parsed = parseCargoJsonMessage(line);
-          if (!parsed) return true;
-          cargoMessages.push(parsed);
-          return false;
-        },
-      );
-      verifyCargoBuiltExecutable(root, plan.cargoTarget, plan.executable, cargoMessages);
-    } else {
-      await runBuildStep(context, signal, root, plan.buildCommand, buildLogFile, note);
-    }
-    const stagedExe = stageLinuxApp(root, plan.executable, appDir, plan.containmentDir);
     const durationMs = Date.now() - buildStart;
-    record.executable = stagedExe;
     record.build = {
       ...build,
       state: 'ok',
@@ -304,6 +116,8 @@ async function buildAndStageLinuxApp({
       startedAt,
       buildMachine: build.buildMachine,
       builtOn: build.builtOn,
+      offloadedTo: build.offloadedTo,
+      offloadFallback: build.offloadFallback,
     });
   } catch (error) {
     if (
@@ -343,12 +157,19 @@ async function buildAndStageLinuxApp({
       startedAt,
       buildMachine: build.buildMachine,
       builtOn: build.builtOn,
+      offloadedTo: build.offloadedTo,
+      offloadFallback: build.offloadFallback,
       ledger: { message },
     });
     throw error;
   } finally {
     releaseBuildSlot(slot, retainSlot);
   }
+}
+
+function checkLinuxHost(recorded: string | undefined, requested: string | undefined): void {
+  if (recorded && recorded !== requested)
+    throw new Error(`This Linux app runs on ${recorded}. Run stim stop before changing hosts.`);
 }
 
 export async function runLinux(
@@ -372,33 +193,15 @@ export async function runLinux(
   });
   const [shape] = settingShapeErrors(settings);
   if (shape) throw new Error(`${shape} ${SETTING_SHAPE_REMEDY}`);
-  const selected = resolveBuildPlacement(buildMachineFlag);
-  if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
-  enforcePhase1LinuxBuildPlacement(selected.selected);
-  const configuredRemote = settingValueAt(settings, 'linux.remote');
-  const requestedRemote = remoteFlag ?? (typeof configuredRemote === 'string' ? configuredRemote : undefined);
-  refuseLinuxDeviceBackend(requestedRemote);
+  const { remote, buildMachine } = linuxPlacement(settings, remoteFlag, buildMachineFlag);
   const plan = resolveLinuxAppPlan(root, settings, configuration, context.env);
-
-  if (requestedRemote && requestedRemote !== 'local') {
+  if (process.platform !== 'linux' && (!remote || remote === 'local' || buildMachine === 'local')) {
+    if (!remote || remote === 'local') checkLinuxHost(requiredLinuxRecord(root)?.host?.machine, undefined);
     throw Object.assign(
-      new Error(
-        `Hosted Linux execution on "${requestedRemote}" is not yet enabled on this worker. Run stim linux locally on a Linux host, or wait for hosted Linux device-host support.`,
-      ),
+      new Error('stim linux local runs require Linux. Use --remote with a Linux host and enable remote builds.'),
       {
         code: 'STIM_UNSUPPORTED',
-        remedy: 'Run stim linux on a Linux machine with Cargo, Meson, or CMake installed.',
-      },
-    );
-  }
-  if (process.platform !== 'linux') {
-    throw Object.assign(
-      new Error(
-        'stim linux local runs require Linux. Configure a remote Linux machine with `stim remote add` once hosted Linux sessions are enabled, or run `stim linux --plan` to inspect the resolved plan.',
-      ),
-      {
-        code: 'STIM_UNSUPPORTED',
-        remedy: 'Run `stim linux --plan --json` off Linux, or run `stim linux` on a Linux host.',
+        remedy: 'Run stim linux --remote auto --remote-build auto or inspect the plan with --plan --json.',
       },
     );
   }
@@ -420,7 +223,9 @@ export async function runLinux(
         'linux-launch',
         async () => {
           const previous = requiredLinuxRecord(root);
-          if (!previous?.host) await stopLinuxAppHeld(root, context);
+          const machine = await desktopHost('linux', root, remote, buildMachine, buildSignal, previous?.host);
+          checkLinuxHost(previous?.host?.machine, machine);
+          await stopLinuxAppHeld(root, context);
           await withConfigLockAsync(() => upsertProject(root, {}));
           await recordWorkspaceUseAsync(root, new Date(), context.env, context.cwd, buildSignal);
 
@@ -432,7 +237,7 @@ export async function runLinux(
             state: 'running',
             startedAt,
             configuration: configLabel,
-            buildMachine: selected.selected,
+            buildMachine,
             builtOn: 'local',
           };
           const record: LinuxAppRecord = {
@@ -470,40 +275,9 @@ export async function runLinux(
 
           note(phaseLine('Launching', plan.product));
           progress.step('launch');
-          const claims = [...operationState(context).declaring];
-          const child = spawnDeclared(
-            context,
-            () =>
-              getExecutor().spawn(process.execPath, [spawnEntry('linux-run'), root, record.launchId], {
-                cwd: root,
-                detached: true,
-                stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-                env: { ...context.env, STIM_BACKGROUND_LAUNCH: '1' },
-              }),
-            { detached: true },
-          );
-          const supervisor = child.pid !== undefined ? linuxProcess(child.pid) : undefined;
-          child.unref();
-          const registered = await waitForLinuxRegistration(
-            root,
-            record.launchId,
-            child,
-            Date.now() + 30_000,
-            (current) => {
-              if (!supervisor || !sameProcessRecord(current.supervisor, supervisor)) {
-                throw new Error('The Linux launch supervisor changed before handoff.');
-              }
-              for (const declared of claims) clearClaimChild(declared);
-            },
-          );
-          if (!registered) {
-            if (supervisor) {
-              try {
-                await stopLinuxProcesses([supervisor], LINUX_SUPERVISOR_EXIT_MS, context);
-              } catch {}
-            }
-            throw new Error(`Linux app ${plan.product} did not register within 30s; see stim logs.`);
-          }
+          const registered = machine
+            ? await placeHostedDesktop('linux', root, machine, record, buildSignal, note)
+            : await launchLinuxApp(context, root, record);
           try {
             recordBuildPhase(root, 'linux', startedAt, 'launch', progress.durations().launch ?? 0);
           } catch {}
@@ -527,7 +301,7 @@ function linuxOp(): Op {
       },
       remote: {
         flags: '--remote <machine>',
-        description: 'Run on a remote Linux machine (or local)',
+        description: 'Launch placement: local, auto, remote, remote-only, or a Linux host name',
       },
       remoteBuild: {
         flags: '--remote-build <machine>',
@@ -599,11 +373,15 @@ function linuxOp(): Op {
             appDir: record.appDir,
             build: record.build,
             pid: record.app?.pid ?? null,
+            ...(record.host ? { host: record.host, launched: record.hostLaunched } : {}),
           })}\n`,
         );
       } else {
         const pidText = record.app?.pid ? ` (pid ${record.app.pid})` : '';
-        cliContext.output('stdout', `Started ${record.product}${pidText}.\n`);
+        cliContext.output(
+          'stdout',
+          `Started ${record.product}${record.host ? ' on ' + record.host.machine : pidText}.\n`,
+        );
       }
     },
   });

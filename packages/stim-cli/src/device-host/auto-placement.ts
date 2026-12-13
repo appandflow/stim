@@ -6,12 +6,10 @@ import {
   parseHostedChoice,
   parseHostedNativeOffer,
   type AutomaticPlacement,
+  type HostedNativeOffer,
+  type HostedDevicePlatform,
   type DevicePlacement,
-  type HostedAndroidChoice,
-  type HostedIosChoice,
   hostedDesktop,
-  type HostedWindowsChoice,
-  type HostedMacosChoice,
   type HostedDeviceSelectors,
   type HostedNativePlacement,
   type HostedIosDevice,
@@ -57,7 +55,7 @@ async function localDiskPressure(): Promise<string | null> {
 }
 export async function probeHost(
   machine: string,
-  platform: 'ios' | 'android' | 'macos' | 'windows',
+  platform: HostedDevicePlatform,
   selectors: HostedDeviceSelectors,
   signal?: AbortSignal,
 ): Promise<{ probe: PlacementProbe; target?: HostedNativeTarget }> {
@@ -75,7 +73,7 @@ export async function probeHost(
       ...offer,
       resources: { ...resources, loadPerCore: resources.loadPerCore ?? 0 },
     });
-    let choice: HostedIosChoice | HostedAndroidChoice | HostedMacosChoice | HostedWindowsChoice | null =
+    let choice: HostedNativeOffer['choice'] =
       platform === 'ios'
         ? offer.platform === 'ios'
           ? parseHostedChoice(offer.choice)
@@ -176,7 +174,7 @@ export async function automaticDevicePlacement(
   }: {
     root: string;
     slot: string;
-    platform: 'ios' | 'android' | 'macos' | 'windows';
+    platform: HostedDevicePlatform;
     placement?: AutomaticPlacement;
     selectors: HostedDeviceSelectors;
     buildMachine?: string;
@@ -321,7 +319,7 @@ export async function automaticDevicePlacement(
       remedy:
         placement === 'remote-only'
           ? entries.length === 0
-            ? `Add an approved ${platform === 'windows' ? 'Windows host' : 'Mac'} to remote.machines (stim guide settings remote), or select a placement that may run here.`
+            ? `Add an approved ${platform === 'windows' ? 'Windows host' : platform === 'linux' ? 'Linux host' : 'Mac'} to remote.machines (stim guide settings remote), or select a placement that may run here.`
             : 'Wait for a remote machine in remote.machines to have room, check stim doctor for the ones that are unreachable or unapproved, or select a placement that may run here.'
           : 'Enable an available member in remote.devicePoolDisabled or select a machine explicitly.',
     });

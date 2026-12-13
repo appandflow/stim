@@ -4,6 +4,7 @@ import {
   parseHostedMacosDevice,
   validHostedAppArguments,
   type HostedWindowsPlacement,
+  type HostedLinuxPlacement,
   type HostedMacosPlacement,
 } from '@stim-cli/core/state';
 import { type BuildHandoff } from '../offload/client.ts';
@@ -204,9 +205,10 @@ export async function placeHostedMacos(
 }
 
 /** Stops a recorded hosted session and waits until the host confirms it stopped; anything else is a failure. */
-export async function stopHostedMacos(
+export async function stopHostedDesktop(
+  platform: 'windows' | 'linux' | 'macos',
   root: string,
-  placement: HostedMacosPlacement | HostedWindowsPlacement,
+  placement: HostedMacosPlacement | HostedWindowsPlacement | HostedLinuxPlacement,
   signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted();
@@ -216,7 +218,6 @@ export async function stopHostedMacos(
   try {
     host = await connectHost(placement.machine, undefined, false, signal);
     try {
-      const platform = 'bundleId' in placement ? 'macos' : 'windows';
       let session = hostedSession(host, await call(host, 'device-host.stop', { session: placement.session }), platform);
       session = await settle(host, session, ['stopping'], SESSION_TIMEOUT_MS, platform, signal);
       signal?.throwIfAborted();

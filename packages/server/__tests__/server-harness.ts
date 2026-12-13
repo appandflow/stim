@@ -416,7 +416,7 @@ export async function start(
     host?: ServerOptions['host'];
     loopbackOnly?: boolean;
     keepAwake?: ServerOptions['keepAwake'];
-    hostsDevices?: boolean;
+    deviceHostPlatform?: ServerOptions['deviceHostPlatform'];
     attached?: boolean;
     exit?: boolean;
     whoisDelayMs?: number;
@@ -468,7 +468,7 @@ export async function start(
   chmodSync(tailscale, 0o755);
   server = await startServer({
     host: overrides.host,
-    hostsDevices: overrides.hostsDevices ?? true,
+    deviceHostPlatform: overrides.deviceHostPlatform ?? 'darwin',
     attached: overrides.attached,
     hosts: ['127.0.0.1'],
     port: 0,

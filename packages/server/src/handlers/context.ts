@@ -124,8 +124,8 @@ export interface ServerOptions {
    * listens on an address its transports added to `hosts`. Without it the server holds none.
    */
   keepAwake?: KeepAwakeOptions;
-  /** Whether this machine can host simulators and apps for other machines; only a Mac can. Defaults to running on macOS. */
-  hostsDevices?: boolean;
+  /** Defaults to the local platform. Set false to refuse device hosting. */
+  deviceHostPlatform?: 'darwin' | 'linux' | 'win32' | false;
   port: number;
   /**
    * Set for a server `stim share` started: `idle` runs once its last share has ended, or when no share starts within
@@ -316,7 +316,7 @@ export interface ConnectionContext {
   readonly statusFeed: StatusFeed;
   readonly viewsOf: (payload: JsonObject) => StatusViews;
   readonly currentStatus: () => Promise<{ payload: StatusPayload } | { failed: string }>;
-  readonly hostsDevices: boolean;
+  readonly deviceHostPlatform: NonNullable<ServerOptions['deviceHostPlatform']>;
   readonly frameHelper: (platform?: string) => string | null;
   nativeViewerOpened: boolean;
   readonly frames: FramePool;

@@ -916,7 +916,7 @@ describe('offloaded builds', () => {
   test.skipIf(!fakeTailscale)(
     'a machine that cannot host refuses device-host access and still takes builds',
     async () => {
-      const port = await startWorker({ hostsDevices: false });
+      const port = await startWorker({ deviceHostPlatform: false });
       const machine = setupClient(['build', 'device-host'], 'Host client');
       const asking = await connect(port, '100.64.0.3', { keyPair: machine.keyPair });
       expect(await asking.request('hello', { client: CLIENT, access: 'device-host' })).toMatchObject({

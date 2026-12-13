@@ -15,6 +15,32 @@ structured logs:
   stim stop                          # Stop the workspace's owned Linux app and descendants
   stim logs --source build           # Read build output
 
+REMOTE BUILDS AND HOSTED APPS
+
+  stim linux --remote ubuntu --remote-build ubuntu
+  stim linux --remote auto --remote-build auto
+  stim status --json
+  stim logs --source client
+  stim stop
+
+Run stim remote add ubuntu. A person on the Linux worker approves build to
+compile, device-host to run the app, or both. Each allows code to run as the
+worker user without a sandbox. Only approve clients you trust. The builder and
+host can differ. Install the project's tools on the builder and compatible
+runtime libraries on the host.
+
+Set linux.remoteBuild to override remote.build for this project. STIM_REMOTE_BUILD
+overrides both, and --remote-build wins. Set linux.remote to choose a host or
+override it with --remote. Both accept local, auto, remote, remote-only or a
+machine name. On Linux you can build remotely and run here. On other systems
+a remote build flag or linux.remoteBuild also selects automatic hosting unless
+you choose a host. Automatic reruns stay on the recorded host. Run stim stop
+before changing hosts.
+
+For headless GUI checks, use a project launcher that starts a private display
+with xvfb-run -a or a headless Wayland compositor. Capture the app in that
+display from your launcher. Stim forwards logs and process state only.
+
 PROJECT DETECTION AND CONFIGURATION
 
 stim linux auto-detects (optionally narrowed with linux.product):

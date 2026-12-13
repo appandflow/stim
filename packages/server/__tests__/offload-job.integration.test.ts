@@ -19,7 +19,11 @@ import { fileURLToPath } from 'node:url';
 import { decodeSecret, newSecret } from '@stim-cli/core/noise-session';
 import {
   deviceHostArea,
+  deviceHostRoot,
   readHostedWindowsApp,
+  readHostedLinuxApp,
+  linuxAppState,
+  readHostedSessions,
   windowsAppState,
   deviceHostMachinesFile,
   loadConfig,
@@ -29,6 +33,7 @@ import {
   type Endpoint,
   type MachineCredential,
 } from '@stim-cli/core/state';
+import { processGroupAlive, readClaimSet } from '@stim-cli/core/ownership-claim';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { protocolJsonSchema } from '../src/protocol.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
@@ -189,14 +194,14 @@ function stimTest(app: string, machine: string | null, script: string, onStdout?
   return { child, exited };
 }
 
-test('a build-only approval cannot reserve a hosted Windows app', async () => {
+test('a build-only approval cannot reserve a hosted desktop app', async () => {
   const { endpoint, credential } = await paired();
   const connection = await open(endpoint, credential);
   try {
     expect(
       await connection.request('device-host.reserve', {
         workspace: home,
-        platform: 'windows',
+        platform: process.platform === 'linux' ? 'linux' : 'windows',
         slot: 'default',
         attempt: 'test',
       }),
@@ -217,25 +222,96 @@ test('a hosting approval cannot start a build after the build approval is remove
   expect(await runningJobs()).toBe(0);
 });
 
+async function desktopWorker() {
+  const { credential } = await paired(false, undefined, ['build', 'device-host']);
+  const machine = `local:127.0.0.1:${port}`;
+  const local = { ...credential, machine, transport: 'local', address: '127.0.0.1' };
+  writeFileSync(
+    join(home, 'config.json'),
+    JSON.stringify({
+      server: { maxLoadPerCore: 1000 },
+      concurrency: { maxBuilds: 1, maxDevices: 1 },
+      remote: { machines: [machine], buildPoolDisabled: ['local'], devicePoolDisabled: ['local'] },
+    }),
+  );
+  writeFileSync(join(home, 'build-machines.json'), JSON.stringify({ version: 2, machines: [local] }));
+  writeFileSync(
+    deviceHostMachinesFile(),
+    JSON.stringify({ version: 2, machines: [{ ...local, deviceId: registry.readDeviceHostClients()[0]?.id }] }),
+  );
+  return machine;
+}
+function desktopCli(app: string) {
+  return async (...args: string[]) =>
+    (
+      await promisify(execFile)(process.execPath, [stimCli, ...args, '--json'], {
+        cwd: app,
+        env: process.env,
+        timeout: 120000,
+      })
+    ).stdout;
+}
+
+test.skipIf(process.platform !== 'linux')(
+  'Linux offload stages a silent build, replaces its live hosted app and releases the slot',
+  async () => {
+    const machine = await desktopWorker();
+    const app = checkout({
+      '.stim.json': { linux: { buildCommand: 'sh build.sh', executable: 'out/runner', arguments: ['worker output'] } },
+    });
+    writeFileSync(
+      join(app, 'build.sh'),
+      'set -e\nmkdir -p out\ncp runner out/runner\nchmod +x out/runner\necho sibling >out/marker.dat\n',
+    );
+    writeFileSync(join(app, 'runner'), '#!/bin/sh\necho "$1 $(cat "$(dirname "$0")/marker.dat")"\nsleep 300 &\nwait\n');
+    const cli = desktopCli(app);
+    const launch = async (remote: string, build: string) => {
+      const result = JSON.parse(await cli('linux', '--remote', remote, '--remote-build', build));
+      expect(result).toMatchObject({
+        build: { state: 'ok', offloadedTo: machine },
+        host: { machine },
+        launched: true,
+        pid: null,
+      });
+      const record = readHostedLinuxApp(join(deviceHostArea(result.host.session), 'home'));
+      expect(linuxAppState(record)?.state).toBe('running');
+      if (!record?.app) throw new Error('Missing hosted Linux process.');
+      return { pid: record.app.pid, session: result.host.session };
+    };
+    const stopped = ({ pid, session }: { pid: number; session: string }) => {
+      expect(processGroupAlive(pid)).toBe(false);
+      expect(readClaimSet(join(deviceHostRoot(), session + '.claims'))).toMatchObject({ live: [], unresolved: [] });
+      expect(readHostedSessions().find((s) => s.id === session)?.state).toBe('stopped');
+    };
+    let last;
+    try {
+      const first = await launch(machine, machine);
+      expect(JSON.parse(await cli('status')).environments).toContainEqual(
+        expect.objectContaining({
+          linux: expect.objectContaining({
+            state: 'running',
+            host: expect.objectContaining({ machine, session: first.session }),
+          }),
+        }),
+      );
+      expect(await cli('logs', '--source', 'client')).toContain('worker output sibling');
+      await expect(cli('linux', '--remote', 'local')).rejects.toThrow('Run stim stop before changing hosts.');
+      last = await launch('auto', 'auto');
+      expect(last.session).not.toBe(first.session);
+      stopped(first);
+    } finally {
+      await cli('stop');
+    }
+    stopped(last);
+    expect(await runningJobs()).toBe(0);
+  },
+  180000,
+);
+
 test.skipIf(process.platform !== 'win32')(
   'Windows offload builds, hosts, streams logs and drains the owned app on stop',
   async () => {
-    const { credential } = await paired(false, undefined, ['build', 'device-host']);
-    const machine = `local:127.0.0.1:${port}`;
-    const local = { ...credential, machine, transport: 'local', address: '127.0.0.1' };
-    writeFileSync(
-      join(home, 'config.json'),
-      JSON.stringify({
-        server: { maxLoadPerCore: 1000 },
-        concurrency: { maxBuilds: 1 },
-        remote: { machines: [machine] },
-      }),
-    );
-    writeFileSync(join(home, 'build-machines.json'), JSON.stringify({ version: 2, machines: [local] }));
-    writeFileSync(
-      deviceHostMachinesFile(),
-      JSON.stringify({ version: 2, machines: [{ ...local, deviceId: registry.readDeviceHostClients()[0]?.id }] }),
-    );
+    const machine = await desktopWorker();
     const app = checkout({
       '.stim.json': {
         windows: {
@@ -250,14 +326,7 @@ test.skipIf(process.platform !== 'win32')(
       join(app, 'Runner.cs'),
       'class Runner { static void Main(string[] args) { System.Console.WriteLine(args[0]); System.Threading.Thread.Sleep(-1); } }',
     );
-    const cli = async (...args: string[]) =>
-      (
-        await promisify(execFile)(process.execPath, [stimCli, ...args, '--json'], {
-          cwd: app,
-          env: process.env,
-          timeout: 120000,
-        })
-      ).stdout;
+    const cli = desktopCli(app);
     const result = JSON.parse(await cli('windows', '--remote', machine, '--remote-build', machine));
     const launched = readHostedWindowsApp(join(deviceHostArea(result.host.session), 'home'));
     try {
