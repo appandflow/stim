@@ -58,10 +58,12 @@ public enum Overview {
 public struct ProjectCapabilities: Equatable, Sendable {
   public var eas = false
   public var macos = false
+  public var windows = false
 
-  public init(eas: Bool = false, macos: Bool = false) {
+  public init(eas: Bool = false, macos: Bool = false, windows: Bool = false) {
     self.eas = eas
     self.macos = macos
+    self.windows = windows
   }
 
   /// Looks in the project root and in each folder directly under `apps`: an `eas.json`, and either a `.stim.json`
@@ -73,6 +75,7 @@ public struct ProjectCapabilities: Equatable, Sendable {
       if fileManager.fileExists(atPath: folder + "/eas.json") { result.eas = true }
       let stim = (try? String(contentsOfFile: folder + "/.stim.json", encoding: .utf8)) ?? ""
       let package = (try? String(contentsOfFile: folder + "/Package.swift", encoding: .utf8)) ?? ""
+      if stim.contains("\"windows\"") { result.windows = true }
       if stim.contains("\"macos\"") || package.contains(".executableTarget") { result.macos = true }
     }
     return result

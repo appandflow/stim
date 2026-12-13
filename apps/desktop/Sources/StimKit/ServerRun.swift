@@ -19,7 +19,7 @@ public struct ServerRunResult: Sendable {
     throw ServerError(code: "unsupported", message: "Update stim-server to run apps from Desktop.")
   }
   guard command.program == "stim", let platform = command.arguments.first,
-    ["ios", "android", "macos", "web"].contains(platform)
+    ["ios", "android", "macos", "windows", "web"].contains(platform)
   else { throw ServerError(code: "bad-request", message: "Unsupported Desktop platform command.") }
   let native = platform == "ios" || platform == "android"
   var json = false

@@ -333,6 +333,20 @@ export interface WindowsBuildPlanPayload {
   remote: string | null;
 }
 
+export interface WindowsPlanReport {
+  platform: 'windows';
+  product: string;
+  configuration: 'Debug' | 'Release';
+  buildMachine: string;
+  remote: string | null;
+  cacheKey: null;
+  fingerprint: null;
+  cacheHit: false;
+  cacheSkipped: true;
+  basis: number;
+  expectedMs: null;
+}
+
 /** The read-only `stim linux --plan --json` payload. */
 export interface LinuxBuildPlanPayload {
   platform: 'linux';

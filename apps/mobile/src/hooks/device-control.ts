@@ -82,6 +82,7 @@ export function useDeviceControl(
   const dropped = held.kind === 'on' && 'link' in held && held.link !== link;
   const supported =
     connection !== null &&
+    platform !== 'windows' &&
     (platform !== 'macos' || (link.kind === 'open' && link.hostCapabilities.includes('macos-window-control')));
   const resumes = dropped && allowed === true && supported;
   const state: ControlState = resumes
@@ -115,7 +116,7 @@ export function useDeviceControl(
   const attempt = useRef(0);
   const request = useCallback(
     (takeOver: boolean, resuming: boolean) => {
-      if (!connection) return;
+      if (!connection || platform === 'windows') return;
       const id = ++attempt.current;
       const target = { workspace, platform, slot, ...(physical ? { physical } : {}) };
       connection.request('control.begin', { ...target, ...(takeOver ? { takeOver } : {}) }).then(

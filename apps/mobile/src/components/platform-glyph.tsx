@@ -31,7 +31,7 @@ export function PlatformGlyph({
 }) {
   const { theme } = useUnistyles();
   const tint = color ?? theme.colors.text;
-  if (platform === 'macos') return <Icon name="desktopcomputer" size={size} color={tint} />;
+  if (platform === 'macos' || platform === 'windows') return <Icon name="desktopcomputer" size={size} color={tint} />;
   if (platform === 'web') return <PlatformLogo platform="web" size={size} color={tint} />;
   if (platform === 'ios') {
     const style = { width: size * (24 / 26), height: size };

@@ -43,6 +43,7 @@ import {
   reverseMetroPorts,
   ADB_INSTALL_TIMEOUT_MS,
   installConflictKind,
+  transientAdbDeviceState,
   restartedAppNote,
 } from '../../engine/app-install.ts';
 import { appReadinessMessage, formatDuration, launchErrorReport, phaseLine, stepTimer } from '../../command-output.ts';
@@ -1052,12 +1053,15 @@ export async function finishAndroidRun({
         physical,
         msg: `installing APK on ${target}`,
       });
-      return install({
-        serial: target,
-        apkPath: apkPath!,
-        packageName: androidPackage,
-        allowUninstall: release || adopting,
-      });
+      return install(
+        {
+          serial: target,
+          apkPath: apkPath!,
+          packageName: androidPackage,
+          allowUninstall: release || adopting,
+        },
+        ...(cancellation ? [{ signal: cancellation }] : []),
+      );
     };
     let installed: InstallResultLike;
     if (adopting && device.avdName && apkPath) {
@@ -1076,6 +1080,7 @@ export async function finishAndroidRun({
       try {
         ({ serial, installed } = await installOnAdoptedAvd(room, serial, installApk));
       } catch (error) {
+        throwIfCancelled(cancellation, 'Android launch');
         return fail(
           INSTALL_FAILED,
           `Could not make room on adopted emulator ${device.avdName}: ${String((error as Error)?.message || error)}`,
@@ -1086,7 +1091,13 @@ export async function finishAndroidRun({
     if (installed.failed) {
       const installRemedy =
         remoteDevice?.failureRemedy() ??
-        localInstallRemedy({ reason: installed.reason, packageName: androidPackage, serial, useBuildCache });
+        localInstallRemedy({
+          reason: installed.reason,
+          packageName: androidPackage,
+          serial,
+          physical,
+          useBuildCache,
+        });
       return fail(installed.code || INSTALL_FAILED, installed.reason, installRemedy, { lastBuildStatus: true });
     }
     if (adopting) {
@@ -1388,15 +1399,30 @@ function localInstallRemedy({
   reason,
   packageName,
   serial,
+  physical,
   useBuildCache,
 }: {
   reason: string | undefined;
   packageName: string | null | undefined;
   serial: string;
+  physical: boolean;
   useBuildCache: boolean;
 }): string {
   const conflict = installConflictKind(reason);
-  if (!conflict) return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
+  if (!conflict) {
+    const transient = transientAdbDeviceState(reason);
+    if (transient === 'authorizing') {
+      return physical
+        ? `${serial} is still authorizing with adb. Unlock the device and accept the USB debugging prompt until \`adb -s ${serial} get-state\` reports \`device\`, then retry.`
+        : `${serial} is still authorizing with adb. Wait for \`adb -s ${serial} get-state\` to report \`device\`, then retry.`;
+    }
+    if (transient === 'offline') {
+      return physical
+        ? `${serial} is offline in adb. Reconnect the device or run \`adb reconnect\` until \`adb -s ${serial} get-state\` reports \`device\`, then retry.`
+        : `${serial} is offline in adb. Wait for \`adb -s ${serial} get-state\` to report \`device\` or restart the emulator with \`stim stop\` and \`stim android\`, then retry.`;
+    }
+    return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
+  }
   const rerun = useBuildCache
     ? ' Then run this command again; it installs the APK from cache without building it again.'
     : ' Then run this command again.';

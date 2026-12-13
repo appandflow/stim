@@ -2085,7 +2085,7 @@ describe('build.plan', () => {
     const api = vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
       ...original(options),
       plan: async (request) => {
-        assert(request.platform !== 'macos');
+        assert(request.platform === 'ios' || request.platform === 'android');
         await new Promise<void>((resolve, reject) => {
           const stop = () => {
             cancelled += 1;

@@ -26,7 +26,7 @@ function buildHostedSessionRows(
                 ? `${device.deviceType} (${device.runtime})`
                 : 'avdName' in device
                   ? `${device.deviceProfile} (${device.systemImage.replace('system-images;', '').replaceAll(';', ' ')})`
-                  : `macOS app slot ${device.appSlot}`,
+                  : `${'windowsVersion' in device ? 'Windows' : 'macOS'} app slot ${device.appSlot}`,
           app: apps.get(record.id) ?? null,
           state: record.state,
           parked: parked !== undefined,

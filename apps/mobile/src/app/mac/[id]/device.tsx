@@ -31,7 +31,8 @@ export default function DeviceRoute() {
     physical?: string;
     at?: string;
   }>();
-  const known = platform === 'android' || platform === 'web' || platform === 'macos' ? platform : 'ios';
+  const known =
+    platform === 'android' || platform === 'web' || platform === 'macos' || platform === 'windows' ? platform : 'ios';
   const loaded = useHasStatus(id);
   const cached = useMachinePresence(id).cached;
   const hasStatus = loaded && !cached;

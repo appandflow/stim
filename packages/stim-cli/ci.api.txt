@@ -367,6 +367,19 @@
 [*] interface WebPageState { @@1 route?: string;
 [*] interface WebPageState { @@1 state: (typeof WEB_PAGE_STATES)[number];
 [*] interface WebPageState { @@1 url: string;
+[*] interface WindowsBuild {
+[*] interface WindowsBuild { @@1 buildMachine?: string;
+[*] interface WindowsBuild { @@1 builtOn?: string;
+[*] interface WindowsBuild { @@1 configuration?: "Debug" | "Release";
+[*] interface WindowsBuild { @@1 durationMs?: number;
+[*] interface WindowsBuild { @@1 error?: string;
+[*] interface WindowsBuild { @@1 errorCode?: string;
+[*] interface WindowsBuild { @@1 finishedAt?: string;
+[*] interface WindowsBuild { @@1 offloadFallback?: string;
+[*] interface WindowsBuild { @@1 offloadReason?: string;
+[*] interface WindowsBuild { @@1 offloadedTo?: string;
+[*] interface WindowsBuild { @@1 startedAt: string;
+[*] interface WindowsBuild { @@1 state: "running" | "ok" | "failed";
 [*] type ActivityRecencyBasis = (typeof ACTIVITY_RECENCY_BASES)[number];
 [*] type ActivityState = "driven" | "active" | "idle" | "unknown";
 [*] type AndroidBuildOptions = Omit<Extract<PlatformBuildOptions, {
@@ -444,7 +457,7 @@
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch1 @@1 variant?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@0 }) | {
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 configuration?: string;
-[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos";
+[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos" | "windows";
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remote?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remoteBuild?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch3 @@0 } | {
@@ -492,8 +505,19 @@
 [*] type StimRunResult = { @branch2 @@2 product: string;
 [*] type StimRunResult = { @branch2 @@3 dir: string;
 [*] type StimRunResult = { @branch3 @@0 } | {
-[*] type StimRunResult = { @branch3 @@1 facts: WebFacts;
-[*] type StimRunResult = { @branch3 @@1 platform: "web";
+[*] type StimRunResult = { @branch3 @@1 facts: {
+[*] type StimRunResult = { @branch3 @@1 platform: "windows";
+[*] type StimRunResult = { @branch3 @@2 appDir: string;
+[*] type StimRunResult = { @branch3 @@2 build: WindowsBuild;
+[*] type StimRunResult = { @branch3 @@2 executable: string;
+[*] type StimRunResult = { @branch3 @@2 launched: LaunchStatus;
+[*] type StimRunResult = { @branch3 @@2 logs: {
+[*] type StimRunResult = { @branch3 @@2 pid: number | null;
+[*] type StimRunResult = { @branch3 @@2 product: string;
+[*] type StimRunResult = { @branch3 @@3 dir: string;
+[*] type StimRunResult = { @branch4 @@0 } | {
+[*] type StimRunResult = { @branch4 @@1 facts: WebFacts;
+[*] type StimRunResult = { @branch4 @@1 platform: "web";
 [*] type StimStopResult = StopResult;
 [*] type WebLaunched = true | "bundling" | "unverified";
 [*] type WebViewport = (typeof WEB_VIEWPORTS)[number];

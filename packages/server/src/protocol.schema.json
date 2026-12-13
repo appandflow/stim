@@ -867,7 +867,10 @@
                   "properties": {
                     "platform": {
                       "type": "string",
-                      "const": "macos"
+                      "enum": [
+                        "macos",
+                        "windows"
+                      ]
                     },
                     "cwd": {
                       "type": "string",
@@ -4315,7 +4318,10 @@
           "properties": {
             "platform": {
               "type": "string",
-              "const": "macos"
+              "enum": [
+                "macos",
+                "windows"
+              ]
             },
             "configuration": {
               "type": "string",
@@ -9265,6 +9271,9 @@
                   "$ref": "#/$defs/MacosBuildPlanPayload"
                 },
                 {
+                  "$ref": "#/$defs/WindowsPlanReport"
+                },
+                {
                   "$ref": "#/$defs/DesktopPlanRefusal"
                 },
                 {
@@ -10558,6 +10567,68 @@
       ],
       "additionalProperties": false,
       "description": "The read-only `stim macos --plan --json` payload; SwiftPM work and worker availability remain unknown."
+    },
+    "WindowsPlanReport": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "const": "windows"
+        },
+        "product": {
+          "type": "string"
+        },
+        "configuration": {
+          "type": "string",
+          "enum": [
+            "Debug",
+            "Release"
+          ]
+        },
+        "buildMachine": {
+          "type": "string"
+        },
+        "remote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cacheKey": {
+          "type": "null"
+        },
+        "fingerprint": {
+          "type": "null"
+        },
+        "cacheHit": {
+          "type": "boolean",
+          "const": false
+        },
+        "cacheSkipped": {
+          "type": "boolean",
+          "const": true
+        },
+        "basis": {
+          "type": "number"
+        },
+        "expectedMs": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "platform",
+        "product",
+        "configuration",
+        "buildMachine",
+        "remote",
+        "cacheKey",
+        "fingerprint",
+        "cacheHit",
+        "cacheSkipped",
+        "basis",
+        "expectedMs"
+      ],
+      "additionalProperties": false
     },
     "DesktopPlanRefusal": {
       "type": "object",

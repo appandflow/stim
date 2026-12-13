@@ -35,6 +35,31 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
+test('Windows previews retain placement without sending the configured command or launch arguments to Desktop', async () => {
+  writeFileSync(
+    join(scratch, '.stim.json'),
+    JSON.stringify({
+      windows: {
+        product: 'Notes',
+        executable: 'out/Notes.exe',
+        buildCommand: 'dotnet publish',
+        remote: 'worker',
+        arguments: ['--example'],
+      },
+    }),
+  );
+  const plan = await createStim({ projectRoot: scratch }).plan({ platform: 'windows' });
+  expect(plan).toMatchObject({
+    platform: 'windows',
+    product: 'Notes',
+    remote: 'worker',
+    configuration: 'Debug',
+    cacheSkipped: true,
+  });
+  expect(plan).not.toHaveProperty('arguments');
+  expect(plan).not.toHaveProperty('buildCommand');
+});
+
 test('concurrent plan clients isolate cache homes without changing caller context or starting a runtime', async () => {
   const root = join(scratch, 'app');
   mkdirSync(root);

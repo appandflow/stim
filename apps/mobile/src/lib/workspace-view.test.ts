@@ -9,7 +9,7 @@ import { agentLabel } from '@/lib/agents';
 import {
   historyTitle,
   outcomeLabel,
-  macosBuildLabel,
+  desktopBuildLabel,
   pullRequestReviewName,
   nextBuild,
   recheckNote,
@@ -785,7 +785,7 @@ test.each([
   } else if (field === 'worktree.pullRequest.reviewDecision') {
     expect(pullRequestReviewName(worktree!.pullRequest!.reviewDecision!)).toBe('Unknown');
   } else if (field === 'macos.build.state') {
-    expect(macosBuildLabel(workspace.macos!)).toBe('Unknown');
+    expect(desktopBuildLabel(workspace.macos!)).toBe('Unknown');
   } else if (field.startsWith('build.missReason')) {
     expect(
       nextBuild({

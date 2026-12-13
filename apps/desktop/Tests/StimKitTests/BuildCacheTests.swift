@@ -204,6 +204,53 @@ import Testing
     #expect(plan.bundleId == "com.example.app" && plan.buildPlacement?.preference == "local")
   }
 
+  @Test func windowsBuildUsesItsOwnHistoryAndRemotePlan() throws {
+    let workspace = try decode(
+      Workspace.self,
+      """
+      {"path":"/w","live":false,"warnings":[],"builds":{"windows":[
+        {"platform":"windows","status":"ok","cacheHit":false,"cacheSkipped":true,"offloadedTo":"worker:7443",
+         "startedAt":"2026-12-12T12:00:00Z","result":"succeeded","slot":"default","configuration":"Release","phases":{"compile":4000}}]}}
+      """)
+    let history = try #require(workspace.builds?.builds(for: "windows"))
+    let run = try #require(BuildRun.runs(platform: "windows", running: nil, history: history, last: nil).first)
+    #expect(workspace.supportedPlatforms == ["windows"])
+    #expect(run.summary == "Built on worker")
+    #expect(run.pillLabel == "Succeeded" && run.tone == .success && run.configurationLabel == "Release")
+    let plan = try decode(
+      BuildPlan.self,
+      """
+      {"platform":"windows","product":"Notes","configuration":"Debug","buildMachine":"auto",
+       "remote":"worker","cacheHit":false,"cacheSkipped":true,"basis":0}
+      """)
+    #expect(plan.nextBuild == "Windows Debug build" && plan.detail?.contains("worker") == true)
+  }
+
+  @Test func windowsTilesKeepTheirHostWithoutOfferingScreenControl() throws {
+    var workspace = try decode(
+      Workspace.self,
+      """
+      {"path":"/w","live":false,"warnings":[],"windows":{"launchId":"launch","product":"Notes","state":"running",
+       "host":{"machine":"worker:7443","session":"session","appSlot":1,"appAttempt":"attempt"},
+       "build":{"state":"ok","startedAt":"2026-12-12T12:00:00Z"}}}
+      """)
+    let hosted = try #require(workspace.devices.first)
+    #expect(workspace.isActive && hosted.isRunning && hosted.id == "windows:hosted:session")
+    #expect(workspace.runCommand(platform: "windows").arguments == ["windows", "--remote", "worker:7443"])
+    #expect(workspace.platformStates(now: Date()).first?.kind == .running)
+    workspace.windows?.host = nil
+    let local = try #require(workspace.devices.first)
+    #expect(local.id == "windows:local" && local.label == "Notes")
+    for device in [local, hosted] {
+      let status = DeviceTileStatus(device: device, canControl: true, building: false)
+      #expect(status.phase == .live && status.headerAction == nil && status.message != nil)
+      #expect(!OwnedDevice(owner: .local, ref: device).isInteractive)
+    }
+    workspace.windows?.state = "stopped"
+    workspace.windows?.build.state = "running"
+    #expect(workspace.platformStates(now: Date()).first?.kind == .building)
+  }
+
   @Test func macosPlanDoesNotClaimAColdBuildOrCacheMiss() throws {
     let plan = try decode(
       BuildPlan.self,

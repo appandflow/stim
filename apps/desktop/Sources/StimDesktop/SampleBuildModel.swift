@@ -68,7 +68,7 @@ final class SampleBuildModel {
               exit: result.exitStatus, stdout: result.stdout, stderr: result.exitStatus == 0 ? "" : result.message)
           }
           if command.program == "stim", let platform = command.arguments.first,
-            ["ios", "android", "macos", "web"].contains(platform)
+            ["ios", "android", "macos", "windows", "web"].contains(platform)
           {
             let result = try await runServerPlatform(
               command, stimHome: StimHome.path(environment: await environment.value),

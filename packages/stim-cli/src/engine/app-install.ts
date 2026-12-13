@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceAppProcess } from '@stim-cli/core/state';
+import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { getExecutor, type Executor } from '../exec.ts';
 import { debugLog } from '../debug-log.ts';
 import { approvableSchemes, readBundleSchemes } from './app-schemes.ts';
@@ -526,6 +527,49 @@ export const ADB_INSTALL_TIMEOUT_MS = 300_000;
 const ADB_UNINSTALL_TIMEOUT_MS = 120_000;
 const ADB_SHELL_TIMEOUT_MS = 30_000;
 const ADB_SHELL_OPTIONS = { timeoutMs: ADB_SHELL_TIMEOUT_MS, killSignal: 'SIGKILL' } as const;
+const ADB_TRANSIENT_STATE_WAIT_MS = 15_000;
+const ADB_TRANSIENT_STATE_POLL_MS = 500;
+const ADB_TRANSIENT_MAX_RETRIES = 2;
+
+export function transientAdbDeviceState(text: unknown): 'authorizing' | 'offline' | null {
+  const out = String(text ?? '');
+  if (/device still authorizing/i.test(out)) return 'authorizing';
+  if (/device offline/i.test(out)) return 'offline';
+  return null;
+}
+
+async function waitForAdbDeviceState(
+  serial: string,
+  exec: Executor,
+  deadline: number,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  while (Date.now() < deadline) {
+    throwIfCancelled(signal, 'Android install');
+    const remainingForState = deadline - Date.now();
+    if (remainingForState <= 0) break;
+    try {
+      const state = (
+        await exec.runFileAsync('adb', ['-s', serial, 'get-state'], {
+          timeoutMs: Math.min(ADB_SHELL_TIMEOUT_MS, remainingForState),
+          killSignal: 'SIGKILL',
+          ...(signal ? { signal } : {}),
+        })
+      ).trim();
+      if (state === 'device') return true;
+    } catch {
+      throwIfCancelled(signal, 'Android install');
+      // adb get-state exits non-zero while the device is still authorizing or offline.
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await cancellableSleep(Math.min(ADB_TRANSIENT_STATE_POLL_MS, remaining), {
+      signal,
+      what: 'Android install',
+    });
+  }
+  return false;
+}
 
 export async function installAndroidApp(
   {
@@ -534,29 +578,65 @@ export async function installAndroidApp(
     packageName = null,
     allowUninstall = false,
   }: { serial: string; apkPath: string; packageName?: string | null; allowUninstall?: boolean },
-  { exec = null }: ExecOpt = {},
+  { exec = null, signal }: ExecOpt & { signal?: AbortSignal } = {},
 ): Promise<AndroidInstallResult> {
   const e = exec || getExecutor();
+  const activeSignal = signal ?? e.reportSignal?.();
+  throwIfCancelled(activeSignal, 'Android install');
+  const installDeadline = Date.now() + ADB_INSTALL_TIMEOUT_MS;
   if (packageName && (await deviceHoldsApk({ serial, packageName, apkPath }, { exec: e }))) {
     return { ok: true, apkPath, skipped: true };
   }
   const install = async () => {
-    await e.runFileAsync('adb', ['-s', serial, 'install', '-r', apkPath], { timeoutMs: ADB_INSTALL_TIMEOUT_MS });
+    let waitDeadline: number | null = null;
+    for (let attempt = 0; ; attempt++) {
+      throwIfCancelled(activeSignal, 'Android install');
+      const remaining = installDeadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(`adb install exceeded the ${ADB_INSTALL_TIMEOUT_MS / 1000}s budget`);
+      }
+      try {
+        await e.runFileAsync('adb', ['-s', serial, 'install', '-r', apkPath], {
+          timeoutMs: remaining,
+          ...(activeSignal ? { signal: activeSignal } : {}),
+        });
+        return;
+      } catch (err) {
+        throwIfCancelled(activeSignal, 'Android install');
+        const transient = transientAdbDeviceState(describe(err));
+        if (!transient || attempt >= ADB_TRANSIENT_MAX_RETRIES) throw err;
+        waitDeadline ??= Math.min(installDeadline, Date.now() + ADB_TRANSIENT_STATE_WAIT_MS);
+        if (Date.now() >= waitDeadline) throw err;
+        if (!(await waitForAdbDeviceState(serial, e, waitDeadline, activeSignal))) throw err;
+        if (installDeadline - Date.now() <= 0) throw err;
+      }
+    }
   };
   try {
     await install();
     return { ok: true, apkPath };
   } catch (err) {
+    throwIfCancelled(activeSignal, 'Android install');
     const conflict = installConflictKind(describe(err));
     if (!conflict || !allowUninstall || !packageName) {
       return { failed: true, code: INSTALL_ERROR, reason: `adb install failed for ${apkPath}: ${describe(err)}` };
     }
+    const uninstallBudget = installDeadline - Date.now();
+    if (uninstallBudget <= 0) {
+      return {
+        failed: true,
+        code: INSTALL_ERROR,
+        reason: `adb install failed for ${apkPath} (${conflict}) with no time remaining in the install budget`,
+      };
+    }
     try {
       await e.runFileAsync('adb', ['-s', serial, 'uninstall', packageName], {
-        timeoutMs: ADB_UNINSTALL_TIMEOUT_MS,
+        timeoutMs: Math.min(ADB_UNINSTALL_TIMEOUT_MS, uninstallBudget),
         killSignal: 'SIGKILL',
+        ...(activeSignal ? { signal: activeSignal } : {}),
       });
     } catch (uninstallErr) {
+      throwIfCancelled(activeSignal, 'Android install');
       return {
         failed: true,
         code: INSTALL_ERROR,
@@ -568,6 +648,7 @@ export async function installAndroidApp(
     try {
       await install();
     } catch (retryErr) {
+      throwIfCancelled(activeSignal, 'Android install');
       return {
         failed: true,
         code: INSTALL_ERROR,

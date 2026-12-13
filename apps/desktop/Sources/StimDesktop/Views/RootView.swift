@@ -1219,7 +1219,7 @@ struct RootView: View {
       if let archive = discoverReplayArchive {
         navigate(.archived(archive.id), .click("Discover replay"))
       }
-    case .easProfile, .macos, .logs: break
+    case .easProfile, .macos, .windows, .logs: break
     }
   }
 }
