@@ -543,12 +543,12 @@ describe.skipIf(process.platform === 'win32')('private Desktop bootstrap on the 
 });
 
 describe('pairing', () => {
-  it('lists only the Android phone capability in hello.host from a machine that is not a Mac', async () => {
+  it('lists Android phone and relayed Windows window capabilities on a non-Mac', async () => {
     const port = await start({ hostsDevices: false });
     const { token } = createPairingToken();
     const client = await connect(port, undefined, { secret: token, keyPair: generateNoiseKeyPair() });
     const hello = await client.request('hello', { client: CLIENT });
-    expect(hello).toHaveProperty('result.host.capabilities', ['physical-android']);
+    expect(hello).toHaveProperty('result.host.capabilities', ['physical-android', 'windows-window']);
   });
   it('refuses a network client below its wire integer with the remedy for its surface, and serves it on the local socket', async () => {
     const port = await start();

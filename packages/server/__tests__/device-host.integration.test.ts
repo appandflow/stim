@@ -1683,6 +1683,38 @@ async function installApp(platform: string, access?: AgentAccess) {
   return { id: first.id, params: app.params };
 }
 
+test('a Windows viewer must belong to the client and installed executable of this slot', async () => {
+  const { id, params } = await installApp('windows');
+  const workerHome = join(deviceHostArea(id), 'home');
+  const runRoot = join(workerHome, 'windows-app');
+  mkdirSync(runRoot, { recursive: true });
+  const workspace = join(workerHome, 'workspaces', workspaceName(realpathSync(runRoot)));
+  mkdirSync(workspace, { recursive: true });
+  const appDir = join(realpathSync(join(deviceHostArea(id), 'apps')), params.attempt, 'App.app');
+  mkdirSync(appDir, { recursive: true });
+  const identity = { pid: process.pid, processToken: processIdentity.captureProcessToken(process.pid) };
+  const record = (name: string) => {
+    const executable = join(appDir, name);
+    writeFileSync(executable, 'fixture');
+    const windows = {
+      launchId: params.attempt,
+      product: 'Fixture',
+      arguments: [],
+      appDir,
+      executable,
+      build: { state: 'ok', startedAt: new Date().toISOString() },
+      app: identity,
+      supervisor: identity,
+    };
+    writeFileSync(join(workspace, 'state.json'), JSON.stringify({ windows }));
+  };
+  record('Fixture.exe');
+  expect(host.viewTarget('client', id)).toMatchObject({ platform: 'windows', app: { app: identity } });
+  expect(() => host.viewTarget('other', id)).toThrow('Only a ready session');
+  record('Other.exe');
+  expect(() => host.viewTarget('client', id)).toThrow('does not belong');
+});
+
 test('a Windows app owns a desktop slot until stop and admits only Windows deliveries', async () => {
   const { id } = await installApp('windows');
   expect(await state(id, 'ready')).toMatchObject({

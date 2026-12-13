@@ -7,7 +7,7 @@ import type { Device } from './frames.ts';
 const INPUT_WRITE_MS = 1000;
 
 function viewedDevice(device: Device): ViewedDevice | null {
-  if (device.platform === 'web' || device.platform === 'macos' || device.physical) return null;
+  if (device.platform === 'web' || 'app' in device || device.physical) return null;
   return device.platform === 'ios' ? { platform: 'ios', id: device.udid } : { platform: 'android', id: device.serial };
 }
 

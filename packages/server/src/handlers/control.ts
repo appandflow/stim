@@ -51,7 +51,9 @@ export async function beginControl(
   if (host) {
     if (
       parsed.value.physical ||
-      (parsed.value.platform === 'macos' && parsed.value.slot !== undefined && parsed.value.slot !== 'default')
+      ((parsed.value.platform === 'macos' || parsed.value.platform === 'windows') &&
+        parsed.value.slot !== undefined &&
+        parsed.value.slot !== 'default')
     ) {
       return refuseControl(
         'bad-request',
@@ -59,7 +61,7 @@ export async function beginControl(
           ? 'Hosted iOS control requires a non-physical target.'
           : parsed.value.platform === 'android'
             ? 'Hosted Android control requires a non-physical target.'
-            : 'Hosted macOS control requires the default, non-physical target.',
+            : 'Hosted desktop app control requires the default, non-physical target.',
       );
     }
     return ctx.relay.begin(
@@ -73,7 +75,7 @@ export async function beginControl(
       {
         workspace: resolved.dir,
         device: { id: session.id, name: session.name },
-        platform: parsed.value.platform as 'ios' | 'android' | 'macos',
+        platform: parsed.value.platform as 'ios' | 'android' | 'macos' | 'windows',
         slot: parsed.value.slot,
       },
     );

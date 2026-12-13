@@ -11,7 +11,7 @@ import { captureProcessIdentity, unlessChildExits } from '@stim-cli/core/process
 import { takeHostedInputClaim } from './hosted-input.ts';
 import { GRAB_IDLE_MS, PointerGrab } from './pointer-grab.ts';
 import { presenceKey, type PresenceHub } from './presence.ts';
-import { isJsonObject, type DeviceActivity, type StatusPayload } from '@stim-cli/core/state';
+import { hostedDesktop, isJsonObject, type DeviceActivity, type StatusPayload } from '@stim-cli/core/state';
 import { actionOutcome, type AuditRecord } from './actions.ts';
 import type { FeedListener } from './feed.ts';
 import { adbPath, simulatorOptions } from './frame-helper.ts';
@@ -90,7 +90,7 @@ export function parseControlBegin(params: unknown): Parsed<ControlBeginParams> {
     return { code: 'bad-request', message: 'params.workspace must be an environment path from a status payload.' };
   }
   if (!PLATFORMS.includes(platform as Platform)) {
-    return { code: 'bad-request', message: 'params.platform must be ios, android, web or macos.' };
+    return { code: 'bad-request', message: 'params.platform must be ios, android, web, macos or windows.' };
   }
   if (slot !== undefined && (typeof slot !== 'string' || !SLOT_NAME.test(slot))) {
     return { code: 'bad-request', message: 'params.slot must be 1-64 letters, digits, underscores or hyphens.' };
@@ -235,11 +235,11 @@ function parseScrollOrKey(
   physical: boolean,
   params: Record<string, unknown>,
 ): Parsed<{ session: string; command: InputCommand }> {
-  if (platform !== 'macos' && method === 'input.key' && platform !== 'web') {
+  if (!hostedDesktop(platform) && method === 'input.key' && platform !== 'web') {
     return parseDeviceKey(session, platform, physical, params);
   }
-  if (platform !== 'macos')
-    return { code: 'bad-request', message: 'This input is for a native macOS app window only.' };
+  if (!hostedDesktop(platform))
+    return { code: 'bad-request', message: 'This input is for a native desktop app window only.' };
   if (method === 'input.scroll') {
     const { x, y, deltaX, deltaY } = params;
     if (!fraction(x) || !fraction(y) || !delta(deltaX) || !delta(deltaY)) {
@@ -271,7 +271,7 @@ function parseClipboard(
   physical: boolean,
   params: Record<string, unknown>,
 ): Parsed<{ session: string; command: InputCommand }> {
-  if (platform === 'web' || platform === 'macos' || (platform === 'ios' && physical)) {
+  if (platform === 'web' || hostedDesktop(platform) || (platform === 'ios' && physical)) {
     return {
       code: 'bad-request',
       message: 'Only an iOS simulator, an Android emulator and an Android phone have a clipboard to set or read.',
@@ -311,17 +311,17 @@ export function parseInput(
   const { platform, postures } = target;
   const session = params.session;
   if (
-    platform === 'macos' &&
+    hostedDesktop(platform) &&
     !['input.touch', 'input.text', 'input.scroll', 'input.key', 'input.window'].includes(method)
   ) {
     return {
       code: 'bad-request',
-      message: 'A native macOS app takes mouse, scroll, text, keyboard and window input only.',
+      message: 'A native desktop app takes mouse, scroll, text, keyboard and window input only.',
     };
   }
   if (method === 'input.window') {
-    if (platform !== 'macos')
-      return { code: 'bad-request', message: 'This input is for a native macOS app window only.' };
+    if (!hostedDesktop(platform))
+      return { code: 'bad-request', message: 'This input is for a native desktop app window only.' };
     const window = params.window;
     if (
       window !== null &&
@@ -383,7 +383,7 @@ export function parseInput(
       if (typeof x2 !== 'number' || typeof y2 !== 'number' || !fraction(x2) || !fraction(y2)) {
         return { code: 'bad-request', message: 'input.touch takes x2 and y2 together, each from 0 to 1.' };
       }
-      if (platform === 'web' || platform === 'macos' || (platform === 'ios' && postures.length > 0)) {
+      if (platform === 'web' || hostedDesktop(platform) || (platform === 'ios' && postures.length > 0)) {
         return { code: 'bad-request', message: 'This device takes one finger only.' };
       }
       second = { x2, y2 };
@@ -444,6 +444,7 @@ export function parseInput(
       android: 'An Android device',
       web: 'A web page',
       macos: 'A native macOS app',
+      windows: 'A Windows app',
     }[platform];
     return { code: 'bad-request', message: `${device} takes these buttons: ${allowed.join(', ')}.` };
   }
@@ -636,7 +637,7 @@ function runAdb(env: NodeJS.ProcessEnv, serial: string, args: string[]): Promise
 }
 
 function activityOf(payload: StatusPayload, target: ControlBeginParams): DeviceActivity | undefined {
-  if (target.physical || target.platform === 'macos') return undefined;
+  if (target.physical || hostedDesktop(target.platform)) return undefined;
   const environment = payload.environments?.find((candidate) => candidate.path === target.workspace);
   const slot = target.slot ?? 'default';
   const devices = slot === 'default' ? environment : environment?.slots?.find((candidate) => candidate.slot === slot);
@@ -649,6 +650,7 @@ const DEVICE_NOUN = {
   android: 'Android device',
   web: 'web page',
   macos: 'native macOS app',
+  windows: 'Windows app',
 } as const;
 
 function conflictAbout(payload: StatusPayload, target: ControlBeginParams): Omit<ControlConflict, 'body'> {
@@ -968,7 +970,10 @@ export class ControlHub {
     let control: DeviceControl;
     const input = frames.control(device, (message) => queueMicrotask(() => this.endAll(control, 'failed', message)));
     if (!input) {
-      return { code: 'action-failed', message: 'Input needs the stim-frames helper, which this Mac has not built.' };
+      return {
+        code: 'action-failed',
+        message: 'Input needs the stim-frames helper, which this machine has not built.',
+      };
     }
     const key = deviceKey(device);
     control = {
@@ -1258,6 +1263,7 @@ export class ControlHub {
   ): BusyRefusal | null | undefined {
     const { control } = session;
     const who = participant ?? this.host(session);
+    if (control.device.platform === 'windows' && command.phase === 'move' && !control.grab.holder) return undefined;
     const verdict = control.grab.admit({ id: who.id, name: who.name, who, session: session.id }, command);
     if (!verdict.admit) {
       return verdict.busy === undefined
@@ -1493,7 +1499,7 @@ export class ControlHub {
     cwd: string,
     beganAt: number,
   ): Promise<Lease | Refusal | null> {
-    if (device.platform === 'web' || device.platform === 'macos') return null;
+    if (device.platform === 'web' || 'app' in device) return null;
     const id = device.platform === 'ios' ? device.udid : device.serial;
     const slot = target.slot && target.slot !== 'default' ? ['--slot', target.slot] : [];
     const args = [

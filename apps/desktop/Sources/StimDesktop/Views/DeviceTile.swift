@@ -1129,7 +1129,7 @@ struct DeviceTile: View {
       - (viewer && (interactive && Self.hasButtons(owned) || frameOption != nil || offersStreamQuality)
         ? controlsHeight + Space.lg : 0)
     let screenHeight = min(availableHeight, maxCardHeight.map { max(0, $0 - headerHeight - 1) } ?? availableHeight)
-    if case .macos = device, let size = pixelSizes[1], size.width > 0, size.height > 0 {
+    if device.desktopBuild != nil, let size = pixelSizes[1], size.width > 0, size.height > 0 {
       let padding = screenPadding * 2
       return nativeFittedSize(
         pointSize: size, maxWidth: max(0, (maxWidth ?? .greatestFiniteMagnitude) - padding),
@@ -1187,9 +1187,7 @@ struct DeviceTile: View {
 
   @ViewBuilder private var screen: some View {
     switch device {
-    case .windows(let app):
-      placeholder(status?.message ?? "Windows app: \(app.state)")
-    case _ where device.hostedMachine != nil:
+    case _ where device.hostedMachine != nil || device.platform == "windows":
       if let hostedPreview {
         switch hostedPreview {
         case .message(let text, let remedy): PhysicalMessage(text: text, remedy: remedy)
@@ -1199,13 +1197,13 @@ struct DeviceTile: View {
         PhysicalDeviceScreen(
           device: device, owner: owner, workspace: workspace, interactive: interactive, covered: buildCovered,
           onPixelSizeChange: { pixelSizes[1] = pointSize($0) }, onControlLost: onControlLost, windowChoice: choice,
-          quality: streamQuality, clipboard: serverClipboard
+          quality: device.platform == "windows" ? .standard : streamQuality, clipboard: serverClipboard
         )
         .id([device.id, owned.activityKey].compactMap { $0 }.joined(separator: "|"))
         .frame(width: screenWidth(1))
         .padding(screenPadding)
         .onReceive(choice.$currentPointSize) { size in
-          if case .macos = device, let size { pixelSizes[1] = size }
+          if device.desktopBuild != nil, let size { pixelSizes[1] = size }
         }
       } else {
         placeholder("A workspace is required to view this hosted device.")
@@ -1316,7 +1314,7 @@ struct DeviceTile: View {
 
   /// A macOS window is sized in points, so its tile fits it at native size; other screens only use the aspect.
   private func pointSize(_ pixels: CGSize) -> CGSize {
-    guard case .macos = device else { return pixels }
+    guard device.desktopBuild != nil else { return pixels }
     return choice.currentPointSize ?? CGSize(width: pixels.width / displayScale, height: pixels.height / displayScale)
   }
 

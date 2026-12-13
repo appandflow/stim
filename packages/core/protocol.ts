@@ -79,6 +79,7 @@ export const DESKTOP_API = 1;
 export const HOST_CAPABILITIES = [
   'physical-ios',
   'physical-android',
+  'windows-window',
   'macos-window',
   'macos-windows',
   'macos-window-select',
@@ -713,7 +714,7 @@ export interface DesktopReportEvent {
 }
 
 /** `web` is the workspace's Stim-owned Chrome page, from `stim web`; it has only the default slot. */
-export const PLATFORMS = ['ios', 'android', 'web', 'macos'] as const;
+export const PLATFORMS = ['ios', 'android', 'web', 'macos', 'windows'] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 
@@ -1236,7 +1237,7 @@ export type InputKey = (typeof INPUT_KEYS)[number];
 export const KEY_MODIFIERS = ['command', 'shift', 'option', 'control'] as const;
 export type KeyModifier = (typeof KEY_MODIFIERS)[number];
 
-/** Pins an owned macOS app window by id, or resumes following its front window with null. */
+/** Pins an owned desktop app window by id, or resumes following its front window with null. */
 export interface InputWindowParams {
   session: string;
   window: Uint32 | null;

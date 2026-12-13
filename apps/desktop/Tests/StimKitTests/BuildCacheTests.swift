@@ -226,7 +226,7 @@ import Testing
     #expect(plan.nextBuild == "Windows Debug build" && plan.detail?.contains("worker") == true)
   }
 
-  @Test func windowsTilesKeepTheirHostWithoutOfferingScreenControl() throws {
+  @Test func windowsTilesRespectTheirOwningServerControlGrant() throws {
     var workspace = try decode(
       Workspace.self,
       """
@@ -241,10 +241,12 @@ import Testing
     workspace.windows?.host = nil
     let local = try #require(workspace.devices.first)
     #expect(local.id == "windows:local" && local.label == "Notes")
-    for device in [local, hosted] {
-      let status = DeviceTileStatus(device: device, canControl: true, building: false)
-      #expect(status.phase == .live && status.headerAction == nil && status.message != nil)
-      #expect(!OwnedDevice(owner: .local, ref: device).isInteractive)
+    for owned in [OwnedDevice(owner: .paired("worker"), ref: local), OwnedDevice(owner: .local, ref: hosted)] {
+      let read = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read"])
+      let control = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
+      #expect(!owned.offersControl(link: read, now: Date()))
+      #expect(owned.offersControl(link: control, now: Date()))
+      #expect(DeviceTileStatus(device: owned.ref, canControl: true, building: false).headerAction == .control)
     }
     workspace.windows?.state = "stopped"
     workspace.windows?.build.state = "running"

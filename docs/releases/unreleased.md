@@ -2,6 +2,8 @@
 
 ## Removed (breaking)
 
+- **stim 5 adds `windows-window` to the host capability union.** Callers that switch exhaustively over the capabilities in `HelloHost` must handle live Windows app windows. [#7320](https://github.com/appandflow/stim/issues/7320)
+
 - **stim 4: added `'windows'` to the `stim` and `stim/ci` platform, plan, and run result unions.** `StimPlatform`, `StimPlanOptions`, `StimPlan`, `PlatformRunOptions`, and `StimRunResult` now include the `'windows'` branch (`WindowsPlanReport` and `WindowsBuild`), so exhaustive switches over those unions must handle `'windows'`. [#7319](https://github.com/appandflow/stim/issues/7319)
 - **agent-driver 2: retired the HTTP proxy `HostedAgentDriver` bridge in favor of `device-host.agent.exec` RPC.** Removed `HostedAgentDriver`, `AgentDriverHost`, `AgentDriverClient`, `HostedAgentIssuedGrant`, `HostedAgentLease`, `device-host.agent.link`, Tailscale/LAN HTTP agent routes, and client `remoteConfig` files for Stim-hosted sessions. `AgentDriverModule` now exports `id`, `platforms`, and `available(env)` for built-in RPC drivers (`agent-device` and `argent`). [#7235](https://github.com/appandflow/stim/issues/7235)
 - **stim 3: simplified `HostedAgentGrant` and `HostedAgentAccess` for hosted RPC execution.** Removed `path`, `token`, `scope`, `lease` from `HostedAgentGrant` and `remoteConfig` from `HostedAgentAccess`; hosted `stim agent-device` and `stim argent` commands mirror directly over `device-host.agent.exec`. [#7235](https://github.com/appandflow/stim/issues/7235)

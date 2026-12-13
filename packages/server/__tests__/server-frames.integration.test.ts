@@ -44,13 +44,17 @@ import {
   controlLease,
 } from './server-frames-harness.ts';
 
+function deviceStatus(devices: Record<string, unknown>): StatusPayload {
+  return statusPayload(devices) as StatusPayload;
+}
+
 describe('frames.subscribe', () => {
   it('preserves only the trusted AVD name when an attached emulator status becomes unknown', () => {
     const target = { workspace, platform: 'android' as const };
     const payload = (name: string) =>
-      statusPayload({
+      deviceStatus({
         android: { name, owned: true, physical: false, serial: null, state: 'unknown' },
-      }) as StatusPayload;
+      });
     expect(ownedDevice(payload('stim-app'), target, 'android:emulator-5554')).toEqual({
       platform: 'android',
       serial: 'emulator-5554',
@@ -838,6 +842,72 @@ describe('frames.subscribe', () => {
       expect(helperRuns()[0]!.args).toEqual(['web', 'http://127.0.0.1:8900', '4242', 'PAGE-1']);
     },
     10_000,
+  );
+
+  test(
+    'streams the owned Windows client area as JPEG and refuses non-running or foreign targets',
+    { skip: !fakeTailscale, timeout: 10_000 },
+    async () => {
+      const windows = {
+        launchId: 'w1',
+        product: 'Notes',
+        arguments: [],
+        appDir: 'C:/app',
+        executable: 'C:/app/Notes.exe',
+        build: { state: 'ok', startedAt: new Date().toISOString() },
+        state: 'running',
+        app: {
+          pid: 4242,
+          processToken:
+            'upid1.' +
+            Buffer.from(
+              JSON.stringify({
+                version: 1,
+                platform: 'win32',
+                pid: 4242,
+                bootId: null,
+                startTime: '134100000000000000',
+              }),
+            ).toString('base64url'),
+        },
+        supervisor: { pid: 4241, processToken: 'owner' },
+      };
+      const target = { workspace, platform: 'windows' as const };
+      for (const invalid of [{ state: 'orphaned' }, { supervisor: undefined }, { host: { machine: 'other' } }]) {
+        expect(typeof ownedDevice(deviceStatus({ windows: { ...windows, ...invalid } }), target, null)).toBe('string');
+      }
+      const port = await startWithTools(
+        { FAKE_STIM_PAYLOADS: statusWith({ windows }), FAKE_FRAMES: '[]', FAKE_HELPER_INTERVAL_MS: '10' },
+        undefined,
+        fakeHelper(),
+      );
+      const client = await authed(port);
+      expect(await client.request('frames.subscribe', { ...target, video: ['h264'] })).toEqual(
+        expect.objectContaining({ result: { subscription: 's1' } }),
+      );
+      expect(await client.next()).toMatchObject({ event: 'frame', platform: 'windows', mime: 'image/jpeg' });
+      expect(await client.request('control.begin', target)).toMatchObject({ error: { code: 'forbidden' } });
+      const driver = await authed(port, true);
+      const begun = await driver.request('control.begin', target);
+      assert(
+        'result' in begun && begun.result && 'session' in begun.result && typeof begun.result.session === 'string',
+      );
+      const session = begun.result.session;
+      const hover = { phase: 'move', x: 0.2, y: 0.4 };
+      expect(await driver.request('input.touch', { session, ...hover })).toHaveProperty('result');
+      expect(await driver.request('input.key', { session, key: 'return' })).toHaveProperty('result');
+      expect(await driver.request('control.end', { session })).toHaveProperty('result');
+      driver.socket.close();
+      client.socket.close();
+      await until(() => helperRuns().length === 1);
+      expect(helperRuns()[0]?.configs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ input: 'touch', ...hover, controlSession: expect.any(String) }),
+          expect.objectContaining({ input: 'key', key: 'return', controlSession: expect.any(String) }),
+        ]),
+      );
+      expect(helperRuns()[0]?.args).toEqual(['windows', '4242', '134100000000000000', 'C:/app/Notes.exe']);
+    },
   );
 
   test.each([undefined, false, true])(
