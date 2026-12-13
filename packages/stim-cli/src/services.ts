@@ -329,12 +329,33 @@ function workspaceCwd(root: string, cwd: string, key = 'cwd'): string {
   return resolved;
 }
 
+/** Container-runtime daemon variables captured at start so stop/teardown reach the same daemon from another shell or stimd. */
+const CAPTURED_CALLER_ENV = [
+  'DOCKER_HOST',
+  'DOCKER_CONTEXT',
+  'DOCKER_CONFIG',
+  'DOCKER_TLS_VERIFY',
+  'DOCKER_CERT_PATH',
+] as const;
+
+function capturedCallerEnv(source: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!source) return out;
+  for (const key of CAPTURED_CALLER_ENV) {
+    const value = source[key];
+    if (typeof value === 'string' && value.length > 0) out[key] = value;
+  }
+  return out;
+}
+
 async function resolveService(
   root: string,
   definition: ServiceDefinition,
   definitions: ServiceDefinition[],
-  path?: string,
+  callerEnvSource?: NodeJS.ProcessEnv,
 ): Promise<Omit<ServiceRecord, 'state' | 'at'>> {
+  const path = callerEnvSource?.PATH;
+  const callerEnv = capturedCallerEnv(callerEnvSource);
   const ports: Record<string, number> = {};
   for (const label of Object.keys(definition.ports)) ports[label] = await getNamedPort(root, label);
   const cwd = workspaceCwd(root, definition.cwd);
@@ -358,6 +379,7 @@ async function resolveService(
     ...(definition.envFile !== undefined ? { envFile: workspaceCwd(root, definition.envFile, 'envFile') } : {}),
     env,
     ...(path ? { path } : {}),
+    ...(Object.keys(callerEnv).length > 0 ? { callerEnv } : {}),
     dependsOn: [...definition.dependsOn],
     ports,
     reverse: Object.entries(ports).flatMap(([label, port]) => (definition.local.includes(label) ? [] : [port])),
@@ -434,7 +456,7 @@ async function runCommand(
   name: string,
   kind: string,
   argv: string[],
-  record: Pick<ServiceRecord, 'cwd' | 'env' | 'path' | 'envFile'>,
+  record: Pick<ServiceRecord, 'cwd' | 'env' | 'path' | 'callerEnv' | 'envFile'>,
   cwd: string,
   timeoutMs: number,
   { signal, operation }: RunOptions,
@@ -450,8 +472,8 @@ async function runCommand(
   } catch (error) {
     failure = messageOf(error);
   }
-  // @ref LLP 0027#stim-runs-only-what-it-recorded -- stimd's PATH may lack the tools the start found
-  const env = { ...fileEnv, ...record.env, ...(record.path ? { PATH: record.path } : {}) };
+  // @ref LLP 0027#stim-runs-only-what-it-recorded -- stimd and later shells may lack the start caller's PATH or container env
+  const env = { ...record.callerEnv, ...fileEnv, ...record.env, ...(record.path ? { PATH: record.path } : {}) };
   const file = exec.findExecutable(program, {
     cwd,
     ...(operation || record.path ? { env: { ...operation?.env, ...env } } : {}),
@@ -595,6 +617,7 @@ async function spawnProcess(root: string, name: string, record: ServiceRecord, o
   const [program = '', ...args] = record.start;
   const env = {
     ...operation.env,
+    ...record.callerEnv,
     ...readEnvFile(record),
     ...record.env,
     ...(record.path ? { PATH: record.path } : {}),
@@ -752,7 +775,7 @@ type Transition =
   | { op: 'forget' };
 
 function byHand(record: ServiceRecord, argv: readonly string[], cwd: string, envFile = record.envFile): string {
-  const env = Object.entries(record.env).map(([key, value]) => `${key}=${value}`);
+  const env = Object.entries({ ...record.callerEnv, ...record.env }).map(([key, value]) => `${key}=${value}`);
   return `run by hand in ${cwd}${envFile ? ` with the variables of ${envFile}` : ''}: ${[...env, ...argv].join(' ')}`;
 }
 
@@ -884,7 +907,7 @@ async function startOne(
   const resolved =
     'record' in source
       ? source.record
-      : await resolveService(root, source.definition, source.definitions, options.operation?.env.PATH);
+      : await resolveService(root, source.definition, source.definitions, options.operation?.env);
   const { stoppedBy: _, idleStopFailedAt: __, teardownFailure: ___, process: ____, ...fresh } = resolved;
   const base: ServiceRecord = { ...fresh, state: 'running', at: new Date().toISOString() };
   // @ref LLP 0027#revive-resumes-what-the-idle-pass-stopped -- the idle mark stays until a start succeeds

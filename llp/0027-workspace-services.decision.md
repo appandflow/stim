@@ -137,7 +137,12 @@ Maintainer decision: "Reachability should prob be fixed tho", 2026-11-24
 
 `stim services start` records each service as it resolved it: argv with
 placeholders substituted, absolute folder (refused outside the checkout),
-ports, env, the absolute `envFile` path, dependencies and the caller's `PATH`.
+ports, env, the absolute `envFile` path, dependencies, the caller's `PATH`,
+and any container-runtime daemon variables (`DOCKER_HOST`, `DOCKER_CONTEXT`,
+`DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`) set when it started.
+`envFile` and declared `env` still override those captured caller variables,
+and the `run by hand` teardown hint includes them so commands run from another
+shell or `stimd` reach the same daemon.
 The idle pass, `stim revive` and removal read only that record, never the
 settings of the moment, and act only on services Stim started; they run its
 commands with the recorded `PATH`, since stimd's may lack the tools the start

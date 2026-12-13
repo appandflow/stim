@@ -492,6 +492,75 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
     expect(await listens(port)).toBe(false);
   });
 
+  test('stop, teardown and run-by-hand reuse the Docker env captured at start', async () => {
+    const dockerHost = 'unix:///tmp/colima-test/docker.sock';
+    const dockerContext = 'colima';
+    const checkScript = join(scripts, 'docker-check.mjs');
+    writeFileSync(
+      checkScript,
+      [
+        "import { writeFileSync } from 'node:fs';",
+        'const [mode, expectedHost, expectedContext, marker] = process.argv.slice(2);',
+        "if (mode === 'fail') { console.error('daemon unreachable'); process.exit(1); }",
+        'if (process.env.DOCKER_HOST !== expectedHost || process.env.DOCKER_CONTEXT !== expectedContext) {',
+        '  console.error(`bad env: ${process.env.DOCKER_HOST} / ${process.env.DOCKER_CONTEXT}`);',
+        '  process.exit(1);',
+        '}',
+        'if (marker) writeFileSync(marker, `${process.env.DOCKER_HOST}|${process.env.DOCKER_CONTEXT}`);',
+      ].join('\n'),
+    );
+    const marker = join(home, 'teardown-docker-env');
+    declare({
+      db: {
+        ports: { pg: 'DB_PORT' },
+        start: run('start'),
+        stop: run('stop'),
+        teardown: [process.execPath, checkScript, 'check', dockerHost, dockerContext, marker],
+      },
+      broken: {
+        ports: { brokenPg: 'DB_PORT' },
+        start: run('start'),
+        stop: run('stop'),
+        teardown: [process.execPath, checkScript, 'fail', dockerHost, dockerContext],
+      },
+    });
+    expect(await servicesEnv(root, 'db')).toEqual({ db: { DB_PORT: expect.any(String) } });
+
+    const startOp = testContext({
+      env: { ...ctx().env, DOCKER_HOST: dockerHost, DOCKER_CONTEXT: dockerContext },
+    });
+    expect(await startServices(root, 'db', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    const { port: dbPort } = recorded('db');
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(serviceRecords(root).db?.callerEnv).toEqual({
+      DOCKER_HOST: dockerHost,
+      DOCKER_CONTEXT: dockerContext,
+    });
+
+    // Teardown from a shell with neither DOCKER_HOST nor DOCKER_CONTEXT set still reaches the recorded daemon env.
+    const cleanEnv = { ...ctx().env };
+    delete cleanEnv.DOCKER_HOST;
+    delete cleanEnv.DOCKER_CONTEXT;
+    const cleanOp = testContext({ env: cleanEnv });
+    expect(await stopServices(root, 'db', 'command', { operation: cleanOp })).toMatchObject([{ outcome: 'stopped' }]);
+    expect(await listens(dbPort)).toBe(false);
+    expect(await teardownServices(root, { operation: cleanOp })).toMatchObject([{ name: 'db', outcome: 'torn-down' }]);
+    expect(readFileSync(marker, 'utf8')).toBe(`${dockerHost}|${dockerContext}`);
+
+    // A failing teardown includes the recorded Docker env in its run-by-hand hint.
+    expect(await startServices(root, 'broken', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'broken', 'command', { operation: cleanOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    await expect(teardownServices(root, { operation: cleanOp })).rejects.toThrow(
+      new RegExp(
+        `run by hand in .*: .*DOCKER_HOST=${dockerHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*DOCKER_CONTEXT=${dockerContext}`,
+      ),
+    );
+    await teardownServices(root, { force: true, operation: cleanOp });
+  });
+
   test('a service started while a reclaim runs keeps the workspace instead of losing its record', async () => {
     declare({ web: { ports: ['web'], start: [process.execPath, join(scripts, 'server.mjs'), '{web}'] } });
     const operation = ctx();

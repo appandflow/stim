@@ -88,6 +88,8 @@ export interface ServiceRecord {
   env: Record<string, string>;
   /** The `PATH` of the `stim services start` that recorded it; every later run of its commands uses it. */
   path?: string;
+  /** Container-runtime environment variables captured from the start caller (e.g. `DOCKER_HOST`, `DOCKER_CONTEXT`). */
+  callerEnv?: Record<string, string>;
   /** The services it starts after and stops before. */
   dependsOn: string[];
   ports: Record<string, number>;
@@ -162,6 +164,8 @@ export function readServiceRecords(state: WorkspaceState | null | undefined): Re
     if (typeof value.teardownFailure === 'string') record.teardownFailure = value.teardownFailure;
     if (typeof value.envFile === 'string') record.envFile = value.envFile;
     if (typeof value.path === 'string') record.path = value.path;
+    const callerEnv = stringMap(value.callerEnv);
+    if (Object.keys(callerEnv).length > 0) record.callerEnv = callerEnv;
     records[name] = record;
   }
   return records;
