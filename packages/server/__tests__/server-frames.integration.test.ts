@@ -860,69 +860,12 @@ describe('frames.subscribe', () => {
     10_000,
   );
 
-  const ownedWindows = {
-    launchId: 'w1',
-    product: 'Notes',
-    arguments: [],
-    appDir: 'C:/app',
-    executable: 'C:/app/Notes.exe',
-    build: { state: 'ok', startedAt: new Date().toISOString() },
-    state: 'running',
-    app: {
-      pid: 4242,
-      processToken:
-        'upid1.' +
-        Buffer.from(
-          JSON.stringify({
-            version: 1,
-            platform: 'win32',
-            pid: 4242,
-            bootId: null,
-            startTime: '134100000000000000',
-          }),
-        ).toString('base64url'),
-    },
-    supervisor: { pid: 4241, processToken: 'owner' },
-  };
-  test(
-    'dispatches CLI clicks, UTF-8 text and shortcuts to the owned Windows helper',
-    { skip: !fakeTailscale, timeout: 10_000 },
-    async () => {
-      const inputFile = join(root, 'inputs');
-      await startWithTools(
-        { FAKE_STIM_PAYLOADS: statusWith({ windows: ownedWindows }), FAKE_HELPER_INPUTS: inputFile },
-        undefined,
-        fakeHelper(),
-      );
-      if (!server) throw new Error('Server did not start.');
-      const run = await deviceCli(server, workspace);
-      const state = workspaceStateFile(workspace);
-      mkdirSync(dirname(state), { recursive: true });
-      writeFileSync(state, JSON.stringify({ windows: ownedWindows }));
-      expect(await run('click', '195', '211', '--button', 'right', '--double')).toHaveProperty('tool', 'click');
-      expect(await run('type', 'caf\u00e9')).toHaveProperty('tool', 'type');
-      expect(await run('key', 'a', '--modifiers', 'control,shift')).toHaveProperty('tool', 'key');
-      const inputs = readFileSync(inputFile, 'utf8')
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line));
-      expect(inputs).toMatchObject([
-        { input: 'touch', phase: 'down', x: 0.5, y: 0.25, mouseButton: 'right' },
-        { input: 'touch', phase: 'up', x: 0.5, y: 0.25, mouseButton: 'right' },
-        { input: 'touch', phase: 'down', clickCount: 2, mouseButton: 'right' },
-        { input: 'touch', phase: 'up', clickCount: 2, mouseButton: 'right' },
-        { input: 'text', text: 'caf\u00e9' },
-        { input: 'key', key: 'a', modifiers: ['control', 'shift'] },
-      ]);
-    },
-  );
-  test.each(['windows', 'linux'] as const)(
-    'streams the owned %s client area as JPEG and refuses non-running or foreign targets',
-    { skip: !fakeTailscale, timeout: 10_000 },
-    async (platform) => {
-      const linux = platform === 'linux';
-      const startTime = linux ? '876543' : '134100000000000000';
-      const app = {
+  const ownedDesktop = (platform: 'windows' | 'linux') => {
+    const linux = platform === 'linux';
+    const startTime = linux ? '876543' : '134100000000000000';
+    return {
+      startTime,
+      app: {
         launchId: 'w1',
         product: 'Notes',
         arguments: [],
@@ -945,7 +888,48 @@ describe('frames.subscribe', () => {
             ).toString('base64url'),
         },
         supervisor: { pid: 4241, processToken: 'owner' },
-      };
+      },
+    };
+  };
+  test.each(['windows', 'linux'] as const)(
+    'dispatches CLI clicks, UTF-8 text and shortcuts to the owned %s helper',
+    { skip: !fakeTailscale, timeout: 10_000 },
+    async (platform) => {
+      const { app } = ownedDesktop(platform);
+      const inputFile = join(root, `inputs-${platform}`);
+      await startWithTools(
+        { FAKE_STIM_PAYLOADS: statusWith({ [platform]: app }), FAKE_HELPER_INPUTS: inputFile },
+        undefined,
+        fakeHelper(),
+      );
+      if (!server) throw new Error('Server did not start.');
+      const run = await deviceCli(server, workspace);
+      const state = workspaceStateFile(workspace);
+      mkdirSync(dirname(state), { recursive: true });
+      writeFileSync(state, JSON.stringify({ [platform]: app }));
+      expect(await run('click', '195', '211', '--button', 'right', '--double')).toHaveProperty('tool', 'click');
+      expect(await run('type', 'caf\u00e9')).toHaveProperty('tool', 'type');
+      expect(await run('key', 'a', '--modifiers', 'control,shift')).toHaveProperty('tool', 'key');
+      const inputs = readFileSync(inputFile, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(inputs).toMatchObject([
+        { input: 'touch', phase: 'down', x: 0.5, y: 0.25, mouseButton: 'right' },
+        { input: 'touch', phase: 'up', x: 0.5, y: 0.25, mouseButton: 'right' },
+        { input: 'touch', phase: 'down', clickCount: 2, mouseButton: 'right' },
+        { input: 'touch', phase: 'up', clickCount: 2, mouseButton: 'right' },
+        { input: 'text', text: 'caf\u00e9' },
+        { input: 'key', key: 'a', modifiers: ['control', 'shift'] },
+      ]);
+    },
+  );
+  test.each(['windows', 'linux'] as const)(
+    'streams the owned %s client area as JPEG and refuses non-running or foreign targets',
+    { skip: !fakeTailscale, timeout: 10_000 },
+    async (platform) => {
+      const linux = platform === 'linux';
+      const { startTime, app } = ownedDesktop(platform);
       const target = { workspace, platform };
       for (const invalid of [{ state: 'orphaned' }, { supervisor: undefined }, { host: { machine: 'other' } }]) {
         expect(typeof ownedDevice(deviceStatus({ [platform]: { ...app, ...invalid } }), target, null)).toBe('string');

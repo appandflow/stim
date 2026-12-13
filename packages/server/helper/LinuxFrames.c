@@ -305,19 +305,37 @@ static bool sendEvent(XEvent *event) {
 }
 
 static XButtonEvent last;
+static unsigned pressedButton = Button1;
+
+static unsigned buttonMask(unsigned button) {
+    return button == Button3 ? Button3Mask : button == Button2 ? Button2Mask : Button1Mask;
+}
+
+static unsigned mouseButton(Json *input) {
+    const char *name = str(input, "mouseButton");
+    if (!name || !strcmp(name, "left"))
+        return Button1;
+    if (!strcmp(name, "middle"))
+        return Button2;
+    if (!strcmp(name, "right"))
+        return Button3;
+    return 0;
+}
 
 static void release(void) {
     if (!pressed)
         return;
     XEvent up = {.xbutton = last};
     up.type = ButtonRelease;
-    up.xbutton.state = Button1Mask;
+    up.xbutton.button = pressedButton;
+    up.xbutton.state = buttonMask(pressedButton);
     XGrabServer(display);
     if (pressed == current)
         sendEvent(&up);
     XUngrabServer(display);
     XFlush(display);
     pressed = None;
+    pressedButton = Button1;
 }
 
 static bool wheel(XEvent event, double delta, unsigned positive, unsigned negative) {
@@ -344,26 +362,35 @@ static bool pointer(Json *input, XWindowAttributes *a, bool scroll) {
                             .y = y,
                             .x_root = rx,
                             .y_root = ry,
-                            .button = Button1,
-                            .state = pressed ? Button1Mask : 0}};
+                            .button = pressed ? pressedButton : Button1,
+                            .state = pressed ? buttonMask(pressedButton) : 0}};
     if (scroll)
         return wheel(e, json_object_get_double(get(input, "deltaY")), 4, 5) &&
                wheel(e, json_object_get_double(get(input, "deltaX")), 6, 7);
     const char *phase = str(input, "phase");
     if (!phase)
         return false;
-    last = e.xbutton;
+    unsigned button = mouseButton(input);
+    if (!button)
+        return false;
     if (!strcmp(phase, "move")) {
         e.type = MotionNotify;
         e.xmotion.is_hint = NotifyNormal;
+        last = e.xbutton;
     } else if (!strcmp(phase, "down")) {
         e.type = ButtonPress;
+        e.xbutton.button = button;
         pressed = current;
+        pressedButton = button;
+        last = e.xbutton;
     } else {
         if (!pressed)
             return false;
         e.type = ButtonRelease;
+        e.xbutton.button = pressedButton;
+        last = e.xbutton;
         pressed = None;
+        pressedButton = Button1;
     }
     return sendEvent(&e);
 }
