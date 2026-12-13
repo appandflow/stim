@@ -526,6 +526,36 @@ export const ADB_INSTALL_TIMEOUT_MS = 300_000;
 const ADB_UNINSTALL_TIMEOUT_MS = 120_000;
 const ADB_SHELL_TIMEOUT_MS = 30_000;
 const ADB_SHELL_OPTIONS = { timeoutMs: ADB_SHELL_TIMEOUT_MS, killSignal: 'SIGKILL' } as const;
+const ADB_TRANSIENT_STATE_WAIT_MS = 15_000;
+const ADB_TRANSIENT_STATE_POLL_MS = 500;
+const ADB_TRANSIENT_MAX_RETRIES = 2;
+
+export function transientAdbDeviceState(text: unknown): 'authorizing' | 'offline' | null {
+  const out = String(text ?? '');
+  if (/device still authorizing/i.test(out)) return 'authorizing';
+  if (/device offline/i.test(out)) return 'offline';
+  return null;
+}
+
+async function waitForAdbDeviceState(serial: string, exec: Executor, deadline: number): Promise<boolean> {
+  while (Date.now() < deadline) {
+    try {
+      const state = (
+        await exec.runFileAsync('adb', ['-s', serial, 'get-state'], {
+          timeoutMs: Math.min(ADB_SHELL_TIMEOUT_MS, Math.max(1_000, deadline - Date.now())),
+          killSignal: 'SIGKILL',
+        })
+      ).trim();
+      if (state === 'device') return true;
+    } catch {
+      // adb get-state exits non-zero while the device is still authorizing or offline.
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(ADB_TRANSIENT_STATE_POLL_MS, remaining)));
+  }
+  return false;
+}
 
 export async function installAndroidApp(
   {
@@ -541,7 +571,17 @@ export async function installAndroidApp(
     return { ok: true, apkPath, skipped: true };
   }
   const install = async () => {
-    await e.runFileAsync('adb', ['-s', serial, 'install', '-r', apkPath], { timeoutMs: ADB_INSTALL_TIMEOUT_MS });
+    const deadline = Date.now() + ADB_TRANSIENT_STATE_WAIT_MS;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await e.runFileAsync('adb', ['-s', serial, 'install', '-r', apkPath], { timeoutMs: ADB_INSTALL_TIMEOUT_MS });
+        return;
+      } catch (err) {
+        const transient = transientAdbDeviceState(describe(err));
+        if (!transient || attempt >= ADB_TRANSIENT_MAX_RETRIES || Date.now() >= deadline) throw err;
+        if (!(await waitForAdbDeviceState(serial, e, deadline))) throw err;
+      }
+    }
   };
   try {
     await install();

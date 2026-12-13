@@ -13,6 +13,7 @@ import {
   androidDevClientUrl,
   debugHttpHostScript,
   deviceShellArg,
+  installAndroidApp,
   installIosApp,
   launchAndroidReleaseApp,
   launchAndroidApp,
@@ -1645,5 +1646,72 @@ describe('verifyLaunch: bundle deliveries in a workspace with device slots', () 
     });
     expect(result).toMatchObject({ verified: false, requested: true });
     expect(result.unattributed).toBeUndefined();
+  });
+});
+
+describe('installAndroidApp transient adb device state', () => {
+  test.each([
+    ['still authorizing', 'adb: device still authorizing'],
+    ['offline', 'adb: device offline'],
+  ])('waits for adb get-state to report device and retries install after %s', async (_label, failureText) => {
+    let installCalls = 0;
+    let stateCalls = 0;
+    const exec = asyncMock({
+      runFile(_file, args) {
+        if (args[2] === 'install') {
+          installCalls += 1;
+          if (installCalls === 1) {
+            throw Object.assign(new Error(`Command failed: adb ${args.join(' ')}`), { stderr: failureText });
+          }
+          return 'Success';
+        }
+        if (args[2] === 'get-state') {
+          stateCalls += 1;
+          if (stateCalls === 1) {
+            throw Object.assign(new Error('adb get-state failed'), { stderr: failureText });
+          }
+          return 'device\n';
+        }
+        return '';
+      },
+    });
+
+    const pending = installAndroidApp({ serial: 'emulator-5634', apkPath: '/tmp/app.apk' }, { exec });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await pending;
+    expect(result).toEqual({ ok: true, apkPath: '/tmp/app.apk' });
+    expect(installCalls).toBe(2);
+    expect(stateCalls).toBe(2);
+  });
+
+  test('fails with STIM_INSTALL_FAILED preserving the adb state if the device stays authorizing past the wait budget', async () => {
+    let installCalls = 0;
+    let stateCalls = 0;
+    const exec = asyncMock({
+      runFile(_file, args) {
+        if (args[2] === 'install') {
+          installCalls += 1;
+          throw Object.assign(new Error(`Command failed: adb ${args.join(' ')}`), {
+            stderr: 'adb: device still authorizing',
+          });
+        }
+        if (args[2] === 'get-state') {
+          stateCalls += 1;
+          throw Object.assign(new Error('adb get-state failed'), { stderr: 'error: device still authorizing' });
+        }
+        return '';
+      },
+    });
+
+    const pending = installAndroidApp({ serial: 'emulator-5634', apkPath: '/tmp/app.apk' }, { exec });
+    await vi.advanceTimersByTimeAsync(20_000);
+    const result = await pending;
+    expect(result).toMatchObject({
+      failed: true,
+      code: 'STIM_INSTALL_FAILED',
+      reason: expect.stringContaining('device still authorizing'),
+    });
+    expect(installCalls).toBe(1);
+    expect(stateCalls).toBeGreaterThan(1);
   });
 });

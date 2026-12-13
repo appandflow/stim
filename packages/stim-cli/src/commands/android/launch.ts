@@ -43,6 +43,7 @@ import {
   reverseMetroPorts,
   ADB_INSTALL_TIMEOUT_MS,
   installConflictKind,
+  transientAdbDeviceState,
   restartedAppNote,
 } from '../../engine/app-install.ts';
 import { appReadinessMessage, formatDuration, launchErrorReport, phaseLine, stepTimer } from '../../command-output.ts';
@@ -1396,7 +1397,16 @@ function localInstallRemedy({
   useBuildCache: boolean;
 }): string {
   const conflict = installConflictKind(reason);
-  if (!conflict) return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
+  if (!conflict) {
+    const transient = transientAdbDeviceState(reason);
+    if (transient === 'authorizing') {
+      return `${serial} is still authorizing with adb. Wait for \`adb -s ${serial} get-state\` to report \`device\` (or unlock and accept USB debugging on a physical device), then retry.`;
+    }
+    if (transient === 'offline') {
+      return `${serial} is offline in adb. Wait for \`adb -s ${serial} get-state\` to report \`device\` or restart the emulator, then retry.`;
+    }
+    return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
+  }
   const rerun = useBuildCache
     ? ' Then run this command again; it installs the APK from cache without building it again.'
     : ' Then run this command again.';

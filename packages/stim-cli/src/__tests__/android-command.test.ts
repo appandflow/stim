@@ -3196,6 +3196,21 @@ describe('the other refusals', () => {
     );
   });
 
+  test.each([
+    ['adb: device still authorizing', /still authorizing.*adb -s emulator-5584 get-state/],
+    ['adb: device offline', /offline in adb.*adb -s emulator-5584 get-state/],
+  ])('an install failure from %s names the adb state in its remedy instead of APK room', async (reason, expected) => {
+    const h = harness({
+      install: () => ({ failed: true, code: 'STIM_INSTALL_FAILED', reason: `adb install failed: ${reason}` }),
+      launch: never('the launch'),
+    });
+    const result = await h.run();
+    assert(result.error);
+    expect(result.error.code).toBe('STIM_INSTALL_FAILED');
+    expect(result.error.remedy).toMatch(expected);
+    expect(result.error.remedy).not.toMatch(/room for the APK/);
+  });
+
   test('a launch failure preserves cache statistics already printed before install', async () => {
     const h = harness({
       json: true,
