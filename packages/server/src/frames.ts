@@ -3,7 +3,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, type ClientHttp2Session } from 'node:http2';
 import { join } from 'node:path';
-import type { DeviceLeaseState, MacosAppState, StatusPayload, WindowsAppState } from '@stim-cli/core/state';
+import type {
+  DeviceLeaseState,
+  LinuxAppState,
+  MacosAppState,
+  StatusPayload,
+  WindowsAppState,
+} from '@stim-cli/core/state';
 import type { ClaimHandle } from '@stim-cli/core/ownership-claim';
 import type { DevicePosture, FrameTarget, DeviceFrameArtwork, DuoFramePose, MacosWindow } from './protocol.ts';
 import { serverDir } from './registry.ts';
@@ -23,6 +29,7 @@ export type Device =
   | { platform: 'ios'; udid: string; foldable: boolean; physical?: true; name?: string }
   | { platform: 'android'; serial: string; physical?: true; avdName?: string }
   | { platform: 'web'; endpoint: string; pid: number; targetId: string }
+  | { platform: 'linux'; app: LinuxAppState & { app: NonNullable<LinuxAppState['app']> } }
   | { platform: 'windows'; app: WindowsAppState & { app: NonNullable<WindowsAppState['app']> } }
   | { platform: 'macos'; app: MacosAppState & { app: NonNullable<MacosAppState['app']> } };
 
@@ -160,6 +167,13 @@ export function ownedDevice(
       ? { ios: environment.ios, android: environment.android }
       : environment.slots?.find((candidate) => candidate.slot === slot);
   const where = `${target.platform} in slot ${slot} of ${target.workspace}`;
+  if (target.platform === 'linux') {
+    if (target.physical || slot !== 'default') return 'A Linux app has only the default owned window target.';
+    const app = environment.linux;
+    if (!app?.app || !app.supervisor || app.host || app.state !== 'running')
+      return `No verified owned Linux app runs for ${target.workspace}. Run stim linux there.`;
+    return { platform: 'linux', app: { ...app, app: app.app } };
+  }
   if (target.platform === 'windows') {
     if (target.physical || slot !== 'default') return 'A Windows app has only the default owned window target.';
     const app = environment.windows;
@@ -855,9 +869,11 @@ export class FramePool {
     if (helper === null && helperOnly) {
       queueMicrotask(() =>
         listener.failed(
-          device.platform === 'windows'
-            ? 'Windows capture requires the stim-frames helper. Check the .NET Framework compiler on the host and reconnect.'
-            : 'This app or physical device streams through the stim-frames helper, which this Mac has not built.',
+          device.platform === 'linux'
+            ? 'Linux capture needs the stim-frames helper. Install cc and the X11, XComposite, XRes, JPEG and JSON-C development libraries on the host and reconnect.'
+            : device.platform === 'windows'
+              ? 'Windows capture requires the stim-frames helper. Check the .NET Framework compiler on the host and reconnect.'
+              : 'This app or physical device streams through the stim-frames helper, which this Mac has not built.',
         ),
       );
       return () => {};

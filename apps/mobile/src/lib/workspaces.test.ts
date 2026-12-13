@@ -106,7 +106,7 @@ describe('devicesOf', () => {
   });
 });
 
-it('shows a running Linux app and its host without offering frames', () => {
+it('streams running local and hosted Linux apps only with window support', () => {
   const linux: NonNullable<EnvironmentState['linux']> = {
     launchId: 'launch',
     product: 'Notes',
@@ -129,6 +129,8 @@ it('shows a running Linux app and its host without offering frames', () => {
     expect(isActive(workspace)).toBe(true);
     expect(streamsFrames(device, null)).toBe(false);
     expect(streamsFrames(device, ['windows-window', 'macos-window'])).toBe(false);
+    expect(streamsFrames(device, ['linux-window'])).toBe(true);
+    expect(streamsFrames({ ...device, running: false }, ['linux-window'])).toBe(false);
   }
 });
 

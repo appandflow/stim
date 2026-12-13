@@ -546,7 +546,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   let helperRetryAt = 0;
   const helperAbort = new AbortController();
   const buildHelper = () => {
-    if (deviceHostPlatform !== 'darwin' && deviceHostPlatform !== 'win32') return;
+    if (!deviceHostPlatform) return;
     helperBuilding = true;
     void (async () => {
       try {
@@ -563,7 +563,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     })();
   };
   const frameHelper = (platform?: string) => {
-    if (process.platform === 'win32' && platform !== 'windows') return null;
+    if (
+      options.frameHelper === undefined &&
+      ((deviceHostPlatform === 'win32' && platform !== 'windows') ||
+        (deviceHostPlatform === 'linux' && platform !== 'linux'))
+    )
+      return null;
     if (options.frameHelper === undefined && !helperPath && !helperBuilding && Date.now() >= helperRetryAt) {
       buildHelper();
     }

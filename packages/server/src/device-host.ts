@@ -88,6 +88,8 @@ import {
   type HostedAndroidDevice,
   type HostedMacosDevice,
   type MacosAppState,
+  type LinuxAppState,
+  type HostedLinuxState,
   type WindowsAppState,
   type HostedWindowsState,
   DEVICE_HOST_LIMITS,
@@ -170,6 +172,11 @@ const HOSTED_HOME_GRACE_MS = 3_600_000;
 type HostedViewTarget = { home: string; claim: ClaimHandle } & (
   | { platform: 'ios'; session: HostedDeviceSession & { device: HostedIosDevice } }
   | { platform: 'android'; session: HostedDeviceSession & { device: HostedAndroidDevice } }
+  | {
+      platform: 'linux';
+      session: HostedDeviceSession & { device: HostedLinuxState };
+      app: LinuxAppState & { app: NonNullable<LinuxAppState['app']> };
+    }
   | {
       platform: 'windows';
       session: HostedDeviceSession & { device: HostedWindowsState };
@@ -1314,7 +1321,38 @@ export class DeviceHost {
         throw new Error('The hosted Android device identity or running ABI changed.');
       return { platform: 'android', session: { ...record, device: record.device }, home, claim: owned.claim };
     }
-    if (record.platform === 'linux') throw new Error('Hosted Linux apps do not support view or control.');
+    if (record.platform === 'linux') {
+      if (!('linuxRelease' in record.device) || record.device.appSlot !== record.appSlot)
+        throw new Error('The device record no longer matches this Linux session.');
+      assertHostedDeviceLedger(home, `linux-${record.appSlot}`, 'linux');
+      const device = readHostedDevice(home, 'linux');
+      const attempt = owned.installedAttempt;
+      if (
+        device.appSlot !== record.appSlot ||
+        device.architecture !== record.device.architecture ||
+        device.linuxRelease !== record.device.linuxRelease ||
+        !attempt ||
+        attempt !== record.appAttempt
+      )
+        throw new Error('The hosted Linux device or app attempt changed.');
+      const receipt = readHostedAppMetadata(record.id, attempt);
+      const app = linuxAppState(readHostedLinuxApp(home));
+      if (!app?.app || app.host || app.state !== 'running' || receipt.state !== 'installed' || !receipt.linuxExecutable)
+        throw new Error('The hosted Linux app is not running.');
+      const directory = join(realpathSync(join(deviceHostArea(record.id), 'apps')), attempt, 'App.app');
+      if (
+        realpathSync(app.appDir) !== directory ||
+        realpathSync(app.executable) !== join(directory, receipt.linuxExecutable)
+      )
+        throw new Error('The Linux app does not belong to this hosted session.');
+      return {
+        platform: 'linux',
+        session: { ...record, device: record.device },
+        home,
+        claim: owned.claim,
+        app: { ...app, app: app.app },
+      };
+    }
     if (record.platform === 'windows') {
       if (!('windowsVersion' in record.device) || record.device.appSlot !== record.appSlot)
         throw new Error('The device record no longer matches this Windows session.');
@@ -1413,6 +1451,7 @@ export class DeviceHost {
 
   agentTarget(client: string, session: string): HostedAgentTarget {
     const view = this.viewTarget(client, session, true);
+    if (view.platform === 'linux') throw new Error('Hosted Linux apps do not support agent commands.');
     if (view.platform === 'windows') throw new Error('Hosted Windows apps do not support agent commands.');
     if (view.platform === 'macos') {
       return {

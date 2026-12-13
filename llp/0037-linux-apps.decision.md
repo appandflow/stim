@@ -60,7 +60,7 @@ The worker verifies the digest of the manifest and every regular file, rejects
 links and requires the named executable. The session owns a private home and
 uses the same POSIX supervisor as a local launch. Headless verification runs
 in the app's own display, such as a private Xvfb display or Wayland compositor.
-Hosting grants no view of the worker's desktop and no input control.
+Hosting grants no access to the rest of the worker's desktop.
 
 Automatic placement reuses the recorded host before probing capacity so a
 single-slot worker can replace the app occupying its slot. Changing hosts
@@ -77,4 +77,22 @@ engine (LLP 0012). The preview reports the product, configuration and placement
 without sending project commands or launch arguments. A Linux app has one
 workspace runtime, so Desktop omits device slots and keeps the recorded host
 when running again. Desktop and Mobile show status, build history and logs.
-Live viewing and input are separate work ([#7325](https://github.com/appandflow/stim/issues/7325)).
+
+## Live Linux app windows
+
+Maintainer decision: "Yes!" ([#7325](https://github.com/appandflow/stim/issues/7325), Linux parity with [#7320](https://github.com/appandflow/stim/issues/7320)).
+
+The owning server advertises `linux-window` for local and relayed JPEG streams.
+A read pairing can view live frames. Desktop needs control to pin an app window
+or send mouse and keyboard events. Mobile stays read-only. The worker verifies
+the session owner, claim, slot, installed attempt and staged executable before
+opening the helper. Window inventory and selection reuse `macos-windows` and
+`input.window`. Recording, replay and agent drivers remain unavailable.
+
+The helper checks the staged executable and process start ticks in procfs.
+X11 clients can set their own `_NET_WM_PID`, so XRes must independently match
+the launched PID. Composite supplies the window pixmap even under overlapping
+windows. The helper excludes windows with visible foreign children and directs
+events to the selected client with XSendEvent. Global input could follow focus
+to a different process. This limits support to X11 clients of the launched
+process on a local display that accept synthetic events.

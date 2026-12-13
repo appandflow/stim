@@ -95,8 +95,8 @@ extension OwnedDevice {
     case .web(let browser):
       return owner.isLocal && browser.running && browser.cdpEndpoint != nil && browser.targetId != nil
     case .macos: return ref.hostedMachine != nil && ref.state != "stopped"
-    case .windows: return ref.isRunning && (ref.hostedMachine != nil || !owner.isLocal)
-    case .remote, .linux: return false
+    case .windows, .linux: return ref.isRunning && (ref.hostedMachine != nil || !owner.isLocal)
+    case .remote: return false
     }
   }
 

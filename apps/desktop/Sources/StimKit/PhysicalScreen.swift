@@ -3,7 +3,7 @@ import Foundation
 /// Stim Desktop's connection to its local stim-server, as a physical device's tile needs it.
 public enum ServerLink: Equatable, Sendable {
   case connecting
-  case open(desktopApi: Int?, capabilities: [String])
+  case open(desktopApi: Int?, capabilities: [String], hostCapabilities: [String] = [])
   /// The server is unreachable or refused Stim Desktop, with why.
   case unavailable(String)
 }
@@ -21,13 +21,13 @@ public enum PhysicalScreen: Equatable, Sendable {
 
   /// `now` decides an expired lease before `stim status` drops the device.
   public init(device: DeviceRef, link: ServerLink, now: Date) {
-    if case .linux = device {
-      self = .message("Live view is unavailable for Linux apps.")
-      return
-    }
-    if case .windows = device {
+    if device.platform == "windows" || device.platform == "linux" {
+      if case .linux = device, case .open(_, _, let host) = link, !host.contains("linux-window") {
+        self = Self.olderServer(showing: "Linux app windows")
+        return
+      }
       guard device.isRunning else {
-        self = .message("Windows app: \(device.state)")
+        self = .message("\(platformName(device.platform)) app: \(device.state)")
         return
       }
       self.init(hostedMacosOn: link)
@@ -53,7 +53,7 @@ public enum PhysicalScreen: Equatable, Sendable {
       switch link {
       case .connecting: self = .message("Connecting to stim-server")
       case .unavailable(let reason): self = .message(reason)
-      case .open(let desktopApi, let capabilities):
+      case .open(let desktopApi, let capabilities, _):
         guard desktopApi == ServerProtocol.desktopApi else {
           self = Self.olderServer(showing: "this simulator's screen")
           return
@@ -83,7 +83,7 @@ public enum PhysicalScreen: Equatable, Sendable {
       self = .message("Connecting to stim-server")
     case .unavailable(let reason):
       self = .message(reason)
-    case .open(let desktopApi, let capabilities):
+    case .open(let desktopApi, let capabilities, _):
       guard desktopApi == ServerProtocol.desktopApi else {
         self = Self.olderServer(showing: "this device's screen")
         return
@@ -103,13 +103,10 @@ public enum PhysicalScreen: Equatable, Sendable {
   /// machine. A remedy would be a command for that machine, so none is offered.
   public init(pairedDevice device: DeviceRef, server: String, link: ServerLink, now: Date) {
     switch device {
-    case .linux:
-      self = .message("Live view is unavailable for Linux apps.")
+    case .linux where !device.isRunning, .windows where !device.isRunning:
+      self = .message("\(platformName(device.platform)) app: \(device.state)")
       return
-    case .windows where !device.isRunning:
-      self = .message("Windows app: \(device.state)")
-      return
-    case .ios, .android, .windows: break
+    case .ios, .android, .windows, .linux: break
     case .macos where device.hostedMachine != nil: break
     default:
       self = .message("Stim Desktop shows this device only on the Mac that runs it.")
@@ -132,8 +129,8 @@ public enum PhysicalScreen: Equatable, Sendable {
       self = .message("Connecting to \(server)")
     case .unavailable(let reason):
       self = .message(reason)
-    case .open(let desktopApi, let capabilities):
-      if desktopApi != ServerProtocol.desktopApi {
+    case .open(let desktopApi, let capabilities, let host):
+      if desktopApi != ServerProtocol.desktopApi || (device.platform == "linux" && !host.contains("linux-window")) {
         self = .message("Update stim-server on \(server) to show this device's screen.")
       } else if device.isPhysical, device.platform == "ios" {
         self = .stream(control: "stim-server shows an iPhone's screen but does not drive it.")
@@ -150,7 +147,7 @@ public enum PhysicalScreen: Equatable, Sendable {
       self = .message("Connecting to stim-server")
     case .unavailable(let reason):
       self = .message(reason)
-    case .open(let desktopApi, let capabilities):
+    case .open(let desktopApi, let capabilities, _):
       guard desktopApi == ServerProtocol.desktopApi else {
         self = Self.olderServer(showing: "this app's window")
         return
@@ -162,9 +159,9 @@ public enum PhysicalScreen: Equatable, Sendable {
   public var canControl: Bool { self == .stream(control: nil) }
 }
 
-/// What a key press sends to a physical device with `input.text`: printable ASCII as typed, and Return, Tab and
+/// What a key press sends to a physical device with `input.text`: printable characters as typed, and Return, Tab and
 /// Delete as the `\n`, `\t` and `\b` the protocol reserves for them. Nil for other keys, which it has no way to send.
-public func physicalInputText(characters: String?, keyCode: UInt16) -> String? {
+public func physicalInputText(characters: String?, keyCode: UInt16, unicode: Bool = false) -> String? {
   switch keyCode {
   case 0x24, 0x4C: return "\n"
   case 0x30: return "\t"
@@ -172,7 +169,9 @@ public func physicalInputText(characters: String?, keyCode: UInt16) -> String? {
   default: break
   }
   guard let characters, !characters.isEmpty,
-    characters.unicodeScalars.allSatisfy({ (32..<127).contains($0.value) })
+    characters.unicodeScalars.allSatisfy({
+      (32..<127).contains($0.value) || (unicode && $0.value >= 160 && !(0xF700...0xF8FF).contains($0.value))
+    })
   else { return nil }
   return characters
 }
@@ -196,12 +195,12 @@ private let chordPhysicalKeys: [UInt16: String] = namedPhysicalKeys.merging([
 /// go with the keys `input.key` names. Nil for a key that has no way to be sent.
 public func physicalKeyInput(
   characters: String?, charactersIgnoringModifiers: String?, keyCode: UInt16, command: Bool, control: Bool,
-  option: Bool, shift: Bool, chords: Bool
+  option: Bool, shift: Bool, chords: Bool, unicode: Bool = false
 ) -> PhysicalKeyInput? {
   let held = [("command", command), ("shift", shift), ("option", option), ("control", control)].filter { $0.1 }.map(\.0)
   if !(command || control || option) {
     if let name = namedPhysicalKeys[keyCode], chords || !shift { return .key(name, modifiers: held) }
-    return physicalInputText(characters: characters, keyCode: keyCode).map { .text($0) }
+    return physicalInputText(characters: characters, keyCode: keyCode, unicode: unicode).map { .text($0) }
   }
   guard chords else { return nil }
   if let name = chordPhysicalKeys[keyCode] { return .key(name, modifiers: held) }

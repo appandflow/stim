@@ -270,6 +270,7 @@ describe('the phone protocol', () => {
         'workspace-diff',
         'macos-window',
         'windows-window',
+        'linux-window',
       ]);
     } finally {
       client.close();
@@ -391,12 +392,13 @@ describe('the phone protocol', () => {
       [SORTING, 'web'],
       [SORTING, 'macos'],
       [SORTING, 'windows'],
+      ['/Users/demo/Developer/notes-app/.worktrees/sync-folders', 'linux'],
     ]) {
       await client.request('frames.subscribe', { workspace, platform, slot: 'default' });
     }
     await vi.waitFor(() => {
       for (const name of ['workspaces', 'machine', 'workspace', 'logs']) expect(client.events(name)).toHaveLength(1);
-      expect(client.events('frame')).toHaveLength(5);
+      expect(client.events('frame')).toHaveLength(6);
     });
     const views = ['workspaces', 'machine', 'workspace'].flatMap((name) => client.events(name));
     expect(client.events('workspace')[0]?.environment).toMatchObject({ path: SEARCH });

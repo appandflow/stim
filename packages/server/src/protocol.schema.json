@@ -4746,7 +4746,8 @@
         "android",
         "web",
         "macos",
-        "windows"
+        "windows",
+        "linux"
       ]
     },
     "VideoCodec": {
@@ -5554,6 +5555,11 @@
     "InputWindowParams": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
+        },
         "session": {
           "type": "string"
         },
@@ -10393,6 +10399,7 @@
         "physical-ios",
         "physical-android",
         "windows-window",
+        "linux-window",
         "macos-window",
         "macos-windows",
         "macos-window-select",

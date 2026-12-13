@@ -122,8 +122,13 @@ process.stdin.on('data', (chunk) => {
   for (let at = lines.indexOf('\\n'); at >= 0; at = lines.indexOf('\\n')) {
     const line = JSON.parse(lines.slice(0, at));
     run.configs.push(line);
-    if (line.input && line.id) message(2, Buffer.from(JSON.stringify({ inputReply: { id: line.id, error: env.FAKE_HELPER_INPUT_ERROR } })));
     if (line.input && env.FAKE_HELPER_INPUTS) appendFileSync(env.FAKE_HELPER_INPUTS, JSON.stringify(line) + '\\n');
+    if (line.input && line.id) {
+      const reply = { id: line.id };
+      if (env.FAKE_HELPER_INPUT_ERROR) reply.error = env.FAKE_HELPER_INPUT_ERROR;
+      else if (line.window === 999) reply.error = 'Unknown window';
+      message(2, Buffer.from(JSON.stringify({ inputReply: reply })));
+    }
     if (line.keyframe) keyframe = true;
     else if (line.recordKeyframe) recordKeyframe = true;
     else if (!line.input) {

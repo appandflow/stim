@@ -2372,10 +2372,6 @@ msgstr "Live Output"
 msgid "Live screen of {label}"
 msgstr "Live screen of {label}"
 
-#: src/lib/workspaces.ts
-msgid "Live view is unavailable for Linux apps."
-msgstr "Live view is unavailable for Linux apps."
-
 #: src/components/replay-bar.tsx
 msgid "Live, device stopped"
 msgstr "Live, device stopped"
@@ -3657,7 +3653,6 @@ msgstr "run stim remote list in a terminal on the computer this phone is paired 
 msgid "running"
 msgstr "running"
 
-#: src/components/device-tile.tsx
 #: src/lib/device-tile.ts
 #: src/lib/home-list.ts
 #: src/lib/home-list.ts

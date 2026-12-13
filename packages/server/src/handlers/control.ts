@@ -9,7 +9,7 @@ import {
 } from './context.ts';
 import { type RequestId, type ErrorCode, MAX_INPUT_TEXT } from '../protocol.ts';
 import type { PairedDevice } from '../registry.ts';
-import { isJsonObject } from '@stim-cli/core/state';
+import { hostedDesktop, isJsonObject } from '@stim-cli/core/state';
 import { parseControlBegin, parseInput, CLIPBOARD_INPUT_COST, take } from '../control.ts';
 
 const clip = (value: unknown) => (typeof value === 'string' ? value.slice(0, AUDIT_FIELD_CHARS) : null);
@@ -51,9 +51,7 @@ export async function beginControl(
   if (host) {
     if (
       parsed.value.physical ||
-      ((parsed.value.platform === 'macos' || parsed.value.platform === 'windows') &&
-        parsed.value.slot !== undefined &&
-        parsed.value.slot !== 'default')
+      (hostedDesktop(parsed.value.platform) && parsed.value.slot !== undefined && parsed.value.slot !== 'default')
     ) {
       return refuseControl(
         'bad-request',
@@ -75,7 +73,7 @@ export async function beginControl(
       {
         workspace: resolved.dir,
         device: { id: session.id, name: session.name },
-        platform: parsed.value.platform as 'ios' | 'android' | 'macos' | 'windows',
+        platform: parsed.value.platform as 'ios' | 'android' | 'macos' | 'windows' | 'linux',
         slot: parsed.value.slot,
       },
     );

@@ -860,37 +860,45 @@ describe('frames.subscribe', () => {
     10_000,
   );
 
-  const ownedWindows = {
-    launchId: 'w1',
-    product: 'Notes',
-    arguments: [],
-    appDir: 'C:/app',
-    executable: 'C:/app/Notes.exe',
-    build: { state: 'ok', startedAt: new Date().toISOString() },
-    state: 'running',
-    app: {
-      pid: 4242,
-      processToken:
-        'upid1.' +
-        Buffer.from(
-          JSON.stringify({
-            version: 1,
-            platform: 'win32',
-            pid: 4242,
-            bootId: null,
-            startTime: '134100000000000000',
-          }),
-        ).toString('base64url'),
-    },
-    supervisor: { pid: 4241, processToken: 'owner' },
+  const ownedDesktop = (platform: 'windows' | 'linux') => {
+    const linux = platform === 'linux';
+    const startTime = linux ? '876543' : '134100000000000000';
+    return {
+      startTime,
+      app: {
+        launchId: 'w1',
+        product: 'Notes',
+        arguments: [],
+        appDir: linux ? '/app' : 'C:/app',
+        executable: linux ? '/app/Notes' : 'C:/app/Notes.exe',
+        build: { state: 'ok', startedAt: new Date().toISOString() },
+        state: 'running',
+        app: {
+          pid: 4242,
+          processToken:
+            'upid1.' +
+            Buffer.from(
+              JSON.stringify({
+                version: 1,
+                platform: linux ? 'linux' : 'win32',
+                pid: 4242,
+                bootId: linux ? '11111111-1111-1111-1111-111111111111:4:1234' : null,
+                startTime,
+              }),
+            ).toString('base64url'),
+        },
+        supervisor: { pid: 4241, processToken: 'owner' },
+      },
+    };
   };
-  test(
-    'dispatches CLI clicks, UTF-8 text and shortcuts to the owned Windows helper',
+  test.each(['windows', 'linux'] as const)(
+    'dispatches CLI clicks, UTF-8 text and shortcuts to the owned %s helper',
     { skip: !fakeTailscale, timeout: 10_000 },
-    async () => {
-      const inputFile = join(root, 'inputs');
+    async (platform) => {
+      const { app } = ownedDesktop(platform);
+      const inputFile = join(root, `inputs-${platform}`);
       await startWithTools(
-        { FAKE_STIM_PAYLOADS: statusWith({ windows: ownedWindows }), FAKE_HELPER_INPUTS: inputFile },
+        { FAKE_STIM_PAYLOADS: statusWith({ [platform]: app }), FAKE_HELPER_INPUTS: inputFile },
         undefined,
         fakeHelper(),
       );
@@ -898,7 +906,7 @@ describe('frames.subscribe', () => {
       const run = await deviceCli(server, workspace);
       const state = workspaceStateFile(workspace);
       mkdirSync(dirname(state), { recursive: true });
-      writeFileSync(state, JSON.stringify({ windows: ownedWindows }));
+      writeFileSync(state, JSON.stringify({ [platform]: app }));
       expect(await run('click', '195', '211', '--button', 'right', '--double')).toHaveProperty('tool', 'click');
       expect(await run('type', 'caf\u00e9')).toHaveProperty('tool', 'type');
       expect(await run('key', 'a', '--modifiers', 'control,shift')).toHaveProperty('tool', 'key');
@@ -916,18 +924,18 @@ describe('frames.subscribe', () => {
       ]);
     },
   );
-  test(
-    'streams the owned Windows client area as JPEG and refuses non-running or foreign targets',
+  test.each(['windows', 'linux'] as const)(
+    'streams the owned %s client area as JPEG and refuses non-running or foreign targets',
     { skip: !fakeTailscale, timeout: 10_000 },
-    async () => {
-      const target = { workspace, platform: 'windows' as const };
+    async (platform) => {
+      const linux = platform === 'linux';
+      const { startTime, app } = ownedDesktop(platform);
+      const target = { workspace, platform };
       for (const invalid of [{ state: 'orphaned' }, { supervisor: undefined }, { host: { machine: 'other' } }]) {
-        expect(typeof ownedDevice(deviceStatus({ windows: { ...ownedWindows, ...invalid } }), target, null)).toBe(
-          'string',
-        );
+        expect(typeof ownedDevice(deviceStatus({ [platform]: { ...app, ...invalid } }), target, null)).toBe('string');
       }
       const port = await startWithTools(
-        { FAKE_STIM_PAYLOADS: statusWith({ windows: ownedWindows }), FAKE_FRAMES: '[]', FAKE_HELPER_INTERVAL_MS: '10' },
+        { FAKE_STIM_PAYLOADS: statusWith({ [platform]: app }), FAKE_FRAMES: '[]', FAKE_HELPER_INTERVAL_MS: '10' },
         undefined,
         fakeHelper(),
       );
@@ -935,7 +943,7 @@ describe('frames.subscribe', () => {
       expect(await client.request('frames.subscribe', { ...target, video: ['h264'] })).toEqual(
         expect.objectContaining({ result: { subscription: 's1' } }),
       );
-      expect(await client.next()).toMatchObject({ event: 'frame', platform: 'windows', mime: 'image/jpeg' });
+      expect(await client.next()).toMatchObject({ event: 'frame', platform, mime: 'image/jpeg' });
       expect(await client.request('control.begin', target)).toMatchObject({ error: { code: 'forbidden' } });
       const driver = await authed(port, true);
       const begun = await driver.request('control.begin', target);
@@ -946,6 +954,12 @@ describe('frames.subscribe', () => {
       const hover = { phase: 'move', x: 0.2, y: 0.4 };
       expect(await driver.request('input.touch', { session, ...hover })).toHaveProperty('result');
       expect(await driver.request('input.key', { session, key: 'return' })).toHaveProperty('result');
+      const text = linux ? 'caf\u00e9' : 'cafe';
+      expect(await driver.request('input.text', { session, text, confirm: true })).toHaveProperty('result');
+      const selection = await driver.request('input.window', { session, window: linux ? 999 : 1, confirm: true });
+      expect(selection).toMatchObject(
+        linux ? { error: { code: 'action-failed', message: 'Unknown window' } } : { result: {} },
+      );
       expect(await driver.request('control.end', { session })).toHaveProperty('result');
       driver.socket.close();
       client.socket.close();
@@ -956,7 +970,7 @@ describe('frames.subscribe', () => {
           expect.objectContaining({ input: 'key', key: 'return', controlSession: expect.any(String) }),
         ]),
       );
-      expect(helperRuns()[0]?.args).toEqual(['windows', '4242', '134100000000000000', 'C:/app/Notes.exe']);
+      expect(helperRuns()[0]?.args).toEqual([platform, '4242', startTime, app.executable]);
     },
   );
 

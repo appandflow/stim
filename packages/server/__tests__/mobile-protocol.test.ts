@@ -389,8 +389,8 @@ test('the wire schema accepts each input request, including a Duo touch revision
     'input.scroll': [{ session, confirm: true, x: 0.25, y: 0.75, deltaX: 0, deltaY: -100 }],
     'input.key': [{ session, confirm: true, key: 'a', modifiers: ['command'] }],
     'input.window': [
-      { session, window: null },
-      { session, window: 1 },
+      { session, confirm: true, window: null },
+      { session, confirm: true, window: 1 },
     ],
     'input.clipboard.set': [{ session, text: 'hello', paste: true }],
     'input.clipboard.get': [{ session }],

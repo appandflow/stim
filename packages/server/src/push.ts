@@ -82,7 +82,12 @@ type PushTarget =
   | { target: 'home' }
   | { target: 'machine' }
   | { target: 'workspace'; path: string }
-  | { target: 'device'; path: string; platform: 'ios' | 'android' | 'web' | 'macos' | 'windows'; slot: string }
+  | {
+      target: 'device';
+      path: string;
+      platform: 'ios' | 'android' | 'web' | 'macos' | 'windows' | 'linux';
+      slot: string;
+    }
   | { target: 'build'; path: string; platform: 'ios' | 'android' }
   | { target: 'url'; path: string; url: string };
 
@@ -107,7 +112,7 @@ export interface ControlConflict {
   workspace: string;
   title: string;
   body: string;
-  platform: 'ios' | 'android' | 'web' | 'macos' | 'windows';
+  platform: 'ios' | 'android' | 'web' | 'macos' | 'windows' | 'linux';
   slot: string;
 }
 

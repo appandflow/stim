@@ -90,7 +90,7 @@ export function parseControlBegin(params: unknown): Parsed<ControlBeginParams> {
     return { code: 'bad-request', message: 'params.workspace must be an environment path from a status payload.' };
   }
   if (!PLATFORMS.includes(platform as Platform)) {
-    return { code: 'bad-request', message: 'params.platform must be ios, android, web, macos or windows.' };
+    return { code: 'bad-request', message: 'params.platform must be ios, android, web, macos, windows or linux.' };
   }
   if (slot !== undefined && (typeof slot !== 'string' || !SLOT_NAME.test(slot))) {
     return { code: 'bad-request', message: 'params.slot must be 1-64 letters, digits, underscores or hyphens.' };
@@ -469,6 +469,7 @@ export function parseInput(
       web: 'A web page',
       macos: 'A native macOS app',
       windows: 'A Windows app',
+      linux: 'A Linux app',
     }[platform];
     return { code: 'bad-request', message: `${device} takes these buttons: ${allowed.join(', ')}.` };
   }
@@ -675,6 +676,7 @@ const DEVICE_NOUN = {
   web: 'web page',
   macos: 'native macOS app',
   windows: 'Windows app',
+  linux: 'Linux app',
 } as const;
 
 function conflictAbout(payload: StatusPayload, target: ControlBeginParams): Omit<ControlConflict, 'body'> {
@@ -1295,7 +1297,12 @@ export class ControlHub {
   ): BusyRefusal | null | undefined {
     const { control } = session;
     const who = participant ?? this.host(session);
-    if (control.device.platform === 'windows' && command.phase === 'move' && !control.grab.holder) return undefined;
+    if (
+      (control.device.platform === 'windows' || control.device.platform === 'linux') &&
+      command.phase === 'move' &&
+      !control.grab.holder
+    )
+      return undefined;
     const verdict = control.grab.admit({ id: who.id, name: who.name, who, session: session.id }, command);
     if (!verdict.admit) {
       return verdict.busy === undefined

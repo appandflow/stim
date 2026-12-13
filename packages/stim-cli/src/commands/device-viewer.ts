@@ -12,7 +12,7 @@ import {
   type Platform,
   type FrameEvent,
 } from '@stim-cli/core/protocol';
-import { hostedDesktop, parseWindowsRecord } from '@stim-cli/core/state';
+import { hostedDesktop, parseLinuxRecord, parseWindowsRecord } from '@stim-cli/core/state';
 import { exitCli, processContext } from '../cli-operation.ts';
 import { CliUsageError, defineOp, type Op } from '../cli/define-op.ts';
 import { parseDeviceSlotOption } from '../devices/device-slots.ts';
@@ -57,6 +57,8 @@ function selectPlatform(workspace: string, slot: string, requested?: string): Pl
   if (slot === 'default') {
     const windows = parseWindowsRecord(state?.windows);
     if (windows?.host || windows?.app) available.push('windows');
+    const linux = parseLinuxRecord(state?.linux);
+    if (linux?.host || linux?.app) available.push('linux');
     if (liveWebRecord(readWebRecord(workspace))) available.push('web');
   }
   const chosen = requested === undefined ? available : available.filter((p) => p === requested);
@@ -124,7 +126,7 @@ async function run(options: { platform?: string; slot?: string; json?: boolean }
     const platform = selectPlatform(workspace, slot, options.platform);
     const target = { workspace, platform, slot };
     if (!hostedDesktop(platform) && (action.tool === 'scroll' || (action.tool === 'click' && action.button !== 'left')))
-      throw new CliUsageError('Scrolling and secondary mouse buttons require a Windows or macOS app.');
+      throw new CliUsageError('Scrolling and secondary mouse buttons require a Windows, Linux or macOS app.');
     const result = await withViewer(target, async (viewer, frame) => {
       if (action.tool === 'screenshot')
         return screenshot(frame, action.path === undefined ? undefined : resolve(cwd, action.path));

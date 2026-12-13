@@ -11,12 +11,12 @@
 [*] declare class StimError extends Error { @@2p remedy?: string | null;
 [*] declare const ACTIVITY_RECENCY_BASES: readonly ["agent-action", "device-log", "metro-bundle", "workspace-use", "supervisor-start", "page-log", "viewer"];
 [*] declare const GRADLE_DAEMONS_KIND;
-[*] declare const HOST_CAPABILITIES: readonly ["physical-ios", "physical-android", "windows-window", "macos-window", "macos-windows", "macos-window-select", "macos-window-control", "macos-keyboard-extended", "duo-frames", "native-xcode-build", "native-xcode-toolchain"];
+[*] declare const HOST_CAPABILITIES: readonly ["physical-ios", "physical-android", "windows-window", "linux-window", "macos-window", "macos-windows", "macos-window-select", "macos-window-control", "macos-keyboard-extended", "duo-frames", "native-xcode-build", "native-xcode-toolchain"];
 [*] declare const LOG_LEVELS: readonly ["debug", "info", "warn", "error", "fatal"];
 [*] declare const LOG_SOURCES: readonly ["metro", "client", "device", "build", "agent", "maintenance", "placement"];
 [*] declare const PLACEMENT_DECISIONS: readonly ["here", "offloaded", "fell-back"];
 [*] declare const RUN_OP_WIRE: 1;
-[*] declare const STIM_API_VERSION: 6;
+[*] declare const STIM_API_VERSION: 7;
 [*] declare const WATCHMAN_KIND;
 [*] declare const WEB_PAGE_STATES: readonly ["loading", "loaded", "failed"];
 [*] declare const WEB_VIEWPORTS: readonly ["desktop", "phone"];

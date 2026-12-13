@@ -237,7 +237,11 @@ to end the session before changing hosts.
 
 Stim Desktop can preview the Linux build configuration and placement, build and
 run the app, and stop the workspace. Desktop and Mobile show the app's status,
-host, build history and logs. Linux apps have no live view or input controls.
+host, build history, logs and live preview. Choose **Control** in Desktop to
+click, scroll, type or switch between the app's windows. A paired Desktop
+needs control access. Mobile is read-only. Linux windows have no recording
+or replay. See [Linux worker setup](./remote-machines.md#linux-apps) for X11
+and build requirements.
 
 ### `reload`
 

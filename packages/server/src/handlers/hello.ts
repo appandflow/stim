@@ -157,7 +157,9 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
     host: {
       owner: ctx.options.owner ?? (ctx.options.service?.label ? 'service' : 'cli'),
       capabilities:
-        ctx.deviceHostPlatform === 'darwin' ? [...HOST_CAPABILITIES] : ['physical-android', 'windows-window'],
+        ctx.deviceHostPlatform === 'darwin'
+          ? [...HOST_CAPABILITIES]
+          : ['physical-android', 'windows-window', 'linux-window'],
       app: host ?? null,
     },
     protocol: PROTOCOL_VERSION,

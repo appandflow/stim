@@ -107,7 +107,7 @@ if(input.mode === 'count') {
 }
 const home = process.env.STIM_HOME;
 const iosDevice = {udid:'12345678-1234-1234-1234-123456789abc',name:'stim-hosted',deviceTypeId:'iphone',runtimeId:'ios',deviceType:'iPhone',runtime:'27.1',architecture:'arm64'};
-const device = input.platform === 'windows' ? {architecture:'x64',windowsVersion:'10.0.26100',appSlot:input.appSlot} : input.platform === 'macos' ? {architecture:'arm64',macosVersion:'27.0',appSlot:input.appSlot} : input.platform === 'android' ? {avdName:'stim-hosted-'+input.session,serial:'emulator-'+input.consolePort,consolePort:input.consolePort,systemImage:'system-images;android-30;google_apis;arm64-v8a',deviceProfile:'pixel_6',architecture:'arm64-v8a'} : iosDevice;
+const device = input.platform === 'linux' ? {architecture:'x64',linuxRelease:'6.8.0',appSlot:input.appSlot} : input.platform === 'windows' ? {architecture:'x64',windowsVersion:'10.0.26100',appSlot:input.appSlot} : input.platform === 'macos' ? {architecture:'arm64',macosVersion:'27.0',appSlot:input.appSlot} : input.platform === 'android' ? {avdName:'stim-hosted-'+input.session,serial:'emulator-'+input.consolePort,consolePort:input.consolePort,systemImage:'system-images;android-30;google_apis;arm64-v8a',deviceProfile:'pixel_6',architecture:'arm64-v8a'} : iosDevice;
 const out = value => process.stdout.write(JSON.stringify(value));
 appendFileSync(join(home,'modes'),input.mode+'\\n');
 if(input.mode === 'inspect') {
@@ -140,7 +140,7 @@ if(input.mode === 'inspect') {
   }
   else {
     writeFileSync(join(home,'hosted-device.json'),JSON.stringify(device));
-    if(input.platform !== 'windows' && input.platform !== 'macos') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:input.platform==='android'?[]:[device.udid],android:input.platform==='android'?[device.avdName]:[],web:[]}));
+    if(!['windows','linux','macos'].includes(input.platform)) writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:input.platform==='android'?[]:[device.udid],android:input.platform==='android'?[device.avdName]:[],web:[]}));
     if(input.deviceType === 'descendant') {
       spawn(process.execPath,['--input-type=module','-e',
         "import {writeFileSync} from 'node:fs'; process.on('SIGTERM',()=>{}); writeFileSync(process.env.STIM_HOME+'/descendant',String(process.pid)); setInterval(()=>{},1000);"
@@ -217,7 +217,7 @@ if(input.mode === 'inspect') {
   const stored=JSON.parse(readFileSync(join(home,'hosted-device.json'),'utf8'));
   if(input.deviceType === 'delayed-stop') while(!existsSync(join(home,'release-stop'))) await new Promise(resolve=>setTimeout(resolve,20));
   if(input.deviceType === 'fail-stop') throw new Error('retirement failed');
-  if(input.platform !== 'windows' && input.platform !== 'macos' && input.deviceType !== 'uncertain-stop' && input.deviceType !== 'wrong-stop') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:[],android:[],web:[]}));
+  if(!['windows','linux','macos'].includes(input.platform) && input.deviceType !== 'uncertain-stop' && input.deviceType !== 'wrong-stop') writeFileSync(join(home,'created-devices.json'),JSON.stringify({version:1,ios:[],android:[],web:[]}));
   out({state:input.deviceType === 'uncertain-stop'?'unknown':'stopped',device:input.deviceType === 'wrong-stop'?{...stored,udid:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}:stored});
 }
 `;
@@ -1457,14 +1457,16 @@ function appOffer(session: string, attempt = 'app-first', platform = 'ios') {
   const files = [
     {
       path:
-        platform === 'windows'
-          ? 'Fixture.exe'
-          : platform === 'android'
-            ? 'App.apk'
-            : platform === 'macos'
-              ? 'Contents/Info.plist'
-              : 'Info.plist',
-      kind: 'file',
+        platform === 'linux'
+          ? 'Fixture'
+          : platform === 'windows'
+            ? 'Fixture.exe'
+            : platform === 'android'
+              ? 'App.apk'
+              : platform === 'macos'
+                ? 'Contents/Info.plist'
+                : 'Info.plist',
+      kind: platform === 'linux' ? 'exec' : 'file',
       size: content.length,
       sha256,
     },
@@ -1480,6 +1482,7 @@ function appOffer(session: string, attempt = 'app-first', platform = 'ios') {
       attempt,
       bundleId: 'dev.stim.fixture',
       mode: 'release',
+      ...(platform === 'linux' ? { linuxExecutable: 'Fixture' } : {}),
       ...(platform === 'windows' ? { windowsExecutable: 'Fixture.exe' } : {}),
       manifest: { size: manifest.length, sha256: createHash('sha256').update(manifest).digest('hex') },
     },
@@ -1683,37 +1686,40 @@ async function installApp(platform: string, access?: AgentAccess) {
   return { id: first.id, params: app.params };
 }
 
-test('a Windows viewer must belong to the client and installed executable of this slot', async () => {
-  const { id, params } = await installApp('windows');
-  const workerHome = join(deviceHostArea(id), 'home');
-  const runRoot = join(workerHome, 'windows-app');
-  mkdirSync(runRoot, { recursive: true });
-  const workspace = join(workerHome, 'workspaces', workspaceName(realpathSync(runRoot)));
-  mkdirSync(workspace, { recursive: true });
-  const appDir = join(realpathSync(join(deviceHostArea(id), 'apps')), params.attempt, 'App.app');
-  mkdirSync(appDir, { recursive: true });
-  const identity = { pid: process.pid, processToken: processIdentity.captureProcessToken(process.pid) };
-  const record = (name: string) => {
-    const executable = join(appDir, name);
-    writeFileSync(executable, 'fixture');
-    const windows = {
-      launchId: params.attempt,
-      product: 'Fixture',
-      arguments: [],
-      appDir,
-      executable,
-      build: { state: 'ok', startedAt: new Date().toISOString() },
-      app: identity,
-      supervisor: identity,
+test.each(['windows', 'linux'])(
+  'a %s viewer must belong to the client and installed executable of this slot',
+  async (platform) => {
+    const { id, params } = await installApp(platform);
+    const workerHome = join(deviceHostArea(id), 'home');
+    const runRoot = join(workerHome, platform + '-app');
+    mkdirSync(runRoot, { recursive: true });
+    const workspace = join(workerHome, 'workspaces', workspaceName(realpathSync(runRoot)));
+    mkdirSync(workspace, { recursive: true });
+    const appDir = join(realpathSync(join(deviceHostArea(id), 'apps')), params.attempt, 'App.app');
+    mkdirSync(appDir, { recursive: true });
+    const identity = { pid: process.pid, processToken: processIdentity.captureProcessToken(process.pid) };
+    const record = (name: string) => {
+      const executable = join(appDir, name);
+      writeFileSync(executable, 'fixture');
+      const app = {
+        launchId: params.attempt,
+        product: 'Fixture',
+        arguments: [],
+        appDir,
+        executable,
+        build: { state: 'ok', startedAt: new Date().toISOString() },
+        app: identity,
+        supervisor: identity,
+      };
+      writeFileSync(join(workspace, 'state.json'), JSON.stringify({ [platform]: app }));
     };
-    writeFileSync(join(workspace, 'state.json'), JSON.stringify({ windows }));
-  };
-  record('Fixture.exe');
-  expect(host.viewTarget('client', id)).toMatchObject({ platform: 'windows', app: { app: identity } });
-  expect(() => host.viewTarget('other', id)).toThrow('Only a ready session');
-  record('Other.exe');
-  expect(() => host.viewTarget('client', id)).toThrow('does not belong');
-});
+    record(platform === 'linux' ? 'Fixture' : 'Fixture.exe');
+    expect(host.viewTarget('client', id)).toMatchObject({ platform, app: { app: identity } });
+    expect(() => host.viewTarget('other', id)).toThrow('Only a ready session');
+    record('Other.exe');
+    expect(() => host.viewTarget('client', id)).toThrow('does not belong');
+  },
+);
 
 test('a Windows app owns a desktop slot until stop and admits only Windows deliveries', async () => {
   const { id } = await installApp('windows');

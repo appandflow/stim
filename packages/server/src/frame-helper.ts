@@ -9,7 +9,7 @@ import {
   setClaimChild,
   type ClaimHandle,
 } from '@stim-cli/core/ownership-claim';
-import { captureProcessIdentity, unlessChildExits, windowsCreationTime } from '@stim-cli/core/process-identity';
+import { captureProcessIdentity, unlessChildExits, appStartTime } from '@stim-cli/core/process-identity';
 import { isJsonObject } from '@stim-cli/core/state';
 import { defaultAndroidSdkRoot } from '@stim-cli/core/toolchain';
 import type { Device, Frame, FrameListener, Posture } from './frames.ts';
@@ -86,9 +86,14 @@ export function adbPath(env: NodeJS.ProcessEnv): string {
 }
 
 function helperArgs(device: Device, env: NodeJS.ProcessEnv): string[] {
-  if (device.platform === 'windows') {
+  if (device.platform === 'windows' || device.platform === 'linux') {
     const { app, executable } = device.app;
-    return ['windows', String(app.pid), windowsCreationTime(app) ?? '', executable];
+    return [
+      device.platform,
+      String(app.pid),
+      appStartTime(device.platform === 'linux' ? 'linux' : 'win32', app) ?? '',
+      executable,
+    ];
   }
   if (device.platform === 'macos') return ['macos', JSON.stringify(device.app)];
   if (device.platform === 'web') return ['web', device.endpoint, String(device.pid), device.targetId];
@@ -169,7 +174,7 @@ export async function simulatorOptions(
 }
 
 /**
- * Compiles the `stim-frames` helper from the Swift sources shipped in `dist/stim-frames/` into
+ * Compiles the `stim-frames` helper from the native sources shipped in `dist/stim-frames/` into
  * `$STIM_HOME/server/helpers/`, named by a hash of the sources and the compiler version. Resolves to the
  * helper's path, or rejects with the reason it cannot be built.
  */
@@ -207,7 +212,26 @@ export async function buildFrameHelper(
       },
     });
   }
-  if (process.platform !== 'darwin') throw new Error('stim-frames requires macOS or Windows.');
+  if (process.platform === 'linux') {
+    const source = join(sourcesDir, 'LinuxFrames.c');
+    const version = await run('cc', ['--version'], env, VERSION_TIMEOUT_MS, signal);
+    return compiledHelper({
+      dir: join(serverDir(), 'helpers'),
+      name: 'stim-frames',
+      inputs: [source],
+      version,
+      compile: async (output) => {
+        await run(
+          'cc',
+          ['-std=c11', '-O2', '-o', output, source, '-lX11', '-lXcomposite', '-lXRes', '-ljpeg', '-ljson-c'],
+          env,
+          BUILD_TIMEOUT_MS,
+          signal,
+        );
+      },
+    });
+  }
+  if (process.platform !== 'darwin') throw new Error('stim-frames requires macOS, Windows or Linux.');
   const sources = readdirSync(sourcesDir)
     .filter((name) => name.endsWith('.swift'))
     .toSorted()

@@ -5,6 +5,7 @@ export const NATIVE_ASSETS = {
   stimHost: ['stim-host.c', 'helper-service.m', 'Info.plist'],
   stimFramesHelper: [
     'WindowsFrames.cs',
+    'LinuxFrames.c',
     'main.swift',
     'VideoEncoder.swift',
     'PhoneSource.swift',
