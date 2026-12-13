@@ -50,8 +50,9 @@ export interface ProcessOperation {
   context: StimContext;
   /**
    * Cancel the operation as `interrupt` would. A matching `stim stop` request can defer one SIGINT while a
-   * fingerprint fence is open. Otherwise a second cancel skips an active managed compiler's grace period
-   * and lets its cleanup finish, or ends the process at once, as does an undrained first cancel.
+   * fingerprint fence is open. Otherwise a repeated cancel cuts short an active managed compiler's grace period once
+   * so its cleanup can finish, and any further cancel (or a second cancel with no active compiler escalation) ends
+   * the process at once, as does an undrained first cancel.
    */
   cancel(interrupt: Interrupt): void;
   /** The exit code a received interrupt asks for, or null. */
@@ -100,6 +101,8 @@ export function processOperation(
     if (state.handled) return exitNow(EXIT_CODES[interrupt]);
     operation.dispose();
     process.kill(process.pid, interrupt);
+    // A signal with no default action left to run (another listener took it) would otherwise leave the process parked.
+    exitNow(EXIT_CODES[interrupt]);
   };
   state.resumeExit = () => {
     if (!received || state.draining) return false;
@@ -117,7 +120,8 @@ export function processOperation(
     cancel(interrupt) {
       if (received) {
         if (handleStopInterrupt(interrupt)) return;
-        if (state.compilerEscalation) return state.compilerEscalation.abort();
+        if (state.compilerEscalation && !state.compilerEscalation.signal.aborted)
+          return state.compilerEscalation.abort();
         return exitNow(EXIT_CODES[received]);
       }
       received = interrupt;

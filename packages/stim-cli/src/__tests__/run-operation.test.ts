@@ -95,6 +95,91 @@ it.each([false, true])(
   },
 );
 
+it.each([
+  ['SIGTERM', 143],
+  ['SIGINT', 130],
+  ['SIGHUP', 129],
+] as const)(
+  'a second %s inside a fingerprint fence skips the managed compiler grace period once, and a third exits at once',
+  async (interrupt, expectedCode) => {
+    const operation = processOperation(dir, { hangup: true });
+    const exit = vi.spyOn(process, 'exit').mockImplementation(asProcessExit(() => {}));
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const escalation = new AbortController();
+    const abort = vi.spyOn(escalation, 'abort');
+    try {
+      await withNativeBuildRun(
+        operation.context,
+        dir,
+        { command: 'ios' },
+        () =>
+          withFingerprintOwnership(operation.context, dir, async () => {
+            const state = operationState(operation.context);
+            state.compilerEscalation = escalation;
+            try {
+              operation.cancel(interrupt);
+              expect(abort).not.toHaveBeenCalled();
+              expect(exit).not.toHaveBeenCalled();
+              operation.cancel(interrupt);
+              expect(abort).toHaveBeenCalledOnce();
+              expect(exit).not.toHaveBeenCalled();
+              operation.cancel(interrupt);
+              expect(abort).toHaveBeenCalledOnce();
+              expect(exit).toHaveBeenCalledExactlyOnceWith(expectedCode);
+            } finally {
+              state.draining = true;
+            }
+          }),
+        { write: () => {} },
+      );
+    } finally {
+      exit.mockRestore();
+      kill.mockRestore();
+    }
+  },
+);
+
+it.each([
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+] as const)(
+  'a fence that takes the native-run lock itself holds the first %s and exits on the second when no compiler escalation is active',
+  async (interrupt, expectedCode) => {
+    const operation = processOperation(dir, { hangup: true });
+    const exit = vi.spyOn(process, 'exit').mockImplementation(asProcessExit(() => {}));
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    try {
+      await withFingerprintOwnership(operation.context, dir, async () => {
+        try {
+          operation.cancel(interrupt);
+          expect(exit).not.toHaveBeenCalled();
+          operation.cancel(interrupt);
+          expect(exit).toHaveBeenCalledExactlyOnceWith(expectedCode);
+        } finally {
+          operationState(operation.context).draining = true;
+        }
+      });
+    } finally {
+      exit.mockRestore();
+      kill.mockRestore();
+    }
+  },
+);
+
+it('a signal ends the process at once when another listener swallows the default action', () => {
+  const operation = processOperation(dir);
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+  const exit = vi.spyOn(process, 'exit').mockImplementation(asProcessExit(() => {}));
+  try {
+    operation.cancel('SIGTERM');
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGTERM');
+    expect(exit).toHaveBeenCalledExactlyOnceWith(143);
+  } finally {
+    exit.mockRestore();
+    kill.mockRestore();
+  }
+});
+
 it.runIf(process.platform !== 'win32')('a hangup runs the exit cleanups, then ends the process with SIGHUP', () => {
   const operation = processOperation(dir);
   const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
