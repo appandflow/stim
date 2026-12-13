@@ -34,9 +34,9 @@ import {
   SETTING_SHAPE_REMEDY,
 } from '../workspace/settings.ts';
 import { recordWorkspaceUseAsync, writeWorkspaceStateAsync } from '../workspace/workspace-state.ts';
-import { windowsHost, placeHostedWindows } from '../device-host/hosted-windows.ts';
+import { desktopHost, placeHostedDesktop } from '../device-host/hosted-desktop.ts';
 import { launchWindowsApp } from '../windows/launch.ts';
-import { offloadWindows } from '../windows/offload.ts';
+import { offloadDesktop } from '../offload/desktop.ts';
 import { planWindows, refuseWindowsDeviceBackend, windowsRemote } from '../windows/plan.ts';
 import { runWindowsBuildStep } from '../windows/build-step.ts';
 import { requiredWindowsRecord, windowsDir, windowsProcess } from '../windows/state.ts';
@@ -84,7 +84,7 @@ async function buildAndStageWindowsApp({
   try {
     const writer = createNdjsonWriter(buildLogFile, { maxBytes: LOG_ROTATE_BYTES });
     try {
-      const staged = await offloadWindows(root, plan, appDir, build, writer, progress, note, signal);
+      const staged = await offloadDesktop('windows', root, plan, appDir, build, writer, progress, note, signal);
       if (staged) record.executable = staged;
       else {
         slot = await acquireBuildSlot({
@@ -232,7 +232,7 @@ export async function runWindows(
         'windows-launch',
         async () => {
           const previous = requiredWindowsRecord(root);
-          const machine = await windowsHost(root, remote, selected.selected, buildSignal, previous?.host);
+          const machine = await desktopHost('windows', root, remote, selected.selected, buildSignal, previous?.host);
           checkWindowsHost(previous?.host?.machine, machine);
           await stopWindowsAppHeld(root, context);
           await withConfigLockAsync(() => upsertProject(root, {}));
@@ -285,7 +285,7 @@ export async function runWindows(
           note(phaseLine('Launching', plan.product));
           progress.step('launch');
           const registered = machine
-            ? await placeHostedWindows(root, machine, record, buildSignal, note)
+            ? await placeHostedDesktop('windows', root, machine, record, buildSignal, note)
             : await launchWindowsApp(context, root, record);
           try {
             recordBuildPhase(root, 'windows', startedAt, 'launch', progress.durations().launch ?? 0);

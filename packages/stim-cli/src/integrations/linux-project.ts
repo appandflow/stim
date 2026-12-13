@@ -39,6 +39,7 @@ export interface CargoTargetSpec {
 export interface LinuxAppPlan {
   product: string;
   configuration: LinuxBuildConfiguration;
+  customCommand?: string;
   configureCommand?: string[];
   buildCommand: string[];
   executable: string;
@@ -1121,6 +1122,7 @@ export function resolveLinuxAppPlan(
     return {
       product,
       configuration,
+      customCommand: linux.buildCommand,
       buildCommand: splitCommandLine(linux.buildCommand),
       executable,
       arguments: args,

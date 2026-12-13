@@ -117,8 +117,8 @@ export function stopMacosApp(root: string, operation?: StimContext): Promise<boo
     operation?.signal.throwIfAborted();
     const record = requiredMacosRecord(root);
     if (!record?.host) return stopMacosAppHeld(root, operation);
-    const { stopHostedMacos } = await import('../device-host/hosted-macos.ts');
-    await stopHostedMacos(root, record.host, operation?.signal);
+    const { stopHostedDesktop } = await import('../device-host/hosted-macos.ts');
+    await stopHostedDesktop('macos', root, record.host, operation?.signal);
     operation?.signal.throwIfAborted();
     const { host: _host, hostLaunched: _launched, ...stopped } = record;
     await withWorkspaceStateLockAsync(

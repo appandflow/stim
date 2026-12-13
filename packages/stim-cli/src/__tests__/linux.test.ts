@@ -764,7 +764,7 @@ describe('stageLinuxApp', () => {
 });
 
 describe('planLinux and runLinux refusals', () => {
-  test('planLinux resolves cross-platform plan and refuses remote-only, named remote builds, and eas/proxy', async () => {
+  test('planLinux resolves Linux placement settings, honors overrides and refuses unsupported backends', async () => {
     writeFileSync(
       join(root, '.stim.json'),
       JSON.stringify({
@@ -790,9 +790,23 @@ describe('planLinux and runLinux refusals', () => {
       remote: null,
     });
 
-    await expect(planLinux(ctx, root, undefined, 'remote-only', 'Debug')).rejects.toThrow(/remote-only never builds/);
-    await expect(runLinux(ctx, root, () => {}, undefined, 'remote-only')).rejects.toThrow(/remote-only never builds/);
-    await expect(runLinux(ctx, root, () => {}, 'ubuntu-vm')).rejects.toThrow(/Hosted Linux execution.*not yet enabled/);
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({
+        linux: {
+          buildCommand: 'cargo build',
+          executable: 'target/debug/demo',
+          remote: 'remote-only',
+          remoteBuild: 'remote',
+        },
+      }),
+    );
+    await expect(planLinux(ctx, root)).resolves.toMatchObject({ buildMachine: 'remote', remote: 'remote-only' });
+    await expect(planLinux(ctx, root, 'auto', 'remote-only')).resolves.toMatchObject({
+      buildMachine: 'remote-only',
+      remote: 'auto',
+    });
+    await expect(planLinux(ctx, root, 'proxy')).rejects.toThrow(/no proxy backend/);
     await expect(runLinux(ctx, root, () => {}, 'eas')).rejects.toThrow(/no eas backend/);
 
     const childGit = join(root, 'child-checkout');

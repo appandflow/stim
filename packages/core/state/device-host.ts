@@ -19,9 +19,15 @@ import {
   type HostedWindowsChoice,
   type HostedWindowsState,
 } from './hosted-windows.ts';
-export type HostedDevicePlatform = 'ios' | 'android' | 'macos' | 'windows';
-export function hostedDesktop(platform: unknown): platform is 'macos' | 'windows' {
-  return platform === 'macos' || platform === 'windows';
+import {
+  parseHostedLinuxChoice,
+  parseHostedLinuxDevice,
+  type HostedLinuxChoice,
+  type HostedLinuxState,
+} from './hosted-linux.ts';
+export type HostedDevicePlatform = 'ios' | 'android' | 'macos' | 'windows' | 'linux';
+export function hostedDesktop(platform: unknown): platform is 'macos' | 'windows' | 'linux' {
+  return platform === 'macos' || platform === 'windows' || platform === 'linux';
 }
 
 /** Deadlines stim-server gives each hosted worker run. Clients derive their waits from these. */
@@ -102,7 +108,12 @@ export interface HostedAndroidDevice extends HostedAndroidChoice {
   consolePort: number;
 }
 
-export type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice | HostedWindowsState;
+export type HostedDevice =
+  | HostedIosDevice
+  | HostedAndroidDevice
+  | HostedMacosDevice
+  | HostedWindowsState
+  | HostedLinuxState;
 
 export interface HostedDeviceSelectors {
   /**
@@ -167,6 +178,14 @@ export interface HostedWindowsDeviceOfferRequest {
   deviceProfile?: never;
 }
 
+export interface HostedLinuxDeviceOfferRequest {
+  platform: 'linux';
+  deviceType?: never;
+  runtime?: never;
+  systemImage?: never;
+  deviceProfile?: never;
+}
+
 export interface HostedMacosDeviceOfferRequest {
   platform: 'macos';
   deviceType?: never;
@@ -180,7 +199,8 @@ export type HostedDeviceOfferRequest =
   | HostedIosDeviceOfferRequest
   | HostedAndroidDeviceOfferRequest
   | HostedMacosDeviceOfferRequest
-  | HostedWindowsDeviceOfferRequest;
+  | HostedWindowsDeviceOfferRequest
+  | HostedLinuxDeviceOfferRequest;
 
 export type HostedNativeOffer = {
   resources: {
@@ -218,6 +238,7 @@ export type HostedNativeOffer = {
       installImage?: string;
     }
   | { platform: 'windows'; choice: HostedWindowsChoice | null }
+  | { platform: 'linux'; choice: HostedLinuxChoice | null }
   | { platform: 'macos'; choice: HostedMacosChoice | null }
 );
 
@@ -282,7 +303,8 @@ export type HostedDeviceRequest =
   | HostedIosDeviceRequest
   | HostedAndroidDeviceRequest
   | HostedMacosDeviceRequest
-  | (HostedDeviceRequestBase & HostedWindowsDeviceOfferRequest);
+  | (HostedDeviceRequestBase & HostedWindowsDeviceOfferRequest)
+  | (HostedDeviceRequestBase & HostedLinuxDeviceOfferRequest);
 
 export type HostedDevicePhase = 'preparing' | 'ready' | 'stopping' | 'stopped' | 'unknown';
 
@@ -432,7 +454,9 @@ export function parseHostedPlatformDevice(value: unknown, platform: HostedDevice
       ? parseHostedAndroidDevice(value)
       : platform === 'windows'
         ? parseHostedWindowsDevice(value)
-        : parseHostedMacosDevice(value);
+        : platform === 'linux'
+          ? parseHostedLinuxDevice(value)
+          : parseHostedMacosDevice(value);
 }
 
 export function hostedDeviceId(device: HostedDevice): string {
@@ -440,9 +464,11 @@ export function hostedDeviceId(device: HostedDevice): string {
     ? device.udid
     : 'avdName' in device
       ? device.avdName
-      : 'windowsVersion' in device
-        ? `windows-${device.appSlot}`
-        : `macos-${device.appSlot}`;
+      : 'linuxRelease' in device
+        ? `linux-${device.appSlot}`
+        : 'windowsVersion' in device
+          ? `windows-${device.appSlot}`
+          : `macos-${device.appSlot}`;
 }
 
 export function parseHostedRequest(value: unknown): HostedDeviceRequest | null {
@@ -552,7 +578,7 @@ export function parseHostedNativeOffer(value: unknown): HostedNativeOffer | null
       resources.memoryPressure !== 'critical')
   )
     return null;
-  let choice: HostedIosChoice | HostedAndroidChoice | HostedMacosChoice | HostedWindowsChoice | null = null;
+  let choice: HostedNativeOffer['choice'] = null;
   if (value.choice !== null) {
     if (value.platform === 'ios') {
       const parsed = parseHostedChoice(value.choice);
@@ -566,6 +592,9 @@ export function parseHostedNativeOffer(value: unknown): HostedNativeOffer | null
       };
     } else if (value.platform === 'windows') {
       choice = parseHostedWindowsChoice(value.choice);
+      if (!choice) return null;
+    } else if (value.platform === 'linux') {
+      choice = parseHostedLinuxChoice(value.choice);
       if (!choice) return null;
     } else if (value.platform === 'macos') {
       choice = parseHostedMacosChoice(value.choice);
@@ -650,7 +679,7 @@ export function readHostedSessions(): HostedDeviceSession[] {
       (entry.device !== null && !parseHostedPlatformDevice(entry.device, entry.platform as HostedDevicePlatform)) ||
       (hostedDesktop(entry.platform) &&
         entry.device !== null &&
-        (entry.device as HostedMacosDevice | HostedWindowsState).appSlot !== entry.appSlot) ||
+        (entry.device as HostedMacosDevice | HostedWindowsState | HostedLinuxState).appSlot !== entry.appSlot) ||
       (entry.platform === 'android' &&
         entry.device !== null &&
         (entry.device as HostedAndroidDevice).consolePort !== entry.consolePort) ||
@@ -704,6 +733,7 @@ export function readHostedSessions(): HostedDeviceSession[] {
 export function readHostedDevice(home: string): HostedIosDevice;
 export function readHostedDevice(home: string, platform: 'android'): HostedAndroidDevice;
 export function readHostedDevice(home: string, platform: 'windows'): HostedWindowsState;
+export function readHostedDevice(home: string, platform: 'linux'): HostedLinuxState;
 export function readHostedDevice(home: string, platform: 'macos'): HostedMacosDevice;
 export function readHostedDevice(home: string, platform: HostedDevicePlatform): HostedDevice;
 export function readHostedDevice(home: string, platform: HostedDevicePlatform = 'ios'): HostedDevice {

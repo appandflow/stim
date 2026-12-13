@@ -6,7 +6,7 @@ import { readHostMemoryPressure } from '../host-memory.ts';
 import { countLiveOwnedDevicesByPlatform, type DeviceCountExclusion } from '../engine/device-capacity.ts';
 import { selectHostedIosDevice } from './worker.ts';
 import { offerHostedAndroidDevice } from './android.ts';
-import { selectHostedWindows } from './windows.ts';
+import { selectHostedWindows, selectHostedLinux } from './desktop.ts';
 import { selectHostedMacos } from './macos.ts';
 
 export async function inspectHostedDevice(
@@ -31,6 +31,8 @@ export async function inspectHostedDevice(
   try {
     if (request.platform === 'windows')
       return { platform: 'windows', choice: selectHostedWindows(), resources, declined: null };
+    if (request.platform === 'linux')
+      return { platform: 'linux', choice: selectHostedLinux(), resources, declined: null };
     if (process.platform !== 'darwin') throw new Error('Hosted device sessions require a Mac.');
     const memoryRefusal = hostedMemoryRefusal(resources.memoryPressure);
     if (memoryRefusal) throw new Error(memoryRefusal);

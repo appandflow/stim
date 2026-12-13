@@ -10,7 +10,7 @@
 ## Hosting does not transfer workspace ownership
 
 `device-host` approval is separate from read, control and
-build, and permits the client's native app code in its own hosted simulator, emulator or macOS app session.
+build, and permits the client's native app code in its own hosted simulator, emulator or desktop app session (macOS, Windows or Linux).
 A person on the worker approves it by running `stim setup` there with
 the requesting machine's setup ticket: the key holding one ticket, once per
 capability, until one expiry, with a per-grant Y/n confirmation (Enter approves) in a terminal (`--yes`
@@ -35,7 +35,7 @@ session lifetime. Server close leaves a ready iOS or Android session ready
 and its device booted when no native work is in flight, and the next server
 resumes it only after taking its exclusive claim (a live child keeps it held)
 and the worker's `resume` verifies the exact ledger-owned, recorded, running
-device; anything unproven takes the stop path, and macOS apps always do. Serialize hosted admission, including unresolved sessions;
+device; anything unproven takes the stop path, and desktop apps always do. Serialize hosted admission, including unresolved sessions;
 ordinary local producers do not participate, so it is not a machine-wide hard
 capacity guarantee. Reconnect to the recorded attempt/session after a lost
 reply. Unknown creation, journal, owner or shutdown state refuses replacement;

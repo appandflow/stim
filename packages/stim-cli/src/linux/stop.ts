@@ -74,6 +74,15 @@ export async function stopLinuxProcesses(
 export async function stopLinuxAppHeld(root: string, operation?: StimContext): Promise<boolean> {
   operation?.signal.throwIfAborted();
   const record = requiredLinuxRecord(root);
+  if (record?.host) {
+    const { stopHostedDesktop } = await import('../device-host/hosted-macos.ts');
+    await stopHostedDesktop('linux', root, record.host, operation?.signal);
+    const { writeWorkspaceStateAsync } = await import('../workspace/workspace-state.ts');
+    await writeWorkspaceStateAsync(root, {
+      linux: { ...record, host: undefined, hostLaunched: undefined, supervisor: undefined },
+    });
+    return true;
+  }
   if (record?.supervisor && record.supervisor.pid !== record.app?.pid) {
     await stopLinuxProcesses([record.supervisor], LINUX_SUPERVISOR_EXIT_MS, operation);
   }

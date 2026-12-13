@@ -97,7 +97,7 @@ export function configuredMachines(): string[] | null {
 
 /**
  * The `remote.machines` entries this machine asked for device-host access, in setting order, without the ones the
- * tailnet reports as running another OS than macOS, which can never host; null when the setting is invalid.
+ * tailnet reports as running an unsupported OS. Returns null when the setting is invalid.
  */
 export async function hostingMachines(status?: () => unknown, signal?: AbortSignal): Promise<string[] | null> {
   const configured = configuredMachines();

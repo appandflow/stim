@@ -1394,7 +1394,7 @@ export interface BuildOfferParams {
  * between apps of one repository.
  */
 export interface BuildWarmth {
-  platform: 'ios' | 'android' | 'macos' | 'windows';
+  platform: 'ios' | 'android' | 'macos' | 'windows' | 'linux';
   project: WarmthProjectId;
 }
 
@@ -1818,6 +1818,15 @@ export interface BuildStartWindowsParams extends BuildStartParamsBase {
   macos?: never;
 }
 
+export interface BuildStartLinuxParams extends BuildStartParamsBase {
+  platform: 'linux';
+  fingerprint: NonEmptyString;
+  configuration: 'debug' | 'release';
+  linux: { product: string; buildCommand?: string; executable?: string };
+  native?: never;
+  macos?: never;
+}
+
 export interface BuildStartMacosParams extends BuildStartParamsBase {
   platform: 'macos';
   macos: BuildStartMacosOptions;
@@ -1850,6 +1859,7 @@ export interface BuildStartNativeGradleParams extends BuildStartParamsBase, Buil
  */
 export type BuildStartParams =
   | BuildStartWindowsParams
+  | BuildStartLinuxParams
   | BuildStartMacosParams
   | BuildStartMobileParams
   | BuildStartNativeGradleParams;

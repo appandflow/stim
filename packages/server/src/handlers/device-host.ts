@@ -211,20 +211,16 @@ export async function hostedMethod(
   raw: unknown,
   session: PairedDevice,
 ): Promise<void> {
-  if (
-    process.platform === 'win32' &&
-    (method === 'device-host.runtime.install' ||
-      ((method === 'device-host.offer' || method === 'device-host.reserve') &&
-        (!isJsonObject(raw) || raw.platform !== 'windows')))
-  )
-    return ctx.error(id, 'bad-request', 'Windows workers host only Windows apps.');
-  if (
-    process.platform !== 'win32' &&
-    (method === 'device-host.reserve' || method === 'device-host.offer') &&
-    isJsonObject(raw) &&
-    raw.platform === 'windows'
-  )
-    return ctx.error(id, 'bad-request', 'Windows apps require a Windows worker.');
+  const desktop = ctx.deviceHostPlatform === 'linux' ? 'linux' : ctx.deviceHostPlatform === 'win32' ? 'windows' : null;
+  if (desktop && method === 'device-host.runtime.install')
+    return ctx.error(id, 'bad-request', 'Simulator runtime installation requires a Mac.');
+  if (method === 'device-host.offer' || method === 'device-host.reserve') {
+    const platform = isJsonObject(raw) ? raw.platform : undefined;
+    if (desktop && platform !== desktop)
+      return ctx.error(id, 'bad-request', `${desktop} workers host only ${desktop} apps.`);
+    if (!desktop && (platform === 'windows' || platform === 'linux'))
+      return ctx.error(id, 'bad-request', `${platform} apps require a ${platform} worker.`);
+  }
   if (ctx.options.attached && ATTACHED_WORK.has(method))
     return ctx.error(
       id,

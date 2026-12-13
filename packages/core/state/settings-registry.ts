@@ -666,6 +666,17 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Where stim linux launches the app: local here; auto here unless this machine cannot run Linux apps or is busy, then a remote.machines entry; remote on a remote.machines entry in order; remote-only never here; a machine name exactly that machine. The --remote flag overrides it',
   },
   {
+    key: 'linux.remoteBuild',
+    type: {
+      kind: 'string',
+      pattern: TAILNET_MACHINE_PATTERN,
+      patternHelp: 'local, auto, remote, remote-only, or a build machine name',
+    },
+    scopes: EVERY,
+    description:
+      'Where stim linux builds the app. Overrides remote.build. STIM_REMOTE_BUILD and --remote-build take precedence.',
+  },
+  {
     key: 'web.url',
     type: {
       kind: 'string',

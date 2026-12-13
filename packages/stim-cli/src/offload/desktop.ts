@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import { machineCapacity, type WindowsBuild } from '@stim-cli/core/state';
+import { machineCapacity, type LinuxBuild, type WindowsBuild } from '@stim-cli/core/state';
 import { namedBuildMachine, OffloadRefusal } from '../build-placement.ts';
-import { windowsToolchain } from '../engine/toolchain.ts';
+import { desktopToolchain } from '../engine/toolchain.ts';
 import type { BuildProgress } from '../engine/build-progress.ts';
+import type { LinuxAppPlan } from '../integrations/linux-project.ts';
 import type { WindowsAppPlan } from '../integrations/windows-project.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import {
@@ -15,32 +16,35 @@ import {
   remotePhaseText,
 } from '../offload/client.ts';
 
-export async function offloadWindows(
+export async function offloadDesktop(
+  platform: 'linux' | 'windows',
   root: string,
-  plan: WindowsAppPlan,
+  plan: WindowsAppPlan | LinuxAppPlan,
   appDir: string,
-  build: WindowsBuild,
+  build: WindowsBuild | LinuxBuild,
   writer: NdjsonWriter,
   progress: BuildProgress,
   note: (line: string) => void,
   signal: AbortSignal,
 ): Promise<string | null> {
+  const label = platform === 'linux' ? 'Linux' : 'Windows';
+  const local = process.platform === (platform === 'linux' ? 'linux' : 'win32');
   const selected = build.buildMachine ?? 'auto';
   const here = machineCapacity();
-  const { machines, localEnabled } = buildPlacementCandidates(selected, process.platform === 'win32');
+  const { machines, localEnabled } = buildPlacementCandidates(selected, local);
   const placement = offloadPlacement({
     selected,
     machines: machines.length,
     here,
     localEnabled,
     unsupported: null,
-    ...(process.platform === 'win32' ? {} : { localDisabled: 'Windows builds require Windows' }),
+    ...(local ? {} : { localDisabled: `${label} builds require ${label}` }),
   });
   if (!placement.offload) return null;
-  note('Looking for an approved Windows build worker');
+  note(`Looking for an approved ${label} build worker`);
   const choice = await chooseBuildMachine({
     projectRoot: root,
-    target: { platform: 'windows', local: windowsToolchain() },
+    target: { platform, local: desktopToolchain() },
     machines,
     selected,
     here,
@@ -49,8 +53,7 @@ export async function offloadWindows(
   });
   const fallback = (reason: string) => {
     signal.throwIfAborted();
-    if (!localEnabled || namedBuildMachine(selected) || process.platform !== 'win32')
-      throw new OffloadRefusal(selected, reason);
+    if (!localEnabled || namedBuildMachine(selected) || !local) throw new OffloadRefusal(selected, reason);
     build.offloadFallback = reason;
     note(`${reason}. Building locally.`);
     return null;
@@ -61,7 +64,7 @@ export async function offloadWindows(
   try {
     mkdirSync(dirname(appDir), { recursive: true });
     staging = mkdtempSync(join(dirname(appDir), 'fetch-'));
-    const windows = {
+    const options = {
       product: plan.product,
       ...(plan.kind === 'custom'
         ? { buildCommand: plan.customCommand, executable: relative(root, plan.executable).split(sep).join('/') }
@@ -69,11 +72,14 @@ export async function offloadWindows(
     };
     const outcome = await offloadBuild({
       choice,
-      request: { platform: 'windows', configuration: plan.configuration, windows, executable },
+      request:
+        platform === 'windows'
+          ? { platform, configuration: plan.configuration, windows: options, executable }
+          : { platform, configuration: plan.configuration, linux: options, executable },
       stagingDir: join(staging, 'download'),
       note,
       onPhase: (phase, line) => note(remotePhaseText(phase, line, choice.machine)),
-      onRecord: (entry) => writer.write({ ...entry, platform: 'windows', offloadedTo: choice.machine }),
+      onRecord: (entry) => writer.write({ ...entry, platform, offloadedTo: choice.machine }),
       onEnter: (phase) => {
         progress.place({ host: choice.machine, phase });
         progress.step(phase === 'fetch' ? 'install' : 'compile');

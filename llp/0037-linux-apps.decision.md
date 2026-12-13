@@ -45,12 +45,25 @@ that:
 
 Maintainer decision: "add linux to the list too, can make a little vm like we did on windwos and implement stim linux", 2026-12-12 ([#7313](https://github.com/appandflow/stim/issues/7313)).
 
-## Phasing
+## Remote builds and hosted apps
 
-1. **Phase 1 (this change):** Core `linux.*` settings & state, `stim linux` local
-   build/stage/supervise/stop/status/plan/guide support with POSIX process-group
-   containment.
-2. **Phase 2 (stacked follow-up):** Remote Linux build offload (`--remote-build`)
-   and hosted Linux app sessions (`--remote`) on approved Linux `stim serve`
-   workers under `build` and `device-host` approvals (LLP 0009 / LLP 0010),
-   including headless Xvfb / Wayland display capture support for GUI verification.
+The Linux builder and host are independent. Only a worker with `build`
+approval runs the synced checkout's build. It takes a build slot, resolves
+the project in the worker checkout, runs the local build and staging checks,
+and returns the staged directory. The client can run it locally on Linux or
+deliver it to a Linux host. The manifest digest identifies the build. These
+jobs do not reuse cached artifacts (LLP 0009).
+
+Hosting requires `device-host` approval. The app runs as the worker user
+without a sandbox. The client records the reserved session before upload.
+The worker verifies the digest of the manifest and every regular file, rejects
+links and requires the named executable. The session owns a private home and
+uses the same POSIX supervisor as a local launch. Headless verification runs
+in the app's own display, such as a private Xvfb display or Wayland compositor.
+Hosting grants no view of the worker's desktop and no input control.
+
+Automatic placement reuses the recorded host before probing capacity so a
+single-slot worker can replace the app occupying its slot. Changing hosts
+requires an explicit stop. Status probes the installed attempt. Log reads
+copy new records by session cursor even when the build wrote no local logs.
+Stop, revocation and idle reclamation use LLP 0010's session cleanup.

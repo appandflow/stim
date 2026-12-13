@@ -32,6 +32,14 @@ test('Windows manifests require the offered executable and reject links and Wind
     expect(parseHostedAppManifest([exe, entry], 'Runner.exe')).toBeNull();
 });
 
+test('Linux manifests require the named executable with execute permission and no links', () => {
+  const exe = file('runner', 'exec');
+  expect(parseHostedAppManifest([exe, file('libdemo.so')], undefined, 'runner')).toHaveLength(2);
+  expect(parseHostedAppManifest([exe], undefined, 'other')).toBeNull();
+  expect(parseHostedAppManifest([file('runner')], undefined, 'runner')).toBeNull();
+  expect(parseHostedAppManifest([exe, file('sibling', 'link')], undefined, 'runner')).toBeNull();
+});
+
 test('journal rejects missing, foreign and mismatched macOS app slots', () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-hosted-journal-'));
   process.env.STIM_HOME = home;

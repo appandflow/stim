@@ -210,6 +210,11 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
     invalid: 'proxy',
     expected: 'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas or proxy backend)',
   },
+  'linux.remoteBuild': {
+    valid: 'remote-only',
+    invalid: 'bad name',
+    expected: 'local, auto, remote, remote-only, or a build machine name',
+  },
   'test.remote': {
     valid: 'auto',
     invalid: 'proxy',

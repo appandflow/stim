@@ -6,12 +6,19 @@ import { withDirLock } from '@stim-cli/core';
 import {
   assertHostedDeviceLedger,
   parseHostedWindowsChoice,
+  parseHostedLinuxChoice,
+  type HostedLinuxChoice,
+  type HostedLinuxState,
+  type LinuxAppRecord,
   readHostedDevice,
   type HostedWindowsChoice,
   type HostedWindowsState,
   type WindowsAppRecord,
 } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
+import { launchLinuxApp } from '../linux/launch.ts';
+import { linuxProcess } from '../linux/state.ts';
+import { stopLinuxAppHeld } from '../linux/stop.ts';
 import { launchWindowsApp } from '../windows/launch.ts';
 import { windowsProcess } from '../windows/state.ts';
 import { stopWindowsAppHeld } from '../windows/stop.ts';
@@ -26,53 +33,62 @@ export function selectHostedWindows(): HostedWindowsChoice {
   return choice;
 }
 
-export async function runHostedWindowsApp(
+export function selectHostedLinux(): HostedLinuxChoice {
+  const choice = parseHostedLinuxChoice({ architecture: process.arch, linuxRelease: release() });
+  if (process.platform !== 'linux' || !choice) throw new Error('Linux apps require a Linux worker.');
+  return choice;
+}
+
+export async function runHostedDesktopApp(
+  platform: 'windows' | 'linux',
   mode: 'prepare' | 'install' | 'stop',
   home: string | undefined,
   session: string,
   appSlot: number,
   attempt?: string,
 ): Promise<HostedWorkerResult> {
-  if (!home) throw new Error('Hosted Windows apps require a private worker home.');
-  let device: HostedWindowsState | null = null;
+  const linux = platform === 'linux';
+  if (!home) throw new Error('Hosted desktop apps require a private worker home.');
+  let device: HostedWindowsState | HostedLinuxState | null = null;
   try {
     const path = join(home, 'hosted-device.json');
-    assertHostedDeviceLedger(home, `windows-${appSlot}`, 'windows');
+    assertHostedDeviceLedger(home, `${platform}-${appSlot}`, platform);
     if (mode === 'prepare') {
-      device = { ...selectHostedWindows(), appSlot };
+      device = { ...(linux ? selectHostedLinux() : selectHostedWindows()), appSlot };
       withDirLock(join(home, 'hosted-device.lock'), () => {
-        if (existsSync(path)) throw new Error('Stop the recorded Windows session first.');
+        if (existsSync(path)) throw new Error('Stop the recorded desktop session first.');
         writeFileSync(path + '.tmp', JSON.stringify(device), { mode: 0o600 });
         renameSync(path + '.tmp', path);
       });
       return { state: 'ready', device };
     }
-    device = readHostedDevice(home, 'windows');
-    if (device.appSlot !== appSlot) throw new Error('The hosted Windows app slot changed.');
-    const runRoot = join(realpathSync(home), 'windows-app');
-    if (existsSync(runRoot)) await stopWindowsAppHeld(realpathSync(runRoot));
+    device = linux ? readHostedDevice(home, 'linux') : readHostedDevice(home, 'windows');
+    if (device.appSlot !== appSlot) throw new Error('The hosted desktop app slot changed.');
+    const runRoot = join(realpathSync(home), platform + '-app');
+    if (existsSync(runRoot)) await (linux ? stopLinuxAppHeld : stopWindowsAppHeld)(realpathSync(runRoot));
     if (mode === 'stop') {
       removeHostedAppData(home);
       return { state: 'stopped', device };
     }
-    if (!attempt) throw new Error('A Windows launch needs an admitted app attempt.');
+    if (!attempt) throw new Error('A desktop launch needs an admitted app attempt.');
     const { root: appDir, record } = await materializeHostedApp(home, session, attempt);
-    if (!record.windowsExecutable) throw new Error('Missing Windows executable.');
+    const executable = linux ? record.linuxExecutable : record.windowsExecutable;
+    if (!executable) throw new Error('Missing desktop executable.');
     mkdirSync(runRoot, { recursive: true });
     const root = realpathSync(runRoot);
     ensureWorkspaceStorage(root);
-    const launch: WindowsAppRecord = {
+    const launch: WindowsAppRecord | LinuxAppRecord = {
       launchId: randomUUID(),
       runId: record.runId,
-      product: record.windowsExecutable,
+      product: executable,
       appDir,
-      executable: join(appDir, record.windowsExecutable),
+      executable: join(appDir, executable),
       arguments: record.arguments ?? [],
       build: { state: 'ok', startedAt: new Date().toISOString() },
-      supervisor: windowsProcess(process.pid),
+      supervisor: (linux ? linuxProcess : windowsProcess)(process.pid),
     };
-    writeWorkspaceState(root, { windows: launch });
-    await launchWindowsApp(processContext(root), root, launch);
+    writeWorkspaceState(root, { [platform]: launch });
+    await (linux ? launchLinuxApp : launchWindowsApp)(processContext(root), root, launch);
     return { state: 'installed', device, launched: true };
   } catch (error) {
     return { state: 'unknown', device, notice: error instanceof Error ? error.message : String(error) };

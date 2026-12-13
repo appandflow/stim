@@ -544,7 +544,7 @@ describe.skipIf(process.platform === 'win32')('private Desktop bootstrap on the 
 
 describe('pairing', () => {
   it('lists Android phone and relayed Windows window capabilities on a non-Mac', async () => {
-    const port = await start({ hostsDevices: false });
+    const port = await start({ deviceHostPlatform: false });
     const { token } = createPairingToken();
     const client = await connect(port, undefined, { secret: token, keyPair: generateNoiseKeyPair() });
     const hello = await client.request('hello', { client: CLIENT });

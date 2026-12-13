@@ -87,6 +87,7 @@ export type BuildTarget =
     }
   | { platform: 'android'; native?: 'gradle'; local: AndroidToolchain; requires: AndroidRequirements }
   | { platform: 'windows'; local: Pick<MacosToolchain, 'compat' | 'stimBuild' | 'arch'> }
+  | { platform: 'linux'; local: Pick<MacosToolchain, 'compat' | 'stimBuild' | 'arch'> }
   | { platform: 'macos'; local: MacosToolchain; runsOnWorker?: true };
 
 const distDir = dirname(fileURLToPath(import.meta.url));
@@ -197,7 +198,7 @@ export interface MacosToolchain {
   macosSdk: string | null;
 }
 
-export function windowsToolchain(): Extract<BuildTarget, { platform: 'windows' }>['local'] {
+export function desktopToolchain(): Pick<MacosToolchain, 'compat' | 'stimBuild' | 'arch'> {
   return { stimBuild: stimBuildDigest(distDir), compat: STIM_BUILD_COMPAT, arch: process.arch };
 }
 
