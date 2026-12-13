@@ -72,8 +72,8 @@ describe('initialFilter', () => {
   });
 });
 
-it('routes native runtime logs through client output and excludes React Native client lines', () => {
-  const filter = initialFilter({ source: 'macos' });
+it.each(['macos', 'linux'])('isolates %s runtime logs from other client output', (source) => {
+  const filter = initialFilter({ source });
   expect(logFilter('/native', filter, 100)).toEqual({ workspace: '/native', tail: 100, sources: ['client'] });
   const entry = (platform: string) => ({
     key: '1:0',
@@ -81,7 +81,8 @@ it('routes native runtime logs through client output and excludes React Native c
     related: [],
     context: [],
   });
-  expect(showsEntry(filter, entry('macos'))).toBe(true);
+  expect(showsEntry(filter, entry(source))).toBe(true);
+  expect(showsEntry(filter, entry('windows'))).toBe(false);
   expect(showsEntry(filter, entry('ios'))).toBe(false);
   expect(logFilter('/native', initialFilter({ source: 'build' }), 100).sources).toEqual(['build']);
 });

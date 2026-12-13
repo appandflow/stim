@@ -2341,6 +2341,15 @@ msgstr "Likely cold"
 msgid "Linking"
 msgstr "Linking"
 
+#: src/lib/logs.ts
+#: src/lib/workspaces.ts
+msgid "Linux"
+msgstr "Linux"
+
+#: src/components/workspace-cards.tsx
+msgid "Linux Build"
+msgstr "Linux Build"
+
 #: src/screens/mac-list.tsx
 msgid "Listed there as {record}"
 msgstr "Listed there as {record}"
@@ -2362,6 +2371,10 @@ msgstr "Live Output"
 #: src/components/device-screen.tsx
 msgid "Live screen of {label}"
 msgstr "Live screen of {label}"
+
+#: src/lib/workspaces.ts
+msgid "Live view is unavailable for Linux apps."
+msgstr "Live view is unavailable for Linux apps."
 
 #: src/components/replay-bar.tsx
 msgid "Live, device stopped"
@@ -3644,6 +3657,7 @@ msgstr "run stim remote list in a terminal on the computer this phone is paired 
 msgid "running"
 msgstr "running"
 
+#: src/components/device-tile.tsx
 #: src/lib/device-tile.ts
 #: src/lib/home-list.ts
 #: src/lib/home-list.ts

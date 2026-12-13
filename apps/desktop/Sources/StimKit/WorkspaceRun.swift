@@ -5,7 +5,7 @@ extension Workspace {
 
   public func runCommand(platform: String) -> StimCommand {
     let remote = hostedMachine(platform: platform).map { ["--remote", $0] } ?? []
-    let arguments = [platform] + (["ios", "android", "windows"].contains(platform) ? remote : [])
+    let arguments = [platform] + (["ios", "android", "windows", "linux"].contains(platform) ? remote : [])
     return StimCommand(arguments, cwd: path)
   }
 }

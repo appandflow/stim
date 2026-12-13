@@ -181,7 +181,7 @@ export function useDeviceStream(
     );
   };
   useEffect(() => {
-    if (!connection || key === null) return;
+    if (!connection || key === null || platform === 'linux') return;
     let cancelled = false;
     let current: VideoStream | null = null;
     let format: VideoFormat | null = null;

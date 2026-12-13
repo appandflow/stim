@@ -55,7 +55,7 @@ public struct BuildRun: Identifiable, Equatable, Sendable {
     }
   }
 
-  public var isDesktop: Bool { platform == "macos" || platform == "windows" }
+  public var isDesktop: Bool { ["macos", "windows", "linux"].contains(platform) }
 
   /// The header line: how long the run took and, for a macOS build, where it ran. macOS has no cache to report.
   public var summary: String {
@@ -121,7 +121,7 @@ extension BuildHistoryEntry {
 
   /// The phase a failed macOS build stopped in: the last one it entered.
   public var failedPhase: String? {
-    guard result == "failed", build.platform == "macos" || build.platform == "windows" else { return nil }
+    guard result == "failed", ["macos", "windows", "linux"].contains(build.platform) else { return nil }
     return PhaseStep.order.last { phases[$0] != nil }
   }
 

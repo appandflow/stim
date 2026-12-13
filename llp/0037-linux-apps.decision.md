@@ -2,7 +2,7 @@
 
 **Type:** Decision
 **Status:** Active
-**Systems:** CLI, Core state, Claims
+**Systems:** CLI, Core state, Claims, Server, Desktop, Mobile
 **Author:** Janic Duplessis / Antigravity
 **Date:** 2026-12-12
 **Related:** LLP 0007, LLP 0009, LLP 0010, LLP 0017, LLP 0020, LLP 0036
@@ -67,3 +67,14 @@ single-slot worker can replace the app occupying its slot. Changing hosts
 requires an explicit stop. Status probes the installed attempt. Log reads
 copy new records by session cursor even when the build wrote no local logs.
 Stop, revocation and idle reclamation use LLP 0010's session cleanup.
+
+## Desktop and Mobile
+
+Maintainer decision: "Yes!" ([#7324](https://github.com/appandflow/stim/issues/7324), Linux parity with [#7319](https://github.com/appandflow/stim/issues/7319)).
+
+Desktop requests a Linux build preview and runs the app through the same-home
+engine (LLP 0012). The preview reports the product, configuration and placement
+without sending project commands or launch arguments. A Linux app has one
+workspace runtime, so Desktop omits device slots and keeps the recorded host
+when running again. Desktop and Mobile show status, build history and logs.
+Live viewing and input are separate work ([#7325](https://github.com/appandflow/stim/issues/7325)).

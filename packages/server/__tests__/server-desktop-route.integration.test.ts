@@ -2424,6 +2424,7 @@ describe('build.plan', () => {
         { cwd: '.', platform: 'ios' },
         { cwd: workspace, platform: 'web' },
         { cwd: workspace, platform: 'macos', slot: 'preview' },
+        { cwd: workspace, platform: 'linux', slot: 'preview' },
         { cwd: workspace, platform: 'ios', slot: '--device' },
         { cwd: workspace, platform: 'ios', extra: true },
         { cwd: join(root, 'missing'), platform: 'android' },
@@ -2437,6 +2438,15 @@ describe('build.plan', () => {
           message: expect.stringContaining(join(workspace, 'package.json')),
           remedy: expect.stringContaining('package.json'),
         },
+      });
+      writeFileSync(
+        join(workspace, '.stim.json'),
+        JSON.stringify({
+          linux: { product: 'Notes', buildCommand: 'make', executable: 'out/notes', remote: 'worker' },
+        }),
+      );
+      expect(await client.request('desktop.plan.get', { cwd: workspace, platform: 'linux' })).toMatchObject({
+        result: { platform: 'linux', product: 'Notes', remote: 'worker', cacheSkipped: true },
       });
       expect(stimCalls()).toEqual([]);
     },

@@ -41,7 +41,7 @@ public struct LastBuild: Decodable, Hashable, Sendable {
   public var summary: String {
     let took = durationMs.map { " in \(Format.elapsed(ms: $0))" } ?? ""
     guard status == "ok" else { return "Failed (\(errorCode ?? "error"))\(took)" }
-    if platform == "macos" || platform == "windows" {
+    if ["macos", "windows", "linux"].contains(platform) {
       return offloadedTo.map { "Built on \(machineName($0))\(took)" } ?? "Built\(took)"
     }
     switch cacheHit {
@@ -144,7 +144,7 @@ public struct BuildHistoryEntry: Decodable, Hashable, Sendable {
     case ("interrupted", _): return "Interrupted"
     case ("cancelled", _): return "Cancelled"
     case ("failed", _): return "Failed"
-    case (_, .none) where build.platform == "macos" || build.platform == "windows":
+    case (_, .none) where ["macos", "windows", "linux"].contains(build.platform):
       return build.offloadedTo.map { "Built on \(machineName($0))" } ?? "Succeeded"
     case (_, .local): return "Local cache"
     case (_, .remote): return "Remote cache"
@@ -178,12 +178,14 @@ public struct BuildHistory: Decodable, Hashable, Sendable {
   public var android: [BuildHistoryEntry]?
   public var macos: [BuildHistoryEntry]?
   public var windows: [BuildHistoryEntry]?
+  public var linux: [BuildHistoryEntry]?
 
   public func builds(for platform: String) -> [BuildHistoryEntry] {
     switch platform {
     case "ios": return ios ?? []
     case "macos": return macos ?? []
     case "windows": return windows ?? []
+    case "linux": return linux ?? []
     case "android": return android ?? []
     default: return []
     }
@@ -221,7 +223,7 @@ public struct BuildPlan: Decodable, Hashable, Sendable {
   public var nextBuild: String {
     if let refusal { return "would refuse (\(refusal.code))" }
     if platform == "macos" { return "SwiftPM Debug build" }
-    if platform == "windows" { return "Windows \(configuration ?? "Debug") build" }
+    if platform == "windows" || platform == "linux" { return "\(platformName(platform)) \(configuration ?? "Debug") build" }
     let took = expectedMs.map { ", ~\(Format.elapsed(ms: $0))" } ?? ""
     switch cacheHit {
     case .local: return "cache hit (local)\(took)"
@@ -236,7 +238,7 @@ public struct BuildPlan: Decodable, Hashable, Sendable {
 
   /// The remote provider and the runs behind the estimate.
   public var detail: String? {
-    if platform == "windows", refusal == nil {
+    if platform == "windows" || platform == "linux", refusal == nil {
       return "Build selection: \(buildMachine ?? "auto"). Run on: \(remote ?? "local")."
     }
     if platform == "macos", refusal == nil {

@@ -45,7 +45,8 @@ public func workspaceMenuItems(for kind: ActionRowKind) -> [WorkspaceMenuItem?] 
       nil,
     ] + platforms.map { .run(platform: $0) }
       + (!devServer
-        || (platforms.contains { $0 == "macos" || $0 == "windows" } && !platforms.contains { $0 == "ios" || $0 == "android" })
+        || (platforms.contains { ["macos", "windows", "linux"].contains($0) }
+          && !platforms.contains { $0 == "ios" || $0 == "android" })
         ? [.stopDevServer, .showLogs]
         : [
           .reload, metroRunning ? .stopDevServer : .startDevServer, .showLogs,
@@ -76,7 +77,7 @@ public func worktreeRemovalAllowed(git: WorktreeGit?) -> Bool {
 extension Workspace {
   /// The platforms with a device, a last build, macOS state or a running build.
   public var usedPlatforms: [String] {
-    ["ios", "android", "macos", "windows", "web"].filter { platform in
+    ["ios", "android", "macos", "windows", "linux", "web"].filter { platform in
       devices.contains { $0.platform == platform }
         || (["ios", "android"].contains(platform) && lastBuilds?.build(for: platform) != nil)
         || (platform != "web" && builds?.builds(for: platform).isEmpty == false)
@@ -89,7 +90,7 @@ extension Workspace {
   public var supportedPlatforms: [String] {
     let used = usedPlatforms
     let detected = platforms ?? (used.isEmpty ? ["ios", "android"] : [])
-    return ["ios", "android", "macos", "windows", "web"].filter { detected.contains($0) || used.contains($0) }
+    return ["ios", "android", "macos", "windows", "linux", "web"].filter { detected.contains($0) || used.contains($0) }
   }
 
   /// The platforms Run offers.
@@ -104,6 +105,7 @@ extension Workspace {
         if case .remote = device { return false }
         if case .web = device { return false }
         if case .windows = device { return false }
+        if case .linux = device { return false }
         return device.isRunning && !device.appStopped
       }
   }
@@ -115,6 +117,7 @@ public func platformName(_ platform: String) -> String {
   case "web": return "Web"
   case "macos": return "macOS"
   case "windows": return "Windows"
+  case "linux": return "Linux"
   default: return "Android"
   }
 }

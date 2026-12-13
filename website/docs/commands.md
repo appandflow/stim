@@ -235,6 +235,10 @@ for the build with `--remote-build` and for the app with `--remote`. Set
 to check the host, `stim logs --source client` for app output and `stim stop`
 to end the session before changing hosts.
 
+Stim Desktop can preview the Linux build configuration and placement, build and
+run the app, and stop the workspace. Desktop and Mobile show the app's status,
+host, build history and logs. Linux apps have no live view or input controls.
+
 ### `reload`
 
 ```bash

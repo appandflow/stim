@@ -5,6 +5,8 @@ import type {
   MacosBuild,
   WindowsPlanReport,
   WindowsBuild,
+  LinuxPlanReport,
+  LinuxBuild,
   NdjsonRecord,
   SettingsPayload,
   SettingScope,
@@ -24,7 +26,7 @@ import type { ReloadFacts, ReloadPlatform } from '../commands/reload.ts';
 import type { StartFacts } from '../stimd/metro/start-facts.ts';
 import type { DeviceToolRequest, LogLevel, LogSource, PlatformRunOptions } from '@stim-cli/core/protocol';
 
-export type StimPlatform = 'ios' | 'android' | 'macos' | 'windows' | 'web';
+export type StimPlatform = 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'web';
 
 export interface StimProgress {
   stream: 'stdout' | 'stderr';
@@ -119,6 +121,18 @@ export type StimRunResult =
         logs: { dir: string };
       };
     }
+  | {
+      platform: 'linux';
+      facts: {
+        product: string;
+        appDir: string;
+        executable: string;
+        pid: number | null;
+        launched: LaunchStatus;
+        build: LinuxBuild;
+        logs: { dir: string };
+      };
+    }
   | { platform: 'web'; facts: WebFacts };
 
 export type StimBuildOptions = (
@@ -194,10 +208,13 @@ export interface StimReadOptions {
   signal?: AbortSignal;
 }
 
-export type StimPlanOptions = ({ platform: 'ios' | 'android'; slot?: string } | { platform: 'macos' | 'windows' }) &
+export type StimPlanOptions = (
+  | { platform: 'ios' | 'android'; slot?: string }
+  | { platform: 'macos' | 'windows' | 'linux' }
+) &
   StimReadOptions;
 
-export type StimPlan = BuildPlanPayload | MacosBuildPlanPayload | WindowsPlanReport;
+export type StimPlan = BuildPlanPayload | MacosBuildPlanPayload | WindowsPlanReport | LinuxPlanReport;
 
 export interface StimDoctorOptions extends StimReadOptions {
   platform?: 'ios' | 'android';

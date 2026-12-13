@@ -15,16 +15,20 @@ import type {
   WebBrowserState,
 } from '@/protocol/types';
 
+export const DESKTOP_PLATFORMS = ['macos', 'windows', 'linux'] as const;
+export type DesktopPlatform = (typeof DESKTOP_PLATFORMS)[number];
+
+export function isDesktopPlatform(platform: string): platform is DesktopPlatform {
+  return platform === 'macos' || platform === 'windows' || platform === 'linux';
+}
+
 export function isActive(env: EnvironmentState): boolean {
   if (env.pathMissing) return false;
   return (
     env.live ||
     env.build?.state === 'running' ||
     isDesktopBuilding(env) ||
-    env.windows?.state === 'running' ||
-    env.windows?.state === 'orphaned' ||
-    env.macos?.state === 'running' ||
-    env.macos?.state === 'orphaned' ||
+    DESKTOP_PLATFORMS.some((platform) => env[platform]?.state === 'running' || env[platform]?.state === 'orphaned') ||
     devicesOf(env).some((device) => device.host && device.running) ||
     (env.remoteDevices?.length ?? 0) > 0 ||
     (env.physicalDevices?.length ?? 0) > 0
@@ -81,6 +85,7 @@ type ServedDevice = Pick<DeviceRef, 'platform' | 'owned' | 'physical' | 'running
  */
 export function streamsFrames(device: ServedDevice, hostCapabilities: readonly string[] | null): boolean {
   if (device.host && (device.platform === 'ios' || device.platform === 'android')) return device.state !== 'stopped';
+  if (device.platform === 'linux') return false;
   if (device.platform === 'windows' || device.platform === 'macos')
     return device.running && (hostCapabilities === null || hostCapabilities.includes(`${device.platform}-window`));
   if (!device.physical) return device.owned;
@@ -90,6 +95,7 @@ export function streamsFrames(device: ServedDevice, hostCapabilities: readonly s
 /** Why a device {@link streamsFrames} does not serve shows no screen. */
 export function unservedReason(device: ServedDevice): string {
   if (device.host && (device.platform === 'ios' || device.platform === 'android')) return t`Not running`;
+  if (device.platform === 'linux') return t`Live view is unavailable for Linux apps.`;
   if (device.platform === 'windows' || device.platform === 'macos') return t`This machine does not serve app windows.`;
   if (!device.physical) return t`Frames are only served for devices Stim owns.`;
   if (!device.running) return device.state;
@@ -175,6 +181,7 @@ function webDevice(web: WebBrowserState): DeviceRef {
 
 export function platformName(platform: string): string {
   if (platform === 'windows') return t`Windows`;
+  if (platform === 'linux') return t`Linux`;
   if (platform === 'macos') return 'macOS';
   return platform === 'ios' ? 'iOS' : platform === 'web' ? t`Web` : platform === 'android' ? t`Android` : t`Unknown`;
 }
@@ -191,7 +198,7 @@ export function devicesOf(env: EnvironmentState): DeviceRef[] {
   };
   add('default', env.ios, env.android);
   if (env.web) out.push(webDevice(env.web));
-  for (const platform of ['macos', 'windows'] as const) {
+  for (const platform of DESKTOP_PLATFORMS) {
     const app = env[platform];
     if (!app) continue;
     out.push({
@@ -230,7 +237,7 @@ export function livePlatforms(env: EnvironmentState): DevicePlatform[] {
 }
 
 export function isDesktopBuilding(env: EnvironmentState): boolean {
-  return !env.pathMissing && (env.macos?.build.state === 'running' || env.windows?.build.state === 'running');
+  return !env.pathMissing && DESKTOP_PLATFORMS.some((platform) => env[platform]?.build.state === 'running');
 }
 
 export function runningBuild(
@@ -243,8 +250,8 @@ export function runningBuild(
   return build;
 }
 
-const PLATFORM_RANK: Record<DevicePlatform, number> = { ios: 0, android: 1, web: 2, macos: 3, windows: 4 };
-const platformRank = (d: DeviceRef) => (d.physical ? 5 : PLATFORM_RANK[d.platform]);
+const PLATFORM_RANK: Record<DevicePlatform, number> = { ios: 0, android: 1, web: 2, macos: 3, windows: 4, linux: 5 };
+const platformRank = (d: DeviceRef) => (d.physical ? 6 : PLATFORM_RANK[d.platform]);
 
 /**
  * Running devices before stopped ones, then iOS, Android, Web and physical devices, then by slot name. The order

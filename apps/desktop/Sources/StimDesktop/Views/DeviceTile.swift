@@ -243,7 +243,7 @@ struct DeviceTile: View {
     case .ios: return device.ref.isRunning && device.localSimulatorUDID != nil
     case .android:
       return device.owner.isLocal && device.ref.isRunning && !device.ref.isPhysical && device.ref.hostedMachine == nil
-    case .web, .remote, .macos, .windows: return false
+    case .web, .remote, .macos, .windows, .linux: return false
     }
   }
 
@@ -462,7 +462,9 @@ struct DeviceTile: View {
   private var streamQuality: StreamQuality { viewer ? viewerQuality ?? preferredQuality : .standard }
 
   private var offersStreamQuality: Bool {
-    guard device.platform != "windows", viewer, !replaying, !showsStoppedBar, workspace != nil, hostedPreview == nil else {
+    guard device.platform != "windows", device.platform != "linux", viewer, !replaying, !showsStoppedBar, workspace != nil,
+      hostedPreview == nil
+    else {
       return false
     }
     return device.hostedMachine != nil || isPhysical || !owner.isLocal && ["ios", "android"].contains(device.platform)
@@ -549,7 +551,7 @@ struct DeviceTile: View {
           hardwareButton("Back", systemImage: "chevron.backward") { emulatorButtons.press(.back) }
           hardwareButton("Apps", systemImage: "square.on.square") { emulatorButtons.press(.apps) }
           hardwareButton("Lock", systemImage: "lock") { emulatorButtons.press(.lock) }
-        case .web, .remote, .macos, .windows:
+        case .web, .remote, .macos, .windows, .linux:
           EmptyView()
         }
       }
@@ -656,8 +658,8 @@ struct DeviceTile: View {
   private func stoppedBar(_ run: StimCommand?) -> some View {
     HStack(spacing: Space.md) {
       Text(
-        device.platform == "windows"
-          ? "Windows app: \(device.state)"
+        device.platform == "windows" || device.platform == "linux"
+          ? "\(platformName(device.platform)) app: \(device.state)"
           : viewer
             ? (device.platform == "web"
               ? "Closed. Run stim web to open the page again."
@@ -706,7 +708,7 @@ struct DeviceTile: View {
         case .android:
           guard let serial = owned.localEmulatorSerial else { return }
           rotateFailed = !(await EmulatorRotation.rotate(serial: serial, clockwise: clockwise))
-        case .remote, .web, .macos, .windows: break
+        case .remote, .web, .macos, .windows, .linux: break
         }
       }
     } label: {
@@ -1165,6 +1167,7 @@ struct DeviceTile: View {
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"
     case .windows: return "Windows app"
+    case .linux: return "Linux app"
     }
   }
 
@@ -1187,6 +1190,8 @@ struct DeviceTile: View {
 
   @ViewBuilder private var screen: some View {
     switch device {
+    case .linux(let app):
+      placeholder(status?.message ?? "Linux app: \(app.state)")
     case _ where device.hostedMachine != nil || device.platform == "windows":
       if let hostedPreview {
         switch hostedPreview {

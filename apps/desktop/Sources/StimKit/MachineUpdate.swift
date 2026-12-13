@@ -243,7 +243,7 @@ public func hostedDevices(on machine: String, in workspaces: [Workspace]) -> [Ho
       switch device {
       case .ios(_, let ios): host = ios.host?.machine
       case .android(_, let android): host = android.host?.machine
-      case .remote, .web, .macos, .windows: host = nil
+      case .remote, .web, .macos, .windows, .linux: host = nil
       }
       guard let host, isSameMachine(machine, host) else { continue }
       hosted.append(

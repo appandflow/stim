@@ -71,13 +71,13 @@ function app(folder: string, platform: 'ios' | 'macos'): EnvironmentState {
     };
   return env;
 }
-const body = (path: string, platform: 'ios' | 'macos' | 'windows') => (
+const body = (path: string, platform: 'ios' | 'macos' | 'windows' | 'linux') => (
   <I18nProvider i18n={i18n}>
     <BuildDetails path={path} platform={platform} />
   </I18nProvider>
 );
 
-it('keeps Windows build logs available before the app launches', async () => {
+it.each(['linux', 'windows'] as const)('keeps %s build logs available before the app launches', async (platform) => {
   const startedAt = '2026-10-05T11:59:00Z';
   mockEnvironments = [
     {
@@ -86,7 +86,7 @@ it('keeps Windows build logs available before the app launches', async () => {
       memoryMb: 0,
       warnings: [],
       build: {
-        platform: 'windows',
+        platform,
         slot: 'default',
         state: 'running',
         phase: 'prepare',
@@ -99,12 +99,12 @@ it('keeps Windows build logs available before the app launches', async () => {
       },
     },
   ];
-  const screen = await render(body('/first-run', 'windows'));
+  const screen = await render(body('/first-run', platform));
   expect(screen.queryByText('iOS')).toBeNull();
   expect(screen.getByText('Build Logs')).toBeTruthy();
 });
 
-it('opens Windows history and logs in a Windows-only workspace', async () => {
+it.each(['linux', 'windows'] as const)('opens %s history and logs in a desktop-only workspace', async (platform) => {
   const startedAt = '2026-12-12T12:00:00Z';
   mockEnvironments = [
     {
@@ -112,18 +112,18 @@ it('opens Windows history and logs in a Windows-only workspace', async () => {
       live: true,
       memoryMb: 0,
       warnings: [],
-      windows: {
+      [platform]: {
         launchId: 'launch',
         product: 'Notes',
-        appDir: 'C:/Notes',
-        executable: 'C:/Notes/Notes.exe',
+        appDir: platform === 'linux' ? '/app' : 'C:/Notes',
+        executable: platform === 'linux' ? '/app/notes' : 'C:/Notes/Notes.exe',
         state: 'running',
         build: { state: 'ok', startedAt },
       },
       builds: {
-        windows: [
+        [platform]: [
           {
-            platform: 'windows',
+            platform,
             startedAt,
             status: 'ok',
             result: 'succeeded',
@@ -139,7 +139,7 @@ it('opens Windows history and logs in a Windows-only workspace', async () => {
       },
     },
   ];
-  const screen = await render(body('/notes', 'windows'));
+  const screen = await render(body('/notes', platform));
   expect(screen.getByText('Notes')).toBeTruthy();
   expect(screen.getByText('Built on worker')).toBeTruthy();
   expect(screen.queryByText(/cache reads off/)).toBeNull();

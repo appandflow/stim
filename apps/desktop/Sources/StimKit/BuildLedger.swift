@@ -87,6 +87,7 @@ public struct LedgerBuild: Decodable, Hashable, Identifiable, Sendable {
     case "android": return "Android"
     case "macos": return "macOS"
     case "windows": return "Windows"
+    case "linux": return "Linux"
     default: return platform
     }
   }

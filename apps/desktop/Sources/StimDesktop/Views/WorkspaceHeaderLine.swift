@@ -418,8 +418,8 @@ struct PlatformGlyph: View {
       if platform == "ios" {
         Image(systemName: "apple.logo").font(.system(size: size * 0.95, weight: .medium)).foregroundStyle(color)
           .offset(y: -1)
-      } else if platform == "macos" || platform == "windows" || platform == "web" {
-        Image(systemName: platform == "web" ? "globe" : platform == "windows" ? "desktopcomputer" : "laptopcomputer")
+      } else if ["macos", "windows", "linux"].contains(platform) || platform == "web" {
+        Image(systemName: platform == "web" ? "globe" : platform == "macos" ? "laptopcomputer" : "desktopcomputer")
           .iconFont(size, weight: .medium).foregroundStyle(color)
       } else {
         AndroidHead().fill(color, style: FillStyle(eoFill: true)).frame(width: size * 1.1, height: size * 0.93)

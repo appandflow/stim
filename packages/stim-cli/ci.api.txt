@@ -245,6 +245,19 @@
 [*] interface IosFacts { @@2 pid: number | null;
 [*] interface IosFacts { @@2 remoteConfig: string;
 [*] interface IosFacts { @@2 stateDir: string;
+[*] interface LinuxBuild {
+[*] interface LinuxBuild { @@1 buildMachine?: string;
+[*] interface LinuxBuild { @@1 builtOn?: string;
+[*] interface LinuxBuild { @@1 configuration?: "Debug" | "Release";
+[*] interface LinuxBuild { @@1 durationMs?: number;
+[*] interface LinuxBuild { @@1 error?: string;
+[*] interface LinuxBuild { @@1 errorCode?: string;
+[*] interface LinuxBuild { @@1 finishedAt?: string;
+[*] interface LinuxBuild { @@1 offloadFallback?: string;
+[*] interface LinuxBuild { @@1 offloadReason?: string;
+[*] interface LinuxBuild { @@1 offloadedTo?: string;
+[*] interface LinuxBuild { @@1 startedAt: string;
+[*] interface LinuxBuild { @@1 state: "running" | "ok" | "failed";
 [*] interface LogsInfo {
 [*] interface LogsInfo { @@1 dir?: string;
 [*] interface MacosBuild {
@@ -457,7 +470,7 @@
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch1 @@1 variant?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@0 }) | {
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 configuration?: string;
-[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos" | "windows";
+[*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 platform: "macos" | "windows" | "linux";
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remote?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch2 @@1 remoteBuild?: string;
 [*] type PlatformRunOptions = (NativeRunOptions & { @branch3 @@0 } | {
@@ -516,8 +529,19 @@
 [*] type StimRunResult = { @branch3 @@2 product: string;
 [*] type StimRunResult = { @branch3 @@3 dir: string;
 [*] type StimRunResult = { @branch4 @@0 } | {
-[*] type StimRunResult = { @branch4 @@1 facts: WebFacts;
-[*] type StimRunResult = { @branch4 @@1 platform: "web";
+[*] type StimRunResult = { @branch4 @@1 facts: {
+[*] type StimRunResult = { @branch4 @@1 platform: "linux";
+[*] type StimRunResult = { @branch4 @@2 appDir: string;
+[*] type StimRunResult = { @branch4 @@2 build: LinuxBuild;
+[*] type StimRunResult = { @branch4 @@2 executable: string;
+[*] type StimRunResult = { @branch4 @@2 launched: LaunchStatus;
+[*] type StimRunResult = { @branch4 @@2 logs: {
+[*] type StimRunResult = { @branch4 @@2 pid: number | null;
+[*] type StimRunResult = { @branch4 @@2 product: string;
+[*] type StimRunResult = { @branch4 @@3 dir: string;
+[*] type StimRunResult = { @branch5 @@0 } | {
+[*] type StimRunResult = { @branch5 @@1 facts: WebFacts;
+[*] type StimRunResult = { @branch5 @@1 platform: "web";
 [*] type StimStopResult = StopResult;
 [*] type WebLaunched = true | "bundling" | "unverified";
 [*] type WebViewport = (typeof WEB_VIEWPORTS)[number];

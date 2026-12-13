@@ -82,7 +82,7 @@ public func sharedWorkspaceRequest(from url: URL) -> SharedWorkspaceOpenRequest?
     let workspace = value("workspace"), workspace.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil
   else { return nil }
   let platform = value("platform")
-  if let platform, !["ios", "android", "macos", "windows", "web"].contains(platform) { return nil }
+  if let platform, !["ios", "android", "macos", "windows", "linux", "web"].contains(platform) { return nil }
   let slot = value("slot")
   return SharedWorkspaceOpenRequest(
     machine: machine.lowercased(), workspace: workspace, platform: platform,
@@ -103,7 +103,7 @@ public func workspaceLink(fromOpenURL url: URL) -> WorkspaceLink? {
   }
   guard let path = value("path"), path.hasPrefix("/") else { return .malformed }
   let platform = value("platform")
-  if let platform, !["ios", "android", "macos", "windows", "web"].contains(platform) { return .malformed }
+  if let platform, !["ios", "android", "macos", "windows", "linux", "web"].contains(platform) { return .malformed }
   return .workspace(WorkspaceOpenRequest(path: path, platform: platform, slot: value("slot"), archive: value("archive")))
 }
 

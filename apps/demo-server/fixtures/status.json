@@ -1731,6 +1731,28 @@
           "hostLaunched": true,
           "state": "running"
         },
+        "linux": {
+          "launchId": "00000000-0000-4000-8000-000000000094",
+          "arguments": [],
+          "product": "Notes",
+          "appDir": "/app",
+          "executable": "/app/notes",
+          "build": {
+            "state": "ok",
+            "startedAt": "2026-09-25T04:22:00.000Z",
+            "finishedAt": "2026-09-25T04:22:19.000Z",
+            "durationMs": 19000,
+            "offloadedTo": "linux-worker:7443"
+          },
+          "host": {
+            "machine": "linux-worker:7443",
+            "session": "00000000-0000-4000-8000-000000000095",
+            "appSlot": 1,
+            "appAttempt": "attempt-2"
+          },
+          "hostLaunched": true,
+          "state": "running"
+        },
         "macos": {
           "launchId": "00000000-0000-4000-8000-000000000090",
           "arguments": [],
@@ -1887,6 +1909,24 @@
               "slot": "default",
               "configuration": "Debug",
               "offloadedTo": "windows-worker:7443",
+              "phases": { "compile": 19000 }
+            }
+          ],
+          "linux": [
+            {
+              "platform": "linux",
+              "status": "ok",
+              "cacheKey": null,
+              "fingerprint": null,
+              "cacheHit": false,
+              "cacheSkipped": true,
+              "durationMs": 19000,
+              "startedAt": "2026-09-25T04:22:00.000Z",
+              "finishedAt": "2026-09-25T04:22:19.000Z",
+              "result": "succeeded",
+              "slot": "default",
+              "configuration": "Debug",
+              "offloadedTo": "linux-worker:7443",
               "phases": { "compile": 19000 }
             }
           ],

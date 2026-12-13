@@ -215,13 +215,15 @@ test('the private plan wire schema accepts native platforms and limits slots to 
   validator.addSchema(protocolJsonSchema(), 'protocol');
   const acceptsRequest = validator.compile({ $ref: 'protocol#/$defs/ClientRequest' });
   const accepts = (params: unknown) => acceptsRequest({ id: 1, method: 'desktop.plan.get', params });
-  for (const platform of ['ios', 'android', 'macos', 'windows']) expect(accepts({ cwd: '/app', platform })).toBe(true);
-  for (const platform of ['ios', 'android', 'macos', 'windows'])
+  for (const platform of ['ios', 'android', 'macos', 'windows', 'linux'])
+    expect(accepts({ cwd: '/app', platform })).toBe(true);
+  for (const platform of ['ios', 'android', 'macos', 'windows', 'linux'])
     expect(accepts({ cwd: '/app', platform, request: 'preview_1' })).toBe(true);
   for (const platform of ['ios', 'android']) expect(accepts({ cwd: '/app', platform, slot: 'preview' })).toBe(true);
   for (const params of [
     { cwd: '/app', platform: 'macos', slot: 'preview' },
     { cwd: '/app', platform: 'windows', slot: 'preview' },
+    { cwd: '/app', platform: 'linux', slot: 'preview' },
     { cwd: '/app', platform: 'web' },
     { cwd: '/app', platform: 'ios', slot: '--device' },
     { cwd: '/app', platform: 'ios', extra: true },

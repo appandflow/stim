@@ -35,7 +35,7 @@ struct BuildSection: View {
 
   private var platforms: [String] {
     if let onlyPlatform { return [onlyPlatform] }
-    return env.runPlatforms.filter { ["ios", "android", "macos", "windows"].contains($0) }
+    return env.runPlatforms.filter { ["ios", "android", "macos", "windows", "linux"].contains($0) }
   }
 
   private var cancellationPlatforms: [String] { platforms }
@@ -157,7 +157,7 @@ struct BuildSection: View {
     .disabled(!access.isLocal || running != nil || actions.active(for: env.path) != nil)
     .help(
       access.unavailableReason
-        ?? (platform == "macos" || platform == "windows"
+        ?? (["macos", "windows", "linux"].contains(platform)
           ? "stim \(platform): builds and launches the app"
           : "stim \(platform): the default slot and configuration; builds if needed, installs and launches")
     )

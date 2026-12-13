@@ -55,7 +55,7 @@ import {
 } from '@/lib/workspace-view';
 import { buildEntries, hasBuildTabs, worktreeApps, worktreePage } from '@/lib/worktree-page';
 import { workspaceTitleAt } from '@/lib/workspace-names';
-import { devicesOf, platformName, runningBuild } from '@/lib/workspaces';
+import { isDesktopPlatform, type DesktopPlatform, devicesOf, platformName, runningBuild } from '@/lib/workspaces';
 import type {
   BuildDiagnostic,
   BuildHistoryEntry,
@@ -89,8 +89,8 @@ const LABEL_FADE: Transition = { type: 'timing', duration: 180, easing: 'easeInO
 
 export function BuildDetails(
   props:
-    | { path: string; platform: Platform | 'macos' | 'windows'; archive?: never }
-    | { archive: string; platform: Platform | 'macos' | 'windows'; path?: string },
+    | { path: string; platform: Platform | DesktopPlatform; archive?: never }
+    | { archive: string; platform: Platform | DesktopPlatform; path?: string },
 ) {
   return props.archive !== undefined ? (
     <ArchivedBuildDetails archive={props.archive} platform={props.platform} />
@@ -104,7 +104,7 @@ function ArchivedBuildDetails({
   platform: initial,
 }: {
   archive: string;
-  platform: Platform | 'macos' | 'windows';
+  platform: Platform | DesktopPlatform;
 }) {
   const { mac } = useMacConnection();
   const pending = useArchivesPending(mac?.id ?? '');
@@ -114,7 +114,7 @@ function ArchivedBuildDetails({
   const [platform, setPlatform] = useState(initial);
   const page = archive ? archivedPage(archive, detail.data, now) : null;
   const platforms = Object.keys(page?.env.lastBuilds ?? {}).filter(
-    (p): p is Platform | 'macos' | 'windows' => p === 'ios' || p === 'android' || p === 'windows' || p === 'macos',
+    (p): p is Platform | DesktopPlatform => p === 'ios' || p === 'android' || isDesktopPlatform(p),
   );
   const selected = platforms.includes(platform) ? platform : (platforms[0] ?? platform);
   return (
@@ -181,15 +181,15 @@ function BuildSubtitle({ parts, host }: { parts: (string | null)[]; host: string
   );
 }
 
-function LiveBuildDetails({ path, platform }: { path: string; platform: Platform | 'macos' | 'windows' }) {
+function LiveBuildDetails({ path, platform }: { path: string; platform: Platform | DesktopPlatform }) {
   const status = useStatus();
   const apps = worktreeApps(path, status?.environments ?? []);
-  if (platform !== 'macos' && platform !== 'windows' && !hasBuildTabs(apps))
+  if (!isDesktopPlatform(platform) && !hasBuildTabs(apps))
     return <NativeBuildDetails path={path} platform={platform === 'android' ? 'android' : 'ios'} />;
   return <WorktreeBuildDetails key={`${path}:${platform}`} path={path} platform={platform} />;
 }
 
-function WorktreeBuildDetails({ path, platform }: { path: string; platform: Platform | 'macos' | 'windows' }) {
+function WorktreeBuildDetails({ path, platform }: { path: string; platform: Platform | DesktopPlatform }) {
   const status = useStatus();
   const { mac } = useMacConnection();
   const router = useRouter();
@@ -210,14 +210,13 @@ function WorktreeBuildDetails({ path, platform }: { path: string; platform: Plat
         project: subtitles[i],
         building:
           runningBuild(entry.env)?.platform === entry.platform ||
-          ((entry.platform === 'macos' || entry.platform === 'windows') &&
+          (isDesktopPlatform(entry.platform) &&
             !entry.env.pathMissing &&
             entry.env[entry.platform]?.build.state === 'running'),
       }))}
     />
   );
-  const app =
-    active && (active.platform === 'macos' || active.platform === 'windows') ? active.env[active.platform] : null;
+  const app = active && isDesktopPlatform(active.platform) ? active.env[active.platform] : null;
   const history = active?.env.builds?.[active.platform] ?? [];
   const build = active ? runningBuild(active.env) : null;
   const running = build?.platform === active?.platform ? build : null;
@@ -242,7 +241,7 @@ function WorktreeBuildDetails({ path, platform }: { path: string; platform: Plat
       }
     >
       {entries.length > 1 ? switcher : null}
-      {active && (active.platform === 'macos' || active.platform === 'windows') ? (
+      {active && isDesktopPlatform(active.platform) ? (
         <>
           {app ? (
             <Section title={t`Last Build`}>
@@ -839,7 +838,7 @@ function FinishedBuilds({
   history: BuildHistoryEntry[];
   now: number;
   root: string;
-  platform: Platform | 'macos' | 'windows';
+  platform: Platform | DesktopPlatform;
   archive?: string;
 }) {
   const lastSlot = last ? history.find((entry) => entry.startedAt === last.startedAt)?.slot : undefined;

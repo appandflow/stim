@@ -8,7 +8,17 @@ import type { EnvironmentState, LogFilter, LogRecord, LogSource, StackFrame } fr
  * The source chips of the Logs screen. iOS, Android and Web split the `device` source by the records' `platform`,
  * which the server cannot filter on, so the screen filters those on the phone.
  */
-export type LogChip = 'metro' | 'client' | 'ios' | 'android' | 'web' | 'macos' | 'windows' | 'build' | 'agent';
+export type LogChip =
+  | 'metro'
+  | 'client'
+  | 'ios'
+  | 'android'
+  | 'web'
+  | 'macos'
+  | 'windows'
+  | 'linux'
+  | 'build'
+  | 'agent';
 
 const CHIPS: { chip: LogChip; source: LogSource }[] = [
   { chip: 'metro', source: 'metro' },
@@ -18,6 +28,7 @@ const CHIPS: { chip: LogChip; source: LogSource }[] = [
   { chip: 'web', source: 'device' },
   { chip: 'macos', source: 'client' },
   { chip: 'windows', source: 'client' },
+  { chip: 'linux', source: 'client' },
   { chip: 'build', source: 'build' },
   { chip: 'agent', source: 'agent' },
 ];
@@ -34,6 +45,8 @@ export function chipLabel(chip: LogChip): string {
       return t`Android`;
     case 'web':
       return t`Web`;
+    case 'linux':
+      return t`Linux`;
     case 'windows':
       return t`Windows`;
     case 'macos':
@@ -94,7 +107,11 @@ function recordPlatform(record: LogRecord): string | null {
 
 /** The chip a record belongs to; null for a device record with no platform Stim knows. */
 export function chipOf(record: LogRecord): LogChip | null {
-  if (record.src === 'client' && (record.platform === 'macos' || record.platform === 'windows')) return record.platform;
+  if (
+    record.src === 'client' &&
+    (record.platform === 'macos' || record.platform === 'windows' || record.platform === 'linux')
+  )
+    return record.platform;
   if (record.src !== 'device') return CHIPS.find((c) => c.source === record.src)?.chip ?? null;
   const platform = recordPlatform(record);
   return DEVICE_CHIPS.find((c) => c === platform) ?? null;
@@ -106,7 +123,7 @@ export function showsEntry(state: LogFilterState, entry: LogEntry): boolean {
   if (state.severity === 'warnings' && lead.level !== 'warn') return false;
   if (
     lead.src === 'client' &&
-    (state.chips.includes('macos') || state.chips.includes('windows')) &&
+    (state.chips.includes('macos') || state.chips.includes('windows') || state.chips.includes('linux')) &&
     !state.chips.includes('client')
   )
     return state.chips.includes(chipOf(lead) ?? 'client');
@@ -130,6 +147,7 @@ export function presentChips(
   if (env?.android || env?.slots?.some((s) => s.android)) present.add('android');
   if (env?.web) present.add('web');
   if (env?.windows) present.add('windows').add('build');
+  if (env?.linux) present.add('linux').add('build');
   if (env?.macos) present.add('macos').add('build');
   if (env?.build || env?.lastBuilds?.ios || env?.lastBuilds?.android) present.add('build');
   return CHIPS.map((c) => c.chip).filter((c) => present.has(c));

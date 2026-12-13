@@ -1,7 +1,8 @@
 import Foundation
 
 public enum TipTopic: String, CaseIterable, Codable, Sendable {
-  case buildMachine, phone, tutorial, hideWorkspaces, statusFilter, replay, hostedSimulators, easProfile, macos, windows, logs
+  case buildMachine, phone, tutorial, hideWorkspaces, statusFilter, replay, hostedSimulators, easProfile, macos, windows, linux,
+    logs
 
   public var title: String {
     switch self {
@@ -15,6 +16,7 @@ public enum TipTopic: String, CaseIterable, Codable, Sendable {
     case .easProfile: "Run on an EAS Development Build"
     case .macos: "Run Your Mac App with Stim"
     case .windows: "Run Your Windows App with Stim"
+    case .linux: "Run Your Linux App with Stim"
     case .logs: "Ask for Just the Errors"
     }
   }
@@ -30,6 +32,7 @@ public enum TipTopic: String, CaseIterable, Codable, Sendable {
     case .hostedSimulators: "Another Mac on your tailnet can run simulators for your workspaces when this Mac is full."
     case .easProfile: "Install a completed EAS development build instead of compiling it here."
     case .windows: "Build and run your app on a Windows machine and see its status and logs here."
+    case .linux: "Build and run your app on a Linux machine and see its status and logs here."
     case .macos: "Stim builds the Swift package as an isolated development app and captures its logs."
     case .logs: "One command shows only the errors from Metro, the app, the build and the device."
     }
@@ -43,7 +46,7 @@ public enum TipTopic: String, CaseIterable, Codable, Sendable {
     case .hideWorkspaces, .statusFilter: "View Options"
     case .replay: "Open Replay"
     case .hostedSimulators: "Add a Hosting Mac"
-    case .easProfile, .macos, .windows, .logs: "Copy Prompt"
+    case .easProfile, .macos, .windows, .linux, .logs: "Copy Prompt"
     }
   }
 
@@ -124,6 +127,7 @@ public struct TipInputs {
   public var hasEASProject = false
   public var hasMacosTarget = false
   public var hasWindowsTarget = false
+  public var hasLinuxTarget = false
   public var archived: [ArchivedWorkspace] = []
   /// Whether Stim Desktop's stim-server runs, which reads archived recordings.
   public var serverRunning = false
@@ -197,6 +201,7 @@ public enum Tips {
     case .hostedSimulators: noMacPaired(inputs) && inputs.peers?.contains { !$0.buildsAndroidOnly } == true
     case .easProfile: inputs.hasEASProject
     case .windows: inputs.hasWindowsTarget && !inputs.workspaces.contains { $0.windows != nil }
+    case .linux: inputs.hasLinuxTarget && !inputs.workspaces.contains { $0.linux != nil }
     case .macos: inputs.hasMacosTarget && !inputs.workspaces.contains { $0.macos != nil }
     case .logs: inputs.workspaces.contains { ($0.logs?.errorsSinceMarker ?? 0) > 0 }
     }

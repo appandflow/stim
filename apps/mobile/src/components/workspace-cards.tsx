@@ -56,6 +56,7 @@ import type {
   EnvironmentState,
   MacosAppState,
   WindowsAppState,
+  LinuxAppState,
   DevicePlatform,
   TestRunEntry,
 } from '@/protocol/types';
@@ -107,8 +108,8 @@ export function DesktopBuildCard({
   pathMissing,
   onPress,
 }: {
-  platform: 'macos' | 'windows';
-  app: MacosAppState | WindowsAppState;
+  platform: 'macos' | 'windows' | 'linux';
+  app: MacosAppState | WindowsAppState | LinuxAppState;
   pathMissing?: boolean;
   onPress: () => void;
 }) {
@@ -116,7 +117,7 @@ export function DesktopBuildCard({
   const name = platformName(platform);
   return (
     <SmallCard
-      title={platform === 'windows' ? t`Windows Build` : t`Build`}
+      title={platform === 'linux' ? t`Linux Build` : platform === 'windows' ? t`Windows Build` : t`Build`}
       alert={app.build.state === 'failed'}
       onPress={onPress}
       accessibilityLabel={t`${name} build: ${state}`}

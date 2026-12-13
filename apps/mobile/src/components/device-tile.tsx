@@ -22,7 +22,14 @@ import { useAgentActions } from '@/hooks/workspace-logs';
 import { formatDuration } from '@/intl/format';
 import { tildeHome } from '@/lib/paths';
 import { agentRow, appPresence, deviceTitle, usageLabel, usageParts, type Usage } from '@/lib/workspace-view';
-import { platformName, runningBuild, streamsFrames, unservedReason, type DeviceRef } from '@/lib/workspaces';
+import {
+  isDesktopPlatform,
+  platformName,
+  runningBuild,
+  streamsFrames,
+  unservedReason,
+  type DeviceRef,
+} from '@/lib/workspaces';
 import type { EnvironmentState } from '@/protocol/types';
 
 const SCREEN_HEIGHT = 480;
@@ -143,11 +150,7 @@ export function DeviceTile({
     ) : null,
   ].filter(Boolean);
   const fallbackAspect =
-    device.platform === 'web' || device.platform === 'macos' || device.platform === 'windows'
-      ? 1.6
-      : device.platform === 'ios'
-        ? 0.46
-        : 0.45;
+    device.platform === 'web' || isDesktopPlatform(device.platform) ? 1.6 : device.platform === 'ios' ? 0.46 : 0.45;
   const aspect = frame && frame.height > 0 ? frame.width / frame.height : fallbackAspect;
   const imageHeight = Math.min(SCREEN_HEIGHT - SCREEN_PADDING * 2, (screenWidth - SCREEN_PADDING * 2) / aspect);
   const buildName = build ? platformName(build.platform) : '';
@@ -158,7 +161,10 @@ export function DeviceTile({
   ) : noApp ? (
     <Placeholder title={t`No App Installed`} subtitle={t`Fix the build and run it again`} />
   ) : !streams ? (
-    <Placeholder title={t`No Live Screen`} subtitle={unservedReason(device)} />
+    <Placeholder
+      title={device.platform === 'linux' ? t`Running` : t`No Live Screen`}
+      subtitle={unservedReason(device)}
+    />
   ) : null;
   return (
     <Card>

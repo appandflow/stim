@@ -359,6 +359,24 @@ describe('the phone protocol', () => {
     for (const [method, params] of calls) expect((await client.request(method, params)).result).toBeDefined();
   });
 
+  it('serves a hosted Linux app with its build history and separate app and build output', async () => {
+    const client = await pair(demo());
+    const workspace = '/Users/demo/Developer/notes-app/.worktrees/sync-folders';
+    await client.request('workspace.subscribe', { workspace });
+    await vi.waitFor(() => expect(client.events('workspace')).toHaveLength(1));
+    const [event] = client.events('workspace');
+    expect(isRpcEvent(event)).toBe(true);
+    expect(event?.environment).toMatchObject({
+      linux: { state: 'running', host: { machine: 'linux-worker:7443' } },
+      builds: { linux: [{ platform: 'linux', result: 'succeeded', offloadedTo: 'linux-worker:7443' }] },
+    });
+    for (const src of ['client', 'build']) {
+      const reply = await client.request('logs.query', { workspace, sources: [src] });
+      expect(reply.result?.records).toContainEqual(expect.objectContaining({ src, platform: 'linux' }));
+    }
+    client.close();
+  });
+
   it('streams status views, logs and frames as events the phone accepts', async () => {
     const client = await pair(demo());
     expect((await client.request('status.subscribe')).error?.code).toBe('unknown-method');

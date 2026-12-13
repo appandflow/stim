@@ -193,6 +193,7 @@ extension DeviceRef {
     case .android(_, let d): return d.host.map { "android:\($0.machine):\($0.session)" }
     case .macos(let d): return d.host.map { "macos:\($0.machine):\($0.session)" }
     case .windows(let d): return d.host.map { "windows:\($0.machine):\($0.session)" }
+    case .linux(let d): return d.host.map { "linux:\($0.machine):\($0.session)" }
     case .remote, .web: return nil
     }
   }

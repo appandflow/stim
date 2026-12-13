@@ -45,7 +45,7 @@ public func stopCommand(for device: DeviceRef, cwd: String) -> StimCommand {
   switch device {
   case .ios(let slot, _), .android(let slot, _):
     return StimCommand(["stop", "--slot", slot], cwd: cwd)
-  case .remote, .macos, .windows:
+  case .remote, .macos, .windows, .linux:
     return StimCommand(["stop"], cwd: cwd)
   case .web:
     return StimCommand(["stop", "--slot", DeviceRef.webSlot], cwd: cwd)
@@ -64,7 +64,7 @@ public func runCommand(for device: DeviceRef, cwd: String) -> StimCommand? {
   switch device {
   case .ios(_, let sim) where sim.owned || sim.host != nil: break
   case .android(_, let avd) where (avd.owned || avd.host != nil) && !avd.physical: break
-  case .macos, .windows: break
+  case .macos, .windows, .linux: break
   case .web(let browser): return webCommand(browser, cwd: cwd)
   default: return nil
   }

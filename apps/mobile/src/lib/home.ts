@@ -5,6 +5,7 @@ import type { ArchivedWorkspace } from '@/lib/archived';
 import type { Tone } from '@/design/tone';
 import { pathInCheckout, projectOf, repositoryRoots, workspaceTitle } from '@/lib/workspace-names';
 import {
+  isDesktopPlatform,
   deviceKey,
   devicesOf,
   isDesktopBuilding,
@@ -245,11 +246,7 @@ export function parseFilters(raw: string | null): HomeFilters {
     remoteOnly: saved.remoteOnly === true,
     platforms: strings(saved.platforms).filter(
       (platform): platform is DevicePlatform =>
-        platform === 'ios' ||
-        platform === 'android' ||
-        platform === 'web' ||
-        platform === 'macos' ||
-        platform === 'windows',
+        platform === 'ios' || platform === 'android' || platform === 'web' || isDesktopPlatform(platform),
     ),
     buildingOnly: saved.buildingOnly === true,
     sort: saved.sort === 'name' ? 'name' : 'recent',

@@ -869,7 +869,8 @@
                       "type": "string",
                       "enum": [
                         "macos",
-                        "windows"
+                        "windows",
+                        "linux"
                       ]
                     },
                     "cwd": {
@@ -4320,7 +4321,8 @@
               "type": "string",
               "enum": [
                 "macos",
-                "windows"
+                "windows",
+                "linux"
               ]
             },
             "configuration": {
@@ -9666,6 +9668,9 @@
                   "$ref": "#/$defs/WindowsPlanReport"
                 },
                 {
+                  "$ref": "#/$defs/LinuxPlanReport"
+                },
+                {
                   "$ref": "#/$defs/DesktopPlanRefusal"
                 },
                 {
@@ -10967,6 +10972,68 @@
         "platform": {
           "type": "string",
           "const": "windows"
+        },
+        "product": {
+          "type": "string"
+        },
+        "configuration": {
+          "type": "string",
+          "enum": [
+            "Debug",
+            "Release"
+          ]
+        },
+        "buildMachine": {
+          "type": "string"
+        },
+        "remote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cacheKey": {
+          "type": "null"
+        },
+        "fingerprint": {
+          "type": "null"
+        },
+        "cacheHit": {
+          "type": "boolean",
+          "const": false
+        },
+        "cacheSkipped": {
+          "type": "boolean",
+          "const": true
+        },
+        "basis": {
+          "type": "number"
+        },
+        "expectedMs": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "platform",
+        "product",
+        "configuration",
+        "buildMachine",
+        "remote",
+        "cacheKey",
+        "fingerprint",
+        "cacheHit",
+        "cacheSkipped",
+        "basis",
+        "expectedMs"
+      ],
+      "additionalProperties": false
+    },
+    "LinuxPlanReport": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "const": "linux"
         },
         "product": {
           "type": "string"

@@ -289,17 +289,17 @@ export function desktopMethod(
       (params.platform !== 'ios' &&
         params.platform !== 'android' &&
         params.platform !== 'macos' &&
-        params.platform !== 'windows') ||
+        params.platform !== 'windows' &&
+        params.platform !== 'linux') ||
       (params.slot !== undefined &&
-        (params.platform === 'macos' ||
-          params.platform === 'windows' ||
+        ((params.platform !== 'ios' && params.platform !== 'android') ||
           typeof params.slot !== 'string' ||
           !SLOT_NAME.test(params.slot)))
     ) {
       ctx.error(
         id,
         'bad-request',
-        'Choose an absolute cwd and ios/android/macos/windows platform; slot applies only to ios/android.',
+        'Choose an absolute cwd and ios/android/macos/windows/linux platform; slot applies only to ios/android.',
       );
       return Promise.resolve();
     }
@@ -316,7 +316,7 @@ export function desktopMethod(
       return Promise.resolve();
     }
     const plan: StimPlanOptions =
-      params.platform === 'macos' || params.platform === 'windows'
+      params.platform !== 'ios' && params.platform !== 'android'
         ? { platform: params.platform }
         : { platform: params.platform, ...(params.slot === undefined ? {} : { slot: params.slot }) };
     queuePlan(ctx, id, cwd, plan, 'desktop.plan.get', typeof params.request === 'string' ? params.request : undefined);

@@ -140,7 +140,7 @@ extension Workspace {
   /// The platforms this workspace has run, in iOS, Android, macOS, Web order: a device, a build in the history or
   /// last builds, a running build or a macOS run. A failed iOS, Android or macOS build shows while the workspace is live or for a day after it failed, like `rowProblems`; a failed web page shows while it is loaded.
   public func platformStates(now: Date) -> [PlatformState] {
-    ["ios", "android", "macos", "windows", "web"].compactMap { platform in
+    ["ios", "android", "macos", "windows", "linux", "web"].compactMap { platform in
       let history = platform == "web" ? [] : (builds?.builds(for: platform) ?? [])
       let ran =
         devices.contains { $0.platform == platform } || !history.isEmpty || build?.platform == platform
@@ -153,7 +153,7 @@ extension Workspace {
       var failedAt: String?
       var failed = false
       switch platform {
-      case "macos", "windows":
+      case "macos", "windows", "linux":
         failed = desktopBuild?.state == "failed"
         failedAt = desktopBuild?.finishedAt ?? desktopBuild?.startedAt
       case "web":

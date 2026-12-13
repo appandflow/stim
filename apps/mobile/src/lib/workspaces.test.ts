@@ -106,6 +106,32 @@ describe('devicesOf', () => {
   });
 });
 
+it('shows a running Linux app and its host without offering frames', () => {
+  const linux: NonNullable<EnvironmentState['linux']> = {
+    launchId: 'launch',
+    product: 'Notes',
+    appDir: '/app',
+    executable: '/app/notes',
+    state: 'running',
+    build: { state: 'ok', startedAt: '2026-12-12T12:00:00Z' },
+  };
+  const host = { machine: 'worker:7443', session: 'demo', appSlot: 1, appAttempt: 'attempt' };
+  for (const app of [linux, { ...linux, host }]) {
+    const workspace = env('/notes', { linux: app });
+    const [device] = devicesOf(workspace);
+    if (!device) throw new Error('Missing Linux app');
+    expect(device).toMatchObject({
+      platform: 'linux',
+      running: true,
+      name: 'Notes',
+      host: app.host ? 'worker' : undefined,
+    });
+    expect(isActive(workspace)).toBe(true);
+    expect(streamsFrames(device, null)).toBe(false);
+    expect(streamsFrames(device, ['windows-window', 'macos-window'])).toBe(false);
+  }
+});
+
 it('streams running local and hosted Windows apps only with window support', () => {
   const windows: NonNullable<EnvironmentState['windows']> = {
     launchId: 'launch',

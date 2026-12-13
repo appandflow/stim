@@ -11,7 +11,7 @@ public struct HostedSession: Codable, Equatable, Identifiable, Sendable {
   }
 
   public enum Platform: String, Codable, Sendable {
-    case ios, android, macos, windows
+    case ios, android, macos, windows, linux
   }
 
   public enum State: String, Codable, Sendable {
