@@ -252,16 +252,32 @@ function check(root) {
 
   if (explainer) {
     let inDocuments = false;
-    const linked = new Set();
+    const paragraphs = [];
+    let current = [];
+    const flush = () => {
+      if (current.length) {
+        paragraphs.push(current.join('\n'));
+        current = [];
+      }
+    };
     for (const [line] of markdownBodyLines(explainer.text.replace(/<!--[\s\S]*?-->/g, ''))) {
       if (HEADING.test(line)) {
+        flush();
         if (/^#{1,2}\s/.test(line)) inDocuments = /^##\s+Documents\s*$/.test(line);
         continue;
       }
       if (!inDocuments) continue;
-      const prose = line.replace(/(`+).*?\1/g, '');
-      for (const match of prose.matchAll(/\]\(\s*<?(?:\.\/)?([^)\s>#]+)[^)]*\)/g)) {
-        linked.add(match[1]);
+      if (!line.trim()) flush();
+      else current.push(line);
+    }
+    flush();
+    const linked = new Set();
+    for (const paragraph of paragraphs) {
+      const prose = paragraph.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, ' ');
+      for (const match of prose.matchAll(
+        /\]\(\s*(?:<(?:\.\/)?([^)\s>#]+)(?:#[^)\s>]*)?>|(?:\.\/)?([^)\s>#]+)(?:#[^)\s>]*)?)(?:\s[^)]*)?\)/g,
+      )) {
+        linked.add(match[1] ?? match[2]);
       }
     }
     const explainerDir = posix.dirname(explainer.path);

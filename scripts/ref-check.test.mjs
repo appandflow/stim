@@ -145,20 +145,30 @@ test('index scan reads subsections, strips link fragments and ignores inline cod
       '',
       '## Documents',
       '',
-      '- [LLP 0001](./0001-workspace.decision.md) covers workspace.',
+      '- Use `` ``` `` with [`LLP 0001`](./0001-workspace.decision.md) and `bar`.',
       '- [LLP 0002](./0002-fragment.decision.md#some-anchor) covers fragment.',
-      '- Example: `[LLP 0003](./0003-code.decision.md)` is code only.',
+      '- Example: `` ``` `` and `[LLP 0003](./0003-code.decision.md)` is code only.',
+      '- Wrapped `example',
+      '  [LLP 0005](./0005-wrapped.decision.md)` stays code.',
+      '- Malformed [LLP 0006](<./0006-malformed.decision.md>oops) is plain text.',
       '### Subsection',
       '- [LLP 0004](./0004-sub.decision.md) covers subsection.',
       '## Notes',
+      '- [LLP 0007](./0007-after.decision.md) is outside Documents.',
     ].join('\n'),
   );
   write('llp/0002-fragment.decision.md', doc.replace('LLP 0001', 'LLP 0002'));
   write('llp/0003-code.decision.md', doc.replace('LLP 0001', 'LLP 0003'));
   write('llp/0004-sub.decision.md', doc.replace('LLP 0001', 'LLP 0004'));
+  write('llp/0005-wrapped.decision.md', doc.replace('LLP 0001', 'LLP 0005'));
+  write('llp/0006-malformed.decision.md', doc.replace('LLP 0001', 'LLP 0006'));
+  write('llp/0007-after.decision.md', doc.replace('LLP 0001', 'LLP 0007'));
   const result = check();
   expect(result.status).toBe(1);
   expect(result.stdout).toContain('index is missing LLP 0003 (llp/0003-code.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0005 (llp/0005-wrapped.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0006 (llp/0006-malformed.decision.md)');
+  expect(result.stdout).toContain('index is missing LLP 0007 (llp/0007-after.decision.md)');
   expect(result.stdout).not.toContain('LLP 0001');
   expect(result.stdout).not.toContain('LLP 0002');
   expect(result.stdout).not.toContain('LLP 0004');
