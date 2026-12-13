@@ -9,6 +9,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
@@ -44,6 +45,7 @@ export interface LinuxAppPlan {
   arguments: string[];
   kind: 'custom' | 'cargo' | 'meson' | 'cmake';
   cargoTarget?: CargoTargetSpec;
+  buildTarget?: string;
   containmentDir?: string;
 }
 
@@ -1183,6 +1185,7 @@ export function resolveLinuxAppPlan(
       executable,
       arguments: args,
       kind: 'meson',
+      buildTarget: target.name,
       containmentDir: buildDir,
     };
   }
@@ -1217,6 +1220,7 @@ export function resolveLinuxAppPlan(
       executable,
       arguments: args,
       kind: 'cmake',
+      buildTarget: target.name,
       containmentDir: buildDir,
     };
   }
@@ -1236,12 +1240,146 @@ export function isLinuxSharedLibrary(name: string): boolean {
   return /\.so(\.\d+)*$/i.test(name);
 }
 
-function assertCanonicalInsideContainmentDir(
-  canonicalRoot: string,
-  root: string,
-  containmentDir: string,
-  canonicalExe: string,
-): void {
+function readJsonObject(filePath: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+    return isJsonObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function readJsonArray(filePath: string): unknown[] | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function canonicalArtifactPath(filePath: string): string {
+  const resolved = resolve(filePath);
+  if (existsSync(resolved)) {
+    try {
+      return realpathSync(resolved);
+    } catch {
+      return resolved;
+    }
+  }
+  return canonicalizeExistingPrefix(resolved);
+}
+
+function artifactMismatchError(kind: 'CMake' | 'Meson', targetName: string, detail: string): Error {
+  return Object.assign(
+    new Error(
+      `${kind} target "${targetName}" ${detail}. Set explicit linux.buildCommand and linux.executable in .stim.json.`,
+    ),
+    {
+      code: 'STIM_BAD_ARG',
+      remedy: 'Set explicit linux.buildCommand and linux.executable in .stim.json.',
+    },
+  );
+}
+
+/** Writes the CMake File API codemodel-v2 query before running `cmake -S ... -B <buildDir>`. */
+export function prepareCmakeFileApiQuery(buildDir: string): void {
+  const queryDir = join(buildDir, '.cmake', 'api', 'v1', 'query');
+  mkdirSync(queryDir, { recursive: true });
+  writeFileSync(join(queryDir, 'codemodel-v2'), '', 'utf8');
+}
+
+function readCmakeTargetArtifactPaths(replyDir: string, buildDir: string, targetName: string): string[] | null {
+  if (!existsSync(replyDir)) return null;
+  const indexFiles = readdirSync(replyDir)
+    .filter((name) => name.startsWith('index-') && name.endsWith('.json'))
+    .toSorted()
+    .toReversed();
+  const latestIndex = indexFiles[0];
+  if (!latestIndex) return null;
+  const indexObj = readJsonObject(join(replyDir, latestIndex));
+  const objects = Array.isArray(indexObj?.objects) ? indexObj.objects : [];
+  const codemodelEntry = objects.find((entry) => isJsonObject(entry) && entry.kind === 'codemodel');
+  if (!isJsonObject(codemodelEntry) || typeof codemodelEntry.jsonFile !== 'string') return null;
+  const codemodel = readJsonObject(join(replyDir, codemodelEntry.jsonFile));
+  const configs = Array.isArray(codemodel?.configurations) ? codemodel.configurations : [];
+  const artifacts: string[] = [];
+  for (const cfg of configs) {
+    if (!isJsonObject(cfg) || !Array.isArray(cfg.targets)) continue;
+    for (const targetRef of cfg.targets) {
+      if (!isJsonObject(targetRef) || targetRef.name !== targetName || typeof targetRef.jsonFile !== 'string') continue;
+      const targetJson = readJsonObject(join(replyDir, targetRef.jsonFile));
+      if (!targetJson || targetJson.type !== 'EXECUTABLE' || !Array.isArray(targetJson.artifacts)) continue;
+      for (const artifact of targetJson.artifacts) {
+        if (isJsonObject(artifact) && typeof artifact.path === 'string') {
+          artifacts.push(resolve(buildDir, artifact.path));
+        }
+      }
+    }
+  }
+  return artifacts;
+}
+
+/**
+ * Verifies via the CMake File API (`codemodel-v2`) that the configured executable artifact for
+ * `targetName` matches the planned executable path, failing closed on `OUTPUT_NAME` or custom
+ * `RUNTIME_OUTPUT_DIRECTORY` overrides.
+ */
+export function verifyCmakeBuiltExecutable(buildDir: string, targetName: string, expectedExecutable: string): void {
+  const replyDir = join(buildDir, '.cmake', 'api', 'v1', 'reply');
+  const artifacts = readCmakeTargetArtifactPaths(replyDir, buildDir, targetName);
+  if (!artifacts || artifacts.length === 0) {
+    throw artifactMismatchError('CMake', targetName, 'did not report an executable artifact in CMake File API reply');
+  }
+  const expectedCanonical = canonicalArtifactPath(expectedExecutable);
+  const canonicalArtifacts = [...new Set(artifacts.map(canonicalArtifactPath))];
+  if (canonicalArtifacts.length !== 1 || canonicalArtifacts[0] !== expectedCanonical) {
+    const reported = artifacts.map((p) => relative(buildDir, p) || p).join(', ');
+    throw artifactMismatchError(
+      'CMake',
+      targetName,
+      `outputs "${reported}" instead of planned "${relative(buildDir, expectedExecutable) || expectedExecutable}"`,
+    );
+  }
+}
+
+/**
+ * Verifies via Meson's `meson-info/intro-targets.json` that the configured executable artifact for
+ * `targetName` matches the planned executable path, failing closed on custom output filenames.
+ */
+export function verifyMesonBuiltExecutable(buildDir: string, targetName: string, expectedExecutable: string): void {
+  const introPath = join(buildDir, 'meson-info', 'intro-targets.json');
+  const targets = readJsonArray(introPath);
+  if (!targets) {
+    throw artifactMismatchError('Meson', targetName, 'did not produce meson-info/intro-targets.json');
+  }
+  const matching = targets.filter(
+    (entry): entry is Record<string, unknown> =>
+      isJsonObject(entry) && entry.type === 'executable' && entry.name === targetName && Array.isArray(entry.filename),
+  );
+  const expectedCanonical = canonicalArtifactPath(expectedExecutable);
+  const files: string[] = [];
+  for (const target of matching) {
+    if (!Array.isArray(target.filename)) continue;
+    for (const file of target.filename) {
+      if (typeof file === 'string') files.push(resolve(buildDir, file));
+    }
+  }
+  if (files.length === 0) {
+    throw artifactMismatchError('Meson', targetName, 'was not found as an executable target in intro-targets.json');
+  }
+  const canonicalFiles = [...new Set(files.map(canonicalArtifactPath))];
+  if (!canonicalFiles.includes(expectedCanonical)) {
+    const reported = files.map((p) => relative(buildDir, p) || p).join(', ');
+    throw artifactMismatchError(
+      'Meson',
+      targetName,
+      `outputs "${reported}" instead of planned "${relative(buildDir, expectedExecutable) || expectedExecutable}"`,
+    );
+  }
+}
+
+function resolveCanonicalContainmentDir(canonicalRoot: string, root: string, containmentDir: string): string {
   const resolvedContainment = resolve(containmentDir);
   const expectedContainment = isInsideDirectory(canonicalRoot, resolvedContainment)
     ? resolvedContainment
@@ -1251,20 +1389,33 @@ function assertCanonicalInsideContainmentDir(
   const canonicalContainment = existsSync(expectedContainment)
     ? realpathSync(expectedContainment)
     : canonicalizeExistingPrefix(expectedContainment);
-  if (
-    canonicalContainment !== expectedContainment ||
-    !isInsideDirectory(canonicalRoot, canonicalContainment) ||
-    !isInsideDirectory(canonicalContainment, canonicalExe)
-  ) {
+  if (canonicalContainment !== expectedContainment || !isInsideDirectory(canonicalRoot, canonicalContainment)) {
     const relContainment = relative(canonicalRoot, expectedContainment);
     throw Object.assign(
-      new Error(`Linux executable resolves outside its configuration build directory (${relContainment}).`),
+      new Error(`Linux build directory (${relContainment}) resolves outside its configuration boundary.`),
       {
         code: 'STIM_BAD_ARG',
         remedy:
           'Remove symlinks redirecting the configuration build directory, or set explicit linux.buildCommand and linux.executable in .stim.json.',
       },
     );
+  }
+  return canonicalContainment;
+}
+
+function assertCanonicalInsideContainmentDir(
+  canonicalRoot: string,
+  canonicalContainment: string,
+  canonicalPath: string,
+  label: string,
+): void {
+  if (!isInsideDirectory(canonicalContainment, canonicalPath)) {
+    const relContainment = relative(canonicalRoot, canonicalContainment);
+    throw Object.assign(new Error(`${label} resolves outside its configuration build directory (${relContainment}).`), {
+      code: 'STIM_BAD_ARG',
+      remedy:
+        'Remove symlinks redirecting files outside the configuration build directory, or set explicit linux.buildCommand and linux.executable in .stim.json.',
+    });
   }
 }
 
@@ -1278,8 +1429,10 @@ export function stageLinuxApp(root: string, builtExecutable: string, destDir: st
   }
   const canonicalRoot = realpathSync(root);
   const canonicalExe = assertCanonicalInsideRoot(canonicalRoot, builtExecutable, 'Linux executable');
+  const stageBoundary =
+    containmentDir !== undefined ? resolveCanonicalContainmentDir(canonicalRoot, root, containmentDir) : canonicalRoot;
   if (containmentDir !== undefined) {
-    assertCanonicalInsideContainmentDir(canonicalRoot, root, containmentDir, canonicalExe);
+    assertCanonicalInsideContainmentDir(canonicalRoot, stageBoundary, canonicalExe, 'Linux executable');
   }
   const sourceDir = dirname(canonicalExe);
   const sourceDiff = relative(canonicalRoot, sourceDir);
@@ -1303,11 +1456,11 @@ export function stageLinuxApp(root: string, builtExecutable: string, destDir: st
       isLinuxSharedLibrary(entry.name) ||
       (inSubdir && runtimeExts.has(extname(entry.name).toLowerCase()))
     ) {
-      const canonicalFile = assertCanonicalInsideRoot(canonicalRoot, src, 'Linux runtime file');
+      const canonicalFile = assertCanonicalInsideRoot(stageBoundary, src, 'Linux runtime file');
       if (statSync(canonicalFile).isFile()) cpSync(canonicalFile, dst, { force: true });
     } else if (inSubdir && runtimeDirs.has(entry.name)) {
-      const canonicalSubdir = assertCanonicalInsideRoot(canonicalRoot, src, 'Linux runtime directory');
-      if (statSync(canonicalSubdir).isDirectory()) copyContainedTree(canonicalRoot, canonicalSubdir, dst);
+      const canonicalSubdir = assertCanonicalInsideRoot(stageBoundary, src, 'Linux runtime directory');
+      if (statSync(canonicalSubdir).isDirectory()) copyContainedTree(stageBoundary, canonicalSubdir, dst);
     }
   }
   const staged = join(destDir, exeName);

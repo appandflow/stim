@@ -23,10 +23,13 @@ import {
   crossesGitBoundary,
   linuxConfigurationLabel,
   parseCargoJsonMessage,
+  prepareCmakeFileApiQuery,
   resolveLinuxAppPlan,
   resolveLinuxConfiguration,
   stageLinuxApp,
   verifyCargoBuiltExecutable,
+  verifyCmakeBuiltExecutable,
+  verifyMesonBuiltExecutable,
   type LinuxAppPlan,
 } from '../integrations/linux-project.ts';
 import { enforcePhase1LinuxBuildPlacement, planLinux, refuseLinuxDeviceBackend } from '../linux/plan.ts';
@@ -246,8 +249,16 @@ async function buildAndStageLinuxApp({
       waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
     });
     if (plan.configureCommand) {
+      if (plan.kind === 'cmake' && plan.containmentDir) {
+        prepareCmakeFileApiQuery(plan.containmentDir);
+      }
       note(phaseLine('Configuring', `${plan.product} (${configLabel})`));
       await runBuildStep(context, signal, root, plan.configureCommand, buildLogFile, note);
+      if (plan.kind === 'cmake' && plan.containmentDir && plan.buildTarget) {
+        verifyCmakeBuiltExecutable(plan.containmentDir, plan.buildTarget, plan.executable);
+      } else if (plan.kind === 'meson' && plan.containmentDir && plan.buildTarget) {
+        verifyMesonBuiltExecutable(plan.containmentDir, plan.buildTarget, plan.executable);
+      }
     }
     note(phaseLine('Building', `${plan.product} (${configLabel})`));
     progress.step('compile');

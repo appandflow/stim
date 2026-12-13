@@ -21,10 +21,13 @@ import { decideStopAction } from '../engine/native-run.ts';
 import {
   detectLinuxProject,
   parseCargoJsonMessage,
+  prepareCmakeFileApiQuery,
   resolveLinuxAppPlan,
   resolveLinuxConfiguration,
   stageLinuxApp,
   verifyCargoBuiltExecutable,
+  verifyCmakeBuiltExecutable,
+  verifyMesonBuiltExecutable,
 } from '../integrations/linux-project.ts';
 import { planLinux } from '../linux/plan.ts';
 import { linuxRuntimeClaim } from '../linux/state.ts';
@@ -398,6 +401,7 @@ subdir('vendor-repo')
       arguments: [],
       kind: 'meson',
       containmentDir: join(root, 'build', 'debug'),
+      buildTarget: 'gtk-notes',
     });
 
     mkdirSync(join(root, 'build', 'debug', 'meson-private'), { recursive: true });
@@ -443,6 +447,7 @@ add_executable(\${PROJECT_NAME} src/main.c)
       arguments: [],
       kind: 'cmake',
       containmentDir: join(root, 'build', 'release'),
+      buildTarget: 'anvil-gtk',
     });
   });
 
@@ -688,6 +693,73 @@ describe('stageLinuxApp', () => {
     expect(() => stageLinuxApp(root, join(releaseDir, 'bin', 'viewer'), destDir, releaseDir)).toThrow(
       /resolves outside its configuration build directory/i,
     );
+  });
+
+  test('enforces configuration containment for sibling libraries and nested asset symlinks on inferred builds', () => {
+    const debugDir = join(root, 'build', 'debug');
+    const releaseDir = join(root, 'build', 'release');
+    mkdirSync(join(debugDir, 'assets'), { recursive: true });
+    mkdirSync(join(releaseDir, 'assets'), { recursive: true });
+
+    const releaseExe = join(releaseDir, 'viewer');
+    writeFileSync(releaseExe, '#!/bin/sh\necho release\n');
+    chmodSync(releaseExe, 0o755);
+    writeFileSync(join(debugDir, 'libdemo.so'), 'debug-so');
+    writeFileSync(join(debugDir, 'assets', 'mode.dat'), 'debug-asset');
+
+    const destDir = join(dir, 'staged', 'release-app');
+    const linkedLib = join(releaseDir, 'libdemo.so');
+    symlinkSync('../debug/libdemo.so', linkedLib);
+    expect(() => stageLinuxApp(root, releaseExe, destDir, releaseDir)).toThrow(/resolves outside/i);
+
+    rmSync(linkedLib);
+    writeFileSync(linkedLib, 'release-so');
+    const linkedAsset = join(releaseDir, 'assets', 'mode.dat');
+    symlinkSync('../../debug/assets/mode.dat', linkedAsset);
+    expect(() => stageLinuxApp(root, releaseExe, destDir, releaseDir)).toThrow(/resolves outside/i);
+
+    rmSync(linkedAsset);
+    writeFileSync(linkedAsset, 'release-asset');
+    const staged = stageLinuxApp(root, releaseExe, destDir, releaseDir);
+    expect(staged).toBe(join(destDir, 'viewer'));
+    expect(readFileSync(join(destDir, 'libdemo.so'), 'utf8')).toBe('release-so');
+    expect(readFileSync(join(destDir, 'assets', 'mode.dat'), 'utf8')).toBe('release-asset');
+  });
+
+  test('verifies CMake File API and Meson introspection artifacts against planned executable paths', () => {
+    const cmakeBuild = join(root, 'build', 'debug');
+    prepareCmakeFileApiQuery(cmakeBuild);
+    expect(existsSync(join(cmakeBuild, '.cmake', 'api', 'v1', 'query', 'codemodel-v2'))).toBe(true);
+
+    const replyDir = join(cmakeBuild, '.cmake', 'api', 'v1', 'reply');
+    mkdirSync(replyDir, { recursive: true });
+    writeFileSync(
+      join(replyDir, 'index-2026-12-13.json'),
+      JSON.stringify({ objects: [{ kind: 'codemodel', jsonFile: 'codemodel-v2.json' }] }),
+    );
+    writeFileSync(
+      join(replyDir, 'codemodel-v2.json'),
+      JSON.stringify({ configurations: [{ targets: [{ name: 'viewer', jsonFile: 'target-viewer.json' }] }] }),
+    );
+    writeFileSync(
+      join(replyDir, 'target-viewer.json'),
+      JSON.stringify({ name: 'viewer', type: 'EXECUTABLE', artifacts: [{ path: 'viewer-app' }] }),
+    );
+    expect(() => verifyCmakeBuiltExecutable(cmakeBuild, 'viewer', join(cmakeBuild, 'viewer'))).toThrow(
+      /outputs "viewer-app" instead of planned "viewer"/,
+    );
+    expect(() => verifyCmakeBuiltExecutable(cmakeBuild, 'viewer', join(cmakeBuild, 'viewer-app'))).not.toThrow();
+
+    const mesonBuild = join(root, 'build', 'release');
+    mkdirSync(join(mesonBuild, 'meson-info'), { recursive: true });
+    writeFileSync(
+      join(mesonBuild, 'meson-info', 'intro-targets.json'),
+      JSON.stringify([{ name: 'viewer', type: 'executable', filename: [join(mesonBuild, 'viewer-custom')] }]),
+    );
+    expect(() => verifyMesonBuiltExecutable(mesonBuild, 'viewer', join(mesonBuild, 'viewer'))).toThrow(
+      /outputs "viewer-custom" instead of planned "viewer"/,
+    );
+    expect(() => verifyMesonBuiltExecutable(mesonBuild, 'viewer', join(mesonBuild, 'viewer-custom'))).not.toThrow();
   });
 });
 
