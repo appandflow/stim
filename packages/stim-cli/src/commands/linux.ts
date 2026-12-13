@@ -20,6 +20,7 @@ import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { getExecutor } from '../exec.ts';
 import {
+  crossesGitBoundary,
   linuxConfigurationLabel,
   resolveLinuxAppPlan,
   resolveLinuxConfiguration,
@@ -325,6 +326,9 @@ export async function runLinux(
   const configuration = resolveLinuxConfiguration(configurationFlag);
   const configLabel = linuxConfigurationLabel(configuration);
   root = realpathSync(root);
+  if (context.cwd && crossesGitBoundary(root, context.cwd)) {
+    throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
+  }
   const { settings } = await resolveProjectSettingsAsync(root, {
     env: context.env,
     signal: runCancellationSignal(context) ?? context.signal,
@@ -503,7 +507,8 @@ function linuxOp(): Op {
     },
     run: async ({ options }) => {
       const cliContext = processContext('');
-      const root = findProjectRoot(cliContext.cwd);
+      const foundRoot = findProjectRoot(cliContext.cwd);
+      const root = foundRoot && !crossesGitBoundary(foundRoot, cliContext.cwd) ? foundRoot : null;
       if (!root) {
         if (options.json) {
           cliContext.output('stdout', `${JSON.stringify({ ok: false, error: NO_PROJECT_REFUSAL })}\n`);

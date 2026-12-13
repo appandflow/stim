@@ -62,6 +62,7 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
   let spawned = false;
   let childExited = false;
   let accepted = false;
+  let cleanupStdio: (() => void) | undefined;
   const graceAbort = new AbortController();
 
   const drainOwnedGroup = (): Promise<void> => {
@@ -133,42 +134,89 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
     });
     spawned = child.pid !== undefined;
     childPid = child.pid;
-    const ended = new Promise<void>((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', () => {
-        childExited = true;
-        resolve();
-      });
-    });
+    const stdioStreams = [child.stdout, child.stderr].filter(
+      (stream): stream is NonNullable<typeof child.stdout> => stream !== null,
+    );
     const log = (level: string, msg: string, event?: string) =>
       writer.write({ src: 'client', platform: 'linux', launchId, level, msg, event });
     if (child.stdout) logLines(child.stdout, (line) => log('info', line));
     if (child.stderr) logLines(child.stderr, (line) => log('warn', line));
-    const logExit = () => {
-      const failed = !stopping && child.exitCode !== 0;
+    const streamDone = stdioStreams.map(
+      (stream) =>
+        new Promise<void>((resolve) => {
+          stream.on('error', () => {});
+          if (stream.destroyed || stream.readableEnded) {
+            resolve();
+            return;
+          }
+          const done = () => {
+            stream.off('end', done);
+            stream.off('close', done);
+            stream.off('error', done);
+            resolve();
+          };
+          stream.once('end', done);
+          stream.once('close', done);
+          stream.once('error', done);
+        }),
+    );
+    const destroyStdio = () => {
+      for (const stream of stdioStreams) {
+        if (!stream.destroyed) stream.destroy();
+      }
+    };
+    cleanupStdio = destroyStdio;
+    const flushStdio = async (timeoutMs = 250): Promise<void> => {
+      if (streamDone.length > 0) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          Promise.all(streamDone),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, timeoutMs);
+            timer.unref();
+          }),
+        ]);
+        if (timer !== undefined) clearTimeout(timer);
+      }
+      destroyStdio();
+    };
+    const exited = new Promise<void>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', () => {
+        childExited = true;
+        resolve();
+      });
+    });
+    const logExit = (wasStopping: boolean) => {
+      const failed = !wasStopping && child.exitCode !== 0;
       log(
         failed ? 'error' : 'info',
         `Exited ${record.product} (${child.exitCode ?? child.signalCode ?? 'unknown'}).`,
         failed ? 'linux_app_crash' : undefined,
       );
     };
+    const finishAfterLeaderExit = async (wasStopping: boolean): Promise<void> => {
+      await drainAfterLeaderExit();
+      await flushStdio();
+      logExit(wasStopping);
+    };
     if (!child.pid) {
-      await ended;
+      await exited;
       throw new Error('The Linux app did not start.');
     }
     try {
       app = linuxProcess(child.pid);
     } catch (error) {
       if (!(await childExitedWithin(child))) throw error;
-      await ended;
-      logExit();
-      await drainAfterLeaderExit();
+      await exited;
+      await finishAfterLeaderExit(stopping);
       return;
     }
     if (stopping) {
       await drainOwnedGroup();
-      await ended;
-      logExit();
+      await exited;
+      await flushStdio();
+      logExit(true);
       return;
     }
     if (!updateLinuxRecord(root, owner, { app })) {
@@ -182,9 +230,9 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
     // Node reports a closed IPC channel through the send callback instead of an unhandled error.
     process.send?.('linux-registered', () => {});
     try {
-      await ended;
-      logExit();
-      await drainAfterLeaderExit();
+      await exited;
+      const wasStopping = stopping;
+      await finishAfterLeaderExit(wasStopping);
     } finally {
       process.off('SIGTERM', onSignal);
       process.off('SIGINT', onSignal);
@@ -197,6 +245,7 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
         await drainPromise;
       } catch {}
     }
+    cleanupStdio?.();
     const groupDrained = childPid === undefined || !processGroupAlive(childPid);
     const appGone = !app || ['gone', 'different'].includes(inspectProcessIdentity(app));
     const gone = !spawned || ((childExited || appGone) && groupDrained);

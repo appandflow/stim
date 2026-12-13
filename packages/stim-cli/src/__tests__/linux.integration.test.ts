@@ -480,24 +480,55 @@ chmodSync(${JSON.stringify(join(root, 'out', 'DrainLinuxApp'))}, 0o755);
   60_000,
 );
 
-test('CLI linux --plan --json does not cross sibling Git repository boundaries', () => {
+test('CLI linux --plan --json does not cross sibling Git repository boundaries even when parent has package.json or .stim.json', () => {
   const parent = join(dir, 'sibling-git-parent');
   const emptyCheckout = join(parent, 'empty');
+  const emptyNested = join(emptyCheckout, 'nested');
   const vendorSrc = join(parent, 'vendor', 'src');
   mkdirSync(join(emptyCheckout, '.git'), { recursive: true });
+  mkdirSync(emptyNested, { recursive: true });
   mkdirSync(join(parent, 'vendor', '.git'), { recursive: true });
   mkdirSync(vendorSrc, { recursive: true });
   writeFileSync(join(parent, 'meson.build'), "project('parent-meson', 'c')\nsubdir('vendor/src')\n");
   writeFileSync(join(vendorSrc, 'meson.build'), "executable('child', 'main.c')\n");
 
-  const result = spawnSync(process.execPath, [CLI_ENTRY, 'linux', '--plan', '--json'], {
-    cwd: emptyCheckout,
-    env: { ...process.env, STIM_HOME: stimHome },
-    encoding: 'utf8',
-  });
-  expect(result.status).not.toBe(0);
-  const parsed: unknown = JSON.parse(result.stdout);
-  expect(parsed).toMatchObject({ ok: false, error: { code: 'STIM_NO_PROJECT' } });
+  const runPlan = (cwd: string) =>
+    spawnSync(process.execPath, [CLI_ENTRY, 'linux', '--plan', '--json'], {
+      cwd,
+      env: { ...process.env, STIM_HOME: stimHome },
+      encoding: 'utf8',
+    });
+
+  for (const result of [runPlan(emptyCheckout), runPlan(emptyNested)]) {
+    expect(result.status).not.toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: 'STIM_NO_PROJECT' } });
+  }
+
+  writeFileSync(join(parent, 'meson.build'), "project('parent-meson', 'c')\nexecutable('parent', 'main.c')\n");
+  writeFileSync(join(parent, 'package.json'), JSON.stringify({ name: 'parent', private: true }));
+  for (const result of [runPlan(emptyCheckout), runPlan(emptyNested)]) {
+    expect(result.status).not.toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: 'STIM_NO_PROJECT' } });
+  }
+
+  writeFileSync(
+    join(parent, '.stim.json'),
+    JSON.stringify({
+      linux: {
+        buildCommand: 'echo parent-build',
+        executable: 'build/debug/parent',
+      },
+    }),
+  );
+  for (const result of [runPlan(emptyCheckout), runPlan(emptyNested)]) {
+    expect(result.status).not.toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: 'STIM_NO_PROJECT' } });
+  }
+
+  rmSync(join(parent, 'package.json'), { force: true });
+  const stimOnlyResult = runPlan(emptyCheckout);
+  expect(stimOnlyResult.status).not.toBe(0);
+  expect(JSON.parse(stimOnlyResult.stdout)).toMatchObject({ ok: false, error: { code: 'STIM_NO_PROJECT' } });
 });
 
 test.skipIf(process.platform === 'win32')(
@@ -585,6 +616,105 @@ setTimeout(() => process.exit(0), 500);
     }
   },
   30_000,
+);
+
+test.skipIf(process.platform === 'win32')(
+  'POSIX supervisor drains same-group child with inherited stdio promptly after leader exits and preserves final logs',
+  async () => {
+    ensureWorkspaceStorage(root);
+    const appDir = join(linuxDir(root), 'app');
+    mkdirSync(appDir, { recursive: true });
+    const helperPidFile = join(dir, 'inherited-stdio-helper.pid');
+    const leaderScript = join(root, 'leader-inherited-stdio.mjs');
+    writeFileSync(
+      leaderScript,
+      `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit' });
+writeFileSync(${JSON.stringify(helperPidFile)}, String(helper.pid));
+helper.unref();
+console.log('leader-final-stdout');
+console.error('leader-final-stderr');
+setTimeout(() => process.exit(0), 200);
+`,
+    );
+
+    const launchId = 'launch-posix-inherited-stdio';
+    await writeWorkspaceStateAsync(root, {
+      linux: {
+        launchId,
+        arguments: [leaderScript],
+        product: 'InheritedStdioApp',
+        appDir,
+        executable: process.execPath,
+        build: {
+          state: 'ok',
+          startedAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString(),
+          configuration: 'Debug',
+          builtOn: 'local',
+        },
+        supervisor: linuxProcess(process.pid),
+      },
+    });
+
+    const supervisor = spawn(process.execPath, [LINUX_RUN_ENTRY, root, launchId], {
+      cwd: root,
+      detached: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: { ...process.env, STIM_HOME: stimHome, STIM_BACKGROUND_LAUNCH: '1' },
+    });
+    const supervisorExited = new Promise<number | null>((resolve) => supervisor.once('exit', (code) => resolve(code)));
+    try {
+      const registered = await waitForLinuxRegistration(root, launchId, supervisor, Date.now() + 15_000);
+      expect(registered?.app?.pid).toBeGreaterThan(0);
+
+      const waitStart = Date.now();
+      const exitCode = await supervisorExited;
+      const elapsedMs = Date.now() - waitStart;
+      expect(exitCode).toBe(0);
+      expect(elapsedMs).toBeLessThan(5000);
+
+      expect(existsSync(helperPidFile)).toBe(true);
+      const helperPid = Number(readFileSync(helperPidFile, 'utf8').trim());
+      expect(helperPid).toBeGreaterThan(0);
+      let helperAlive = true;
+      try {
+        process.kill(helperPid, 0);
+      } catch {
+        helperAlive = false;
+      }
+      expect(helperAlive).toBe(false);
+      if (!registered?.app) throw new Error('expected registered app record');
+      expect(processGroupAlive(registered.app.pid)).toBe(false);
+
+      const claims = readClaimSet(linuxRuntimeClaim(root));
+      expect(claims.unresolved).toEqual([]);
+      expect(claims.live).toEqual([]);
+      expect(readLinuxRecord(root)?.app).toBeUndefined();
+      expect(readLinuxRecord(root)?.supervisor).toBeUndefined();
+
+      const ndjsonText = readFileSync(linuxLogFile(root), 'utf8');
+      expect(ndjsonText).toContain('leader-final-stdout');
+      expect(ndjsonText).toContain('leader-final-stderr');
+      expect(ndjsonText).toContain('Exited InheritedStdioApp (0).');
+    } finally {
+      if (supervisor.exitCode === null) {
+        try {
+          supervisor.kill('SIGKILL');
+        } catch {}
+      }
+      if (existsSync(helperPidFile)) {
+        const helperPid = Number(readFileSync(helperPidFile, 'utf8').trim());
+        if (Number.isInteger(helperPid) && helperPid > 1) {
+          try {
+            process.kill(helperPid, 'SIGKILL');
+          } catch {}
+        }
+      }
+    }
+  },
+  20_000,
 );
 
 test.skipIf(process.platform !== 'linux')(

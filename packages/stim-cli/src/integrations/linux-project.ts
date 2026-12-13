@@ -147,7 +147,7 @@ function sameOrEqualPath(a: string, b: string): boolean {
   return relative(canonicalizeExistingPrefix(a), canonicalizeExistingPrefix(b)) === '';
 }
 
-function crossesGitBoundary(ancestor: string, start: string): boolean {
+export function crossesGitBoundary(ancestor: string, start: string): boolean {
   const check = (top: string, from: string): boolean => {
     if (top === from || !isInsideDirectory(top, from)) return false;
     let cur = from;
@@ -460,6 +460,140 @@ function findCargoWorkspaceBinaries(canonicalRoot: string): {
 interface CargoBuildConfig {
   targetDir: string | null;
   target: string | null;
+  unsupportedTargetReason: string | null;
+}
+
+function isValidCargoTargetTriple(value: string): boolean {
+  return (
+    value.length > 0 && value !== '.' && value !== '..' && !value.endsWith('.json') && /^[A-Za-z0-9_.-]+$/.test(value)
+  );
+}
+
+function findClosingBracketOutsideQuotes(text: string): number {
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === undefined) continue;
+    if (quote === '"') {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ']') return i;
+  }
+  return -1;
+}
+
+function parseTomlStringArrayStrict(body: string): string[] | null {
+  const items: string[] = [];
+  let i = 0;
+  const len = body.length;
+  const skipWs = () => {
+    while (i < len && /\s/.test(body[i] ?? '')) i += 1;
+  };
+  skipWs();
+  while (i < len) {
+    const ch = body[i];
+    if (ch !== '"' && ch !== "'") return null;
+    if (body.startsWith(ch.repeat(3), i)) return null;
+    const quote = ch;
+    i += 1;
+    let value = '';
+    let closed = false;
+    while (i < len) {
+      const c = body[i];
+      if (c === undefined) break;
+      if (quote === '"' && c === '\\') {
+        i += 1;
+        const next = body[i];
+        if (next === undefined) return null;
+        if (next === '"' || next === '\\') value += next;
+        else return null;
+        i += 1;
+        continue;
+      }
+      if (c === quote) {
+        i += 1;
+        closed = true;
+        break;
+      }
+      value += c;
+      i += 1;
+    }
+    if (!closed) return null;
+    items.push(value);
+    skipWs();
+    if (i < len) {
+      if (body[i] !== ',') return null;
+      i += 1;
+      skipWs();
+    }
+  }
+  return items;
+}
+
+function resolveCargoTargetArray(buffer: string): { target: string | null; unsupportedTargetReason: string | null } {
+  const closeIdx = findClosingBracketOutsideQuotes(buffer);
+  if (closeIdx < 0 || buffer.slice(closeIdx + 1).trim() !== '') {
+    return {
+      target: null,
+      unsupportedTargetReason: 'Cargo config [build].target uses an unsupported or unparseable value.',
+    };
+  }
+  const items = parseTomlStringArrayStrict(buffer.slice(0, closeIdx));
+  if (items === null) {
+    return {
+      target: null,
+      unsupportedTargetReason: 'Cargo config [build].target uses a non-string or unparseable array value.',
+    };
+  }
+  if (items.length === 0) {
+    return {
+      target: null,
+      unsupportedTargetReason: 'Cargo config [build].target is an empty array.',
+    };
+  }
+  if (items.length > 1) {
+    return {
+      target: null,
+      unsupportedTargetReason: `Cargo config [build].target configures multiple targets (${items.join(', ')}).`,
+    };
+  }
+  const sole = items[0]?.trim() ?? '';
+  if (!isValidCargoTargetTriple(sole)) {
+    return {
+      target: null,
+      unsupportedTargetReason: `Cargo config [build].target (${sole || 'empty'}) is not a supported target triple.`,
+    };
+  }
+  return { target: sole, unsupportedTargetReason: null };
+}
+
+function assertSupportedCargoTarget(cargoConfig: CargoBuildConfig): void {
+  if (!cargoConfig.unsupportedTargetReason) return;
+  throw Object.assign(
+    new Error(`${cargoConfig.unsupportedTargetReason} Set linux.buildCommand and linux.executable in .stim.json.`),
+    {
+      code: 'STIM_BAD_ARG',
+      remedy: 'Set explicit linux.buildCommand and linux.executable in .stim.json.',
+    },
+  );
 }
 
 function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConfig {
@@ -467,14 +601,26 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
   try {
     text = readFileSync(filePath, 'utf8');
   } catch {
-    return { targetDir: null, target: null };
+    return { targetDir: null, target: null, unsupportedTargetReason: null };
   }
   let section = '';
   let targetDir: string | null = null;
   let target: string | null = null;
+  let unsupportedTargetReason: string | null = null;
+  let collectingTargetArray: string | null = null;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = stripHashComment(rawLine).trim();
     if (!line) continue;
+    if (collectingTargetArray !== null) {
+      collectingTargetArray += `\n${line}`;
+      if (findClosingBracketOutsideQuotes(collectingTargetArray) >= 0) {
+        const resolved = resolveCargoTargetArray(collectingTargetArray);
+        target = resolved.target;
+        unsupportedTargetReason = resolved.unsupportedTargetReason;
+        collectingTargetArray = null;
+      }
+      continue;
+    }
     const arrayHeader = /^\[\[\s*([^\]]+)\s*\]\]$/.exec(line);
     if (arrayHeader) {
       section = arrayHeader[1]?.trim() ?? '';
@@ -485,6 +631,46 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
       section = tableHeader[1]?.trim() ?? '';
       continue;
     }
+    if (section === '' && /^build\s*=\s*\{/.test(line) && /\btarget\s*=/.test(line)) {
+      target = null;
+      unsupportedTargetReason = 'Cargo config inline [build] table target setting is unsupported.';
+      continue;
+    }
+    const rawTargetAssign =
+      section === 'build'
+        ? /^target\s*=(.*)$/.exec(line)
+        : section === ''
+          ? /^build\.target\s*=(.*)$/.exec(line)
+          : null;
+    if (rawTargetAssign?.[1] !== undefined) {
+      const rhs = rawTargetAssign[1].trim();
+      if (rhs.startsWith('[')) {
+        const body = rhs.slice(1);
+        if (findClosingBracketOutsideQuotes(body) >= 0) {
+          const resolved = resolveCargoTargetArray(body);
+          target = resolved.target;
+          unsupportedTargetReason = resolved.unsupportedTargetReason;
+        } else {
+          collectingTargetArray = body;
+        }
+        continue;
+      }
+      const parsedTarget = parseTomlStringAssignment(line);
+      if (parsedTarget?.[1]) {
+        const value = parsedTarget[1].trim();
+        if (isValidCargoTargetTriple(value)) {
+          target = value;
+          unsupportedTargetReason = null;
+        } else {
+          target = null;
+          unsupportedTargetReason = `Cargo config [build].target (${value}) is not a supported target triple.`;
+        }
+      } else {
+        target = null;
+        unsupportedTargetReason = 'Cargo config [build].target uses an unsupported or unparseable value.';
+      }
+      continue;
+    }
     const parsed = parseTomlStringAssignment(line);
     if (!parsed || !parsed[1]) continue;
     const [key, value] = parsed;
@@ -492,26 +678,40 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
       targetDir = isAbsolute(value)
         ? canonicalizeExistingPrefix(value)
         : canonicalizeExistingPrefix(resolve(baseDir, value));
-    } else if ((section === 'build' && key === 'target') || (section === '' && key === 'build.target')) {
-      target = value;
     }
   }
-  return { targetDir, target };
+  if (collectingTargetArray !== null) {
+    target = null;
+    unsupportedTargetReason = 'Cargo config [build].target uses an unsupported or unparseable value.';
+  }
+  return { targetDir, target, unsupportedTargetReason };
 }
 
 function readCargoBuildConfig(canonicalRoot: string, env: NodeJS.ProcessEnv): CargoBuildConfig {
   const envTargetDir = env.CARGO_TARGET_DIR?.trim();
   let targetDir = envTargetDir ? canonicalizeExistingPrefix(resolve(canonicalRoot, envTargetDir)) : null;
-  let target = env.CARGO_BUILD_TARGET?.trim() || null;
+  const envTarget = env.CARGO_BUILD_TARGET?.trim();
+  let target: string | null = null;
+  let unsupportedTargetReason: string | null = null;
+  let hasTargetSetting = false;
+  if (envTarget) {
+    hasTargetSetting = true;
+    if (isValidCargoTargetTriple(envTarget)) target = envTarget;
+    else unsupportedTargetReason = `CARGO_BUILD_TARGET (${envTarget}) is not a supported target triple.`;
+  }
 
   let dir = canonicalRoot;
-  while (!targetDir || !target) {
+  while (!targetDir || !hasTargetSetting) {
     for (const name of ['config.toml', 'config']) {
       const file = join(dir, '.cargo', name);
       if (!existsSync(file)) continue;
       const cfg = parseCargoConfigFile(file, dir);
       if (!targetDir && cfg.targetDir) targetDir = cfg.targetDir;
-      if (!target && cfg.target) target = cfg.target;
+      if (!hasTargetSetting && (cfg.target !== null || cfg.unsupportedTargetReason !== null)) {
+        target = cfg.target;
+        unsupportedTargetReason = cfg.unsupportedTargetReason;
+        hasTargetSetting = true;
+      }
       break;
     }
     const parent = dirname(dir);
@@ -519,18 +719,22 @@ function readCargoBuildConfig(canonicalRoot: string, env: NodeJS.ProcessEnv): Ca
     dir = parent;
   }
   const envCargoHome = env.CARGO_HOME?.trim();
-  if ((!targetDir || !target) && envCargoHome) {
+  if ((!targetDir || !hasTargetSetting) && envCargoHome) {
     const cargoHome = canonicalizeExistingPrefix(envCargoHome);
     for (const name of ['config.toml', 'config']) {
       const file = join(cargoHome, name);
       if (!existsSync(file)) continue;
       const cfg = parseCargoConfigFile(file, cargoHome);
       if (!targetDir && cfg.targetDir) targetDir = cfg.targetDir;
-      if (!target && cfg.target) target = cfg.target;
+      if (!hasTargetSetting && (cfg.target !== null || cfg.unsupportedTargetReason !== null)) {
+        target = cfg.target;
+        unsupportedTargetReason = cfg.unsupportedTargetReason;
+        hasTargetSetting = true;
+      }
       break;
     }
   }
-  return { targetDir, target };
+  return { targetDir, target, unsupportedTargetReason };
 }
 
 function resolveCargoExecutableOverride(
@@ -543,6 +747,7 @@ function resolveCargoExecutableOverride(
 ): string[] {
   const label = linuxConfigurationLabel(configuration);
   const cargoConfig = readCargoBuildConfig(canonicalRoot, env);
+  assertSupportedCargoTarget(cargoConfig);
   const profileParts = cargoConfig.target ? [cargoConfig.target, configuration] : [configuration];
   const localTargetDir = join(canonicalRoot, 'target');
   const localOutDir = join(localTargetDir, ...profileParts);
@@ -948,12 +1153,16 @@ export function resolveLinuxAppPlan(
     }
     if (existsSync(join(canonicalRoot, 'CMakeLists.txt'))) {
       const buildDir = join(canonicalRoot, 'build', configuration);
+      const cmakeTargets = findCmakeBinaries(canonicalRoot);
+      const exeName = basename(executable);
+      const matches = cmakeTargets.filter((entry) => entry.name === exeName);
+      const targetArgs = matches.length === 1 && matches[0] ? ['--target', matches[0].name] : [];
       return {
         product,
         configuration,
         configureCommand: ['cmake', '-S', canonicalRoot, '-B', buildDir, `-DCMAKE_BUILD_TYPE=${label}`],
         configureReadyFile: join(buildDir, 'CMakeCache.txt'),
-        buildCommand: ['cmake', '--build', buildDir],
+        buildCommand: ['cmake', '--build', buildDir, ...targetArgs],
         executable,
         arguments: args,
         kind: 'custom',
@@ -970,10 +1179,13 @@ export function resolveLinuxAppPlan(
 
   const cargo = findCargoBinary(root);
   if (cargo) {
+    const cargoConfig = readCargoBuildConfig(canonicalRoot, env);
+    assertSupportedCargoTarget(cargoConfig);
     const binaryName = selectCargoBinary(cargo, productSetting);
     const product = productSetting || binaryName;
     const targetDir = join(canonicalRoot, 'target');
-    const executable = assertInsideRoot(root, join(targetDir, configuration, binaryName), 'Linux executable');
+    const profileParts = cargoConfig.target ? [cargoConfig.target, configuration] : [configuration];
+    const executable = assertInsideRoot(root, join(targetDir, ...profileParts, binaryName), 'Linux executable');
     const binArgs = cargo.hasExplicitBins || cargo.binaries.length > 1 ? ['--bin', binaryName] : [];
     return {
       product,
@@ -1030,7 +1242,7 @@ export function resolveLinuxAppPlan(
       configuration,
       configureCommand: ['cmake', '-S', canonicalRoot, '-B', buildDir, `-DCMAKE_BUILD_TYPE=${label}`],
       configureReadyFile: join(buildDir, 'CMakeCache.txt'),
-      buildCommand: ['cmake', '--build', buildDir],
+      buildCommand: ['cmake', '--build', buildDir, '--target', target.name],
       executable,
       arguments: args,
       kind: 'cmake',

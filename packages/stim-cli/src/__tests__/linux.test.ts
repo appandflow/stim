@@ -272,6 +272,89 @@ default-members = ["helper"]
     expect(releasePlan.executable).toBe(join(wsRoot, 'out', 'release', 'viewer'));
   });
 
+  test('honors Cargo [build] target arrays and rejects multi-target or non-string targets fail-closed', () => {
+    const wsRoot = join(dir, 'cargo-target-array-ws');
+    mkdirSync(join(wsRoot, '.cargo'), { recursive: true });
+    mkdirSync(join(wsRoot, 'viewer', 'src'), { recursive: true });
+    mkdirSync(join(wsRoot, 'helper', 'src'), { recursive: true });
+    writeFileSync(
+      join(wsRoot, 'Cargo.toml'),
+      `[workspace]
+members = ["viewer", "helper"]
+default-members = ["helper"]
+`,
+    );
+    writeFileSync(join(wsRoot, 'viewer', 'Cargo.toml'), '[package]\nname = "viewer"\nversion = "0.1.0"\n');
+    writeFileSync(join(wsRoot, 'viewer', 'src', 'main.rs'), 'fn main() {}\n');
+    writeFileSync(join(wsRoot, 'helper', 'Cargo.toml'), '[package]\nname = "helper"\nversion = "0.1.0"\n');
+    writeFileSync(join(wsRoot, 'helper', 'src', 'main.rs'), 'fn main() {}\n');
+
+    writeFileSync(join(wsRoot, '.cargo', 'config.toml'), '[build]\ntarget = ["aarch64-apple-darwin"]\n');
+    expect(() => resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/viewer' } }, 'debug', {})).toThrow(
+      /does not match the Cargo Debug output directory/i,
+    );
+
+    const matchingArrayPlan = resolveLinuxAppPlan(
+      wsRoot,
+      { linux: { executable: 'target/aarch64-apple-darwin/debug/viewer' } },
+      'debug',
+      {},
+    );
+    expect(matchingArrayPlan.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(wsRoot, 'target'),
+      '-p',
+      'viewer',
+      '--bin',
+      'viewer',
+    ]);
+    expect(matchingArrayPlan.executable).toBe(join(wsRoot, 'target', 'aarch64-apple-darwin', 'debug', 'viewer'));
+
+    writeFileSync(join(wsRoot, '.cargo', 'config.toml'), '[build]\ntarget = [\n  "aarch64-apple-darwin",\n]\n');
+    expect(
+      resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/aarch64-apple-darwin/debug/viewer' } }, 'debug', {})
+        .executable,
+    ).toBe(join(wsRoot, 'target', 'aarch64-apple-darwin', 'debug', 'viewer'));
+
+    writeFileSync(
+      join(wsRoot, '.cargo', 'config.toml'),
+      '[build]\ntarget = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]\n',
+    );
+    expect(() => resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/viewer' } }, 'debug', {})).toThrow(
+      /multiple targets.*Set linux\.buildCommand and linux\.executable/i,
+    );
+
+    writeFileSync(join(wsRoot, '.cargo', 'config.toml'), '[build]\ntarget = 123\n');
+    expect(() => resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/viewer' } }, 'debug', {})).toThrow(
+      /unsupported or unparseable.*Set linux\.buildCommand and linux\.executable/i,
+    );
+
+    writeFileSync(join(wsRoot, '.cargo', 'config.toml'), '[build]\ntarget = []\n');
+    expect(() => resolveLinuxAppPlan(wsRoot, { linux: { executable: 'target/debug/viewer' } }, 'debug', {})).toThrow(
+      /empty array.*Set linux\.buildCommand and linux\.executable/i,
+    );
+
+    const singleCrate = join(dir, 'cargo-target-array-crate');
+    mkdirSync(join(singleCrate, '.cargo'), { recursive: true });
+    mkdirSync(join(singleCrate, 'src'), { recursive: true });
+    writeFileSync(join(singleCrate, 'Cargo.toml'), '[package]\nname = "viewer"\nversion = "0.1.0"\n');
+    writeFileSync(join(singleCrate, 'src', 'main.rs'), 'fn main() {}\n');
+    writeFileSync(join(singleCrate, '.cargo', 'config.toml'), '[build]\ntarget = ["x86_64-unknown-linux-gnu"]\n');
+    expect(resolveLinuxAppPlan(singleCrate, {}, 'debug', {}).executable).toBe(
+      join(singleCrate, 'target', 'x86_64-unknown-linux-gnu', 'debug', 'viewer'),
+    );
+
+    writeFileSync(
+      join(singleCrate, '.cargo', 'config.toml'),
+      '[build]\ntarget = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]\n',
+    );
+    expect(() => resolveLinuxAppPlan(singleCrate, {}, 'debug', {})).toThrow(
+      /multiple targets.*Set linux\.buildCommand and linux\.executable/i,
+    );
+  });
+
   test('detects Meson GTK projects including subdir("src") and meson.project_name() while skipping sibling git repos', () => {
     mkdirSync(join(root, 'src'), { recursive: true });
     mkdirSync(join(root, 'vendor-repo', '.git'), { recursive: true });
@@ -318,7 +401,7 @@ add_executable(\${PROJECT_NAME} src/main.c)
       configuration: 'release',
       configureCommand: ['cmake', '-S', root, '-B', join(root, 'build', 'release'), '-DCMAKE_BUILD_TYPE=Release'],
       configureReadyFile: join(root, 'build', 'release', 'CMakeCache.txt'),
-      buildCommand: ['cmake', '--build', join(root, 'build', 'release')],
+      buildCommand: ['cmake', '--build', join(root, 'build', 'release'), '--target', 'anvil-gtk'],
       executable: join(root, 'build', 'release', 'anvil-gtk'),
       arguments: [],
       kind: 'cmake',
@@ -340,6 +423,24 @@ add_subdirectory(src bin)
     const plan = resolveLinuxAppPlan(cmakeRoot, {}, 'debug');
     expect(plan.product).toBe('viewer');
     expect(plan.executable).toBe(join(cmakeRoot, 'build', 'debug', 'bin', 'viewer'));
+    expect(plan.buildCommand).toEqual(['cmake', '--build', join(cmakeRoot, 'build', 'debug'), '--target', 'viewer']);
+
+    writeFileSync(
+      join(cmakeRoot, 'CMakeLists.txt'),
+      `cmake_minimum_required(VERSION 3.22)
+project(viewer-app C)
+add_subdirectory(src bin EXCLUDE_FROM_ALL)
+`,
+    );
+    const excludedBinPlan = resolveLinuxAppPlan(cmakeRoot, {}, 'debug');
+    expect(excludedBinPlan.executable).toBe(join(cmakeRoot, 'build', 'debug', 'bin', 'viewer'));
+    expect(excludedBinPlan.buildCommand).toEqual([
+      'cmake',
+      '--build',
+      join(cmakeRoot, 'build', 'debug'),
+      '--target',
+      'viewer',
+    ]);
 
     writeFileSync(
       join(cmakeRoot, 'CMakeLists.txt'),
@@ -348,9 +449,15 @@ project(viewer-app C)
 add_subdirectory(src EXCLUDE_FROM_ALL)
 `,
     );
-    expect(resolveLinuxAppPlan(cmakeRoot, {}, 'debug').executable).toBe(
-      join(cmakeRoot, 'build', 'debug', 'src', 'viewer'),
-    );
+    const excludedPlan = resolveLinuxAppPlan(cmakeRoot, {}, 'debug');
+    expect(excludedPlan.executable).toBe(join(cmakeRoot, 'build', 'debug', 'src', 'viewer'));
+    expect(excludedPlan.buildCommand).toEqual([
+      'cmake',
+      '--build',
+      join(cmakeRoot, 'build', 'debug'),
+      '--target',
+      'viewer',
+    ]);
 
     writeFileSync(
       join(cmakeRoot, 'CMakeLists.txt'),
@@ -543,6 +650,16 @@ describe('planLinux and runLinux refusals', () => {
     await expect(runLinux(ctx, root, () => {}, undefined, 'remote-only')).rejects.toThrow(/remote-only never builds/);
     await expect(runLinux(ctx, root, () => {}, 'ubuntu-vm')).rejects.toThrow(/Hosted Linux execution.*not yet enabled/);
     await expect(runLinux(ctx, root, () => {}, 'eas')).rejects.toThrow(/no eas backend/);
+
+    const childGit = join(root, 'child-checkout');
+    mkdirSync(join(childGit, '.git'), { recursive: true });
+    const childCtx = testContext({ cwd: childGit });
+    await expect(planLinux(childCtx, root, undefined, 'local', 'Debug')).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+    });
+    await expect(runLinux(childCtx, root, () => {}, undefined, 'local', 'Debug')).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+    });
   });
 
   test.skipIf(process.platform === 'linux')('refuses local stim linux off Linux', async () => {

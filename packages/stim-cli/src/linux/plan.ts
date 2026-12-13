@@ -3,10 +3,12 @@ import { realpathSync } from 'node:fs';
 import type { LinuxBuildPlanPayload } from '@stim-cli/core/state';
 import { namedBuildMachine, OffloadRefusal, requireLocalBuild, resolveBuildPlacement } from '../build-placement.ts';
 import {
+  crossesGitBoundary,
   linuxConfigurationLabel,
   resolveLinuxAppPlan,
   resolveLinuxConfiguration,
 } from '../integrations/linux-project.ts';
+import { NO_PROJECT_REFUSAL } from '../workspace/project.ts';
 import {
   resolveProjectSettingsAsync,
   settingShapeErrors,
@@ -45,6 +47,9 @@ export async function planLinux(
   refuseLinuxDeviceBackend(remoteFlag);
   const configuration = resolveLinuxConfiguration(configurationFlag);
   root = realpathSync(root);
+  if (context.cwd && crossesGitBoundary(root, context.cwd)) {
+    throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
+  }
   const { settings } = await resolveProjectSettingsAsync(root, {
     env: context.env,
     signal: context.signal,
