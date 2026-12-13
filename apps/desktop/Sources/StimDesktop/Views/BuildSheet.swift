@@ -52,11 +52,11 @@ struct BuildSheet: View {
 
   private var app: Workspace { page?.apps.first { $0.path == selectedEntry.path } ?? env }
   private var platform: String { page == nil ? nativePlatform : selectedEntry.platform }
-  private var isMacos: Bool { platform == "macos" }
+  private var isDesktop: Bool { platform == "macos" || platform == "windows" }
 
   private var running: Build? { app.build.flatMap { $0.isRunning ? $0 : nil } }
   private var platforms: [String] {
-    ["ios", "android", "macos"].filter {
+    ["ios", "android", "macos", "windows"].filter {
       app.runPlatforms.contains($0) || running?.platform == $0 || !history($0).isEmpty || $0 == platform
     }
   }
@@ -70,7 +70,7 @@ struct BuildSheet: View {
   private var buildKey: String { lastBuild?.planKey ?? "" }
   private var finishedAt: Date? { lastBuild.flatMap { $0.finishedAt == nil ? nil : $0.endedAt } }
   private var lastFailed: Bool {
-    isMacos ? history("macos").first?.result == "failed" : app.lastBuilds?.build(for: platform)?.status == "failed"
+    isDesktop ? history(platform).first?.result == "failed" : app.lastBuilds?.build(for: platform)?.status == "failed"
   }
   private var busy: Bool { running != nil || actions.active(for: app.path) != nil }
 
@@ -113,7 +113,7 @@ struct BuildSheet: View {
             workspace: app.path, builds: [platform: buildKey],
             finishedAt: finishedAt.map { [platform: $0] } ?? [:])
         } else {
-          checks.cancel(workspace: app.path, platforms: page == nil ? ["ios", "android", "macos"] : [platform])
+          checks.cancel(workspace: app.path, platforms: page == nil ? ["ios", "android", "macos", "windows"] : [platform])
         }
         try? await Task.sleep(for: .seconds(30))
       }
@@ -186,7 +186,7 @@ struct BuildSheet: View {
       Spacer(minLength: Space.sm)
       if archive == nil {
         Button {
-          if let macos = app.macos, isMacos {
+          if let macos = app.macos, platform == "macos" {
             actions.run(
               "Build \(macos.product)", steps: [StimCommand(macos.runArguments, cwd: app.path)], present: false)
           } else {
@@ -198,8 +198,8 @@ struct BuildSheet: View {
         .buttonStyle(.stim(.primary))
         .disabled(busy)
         .help(
-          isMacos
-            ? "stim macos: builds the Swift package and launches the app"
+          isDesktop
+            ? "stim \(platform): builds and launches the app"
             : "stim \(platform): the default slot and configuration; builds if needed, installs and launches"
         )
       }
@@ -370,7 +370,9 @@ private struct BuildRunDetail: View {
             if code == "STIM_OFFLOAD_REFUSED" { Text("Build destination refused").foregroundStyle(Palette.error) }
             Text(code).font(.stim(.callout, mono: true)).foregroundStyle(Palette.error).textSelection(.enabled)
           }
-          if run.isMacos, let build = env.macos?.build, build.startedAt == run.startedAt, let message = build.error {
+          if run.isDesktop, let build = env.devices.first(where: { $0.platform == run.platform })?.desktopBuild,
+            build.startedAt == run.startedAt, let message = build.error
+          {
             Text(message).foregroundStyle(Palette.error).textSelection(.enabled)
           }
           if !run.diagnostics.isEmpty {
@@ -400,7 +402,7 @@ private struct BuildRunDetail: View {
             LogsView(
               environment: environment, env: archive == nil ? env : nil, query: Binding(get: { query! }, set: { query = $0 }),
               moment: .constant(nil), archive: archive,
-              availableSources: LogSource.allCases.filter { !run.isMacos || $0 != .metro }
+              availableSources: LogSource.allCases.filter { !run.isDesktop || $0 != .metro }
             )
             .id(run.id)
             .frame(height: 320)
@@ -417,7 +419,7 @@ private struct BuildRunDetail: View {
     if let build = run.running {
       return build.cacheLookupOutcome.map { $0 == "hit" ? "Cache hit" : "Cache miss" }
     }
-    guard !run.isMacos, let last = run.last, last.cacheSkipped != true else { return nil }
+    guard !run.isDesktop, let last = run.last, last.cacheSkipped != true else { return nil }
     switch last.cacheHit {
     case .local: return "Cache hit (local)"
     case .remote: return "Cache hit (remote)"
@@ -464,7 +466,9 @@ private struct BuildRunDetail: View {
     }
     if run.slot != DeviceRef.defaultSlot { parts.append("slot \(run.slot)") }
     if let configuration = run.configurationLabel { parts.append(configuration) }
-    if run.isMacos, let product = env.macos?.product { parts.append(product) }
+    if run.isDesktop, let product = run.platform == "windows" ? env.windows?.product : env.macos?.product {
+      parts.append(product)
+    }
     if let fingerprint = run.last?.fingerprint { parts.append("fingerprint \(fingerprint.prefix(8))") }
     return parts.joined(separator: " \u{00B7} ")
   }

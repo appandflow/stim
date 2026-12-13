@@ -6,7 +6,7 @@ export default function BuildRoute() {
   const { path, platform, archive } = useLocalSearchParams<{
     path: string;
     archive?: string;
-    platform: 'ios' | 'android' | 'macos';
+    platform: 'ios' | 'android' | 'macos' | 'windows';
   }>();
   return archive ? (
     <BuildDetails archive={archive} platform={platform} />

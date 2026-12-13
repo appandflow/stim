@@ -238,7 +238,7 @@ public struct HostedOnMachine: Hashable, Sendable {
 public func hostedDevices(on machine: String, in workspaces: [Workspace]) -> [HostedOnMachine] {
   workspaces.flatMap { workspace in
     workspace.devices.compactMap { device -> HostedOnMachine? in
-      if case .macos = device { return nil }
+      if device.desktopBuild != nil { return nil }
       guard let host = device.hostedMachine, isSameMachine(machine, host) else { return nil }
       return HostedOnMachine(
         workspace: workspace.names.title, device: device.label, stop: stopCommand(for: device, cwd: workspace.path))

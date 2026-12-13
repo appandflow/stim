@@ -22,7 +22,7 @@ import { useNow } from '@/hooks/use-now';
 import { formatDuration } from '@/intl/format';
 import type { ArchivedPage } from '@/lib/archived-page';
 import { agentLabel } from '@/lib/agents';
-import { buildKey, buildTiming, macosBuildLabel, recheckNote } from '@/lib/format';
+import { buildKey, buildTiming, desktopBuildLabel, recheckNote } from '@/lib/format';
 import {
   testRunAge,
   testRunDuration,
@@ -55,6 +55,7 @@ import type {
   BuildReport,
   EnvironmentState,
   MacosAppState,
+  WindowsAppState,
   DevicePlatform,
   TestRunEntry,
 } from '@/protocol/types';
@@ -100,23 +101,26 @@ function SmallCard({
   );
 }
 
-export function MacosBuildCard({
+export function DesktopBuildCard({
   app,
+  platform,
   pathMissing,
   onPress,
 }: {
-  app: MacosAppState;
+  platform: 'macos' | 'windows';
+  app: MacosAppState | WindowsAppState;
   pathMissing?: boolean;
   onPress: () => void;
 }) {
-  const state = macosBuildLabel(app, pathMissing);
+  const state = desktopBuildLabel(app, pathMissing);
+  const name = platformName(platform);
   return (
     <SmallCard
-      title={t`Build`}
+      title={platform === 'windows' ? t`Windows Build` : t`Build`}
       alert={app.build.state === 'failed'}
       onPress={onPress}
-      accessibilityLabel={t`macOS build: ${state}`}
-      accessibilityHint={t`Opens build logs`}
+      accessibilityLabel={t`${name} build: ${state}`}
+      accessibilityHint={t`Opens build details`}
     >
       <Text variant={VALUE} weight={VALUE_WEIGHT} numberOfLines={1}>
         {app.product}

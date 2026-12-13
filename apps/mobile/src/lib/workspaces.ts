@@ -20,7 +20,9 @@ export function isActive(env: EnvironmentState): boolean {
   return (
     env.live ||
     env.build?.state === 'running' ||
-    env.macos?.build.state === 'running' ||
+    isDesktopBuilding(env) ||
+    env.windows?.state === 'running' ||
+    env.windows?.state === 'orphaned' ||
     env.macos?.state === 'running' ||
     env.macos?.state === 'orphaned' ||
     devicesOf(env).some((device) => device.host && device.running) ||
@@ -79,6 +81,7 @@ type ServedDevice = Pick<DeviceRef, 'platform' | 'owned' | 'physical' | 'running
  */
 export function streamsFrames(device: ServedDevice, hostCapabilities: readonly string[] | null): boolean {
   if (device.host && (device.platform === 'ios' || device.platform === 'android')) return device.state !== 'stopped';
+  if (device.platform === 'windows') return false;
   if (device.platform === 'macos')
     return device.running && (hostCapabilities === null || hostCapabilities.includes('macos-window'));
   if (!device.physical) return device.owned;
@@ -88,6 +91,7 @@ export function streamsFrames(device: ServedDevice, hostCapabilities: readonly s
 /** Why a device {@link streamsFrames} does not serve shows no screen. */
 export function unservedReason(device: ServedDevice): string {
   if (device.host && (device.platform === 'ios' || device.platform === 'android')) return t`Not running`;
+  if (device.platform === 'windows') return t`Live view is unavailable for Windows apps.`;
   if (device.platform === 'macos') return t`This machine does not serve app windows.`;
   if (!device.physical) return t`Frames are only served for devices Stim owns.`;
   if (!device.running) return device.state;
@@ -172,6 +176,7 @@ function webDevice(web: WebBrowserState): DeviceRef {
 }
 
 export function platformName(platform: string): string {
+  if (platform === 'windows') return t`Windows`;
   if (platform === 'macos') return 'macOS';
   return platform === 'ios' ? 'iOS' : platform === 'web' ? t`Web` : platform === 'android' ? t`Android` : t`Unknown`;
 }
@@ -188,19 +193,22 @@ export function devicesOf(env: EnvironmentState): DeviceRef[] {
   };
   add('default', env.ios, env.android);
   if (env.web) out.push(webDevice(env.web));
-  if (env.macos)
+  for (const platform of ['macos', 'windows'] as const) {
+    const app = env[platform];
+    if (!app) continue;
     out.push({
-      platform: 'macos',
+      platform,
       slot: 'default',
-      id: env.macos.launchId,
-      name: env.macos.product,
-      model: 'macOS',
-      state: env.macos.state,
-      running: env.macos.state === 'running',
+      id: app.launchId,
+      name: app.displayName ?? app.product,
+      model: platformName(platform),
+      state: app.state,
+      running: app.state === 'running',
       owned: true,
       physical: false,
-      host: env.macos.host ? machineName(env.macos.host.machine) : undefined,
+      host: app.host ? machineName(app.host.machine) : undefined,
     });
+  }
   for (const slot of env.slots ?? []) add(slot.slot, slot.ios, slot.android);
   for (const device of env.physicalDevices ?? []) {
     if (device.platform === 'ios' || device.platform === 'android')
@@ -223,8 +231,8 @@ export function livePlatforms(env: EnvironmentState): DevicePlatform[] {
   ];
 }
 
-export function isMacosBuilding(env: EnvironmentState): boolean {
-  return !env.pathMissing && env.macos?.build.state === 'running';
+export function isDesktopBuilding(env: EnvironmentState): boolean {
+  return !env.pathMissing && (env.macos?.build.state === 'running' || env.windows?.build.state === 'running');
 }
 
 export function runningBuild(
@@ -237,8 +245,8 @@ export function runningBuild(
   return build;
 }
 
-const PLATFORM_RANK: Record<DevicePlatform, number> = { ios: 0, android: 1, web: 2, macos: 3 };
-const platformRank = (d: DeviceRef) => (d.physical ? 4 : PLATFORM_RANK[d.platform]);
+const PLATFORM_RANK: Record<DevicePlatform, number> = { ios: 0, android: 1, web: 2, macos: 3, windows: 4 };
+const platformRank = (d: DeviceRef) => (d.physical ? 5 : PLATFORM_RANK[d.platform]);
 
 /**
  * Running devices before stopped ones, then iOS, Android, Web and physical devices, then by slot name. The order

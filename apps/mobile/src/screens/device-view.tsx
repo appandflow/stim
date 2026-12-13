@@ -174,6 +174,7 @@ export function DeviceView({
     streamsFrames(device, link.kind === 'open' ? link.hostCapabilities : null),
   );
   const viewOnly =
+    platform === 'windows' ||
     (physical && platform === 'ios') ||
     (platform === 'macos' && (link.kind !== 'open' || !link.hostCapabilities.includes('macos-window-control')));
   const slotRange = useReplayRange({ workspace, platform, slot });
@@ -275,7 +276,7 @@ export function DeviceView({
   const zoom = useDeviceZoom(
     zoomKey({ macId: mac?.id ?? '', workspace, platform, slot, physical }),
     activeArtwork ? activeArtwork.width / activeArtwork.height : aspectOf(source),
-    platform === 'web' || platform === 'macos' ? 1.6 : platform === 'ios' ? 0.46 : 0.45,
+    platform === 'web' || platform === 'macos' || platform === 'windows' ? 1.6 : platform === 'ios' ? 0.46 : 0.45,
     !controlling && !((landscape || book || table) && readOnly) && !screenZoom.zoomed && !scrubbing,
     root,
     stage,

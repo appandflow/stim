@@ -38,7 +38,7 @@ struct StimBuildAnimation: View {
   }
 
   static func layers(_ layers: [[String: Any]], platform: String) -> [[String: Any]] {
-    let item = ["ios", "android", "macos", "web"].contains(platform) ? platform : "cube"
+    let item = platform == "windows" ? "macos" : ["ios", "android", "macos", "web"].contains(platform) ? platform : "cube"
     let screen = ["ios", "android"].contains(platform) ? "screen-rn" : nil
     return layers.filter {
       let name = $0["nm"] as? String ?? ""

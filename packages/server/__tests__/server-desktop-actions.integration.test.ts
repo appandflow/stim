@@ -1344,6 +1344,7 @@ describe.skipIf(process.platform === 'win32').each(['run', 'build'] as const)('D
       { cwd: workspace, options: { platform: 'ios', wait: {} } },
       { cwd: workspace, options: { platform: 'ios', slot: 'bad\0slot' } },
       { cwd: workspace, options: { platform: 'macos', remote: '' } },
+      { cwd: workspace, options: { platform: 'windows', slot: 'tablet' } },
       { cwd: workspace, options: { platform: 'web', headed: 'true' } },
       { cwd: workspace, options: { platform: 'ios', json: true } },
       { cwd: workspace, options: { platform: 'ios' }, signal: {} },
@@ -1377,7 +1378,7 @@ describe.skipIf(process.platform === 'win32').each(['run', 'build'] as const)('D
 
   it.each(
     kind === 'run'
-      ? [{ platform: 'ios' }, { platform: 'macos', remote: 'eas' }]
+      ? [{ platform: 'ios' }, { platform: 'macos', remote: 'eas' }, { platform: 'windows', remote: 'eas' }]
       : [{ platform: 'ios' }, { platform: 'android' }],
   )('streams the real API refusal for %j without a CLI and releases the workspace', async (options) => {
     await start();
@@ -1388,7 +1389,7 @@ describe.skipIf(process.platform === 'win32').each(['run', 'build'] as const)('D
     const result = await platformEnded(client);
     expect(result.done.exitCode).toBe(1);
     expect(JSON.parse(result.done.stdout)).toMatchObject({
-      code: options.platform === 'macos' ? 'STIM_BAD_ARG' : 'STIM_NO_PROJECT',
+      code: options.platform === 'macos' || options.platform === 'windows' ? 'STIM_BAD_ARG' : 'STIM_NO_PROJECT',
     });
     expect(readAudit()).toContainEqual(
       expect.objectContaining({ action: kind, platform: options.platform, ok: false }),

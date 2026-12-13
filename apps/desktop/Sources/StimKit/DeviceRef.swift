@@ -6,6 +6,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
   case remote(RemoteDevice)
   case web(WebBrowser)
   case macos(MacosApp)
+  case windows(WindowsApp)
 
   public static let defaultSlot = "default"
   /// The slot `stim stop --slot web` names to close only the workspace's Chrome.
@@ -21,6 +22,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .remote(let d): return "remote:\(d.sessionId)"
     case .web(let d): return "web:\(d.profile)"
     case .macos(let d): return "macos:\(d.host.map { "hosted:\($0.session)" } ?? "local")"
+    case .windows(let d): return "windows:\(d.host.map { "hosted:\($0.session)" } ?? "local")"
     }
   }
 
@@ -35,6 +37,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .android(_, let d): return d.host?.machine
     case .remote, .web: return nil
     case .macos(let d): return d.host?.machine
+    case .windows(let d): return d.host?.machine
     }
   }
 
@@ -53,7 +56,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
       reason = device.host?.reason ?? device.devicePlacement?.reason
       selected = device.host?.selected
     case .remote, .web: return nil
-    case .macos:
+    case .macos, .windows:
       reason = nil
       selected = nil
     }
@@ -74,7 +77,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
   public var slot: String {
     switch self {
     case .ios(let s, _), .android(let s, _): return s
-    case .remote, .web, .macos: return DeviceRef.defaultSlot
+    case .remote, .web, .macos, .windows: return DeviceRef.defaultSlot
     }
   }
 
@@ -85,6 +88,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .remote(let d): return d.platform ?? ""
     case .web: return "web"
     case .macos: return "macos"
+    case .windows: return "windows"
     }
   }
 
@@ -95,6 +99,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .remote(let d): return d.state
     case .web(let d): return d.running ? "running" : "closed"
     case .macos(let d): return d.host != nil && d.state == "running" ? "ready" : d.state
+    case .windows(let d): return d.host != nil && d.state == "running" ? "ready" : d.state
     }
   }
 
@@ -103,7 +108,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .ios(_, let d): return d.activity
     case .android(_, let d): return d.activity
     case .web(let d): return d.activity
-    case .remote, .macos: return nil
+    case .remote, .macos, .windows: return nil
     }
   }
 
@@ -111,7 +116,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     switch self {
     case .ios(_, let d): return d.app
     case .android(_, let d): return d.app
-    case .remote, .web, .macos: return nil
+    case .remote, .web, .macos, .windows: return nil
     }
   }
 
@@ -121,7 +126,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     switch self {
     case .ios(_, let d): return d.physical
     case .android(_, let d): return d.physical
-    case .remote, .web, .macos: return false
+    case .remote, .web, .macos, .windows: return false
     }
   }
 
@@ -131,7 +136,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     switch self {
     case .ios(_, let d): text = d.leaseExpiresAt
     case .android(_, let d): text = d.leaseExpiresAt
-    case .remote, .web, .macos: text = nil
+    case .remote, .web, .macos, .windows: text = nil
     }
     return text.flatMap { try? Date($0, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)) }
   }
@@ -153,7 +158,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .android: return localEmulatorSerial
     case .web(let d): return d.targetId
     case .macos(let d): return d.launchId
-    case .remote: return nil
+    case .remote, .windows: return nil
     }
   }
 
@@ -166,8 +171,8 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
       return d.host != nil ? d.state == "ready" : d.state == "detected" || (d.physical && d.state == "connected")
     case .remote: return true
     case .web(let d): return d.running
-    case .macos(let d):
-      return d.state == "running"
+    case .macos(let d): return d.state == "running"
+    case .windows(let d): return d.state == "running"
     }
   }
 
@@ -189,6 +194,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
       return "Chrome"
     case .macos:
       return "macOS app"
+    case .windows: return "Windows app"
     }
   }
 
@@ -227,6 +233,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .remote(let d): return "\(d.backend.uppercased()) \(model)"
     case .web: return "Web"
     case .macos(let d): return d.name
+    case .windows(let d): return d.displayName ?? d.product
     }
   }
 
@@ -248,6 +255,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .remote: return "\(own) \u{00B7} remote"
     case .web: return "\(own) \u{00B7} Chrome"
     case .macos: return "\(own) \u{00B7} macOS"
+    case .windows: return "\(own) \u{00B7} Windows"
     }
   }
 
@@ -265,6 +273,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     case .web(let d): return DeviceRef.shortURL(d.currentURL)
     case .remote: return nil
     case .macos: return "macOS app"
+    case .windows: return "Windows app"
     }
   }
 
@@ -309,7 +318,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     switch self {
     case .ios: return "ios.\(iosModel.name)"
     case .android(_, let d): return "android.\(d.deviceProfile ?? d.name)"
-    case .web, .remote, .macos: return "other"
+    case .web, .remote, .macos, .windows: return "other"
     }
   }
 
@@ -321,7 +330,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
       return .phone
     case .web(let d):
       return d.viewport == "phone" ? .phone : .desktop
-    case .macos:
+    case .macos, .windows:
       return .desktop
     case .android, .remote:
       return .phone

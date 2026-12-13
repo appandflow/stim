@@ -36,13 +36,20 @@ export function parsePlatformRun(params: unknown): { cwd: string; options: Platf
     return null;
   const { cwd, options } = params;
   const { platform } = options;
-  if (platform !== 'ios' && platform !== 'android' && platform !== 'macos' && platform !== 'web') return null;
+  if (
+    platform !== 'ios' &&
+    platform !== 'android' &&
+    platform !== 'macos' &&
+    platform !== 'windows' &&
+    platform !== 'web'
+  )
+    return null;
   const texts =
     platform === 'ios'
       ? [...nativeText, ...iosText]
       : platform === 'android'
         ? [...nativeText, ...androidText]
-        : platform === 'macos'
+        : platform === 'macos' || platform === 'windows'
           ? ['configuration', 'remote', 'remoteBuild']
           : [];
   const booleans = platform === 'ios' || platform === 'android' ? nativeBoolean : platform === 'web' ? ['headed'] : [];
@@ -60,7 +67,7 @@ export function parsePlatformRun(params: unknown): { cwd: string; options: Platf
       return null;
   }
   if (platform === 'web') return { cwd, options: { platform, headed: optionalBoolean(options.headed) } };
-  if (platform === 'macos')
+  if (platform === 'macos' || platform === 'windows')
     return {
       cwd,
       options: {

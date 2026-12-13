@@ -23,7 +23,7 @@ export interface WorktreeEntry {
   platform: DevicePlatform;
 }
 
-const PLATFORMS: DevicePlatform[] = ['ios', 'android', 'macos', 'web'];
+const PLATFORMS: DevicePlatform[] = ['ios', 'android', 'macos', 'windows', 'web'];
 
 export function worktreeApps(path: string, environments: EnvironmentState[]): EnvironmentState[] {
   const selected = environments.find((env) => env.path === path);
@@ -105,9 +105,11 @@ export function buildEntries(apps: EnvironmentState[], tabs = false) {
       const native = supportedPlatforms(env).filter(
         (platform): platform is Platform => platform === 'ios' || platform === 'android',
       );
-      const platforms: (Platform | 'macos')[] = [
-        ...(tabs && !env.macos ? ['ios' as const, 'android' as const] : native),
+      const windows = env.windows || (tabs && (env.build?.platform === 'windows' || env.builds?.windows?.length));
+      const platforms: (Platform | 'macos' | 'windows')[] = [
+        ...(tabs && !env.macos && !windows ? ['ios' as const, 'android' as const] : native),
         ...(env.macos ? ['macos' as const] : []),
+        ...(windows ? ['windows' as const] : []),
       ];
       return platforms.map((platform) => ({ path: env.path, platform, env }));
     })
@@ -115,7 +117,7 @@ export function buildEntries(apps: EnvironmentState[], tabs = false) {
 }
 
 export function hasBuildTabs(apps: EnvironmentState[]) {
-  return apps.length > 1 || (apps.some((env) => env.macos) && buildEntries(apps, true).length > 1);
+  return apps.length > 1 || (apps.some((env) => env.macos || env.windows) && buildEntries(apps, true).length > 1);
 }
 
 export function worktreeDevices(apps: EnvironmentState[], now: number) {
@@ -123,7 +125,8 @@ export function worktreeDevices(apps: EnvironmentState[], now: number) {
   for (const env of apps) {
     const devices = orderDevices(visibleDevices(env));
     const stopped = workspaceStage(env, now).kind === 'stopped';
-    for (const device of devices) if (!stopped || device.platform === 'macos') owners.set(device, env);
+    for (const device of devices)
+      if (!stopped || device.platform === 'macos' || device.platform === 'windows') owners.set(device, env);
   }
   return orderDevices([...owners.keys()]).map((device) => ({
     device,

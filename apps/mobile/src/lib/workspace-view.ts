@@ -38,7 +38,7 @@ const ago = (now: number, iso: string | null | undefined): string | null => {
 
 /** The app presence `stim` reports on the device. */
 export function appPresence(device: DeviceRef): 'none' | 'closed' | null {
-  return device.physical || device.platform === 'web' || device.platform === 'macos'
+  return device.physical || device.platform === 'web' || device.platform === 'macos' || device.platform === 'windows'
     ? null
     : device.presence === 'none' || device.presence === 'closed'
       ? device.presence
@@ -223,6 +223,7 @@ const DEVICE_KIND: Record<DeviceRef['platform'], MachineOwner['kind']> = {
   android: 'emulator',
   web: 'browser',
   macos: 'macos',
+  windows: 'windows',
 };
 
 /**
@@ -322,7 +323,7 @@ export interface DeviceTitle {
 export function deviceTitle(device: DeviceRef): DeviceTitle {
   const slot = device.slot === 'default' ? null : device.slot;
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' \u00B7 ');
-  if (device.platform === 'macos') return { name: device.name, detail: 'macOS' };
+  if (device.platform === 'macos' || device.platform === 'windows') return { name: device.name, detail: device.model };
   if (device.platform === 'web') return { name: t`Web`, detail: join(device.name, slot) };
   if (device.platform === 'android') {
     return {
@@ -343,14 +344,18 @@ export function deviceTitle(device: DeviceRef): DeviceTitle {
 }
 
 export interface BuildLine {
-  platform: Platform;
+  platform: Platform | 'windows';
   main: string;
   sub: string | null;
   tone: 'default' | 'error' | 'secondary';
   spoken: string;
 }
 
-export function buildLine(platform: Platform, last: LastBuild | undefined, plan: PlanState | undefined): BuildLine {
+export function buildLine(
+  platform: Platform | 'windows',
+  last: LastBuild | undefined,
+  plan: PlanState | undefined,
+): BuildLine {
   const name = platformName(platform);
   const line = (main: string, sub: string | null, tone: BuildLine['tone'], spoken: string): BuildLine => ({
     platform,
@@ -363,7 +368,7 @@ export function buildLine(platform: Platform, last: LastBuild | undefined, plan:
     if (last.status === 'failed') return line(t`Failed`, null, 'error', t`${name} last build failed`);
     if (last.status !== 'ok' || (last.cacheHit !== false && last.cacheHit !== 'local' && last.cacheHit !== 'remote'))
       return line(t`Unknown`, null, 'secondary', t`Unknown`);
-    let cache = t`cold`;
+    let cache = platform === 'windows' ? t`Built` : t`cold`;
     if (last.cacheHit) cache = t`hit`;
     else if (last.offloadedTo) {
       const machine = machineName(last.offloadedTo);
@@ -405,10 +410,11 @@ export function supportedPlatforms(env: EnvironmentState): DevicePlatform[] {
   const used: DevicePlatform[] = [
     ...usedPlatforms(env),
     ...(env.macos ? ['macos' as const] : []),
+    ...(env.windows || env.build?.platform === 'windows' || env.builds?.windows?.length ? ['windows' as const] : []),
     ...(env.web ? ['web' as const] : []),
   ];
   const detected = env.platforms ?? (used.length ? [] : ['ios', 'android']);
-  return (['ios', 'android', 'macos', 'web'] as const).filter(
+  return (['ios', 'android', 'macos', 'windows', 'web'] as const).filter(
     (platform) => detected.includes(platform) || used.includes(platform),
   );
 }

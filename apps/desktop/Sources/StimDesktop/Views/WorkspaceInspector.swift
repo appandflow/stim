@@ -21,7 +21,9 @@ struct Inspector: View {
         if let archive {
           ArchiveStatusSection(page: archive)
         }
-        if archive != nil || env.runPlatforms.contains(where: { ["ios", "android", "macos"].contains($0) }) || env.macos != nil {
+        if archive != nil || env.runPlatforms.contains(where: { ["ios", "android", "macos", "windows"].contains($0) })
+          || env.macos != nil || env.windows != nil
+        {
           BuildSection(
             environment: environment, env: env, openLogs: openLogs, openBuild: openBuild, readOnly: archive != nil,
             totals: archive?.buildTotalsLine

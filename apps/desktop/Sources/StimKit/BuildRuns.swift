@@ -55,11 +55,11 @@ public struct BuildRun: Identifiable, Equatable, Sendable {
     }
   }
 
-  public var isMacos: Bool { platform == "macos" }
+  public var isDesktop: Bool { platform == "macos" || platform == "windows" }
 
   /// The header line: how long the run took and, for a macOS build, where it ran. macOS has no cache to report.
   public var summary: String {
-    guard isMacos, let last else { return self.last?.summary ?? outcome }
+    guard isDesktop, let last else { return self.last?.summary ?? outcome }
     let took = last.durationMs.map { " in \(Format.elapsed(ms: $0))" } ?? ""
     switch result {
     case "succeeded": return (last.offloadedTo.map { "Built on \(machineName($0))" } ?? "Built") + took
@@ -71,11 +71,11 @@ public struct BuildRun: Identifiable, Equatable, Sendable {
   /// `Swift Package Debug` for a macOS build; the configuration name for iOS and Android.
   public var configurationLabel: String? {
     guard let configuration else { return nil }
-    return isMacos ? "Swift Package \(configuration)" : configuration
+    return platform == "macos" ? "Swift Package \(configuration)" : configuration
   }
 
   public var pillLabel: String {
-    if isMacos, result == "succeeded" { return "Succeeded" }
+    if isDesktop, result == "succeeded" { return "Succeeded" }
     guard result == "succeeded", let last else { return outcome }
     switch last.cacheHit {
     case .local: return "Cache hit (local)"
@@ -88,7 +88,7 @@ public struct BuildRun: Identifiable, Equatable, Sendable {
     switch result {
     case "running": return .brand
     case "failed": return .error
-    case "succeeded": return last?.cacheHit == CacheSource.none && !isMacos ? .warning : .success
+    case "succeeded": return last?.cacheHit == CacheSource.none && !isDesktop ? .warning : .success
     default: return .warning
     }
   }
@@ -121,7 +121,7 @@ extension BuildHistoryEntry {
 
   /// The phase a failed macOS build stopped in: the last one it entered.
   public var failedPhase: String? {
-    guard result == "failed", build.platform == "macos" else { return nil }
+    guard result == "failed", build.platform == "macos" || build.platform == "windows" else { return nil }
     return PhaseStep.order.last { phases[$0] != nil }
   }
 

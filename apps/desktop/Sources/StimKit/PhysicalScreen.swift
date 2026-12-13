@@ -21,6 +21,10 @@ public enum PhysicalScreen: Equatable, Sendable {
 
   /// `now` decides an expired lease before `stim status` drops the device.
   public init(device: DeviceRef, link: ServerLink, now: Date) {
+    if case .windows = device {
+      self = .message("Live view is unavailable for Windows apps.")
+      return
+    }
     if case .macos = device, let machine = device.hostedMachine {
       if device.state == "stopped" {
         self = .message(
@@ -91,6 +95,9 @@ public enum PhysicalScreen: Equatable, Sendable {
   /// machine. A remedy would be a command for that machine, so none is offered.
   public init(pairedDevice device: DeviceRef, server: String, link: ServerLink, now: Date) {
     switch device {
+    case .windows:
+      self = .message("Live view is unavailable for Windows apps.")
+      return
     case .ios, .android: break
     case .macos where device.hostedMachine != nil: break
     default:

@@ -41,7 +41,7 @@ public struct LastBuild: Decodable, Hashable, Sendable {
   public var summary: String {
     let took = durationMs.map { " in \(Format.elapsed(ms: $0))" } ?? ""
     guard status == "ok" else { return "Failed (\(errorCode ?? "error"))\(took)" }
-    if platform == "macos" {
+    if platform == "macos" || platform == "windows" {
       return offloadedTo.map { "Built on \(machineName($0))\(took)" } ?? "Built\(took)"
     }
     switch cacheHit {
@@ -144,7 +144,7 @@ public struct BuildHistoryEntry: Decodable, Hashable, Sendable {
     case ("interrupted", _): return "Interrupted"
     case ("cancelled", _): return "Cancelled"
     case ("failed", _): return "Failed"
-    case (_, .none) where build.platform == "macos":
+    case (_, .none) where build.platform == "macos" || build.platform == "windows":
       return build.offloadedTo.map { "Built on \(machineName($0))" } ?? "Succeeded"
     case (_, .local): return "Local cache"
     case (_, .remote): return "Remote cache"
@@ -177,12 +177,15 @@ public struct BuildHistory: Decodable, Hashable, Sendable {
   public var ios: [BuildHistoryEntry]?
   public var android: [BuildHistoryEntry]?
   public var macos: [BuildHistoryEntry]?
+  public var windows: [BuildHistoryEntry]?
 
   public func builds(for platform: String) -> [BuildHistoryEntry] {
     switch platform {
     case "ios": return ios ?? []
     case "macos": return macos ?? []
-    default: return android ?? []
+    case "windows": return windows ?? []
+    case "android": return android ?? []
+    default: return []
     }
   }
 }
@@ -199,6 +202,8 @@ public struct BuildPlan: Decodable, Hashable, Sendable {
   public var expectedMs: Double?
   public var basis: Int
   public var product: String?
+  public var configuration: String?
+  public var remote: String?
   public var buildMachine: String?
   public var missReason: BuildMissReason?
   public var refusal: CommandRefusal?
@@ -216,6 +221,7 @@ public struct BuildPlan: Decodable, Hashable, Sendable {
   public var nextBuild: String {
     if let refusal { return "would refuse (\(refusal.code))" }
     if platform == "macos" { return "SwiftPM Debug build" }
+    if platform == "windows" { return "Windows \(configuration ?? "Debug") build" }
     let took = expectedMs.map { ", ~\(Format.elapsed(ms: $0))" } ?? ""
     switch cacheHit {
     case .local: return "cache hit (local)\(took)"
@@ -230,6 +236,9 @@ public struct BuildPlan: Decodable, Hashable, Sendable {
 
   /// The remote provider and the runs behind the estimate.
   public var detail: String? {
+    if platform == "windows", refusal == nil {
+      return "Build selection: \(buildMachine ?? "auto"). Run on: \(remote ?? "local")."
+    }
     if platform == "macos", refusal == nil {
       return
         "Build selection: \(buildMachine ?? "auto"). Worker availability is not checked. SwiftPM determines incremental work when the build runs; macOS has no artifact cache or timing prediction."
