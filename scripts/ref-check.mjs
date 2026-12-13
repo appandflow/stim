@@ -267,13 +267,17 @@ function check(root) {
         continue;
       }
       if (!inDocuments) continue;
-      if (!line.trim()) flush();
-      else current.push(line);
+      if (!line.trim()) {
+        flush();
+      } else {
+        if (/^\s*(?:[-*+]|\d+[.)])\s/.test(line)) flush();
+        current.push(line);
+      }
     }
     flush();
     const linked = new Set();
     for (const paragraph of paragraphs) {
-      const prose = paragraph.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, ' ');
+      const prose = paragraph.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '\u0001');
       for (const match of prose.matchAll(
         /\]\(\s*(?:<(?:\.\/)?([^)\s>#]+)(?:#[^)\s>]*)?>|(?:\.\/)?([^)\s>#]+)(?:#[^)\s>]*)?)(?:\s[^)]*)?\)/g,
       )) {
