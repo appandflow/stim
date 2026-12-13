@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { IndexSession } from '../fingerprint/index-store.ts';
+import { packageRoot } from '../fingerprint/closure.ts';
+import { IndexSession, traceReads } from '../fingerprint/index-store.ts';
 import { patches, staticInputs } from '../fingerprint/inputs.ts';
 import { preimage, preimageHash } from '../fingerprint/key.ts';
 import { lockfileClassifier, parseJsonc } from '../fingerprint/provenance.ts';
@@ -703,5 +704,79 @@ describe('package provenance from the lockfile', () => {
       }),
     ).toEqual({ dirs: [pkgB], missing: [] });
     expect(recomputedA).toBe(1);
+  });
+
+  test('traceReads keeps file reads inside Bun-patched packages so part() invalidates without derived.packages', () => {
+    const base = mkdtempSync(join(tmpdir(), 'stim-fp-bun-trace-patch-'));
+    temps.push(base);
+    const home = join(base, 'home');
+    const idxDir = join(base, 'index');
+    const root = join(base, 'app');
+    const patStore = join(root, 'node_modules/.bun/pat@1.0.0/node_modules/pat');
+    const regStore = join(root, 'node_modules/.bun/reg@1.0.0/node_modules/reg');
+    mkdirSync(patStore, { recursive: true });
+    mkdirSync(regStore, { recursive: true });
+    mkdirSync(join(root, 'vendor-patches'), { recursive: true });
+    writeFileSync(join(root, 'bun.lock'), bunLock);
+    writeFileSync(join(root, 'vendor-patches/pat@1.0.0.patch'), '--- a/native.json\n+++ b/native.json\n');
+    writeFileSync(join(root, 'vendor-patches/comma,].patch'), '');
+    const patManifest = JSON.stringify({ name: 'pat', version: '1.0.0' });
+    writeFileSync(join(patStore, 'package.json'), patManifest);
+    writeFileSync(join(patStore, 'native.json'), '{"v":1}');
+    writeFileSync(join(patStore, '.bun-tag-1111111111111111'), '');
+    writeFileSync(join(regStore, 'package.json'), JSON.stringify({ name: 'reg', version: '1.0.0' }));
+    writeFileSync(join(regStore, 'native.json'), '{"v":1}');
+    symlinkSync(patStore, join(root, 'node_modules/pat'), 'dir');
+    symlinkSync(regStore, join(root, 'node_modules/reg'), 'dir');
+
+    const roots = { project: root, install: root };
+    const key = { evaluator: 'test', runtime: 'node' };
+    const futureSince = () => BigInt(Date.now() + 10_000) * 1_000_000n;
+    const reads = traceReads(
+      [
+        { path: join(root, 'node_modules/pat/native.json'), kind: 'file' },
+        { path: join(root, 'node_modules/reg/native.json'), kind: 'file' },
+      ],
+      roots,
+      futureSince(),
+      false,
+      packageRoot,
+      () => true,
+      new Map(),
+      () => false,
+    );
+    expect(reads).not.toBeNull();
+    // Patched Bun package keeps its file read; unpatched Bun package still collapses to kind: 'package'.
+    expect(reads?.find((r) => r.path.includes('pat'))?.kind).toBe('file');
+    expect(reads?.find((r) => r.path.includes('reg'))?.kind).toBe('package');
+
+    const s1 = new IndexSession(idxDir, roots, key, futureSince(), true, home);
+    s1.keep('config', {
+      startedAtNs: '0',
+      env: [],
+      envNames: [],
+      reads: reads ?? [],
+      output: { v: 1 },
+      wrapped: false,
+      derived: {
+        rows: [],
+        packages: [],
+        modules: [],
+        opaque: [],
+        enumerated: false,
+        portable: true,
+        autolinking: null,
+      },
+    });
+    s1.save();
+
+    // Reinstall updates the patched file and .bun-tag while keeping package.json byte-identical.
+    rmSync(join(patStore, '.bun-tag-1111111111111111'));
+    writeFileSync(join(patStore, '.bun-tag-2222222222222222'), '');
+    writeFileSync(join(patStore, 'native.json'), '{"v":2}');
+    writeFileSync(join(patStore, 'package.json'), patManifest);
+
+    const s2 = new IndexSession(idxDir, roots, key, futureSince(), true, home);
+    expect(s2.part('config', () => null)).toBeNull();
   });
 });

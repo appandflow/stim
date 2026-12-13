@@ -698,16 +698,18 @@ export function traceReads(
   };
   const realInModules = new Map<string, boolean>();
   const linkables = new Map<string, boolean>();
+  const bunPatched = new Map<string, boolean>();
   for (const { path, kind, hash } of entries) {
     const inside = within(path, roots.install) || within(path, roots.project);
     const root = packageRoot(path);
     const owner = root ?? path;
     const throughModules = inside && modulesSegment(path);
     if (throughModules && !realInModules.has(owner)) realInModules.set(owner, modulesSegment(real(owner) ?? ''));
+    if (root !== null && !bunPatched.has(root)) bunPatched.set(root, bunPatchTags(real(root) ?? root).length > 0);
     const installed =
       throughModules &&
       realInModules.get(owner) === true &&
-      !(root !== null && content(root)) &&
+      !(root !== null && (content(root) || bunPatched.get(root) === true)) &&
       !(kind === 'module' && root !== null && !named(root));
     if (root !== null && !linkables.has(root)) linkables.set(root, topLevel(root, roots));
     const linkable = root !== null && linkables.get(root) === true;
