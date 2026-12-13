@@ -4743,7 +4743,8 @@
         "ios",
         "android",
         "web",
-        "macos"
+        "macos",
+        "windows"
       ]
     },
     "VideoCodec": {
@@ -5536,7 +5537,7 @@
         "window"
       ],
       "additionalProperties": false,
-      "description": "Pins an owned macOS app window by id, or resumes following its front window with null."
+      "description": "Pins an owned desktop app window by id, or resumes following its front window with null."
     },
     "InputClipboardSetParams": {
       "type": "object",
@@ -10350,6 +10351,7 @@
       "enum": [
         "physical-ios",
         "physical-android",
+        "windows-window",
         "macos-window",
         "macos-windows",
         "macos-window-select",

@@ -88,6 +88,8 @@ import {
   type HostedAndroidDevice,
   type HostedMacosDevice,
   type MacosAppState,
+  type WindowsAppState,
+  type HostedWindowsState,
   DEVICE_HOST_LIMITS,
   hostedWorkerSettleMs,
   type DeviceHostLimits,
@@ -168,6 +170,11 @@ const HOSTED_HOME_GRACE_MS = 3_600_000;
 type HostedViewTarget = { home: string; claim: ClaimHandle } & (
   | { platform: 'ios'; session: HostedDeviceSession & { device: HostedIosDevice } }
   | { platform: 'android'; session: HostedDeviceSession & { device: HostedAndroidDevice } }
+  | {
+      platform: 'windows';
+      session: HostedDeviceSession & { device: HostedWindowsState };
+      app: WindowsAppState & { app: NonNullable<WindowsAppState['app']> };
+    }
   | {
       platform: 'macos';
       session: HostedDeviceSession & { device: HostedMacosDevice };
@@ -1307,8 +1314,45 @@ export class DeviceHost {
         throw new Error('The hosted Android device identity or running ABI changed.');
       return { platform: 'android', session: { ...record, device: record.device }, home, claim: owned.claim };
     }
-    if (record.platform === 'windows' || record.platform === 'linux')
-      throw new Error('Hosted Windows and Linux apps do not support view or control.');
+    if (record.platform === 'linux') throw new Error('Hosted Linux apps do not support view or control.');
+    if (record.platform === 'windows') {
+      if (!('windowsVersion' in record.device) || record.device.appSlot !== record.appSlot)
+        throw new Error('The device record no longer matches this Windows session.');
+      assertHostedDeviceLedger(home, `windows-${record.appSlot}`, 'windows');
+      const device = readHostedDevice(home, 'windows');
+      const attempt = owned.installedAttempt;
+      if (
+        device.appSlot !== record.appSlot ||
+        device.architecture !== record.device.architecture ||
+        device.windowsVersion !== record.device.windowsVersion ||
+        !attempt ||
+        attempt !== record.appAttempt
+      )
+        throw new Error('The hosted Windows device or app attempt changed.');
+      const receipt = readHostedAppMetadata(record.id, attempt);
+      const app = windowsAppState(readHostedWindowsApp(home));
+      if (
+        !app?.app ||
+        app.host ||
+        app.state !== 'running' ||
+        receipt.state !== 'installed' ||
+        !receipt.windowsExecutable
+      )
+        throw new Error('The hosted Windows app is not running.');
+      const directory = join(realpathSync(join(deviceHostArea(record.id), 'apps')), attempt, 'App.app');
+      if (
+        realpathSync(app.appDir) !== directory ||
+        realpathSync(app.executable) !== join(directory, receipt.windowsExecutable)
+      )
+        throw new Error('The Windows app does not belong to this hosted session.');
+      return {
+        platform: 'windows',
+        session: { ...record, device: record.device },
+        home,
+        claim: owned.claim,
+        app: { ...app, app: app.app },
+      };
+    }
     if (record.platform === 'macos') {
       if (!('macosVersion' in record.device) || record.device.appSlot !== record.appSlot)
         throw new Error('The device record no longer matches this session.');
@@ -1369,6 +1413,7 @@ export class DeviceHost {
 
   agentTarget(client: string, session: string): HostedAgentTarget {
     const view = this.viewTarget(client, session, true);
+    if (view.platform === 'windows') throw new Error('Hosted Windows apps do not support agent commands.');
     if (view.platform === 'macos') {
       return {
         platform: 'macos',

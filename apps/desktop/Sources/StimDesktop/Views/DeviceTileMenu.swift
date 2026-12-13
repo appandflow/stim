@@ -67,18 +67,15 @@ struct DeviceTileMenuItems: View {
       }
       .disabled(
         !(device.isRunning || device.state == "orphaned" || device.hostedMachine != nil && device.state != "stopped") || busy)
-      if case .windows = device, let openBuildLogs {
-        Button("Build Logs", systemImage: "doc.text.magnifyingglass", action: openBuildLogs)
-      }
-      if case .macos = device, let choice {
+      if device.desktopBuild != nil, let choice {
         MacosWindowItems(
-          choice: choice, hosted: device.hostedMachine != nil, openBuildLogs: openBuildLogs)
+          choice: choice, hosted: device.hostedMachine != nil || device.platform == "windows", openBuildLogs: openBuildLogs)
       }
     }
   }
 }
 
-private struct MacosWindowItems: View {
+struct MacosWindowItems: View {
   @ObservedObject var choice: MacosWindowChoice
   var hosted: Bool
   var openBuildLogs: (() -> Void)?

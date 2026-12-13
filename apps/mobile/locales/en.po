@@ -2363,10 +2363,6 @@ msgstr "Live Output"
 msgid "Live screen of {label}"
 msgstr "Live screen of {label}"
 
-#: src/lib/workspaces.ts
-msgid "Live view is unavailable for Windows apps."
-msgstr "Live view is unavailable for Windows apps."
-
 #: src/components/replay-bar.tsx
 msgid "Live, device stopped"
 msgstr "Live, device stopped"

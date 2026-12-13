@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 export const NATIVE_ASSETS = {
   stimHost: ['stim-host.c', 'helper-service.m', 'Info.plist'],
   stimFramesHelper: [
+    'WindowsFrames.cs',
     'main.swift',
     'VideoEncoder.swift',
     'PhoneSource.swift',

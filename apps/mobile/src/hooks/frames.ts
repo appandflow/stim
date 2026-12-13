@@ -36,7 +36,7 @@ export function useFrame(
   const { fps, maxEdge, physical } = hint;
   const key = connection && enabled ? frameTarget({ workspace, platform, slot, physical }, { fps, maxEdge }).key : null;
   useEffect(() => {
-    if (!connection || key === null || platform === 'windows') return;
+    if (!connection || key === null) return;
     const params = {
       ...frameTarget({ workspace, platform, slot, physical }).params,
       ...(fps ? { fps } : {}),
@@ -75,7 +75,7 @@ export function useFrameSnapshot(
   const [latest, setLatest] = useState<{ key: string; frame: FrameEvent | null; error: string | null } | null>(null);
   const key = connection && enabled ? frameTarget({ workspace, platform, slot, physical }).key : null;
   useEffect(() => {
-    if (!connection || key === null || platform === 'windows') return;
+    if (!connection || key === null) return;
     let unsubscribe: (() => void) | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;

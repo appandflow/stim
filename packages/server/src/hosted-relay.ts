@@ -1,6 +1,12 @@
 import type { ConnectionOptions } from 'node:tls';
 import { WebSocket, type ClientOptions } from 'ws';
-import { clientIdentity, isJsonObject, readDeviceHostMachines, type Endpoint } from '@stim-cli/core/state';
+import {
+  hostedDesktop,
+  clientIdentity,
+  isJsonObject,
+  readDeviceHostMachines,
+  type Endpoint,
+} from '@stim-cli/core/state';
 import {
   initiateNoise,
   MAX_SERVER_MESSAGE_BYTES,
@@ -40,7 +46,7 @@ const hostError = (error: ProtocolError): Error =>
 
 export const CONGESTION_NOTICE_MS = 250;
 type Placement = { machine: string; session: string };
-type RelayTarget = { platform: 'ios' | 'android' | 'macos'; slot: string };
+type RelayTarget = { platform: 'ios' | 'android' | 'macos' | 'windows'; slot: string };
 type Reply = { result: unknown } | { error: ProtocolError };
 type Event = Record<string, unknown> | Buffer;
 
@@ -425,9 +431,12 @@ export class HostedRelay {
     presence?: (subscription: string) => () => void,
   ): Promise<void> {
     let lease: Lease | undefined;
-    const platform = params.platform === 'ios' || params.platform === 'android' ? params.platform : 'macos';
+    const platform =
+      params.platform === 'ios' || params.platform === 'android' || params.platform === 'windows'
+        ? params.platform
+        : 'macos';
     const slot = typeof params.slot === 'string' ? params.slot : 'default';
-    const eventTarget: Partial<RelayTarget> = platform !== 'macos' ? { platform, slot } : {};
+    const eventTarget: Partial<RelayTarget> = !hostedDesktop(platform) ? { platform, slot } : {};
     let upstream: string | undefined;
     let local: string | null = null;
     try {
@@ -624,13 +633,13 @@ export class HostedRelay {
     context: {
       workspace: string;
       device: { id: string; name: string };
-      platform?: 'ios' | 'android' | 'macos';
+      platform?: 'ios' | 'android' | 'macos' | 'windows';
       slot?: string;
     },
   ): Promise<void> {
     let lease: Lease | undefined;
     const target: RelayTarget = { platform: context.platform ?? 'macos', slot: context.slot ?? 'default' };
-    const eventTarget = target.platform !== 'macos' ? target : {};
+    const eventTarget = !hostedDesktop(target.platform) ? target : {};
     const { workspace, device } = context;
     let hostSession: string | undefined;
     let opened: string | undefined;
@@ -640,7 +649,7 @@ export class HostedRelay {
         workspace,
         device,
         platform: target.platform,
-        ...(target.platform !== 'macos' ? { slot: target.slot } : {}),
+        ...(!hostedDesktop(target.platform) ? { slot: target.slot } : {}),
         action: 'control.begin',
         ...outcome,
       });
@@ -705,9 +714,9 @@ export class HostedRelay {
   targetOf(session: string): SessionTarget | null {
     const entry = this.controls.get(session);
     if (!entry) return null;
-    return entry.target.platform !== 'macos'
+    return !hostedDesktop(entry.target.platform)
       ? { ...entry.target, postures: entry.postures }
-      : { platform: 'macos', postures: [] };
+      : { platform: entry.target.platform, postures: [] };
   }
 
   control(id: RequestId, method: string, params: unknown): boolean {
@@ -733,7 +742,7 @@ export class HostedRelay {
     params: Record<string, unknown>,
   ): void {
     const { phase, x, y, x2, y2 } = params;
-    if (!this.shown || entry.target.platform === 'macos') return;
+    if (!this.shown || hostedDesktop(entry.target.platform)) return;
     const shown = TOUCH_PHASES.find((each) => each === phase);
     if (!shown || typeof x !== 'number' || typeof y !== 'number') return;
     this.shown.touch(
@@ -758,14 +767,14 @@ export class HostedRelay {
     const entry = this.controls.get(session);
     if (!entry) return;
     this.controls.delete(session);
-    if (entry.target.platform !== 'macos') this.shown?.leave(this.deviceKey(entry), session);
+    if (!hostedDesktop(entry.target.platform)) this.shown?.leave(this.deviceKey(entry), session);
     entry.unroute();
     this.audit({
       at: new Date().toISOString(),
       device: entry.device,
       workspace: entry.workspace,
       platform: entry.target.platform,
-      ...(entry.target.platform !== 'macos' ? { slot: entry.target.slot } : {}),
+      ...(!hostedDesktop(entry.target.platform) ? { slot: entry.target.slot } : {}),
       action: 'control.end',
       ok: true,
       durationMs: Date.now() - entry.startedAt,
@@ -786,7 +795,7 @@ export class HostedRelay {
 
   endControls(): void {
     for (const [session, entry] of this.controls) {
-      const eventTarget = entry.target.platform !== 'macos' ? entry.target : {};
+      const eventTarget = !hostedDesktop(entry.target.platform) ? entry.target : {};
       const message = 'Local control access ended.';
       this.send({ event: 'control-ended', session, ...eventTarget, reason: 'forbidden', message });
       this.endControl(session, 'forbidden', message, 'end');

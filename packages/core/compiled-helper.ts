@@ -86,6 +86,7 @@ export async function compiledHelper({
   inputs,
   version,
   compile,
+  extension = '',
   prune = true,
 }: {
   dir: string;
@@ -93,11 +94,12 @@ export async function compiledHelper({
   inputs: readonly string[];
   version: string;
   compile: (output: string) => Promise<void>;
+  extension?: '' | '.exe';
   prune?: boolean;
 }): Promise<string> {
   const hash = createHash('sha256').update(version);
   for (const input of inputs) hash.update(basename(input)).update(readFileSync(input));
-  const helper = join(dir, `${name}-${hash.digest('hex').slice(0, 16)}`);
+  const helper = join(dir, `${name}-${hash.digest('hex').slice(0, 16)}${extension}`);
   const built = !existsSync(helper);
   if (built) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });

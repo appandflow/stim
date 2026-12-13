@@ -9,7 +9,7 @@ import {
   setClaimChild,
   type ClaimHandle,
 } from '@stim-cli/core/ownership-claim';
-import { captureProcessIdentity, unlessChildExits } from '@stim-cli/core/process-identity';
+import { captureProcessIdentity, unlessChildExits, windowsCreationTime } from '@stim-cli/core/process-identity';
 import { isJsonObject } from '@stim-cli/core/state';
 import { defaultAndroidSdkRoot } from '@stim-cli/core/toolchain';
 import type { Device, Frame, FrameListener, Posture } from './frames.ts';
@@ -86,6 +86,10 @@ export function adbPath(env: NodeJS.ProcessEnv): string {
 }
 
 function helperArgs(device: Device, env: NodeJS.ProcessEnv): string[] {
+  if (device.platform === 'windows') {
+    const { app, executable } = device.app;
+    return ['windows', String(app.pid), windowsCreationTime(app) ?? '', executable];
+  }
   if (device.platform === 'macos') return ['macos', JSON.stringify(device.app)];
   if (device.platform === 'web') return ['web', device.endpoint, String(device.pid), device.targetId];
   if (device.platform === 'ios' && device.physical)
@@ -106,13 +110,19 @@ function run(
   holdInput = false,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env, stdio: [holdInput ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn(file, args, {
+      env,
+      stdio: [holdInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+    });
     let output = '';
     let stopped: string | null = null;
     const stop = (reason: string) => {
       stopped ??= reason;
       try {
-        process.kill(-child.pid!, 'SIGKILL');
+        if (process.platform === 'win32') child.kill('SIGKILL');
+        else process.kill(-child.pid!, 'SIGKILL');
       } catch {}
     };
     const timer = setTimeout(() => stop(`${file} ${args[0]} did not finish within ${timeoutMs / 1000} s.`), timeoutMs);
@@ -168,7 +178,36 @@ export async function buildFrameHelper(
   signal?: AbortSignal,
   sourcesDir: string = SOURCES_DIR,
 ): Promise<string> {
-  if (process.platform !== 'darwin') throw new Error('stim-frames runs only on macOS.');
+  if (process.platform === 'win32') {
+    const source = join(sourcesDir, 'WindowsFrames.cs');
+    const compiler = join(env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+    return compiledHelper({
+      dir: join(serverDir(), 'helpers'),
+      name: 'stim-frames',
+      extension: '.exe',
+      inputs: [source],
+      version: compiler,
+      prune: false,
+      compile: async (output) => {
+        await run(
+          compiler,
+          [
+            '/nologo',
+            '/target:exe',
+            '/optimize+',
+            '/reference:System.Drawing.dll',
+            '/reference:System.Web.Extensions.dll',
+            `/out:${output}`,
+            source,
+          ],
+          env,
+          BUILD_TIMEOUT_MS,
+          signal,
+        );
+      },
+    });
+  }
+  if (process.platform !== 'darwin') throw new Error('stim-frames requires macOS or Windows.');
   const sources = readdirSync(sourcesDir)
     .filter((name) => name.endsWith('.swift'))
     .toSorted()
@@ -299,7 +338,7 @@ export class HelperSource {
     this.claim = claim;
     this.foldHelper = foldHelper;
     if (claim) markClaimChildPending(claim);
-    this.child = spawn(helper, helperArgs(device, env), { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = spawn(helper, helperArgs(device, env), { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stdin!.on('error', () => {});
     this.child.stderr!.setEncoding('utf8');
     this.child.stderr!.on('data', (chunk: string) => {

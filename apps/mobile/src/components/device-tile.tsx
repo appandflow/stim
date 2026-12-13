@@ -143,7 +143,11 @@ export function DeviceTile({
     ) : null,
   ].filter(Boolean);
   const fallbackAspect =
-    device.platform === 'web' || device.platform === 'macos' ? 1.6 : device.platform === 'ios' ? 0.46 : 0.45;
+    device.platform === 'web' || device.platform === 'macos' || device.platform === 'windows'
+      ? 1.6
+      : device.platform === 'ios'
+        ? 0.46
+        : 0.45;
   const aspect = frame && frame.height > 0 ? frame.width / frame.height : fallbackAspect;
   const imageHeight = Math.min(SCREEN_HEIGHT - SCREEN_PADDING * 2, (screenWidth - SCREEN_PADDING * 2) / aspect);
   const buildName = build ? platformName(build.platform) : '';

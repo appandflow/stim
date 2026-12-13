@@ -13,6 +13,13 @@ export function sameProcessRecord(a: ProcessRecord | null | undefined, b: Proces
 
 export type CapturedIdentity = { ok: true; token: string } | { ok: false; reason: string; code?: string };
 
+export function windowsCreationTime(record: { pid: number; processToken: string }): string | null {
+  const decoded = decode(record.processToken);
+  return decoded.ok && decoded.value.platform === 'win32' && decoded.value.pid === record.pid
+    ? decoded.value.startTime
+    : null;
+}
+
 export function captureProcessIdentity(pid: number): CapturedIdentity {
   const result = capture(pid);
   if (result.ok) return { ok: true, token: result.value };

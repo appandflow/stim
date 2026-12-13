@@ -269,6 +269,7 @@ describe('the phone protocol', () => {
         'notifications',
         'workspace-diff',
         'macos-window',
+        'windows-window',
       ]);
     } finally {
       client.close();
@@ -371,12 +372,13 @@ describe('the phone protocol', () => {
       [SEARCH, 'android'],
       [SORTING, 'web'],
       [SORTING, 'macos'],
+      [SORTING, 'windows'],
     ]) {
       await client.request('frames.subscribe', { workspace, platform, slot: 'default' });
     }
     await vi.waitFor(() => {
       for (const name of ['workspaces', 'machine', 'workspace', 'logs']) expect(client.events(name)).toHaveLength(1);
-      expect(client.events('frame')).toHaveLength(4);
+      expect(client.events('frame')).toHaveLength(5);
     });
     const views = ['workspaces', 'machine', 'workspace'].flatMap((name) => client.events(name));
     expect(client.events('workspace')[0]?.environment).toMatchObject({ path: SEARCH });

@@ -223,6 +223,19 @@ import Foundation
     return true
   }
 
+  public func hover(x: Double, y: Double) {
+    send("input.touch", ["phase": .string("move"), "x": .number(x), "y": .number(y)])
+  }
+
+  public func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
+    send(
+      "input.scroll",
+      [
+        "x": .number(x), "y": .number(y),
+        "deltaX": .number(min(1000, max(-1000, deltaX))), "deltaY": .number(min(1000, max(-1000, deltaY))),
+      ])
+  }
+
   public func text(_ text: String) {
     send("input.text", ["text": .string(text)])
   }
