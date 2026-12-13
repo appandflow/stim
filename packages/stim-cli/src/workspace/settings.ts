@@ -120,6 +120,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   disk: 'disk',
   hosting: 'setup',
   idle: 'maintenance',
+  linux: 'project',
   macos: 'project',
   maintenance: 'maintenance',
   metro: 'metro',

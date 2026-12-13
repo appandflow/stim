@@ -56,10 +56,14 @@ function workspaceStage(env: EnvironmentState): WorkspaceStage {
   if (env.windows?.build.state === 'running') return stage('building', env.windows.build.startedAt, 'windows');
   if (env.windows?.build.state === 'failed')
     return stage('build-failed', env.windows.build.finishedAt ?? env.windows.build.startedAt, 'windows');
+  if (env.linux?.build.state === 'running') return stage('building', env.linux.build.startedAt, 'linux');
+  if (env.linux?.build.state === 'failed')
+    return stage('build-failed', env.linux.build.finishedAt ?? env.linux.build.startedAt, 'linux');
   if (env.build?.state === 'running') return stage('building', env.build.startedAt, env.build.platform);
   const macosApp = env.macos?.state === 'running' || env.macos?.state === 'orphaned' ? env.macos : null;
   const windowsApp = env.windows?.state === 'running' || env.windows?.state === 'orphaned' ? env.windows : null;
-  const live = env.live || macosApp !== null || windowsApp !== null;
+  const linuxApp = env.linux?.state === 'running' || env.linux?.state === 'orphaned' ? env.linux : null;
+  const live = env.live || macosApp !== null || windowsApp !== null || linuxApp !== null;
   if (!live && env.phase === 'warming') return stage('warming', env.phaseSince);
   if (!live && env.phase === 'ready') return stage('ready', env.phaseSince);
   const latest = latestBuild(env);
@@ -76,7 +80,9 @@ function workspaceStage(env: EnvironmentState): WorkspaceStage {
       macosApp?.build.finishedAt ??
       macosApp?.build.startedAt ??
       windowsApp?.build.finishedAt ??
-      windowsApp?.build.startedAt;
+      windowsApp?.build.startedAt ??
+      linuxApp?.build.finishedAt ??
+      linuxApp?.build.startedAt;
     return { ...stage('running', since), closedApps };
   }
   const lastStop = env.metro?.lastStop;

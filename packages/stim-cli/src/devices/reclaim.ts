@@ -50,12 +50,15 @@ import {
   LAST_BUILD_KEYS,
   readMacosRecord,
   readWindowsRecord,
+  readLinuxRecord,
   hostedNativeRecords,
   stimdClaimRoot,
 } from '@stim-cli/core/state';
 import { stopMacosApp } from '../macos/stop.ts';
 import { windowsAppPresent } from '../windows/state.ts';
 import { stopWindowsApp } from '../windows/stop.ts';
+import { linuxAppPresent } from '../linux/state.ts';
+import { stopLinuxApp } from '../linux/stop.ts';
 import { macosAppPresent } from '../macos/state.ts';
 import { readWebRecord, webLogFile } from '../web/state.ts';
 import { endRecordedSession } from '../engine/device-remote.ts';
@@ -467,6 +470,21 @@ async function reclaimOwnedDesktopApps(
       throwIfCleanupInterrupted(error, operation);
       const failed = {
         name: hosted ? `hosted Windows session ${hosted.session} on ${hosted.machine}` : 'Windows app',
+        reason: error instanceof Error ? error.message : String(error),
+      };
+      skippedDevices.push(failed);
+      failedDevices.push(failed);
+    }
+  }
+  if (linuxAppPresent(path)) {
+    signal?.throwIfAborted();
+    const hosted = readLinuxRecord(path)?.host;
+    try {
+      await stopLinuxApp(path, operation);
+    } catch (error) {
+      throwIfCleanupInterrupted(error, operation);
+      const failed = {
+        name: hosted ? `hosted Linux session ${hosted.session} on ${hosted.machine}` : 'Linux app',
         reason: error instanceof Error ? error.message : String(error),
       };
       skippedDevices.push(failed);

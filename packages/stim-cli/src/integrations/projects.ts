@@ -21,6 +21,7 @@ import {
 } from '../workspace/settings.ts';
 import { nativeXcodeProjectIntegration } from './native-xcode-project.ts';
 import { detectWindowsProject, detectWindowsRoot } from './windows-project.ts';
+import { detectLinuxProject, detectLinuxRoot } from './linux-project.ts';
 import {
   pluginProjectAt,
   pluginProjectIntegration,
@@ -159,6 +160,18 @@ const windowsApp: ProjectIntegration = {
   },
 };
 
+const linuxApp: ProjectIntegration = {
+  id: 'linux-app',
+  inspect(root, lexicalStart) {
+    const detected = detectLinuxRoot(root, lexicalStart);
+    return {
+      root: detected,
+      application: detected !== false,
+      platforms: ({ settings }) => (detectLinuxProject(root, settings) ? ['linux'] : []),
+    };
+  },
+};
+
 const pluginProjects = pluginProjectIntegration(() => bundledProjectIds());
 
 // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
@@ -191,6 +204,7 @@ export const projectIntegrations: readonly ProjectIntegration[] = [
   pluginProjects,
   browserWeb,
   windowsApp,
+  linuxApp,
   refusedInKnownPluginOff(nativeXcodeProjectIntegration),
 ];
 

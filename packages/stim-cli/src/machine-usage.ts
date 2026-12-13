@@ -15,6 +15,7 @@ export interface WorkspaceProcessRoots {
   build: { platform: BuildPlatform; pid: number } | null;
   browserPids: number[];
   macosPids?: number[];
+  linuxPids?: number[];
 }
 
 const SHARED: { name: string; pattern: RegExp }[] = [
@@ -165,12 +166,17 @@ export function attributeMachineUsage({
         android: 'Android build',
         macos: 'macOS build',
         windows: 'Windows build',
+        linux: 'Linux build',
       }[root.build.platform];
       claim(root.build.pid, `build:${env.path}`, workspaceOwner('build', env, label, root.build.platform));
     }
     for (const pid of root.macosPids ?? []) {
       if (present.has(pid))
         claim(pid, `macos:${env.path}`, workspaceOwner('macos', env, env.macos?.product ?? 'macOS app', null));
+    }
+    for (const pid of root.linuxPids ?? []) {
+      if (present.has(pid))
+        claim(pid, `linux:${env.path}`, workspaceOwner('linux', env, env.linux?.product ?? 'Linux app', null));
     }
     for (const pid of root.browserPids) {
       if (present.has(pid)) claim(pid, `browser:${env.path}`, workspaceOwner('browser', env, 'Chrome', null));

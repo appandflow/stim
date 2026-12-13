@@ -19,11 +19,11 @@ const WAIT_HEARTBEAT_MS = 30_000;
 const CANCEL_REQUEST_KEY = 'nativeRunCancel';
 const REQUEST_POLL_MS = 250;
 
-export type NativeRunCommand = 'ios' | 'android' | 'macos' | 'windows' | 'build' | 'stop';
+export type NativeRunCommand = 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'build' | 'stop';
 
 export interface NativeRunDetails {
   command: NativeRunCommand;
-  platform?: 'ios' | 'android' | 'macos' | 'windows';
+  platform?: 'ios' | 'android' | 'macos' | 'windows' | 'linux';
   slot?: string;
 }
 
@@ -109,7 +109,12 @@ export function decideStopAction({
   ownerIdentity: ProcessIdentityStatus;
   deviceSlots: readonly string[];
 }): StopHolderAction {
-  if (holder.command === 'macos' || holder.command === 'windows' || holder.command === 'build') {
+  if (
+    holder.command === 'macos' ||
+    holder.command === 'windows' ||
+    holder.command === 'linux' ||
+    holder.command === 'build'
+  ) {
     if (stopSlot !== undefined) return { action: 'proceed' };
     return ownerIdentity === 'same' ? { action: 'interrupt' } : { action: 'refuse' };
   }

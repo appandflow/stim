@@ -24,13 +24,23 @@ type SummaryPlatforms<K extends 'lastBuilds' | 'builds', V> = Partial<
  */
 export type WorkspaceSummary = Omit<
   EnvironmentState,
-  'logs' | 'builds' | 'lastBuilds' | 'macos' | 'windows' | 'agentDevice' | 'argent' | 'agentDriver' | 'worktree'
+  | 'logs'
+  | 'builds'
+  | 'lastBuilds'
+  | 'macos'
+  | 'windows'
+  | 'linux'
+  | 'agentDevice'
+  | 'argent'
+  | 'agentDriver'
+  | 'worktree'
 > & {
   logs?: { errorsSinceMarker: number } | null;
   lastBuilds?: SummaryPlatforms<'lastBuilds', SummaryBuild>;
   builds?: SummaryPlatforms<'builds', SummaryHistoryEntry[]>;
   macos?: Omit<NonNullable<EnvironmentState['macos']>, 'arguments'> | null;
   windows?: Omit<NonNullable<EnvironmentState['windows']>, 'arguments'> | null;
+  linux?: Omit<NonNullable<EnvironmentState['linux']>, 'arguments'> | null;
   agentDevice?: EnvironmentState['agentDevice'];
   worktree?:
     | (Omit<WorktreeFacts, 'pullRequest'> & {
@@ -108,6 +118,7 @@ export function workspaceSummary(environment: StatusPayload['environments'][numb
     lastBuilds,
     macos,
     windows,
+    linux,
     agentDevice,
     argent: _argent,
     agentDriver: _agentDriver,
@@ -124,13 +135,14 @@ export function workspaceSummary(environment: StatusPayload['environments'][numb
   }
   if (builds) {
     summary.builds = {};
-    for (const platform of ['ios', 'android', 'macos', 'windows'] as const) {
+    for (const platform of ['ios', 'android', 'macos', 'windows', 'linux'] as const) {
       const entries = builds[platform];
       if (entries) summary.builds[platform] = summaryHistory(entries);
     }
   }
   if (macos !== undefined) summary.macos = macos && (({ arguments: _arguments, ...app }) => app)(macos);
   if (windows !== undefined) summary.windows = windows && (({ arguments: _arguments, ...app }) => app)(windows);
+  if (linux !== undefined) summary.linux = linux && (({ arguments: _arguments, ...app }) => app)(linux);
   if (environment.tutorial && agentDevice) summary.agentDevice = agentDevice;
   return summary;
 }

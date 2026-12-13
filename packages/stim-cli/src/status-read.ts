@@ -87,6 +87,8 @@ import {
   readMacosRecord,
   windowsAppState,
   readWindowsRecord,
+  linuxAppState,
+  readLinuxRecord,
   readBuildDetail,
   readDeviceIdleShutdowns,
   currentSourceDependencies,
@@ -353,6 +355,7 @@ function applyDesktopAppStates(
   macos: ReturnType<typeof macosAppState>,
   macosWarning: string | undefined,
   windows: ReturnType<typeof windowsAppState>,
+  linux: ReturnType<typeof linuxAppState>,
 ): void {
   if (macos) {
     state.macos = macos;
@@ -363,6 +366,20 @@ function applyDesktopAppStates(
     state.windows = windows;
     state.live ||= windows.state === 'running' || windows.state === 'orphaned' || windows.build.state === 'running';
   }
+  if (linux) {
+    state.linux = linux;
+    state.live ||= linux.state === 'running' || linux.state === 'orphaned' || linux.build.state === 'running';
+  }
+}
+
+async function readWindowsAppState(path: string): Promise<ReturnType<typeof windowsAppState>> {
+  const windowsRecord = readWindowsRecord(path);
+  if (windowsRecord?.host && windowsRecord.hostLaunched) {
+    const { probeHostedSession } = await import('./device-host/hosted-client.ts');
+    const result = await probeHostedSession({ ...windowsRecord.host, platform: 'windows' });
+    windowsRecord.hostLaunched = result.state === 'ready' ? true : result.state === 'stopped' ? false : 'unverified';
+  }
+  return windowsAppState(windowsRecord);
 }
 
 async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: string): Promise<StatusSnapshot> {
@@ -461,13 +478,8 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     const web = webFacts(readWebRecord(path));
     const macosFacts = await macosReads[i]!;
     const macos = macosAppState(macosFacts.record);
-    const windowsRecord = readWindowsRecord(path);
-    if (windowsRecord?.host && windowsRecord.hostLaunched) {
-      const { probeHostedSession } = await import('./device-host/hosted-client.ts');
-      const result = await probeHostedSession({ ...windowsRecord.host, platform: 'windows' });
-      windowsRecord.hostLaunched = result.state === 'ready' ? true : result.state === 'stopped' ? false : 'unverified';
-    }
-    const windows = windowsAppState(windowsRecord);
+    const windows = await readWindowsAppState(path);
+    const linux = linuxAppState(readLinuxRecord(path));
     const activeBuild = parseActiveBuild(saved?.[ACTIVE_BUILD_KEY]);
     roots.push({
       path,
@@ -478,6 +490,9 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
           : null,
       browserPids: browserPids(web),
       macosPids: [macos?.supervisor, macos?.app].flatMap((owner) =>
+        owner && inspectProcessIdentity(owner) === 'same' ? [owner.pid] : [],
+      ),
+      linuxPids: [linux?.supervisor, linux?.app].flatMap((owner) =>
         owner && inspectProcessIdentity(owner) === 'same' ? [owner.pid] : [],
       ),
     });
@@ -542,7 +557,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
       if (state.metro && tunnel?.kind === 'managed' && tunnel.port === state.metro.port && pidExists(tunnel.pid)) {
         state.metro.tunnel = { provider: tunnel.provider, url: tunnel.url };
       }
-      applyDesktopAppStates(state, macos, macosFacts.warning, windows);
+      applyDesktopAppStates(state, macos, macosFacts.warning, windows, linux);
       if (!state.live) applyStages(state, saved);
       const sourceDependencies = currentSourceDependencies(saved);
       if (sourceDependencies) state.sourceDependenciesCleared = sourceDependencies;
@@ -895,7 +910,7 @@ function workspaceBuilds(
   return {
     build: workspaceBuild(path, saved, history),
     ...(lastBuilds.ios || lastBuilds.android ? { lastBuilds } : {}),
-    ...(builds.ios || builds.android || builds.macos || builds.windows ? { builds } : {}),
+    ...(builds.ios || builds.android || builds.macos || builds.windows || builds.linux ? { builds } : {}),
   };
 }
 

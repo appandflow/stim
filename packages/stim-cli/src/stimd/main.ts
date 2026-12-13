@@ -47,6 +47,8 @@ import {
   readMacosRecord,
   windowsAppState,
   readWindowsRecord,
+  linuxAppState,
+  readLinuxRecord,
   readLiveShareLinks,
   shareRouteClaimRoot,
   readDaemonSnapshot,
@@ -376,6 +378,8 @@ function homeAlive(
     if (macos && macos.state !== 'stopped') return `${path} has a macOS app`;
     const windows = windowsAppState(readWindowsRecord(path));
     if (windows && windows.state !== 'stopped') return `${path} has a Windows app`;
+    const linux = linuxAppState(readLinuxRecord(path));
+    if (linux && linux.state !== 'stopped') return `${path} has a Linux app`;
     const service = Object.entries(readServiceRecords(readWorkspaceState(path))).find(
       ([, record]) => record.state === 'running',
     );

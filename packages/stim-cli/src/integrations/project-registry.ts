@@ -19,7 +19,7 @@ export interface PluginDevServerSource {
   devServer: ProjectPluginDevServer;
 }
 
-export type ProjectPlatform = 'ios' | 'android' | 'macos' | 'windows' | 'web';
+export type ProjectPlatform = 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'web';
 type ProjectOperation = 'ios' | 'android' | 'macos' | 'dev-server' | 'web';
 
 interface ProjectProblem {
@@ -540,7 +540,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
         );
       }),
     );
-    const ordered: ProjectPlatform[] = ['ios', 'android', 'macos', 'windows', 'web'];
+    const ordered: ProjectPlatform[] = ['ios', 'android', 'macos', 'windows', 'linux', 'web'];
     return ordered.filter((platform) => platforms.has(platform));
   }
 

@@ -655,6 +655,19 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         macos.remote ("local", "auto", "remote", "remote-only",
                         or a paired machine name; no "eas" or "proxy"). See
                         stim guide windows.
+  linux.product         display name of the owned Linux desktop app built and
+                        staged by stim linux; defaults to the detected target
+                        or executable name
+  linux.buildCommand    explicit build command string for stim linux when not
+                        using auto-detected Cargo, Meson, or CMake defaults
+  linux.executable      path relative to the project root of the built Linux
+                        executable staged by stim linux; requires
+                        linux.buildCommand
+  linux.arguments       string array passed directly to the Linux executable
+  linux.remote          where stim linux launches the app, with the words of
+                        macos.remote ("local", "auto", "remote", "remote-only",
+                        or a paired machine name; no "eas" or "proxy"). See
+                        stim guide linux.
   test.remote           where stim test runs a command, with the words of
                         macos.remote: "auto", the default, here unless every
                         concurrency.maxTests slot is taken or the load per
