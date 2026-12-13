@@ -62,6 +62,13 @@ describe('planSourceRepairs', () => {
       expect(step.announce).not.toMatch(/--clean|deletes/);
   });
 
+  test('a foreign iOS prebuild record plans no prebuild step, so the Pods repair still runs', () => {
+    const steps = planSourceRepairs(
+      facts({ pods: PODS, prebuild: [{ platform: 'ios', status: { kind: 'foreign' } }] }),
+    );
+    expect(steps.map((step) => step.id)).toEqual(['pods']);
+  });
+
   test('a git-tracked ios/ never gets pod update', () => {
     const [step] = planSourceRepairs(facts({ pods: { ...PODS, iosTracked: true } }));
     expect(step?.mayUpdatePods).toBe(false);
