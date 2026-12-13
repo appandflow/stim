@@ -114,9 +114,10 @@ needs only a frame subscription. Input takes control without takeover and
 ends it on the same connection. Pointer coordinates use the current JPEG's
 dimensions so the host can scale its stream independently of the window.
 
-Desktop input can request confirmation from the helper. The macOS helper
-queues events asynchronously, so ending control as soon as the server writes
-to the pipe can cancel the last event. The control reply advertises secondary
+The CLI waits for the first frame and keeps the subscription until control
+ends. A hosted helper stops as soon as its last listener leaves. Input waits
+for helper dispatch confirmation so shutdown cannot cancel queued events.
+The control reply advertises secondary
 mouse buttons so an older host cannot turn a right click into a left click.
 
 ## Mirror hosted agent commands over RPC

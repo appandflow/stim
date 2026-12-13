@@ -1129,12 +1129,12 @@ export const TOUCH_PHASES = ['down', 'move', 'up'] as const;
 
 export type TouchPhase = (typeof TOUCH_PHASES)[number];
 
-interface DesktopInputOptions {
-  /** Wait for the desktop helper to dispatch input before ending a short-lived session. */
+interface InputOptions {
+  /** Wait for the helper to dispatch input before ending a short-lived session. */
   confirm?: true;
 }
 
-export interface InputTouchParamsBase extends DesktopInputOptions {
+export interface InputTouchParamsBase extends InputOptions {
   session: string;
   phase: TouchPhase;
   x: UnitFraction;
@@ -1180,7 +1180,7 @@ export interface DuoInputTouchParams extends InputTouchParamsBase {
 export type InputTouchParams = StandardInputTouchParams | DuoInputTouchParams;
 
 /** Native desktop pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
-export interface InputScrollParams extends DesktopInputOptions {
+export interface InputScrollParams extends InputOptions {
   session: string;
   x: UnitFraction;
   y: UnitFraction;
@@ -1253,7 +1253,7 @@ export interface InputWindowParams {
 }
 
 /** A fixed native key and optional modifiers, sent only to the captured owned app window. */
-export interface InputKeyParams extends DesktopInputOptions {
+export interface InputKeyParams extends InputOptions {
   session: string;
   key: InputKey;
   /**
@@ -1266,7 +1266,7 @@ export interface InputKeyParams extends DesktopInputOptions {
 export const MAX_INPUT_TEXT = 256;
 
 /** Printable text (ASCII on simulators and emulators), where `\n` presses Return, `\t` Tab and `\b` Delete. */
-export interface InputTextParams extends DesktopInputOptions {
+export interface InputTextParams extends InputOptions {
   session: string;
   /**
    * @minLength 1

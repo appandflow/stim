@@ -1000,9 +1000,7 @@ export class FramePool {
     );
     if (controlSession) source.send({ control: { session: controlSession, enabled: true } });
     return {
-      ...(controlSession
-        ? { confirm: (command: Record<string, unknown>) => source.request({ ...command, controlSession }) }
-        : {}),
+      confirm: (command) => source.request(controlSession ? { ...command, controlSession } : command),
       send: (command) => source.send(controlSession ? { ...command, controlSession } : command),
       keys: () => source.keyboard === true,
       clipboard: (request) => source.clipboard(request),

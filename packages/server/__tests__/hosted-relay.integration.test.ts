@@ -419,13 +419,15 @@ it('drives the recorded Windows session from the CLI and ends control even when 
     'frames.subscribe',
     'unsubscribe',
     'frames.subscribe',
-    'unsubscribe',
     'control.begin',
     'input.scroll',
     'control.end',
+    'unsubscribe',
+    'frames.subscribe',
     'control.begin',
     'input.text',
     'control.end',
+    'unsubscribe',
   ]);
   expect(forwarded.find((r) => r.method === 'device-host.input.scroll')?.params).toMatchObject({
     x: 0.25,
@@ -433,7 +435,33 @@ it('drives the recorded Windows session from the CLI and ends control even when 
     deltaX: 12,
     deltaY: -90,
   });
-  expect(forwarded.at(-1)?.params.session).toBe(forwarded.at(-2)?.params.session);
+  expect(forwarded.at(-2)?.params.session).toBe(forwarded.at(-3)?.params.session);
+});
+
+it('keeps the hosted mobile stream open through confirmed key and touch input', async () => {
+  placeIos('default');
+  placeIos('default', 'android');
+  await client();
+  if (!server) throw new Error('Server did not start.');
+  const run = await deviceCli(server, workspace);
+  expect(await run('key', 'return', '--platform', 'ios')).toHaveProperty('tool', 'key');
+  expect(await run('click', '400', '300', '--platform', 'android')).toHaveProperty('tool', 'click');
+  const forwarded = requests.filter((r) => r.method.startsWith('device-host.'));
+  expect(forwarded.map((r) => r.method.slice('device-host.'.length))).toEqual([
+    'frames.subscribe',
+    'control.begin',
+    'input.key',
+    'control.end',
+    'unsubscribe',
+    'frames.subscribe',
+    'control.begin',
+    'input.touch',
+    'input.touch',
+    'control.end',
+    'unsubscribe',
+  ]);
+  for (const request of forwarded.filter((r) => r.method.startsWith('device-host.input.')))
+    expect(request.params.confirm).toBe(true);
 });
 
 it('routes input using the host control id and closes upstream after control.end', async () => {

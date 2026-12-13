@@ -1157,17 +1157,17 @@ export class ControlHub {
       command.input === 'posture' ||
       (control.input.keys() && !(command.input === 'key' && isExtendedDeviceKey(command.key, command.modifiers)))
     ) {
+      const input =
+        command.input === 'touch' && command.display === undefined && command.duoRevision === undefined
+          ? { ...command, display: control.frames.litDisplay(control.device) }
+          : command;
       if (confirm && control.input.confirm) {
-        return control.input.confirm(command).then(
+        return control.input.confirm(input).then(
           () => null,
           (cause: Error) => ({ code: 'action-failed' as const, message: cause.message }),
         );
       }
-      control.input.send(
-        command.input === 'touch' && command.display === undefined && command.duoRevision === undefined
-          ? { ...command, display: control.frames.litDisplay(control.device) }
-          : command,
-      );
+      control.input.send(input);
       return Promise.resolve(null);
     }
     const serial = control.device.serial;

@@ -46,6 +46,7 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
   private var lastInput: Task<Void, Never>?
   private var stream: SCStream?
   private var pixels: CVPixelBuffer?
+  private var captureReady = false
   private var ownershipTimer: DispatchSourceTimer?
 
   init(app: OwnedApp) {
@@ -116,6 +117,8 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
       self.window = window
       report(selection)
     }
+    pacer.queue.sync { captureReady = true }
+    pacer.changed()
     return true
   }
 
@@ -255,7 +258,7 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
     }
   }
 
-  func input(_ command: Command) {
+  func input(_ command: Command, id: Int?) {
     inputQueue.async {
       switch command {
       case .control(let session, let enabled):
@@ -268,15 +271,12 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
           self.controlSession = nil
           self.unpin(session)
         }
-      case .scoped(let session, let action, let id):
+      case .scoped(let session, let action):
         let previous = self.lastInput
         self.lastInput = Task {
           await previous?.value
           func reply(_ error: String? = nil) {
-            guard let id else { return }
-            var result: [String: Any] = ["id": id]
-            if let error { result["error"] = error }
-            Output.notice(["inputReply": result])
+            if let id { Output.inputReply(id, error: error) }
           }
           guard self.isActive(session) else { return reply("The control session ended.") }
           do {
@@ -672,7 +672,7 @@ final class MacosSource: NSObject, Source, SCStreamDelegate, SCStreamOutput {
 
   private func render(_ config: Config) {
     guard matches() else { fail("The owned macOS app process changed or exited.") }
-    guard let pixels else { return }
+    guard captureReady, let pixels else { return }
     if config.video { video.encode(pixels, quarterTurns: 0, capturedAt: now()) }
     if config.jpeg, jpegGate.admit(config, pacer: pacer),
       let (data, width, height) = jpeg(CIImage(cvPixelBuffer: pixels), config: config)

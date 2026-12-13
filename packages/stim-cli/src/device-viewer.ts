@@ -17,10 +17,12 @@ type ViewerMethod =
 
 export interface Viewer {
   call<M extends ViewerMethod>(method: M, params: Methods[M]['params']): Promise<Methods[M]['result']>;
-  frame(target: WorkspaceFrameTarget): Promise<FrameEvent>;
 }
 
-export async function withViewer<T>(action: (viewer: Viewer) => Promise<T>): Promise<T> {
+export async function withViewer<T>(
+  target: WorkspaceFrameTarget,
+  action: (viewer: Viewer, frame: FrameEvent) => Promise<T>,
+): Promise<T> {
   let local = await openLocal(5000);
   if (!local) {
     const server = await ensureNet(true);
@@ -48,7 +50,9 @@ export async function withViewer<T>(action: (viewer: Viewer) => Promise<T>): Pro
       return reply.result;
     }
   }
-  async function frame(target: WorkspaceFrameTarget) {
+  try {
+    await once(socket, 'open', { signal });
+    await call('hello', { client: { name: 'stim', version: STIM_VERSION } });
     const { subscription } = await call('frames.subscribe', target);
     try {
       for (;;) {
@@ -57,17 +61,12 @@ export async function withViewer<T>(action: (viewer: Viewer) => Promise<T>): Pro
         if (event.event === 'error') throw new Error(event.error.message);
         if (event.event === 'frame') {
           if (!(event.width > 0 && event.height > 0 && event.data)) throw new Error('The server sent an empty frame.');
-          return event;
+          return await action({ call }, event);
         }
       }
     } finally {
       await call('unsubscribe', { subscription }).catch(() => {});
     }
-  }
-  try {
-    await once(socket, 'open', { signal });
-    await call('hello', { client: { name: 'stim', version: STIM_VERSION } });
-    return await action({ call, frame });
   } finally {
     socket.terminate();
     await messages.return?.();

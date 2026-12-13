@@ -5175,7 +5175,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the desktop helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5242,7 +5242,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the desktop helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5282,7 +5282,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the desktop helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5425,7 +5425,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the desktop helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"
@@ -5467,7 +5467,7 @@
         "confirm": {
           "type": "boolean",
           "const": true,
-          "description": "Wait for the desktop helper to dispatch input before ending a short-lived session."
+          "description": "Wait for the helper to dispatch input before ending a short-lived session."
         },
         "session": {
           "type": "string"

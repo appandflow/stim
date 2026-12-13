@@ -652,7 +652,7 @@ describe('frames.subscribe', () => {
           .replace('run.configs.push(line);', 'run.configs.push(line); record();'),
       );
       const port = await startWithTools(
-        { FAKE_STIM_PAYLOADS: statusWith({ ios: OWNED_SIM }) },
+        { FAKE_STIM_PAYLOADS: statusWith({ ios: OWNED_SIM }), FAKE_HELPER_INPUT_ERROR: 'HID unavailable' },
         undefined,
         captureHelper,
       );
@@ -739,6 +739,9 @@ describe('frames.subscribe', () => {
       expect(
         await first.request('device-host.input.touch', { session: controlSession, phase: 'up', x: 0, y: 1 }),
       ).toHaveProperty('result');
+      expect(
+        await first.request('device-host.input.text', { session: controlSession, text: 'hello', confirm: true }),
+      ).toMatchObject({ error: { code: 'action-failed', message: 'HID unavailable' } });
       const sameClient = await open();
       const joined = await sameClient.request('device-host.control.begin', { session });
       assert(
@@ -1520,6 +1523,21 @@ describe('frames.subscribe', () => {
       viewer.socket.close();
     },
   );
+
+  test.skipIf(!fakeTailscale)('waits for the Android helper to accept or refuse a confirmed touch', async () => {
+    const port = await startControl({ FAKE_HELPER_INPUT_ERROR: 'No display size' });
+    const driver = await authed(port, true);
+    const begun = await driver.request('control.begin', { workspace, platform: 'android' });
+    if (!('result' in begun)) throw new Error(JSON.stringify(begun));
+    const result: unknown = begun.result;
+    assert(isJsonObject(result) && typeof result.session === 'string');
+    expect(
+      await driver.request('input.touch', { session: result.session, phase: 'down', x: 0.5, y: 0.5, confirm: true }),
+    ).toMatchObject({
+      error: { code: 'action-failed', message: 'No display size' },
+    });
+    await driver.request('control.end', { session: result.session });
+  });
 
   test.skipIf(!fakeTailscale)('sends a second finger to the helper and refuses half a pair', async () => {
     const inputs = join(root, 'two-finger-inputs.ndjson');

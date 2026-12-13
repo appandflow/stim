@@ -155,6 +155,11 @@ final class SimulatorHID {
     return true
   }
 
+  func flush() -> Bool {
+    if case .coreDevice(let coreDevice) = transport { return coreDevice.flush() }
+    return true
+  }
+
   /// `point` is a fraction of the screen in its native orientation, origin top-left.
   func touch(_ phase: TouchPhase, at point: CGPoint, second: CGPoint? = nil, screenID: UInt32 = 1) {
     if phase == .down { noteInput() }
@@ -264,6 +269,14 @@ final class CoreDeviceHID {
     lock.lock()
     defer { lock.unlock() }
     return !closed && pending == nil
+  }
+
+  func flush() -> Bool {
+    while !isReady, isConnected { Thread.sleep(forTimeInterval: 0.01) }
+    guard isReady else { return false }
+    let done = DispatchSemaphore(value: 0)
+    xpc_connection_send_barrier(connection) { done.signal() }
+    return done.wait(timeout: .now() + 2) == .success && isConnected
   }
 
   // dtuhidd's DigitizerTarget is 0 for the main screen and the screen ID for any other display.

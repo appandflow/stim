@@ -219,6 +219,10 @@ public final class WebPage: @unchecked Sendable {
     }
   }
 
+  func afterInput(_ completion: @escaping @Sendable () -> Void) {
+    queue.async(execute: completion)
+  }
+
   public func press(_ key: WebKey, modifiers: WebModifiers = []) {
     queue.async {
       self.markTakeover()

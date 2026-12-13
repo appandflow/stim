@@ -80,24 +80,22 @@ async function screenshot(frame: FrameEvent, file?: string) {
   return { path, width: frame.width, height: frame.height, format: 'jpeg' };
 }
 
-async function inputFor(
+function inputFor(
   viewer: Viewer,
-  target: { workspace: string; platform: Platform; slot: string },
+  platform: Platform,
+  { width, height }: FrameEvent,
   action: Exclude<Action, { tool: 'screenshot' }>,
 ) {
-  const desktop = hostedDesktop(target.platform);
-  const confirm = desktop ? { confirm: true as const } : {};
   if (action.tool === 'type')
-    return (session: string) => viewer.call('input.text', { session, text: action.text, ...confirm });
+    return (session: string) => viewer.call('input.text', { session, text: action.text, confirm: true });
   if (action.tool === 'key')
     return (session: string) =>
-      viewer.call('input.key', { session, key: action.key, modifiers: action.modifiers, ...confirm });
-  const { width, height } = await viewer.frame(target);
+      viewer.call('input.key', { session, key: action.key, modifiers: action.modifiers, confirm: true });
   if (action.x > width || action.y > height)
     throw new CliUsageError(
       `Coordinates are outside the current ${width}x${height} frame. Run stim device screenshot again.`,
     );
-  const point = { x: action.x / width, y: action.y / height, ...confirm };
+  const point = { x: action.x / width, y: action.y / height, confirm: true as const };
   if (action.tool === 'scroll')
     return (session: string) =>
       viewer.call('input.scroll', { session, ...point, deltaX: action.deltaX, deltaY: action.deltaY });
@@ -109,7 +107,7 @@ async function inputFor(
           ...point,
           phase,
           ...(action.button === 'left' ? {} : { mouseButton: action.button }),
-          ...(click === 1 && desktop ? { clickCount: 2 as const } : {}),
+          ...(click === 1 && hostedDesktop(platform) ? { clickCount: 2 as const } : {}),
         });
       }
     }
@@ -127,13 +125,10 @@ async function run(options: { platform?: string; slot?: string; json?: boolean }
     const target = { workspace, platform, slot };
     if (!hostedDesktop(platform) && (action.tool === 'scroll' || (action.tool === 'click' && action.button !== 'left')))
       throw new CliUsageError('Scrolling and secondary mouse buttons require a Windows or macOS app.');
-    const result = await withViewer(async (viewer) => {
+    const result = await withViewer(target, async (viewer, frame) => {
       if (action.tool === 'screenshot')
-        return screenshot(
-          await viewer.frame(target),
-          action.path === undefined ? undefined : resolve(cwd, action.path),
-        );
-      const sendInput = await inputFor(viewer, target, action);
+        return screenshot(frame, action.path === undefined ? undefined : resolve(cwd, action.path));
+      const sendInput = inputFor(viewer, platform, frame, action);
       const { session, mouseButtons } = await viewer.call('control.begin', target);
       try {
         if (action.tool === 'click' && action.button !== 'left' && !mouseButtons)

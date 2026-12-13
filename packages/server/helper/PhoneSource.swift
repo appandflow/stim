@@ -309,7 +309,7 @@ final class PhoneSource: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
 extension PhoneSource: Source {
   func recordKeyframe() {}
 
-  func input(_ command: Command) {
-    Output.notice(["inputError": "Stim shows a physical iPhone's screen but does not send it input."])
+  func input(_ command: Command, id: Int?) {
+    Output.inputReply(id, error: "Stim shows a physical iPhone's screen but does not send it input.")
   }
 }
