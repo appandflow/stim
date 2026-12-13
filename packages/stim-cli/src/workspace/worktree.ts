@@ -422,13 +422,15 @@ async function removeCopiedPath(root: string, rel: string, signal: AbortSignal, 
 async function removeKnownCopiedPaths(path: string, rel: string, signal: AbortSignal, trash: WarmTrash): Promise<void> {
   const paths = knownCopiedPaths(rel);
   if (basename(rel) === 'node_modules') {
-    const virtualStore = await readdir(join(path, '.pnpm')).catch((error: unknown) => {
-      if (isMissingError(error)) return [];
-      throw error;
-    });
-    for (const name of virtualStore) {
-      if (name.startsWith('expo-modules-jsi@')) {
-        paths.push(`.pnpm/${name}/node_modules/expo-modules-jsi/apple/.DerivedData`);
+    for (const storeDir of ['.pnpm', '.bun']) {
+      const virtualStore = await readdir(join(path, storeDir)).catch((error: unknown) => {
+        if (isMissingError(error)) return [];
+        throw error;
+      });
+      for (const name of virtualStore) {
+        if (name.startsWith('expo-modules-jsi@')) {
+          paths.push(`${storeDir}/${name}/node_modules/expo-modules-jsi/apple/.DerivedData`);
+        }
       }
     }
   }

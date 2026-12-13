@@ -180,6 +180,7 @@ export function inspectSessionForTeardown(stdout: string, sessionId: string): Se
 }
 
 export function isDefinitiveMissingSessionError(error: unknown, sessionId: string): boolean {
+  if (!sessionId) return false;
   const candidate = error as { stderr?: unknown; message?: unknown };
   const stderr = typeof candidate?.stderr === 'string' ? candidate.stderr : '';
   const message = typeof candidate?.message === 'string' ? candidate.message : '';
@@ -188,10 +189,15 @@ export function isDefinitiveMissingSessionError(error: unknown, sessionId: strin
     `(?:device[\\s-]*run[\\s-]*session|simulator[\\s-]*session)[\\s:#]*\\b${escapedSessionId}\\b[\\s,:]*(?:(?:was\\s+)?not\\s+found|does\\s+not\\s+exist)\\b`,
     'i',
   );
+  // eas-cli GraphQL EntityNotFoundError format: "Entity not found: DeviceRunSessionEntity (id = <id>)".
+  const missingEntity = new RegExp(
+    `entity\\s+not\\s+found:\\s*DeviceRunSession(?:Entity)?\\s*\\(\\s*id\\s*=\\s*${escapedSessionId}\\s*\\)`,
+    'i',
+  );
   return `${stderr}\n${message}`
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
-    .some((line) => missingSession.test(line));
+    .some((line) => missingSession.test(line) || missingEntity.test(line));
 }
 
 export function verifyStoppedSession(stdout: string, sessionId: string): { ok: true } | { ok: false; reason: string } {
