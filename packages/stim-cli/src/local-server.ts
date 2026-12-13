@@ -24,7 +24,7 @@ const SHARE_LIST_TIMEOUT_MS = 5000;
 const CONNECT_TIMEOUT_MS = 5000;
 
 /** A WebSocket to this home's net thread over stimd's CLI socket, or null when none answers within `timeoutMs`. */
-async function openLocal(timeoutMs: number) {
+export async function openLocal(timeoutMs: number): Promise<import('ws').WebSocket | null> {
   const socket = await connectNet(Math.min(timeoutMs, CONNECT_TIMEOUT_MS));
   if (!socket) return null;
   const { WebSocket } = await import('ws');

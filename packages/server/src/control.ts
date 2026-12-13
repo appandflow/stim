@@ -128,6 +128,8 @@ export type InputCommand =
       y2?: number;
       display?: number;
       duoRevision?: string;
+      mouseButton?: 'right' | 'middle';
+      clickCount?: 2;
     }
   | { input: 'text'; text: string }
   | { input: 'clipboard'; text: string; paste: boolean }
@@ -297,6 +299,78 @@ function parseClipboard(
   return { value: { session, command: { input: 'clipboard', text, paste: paste === true } } };
 }
 
+function parseTouch(
+  session: string,
+  target: SessionTarget,
+  params: Record<string, unknown>,
+): Parsed<{ session: string; command: TouchCommand }> {
+  const { platform, postures } = target;
+  const { phase, x, y, x2, y2, display, duoRevision, mouseButton, clickCount } = params;
+  if (
+    (mouseButton !== undefined || clickCount !== undefined) &&
+    (!hostedDesktop(platform) ||
+      (mouseButton !== undefined && mouseButton !== 'right' && mouseButton !== 'middle') ||
+      (clickCount !== undefined && clickCount !== 2))
+  ) {
+    return {
+      code: 'bad-request',
+      message: 'Only desktop windows take right or middle mouse buttons and double clicks.',
+    };
+  }
+  if (!TOUCH_PHASES.includes(phase as TouchPhase) || !fraction(x) || !fraction(y)) {
+    return { code: 'bad-request', message: 'input.touch needs phase (down, move or up), and x and y from 0 to 1.' };
+  }
+  let second: { x2: number; y2: number } | null = null;
+  if (x2 !== undefined || y2 !== undefined) {
+    if (typeof x2 !== 'number' || typeof y2 !== 'number' || !fraction(x2) || !fraction(y2)) {
+      return { code: 'bad-request', message: 'input.touch takes x2 and y2 together, each from 0 to 1.' };
+    }
+    if (platform === 'web' || hostedDesktop(platform) || (platform === 'ios' && postures.length > 0)) {
+      return { code: 'bad-request', message: 'This device takes one finger only.' };
+    }
+    second = { x2, y2 };
+  }
+  if (
+    display !== undefined &&
+    (typeof display !== 'number' || !Number.isInteger(display) || display < 0 || display > 3)
+  ) {
+    return { code: 'bad-request', message: 'display must be a display index from 0 to 3.' };
+  }
+  if (platform !== 'ios' && display !== undefined && display !== 0) {
+    return { code: 'bad-request', message: 'An emulator or a web page takes input on its main display (0) only.' };
+  }
+  if (
+    duoRevision !== undefined &&
+    (platform !== 'ios' ||
+      target.physical ||
+      postures.length === 0 ||
+      display !== undefined ||
+      typeof duoRevision !== 'string' ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(duoRevision))
+  ) {
+    return {
+      code: 'bad-request',
+      message: 'duoRevision needs a composed Duo image revision, without a display index.',
+    };
+  }
+  return {
+    value: {
+      session,
+      command: {
+        input: 'touch',
+        phase: phase as TouchPhase,
+        x: x as number,
+        y: y as number,
+        ...second,
+        ...(mouseButton === 'right' || mouseButton === 'middle' ? { mouseButton } : {}),
+        ...(clickCount === 2 ? { clickCount } : {}),
+        ...(display === undefined ? {} : { display }),
+        ...(duoRevision === undefined ? {} : { duoRevision: duoRevision as string }),
+      },
+    },
+  };
+}
+
 /** Validates an `input.*` request for one of the connection's sessions; returns its session id and command. */
 export function parseInput(
   method: InputMethod,
@@ -373,65 +447,15 @@ export function parseInput(
     }
     return { value: { session, command: { input: 'posture', posture: posture as DevicePosture } } };
   }
-  if (method === 'input.touch') {
-    const { phase, x, y, x2, y2, display, duoRevision } = params;
-    if (!TOUCH_PHASES.includes(phase as TouchPhase) || !fraction(x) || !fraction(y)) {
-      return { code: 'bad-request', message: 'input.touch needs phase (down, move or up), and x and y from 0 to 1.' };
-    }
-    let second: { x2: number; y2: number } | null = null;
-    if (x2 !== undefined || y2 !== undefined) {
-      if (typeof x2 !== 'number' || typeof y2 !== 'number' || !fraction(x2) || !fraction(y2)) {
-        return { code: 'bad-request', message: 'input.touch takes x2 and y2 together, each from 0 to 1.' };
-      }
-      if (platform === 'web' || hostedDesktop(platform) || (platform === 'ios' && postures.length > 0)) {
-        return { code: 'bad-request', message: 'This device takes one finger only.' };
-      }
-      second = { x2, y2 };
-    }
-    if (
-      display !== undefined &&
-      (typeof display !== 'number' || !Number.isInteger(display) || display < 0 || display > 3)
-    ) {
-      return { code: 'bad-request', message: 'display must be a display index from 0 to 3.' };
-    }
-    if (platform !== 'ios' && display !== undefined && display !== 0) {
-      return { code: 'bad-request', message: 'An emulator or a web page takes input on its main display (0) only.' };
-    }
-    if (
-      duoRevision !== undefined &&
-      (platform !== 'ios' ||
-        target.physical ||
-        postures.length === 0 ||
-        display !== undefined ||
-        typeof duoRevision !== 'string' ||
-        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(duoRevision))
-    ) {
-      return {
-        code: 'bad-request',
-        message: 'duoRevision needs a composed Duo image revision, without a display index.',
-      };
-    }
-    return {
-      value: {
-        session,
-        command: {
-          input: 'touch',
-          phase: phase as TouchPhase,
-          x: x as number,
-          y: y as number,
-          ...second,
-          ...(display === undefined ? {} : { display }),
-          ...(duoRevision === undefined ? {} : { duoRevision: duoRevision as string }),
-        },
-      },
-    };
-  }
+  if (method === 'input.touch') return parseTouch(session, target, params);
   if (method === 'input.text') {
     const { text } = params;
-    if (typeof text !== 'string' || !text.length || text.length > MAX_INPUT_TEXT || !TEXT.test(text)) {
+    const unicode = hostedDesktop(platform) || platform === 'web';
+    const pattern = unicode ? /^[\x20-\x7e\xa0-\uFFFF\n\t\b]+$/ : TEXT;
+    if (typeof text !== 'string' || !text.length || text.length > MAX_INPUT_TEXT || !pattern.test(text)) {
       return {
         code: 'bad-request',
-        message: `input.text takes 1 to ${MAX_INPUT_TEXT} printable ASCII characters, with \\n, \\t and \\b.`,
+        message: `input.text takes 1 to ${MAX_INPUT_TEXT} printable ${unicode ? '' : 'ASCII '}characters, with \\n, \\t and \\b.`,
       };
     }
     return { value: { session, command: { input: 'text', text } } };
@@ -1034,6 +1058,7 @@ export class ControlHub {
       platform: target.platform,
       lease: control.lease ? { grantedAt: control.lease.grantedAt, expiresAt: control.lease.expiresAt } : null,
       postures: control.postures,
+      ...(hostedDesktop(target.platform) ? { mouseButtons: true as const } : {}),
       ...(control.simulator ? { simulator: control.simulator } : {}),
     };
   }
@@ -1086,6 +1111,7 @@ export class ControlHub {
     id: string,
     command: InputCommand,
     participant?: PresenceParticipant,
+    confirm = false,
   ): Promise<Refusal | BusyRefusal | SimulatorOptions | InputClipboardGetResult | InputClipboardSetResult | null> {
     const session = this.sessions.get(id);
     if (!session || session.owner !== owner || session.ended) {
@@ -1131,6 +1157,12 @@ export class ControlHub {
       command.input === 'posture' ||
       (control.input.keys() && !(command.input === 'key' && isExtendedDeviceKey(command.key, command.modifiers)))
     ) {
+      if (confirm && control.input.confirm) {
+        return control.input.confirm(command).then(
+          () => null,
+          (cause: Error) => ({ code: 'action-failed' as const, message: cause.message }),
+        );
+      }
       control.input.send(
         command.input === 'touch' && command.display === undefined && command.duoRevision === undefined
           ? { ...command, display: control.frames.litDisplay(control.device) }

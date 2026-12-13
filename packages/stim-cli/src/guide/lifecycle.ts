@@ -3519,8 +3519,34 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   device tool.`,
     },
     tools: {
-      summary: 'device location, permission, push and network: change the owned simulator or emulator and read it back',
-      body: () => `  \`stim device location|permission|push|network\` change the workspace's own
+      summary: 'Capture and control owned apps and devices. Change simulator and emulator settings.',
+      body: () => `  VIEW AND CONTROL
+
+    stim device screenshot [path]
+    stim device click <x> <y> [--button left|right|middle] [--double]
+    stim device type <text>
+    stim device key <key> [--modifiers <list>]
+    stim device scroll <x> <y> --dx <n> --dy <n>
+
+  All five take --platform ios|android|macos|windows|web, --slot <name>
+  (default: default) and --json. Choose a platform if the slot has several
+  targets. Run from the app directory. Stim uses the local viewer or the
+  recorded hosted session. Phones and EAS Simulator are excluded.
+
+  Screenshot saves a JPEG (a temporary .jpg by default) and prints path,
+  width, height and format. Measure x and y in those pixels from the top
+  left. Capture again after resizing, rotating or switching windows.
+
+  Click sends a left click or tap. Right and middle buttons and scroll
+  require a desktop app. Both scroll deltas are pixels from -1000 to 1000.
+  Type sends up to 256 UTF-16 units, ASCII on simulators and emulators.
+  Key takes a lowercase letter, digit, arrow (left/right/up/down), escape,
+  tab, return or backspace. Separate command, shift, option and control with
+  commas. Web supports screenshot, click and type only.
+
+  SIMULATOR AND EMULATOR SETTINGS
+
+  \`stim device location|permission|push|network\` change the workspace's own
   simulator or emulator. Each takes the platform first, like \`device lock\`,
   and \`--slot <name>\` and \`--json\`:
 

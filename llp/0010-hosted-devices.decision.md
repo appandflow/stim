@@ -102,6 +102,23 @@ Hosting approval never widens ordinary workspace read or phone control.
 
 An old capture helper or input child can outlive a connection. Holding the same device’s claims across capture, installation and teardown prevents it from acting on a replacement. [iOS control](https://github.com/appandflow/stim/pull/2359), [Android control](https://github.com/appandflow/stim/pull/2721), [macOS control](https://github.com/appandflow/stim/pull/2485), [Recorder cleanup](https://github.com/appandflow/stim/pull/5031).
 
+## CLI viewer commands
+
+Maintainer decision: "Ok lets add stim device commands", 2026-12-12 ([#7326](https://github.com/appandflow/stim/issues/7326)).
+
+The CLI uses the local stimd socket for `stim device screenshot`, `click`,
+`type`, `key` and `scroll`. The server resolves the workspace and slot, then
+uses the existing viewer or relays to the recorded host with device-host
+approval. The command cannot name a host, process or window. A screenshot
+needs only a frame subscription. Input takes control without takeover and
+ends it on the same connection. Pointer coordinates use the current JPEG's
+dimensions so the host can scale its stream independently of the window.
+
+Desktop input can request confirmation from the helper. The macOS helper
+queues events asynchronously, so ending control as soon as the server writes
+to the pipe can cancel the last event. The control reply advertises secondary
+mouse buttons so an older host cannot turn a right click into a left click.
+
 ## Mirror hosted agent commands over RPC
 
 Maintainer decision: "Like not using agent-device proxy anymore" and "Retire it completely — remove agent-device proxy, device-host.agent.link, agent-relay, and remoteConfig files; EAS Simulator keeps its own remote-config", 2026-12-12 ([#7235](https://github.com/appandflow/stim/issues/7235)).

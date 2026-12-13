@@ -1,4 +1,6 @@
 import assert from 'node:assert';
+import { withAmbientContext } from '@stim-cli/core';
+import { processContext } from '../cli-operation.ts';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -538,4 +540,23 @@ describe('the command surface', () => {
       });
     }
   });
+});
+
+test.each([
+  [['click', 'Infinity', '10'], 'STIM_BAD_ARG'],
+  [['click', '10', '10', '--button', 'invalid'], 'STIM_BAD_ARG'],
+  [['scroll', '0', '1', '--dx', '0', '--dy', '-1001'], 'STIM_BAD_ARG'],
+  [['key', 'a', '--modifiers', 'shift,shift'], 'STIM_BAD_ARG'],
+  [['key', 'return', '--modifiers', 'alt'], 'STIM_BAD_ARG'],
+  [['key', 'f1'], 'STIM_BAD_ARG'],
+  [['screenshot', '--platform', 'windows'], 'STIM_DEVICE_TOOL_TARGET'],
+] as const)('device %j rejects invalid input or missing targets before connecting', async (args, code) => {
+  let stdout = '';
+  const context = processContext(root, new AbortController().signal, (stream, text) => {
+    if (stream === 'stdout') stdout += text;
+  });
+  await expect(
+    withAmbientContext({ ...context, cwd: root }, () => runCli(deviceCommand, [...args, '--json'], { version: '1' })),
+  ).rejects.toMatchObject({ exitCode: 1 });
+  expect(JSON.parse(stdout)).toMatchObject({ code, remedy: expect.any(String) });
 });

@@ -1,4 +1,5 @@
 import { REFUSED_DEVICE_COMMANDS } from '@stim-cli/agent-driver-agent-device';
+import deviceCommand from '../commands/device.ts';
 import iosCommand from '../commands/ios.ts';
 import androidCommand from '../commands/android.ts';
 import { runCli } from '../cli/define-op.ts';
@@ -845,6 +846,14 @@ test('native Xcode and Gradle apps route to their lifecycle sections', () => {
 
 test('the cleanup guide tells the agent to ask the user before adopting a discovered folder', () => {
   expect(renderSection('cleanup', 'gc')).toMatch(/Adopting applies the full rules[^]*ask the user/);
+});
+
+test('the device tools guide lists the viewer commands and their selectors', () => {
+  const tools = renderSection('lifecycle', 'tools');
+  for (const command of deviceCommand.commands.filter((item) => 'platform' in item.options)) {
+    expect(tools).toContain(`stim device ${command.name}`);
+    for (const option of Object.values(command.options)) expect(tools).toContain(option.flags.split(' ')[0]);
+  }
 });
 
 test('the agent device guide documents stim argent and its refused lifecycle and host-wide tools', () => {

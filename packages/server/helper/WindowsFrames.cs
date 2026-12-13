@@ -48,6 +48,8 @@ internal static class WindowsFrames
     static string session, inventory, stalled;
     static int fps, edge;
     static bool button;
+    static uint mouseDown;
+    static int mouseMask;
 
     static bool Owned(IntPtr hwnd)
     {
@@ -177,7 +179,7 @@ internal static class WindowsFrames
 
     static void Release()
     {
-        if (!button && Target(pressed)) Post(pressed, 0x202, 0, lastPoint);
+        if (!button && Target(pressed)) Post(pressed, mouseDown + 1, 0, lastPoint);
         button = false;
         pressed = IntPtr.Zero;
     }
@@ -219,12 +221,15 @@ internal static class WindowsFrames
             case "down":
                 var name = new StringBuilder(128);
                 GetClassName(hwnd, name, name.Capacity);
-                button = name.ToString().Equals("Button", StringComparison.OrdinalIgnoreCase) ||
-                    name.ToString().StartsWith("WindowsForms10.BUTTON.", StringComparison.OrdinalIgnoreCase);
-                if (!button) Post(hwnd, 0x201, 1, lastPoint);
+                string which = input.ContainsKey("mouseButton") ? (string)input["mouseButton"] : "left";
+                mouseDown = which == "right" ? 0x204u : which == "middle" ? 0x207u : 0x201u;
+                mouseMask = which == "right" ? 2 : which == "middle" ? 16 : 1;
+                button = which == "left" && (name.ToString().Equals("Button", StringComparison.OrdinalIgnoreCase) ||
+                    name.ToString().StartsWith("WindowsForms10.BUTTON.", StringComparison.OrdinalIgnoreCase));
+                if (!button) Post(hwnd, input.ContainsKey("clickCount") ? mouseDown + 2 : mouseDown, mouseMask, lastPoint);
                 pressed = hwnd;
                 break;
-            case "move": Post(hwnd, 0x200, pressed == IntPtr.Zero ? 0 : 1, lastPoint); break;
+            case "move": Post(hwnd, 0x200, pressed == IntPtr.Zero ? 0 : mouseMask, lastPoint); break;
             case "up":
                 // WinForms buttons test the global cursor on mouse-up. BM_CLICK activates only this control.
                 if (button && GetClientRect(hwnd, out rect) && rect.Contains(point)) Post(hwnd, 0xF5, 0, 0);
@@ -324,8 +329,19 @@ internal static class WindowsFrames
             {
                 lock (Gate)
                 {
-                    try { Command(Json.Deserialize<Dictionary<string, object>>(line)); }
-                    catch (InvalidOperationException error) { Notice(new { inputError = error.Message, controlSession = session }); }
+                    var command = Json.Deserialize<Dictionary<string, object>>(line);
+                    object id;
+                    bool confirm = command.TryGetValue("id", out id);
+                    try
+                    {
+                        Command(command);
+                        if (confirm) Notice(new { inputReply = new { id } });
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        if (confirm) Notice(new { inputReply = new { id, error = error.Message } });
+                        Notice(new { inputError = error.Message, controlSession = session });
+                    }
                 }
             }
             Environment.Exit(0);

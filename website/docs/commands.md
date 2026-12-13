@@ -380,6 +380,36 @@ how many hit the build cache, and an estimate of the time saved.
 
 ## Devices
 
+### `device screenshot`, `click`, `type`, `key` and `scroll`
+
+```bash
+stim device screenshot --platform windows --json
+stim device screenshot screen.jpg --platform ios --slot tablet
+stim device click 160 90 --button left --double --platform windows
+stim device type "Project notes" --platform windows
+stim device key a --modifiers control,shift --platform windows
+stim device scroll 240 180 --dx 0 --dy -120 --platform windows
+```
+
+Run these commands in the app directory. Each accepts `--json`, `--platform`
+and `--slot`. Choose a platform when the slot has multiple targets. The
+default slot is `default`. Stim uses the running workspace's owned simulator,
+emulator, Chrome page or desktop window, including sessions on approved
+Stim hosts. It excludes physical phones and EAS Simulator.
+
+`screenshot [path]` writes a JPEG and reports its path, width, height and
+format. Omit the path for a temporary `.jpg`. Use the image's pixels from the
+top left for `click <x> <y>` and `scroll <x> <y>`. Capture again after a
+resize or rotation. Click defaults to a left click or tap. Windows and macOS
+also support `--button right`, `--button middle` and scrolling. Pass both
+scroll deltas in pixels, each between -1000 and 1000.
+
+`type <text>` accepts up to 256 UTF-16 units, with ASCII only on simulators
+and emulators. `key <key>` takes a lowercase letter, digit, arrow direction,
+`escape`, `tab`, `return` or `backspace`. Combine `command`, `control`, `shift`
+and `option` in a comma-separated list. Web supports screenshot, click and
+type only. Input holds control for one command and never requests takeover.
+
 ### `device lock` and `device unlock`
 
 ```bash

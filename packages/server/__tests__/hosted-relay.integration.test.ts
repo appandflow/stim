@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws';
 import { generateNoiseKeyPair, type NoiseKeyPair } from '@stim-cli/core/noise';
 import { acceptNoise, newSecret, type NoiseSocket } from '@stim-cli/core/noise-session';
 import { clientIdentity, deviceHostMachinesFile, workspaceStateFile, type Endpoint } from '@stim-cli/core/state';
+import { deviceCli } from './device-cli.ts';
 import { readAudit } from '../src/actions.ts';
 import { DESKTOP_API, MAX_INPUT_TEXT, PEER } from '../src/protocol.ts';
 import { videoPacket } from '../src/video.ts';
@@ -393,6 +394,46 @@ it('keeps Windows frames and window control bound to the recorded hosted session
   });
   expect(await local.request('input.clipboard.get', { session })).toHaveProperty('error.code', 'bad-request');
   expect(await local.request('control.end', { session })).toMatchObject({ result: {} });
+});
+
+it('drives the recorded Windows session from the CLI and ends control even when the host refuses input', async () => {
+  await client();
+  if (!server) throw new Error('Server did not start.');
+  const run = await deviceCli(server, workspace);
+  const windows = ['--platform', 'windows'];
+  expect(await run('screenshot', 'shot.jpg', ...windows)).toEqual({
+    path: join(workspace, 'shot.jpg'),
+    width: 800,
+    height: 600,
+    format: 'jpeg',
+  });
+  expect(readFileSync(join(workspace, 'shot.jpg'), 'utf8')).toBe('jpeg');
+  expect(await run('click', '801', '300', ...windows)).toHaveProperty('code', 'STIM_BAD_ARG');
+  expect(requests.some((r) => r.method === 'device-host.control.begin')).toBe(false);
+  expect(await run('scroll', '200', '450', '--dx', '12', '--dy', '-90', ...windows)).toHaveProperty('tool', 'scroll');
+  expect(await run('type', 'refuse', ...windows)).toHaveProperty('message', expect.stringContaining('input refused'));
+  const forwarded = requests.filter((r) => r.method.startsWith('device-host.'));
+  expect(forwarded.map((r) => r.method.slice('device-host.'.length))).toEqual([
+    'frames.subscribe',
+    'unsubscribe',
+    'frames.subscribe',
+    'unsubscribe',
+    'frames.subscribe',
+    'unsubscribe',
+    'control.begin',
+    'input.scroll',
+    'control.end',
+    'control.begin',
+    'input.text',
+    'control.end',
+  ]);
+  expect(forwarded.find((r) => r.method === 'device-host.input.scroll')?.params).toMatchObject({
+    x: 0.25,
+    y: 0.75,
+    deltaX: 12,
+    deltaY: -90,
+  });
+  expect(forwarded.at(-1)?.params.session).toBe(forwarded.at(-2)?.params.session);
 });
 
 it('routes input using the host control id and closes upstream after control.end', async () => {

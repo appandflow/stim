@@ -130,7 +130,13 @@ export async function input(
     return ctx.error(id, 'limit-exceeded', `A connection can rotate or fold ${shapeChangesPerSecond} times a second.`);
   }
   if (ctx.relay.control(id, method, params)) return;
-  const refused = await ctx.control.input(owner, parsed.value.session, parsed.value.command);
+  const refused = await ctx.control.input(
+    owner,
+    parsed.value.session,
+    parsed.value.command,
+    undefined,
+    isJsonObject(params) && params.confirm === true,
+  );
   if (refused && 'code' in refused) return ctx.error(id, refused.code, refused.message);
   send(ctx.socket, { id, result: refused ?? {} });
 }

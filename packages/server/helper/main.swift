@@ -747,7 +747,7 @@ extension AndroidDeviceSource {
 extension AndroidDeviceSource: Source {
   func input(_ command: Command) {
     switch command {
-    case .touch(let phase, let point, let second, let display):
+    case .touch(let phase, let point, let second, let display, _, _):
       guard display == 0 else { return Output.notice(["inputError": "Input goes to the device's main display only."]) }
       guard let size = stream.size else { return Output.notice(["inputError": "The device has sent no frame yet."]) }
       let action: Scrcpy.TouchAction = phase == .down ? .down : phase == .up ? .up : .move
@@ -951,7 +951,7 @@ extension WebSource: Source {
 
   private func apply(_ command: Command, on page: WebPage) {
     switch command {
-    case .touch(let phase, let point, _, _):
+    case .touch(let phase, let point, _, _, _, _):
       switch phase {
       case .down: page.touch(.down, x: point.x, y: point.y)
       case .move: page.touch(.move, x: point.x, y: point.y)
@@ -974,14 +974,14 @@ extension WebSource: Source {
 
 indirect enum Command {
   case control(String, enabled: Bool)
-  case scoped(String, Command)
+  case scoped(String, Command, Int?)
   case scroll(CGPoint, delta: CGPoint)
   case key(String, modifiers: [String])
   case window(UInt32?)
   case config(Config)
   case keyframe
   case recordKeyframe
-  case touch(TouchPhase, CGPoint, second: CGPoint?, display: Int)
+  case touch(TouchPhase, CGPoint, second: CGPoint?, display: Int, button: String, count: Int)
   case duoTouch(TouchPhase, CGPoint, revision: String)
   case duoRelease
   case text(String)
@@ -1018,7 +1018,7 @@ func parseCommand(_ line: String, base: Config) -> Command? {
     guard let data = try? JSONSerialization.data(withJSONObject: unscoped),
       let command = parseCommand(String(decoding: data, as: UTF8.self), base: base)
     else { return nil }
-    return .scoped(session, command)
+    return .scoped(session, command, object["id"] as? Int)
   }
   if let action = object["clipboard"] as? String {
     switch (action, object["id"] as? Int) {
@@ -1047,7 +1047,8 @@ func parseCommand(_ line: String, base: Config) -> Command? {
       else { return nil }
       second = CGPoint(x: x2, y: y2)
     }
-    return .touch(phase, CGPoint(x: x, y: y), second: second, display: object["display"] as? Int ?? 0)
+    return .touch(phase, CGPoint(x: x, y: y), second: second, display: object["display"] as? Int ?? 0,
+      button: object["mouseButton"] as? String ?? "left", count: object["clickCount"] as? Int ?? 1)
   case "scroll":
     guard let x = object["x"] as? Double, let y = object["y"] as? Double,
       let dx = object["deltaX"] as? Double, let dy = object["deltaY"] as? Double,
@@ -1218,7 +1219,7 @@ extension SimulatorSource: Source {
     }
     guard let hid = openHID() else { return Output.notice(["inputError": "\(udid) could not be opened for input."]) }
     switch command {
-    case .touch(let phase, let point, let second, let index):
+    case .touch(let phase, let point, let second, let index, _, _):
       let displays = CoreSimulator.displays(udid: udid)
       guard displays.indices.contains(index), let properties = displays[index].screenProperties else {
         return Output.notice(["inputError": "\(udid) has no display \(index)."])
@@ -1276,7 +1277,7 @@ extension EmulatorSource: Source {
   private func apply(_ command: Command) {
     guard let input = inputClient() else { return Output.notice(["inputError": "\(serial) has no gRPC endpoint for input."]) }
     switch command {
-    case .touch(let phase, let point, let second, let index):
+    case .touch(let phase, let point, let second, let index, _, _):
       guard index == 0 else { return Output.notice(["inputError": "Input goes to the emulator's main display only."]) }
       guard let size = readStatus(input)?.size else {
         return Output.notice(["inputError": "\(serial) did not report its display size."])
