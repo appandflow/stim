@@ -21,6 +21,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'path';
 import { getExecutor, isTimeoutError } from '../exec.ts';
 import { git, gitAsync, gitQuiet, gitQuietAsync, shellQuoted } from './git.ts';
+import { isAbsentPath, isOnMountedVolume } from '../fs-util.ts';
 import { removeTemporaryEntryAsync } from '../temporary.ts';
 import { warmTrash } from './worktree-trash.ts';
 import { childEnvironment } from './git-read.ts';
@@ -52,7 +53,7 @@ interface ReadOptions {
   removal?: boolean;
 }
 
-interface AsyncReadOptions extends ReadOptions {
+export interface AsyncReadOptions extends ReadOptions {
   cache?: false;
   timeoutMs?: number;
   /** A timeout throws its `ETIMEDOUT` error instead of reading as null; `removal` implies it. */
@@ -1035,6 +1036,49 @@ export async function deleteBranchAsync(
     declareFor: options.declareFor,
     write: true,
   });
+}
+
+export interface DeletedWorktreePrune {
+  /** Why the git entry of the deleted folder was kept, or null when it was removed or never listed. */
+  entryKept: string | null;
+  deleted: string | null;
+  kept: string | null;
+}
+
+export async function pruneDeletedWorktreeAsync(
+  mainRoot: string,
+  path: string,
+  branch: string | null,
+  options: AsyncReadOptions = {},
+): Promise<DeletedWorktreePrune> {
+  const gitOptions = {
+    ...(options.env ? childEnvironment(options.env) : {}),
+    signal: options.signal,
+    declareFor: options.declareFor,
+    write: true,
+  };
+  let entryKept: string | null = null;
+  const listed = (await listWorktreesAsync(mainRoot, options)).find((entry) => resolve(entry.path) === resolve(path));
+  if (listed) {
+    if (!isAbsentPath(path)) entryKept = 'its folder exists again';
+    else if (!isOnMountedVolume(path)) entryKept = 'its volume is not mounted';
+    else await gitAsync(mainRoot, ['worktree', 'remove', '--force', listed.path], gitOptions);
+  }
+  const none = { entryKept, deleted: null, kept: null };
+  if (!branch || !SAFE_BRANCH_NAME.test(branch) || !(await branchExistsAsync(mainRoot, branch, options))) return none;
+  if ((await listWorktreesAsync(mainRoot, options)).some((entry) => entry.branch === branch))
+    return { ...none, kept: 'it is checked out in another worktree' };
+  const unpushed = await gitReadAsync(
+    mainRoot,
+    ['log', '--oneline', `refs/heads/${branch}`, '--not', '--remotes'],
+    options,
+  );
+  if (unpushed === null) return { ...none, kept: 'git could not tell whether its commits reached a remote' };
+  if (unpushed.trim()) return { ...none, kept: 'it has commits that no remote has' };
+  const sha = await resolveFullRefAsync(mainRoot, `refs/heads/${branch}`, options);
+  if (!sha) return none;
+  await deleteBranchAsync(mainRoot, branch, sha, options);
+  return { ...none, deleted: branch };
 }
 
 export interface WorktreeEntry {

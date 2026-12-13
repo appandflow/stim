@@ -1021,6 +1021,37 @@ test('removing a deleted worktree for the automatic sweep leaves its record to t
   expect(getProject(wtDir)).not.toBe(null);
 });
 
+test('action: removing a deleted folder prunes its git entry and deletes the branch Stim created for it', async () => {
+  upsertProject(wtDir, {
+    worktreeRoot: true,
+    worktreeBranch: 'worktree-feat-x',
+    worktreeBranchOwned: true,
+    worktreeMainRoot: mainDir,
+  });
+  rmSync(wtDir, { recursive: true, force: true });
+  const mainOnly = porcelain([{ path: mainDir, branch: 'main' }]);
+  const withDeleted = `${mainOnly}\nworktree ${wtDir}\nHEAD 0000000000000000000000000000000000000000\nbranch refs/heads/worktree-feat-x\nprunable gitdir file points to non-existent location\n`;
+  const exec = makeExecutor({ worktrees: withDeleted });
+  const runFileQuiet = exec.runFileQuiet.bind(exec);
+  exec.runFileQuiet = (file, args = []) => {
+    const cmd = [file, ...args].join(' ');
+    if (/worktree list --porcelain/.test(cmd))
+      return exec.calls.run.some((call) => /worktree remove/.test(call)) ? mainOnly : withDeleted;
+    if (/rev-parse --verify --quiet/.test(cmd)) return 'abc123';
+    if (/log --oneline refs\/heads\/worktree-feat-x --not --remotes/.test(cmd)) return '';
+    return runFileQuiet(file, args);
+  };
+  setExecutor(exec);
+
+  await captureAction(removeOp)(wtDir, {});
+
+  expect(process.exitCode).not.toBe(1);
+  expect(exec.calls.run.some((call) => call.endsWith(`worktree remove --force ${wtDir}`))).toBe(true);
+  expect(exec.calls.run.some((call) => /worktree prune/.test(call))).toBe(false);
+  expect(exec.calls.run.some((call) => /update-ref -d refs\/heads\/worktree-feat-x abc123/.test(call))).toBe(true);
+  expect(getProject(wtDir)).toBe(null);
+});
+
 test('action: a timed-out worktree list after removal keeps the branch and the retry state', async () => {
   upsertProject(wtDir, {
     worktreeRoot: true,

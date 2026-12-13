@@ -33,6 +33,7 @@ import {
   removeProject,
   upsertProject,
   withConfigLockAsync,
+  type ProjectRecord,
 } from '../workspace/config.ts';
 import type { ReleasedLease } from '../engine/device-lease.ts';
 import { podInstallCommand } from '../engine/bundler.ts';
@@ -89,6 +90,7 @@ import {
   branchStatusAsync,
   depsOutOfSync,
   deleteBranchAsync,
+  pruneDeletedWorktreeAsync,
   cloneIgnoredEntries,
   listCarryableIgnoredEntries,
   listGitignoredEntries,
@@ -111,7 +113,7 @@ import {
   unpushedCommitsAsync,
   warmWorktreePaths,
 } from '../workspace/worktree.ts';
-import type { StaleDependencies, WorktreeEntry } from '../workspace/worktree.ts';
+import type { AsyncReadOptions, StaleDependencies, WorktreeEntry } from '../workspace/worktree.ts';
 import {
   disposeTrash,
   moveIgnoredTreesToTrash,
@@ -1556,7 +1558,7 @@ async function reclaimEnvironment(
     preserveRootProject?: boolean;
     excludedRoots?: readonly string[];
   } = {},
-): Promise<void> {
+): Promise<boolean> {
   const readKeys = () => {
     const keys = reclaimKeys(root);
     if (!excludedRoots.length) return keys;
@@ -1566,6 +1568,7 @@ async function reclaimEnvironment(
     });
   };
   let buildAreas: BuildAreaRecord[] = [];
+  let reclaimed = false;
   await withManagedRemoteWorktreeRemovalLock(
     root,
     () =>
@@ -1611,6 +1614,7 @@ async function reclaimEnvironment(
           for (const s of result.skippedDevices) {
             output.error(chalk.yellow(phaseLine('device', `kept ${describeKeptDevice(s)} (${s.reason})`)));
           }
+          reclaimed = true;
           output.error(
             chalk.green(
               existsSync(root)
@@ -1625,6 +1629,50 @@ async function reclaimEnvironment(
     { signal: operation?.signal, declareSpawnsFor: operation },
   );
   await dropRemovedBuildAreas(buildAreas, output, operation);
+  return reclaimed;
+}
+
+async function reclaimDeletedWorktree(
+  path: string,
+  record: ProjectRecord | null,
+  output: RemovalOutput,
+  lockWait: IdleWorkspaceWait | undefined,
+  opts: RemoveOptions,
+  options: AsyncReadOptions,
+): Promise<void> {
+  const reclaimed = await reclaimEnvironment(
+    path,
+    'its folder is already gone',
+    output,
+    lockWait,
+    opts.operation,
+    opts.beforeRemove,
+  );
+  if (!reclaimed) return;
+  for (const line of await pruneDeletedWorktree(record, path, options)) output.error(chalk.dim(line));
+}
+
+export async function pruneDeletedWorktree(
+  record: ProjectRecord | null | undefined,
+  path: string,
+  options: AsyncReadOptions,
+): Promise<string[]> {
+  const mainRoot = record?.worktreeMainRoot;
+  if (!mainRoot || !existsSync(mainRoot))
+    return [`git still lists ${path}; run \`git worktree remove --force ${path}\` in its source checkout`];
+  const branch = record?.worktreeBranchOwned === true ? (record.worktreeBranch ?? null) : null;
+  try {
+    const { entryKept, deleted, kept } = await pruneDeletedWorktreeAsync(mainRoot, path, branch, options);
+    const lines: string[] = [];
+    if (entryKept) lines.push(phaseLine('worktree', `kept the git entry of ${path} (${entryKept})`));
+    if (deleted) lines.push(phaseLine('branch', `deleted ${deleted}`));
+    else if (kept) lines.push(phaseLine('branch', `kept ${branch} (${kept})`));
+    return lines;
+  } catch (error) {
+    if (error instanceof WorkspaceProcessCleanupError || (error instanceof Error && 'reportCleanup' in error))
+      throw error;
+    return [`Could not prune the git entry of ${path}: ${error instanceof Error ? error.message : String(error)}`];
+  }
 }
 
 async function dropRemovedBuildAreas(
@@ -2170,7 +2218,7 @@ async function removeOrRefuse(
       return;
     }
     if (deadProjects.length) {
-      await reclaimEnvironment(path, 'its folder is already gone', output, lockWait, opts.operation, opts.beforeRemove);
+      await reclaimDeletedWorktree(path, pending, output, lockWait, opts, options);
       return;
     }
     output.error(chalk.red(`No such worktree: ${path}`));
