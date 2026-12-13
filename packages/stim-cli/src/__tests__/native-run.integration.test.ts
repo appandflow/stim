@@ -131,7 +131,15 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '    const buildSlot = tryAcquireBuildSlot({ max: 1, root, context });',
         '    if (!buildSlot?.claim) throw new Error("no build slot");',
         '    try {',
-        '      const compiler = await spawnManagedCapture(context, process.execPath, ["-e", "process.on(\'SIGTERM\', () => {}); setInterval(() => {}, 1000)"], { stdio: "ignore" });',
+        '      const compiler = await spawnManagedCapture(context, process.execPath, ["-e", "process.on(\'SIGTERM\', () => console.log(\'compiler-sigterm\')); console.log(\'compiler-ready\'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });',
+        '      await new Promise((resolve) => {',
+        '        let buf = "";',
+        '        compiler.child.stdout.on("data", (chunk) => {',
+        '          buf += chunk.toString();',
+        '          if (buf.includes("compiler-ready")) resolve();',
+        '          if (buf.includes("compiler-sigterm")) console.log("compiler-sigterm");',
+        '        });',
+        '      });',
         '      const fp = withFingerprintOwnership(context, root, async () => {',
         '        console.log(`tool:${compiler.child.pid}`);',
         '        const keep = setInterval(() => {}, 1000);',
@@ -440,12 +448,15 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
 
     test('a second SIGTERM during an overlapping managed compiler and fingerprint fence escalates and clears claims', async () => {
       const holder = await startHolder('ios', 'default', 'compiler-fingerprint');
+      const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
+      for (const path of claimRoots) expect(readClaimSet(path).live).toHaveLength(1);
       holder.child.kill('SIGTERM');
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await vi.waitFor(() => expect(holder.output().out).toContain('compiler-sigterm'));
+      const startedEscalation = Date.now();
       holder.child.kill('SIGTERM');
       const [code, by] = await holder.exited;
+      expect(Date.now() - startedEscalation).toBeLessThan(1_500);
       expect({ code, by }).toEqual({ code: null, by: 'SIGTERM' });
-      const claimRoots = [join(workspaceDir(root), 'native-run.lock'), join(dir, 'home', 'build-slots')];
       expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
         claimRoots.map(() => ({ live: [], unresolved: [], orphans: [] })),
       );
