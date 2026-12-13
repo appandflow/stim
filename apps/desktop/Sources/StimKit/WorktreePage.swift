@@ -122,12 +122,12 @@ public struct WorktreePage: Hashable, Sendable {
 
   public var appLabels: [String] { appLabels(entries: buildEntries + canvasEntries) }
 
-  private static let platforms = ["ios", "android", "macos", "web"]
+  private static let platforms = ["ios", "android", "macos", "windows", "web"]
 
   public var buildEntries: [Entry] {
     let entries = apps.flatMap { app in
       let platforms = app.supportedPlatforms.filter { $0 == "ios" || $0 == "android" }
-      return (app.supportedPlatforms.contains("macos") ? [Entry(path: app.path, platform: "macos")] : [])
+      return app.supportedPlatforms.filter { $0 == "macos" || $0 == "windows" }.map { Entry(path: app.path, platform: $0) }
         + platforms.map { Entry(path: app.path, platform: $0) }
     }
     guard isUnified else { return entries }

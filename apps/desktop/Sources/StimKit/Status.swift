@@ -169,6 +169,7 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
   public var android: AndroidDevice?
   public var web: WebBrowser?
   public var macos: MacosApp?
+  public var windows: WindowsApp?
   public var metro: Metro?
   public var supervisor: Supervisor?
   public var logs: Logs?
@@ -203,7 +204,7 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
       issues, ios,
       android,
       web, metro
-    case pathMissing, macos, supervisor, logs, slots, remoteDevices, physicalDevices, build
+    case pathMissing, macos, windows, supervisor, logs, slots, remoteDevices, physicalDevices, build
     case lastBuilds, builds, tests, checkout, worktree, recording
     case agents, endedAgents, disk, tutorial, doctorRuns, agentDevice
     case stageFacts = "stage"
@@ -233,7 +234,8 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
   /// Whether the Live views show the workspace: something runs, a build runs, an EAS session or a leased phone is
   /// held, or it is being set up.
   public var isActive: Bool {
-    live || build?.isRunning == true || macos?.build.state == "running" || isSettingUp || remoteDevices?.isEmpty == false
+    live || build?.isRunning == true || macos?.build.state == "running" || windows?.build.state == "running"
+      || windows?.state == "running" || windows?.state == "orphaned" || isSettingUp || remoteDevices?.isEmpty == false
       || physicalDevices?.isEmpty == false
   }
 
@@ -245,6 +247,7 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
     if let android { out.append(.android(slot: DeviceRef.defaultSlot, android)) }
     if let web { out.append(.web(web)) }
     if let macos { out.append(.macos(macos)) }
+    if let windows { out.append(.windows(windows)) }
     for slot in slots ?? [] {
       if let ios = slot.ios { out.append(.ios(slot: slot.slot, ios)) }
       if let android = slot.android { out.append(.android(slot: slot.slot, android)) }
@@ -662,9 +665,9 @@ extension DeviceRef {
   /// The shared workspace and merged-canvas ordering, with equal devices left in their input order.
   public static func orderedBefore(_ a: DeviceRef, _ b: DeviceRef) -> Bool {
     func rank(_ device: DeviceRef) -> Int {
-      if case .remote = device { return 4 }
-      if device.isPhysical { return 3 }
-      return ["ios": 0, "android": 1, "macos": 2, "web": 3][device.platform] ?? 4
+      if case .remote = device { return 5 }
+      if device.isPhysical { return 4 }
+      return ["ios": 0, "android": 1, "macos": 2, "windows": 3, "web": 4][device.platform] ?? 4
     }
     if a.isRunning != b.isRunning { return a.isRunning }
     let (ra, rb) = (rank(a), rank(b))

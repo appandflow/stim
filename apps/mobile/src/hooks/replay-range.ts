@@ -11,7 +11,7 @@ export type ReplayRangeQuery =
 export function useReplayRangeState(target: ReplayRangeQuery, enabled = true) {
   const { connection, state } = useMacConnection();
   const params: Methods['replay.range']['params'] | null =
-    target.platform === 'macos'
+    target.platform === 'macos' || target.platform === 'windows'
       ? null
       : target.archive !== undefined
         ? { ...target, archive: target.archive, platform: target.platform }

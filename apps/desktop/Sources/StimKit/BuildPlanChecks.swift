@@ -80,7 +80,7 @@ public final class BuildPlanChecks: ObservableObject {
   }
 
   /// Stops and forgets the workspace's unfinished checks for these platforms; finished results stay.
-  public func cancel(workspace: String, platforms: [String] = ["ios", "android", "macos"]) {
+  public func cancel(workspace: String, platforms: [String] = ["ios", "android", "macos", "windows"]) {
     for platform in platforms {
       let key = Self.key(workspace, platform)
       guard let task = tasks.removeValue(forKey: key) else { continue }

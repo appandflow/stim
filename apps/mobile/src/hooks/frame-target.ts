@@ -32,14 +32,14 @@ export interface FrameOptions {
  * The `frames.subscribe` params that name a device, and a key that changes when the device or any of the
  * requested options change. A hook adds its own options to `params`.
  */
-export function frameTarget(
-  target: WorkspaceFrameTargetInput,
+export function frameTarget<P extends DevicePlatform>(
+  target: WorkspaceFrameTargetInput & { platform: P },
   options?: FrameOptions,
-): { key: string; params: { workspace: string; platform: DevicePlatform; slot: string; physical?: true } };
-export function frameTarget(
-  target: ArchiveFrameTargetInput,
+): { key: string; params: { workspace: string; platform: P; slot: string; physical?: true } };
+export function frameTarget<P extends DevicePlatform>(
+  target: ArchiveFrameTargetInput & { platform: P },
   options?: FrameOptions,
-): { key: string; params: { archive: string; platform: DevicePlatform; slot: string } };
+): { key: string; params: { archive: string; platform: P; slot: string } };
 export function frameTarget(
   target: FrameTarget,
   options?: FrameOptions,

@@ -140,22 +140,22 @@ extension Workspace {
   /// The platforms this workspace has run, in iOS, Android, macOS, Web order: a device, a build in the history or
   /// last builds, a running build or a macOS run. A failed iOS, Android or macOS build shows while the workspace is live or for a day after it failed, like `rowProblems`; a failed web page shows while it is loaded.
   public func platformStates(now: Date) -> [PlatformState] {
-    ["ios", "android", "macos", "web"].compactMap { platform in
+    ["ios", "android", "macos", "windows", "web"].compactMap { platform in
       let history = platform == "web" ? [] : (builds?.builds(for: platform) ?? [])
       let ran =
         devices.contains { $0.platform == platform } || !history.isEmpty || build?.platform == platform
-        || (platform == "macos" && macos != nil)
         || ((platform == "ios" || platform == "android") && lastBuilds?.build(for: platform) != nil)
       guard ran else { return nil }
       func state(_ kind: PlatformState.Kind) -> PlatformState { PlatformState(platform: platform, kind: kind) }
       let building = build?.isRunning == true ? build?.platform == platform : false
-      if building || (platform == "macos" && macos?.build.state == "running") { return state(.building) }
+      let desktopBuild = devices.first { $0.platform == platform }?.desktopBuild
+      if building || desktopBuild?.state == "running" { return state(.building) }
       var failedAt: String?
       var failed = false
       switch platform {
-      case "macos":
-        failed = macos?.build.state == "failed"
-        failedAt = macos?.build.finishedAt ?? macos?.build.startedAt
+      case "macos", "windows":
+        failed = desktopBuild?.state == "failed"
+        failedAt = desktopBuild?.finishedAt ?? desktopBuild?.startedAt
       case "web":
         failed = devices.contains { $0.pageFailed }
       default:
@@ -166,7 +166,7 @@ extension Workspace {
       if failed, platform == "web" || isActive || (since(failedAt, now).map { $0 * 1000 < staleMs } ?? false) {
         return state(.failed)
       }
-      let up = devices.contains { $0.platform == platform && $0.isRunning } || (platform == "macos" && macos?.state == "running")
+      let up = devices.contains { $0.platform == platform && $0.isRunning }
       return state(up ? .running : .idle)
     }
   }

@@ -420,6 +420,12 @@ msgstr "{name} app closed"
 msgid "{name} build failed"
 msgstr "{name} build failed"
 
+#: src/components/workspace-cards.tsx
+#: src/screens/workspace-detail.tsx
+#: src/screens/workspace-detail.tsx
+msgid "{name} build: {state}"
+msgstr "{name} build: {state}"
+
 #: src/lib/worktree-row.ts
 msgid "{name} building"
 msgstr "{name} building"
@@ -1145,6 +1151,9 @@ msgid "Builds for Other Machines"
 msgstr "Builds for Other Machines"
 
 #: src/lib/format.ts
+#: src/lib/format.ts
+#: src/lib/format.ts
+#: src/lib/workspace-view.ts
 msgid "Built"
 msgstr "Built"
 
@@ -1160,6 +1169,7 @@ msgstr "Built here after {name}"
 msgid "Built here after offloading"
 msgstr "Built here after offloading"
 
+#: src/lib/format.ts
 #: src/lib/format.ts
 #: src/lib/format.ts
 msgid "Built on {machine}"
@@ -2353,6 +2363,10 @@ msgstr "Live Output"
 msgid "Live screen of {label}"
 msgstr "Live screen of {label}"
 
+#: src/lib/workspaces.ts
+msgid "Live view is unavailable for Windows apps."
+msgstr "Live view is unavailable for Windows apps."
+
 #: src/components/replay-bar.tsx
 msgid "Live, device stopped"
 msgstr "Live, device stopped"
@@ -2456,12 +2470,6 @@ msgstr "Machine Status"
 #: src/screens/settings.tsx
 msgid "Machines"
 msgstr "Machines"
-
-#: src/components/workspace-cards.tsx
-#: src/screens/workspace-detail.tsx
-#: src/screens/workspace-detail.tsx
-msgid "macOS build: {state}"
-msgstr "macOS build: {state}"
 
 #: src/screens/about.tsx
 msgid "Made by App&Flow"
@@ -3084,8 +3092,8 @@ msgid "Opens {name}"
 msgstr "Opens {name}"
 
 #: src/components/workspace-cards.tsx
-msgid "Opens build logs"
-msgstr "Opens build logs"
+msgid "Opens build details"
+msgstr "Opens build details"
 
 #: src/components/workspace-row.tsx
 msgid "Opens every app in this checkout"
@@ -3363,6 +3371,7 @@ msgstr "Read-only here. Free space and manage these on the machine, in Stim Desk
 msgid "Ready"
 msgstr "Ready"
 
+#: src/screens/build-details.tsx
 #: src/screens/build-details.tsx
 msgid "Recent Builds"
 msgstr "Recent Builds"
@@ -4721,6 +4730,15 @@ msgstr "Where Builds Ran"
 #: src/screens/device-view.tsx
 msgid "Window"
 msgstr "Window"
+
+#: src/lib/logs.ts
+#: src/lib/workspaces.ts
+msgid "Windows"
+msgstr "Windows"
+
+#: src/components/workspace-cards.tsx
+msgid "Windows Build"
+msgstr "Windows Build"
 
 #: src/components/workspace-cards.tsx
 #: src/components/workspace-cards.tsx

@@ -7,7 +7,7 @@ import { pathInCheckout, projectOf, repositoryRoots, workspaceTitle } from '@/li
 import {
   deviceKey,
   devicesOf,
-  isMacosBuilding,
+  isDesktopBuilding,
   isShownLive,
   orderDevices,
   runningBuild,
@@ -245,7 +245,11 @@ export function parseFilters(raw: string | null): HomeFilters {
     remoteOnly: saved.remoteOnly === true,
     platforms: strings(saved.platforms).filter(
       (platform): platform is DevicePlatform =>
-        platform === 'ios' || platform === 'android' || platform === 'web' || platform === 'macos',
+        platform === 'ios' ||
+        platform === 'android' ||
+        platform === 'web' ||
+        platform === 'macos' ||
+        platform === 'windows',
     ),
     buildingOnly: saved.buildingOnly === true,
     sort: saved.sort === 'name' ? 'name' : 'recent',
@@ -301,7 +305,8 @@ export function filterWorkspaces<T extends HomeEntry>(
         ))
     )
       continue;
-    if (filters.buildingOnly && (!('env' in item) || (!runningBuild(item.env) && !isMacosBuilding(item.env)))) continue;
+    if (filters.buildingOnly && (!('env' in item) || (!runningBuild(item.env) && !isDesktopBuilding(item.env))))
+      continue;
     if (!filters.statuses.includes(status)) {
       hidden.add(workspaceKey(item));
       continue;

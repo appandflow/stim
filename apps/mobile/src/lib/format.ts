@@ -8,6 +8,7 @@ import type {
   DeviceActivity,
   LastBuild,
   MacosAppState,
+  WindowsAppState,
   PullRequestFacts,
   WorktreeGit,
 } from '@/protocol/types';
@@ -186,6 +187,7 @@ export function lastBuildSummary(last: LastBuild, now: number, withReason = true
   const summary = last.missReason?.summary ?? '';
   const why = last.missReason ? (withReason ? t`: ${summary}` : '') : last.cacheSkipped ? t` (cache reads off)` : '';
   const machine = last.offloadedTo ? machineName(last.offloadedTo) : null;
+  if (last.platform === 'windows') return `${machine ? t`Built on ${machine}` : t`Built`}${took}`;
   const built = machine ? t`Built on ${machine}` : t`Cold build`;
   return `${built}${why}${took}`;
 }
@@ -208,7 +210,7 @@ export function historyTitle(entry: BuildHistoryEntry): string {
   const { cacheHit } = entry;
   if (cacheHit) return t`Cache hit (${cacheHit})`;
   const machine = entry.offloadedTo ? machineName(entry.offloadedTo) : null;
-  return machine ? t`Built on ${machine}` : t`Cold build`;
+  return machine ? t`Built on ${machine}` : entry.platform === 'windows' ? t`Built` : t`Cold build`;
 }
 
 /** A history row's detail line: the cache outcome of a run that looked one up, when it ran, and its slot. */
@@ -217,7 +219,7 @@ export function historyDetail(entry: BuildHistoryEntry, now: number): string {
   const cacheHit = entry.cacheHit === 'local' || entry.cacheHit === 'remote' ? entry.cacheHit : false;
   const summary = entry.missReason?.summary ?? '';
   const cache =
-    entry.result === 'interrupted'
+    entry.result === 'interrupted' || entry.platform === 'windows'
       ? null
       : cacheHit
         ? entry.result === 'succeeded'
@@ -343,7 +345,7 @@ export function pullRequestReviewName(decision: NonNullable<PullRequestFacts['re
   }
 }
 
-export function macosBuildLabel(app: MacosAppState, pathMissing = false): string {
+export function desktopBuildLabel(app: MacosAppState | WindowsAppState, pathMissing = false): string {
   return app.build.state === 'running' && !pathMissing
     ? t`Building`
     : app.build.state === 'failed'

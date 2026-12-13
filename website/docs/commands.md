@@ -204,6 +204,11 @@ Builds and runs a .NET, Cargo or custom Windows desktop app. Use
 Windows. `stim status` reports the host, `stim logs` reads app output and
 `stim stop` ends the owned process tree.
 
+Stim Desktop can preview a Windows build and run it with the project's
+configured host and build placement. Desktop and Mobile show app status,
+build history and logs. Live window viewing and input are unavailable for
+Windows apps.
+
 ### `reload`
 
 ```bash

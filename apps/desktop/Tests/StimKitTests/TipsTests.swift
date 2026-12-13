@@ -67,6 +67,7 @@ struct TipsTests {
     inputs.workspaces = [try workspace(fields: ",\"logs\":{\"dir\":\"/l\",\"errorsSinceMarker\":2}")]
     inputs.hasEASProject = true
     inputs.hasMacosTarget = true
+    inputs.hasWindowsTarget = true
     inputs.archived = [try archive("a")]
     inputs.serverRunning = true
     inputs.now = now
@@ -84,6 +85,7 @@ struct TipsTests {
       case .replay: negative.archived = []
       case .hostedSimulators: negative.machines = ["mini"]
       case .easProfile: negative.hasEASProject = false
+      case .windows: negative.hasWindowsTarget = false
       case .macos:
         negative.workspaces = [
           try workspace(
@@ -260,6 +262,7 @@ struct TipsTests {
     inputs.pairedPhones = 0
     inputs.hasEASProject = true
     inputs.hasMacosTarget = true
+    inputs.hasWindowsTarget = true
     inputs.archived = [try archive("a")]
     inputs.serverRunning = true
     inputs.now = now

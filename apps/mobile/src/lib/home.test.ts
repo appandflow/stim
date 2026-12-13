@@ -1,7 +1,7 @@
 import fixture from '../../mock-server/fixtures/status.json';
 import tones from '../../../desktop/Tests/StimKitTests/Fixtures/usage-tone-vectors.json';
 
-import { macosBuildLabel } from '@/lib/format';
+import { desktopBuildLabel } from '@/lib/format';
 import {
   allStatuses,
   budgetRows,
@@ -714,7 +714,7 @@ describe('runningDevices', () => {
     const deleted = items.find((item) => item.title === 'deleted')!;
     const now = Date.parse('2026-11-12T12:00:00Z');
     expect(runningBuild(deleted.env)).toBeNull();
-    expect(macosBuildLabel(macos, deleted.env.pathMissing)).toBe('Unknown');
+    expect(desktopBuildLabel(macos, deleted.env.pathMissing)).toBe('Unknown');
     expect(filterWorkspaces(items, { ...DEFAULT_FILTERS, buildingOnly: true }, ['a']).shown).toEqual([]);
     const summary = worktreeRowSummary([deleted], now, null);
     expect(worktreeRowLabel(deleted.title, summary, null)).toBe('deleted, Idle, iOS idle, macOS idle');

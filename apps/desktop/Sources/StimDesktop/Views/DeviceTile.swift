@@ -243,7 +243,7 @@ struct DeviceTile: View {
     case .ios: return device.ref.isRunning && device.localSimulatorUDID != nil
     case .android:
       return device.owner.isLocal && device.ref.isRunning && !device.ref.isPhysical && device.ref.hostedMachine == nil
-    case .web, .remote, .macos: return false
+    case .web, .remote, .macos, .windows: return false
     }
   }
 
@@ -462,7 +462,9 @@ struct DeviceTile: View {
   private var streamQuality: StreamQuality { viewer ? viewerQuality ?? preferredQuality : .standard }
 
   private var offersStreamQuality: Bool {
-    guard viewer, !replaying, !showsStoppedBar, workspace != nil, hostedPreview == nil else { return false }
+    guard device.platform != "windows", viewer, !replaying, !showsStoppedBar, workspace != nil, hostedPreview == nil else {
+      return false
+    }
     return device.hostedMachine != nil || isPhysical || !owner.isLocal && ["ios", "android"].contains(device.platform)
   }
 
@@ -547,7 +549,7 @@ struct DeviceTile: View {
           hardwareButton("Back", systemImage: "chevron.backward") { emulatorButtons.press(.back) }
           hardwareButton("Apps", systemImage: "square.on.square") { emulatorButtons.press(.apps) }
           hardwareButton("Lock", systemImage: "lock") { emulatorButtons.press(.lock) }
-        case .web, .remote, .macos:
+        case .web, .remote, .macos, .windows:
           EmptyView()
         }
       }
@@ -654,17 +656,19 @@ struct DeviceTile: View {
   private func stoppedBar(_ run: StimCommand?) -> some View {
     HStack(spacing: Space.md) {
       Text(
-        viewer
-          ? (device.platform == "web"
-            ? "Closed. Run stim web to open the page again."
-            : status?.phase == .missing
-              ? (status?.message ?? "")
-              : run.map { _ in "Not running. Run to boot the device and install the app." }
-                ?? (isPhysical ? "Not connected." : "Shut down. Stim does not boot a device it does not own."))
-          : (device.platform == "web"
-            ? "Closed."
-            : status?.phase == .missing
-              ? (status?.message ?? "") : run == nil ? "Shut down. Not owned by Stim." : "Shut down.")
+        device.platform == "windows"
+          ? "Windows app: \(device.state)"
+          : viewer
+            ? (device.platform == "web"
+              ? "Closed. Run stim web to open the page again."
+              : status?.phase == .missing
+                ? (status?.message ?? "")
+                : run.map { _ in "Not running. Run to boot the device and install the app." }
+                  ?? (isPhysical ? "Not connected." : "Shut down. Stim does not boot a device it does not own."))
+            : (device.platform == "web"
+              ? "Closed."
+              : status?.phase == .missing
+                ? (status?.message ?? "") : run == nil ? "Shut down. Not owned by Stim." : "Shut down.")
       )
       .font(.stim(.callout))
       .foregroundStyle(Palette.secondary)
@@ -673,7 +677,7 @@ struct DeviceTile: View {
       if let run {
         DeviceRunButton(
           device: device, workspace: run.cwd,
-          title: viewer || device.platform == "macos" ? "Run" : device.platform == "web" ? "Open" : "Boot",
+          title: viewer || device.desktopBuild != nil ? "Run" : device.platform == "web" ? "Open" : "Boot",
           present: !viewer && device.platform == "web")
       }
     }
@@ -702,7 +706,7 @@ struct DeviceTile: View {
         case .android:
           guard let serial = owned.localEmulatorSerial else { return }
           rotateFailed = !(await EmulatorRotation.rotate(serial: serial, clockwise: clockwise))
-        case .remote, .web, .macos: break
+        case .remote, .web, .macos, .windows: break
         }
       }
     } label: {
@@ -1160,6 +1164,7 @@ struct DeviceTile: View {
     case .remote(let d): return d.backend == "eas" ? "EAS Simulator" : "Remote device"
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"
+    case .windows: return "Windows app"
     }
   }
 
@@ -1182,6 +1187,8 @@ struct DeviceTile: View {
 
   @ViewBuilder private var screen: some View {
     switch device {
+    case .windows(let app):
+      placeholder(status?.message ?? "Windows app: \(app.state)")
     case _ where device.hostedMachine != nil:
       if let hostedPreview {
         switch hostedPreview {

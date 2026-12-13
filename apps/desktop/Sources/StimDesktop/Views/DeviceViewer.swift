@@ -237,7 +237,7 @@ struct DeviceViewer: View {
   private func scalingModes(_ device: DeviceRef, replaying: Bool) -> [DeviceScalingMode] {
     switch device {
     case .ios, .android: break
-    case .remote, .web, .macos: return [.fit]
+    case .remote, .web, .macos, .windows: return [.fit]
     }
     guard !replaying, device.isRunning, owner.isLocal, !device.isPhysical, device.hostedMachine == nil,
       device.formFactor != .dual
@@ -282,7 +282,7 @@ struct DeviceViewer: View {
   /// Physical and remote devices have no replay, as on the phone.
   private func replayTarget(_ device: DeviceRef) -> ReplayTarget? {
     switch device {
-    case .remote, .macos: return nil
+    case .remote, .macos, .windows: return nil
     case _ where device.isPhysical || device.hostedMachine != nil || !owner.isLocal: return nil
     default: return ReplayTarget(workspace: env.path, platform: device.platform, slot: device.slot)
     }

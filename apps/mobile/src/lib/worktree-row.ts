@@ -6,7 +6,7 @@ import type { HomeItem } from '@/lib/home';
 import { rowHosts, rowProblems, rowStatus, type RowHosts, type RowProblem, type RowStatus } from '@/lib/home-list';
 import { worktreePage } from '@/lib/worktree-page';
 import { gitChip } from '@/lib/workspace-view';
-import { devicesOf, isActive, isMacosBuilding, platformName, runningBuild, visibleDevices } from '@/lib/workspaces';
+import { devicesOf, isActive, platformName, runningBuild, visibleDevices } from '@/lib/workspaces';
 import type { AgentSession, DevicePlatform, EnvironmentState } from '@/protocol/types';
 
 export interface PlatformState {
@@ -14,7 +14,7 @@ export interface PlatformState {
   kind: 'building' | 'failed' | 'running' | 'idle';
 }
 
-const PLATFORM_ORDER: DevicePlatform[] = ['ios', 'android', 'macos', 'web'];
+const PLATFORM_ORDER: DevicePlatform[] = ['ios', 'android', 'macos', 'windows', 'web'];
 
 const KIND_RANK: Record<PlatformState['kind'], number> = {
   failed: 0,
@@ -43,16 +43,19 @@ export function platformStates(env: EnvironmentState, now: number): PlatformStat
       devices.some((d) => d.platform === platform) ||
       (platform !== 'web' && (env.builds?.[platform]?.length ?? 0) > 0) ||
       env.build?.platform === platform ||
-      (platform === 'macos' && !!env.macos) ||
       !!last;
     if (!ran) return [];
     const state = (kind: PlatformState['kind']): PlatformState[] => [{ platform, kind }];
-    if (build?.platform === platform || (platform === 'macos' && isMacosBuilding(env))) return state('building');
+    if (
+      build?.platform === platform ||
+      (!env.pathMissing && (platform === 'macos' || platform === 'windows') && env[platform]?.build.state === 'running')
+    )
+      return state('building');
     let failed: boolean;
     let failedAt: string | null | undefined;
-    if (platform === 'macos') {
-      failed = env.macos?.build.state === 'failed';
-      failedAt = env.macos?.build.finishedAt ?? env.macos?.build.startedAt;
+    if (platform === 'macos' || platform === 'windows') {
+      failed = env[platform]?.build.state === 'failed';
+      failedAt = env[platform]?.build.finishedAt ?? env[platform]?.build.startedAt;
     } else if (platform === 'web') {
       failed = devices.some((d) => d.page?.error);
     } else {

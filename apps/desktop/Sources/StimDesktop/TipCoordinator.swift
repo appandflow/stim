@@ -118,6 +118,7 @@ final class TipCoordinator: ObservableObject {
     inputs.workspaces = status.payload?.environments ?? []
     inputs.hasEASProject = capabilities.contains { $0.eas }
     inputs.hasMacosTarget = capabilities.contains { $0.macos }
+    inputs.hasWindowsTarget = capabilities.contains { $0.windows }
     inputs.archived = status.payload?.archived ?? []
     inputs.serverRunning = ServerController.shared.isRunning
     return inputs
@@ -184,7 +185,7 @@ final class TipCoordinator: ObservableObject {
       if let archive = Tips.replayArchive(inputs) {
         OpenRequests.shared.workspaceLink = .workspace(WorkspaceOpenRequest(path: archive.projectRoot, archive: archive.id))
       }
-    case .hideWorkspaces, .statusFilter, .easProfile, .macos, .logs: break
+    case .hideWorkspaces, .statusFilter, .easProfile, .macos, .windows, .logs: break
     }
   }
 }

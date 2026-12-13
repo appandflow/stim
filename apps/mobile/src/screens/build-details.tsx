@@ -36,7 +36,7 @@ import {
   planDetail,
   buildTiming,
   slotWait,
-  macosBuildLabel,
+  desktopBuildLabel,
   recheckNote,
 } from '@/lib/format';
 import { relativeTo, tildeHome } from '@/lib/paths';
@@ -55,7 +55,7 @@ import {
 } from '@/lib/workspace-view';
 import { buildEntries, hasBuildTabs, worktreeApps, worktreePage } from '@/lib/worktree-page';
 import { workspaceTitleAt } from '@/lib/workspace-names';
-import { devicesOf, isMacosBuilding, platformName, runningBuild } from '@/lib/workspaces';
+import { devicesOf, platformName, runningBuild } from '@/lib/workspaces';
 import type {
   BuildDiagnostic,
   BuildHistoryEntry,
@@ -89,8 +89,8 @@ const LABEL_FADE: Transition = { type: 'timing', duration: 180, easing: 'easeInO
 
 export function BuildDetails(
   props:
-    | { path: string; platform: Platform | 'macos'; archive?: never }
-    | { archive: string; platform: Platform | 'macos'; path?: string },
+    | { path: string; platform: Platform | 'macos' | 'windows'; archive?: never }
+    | { archive: string; platform: Platform | 'macos' | 'windows'; path?: string },
 ) {
   return props.archive !== undefined ? (
     <ArchivedBuildDetails archive={props.archive} platform={props.platform} />
@@ -99,16 +99,22 @@ export function BuildDetails(
   );
 }
 
-function ArchivedBuildDetails({ archive: id, platform: initial }: { archive: string; platform: Platform | 'macos' }) {
+function ArchivedBuildDetails({
+  archive: id,
+  platform: initial,
+}: {
+  archive: string;
+  platform: Platform | 'macos' | 'windows';
+}) {
   const { mac } = useMacConnection();
   const pending = useArchivesPending(mac?.id ?? '');
   const archive = useStatus()?.archived?.find((entry) => entry.id === id);
   const detail = useArchiveDetail(id);
   const now = useNow(30_000);
-  const [platform, setPlatform] = useState<Platform>(initial === 'android' ? 'android' : 'ios');
+  const [platform, setPlatform] = useState(initial);
   const page = archive ? archivedPage(archive, detail.data, now) : null;
   const platforms = Object.keys(page?.env.lastBuilds ?? {}).filter(
-    (p): p is Platform => p === 'ios' || p === 'android',
+    (p): p is Platform | 'macos' | 'windows' => p === 'ios' || p === 'android' || p === 'windows' || p === 'macos',
   );
   const selected = platforms.includes(platform) ? platform : (platforms[0] ?? platform);
   return (
@@ -116,7 +122,7 @@ function ArchivedBuildDetails({ archive: id, platform: initial }: { archive: str
       {platforms.length > 1 ? (
         <PlatformSwitch
           value={platform}
-          onChange={(value) => setPlatform(value as Platform)}
+          onChange={(value) => setPlatform(value as typeof platform)}
           building={null}
           entries={platforms.map((p) => ({ key: p, platform: p, project: null, building: false }))}
         />
@@ -175,15 +181,15 @@ function BuildSubtitle({ parts, host }: { parts: (string | null)[]; host: string
   );
 }
 
-function LiveBuildDetails({ path, platform }: { path: string; platform: Platform | 'macos' }) {
+function LiveBuildDetails({ path, platform }: { path: string; platform: Platform | 'macos' | 'windows' }) {
   const status = useStatus();
   const apps = worktreeApps(path, status?.environments ?? []);
-  if (!hasBuildTabs(apps))
+  if (platform !== 'macos' && platform !== 'windows' && !hasBuildTabs(apps))
     return <NativeBuildDetails path={path} platform={platform === 'android' ? 'android' : 'ios'} />;
   return <WorktreeBuildDetails key={`${path}:${platform}`} path={path} platform={platform} />;
 }
 
-function WorktreeBuildDetails({ path, platform }: { path: string; platform: Platform | 'macos' }) {
+function WorktreeBuildDetails({ path, platform }: { path: string; platform: Platform | 'macos' | 'windows' }) {
   const status = useStatus();
   const { mac } = useMacConnection();
   const router = useRouter();
@@ -203,13 +209,16 @@ function WorktreeBuildDetails({ path, platform }: { path: string; platform: Plat
         platform: entry.platform,
         project: subtitles[i],
         building:
-          entry.platform === 'macos'
-            ? isMacosBuilding(entry.env)
-            : runningBuild(entry.env)?.platform === entry.platform,
+          runningBuild(entry.env)?.platform === entry.platform ||
+          ((entry.platform === 'macos' || entry.platform === 'windows') &&
+            !entry.env.pathMissing &&
+            entry.env[entry.platform]?.build.state === 'running'),
       }))}
     />
   );
-  const app = active?.env.macos;
+  const app =
+    active && (active.platform === 'macos' || active.platform === 'windows') ? active.env[active.platform] : null;
+  const history = active?.env.builds?.[active.platform] ?? [];
   const build = active ? runningBuild(active.env) : null;
   const running = build?.platform === active?.platform ? build : null;
   const target =
@@ -219,7 +228,7 @@ function WorktreeBuildDetails({ path, platform }: { path: string; platform: Plat
   const remote = running ? remoteBuild(running, now) : null;
   const remoteHost = remote?.host ?? '';
   const startedAge = running ? formatDuration(Math.max(0, now - Date.parse(running.startedAt))) : '';
-  const state = app ? macosBuildLabel(app, active?.env.pathMissing) : '';
+  const state = app ? desktopBuildLabel(app, active?.env.pathMissing) : '';
   return (
     <SheetScreen
       title={t`Build`}
@@ -232,22 +241,24 @@ function WorktreeBuildDetails({ path, platform }: { path: string; platform: Plat
         ) : undefined
       }
     >
-      {switcher}
-      {active?.platform === 'macos' && app ? (
+      {entries.length > 1 ? switcher : null}
+      {active && (active.platform === 'macos' || active.platform === 'windows') ? (
         <>
-          <Section title={t`Last Build`}>
-            <Text variant="body" weight="semibold">
-              {app.product}
-            </Text>
-            <Text tone={app.build.state === 'failed' ? 'error' : 'secondary'}>{state}</Text>
-            {app.build.durationMs === undefined ? null : <Note>{formatDuration(app.build.durationMs)}</Note>}
-            <BuildDestination build={app.build} />
-            {app.build.error ? (
-              <Text tone="error" selectable>
-                {app.build.error}
+          {app ? (
+            <Section title={t`Last Build`}>
+              <Text variant="body" weight="semibold">
+                {app.product}
               </Text>
-            ) : null}
-          </Section>
+              <Text tone={app.build.state === 'failed' ? 'error' : 'secondary'}>{state}</Text>
+              {app.build.durationMs === undefined ? null : <Note>{formatDuration(app.build.durationMs)}</Note>}
+              <BuildDestination build={app.build} />
+              {app.build.error ? (
+                <Text tone="error" selectable>
+                  {app.build.error}
+                </Text>
+              ) : null}
+            </Section>
+          ) : null}
           <ListSection>
             <ListRow
               title={t`Build Logs`}
@@ -260,8 +271,13 @@ function WorktreeBuildDetails({ path, platform }: { path: string; platform: Plat
               }
             />
           </ListSection>
+          {history.length ? (
+            <Section title={t`Recent Builds`}>
+              <History entries={history} now={now} root={active.path} />
+            </Section>
+          ) : null}
         </>
-      ) : active && active.platform !== 'macos' ? (
+      ) : active && (active.platform === 'ios' || active.platform === 'android') ? (
         <NativeBuildDetails
           key={`${active.path}:${active.platform}`}
           path={active.path}
@@ -330,7 +346,7 @@ function NativeBuildDetails({
       {embedded ? null : (
         <PlatformSwitch
           value={platform}
-          onChange={(value) => setPlatform(value as Platform)}
+          onChange={(value) => setPlatform(value as typeof platform)}
           building={building?.platform === 'ios' || building?.platform === 'android' ? building.platform : null}
         />
       )}
@@ -823,7 +839,7 @@ function FinishedBuilds({
   history: BuildHistoryEntry[];
   now: number;
   root: string;
-  platform: Platform;
+  platform: Platform | 'macos' | 'windows';
   archive?: string;
 }) {
   const lastSlot = last ? history.find((entry) => entry.startedAt === last.startedAt)?.slot : undefined;

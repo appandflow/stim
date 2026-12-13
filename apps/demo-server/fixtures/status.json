@@ -1709,6 +1709,28 @@
       },
       {
         "path": "/Users/demo/Developer/notes-app/.worktrees/sync-folders",
+        "windows": {
+          "launchId": "00000000-0000-4000-8000-000000000092",
+          "arguments": [],
+          "product": "Notes",
+          "appDir": "C:/Apps/Notes",
+          "executable": "C:/Apps/Notes/Notes.exe",
+          "build": {
+            "state": "ok",
+            "startedAt": "2026-09-25T04:21:00.000Z",
+            "finishedAt": "2026-09-25T04:21:19.000Z",
+            "durationMs": 19000,
+            "offloadedTo": "windows-worker:7443"
+          },
+          "host": {
+            "machine": "windows-worker:7443",
+            "session": "00000000-0000-4000-8000-000000000093",
+            "appSlot": 1,
+            "appAttempt": "attempt-2"
+          },
+          "hostLaunched": true,
+          "state": "running"
+        },
         "macos": {
           "launchId": "00000000-0000-4000-8000-000000000090",
           "arguments": [],
@@ -1850,6 +1872,24 @@
           }
         },
         "builds": {
+          "windows": [
+            {
+              "platform": "windows",
+              "status": "ok",
+              "cacheKey": null,
+              "fingerprint": null,
+              "cacheHit": false,
+              "cacheSkipped": true,
+              "durationMs": 19000,
+              "startedAt": "2026-09-25T04:21:00.000Z",
+              "finishedAt": "2026-09-25T04:21:19.000Z",
+              "result": "succeeded",
+              "slot": "default",
+              "configuration": "Debug",
+              "offloadedTo": "windows-worker:7443",
+              "phases": { "compile": 19000 }
+            }
+          ],
           "ios": [
             {
               "platform": "ios",

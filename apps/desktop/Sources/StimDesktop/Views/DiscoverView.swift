@@ -16,7 +16,7 @@ struct DiscoverView: View {
   private var groups: [Group] {
     [
       Group(title: "Use more devices", topics: [.buildMachine, .hostedSimulators] + (flags.phoneApp ? [.phone] : [])),
-      Group(title: "Other workflows", topics: [.easProfile, .macos]),
+      Group(title: "Other workflows", topics: [.easProfile, .macos, .windows]),
     ]
   }
 
@@ -161,6 +161,7 @@ struct DiscoverView: View {
     case .phone: "iphone"
     case .easProfile: "shippingbox"
     case .macos: "macwindow"
+    case .windows: "desktopcomputer"
     }
   }
 }

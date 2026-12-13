@@ -47,6 +47,8 @@ import { runAndroidOperation } from '../commands/android.ts';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { runIosOperation } from '../commands/ios.ts';
 import { buildMacosOperation } from '../commands/macos-build.ts';
+import { runWindows } from '../commands/windows.ts';
+import { planWindows } from '../windows/plan.ts';
 import { runMacos } from '../commands/macos.ts';
 import { runWeb } from '../commands/web.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
@@ -323,8 +325,27 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
     plan: ({ signal, ...request }: StimPlanOptions) =>
       report('plan', signal, (context) => {
         const task = Promise.resolve().then(async () => {
-          if (request.platform === 'macos') {
+          if (request.platform === 'macos' || request.platform === 'windows') {
             try {
+              if (request.platform === 'windows') {
+                const { platform, product, configuration, buildMachine, remote } = await planWindows(
+                  context,
+                  context.projectRoot,
+                );
+                return {
+                  platform,
+                  product,
+                  configuration,
+                  buildMachine,
+                  remote,
+                  cacheKey: null,
+                  fingerprint: null,
+                  cacheHit: false,
+                  cacheSkipped: true,
+                  basis: 0,
+                  expectedMs: null,
+                } as const;
+              }
               return await planMacos(context, findStartRoot(context.projectRoot) ?? context.projectRoot);
             } catch (cause) {
               if (cause instanceof Error && 'reportCleanup' in cause) throw cause;
@@ -336,7 +357,9 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
               const remedy =
                 cause instanceof Error && 'remedy' in cause && typeof cause.remedy === 'string'
                   ? cause.remedy
-                  : 'Check the macOS project settings in stim guide macos.';
+                  : request.platform === 'windows'
+                    ? 'Check the Windows project settings with stim windows --plan.'
+                    : 'Check the macOS project settings in stim guide macos.';
               throw new StimError({
                 code,
                 message: cause instanceof Error ? cause.message : String(cause),
@@ -347,8 +370,8 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
           if (request.platform !== 'ios' && request.platform !== 'android')
             throw new StimError({
               code: 'STIM_BAD_ARG',
-              message: 'platform must be ios, android or macos.',
-              remedy: 'Pass platform ios, android or macos.',
+              message: 'platform must be ios, android, macos or windows.',
+              remedy: 'Pass platform ios, android, macos or windows.',
             });
           const selectors = { slot: validateDeviceSlot(request.slot) };
           const result = await (
@@ -1093,6 +1116,28 @@ async function run(
         },
       };
     }
+    case 'windows': {
+      const record = await runWindows(
+        context,
+        root,
+        note(context),
+        options.remote,
+        options.remoteBuild,
+        options.configuration,
+      );
+      return {
+        platform: 'windows',
+        facts: {
+          product: record.product,
+          appDir: record.appDir,
+          executable: record.executable,
+          pid: record.app?.pid ?? null,
+          launched: record.hostLaunched ?? record.app !== undefined,
+          build: record.build,
+          logs: { dir: workspaceLogsDir(root) },
+        },
+      };
+    }
     case 'web': {
       const result = await runWeb({ root, headed: options.headed ?? false, note: note(context), context });
       if (!result.ok) throw new StimError(result.error);
@@ -1103,7 +1148,7 @@ async function run(
       throw new StimError({
         code: 'STIM_BAD_ARG',
         message: 'Unknown Stim platform.',
-        remedy: 'Pass platform ios, android, macos or web.',
+        remedy: 'Pass platform ios, android, macos, windows or web.',
       });
   }
 }

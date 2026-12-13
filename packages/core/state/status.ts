@@ -332,6 +332,20 @@ export interface WindowsBuildPlanPayload {
   remote: string | null;
 }
 
+export interface WindowsPlanReport {
+  platform: 'windows';
+  product: string;
+  configuration: 'Debug' | 'Release';
+  buildMachine: string;
+  remote: string | null;
+  cacheKey: null;
+  fingerprint: null;
+  cacheHit: false;
+  cacheSkipped: true;
+  basis: number;
+  expectedMs: null;
+}
+
 type ActivityState = 'driven' | 'active' | 'idle' | 'unknown';
 
 export interface ActivityDriver {

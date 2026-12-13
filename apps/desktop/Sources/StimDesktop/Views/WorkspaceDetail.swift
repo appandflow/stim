@@ -568,7 +568,7 @@ struct WorkspaceDetail: View {
       status: status,
       maxWidth: cardWidth, maxCardHeight: cardHeight,
       showsScreen: viewing?.id != device.id || viewing?.workspace != workspace.path,
-      onBuildLogs: access.isLocal ? macosBuildLogs(device, workspace: workspace.path) : nil, clickThrough: true
+      onBuildLogs: access.isLocal ? desktopBuildLogs(device, workspace: workspace.path) : nil, clickThrough: true
     )
     return
       tile
@@ -590,10 +590,10 @@ struct WorkspaceDetail: View {
       .frame(width: tile.showsStoppedBar ? min(DeviceTile.stoppedMaximumWidth, cardWidth) : cardWidth)
   }
 
-  private func macosBuildLogs(_ device: DeviceRef, workspace path: String) -> (() -> Void)? {
-    guard case .macos(let app) = device,
+  private func desktopBuildLogs(_ device: DeviceRef, workspace path: String) -> (() -> Void)? {
+    guard let build = device.desktopBuild,
       let query = LogQuery.build(
-        platform: "macos", slot: "default", startedAt: app.build.startedAt, finishedAt: app.build.finishedAt)
+        platform: device.platform, slot: "default", startedAt: build.startedAt, finishedAt: build.finishedAt)
     else { return nil }
     return {
       logWorkspacePath = path

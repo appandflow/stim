@@ -118,11 +118,13 @@ import Testing
     let all = Self.items([
       Self.line(id: "1", ts: Self.noon + 1, project: "/a/app", platform: "android"),
       Self.line(id: "2", ts: Self.noon + 2, project: "/b/app"),
-      Self.line(id: "3", ts: Self.noon + 3, project: "/a/zed", placement: #"{"where":"offloaded","machine":"mini"}"#),
+      Self.line(
+        id: "3", ts: Self.noon + 3, project: "/a/zed", platform: "windows", placement: #"{"where":"offloaded","machine":"mini"}"#),
     ])
     let choices = BuildLedger.choices(all)
     #expect(choices.projects.map(\.title) == ["app (a)", "app (b)", "zed"])
-    #expect(choices.platforms == ["android", "ios"])
+    #expect(choices.platforms == ["android", "ios", "windows"])
+    #expect(all.filter { LedgerFilter(platform: "windows").matches($0) }.map(\.platformTitle) == ["Windows"])
     #expect(choices.machines == ["mini"])
   }
 }

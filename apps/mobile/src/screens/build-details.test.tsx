@@ -71,11 +71,84 @@ function app(folder: string, platform: 'ios' | 'macos'): EnvironmentState {
     };
   return env;
 }
-const body = (path: string, platform: 'ios' | 'macos') => (
+const body = (path: string, platform: 'ios' | 'macos' | 'windows') => (
   <I18nProvider i18n={i18n}>
     <BuildDetails path={path} platform={platform} />
   </I18nProvider>
 );
+
+it('keeps Windows build logs available before the app launches', async () => {
+  const startedAt = '2026-10-05T11:59:00Z';
+  mockEnvironments = [
+    {
+      path: '/first-run',
+      live: true,
+      memoryMb: 0,
+      warnings: [],
+      build: {
+        platform: 'windows',
+        slot: 'default',
+        state: 'running',
+        phase: 'prepare',
+        startedAt,
+        phaseStartedAt: startedAt,
+        outcome: null,
+        expectedMs: null,
+        expectedPhaseMs: null,
+        basis: 0,
+      },
+    },
+  ];
+  const screen = await render(body('/first-run', 'windows'));
+  expect(screen.queryByText('iOS')).toBeNull();
+  expect(screen.getByText('Build Logs')).toBeTruthy();
+});
+
+it('opens Windows history and logs in a Windows-only workspace', async () => {
+  const startedAt = '2026-12-12T12:00:00Z';
+  mockEnvironments = [
+    {
+      path: '/notes',
+      live: true,
+      memoryMb: 0,
+      warnings: [],
+      windows: {
+        launchId: 'launch',
+        product: 'Notes',
+        appDir: 'C:/Notes',
+        executable: 'C:/Notes/Notes.exe',
+        state: 'running',
+        build: { state: 'ok', startedAt },
+      },
+      builds: {
+        windows: [
+          {
+            platform: 'windows',
+            startedAt,
+            status: 'ok',
+            result: 'succeeded',
+            slot: 'default',
+            finishedAt: '2026-12-12T12:00:03Z',
+            durationMs: 3000,
+            phases: { compile: 3000 },
+            cacheHit: false,
+            cacheSkipped: true,
+            offloadedTo: 'worker:7443',
+          },
+        ],
+      },
+    },
+  ];
+  const screen = await render(body('/notes', 'windows'));
+  expect(screen.getByText('Notes')).toBeTruthy();
+  expect(screen.getByText('Built on worker')).toBeTruthy();
+  expect(screen.queryByText(/cache reads off/)).toBeNull();
+  await fireEvent.press(screen.getByText('Build Logs'));
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: '/mac/[id]/logs',
+    params: { id: 'mac', path: '/notes', source: 'build' },
+  });
+});
 
 it('switches among the native and macOS builds and opens the selected macOS app logs', async () => {
   const desktop = app('desktop', 'macos');

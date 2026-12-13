@@ -282,7 +282,7 @@ public final class ActionCenter: ObservableObject {
             }
           }
         } else if command.program == "stim", let platform = command.arguments.first,
-          ["ios", "android", "macos", "web"].contains(platform)
+          ["ios", "android", "macos", "windows", "web"].contains(platform)
         {
           Task {
             do {

@@ -157,6 +157,7 @@ struct DeviceViewerToolbar: View {
     case .remote(let d): return d.backend == "eas" ? "EAS Simulator" : "Remote device"
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"
+    case .windows: return "Windows app"
     }
   }
 
@@ -170,7 +171,7 @@ struct DeviceViewerToolbar: View {
 
   @ViewBuilder private var localCommands: some View {
     let busy = actions.active(for: env.path) != nil
-    if device.appStopped || (device.platform == "macos" && !device.isRunning) {
+    if device.appStopped || (device.desktopBuild != nil && !device.isRunning) {
       DeviceRunButton(
         device: device, workspace: env.path, title: "Run", native: true,
         disabled: busy || env.runningBuild(for: device) != nil)
@@ -180,7 +181,7 @@ struct DeviceViewerToolbar: View {
       remoteStop(busy: busy)
     } else if case .web(let browser) = device {
       webControls(browser, busy: busy)
-    } else if case .macos = device {
+    } else if device.desktopBuild != nil {
       DeviceTileMenu(
         device: device, owner: owner, workspace: env.path, building: env.runningBuild(for: device) != nil, choice: windowChoice,
         openBuildLogs: nil)
