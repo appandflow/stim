@@ -502,12 +502,15 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
       delete baseEnv[key];
     }
     const checkScript = join(scripts, 'docker-check.mjs');
+    const failOnceMarker = join(home, 'fail-once');
+    writeFileSync(failOnceMarker, '1');
     writeFileSync(
       checkScript,
       [
-        "import { writeFileSync } from 'node:fs';",
+        "import { existsSync, rmSync, writeFileSync } from 'node:fs';",
         'const [mode, expectedHost, expectedContext, expectedConfig, marker] = process.argv.slice(2);',
         "if (mode === 'fail') { console.error('daemon unreachable'); process.exit(1); }",
+        `if (mode === 'fail-once' && existsSync(${JSON.stringify(failOnceMarker)})) { rmSync(${JSON.stringify(failOnceMarker)}); console.error('transient failure'); process.exit(1); }`,
         'const actual = JSON.stringify({ host: process.env.DOCKER_HOST ?? "", context: process.env.DOCKER_CONTEXT ?? "", config: process.env.DOCKER_CONFIG ?? "" });',
         'const expected = JSON.stringify({ host: expectedHost, context: expectedContext, config: expectedConfig });',
         'if (actual !== expected) { console.error(`bad env: ${actual} !== ${expected}`); process.exit(1); }',
@@ -527,6 +530,7 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
     const teardownMarker = join(home, 'teardown-docker-env');
     const overrideMarker = join(home, 'override-docker-env');
     const fileStopMarker = join(home, 'file-stop-docker-env');
+    const byHandMarker = join(home, 'by-hand-docker-env');
     writeFileSync(join(root, '.env.docker'), `DOCKER_HOST=${envFileHost}\n`);
     declare({
       db: {
@@ -541,6 +545,12 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
         start: run('start'),
         stop: [process.execPath, stopScript, envFileHost, '', dockerConfig, fileStopMarker],
         teardown: [process.execPath, checkScript, 'fail', envFileHost, '', dockerConfig],
+      },
+      manual: {
+        ports: { 'manual-pg': 'DB_PORT' },
+        start: run('start'),
+        stop: run('stop'),
+        teardown: [process.execPath, checkScript, 'fail-once', dockerHost, '', dockerConfig, byHandMarker],
       },
       declared: {
         ports: { 'dec-pg': 'DB_PORT' },
@@ -615,7 +625,29 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
       message = String(error);
     }
     expect(message).toContain(`DOCKER_CONFIG='${dockerConfig}'`);
+    expect(message).toContain('-u DOCKER_CONTEXT');
     expect(message).not.toContain(`DOCKER_HOST=${dockerHost}`);
+    await teardownServices(root, { force: true, operation: conflictingOp });
+
+    expect(await startServices(root, 'manual', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'manual', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    let manualHint = '';
+    try {
+      await teardownServices(root, { operation: conflictingOp });
+    } catch (error) {
+      manualHint = String(error);
+    }
+    const manualCmd = /run by hand in [^:]+: (.+)/.exec(manualHint)?.[1];
+    expect(manualCmd).toBeDefined();
+    execFileSync('/bin/sh', ['-c', manualCmd ?? ''], { cwd: root, env: conflictingOp.env });
+    expect(JSON.parse(readFileSync(byHandMarker, 'utf8'))).toEqual({
+      host: dockerHost,
+      context: '',
+      config: dockerConfig,
+    });
     await teardownServices(root, { force: true, operation: conflictingOp });
   });
 

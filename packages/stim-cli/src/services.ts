@@ -627,12 +627,13 @@ async function spawnProcess(root: string, name: string, record: ServiceRecord, o
     ...record.env,
     ...(record.path ? { PATH: record.path } : {}),
   };
+  const omitEnv = record.callerEnv ? CAPTURED_CALLER_ENV.filter((key) => !(key in env)) : [];
   const file = getExecutor().findExecutable(program, { cwd: record.cwd, env });
   if (!file) throw new Error(`${program} is not on PATH`);
   mkdirSync(workspaceLogsDir(root), { recursive: true });
   const pid =
     process.platform === 'win32'
-      ? startWindows(file, args, record.cwd, env, root, name)
+      ? startWindows(file, args, record.cwd, env, root, name, omitEnv)
       : startDetached(file, args, record.cwd, env, root, name);
   if (pid === undefined) throw new Error(`${record.start.join(' ')} did not start`);
   const identity = captureProcessIdentity(pid);
@@ -671,6 +672,7 @@ function startWindows(
   env: NodeJS.ProcessEnv,
   root: string,
   name: string,
+  omitEnv: readonly string[],
 ): number | undefined {
   const launcher = windowsDetachedLaunchArgs({
     file,
@@ -688,6 +690,7 @@ function startWindows(
       getExecutor().runFile(launcher.file, launcher.args, {
         cwd,
         env: { ...definedEnv, ...launcher.env },
+        ...(omitEnv.length ? { omitEnv } : {}),
         timeoutMs: 30_000,
       }),
     );
@@ -789,8 +792,12 @@ function byHand(record: ServiceRecord, argv: readonly string[], cwd: string, env
   const caller = Object.fromEntries(
     Object.entries(record.callerEnv ?? {}).filter(([key]) => !(key in fileEnv) && !(key in record.env)),
   );
+  const omitted = record.callerEnv
+    ? CAPTURED_CALLER_ENV.filter((key) => !(key in caller) && !(key in fileEnv) && !(key in record.env))
+    : [];
   const env = Object.entries({ ...caller, ...record.env }).map(([key, value]) => `${key}=${shellQuoted(value)}`);
-  return `run by hand in ${cwd}${envFile ? ` with the variables of ${envFile}` : ''}: ${[...env, ...argv.map(shellQuoted)].join(' ')}`;
+  const prefix = omitted.length ? ['env', ...omitted.flatMap((key) => ['-u', key])] : [];
+  return `run by hand in ${cwd}${envFile ? ` with the variables of ${envFile}` : ''}: ${[...prefix, ...env, ...argv.map(shellQuoted)].join(' ')}`;
 }
 
 /** Runs `argv` as one of the service's commands, then checks that its ports closed. */
