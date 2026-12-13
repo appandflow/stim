@@ -10,12 +10,20 @@
 ## `stim linux` mirrors the owned desktop app supervisor model
 
 `stim linux` builds, stages, and launches a native Linux desktop application
-(Cargo, Meson, CMake, or an explicit `linux.buildCommand` + `linux.executable`)
-inside the workspace's `$STIM_HOME` runtime directory (`linux/app/`). Staging
-copies the executable and sibling shared libraries or runtime files (`.so`,
-`.so.*`, `.gresource`, `.pak`, `.dat`, `.json`, `assets/`, `resources/`,
-`share/`, `locales/`) out of the project's build output directory while
-enforcing canonical containment inside the project root.
+using either automatic project discovery (Cargo, Meson, or CMake, optionally
+narrowed with `linux.product`) or an explicit `linux.buildCommand` +
+`linux.executable` pair for custom layouts (`linux.executable` without
+`linux.buildCommand` is refused). Inferred Cargo builds pass
+`--message-format=json-render-diagnostics` and verify Cargo's emitted
+`compiler-artifact` executable path against the planned binary before staging.
+Inferred CMake and Meson builds refresh their build graph on every run
+(`cmake -S/-B` and `meson setup` or `meson setup --reconfigure`) before
+compiling. Staging copies the executable and sibling shared libraries or runtime
+files (`.so`, `.so.*`, `.gresource`, `.pak`, `.dat`, `.json`, `assets/`,
+`resources/`, `share/`, `locales/`) into the workspace's `$STIM_HOME` runtime
+directory (`linux/app/`) while enforcing canonical containment inside the
+configuration build directory for inferred builds and inside the project root
+for custom builds.
 
 Like `stim macos` (LLP 0017) and `stim windows` (LLP 0036), `stim linux`
 launches the staged executable through a per-workspace supervisor (`linux-run`)

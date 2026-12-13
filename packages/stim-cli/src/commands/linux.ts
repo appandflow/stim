@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES, type StimContext } from '@stim-cli/core';
 import { validHostedAppArguments, type LinuxAppRecord, type LinuxBuild } from '@stim-cli/core/state';
@@ -22,9 +22,11 @@ import { getExecutor } from '../exec.ts';
 import {
   crossesGitBoundary,
   linuxConfigurationLabel,
+  parseCargoJsonMessage,
   resolveLinuxAppPlan,
   resolveLinuxConfiguration,
   stageLinuxApp,
+  verifyCargoBuiltExecutable,
   type LinuxAppPlan,
 } from '../integrations/linux-project.ts';
 import { enforcePhase1LinuxBuildPlacement, planLinux, refuseLinuxDeviceBackend } from '../linux/plan.ts';
@@ -107,6 +109,7 @@ async function runBuildStep(
   command: string[],
   logFile: string,
   note: (line: string) => void,
+  onStdoutLine?: (line: string) => boolean | void,
 ): Promise<void> {
   return withDrainingCancellation(context, signal, async () => {
     const writer = createNdjsonWriter(logFile, { maxBytes: LOG_ROTATE_BYTES });
@@ -154,7 +157,11 @@ async function runBuildStep(
     let drained = false;
     try {
       if (child.stdout)
-        logLines(child.stdout, (line) => writer.write({ src: 'build', platform: 'linux', level: 'info', msg: line }));
+        logLines(child.stdout, (line) => {
+          if (!onStdoutLine || onStdoutLine(line) !== false) {
+            writer.write({ src: 'build', platform: 'linux', level: 'info', msg: line });
+          }
+        });
       if (child.stderr)
         logLines(child.stderr, (line) => writer.write({ src: 'build', platform: 'linux', level: 'warn', msg: line }));
       const code = await new Promise<number | null>((resolve, reject) => {
@@ -238,14 +245,33 @@ async function buildAndStageLinuxApp({
       out: note,
       waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
     });
-    if (plan.configureCommand && (!plan.configureReadyFile || !existsSync(plan.configureReadyFile))) {
+    if (plan.configureCommand) {
       note(phaseLine('Configuring', `${plan.product} (${configLabel})`));
       await runBuildStep(context, signal, root, plan.configureCommand, buildLogFile, note);
     }
     note(phaseLine('Building', `${plan.product} (${configLabel})`));
     progress.step('compile');
-    await runBuildStep(context, signal, root, plan.buildCommand, buildLogFile, note);
-    const stagedExe = stageLinuxApp(root, plan.executable, appDir);
+    if (plan.kind === 'cargo' && plan.cargoTarget) {
+      const cargoMessages: Record<string, unknown>[] = [];
+      await runBuildStep(
+        context,
+        signal,
+        root,
+        [...plan.buildCommand, '--message-format=json-render-diagnostics'],
+        buildLogFile,
+        note,
+        (line) => {
+          const parsed = parseCargoJsonMessage(line);
+          if (!parsed) return true;
+          cargoMessages.push(parsed);
+          return false;
+        },
+      );
+      verifyCargoBuiltExecutable(root, plan.cargoTarget, plan.executable, cargoMessages);
+    } else {
+      await runBuildStep(context, signal, root, plan.buildCommand, buildLogFile, note);
+    }
+    const stagedExe = stageLinuxApp(root, plan.executable, appDir, plan.containmentDir);
     const durationMs = Date.now() - buildStart;
     record.executable = stagedExe;
     record.build = {

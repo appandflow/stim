@@ -661,7 +661,8 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
   linux.buildCommand    explicit build command string for stim linux when not
                         using auto-detected Cargo, Meson, or CMake defaults
   linux.executable      path relative to the project root of the built Linux
-                        executable staged by stim linux
+                        executable staged by stim linux; requires
+                        linux.buildCommand
   linux.arguments       string array passed directly to the Linux executable
   linux.remote          where stim linux launches the app, with the words of
                         macos.remote ("local", "auto", "remote", "remote-only",

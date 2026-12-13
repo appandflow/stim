@@ -1,4 +1,15 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
@@ -19,15 +30,21 @@ export function linuxConfigurationLabel(configuration: LinuxBuildConfiguration):
   return configuration === 'release' ? 'Release' : 'Debug';
 }
 
+export interface CargoTargetSpec {
+  packageName: string;
+  binaryName: string;
+}
+
 export interface LinuxAppPlan {
   product: string;
   configuration: LinuxBuildConfiguration;
   configureCommand?: string[];
-  configureReadyFile?: string;
   buildCommand: string[];
   executable: string;
   arguments: string[];
   kind: 'custom' | 'cargo' | 'meson' | 'cmake';
+  cargoTarget?: CargoTargetSpec;
+  containmentDir?: string;
 }
 
 function splitCommandLine(command: string): string[] {
@@ -83,33 +100,21 @@ function assertCanonicalInsideRoot(canonicalRoot: string, targetPath: string, la
 
 function assertInsideRoot(root: string, candidate: string, label: string): string {
   const canonicalRoot = realpathSync(root);
-  const resolved = isAbsolute(candidate) ? candidate : join(canonicalRoot, candidate);
-  const diff = relative(canonicalRoot, resolved);
-  if (!diff || diff === '..' || diff.startsWith(`..${sep}`) || isAbsolute(diff)) {
+  const resolved = isAbsolute(candidate) ? resolve(candidate) : resolve(canonicalRoot, candidate);
+  if (!isInsideDirectory(canonicalRoot, resolved)) {
     throw Object.assign(new Error(`${label} must stay inside the project root.`), {
       code: 'STIM_BAD_ARG',
       remedy: `Set ${label} to a path inside the project root.`,
     });
   }
-  let probe = resolved;
-  while (probe !== canonicalRoot && !existsSync(probe)) {
-    const parent = dirname(probe);
-    if (parent === probe) break;
-    probe = parent;
-  }
-  if (probe !== canonicalRoot && existsSync(probe)) {
-    assertCanonicalInsideRoot(canonicalRoot, probe, label);
+  const canonicalTarget = canonicalizeExistingPrefix(resolved);
+  if (!isInsideDirectory(canonicalRoot, canonicalTarget)) {
+    throw Object.assign(new Error(`${label} resolves outside the project root.`), {
+      code: 'STIM_BAD_ARG',
+      remedy: `Ensure ${label} and its runtime files stay inside the project root.`,
+    });
   }
   return resolved;
-}
-
-function sameDirectory(a: string, b: string): boolean {
-  if (a === b) return true;
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return false;
-  }
 }
 
 function isInsideDirectory(parent: string, candidate: string): boolean {
@@ -126,25 +131,35 @@ function canonicalDir(dir: string): string {
 }
 
 function canonicalizeExistingPrefix(targetPath: string): string {
-  const resolved = resolve(targetPath);
-  let probe = resolved;
-  const suffix: string[] = [];
-  while (!existsSync(probe)) {
-    const parent = dirname(probe);
-    if (parent === probe) return resolved;
-    suffix.unshift(basename(probe));
-    probe = parent;
+  let current = resolve(targetPath);
+  for (let hops = 0; hops < 40; hops += 1) {
+    let probe = current;
+    const suffix: string[] = [];
+    let redirected = false;
+    while (!existsSync(probe)) {
+      try {
+        if (lstatSync(probe).isSymbolicLink()) {
+          current = resolve(dirname(probe), readlinkSync(probe), ...suffix);
+          redirected = true;
+          break;
+        }
+      } catch {}
+      const parent = dirname(probe);
+      if (parent === probe) return current;
+      suffix.unshift(basename(probe));
+      probe = parent;
+    }
+    if (redirected) continue;
+    try {
+      return join(realpathSync(probe), ...suffix);
+    } catch {
+      return current;
+    }
   }
-  try {
-    return join(realpathSync(probe), ...suffix);
-  } catch {
-    return resolved;
-  }
-}
-
-function sameOrEqualPath(a: string, b: string): boolean {
-  if (a === b || sameDirectory(a, b)) return true;
-  return relative(canonicalizeExistingPrefix(a), canonicalizeExistingPrefix(b)) === '';
+  throw Object.assign(new Error(`Too many symbolic links while resolving ${targetPath}.`), {
+    code: 'STIM_BAD_ARG',
+    remedy: 'Remove circular symbolic links in the project build path.',
+  });
 }
 
 export function crossesGitBoundary(ancestor: string, start: string): boolean {
@@ -212,21 +227,10 @@ function parseTomlStringAssignment(line: string): [string, string] | null {
   return [match[1], match[2] ?? match[3] ?? ''];
 }
 
-function extractTomlStrings(text: string): string[] {
-  const values: string[] = [];
-  const re = /"((?:\\.|[^"\\])*)"|'([^']*)'/g;
-  for (const match of text.matchAll(re)) {
-    const value = match[1] ?? match[2];
-    if (value !== undefined) values.push(value);
-  }
-  return values;
-}
-
 interface CargoBinaryInfo {
   packageName: string;
   defaultRun: string | null;
   binaries: string[];
-  hasExplicitBins: boolean;
 }
 
 function findCargoBinary(root: string): CargoBinaryInfo | null {
@@ -295,7 +299,7 @@ function findCargoBinary(root: string): CargoBinaryInfo | null {
   }
   const list = [...binaries].toSorted();
   if (!list.length) return null;
-  return { packageName, defaultRun, binaries: list, hasExplicitBins: binTables.length > 0 };
+  return { packageName, defaultRun, binaries: list };
 }
 
 function selectCargoBinary(cargo: CargoBinaryInfo, productSetting: string): string {
@@ -305,160 +309,17 @@ function selectCargoBinary(cargo: CargoBinaryInfo, productSetting: string): stri
   if (cargo.binaries.length === 1 && sole !== undefined) return sole;
   throw Object.assign(
     new Error(
-      `Cargo.toml defines multiple binary targets (${cargo.binaries.join(', ')}). Set default-run in Cargo.toml, or set linux.product or linux.executable in .stim.json.`,
+      `Cargo.toml defines multiple binary targets (${cargo.binaries.join(', ')}). Set default-run in Cargo.toml, set linux.product, or set linux.buildCommand and linux.executable in .stim.json.`,
     ),
     {
       code: 'STIM_BAD_ARG',
-      remedy: 'Set default-run in Cargo.toml, or set linux.executable and linux.buildCommand in .stim.json.',
+      remedy:
+        'Set default-run in Cargo.toml, set linux.product, or set linux.buildCommand and linux.executable in .stim.json.',
     },
   );
 }
 
-interface CargoWorkspaceManifest {
-  hasWorkspace: boolean;
-  members: string[];
-  exclude: string[];
-}
-
-function parseCargoWorkspaceManifest(root: string): CargoWorkspaceManifest {
-  const cargoToml = join(root, 'Cargo.toml');
-  if (!existsSync(cargoToml)) return { hasWorkspace: false, members: [], exclude: [] };
-  let text: string;
-  try {
-    text = readFileSync(cargoToml, 'utf8');
-  } catch {
-    return { hasWorkspace: false, members: [], exclude: [] };
-  }
-  let hasWorkspace = false;
-  let inWorkspace = false;
-  let collecting: { key: 'members' | 'exclude'; buffer: string } | null = null;
-  const members: string[] = [];
-  const exclude: string[] = [];
-
-  const flush = (key: 'members' | 'exclude', buffer: string) => {
-    const closeIdx = buffer.indexOf(']');
-    const slice = closeIdx >= 0 ? buffer.slice(0, closeIdx) : buffer;
-    const target = key === 'members' ? members : exclude;
-    target.push(...extractTomlStrings(slice));
-  };
-
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = stripHashComment(rawLine).trim();
-    if (!line) continue;
-    if (collecting) {
-      collecting.buffer += `\n${line}`;
-      if (line.includes(']')) {
-        flush(collecting.key, collecting.buffer);
-        collecting = null;
-      }
-      continue;
-    }
-    const arrayHeader = /^\[\[\s*([^\]]+)\s*\]\]$/.exec(line);
-    if (arrayHeader) {
-      inWorkspace = false;
-      continue;
-    }
-    const tableHeader = /^\[\s*([^\]]+)\s*\]$/.exec(line);
-    if (tableHeader) {
-      const name = tableHeader[1]?.trim();
-      inWorkspace = name === 'workspace';
-      if (inWorkspace) hasWorkspace = true;
-      continue;
-    }
-    if (!inWorkspace) continue;
-    const arrMatch = /^(members|exclude)\s*=\s*\[(.*)$/.exec(line);
-    if (arrMatch?.[1] && arrMatch[2] !== undefined) {
-      const key = arrMatch[1] === 'members' ? 'members' : 'exclude';
-      if (arrMatch[2].includes(']')) {
-        flush(key, arrMatch[2]);
-      } else {
-        collecting = { key, buffer: arrMatch[2] };
-      }
-    }
-  }
-  return { hasWorkspace, members, exclude };
-}
-
-function expandCargoMemberPattern(canonicalRoot: string, pattern: string): string[] {
-  const normalized = pattern.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
-  if (!normalized || normalized === '.') return [canonicalRoot];
-  if (isAbsolute(normalized) || normalized.startsWith('/')) return [];
-  const segments = normalized.split('/').filter(Boolean);
-  if (segments.some((seg) => seg === '..')) return [];
-
-  let dirs: string[] = [canonicalRoot];
-  for (const seg of segments) {
-    const next: string[] = [];
-    for (const dir of dirs) {
-      if (seg.includes('*')) {
-        const escaped = seg.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-        const re = new RegExp(`^${escaped}$`);
-        try {
-          for (const entry of readdirSync(dir, { withFileTypes: true })) {
-            if (!entry.isDirectory() || entry.name.startsWith('.') || !re.test(entry.name)) continue;
-            const child = containedSubdir(canonicalRoot, relative(canonicalRoot, join(dir, entry.name)));
-            if (child) next.push(child);
-          }
-        } catch {}
-      } else {
-        const child = containedSubdir(canonicalRoot, relative(canonicalRoot, join(dir, seg)));
-        if (child) next.push(child);
-      }
-    }
-    dirs = next;
-    if (!dirs.length) break;
-  }
-  return dirs;
-}
-
-interface CargoWorkspaceTarget {
-  packageName: string;
-  binaryName: string;
-  hasExplicitBins: boolean;
-  binaryCount: number;
-}
-
-function findCargoWorkspaceBinaries(canonicalRoot: string): {
-  isWorkspace: boolean;
-  targets: CargoWorkspaceTarget[];
-} {
-  const manifest = parseCargoWorkspaceManifest(canonicalRoot);
-  const dirs = new Set<string>();
-  const rootCargo = findCargoBinary(canonicalRoot);
-  if (rootCargo) dirs.add(canonicalRoot);
-
-  if (manifest.hasWorkspace) {
-    const excluded = manifest.exclude.flatMap((pat) => expandCargoMemberPattern(canonicalRoot, pat));
-    const isExcluded = (dir: string) => excluded.some((ex) => ex === dir || isInsideDirectory(ex, dir));
-    for (const pat of manifest.members) {
-      for (const dir of expandCargoMemberPattern(canonicalRoot, pat)) {
-        if (!isExcluded(dir)) dirs.add(dir);
-      }
-    }
-  }
-
-  const targets: CargoWorkspaceTarget[] = [];
-  const seen = new Set<string>();
-  for (const dir of [...dirs].toSorted()) {
-    const info = dir === canonicalRoot ? rootCargo : findCargoBinary(dir);
-    if (!info) continue;
-    for (const binaryName of info.binaries) {
-      const key = `${info.packageName}\0${binaryName}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      targets.push({
-        packageName: info.packageName,
-        binaryName,
-        hasExplicitBins: info.hasExplicitBins,
-        binaryCount: info.binaries.length,
-      });
-    }
-  }
-  return { isWorkspace: manifest.hasWorkspace, targets };
-}
-
 interface CargoBuildConfig {
-  targetDir: string | null;
   target: string | null;
   unsupportedTargetReason: string | null;
 }
@@ -718,15 +579,14 @@ function parseCargoTargetValue(rhs: string): {
   return { target: value, unsupportedTargetReason: null, collecting: null };
 }
 
-function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConfig {
+function parseCargoConfigFile(filePath: string): CargoBuildConfig {
   let text: string;
   try {
     text = readFileSync(filePath, 'utf8');
   } catch {
-    return { targetDir: null, target: null, unsupportedTargetReason: null };
+    return { target: null, unsupportedTargetReason: null };
   }
   let sectionSegments: string[] = [];
-  let targetDir: string | null = null;
   let target: string | null = null;
   let unsupportedTargetReason: string | null = null;
   let collectingTargetArray: string | null = null;
@@ -758,9 +618,6 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
       if (/(?:^|[{,\s])(?:target|"target"|'target')\s*=/.test(rhs)) {
         target = null;
         unsupportedTargetReason = 'Cargo config inline [build] table target setting is unsupported.';
-      } else if (/(?:^|[{,\s])(?:target-dir|"target-dir"|'target-dir')\s*=/.test(rhs)) {
-        target = null;
-        unsupportedTargetReason = 'Cargo config inline [build] table target-dir setting is unsupported.';
       }
       continue;
     }
@@ -769,27 +626,30 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
       target = parsed.target;
       unsupportedTargetReason = parsed.unsupportedTargetReason;
       collectingTargetArray = parsed.collecting;
-      continue;
-    }
-    if (fullPath.length === 2 && fullPath[0] === 'build' && fullPath[1] === 'target-dir') {
-      const value = parseTomlStringValue(rhs);
-      if (value) {
-        targetDir = isAbsolute(value)
-          ? canonicalizeExistingPrefix(value)
-          : canonicalizeExistingPrefix(resolve(baseDir, value));
-      }
     }
   }
   if (collectingTargetArray !== null) {
     target = null;
     unsupportedTargetReason = 'Cargo config [build].target uses an unsupported or unparseable value.';
   }
-  return { targetDir, target, unsupportedTargetReason };
+  return { target, unsupportedTargetReason };
+}
+
+function readCargoConfigInDir(configDir: string): CargoBuildConfig | null {
+  // Cargo prioritizes extensionless `config` over `config.toml` when both exist in the same directory.
+  for (const name of ['config', 'config.toml']) {
+    const file = join(configDir, name);
+    try {
+      if (!existsSync(file) || !statSync(file).isFile()) continue;
+    } catch {
+      continue;
+    }
+    return parseCargoConfigFile(file);
+  }
+  return null;
 }
 
 function readCargoBuildConfig(canonicalRoot: string, env: NodeJS.ProcessEnv): CargoBuildConfig {
-  const envTargetDir = env.CARGO_TARGET_DIR?.trim();
-  let targetDir = envTargetDir ? canonicalizeExistingPrefix(resolve(canonicalRoot, envTargetDir)) : null;
   const envTarget = env.CARGO_BUILD_TARGET?.trim();
   let target: string | null = null;
   let unsupportedTargetReason: string | null = null;
@@ -801,17 +661,12 @@ function readCargoBuildConfig(canonicalRoot: string, env: NodeJS.ProcessEnv): Ca
   }
 
   let dir = canonicalRoot;
-  while (!targetDir || !hasTargetSetting) {
-    for (const name of ['config.toml', 'config']) {
-      const file = join(dir, '.cargo', name);
-      if (!existsSync(file)) continue;
-      const cfg = parseCargoConfigFile(file, dir);
-      if (!targetDir && cfg.targetDir) targetDir = cfg.targetDir;
-      if (!hasTargetSetting && (cfg.target !== null || cfg.unsupportedTargetReason !== null)) {
-        target = cfg.target;
-        unsupportedTargetReason = cfg.unsupportedTargetReason;
-        hasTargetSetting = true;
-      }
+  while (!hasTargetSetting) {
+    const cfg = readCargoConfigInDir(join(dir, '.cargo'));
+    if (cfg && (cfg.target !== null || cfg.unsupportedTargetReason !== null)) {
+      target = cfg.target;
+      unsupportedTargetReason = cfg.unsupportedTargetReason;
+      hasTargetSetting = true;
       break;
     }
     const parent = dirname(dir);
@@ -819,101 +674,99 @@ function readCargoBuildConfig(canonicalRoot: string, env: NodeJS.ProcessEnv): Ca
     dir = parent;
   }
   const envCargoHome = env.CARGO_HOME?.trim();
-  if ((!targetDir || !hasTargetSetting) && envCargoHome) {
-    const cargoHome = canonicalizeExistingPrefix(envCargoHome);
-    for (const name of ['config.toml', 'config']) {
-      const file = join(cargoHome, name);
-      if (!existsSync(file)) continue;
-      const cfg = parseCargoConfigFile(file, cargoHome);
-      if (!targetDir && cfg.targetDir) targetDir = cfg.targetDir;
-      if (!hasTargetSetting && (cfg.target !== null || cfg.unsupportedTargetReason !== null)) {
-        target = cfg.target;
-        unsupportedTargetReason = cfg.unsupportedTargetReason;
-        hasTargetSetting = true;
-      }
-      break;
+  const cargoHomeRaw = envCargoHome || (env.HOME?.trim() ? join(env.HOME.trim(), '.cargo') : '');
+  if (!hasTargetSetting && cargoHomeRaw) {
+    const cargoHome = canonicalizeExistingPrefix(cargoHomeRaw);
+    const cfg = readCargoConfigInDir(cargoHome);
+    if (cfg && (cfg.target !== null || cfg.unsupportedTargetReason !== null)) {
+      target = cfg.target;
+      unsupportedTargetReason = cfg.unsupportedTargetReason;
     }
   }
-  return { targetDir, target, unsupportedTargetReason };
+  return { target, unsupportedTargetReason };
 }
 
-function resolveCargoExecutableOverride(
-  canonicalRoot: string,
-  rawExecutable: string,
-  executable: string,
-  configuration: LinuxBuildConfiguration,
-  productSetting: string,
-  env: NodeJS.ProcessEnv,
-): string[] {
-  const label = linuxConfigurationLabel(configuration);
-  const cargoConfig = readCargoBuildConfig(canonicalRoot, env);
-  assertSupportedCargoTarget(cargoConfig);
-  const profileParts = cargoConfig.target ? [cargoConfig.target, configuration] : [configuration];
-  const localTargetDir = join(canonicalRoot, 'target');
-  const localOutDir = join(localTargetDir, ...profileParts);
-  const configuredOutDir = cargoConfig.targetDir ? join(cargoConfig.targetDir, ...profileParts) : null;
-  const exeDir = dirname(executable);
+/** Parses one JSON message line emitted by `cargo build --message-format=json-render-diagnostics`. */
+export function parseCargoJsonMessage(line: string): Record<string, unknown> | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!isJsonObject(parsed) || typeof parsed.reason !== 'string') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
-  let cargoTargetArgs: string[];
-  if (sameOrEqualPath(exeDir, localOutDir)) {
-    cargoTargetArgs = ['--target-dir', localTargetDir];
-  } else if (configuredOutDir !== null && sameOrEqualPath(exeDir, configuredOutDir)) {
-    cargoTargetArgs = [];
-  } else {
+/**
+ * Verifies that Cargo's `compiler-artifact` JSON stream reported exactly one built executable
+ * for the planned package binary and that its canonical path matches `plannedExecutable`.
+ */
+export function verifyCargoBuiltExecutable(
+  root: string,
+  cargoTarget: CargoTargetSpec,
+  plannedExecutable: string,
+  messages: readonly Record<string, unknown>[],
+): string {
+  const canonicalRoot = realpathSync(root);
+  const canonicalManifest = realpathSync(join(canonicalRoot, 'Cargo.toml'));
+  const emittedRaw: string[] = [];
+  const emittedCanonical = new Set<string>();
+  for (const msg of messages) {
+    if (msg.reason !== 'compiler-artifact') continue;
+    if (!isJsonObject(msg.target)) continue;
+    const kinds = msg.target.kind;
+    if (!Array.isArray(kinds) || !kinds.includes('bin')) continue;
+    if (msg.target.name !== cargoTarget.binaryName) continue;
+    if (typeof msg.manifest_path !== 'string') continue;
+    if (canonicalizeExistingPrefix(msg.manifest_path) !== canonicalManifest) continue;
+    if (typeof msg.executable !== 'string' || !msg.executable.trim()) continue;
+    emittedRaw.push(msg.executable);
+    emittedCanonical.add(
+      existsSync(msg.executable) ? realpathSync(msg.executable) : canonicalizeExistingPrefix(msg.executable),
+    );
+  }
+  if (emittedCanonical.size === 0) {
     throw Object.assign(
       new Error(
-        `linux.executable (${rawExecutable}) does not match the Cargo ${label} output directory. Set linux.buildCommand in .stim.json or point linux.executable at the ${configuration} Cargo output.`,
+        `Cargo build did not emit an executable artifact for "${cargoTarget.packageName}" binary "${cargoTarget.binaryName}".`,
       ),
       {
         code: 'STIM_BAD_ARG',
-        remedy: 'Set linux.buildCommand in .stim.json, or match linux.executable to the Cargo configuration output.',
+        remedy:
+          'Check Cargo.toml binary targets or set explicit linux.buildCommand and linux.executable in .stim.json.',
       },
     );
   }
-
-  const { isWorkspace, targets } = findCargoWorkspaceBinaries(canonicalRoot);
-  const exeName = basename(executable);
-  const matches = targets.filter((entry) => entry.binaryName === exeName);
-  if (!matches.length) {
+  if (emittedCanonical.size > 1) {
     throw Object.assign(
       new Error(
-        `linux.executable (${rawExecutable}) does not match a declared Cargo binary target. Set linux.buildCommand in .stim.json or point linux.executable at a declared Cargo binary.`,
+        `Cargo build emitted multiple executable artifacts for "${cargoTarget.binaryName}" (${emittedRaw.join(', ')}).`,
       ),
       {
         code: 'STIM_BAD_ARG',
-        remedy: 'Set linux.buildCommand in .stim.json, or point linux.executable at a declared Cargo binary.',
+        remedy: 'Set explicit linux.buildCommand and linux.executable in .stim.json.',
       },
     );
   }
-  let selected = matches[0];
-  if (matches.length > 1) {
-    const byPackage = productSetting ? matches.filter((entry) => entry.packageName === productSetting) : [];
-    if (byPackage.length === 1 && byPackage[0]) {
-      selected = byPackage[0];
-    } else {
-      throw Object.assign(
-        new Error(
-          `linux.executable (${rawExecutable}) matches multiple Cargo workspace packages (${matches.map((entry) => entry.packageName).join(', ')}). Set linux.buildCommand in .stim.json.`,
-        ),
-        {
-          code: 'STIM_BAD_ARG',
-          remedy: 'Set linux.buildCommand (or linux.product to the package name) in .stim.json.',
-        },
-      );
-    }
+  const [actualCanonical] = emittedCanonical;
+  const plannedCanonical = existsSync(plannedExecutable)
+    ? realpathSync(plannedExecutable)
+    : canonicalizeExistingPrefix(plannedExecutable);
+  if (!actualCanonical || actualCanonical !== plannedCanonical) {
+    throw Object.assign(
+      new Error(
+        `Cargo built "${emittedRaw[0] ?? 'unknown'}" instead of the planned executable "${plannedExecutable}".`,
+      ),
+      {
+        code: 'STIM_BAD_ARG',
+        remedy:
+          'Check Cargo target configuration or set explicit linux.buildCommand and linux.executable in .stim.json.',
+      },
+    );
   }
-  if (!selected) {
-    throw Object.assign(new Error(`Unable to resolve Cargo target for ${rawExecutable}.`), {
-      code: 'STIM_BAD_ARG',
-      remedy: 'Set linux.buildCommand in .stim.json.',
-    });
-  }
-  const selectorArgs = isWorkspace
-    ? ['-p', selected.packageName, '--bin', selected.binaryName]
-    : selected.hasExplicitBins || selected.binaryCount > 1
-      ? ['--bin', selected.binaryName]
-      : [];
-  return ['cargo', 'build', ...cargoTargetArgs, ...(configuration === 'release' ? ['--release'] : []), ...selectorArgs];
+  return actualCanonical;
 }
 
 interface BuildTarget {
@@ -1190,67 +1043,40 @@ function mesonTargetRef(target: { name: string; relDir: string }): string {
   return dir ? `${dir}/${target.name}` : target.name;
 }
 
-function assertExecutableInsideBuildDir(
+function assertInsideBuildDir(
+  canonicalRoot: string,
   buildDir: string,
   executable: string,
-  rawExecutable: string,
-  toolName: 'Meson' | 'CMake',
+  toolName: 'Cargo' | 'Meson' | 'CMake',
   configuration: LinuxBuildConfiguration,
-): void {
-  if (isInsideDirectory(buildDir, executable)) return;
-  const label = linuxConfigurationLabel(configuration);
-  throw Object.assign(
-    new Error(
-      `linux.executable (${rawExecutable}) does not match the ${toolName} ${label} build directory (${join('build', configuration)}). Set linux.buildCommand in .stim.json or point linux.executable inside ${join('build', configuration)}.`,
-    ),
-    {
-      code: 'STIM_BAD_ARG',
-      remedy: `Set linux.buildCommand in .stim.json, or match linux.executable to the ${toolName} configuration output.`,
-    },
-  );
-}
-
-function resolveOverrideBuildTarget(
-  targets: { name: string; relDir: string }[],
-  toolName: 'Meson' | 'CMake',
-  productSetting: string,
-  executable: string,
-  rawExecutable: string,
-  buildDir: string,
-): { name: string; relDir: string } | null {
-  if (targets.length === 0) return null;
-  const relExe = relative(buildDir, executable).replace(/\\/g, '/');
-  const exeName = basename(executable);
-  if (productSetting) {
-    const byProduct = targets.filter(
-      (entry) => entry.name === productSetting || mesonTargetRef(entry) === productSetting,
-    );
-    if (byProduct.length === 1 && byProduct[0]) return byProduct[0];
-    const byProductAndPath = byProduct.filter((entry) => mesonTargetRef(entry) === relExe);
-    if (byProductAndPath.length === 1 && byProductAndPath[0]) return byProductAndPath[0];
+): string {
+  const expectedBuildDir = resolve(buildDir);
+  const canonicalBuildDir = canonicalizeExistingPrefix(expectedBuildDir);
+  const canonicalExe = canonicalizeExistingPrefix(executable);
+  if (
+    canonicalBuildDir !== expectedBuildDir ||
+    !isInsideDirectory(canonicalRoot, canonicalBuildDir) ||
+    !isInsideDirectory(canonicalBuildDir, canonicalExe)
+  ) {
+    const label = linuxConfigurationLabel(configuration);
+    const relBuildDir = relative(canonicalRoot, expectedBuildDir);
     throw Object.assign(
-      new Error(
-        `linux.product (${productSetting}) did not match a unique ${toolName} target (${targets.map((entry) => entry.name).join(', ')}). Set linux.buildCommand in .stim.json.`,
-      ),
+      new Error(`${toolName} ${label} executable resolves outside its configuration build directory (${relBuildDir}).`),
       {
         code: 'STIM_BAD_ARG',
-        remedy: `Set linux.product to a declared ${toolName} target or set linux.buildCommand in .stim.json.`,
+        remedy: `Remove symlinks redirecting ${relBuildDir}, or set explicit linux.buildCommand and linux.executable in .stim.json.`,
       },
     );
   }
-  const byPath = targets.filter((entry) => mesonTargetRef(entry) === relExe);
-  if (byPath.length === 1 && byPath[0]) return byPath[0];
-  const byName = targets.filter((entry) => entry.name === exeName);
-  if (byName.length === 1 && byName[0]) return byName[0];
-  throw Object.assign(
-    new Error(
-      `linux.executable (${rawExecutable}) does not match a unique declared ${toolName} target (${targets.map((entry) => entry.name).join(', ')}). Set linux.product or linux.buildCommand in .stim.json.`,
-    ),
-    {
-      code: 'STIM_BAD_ARG',
-      remedy: `Set linux.product to the ${toolName} target name or set linux.buildCommand in .stim.json.`,
-    },
-  );
+  return executable;
+}
+
+function mesonConfigureCommand(buildDir: string, configuration: LinuxBuildConfiguration): string[] {
+  const initialized =
+    existsSync(join(buildDir, 'meson-private', 'coredata.dat')) || existsSync(join(buildDir, 'build.ninja'));
+  return initialized
+    ? ['meson', 'setup', '--reconfigure', buildDir, `--buildtype=${configuration}`]
+    : ['meson', 'setup', buildDir, `--buildtype=${configuration}`];
 }
 
 export function resolveLinuxAppPlan(
@@ -1267,6 +1093,18 @@ export function resolveLinuxAppPlan(
   const canonicalRoot = realpathSync(root);
 
   if (typeof linux.buildCommand === 'string' || typeof linux.executable === 'string') {
+    if (typeof linux.buildCommand !== 'string') {
+      throw Object.assign(
+        new Error(
+          'linux.executable requires linux.buildCommand in .stim.json. Set both linux.buildCommand and linux.executable for custom layouts, or omit linux.executable to use automatic discovery (optionally with linux.product).',
+        ),
+        {
+          code: 'STIM_BAD_ARG',
+          remedy:
+            'Set both linux.buildCommand and linux.executable in .stim.json, or omit linux.executable to use automatic discovery.',
+        },
+      );
+    }
     if (typeof linux.executable !== 'string' || !linux.executable.trim()) {
       throw Object.assign(
         new Error('Set linux.executable relative to the project root in .stim.json. See stim guide linux.'),
@@ -1278,93 +1116,14 @@ export function resolveLinuxAppPlan(
     }
     const executable = assertInsideRoot(root, linux.executable, 'linux.executable');
     const product = productSetting || basename(executable, extname(executable));
-    if (typeof linux.buildCommand === 'string') {
-      return {
-        product,
-        configuration,
-        buildCommand: splitCommandLine(linux.buildCommand),
-        executable,
-        arguments: args,
-        kind: 'custom',
-      };
-    }
-    if (existsSync(join(canonicalRoot, 'Cargo.toml'))) {
-      const buildCommand = resolveCargoExecutableOverride(
-        canonicalRoot,
-        linux.executable,
-        executable,
-        configuration,
-        productSetting,
-        env,
-      );
-      return {
-        product,
-        configuration,
-        buildCommand,
-        executable,
-        arguments: args,
-        kind: 'custom',
-      };
-    }
-    if (existsSync(join(canonicalRoot, 'meson.build'))) {
-      const buildDir = join(canonicalRoot, 'build', configuration);
-      assertExecutableInsideBuildDir(buildDir, executable, linux.executable, 'Meson', configuration);
-      const mesonTargets = findMesonBinaries(canonicalRoot);
-      const matchedTarget = resolveOverrideBuildTarget(
-        mesonTargets,
-        'Meson',
-        productSetting,
-        executable,
-        linux.executable,
-        buildDir,
-      );
-      const targetArgs = matchedTarget ? [mesonTargetRef(matchedTarget)] : productSetting ? [productSetting] : [];
-      return {
-        product,
-        configuration,
-        configureCommand: ['meson', 'setup', buildDir, `--buildtype=${configuration}`],
-        configureReadyFile: join(buildDir, 'build.ninja'),
-        buildCommand: ['meson', 'compile', '-C', buildDir, ...targetArgs],
-        executable,
-        arguments: args,
-        kind: 'custom',
-      };
-    }
-    if (existsSync(join(canonicalRoot, 'CMakeLists.txt'))) {
-      const buildDir = join(canonicalRoot, 'build', configuration);
-      assertExecutableInsideBuildDir(buildDir, executable, linux.executable, 'CMake', configuration);
-      const cmakeTargets = findCmakeBinaries(canonicalRoot);
-      const matchedTarget = resolveOverrideBuildTarget(
-        cmakeTargets,
-        'CMake',
-        productSetting,
-        executable,
-        linux.executable,
-        buildDir,
-      );
-      const targetArgs = matchedTarget
-        ? ['--target', matchedTarget.name]
-        : productSetting
-          ? ['--target', productSetting]
-          : [];
-      return {
-        product,
-        configuration,
-        configureCommand: ['cmake', '-S', canonicalRoot, '-B', buildDir, `-DCMAKE_BUILD_TYPE=${label}`],
-        configureReadyFile: join(buildDir, 'CMakeCache.txt'),
-        buildCommand: ['cmake', '--build', buildDir, ...targetArgs],
-        executable,
-        arguments: args,
-        kind: 'custom',
-      };
-    }
-    throw Object.assign(
-      new Error('Set linux.buildCommand in .stim.json when no Cargo, Meson, or CMake project is present.'),
-      {
-        code: 'STIM_BAD_ARG',
-        remedy: 'Set linux.buildCommand and linux.executable in .stim.json. See stim guide linux.',
-      },
-    );
+    return {
+      product,
+      configuration,
+      buildCommand: splitCommandLine(linux.buildCommand),
+      executable,
+      arguments: args,
+      kind: 'custom',
+    };
   }
 
   const cargo = findCargoBinary(root);
@@ -1375,7 +1134,14 @@ export function resolveLinuxAppPlan(
     const product = productSetting || binaryName;
     const targetDir = join(canonicalRoot, 'target');
     const profileParts = cargoConfig.target ? [cargoConfig.target, configuration] : [configuration];
-    const executable = assertInsideRoot(root, join(targetDir, ...profileParts, binaryName), 'Linux executable');
+    const outDir = join(targetDir, ...profileParts);
+    const executable = assertInsideBuildDir(
+      canonicalRoot,
+      outDir,
+      assertInsideRoot(root, join(outDir, binaryName), 'Linux executable'),
+      'Cargo',
+      configuration,
+    );
     return {
       product,
       configuration,
@@ -1393,6 +1159,8 @@ export function resolveLinuxAppPlan(
       executable,
       arguments: args,
       kind: 'cargo',
+      cargoTarget: { packageName: cargo.packageName, binaryName },
+      containmentDir: outDir,
     };
   }
 
@@ -1400,16 +1168,22 @@ export function resolveLinuxAppPlan(
   if (mesonTargets.length > 0) {
     const target = selectBuildTarget(mesonTargets, 'Meson', productSetting);
     const buildDir = join(canonicalRoot, 'build', configuration);
-    const executable = assertInsideRoot(root, join(buildDir, target.relDir, target.name), 'Linux executable');
+    const executable = assertInsideBuildDir(
+      canonicalRoot,
+      buildDir,
+      assertInsideRoot(root, join(buildDir, target.relDir, target.name), 'Linux executable'),
+      'Meson',
+      configuration,
+    );
     return {
       product: productSetting || target.name,
       configuration,
-      configureCommand: ['meson', 'setup', buildDir, `--buildtype=${configuration}`],
-      configureReadyFile: join(buildDir, 'build.ninja'),
+      configureCommand: mesonConfigureCommand(buildDir, configuration),
       buildCommand: ['meson', 'compile', '-C', buildDir, mesonTargetRef(target)],
       executable,
       arguments: args,
       kind: 'meson',
+      containmentDir: buildDir,
     };
   }
 
@@ -1419,25 +1193,31 @@ export function resolveLinuxAppPlan(
     if (target.unsupportedBinaryDir !== undefined) {
       throw Object.assign(
         new Error(
-          `CMake target "${target.name}" uses an unsupported add_subdirectory binary directory ("${target.unsupportedBinaryDir}"). Set linux.executable in .stim.json.`,
+          `CMake target "${target.name}" uses an unsupported add_subdirectory binary directory ("${target.unsupportedBinaryDir}"). Set linux.buildCommand and linux.executable in .stim.json.`,
         ),
         {
           code: 'STIM_BAD_ARG',
-          remedy: 'Set linux.executable (and linux.buildCommand if needed) in .stim.json.',
+          remedy: 'Set linux.buildCommand and linux.executable in .stim.json.',
         },
       );
     }
     const buildDir = join(canonicalRoot, 'build', configuration);
-    const executable = assertInsideRoot(root, join(buildDir, target.relDir, target.name), 'Linux executable');
+    const executable = assertInsideBuildDir(
+      canonicalRoot,
+      buildDir,
+      assertInsideRoot(root, join(buildDir, target.relDir, target.name), 'Linux executable'),
+      'CMake',
+      configuration,
+    );
     return {
       product: productSetting || target.name,
       configuration,
       configureCommand: ['cmake', '-S', canonicalRoot, '-B', buildDir, `-DCMAKE_BUILD_TYPE=${label}`],
-      configureReadyFile: join(buildDir, 'CMakeCache.txt'),
       buildCommand: ['cmake', '--build', buildDir, '--target', target.name],
       executable,
       arguments: args,
       kind: 'cmake',
+      containmentDir: buildDir,
     };
   }
 
@@ -1456,16 +1236,51 @@ export function isLinuxSharedLibrary(name: string): boolean {
   return /\.so(\.\d+)*$/i.test(name);
 }
 
+function assertCanonicalInsideContainmentDir(
+  canonicalRoot: string,
+  root: string,
+  containmentDir: string,
+  canonicalExe: string,
+): void {
+  const resolvedContainment = resolve(containmentDir);
+  const expectedContainment = isInsideDirectory(canonicalRoot, resolvedContainment)
+    ? resolvedContainment
+    : isInsideDirectory(resolve(root), resolvedContainment)
+      ? join(canonicalRoot, relative(resolve(root), resolvedContainment))
+      : resolvedContainment;
+  const canonicalContainment = existsSync(expectedContainment)
+    ? realpathSync(expectedContainment)
+    : canonicalizeExistingPrefix(expectedContainment);
+  if (
+    canonicalContainment !== expectedContainment ||
+    !isInsideDirectory(canonicalRoot, canonicalContainment) ||
+    !isInsideDirectory(canonicalContainment, canonicalExe)
+  ) {
+    const relContainment = relative(canonicalRoot, expectedContainment);
+    throw Object.assign(
+      new Error(`Linux executable resolves outside its configuration build directory (${relContainment}).`),
+      {
+        code: 'STIM_BAD_ARG',
+        remedy:
+          'Remove symlinks redirecting the configuration build directory, or set explicit linux.buildCommand and linux.executable in .stim.json.',
+      },
+    );
+  }
+}
+
 /**
  * Copies the built Linux executable and sibling shared libraries / runtime resources into `destDir`
  * so the running app stays isolated from subsequent rebuilds in the project's build output directory.
  */
-export function stageLinuxApp(root: string, builtExecutable: string, destDir: string): string {
+export function stageLinuxApp(root: string, builtExecutable: string, destDir: string, containmentDir?: string): string {
   if (!existsSync(builtExecutable) || !statSync(builtExecutable).isFile()) {
     throw new Error(`Expected built Linux executable at ${builtExecutable}, but it does not exist.`);
   }
   const canonicalRoot = realpathSync(root);
   const canonicalExe = assertCanonicalInsideRoot(canonicalRoot, builtExecutable, 'Linux executable');
+  if (containmentDir !== undefined) {
+    assertCanonicalInsideContainmentDir(canonicalRoot, root, containmentDir, canonicalExe);
+  }
   const sourceDir = dirname(canonicalExe);
   const sourceDiff = relative(canonicalRoot, sourceDir);
   if (sourceDiff === '..' || sourceDiff.startsWith(`..${sep}`) || isAbsolute(sourceDiff)) {

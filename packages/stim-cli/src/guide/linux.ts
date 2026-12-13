@@ -17,12 +17,13 @@ structured logs:
 
 PROJECT DETECTION AND CONFIGURATION
 
-stim linux auto-detects:
+stim linux auto-detects (optionally narrowed with linux.product):
   1. Cargo binary crates (Cargo.toml with src/main.rs or [[bin]]) -> cargo build [--release]
-  2. Meson projects (meson.build with executable(...)) -> meson setup + meson compile
+  2. Meson projects (meson.build with executable(...)) -> meson setup [--reconfigure] + meson compile
   3. CMake projects (CMakeLists.txt with add_executable(...)) -> cmake -S/-B + cmake --build
 
-Or configure any Linux build explicitly in .stim.json:
+Or configure any custom Linux layout explicitly in .stim.json by setting both
+linux.buildCommand and linux.executable together (linux.executable alone is refused):
 
   {
     "linux": {
