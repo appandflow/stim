@@ -1,6 +1,11 @@
 import assert from 'node:assert';
 
-import { findOrphanedOwnedSessions, inspectSessionForTeardown, remoteDaemonFrom } from '../engine/eas-simulator.ts';
+import {
+  findOrphanedOwnedSessions,
+  inspectSessionForTeardown,
+  isDefinitiveMissingSessionError,
+  remoteDaemonFrom,
+} from '../engine/eas-simulator.ts';
 
 describe('stored-session teardown authorization', () => {
   test('authorizes an owned live session', () => {
@@ -114,5 +119,45 @@ describe('findOrphanedOwnedSessions', () => {
     });
     expect(result.orphaned).toEqual([]);
     expect(result.notices.length).toBeGreaterThan(0);
+  });
+});
+
+describe('isDefinitiveMissingSessionError', () => {
+  const sessionId = '00000000-0000-0000-0000-000000000000';
+
+  test.each([
+    [
+      'eas-cli GraphQL EntityNotFoundError for DeviceRunSessionEntity',
+      {
+        stderr: [
+          `Failed to fetch simulator session ${sessionId}`,
+          `Entity Not Found: Entity not found: DeviceRunSessionEntity (id = ${sessionId})`,
+          '    Error: GraphQL request failed.',
+        ].join('\n'),
+      },
+      true,
+    ],
+    ['direct device run session not found message', { message: `Device run session ${sessionId} not found` }, true],
+    ['simulator session does not exist message', { stderr: `Simulator session ${sessionId} does not exist` }, true],
+    [
+      'different session id in EntityNotFoundError',
+      {
+        stderr:
+          'Entity Not Found: Entity not found: DeviceRunSessionEntity (id = 11111111-1111-1111-1111-111111111111)',
+      },
+      false,
+    ],
+    [
+      'different entity type with matching id',
+      { stderr: `Entity Not Found: Entity not found: ProjectEntity (id = ${sessionId})` },
+      false,
+    ],
+    [
+      'unrelated failure naming the session id',
+      { stderr: `Failed to fetch simulator session ${sessionId}\nError: 503 Service Unavailable` },
+      false,
+    ],
+  ])('%s -> %s', (_label, error, expected) => {
+    expect(isDefinitiveMissingSessionError(error, sessionId)).toBe(expected);
   });
 });
