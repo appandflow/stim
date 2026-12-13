@@ -185,6 +185,8 @@ private func workTitle(_ kind: RemoteWorkKind, workspaceTitle: String) -> String
 }
 
 extension DeviceRef {
+  // Xcode 26.3 Swift 6 -O SIL optimizer hits an ownership assertion when inlining DeviceRef switches over HostedIos.
+  @inline(never)
   var hostedSession: String? {
     switch self {
     case .ios(_, let d): return d.host.map { "ios:\($0.machine):\($0.session)" }

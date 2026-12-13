@@ -26,11 +26,15 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     }
   }
 
+  // Xcode 26.3 Swift 6 -O SIL optimizer hits an ownership assertion when inlining DeviceRef switches over HostedIos.
+  @inline(never)
   public var hostedIos: HostedIos? {
     if case .ios(_, let d) = self { return d.host }
     return nil
   }
 
+  // Xcode 26.3 Swift 6 -O SIL optimizer hits an ownership assertion when inlining DeviceRef switches over HostedIos.
+  @inline(never)
   public var hostedMachine: String? {
     switch self {
     case .ios(_, let d): return d.host?.machine
