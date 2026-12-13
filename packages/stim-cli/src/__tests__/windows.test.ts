@@ -438,7 +438,7 @@ describe('stageWindowsApp', () => {
 });
 
 describe('planWindows and runWindows refusals', () => {
-  test('planWindows resolves cross-platform plan and refuses mandatory remote-only builds', async () => {
+  test('planWindows resolves cross-platform plan and preserves mandatory remote-only builds', async () => {
     writeFileSync(
       join(root, '.stim.json'),
       JSON.stringify({
@@ -464,8 +464,13 @@ describe('planWindows and runWindows refusals', () => {
       remote: null,
     });
 
-    await expect(planWindows(ctx, root, undefined, 'remote-only', 'Debug')).rejects.toThrow(/remote-only never builds/);
-    await expect(runWindows(ctx, root, () => {}, undefined, 'remote-only')).rejects.toThrow(/remote-only never builds/);
+    await expect(planWindows(ctx, root, 'auto', 'remote-only', 'Debug')).resolves.toMatchObject({
+      remote: 'auto',
+      buildMachine: 'remote-only',
+    });
+    await expect(runWindows(ctx, root, () => {}, 'local', 'unlisted')).rejects.toMatchObject({
+      code: 'STIM_OFFLOAD_REFUSED',
+    });
     await expect(runWindows(ctx, root, () => {}, 'eas')).rejects.toThrow(/no eas backend/);
   });
 

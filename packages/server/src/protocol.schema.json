@@ -6520,7 +6520,8 @@
           "enum": [
             "ios",
             "android",
-            "macos"
+            "macos",
+            "windows"
           ]
         },
         "project": {
@@ -6735,6 +6736,9 @@
     "BuildStartParams": {
       "anyOf": [
         {
+          "$ref": "#/$defs/BuildStartWindowsParams"
+        },
+        {
           "$ref": "#/$defs/BuildStartMacosParams"
         },
         {
@@ -6745,6 +6749,345 @@
         }
       ],
       "description": "Builds the synced manifest of `repo`: macOS requires `macos` and a string `fingerprint`; iOS and Android require `configuration`, `scheme`, `runtime`, `packageName`, `isExpo` and `optimizations`; native Gradle requires `platform: 'android'` and `fingerprint: null`, while every other build requires a string `fingerprint`."
+    },
+    "BuildStartWindowsParams": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+        },
+        "project": {
+          "type": "string"
+        },
+        "warmthProject": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "The client's project id (`BuildWarmth.project`); a successful build records it for later offers."
+        },
+        "iosProjectPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprintSources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildFingerprintSource"
+          },
+          "description": "The id and hash of each source of `fingerprint`, so the machine can name the sources its fingerprint differs in.",
+          "maxItems": 20000
+        },
+        "fingerprintSchema": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fingerprintEnv": {
+          "type": "object",
+          "properties": {
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "maxProperties": 20000
+            },
+            "absent": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "maxItems": 20000
+            }
+          },
+          "required": [
+            "set",
+            "absent"
+          ],
+          "additionalProperties": false
+        },
+        "fingerprintNative": {
+          "type": "string",
+          "enum": [
+            "tracked",
+            "generated"
+          ]
+        },
+        "fingerprintLayout": {
+          "type": "object",
+          "properties": {
+            "projectPath": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "gradleRoot": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "module": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "projectPath",
+            "gradleRoot",
+            "module"
+          ],
+          "additionalProperties": false
+        },
+        "fingerprintRuntime": {
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+$"
+            },
+            "evaluator": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "packages": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "maxProperties": 16
+            }
+          },
+          "required": [
+            "node",
+            "evaluator",
+            "packages"
+          ],
+          "additionalProperties": false
+        },
+        "fingerprintInputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "description": "The client's `cache.fingerprintInputs`, relative to `project`; required when `fingerprintSources` holds their row.",
+          "maxItems": 20000
+        },
+        "fingerprintPodspecs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "neutral": {
+                "type": "string"
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "minItems": 1,
+                "maxItems": 1000
+              }
+            },
+            "required": [
+              "neutral",
+              "paths"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Per pod, the podspec whose `Podfile.lock` checksum the client's fingerprint neutralized, with each checkout path replaced by `<stim-checkout>`, and the paths those placeholders replaced, in order.",
+          "maxProperties": 1000,
+          "propertyNames": {
+            "pattern": "^[\\w.+-]{1,256}$"
+          }
+        },
+        "android": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildAndroidOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stimBuild": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compat": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The client's Stim build compatibility version, compared instead of `stimBuild` by a machine that reports one."
+        },
+        "jdk": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}$",
+          "description": "The JDK major the client's Android build ran on; the machine builds on a JDK of that major."
+        },
+        "cacheArtifact": {
+          "type": "boolean"
+        },
+        "podsOnWorker": {
+          "type": "boolean",
+          "description": "The client has no Xcode and left pod install to the machine. When the machine's fingerprint after pod install differs from `fingerprint` only in the iOS Podfile.lock row, it builds under and reports its own instead of refusing."
+        },
+        "reuseArtifact": {
+          "type": "boolean",
+          "description": "With `podsOnWorker`, from a caller that saw `build-reuse-artifact`: the client's cache reads allow the machine to return the development app it retained under its own fingerprint after pod install instead of compiling. A non-Debug request never carries it, because a retained app carries its builder's JS."
+        },
+        "plugin": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "payload": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "checkout": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+                },
+                "sibling": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "sibling"
+              ],
+              "additionalProperties": false
+            },
+            "arch": {
+              "type": "string",
+              "enum": [
+                "arm64",
+                "x86_64",
+                "all"
+              ],
+              "description": "The simulator artifact architecture the plugin builds for; the build gets the request's scheme and configuration with it."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            },
+            "package": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 214
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "integrity": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "pins": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "checkout",
+            "id",
+            "package",
+            "payload",
+            "pins",
+            "version"
+          ],
+          "description": "A project plugin's iOS build: its pins, the payload its build reads, and the checkout layout: the folder name the app builds in when it is at the repository root, and the app's relative path to a second checkout the plugin needs beside it, or null. `fingerprint` is the synced manifest's digest, and no artifact is retained."
+        },
+        "platform": {
+          "type": "string",
+          "const": "windows"
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "configuration": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "release"
+          ]
+        },
+        "windows": {
+          "type": "object",
+          "properties": {
+            "product": {
+              "type": "string"
+            },
+            "buildCommand": {
+              "type": "string"
+            },
+            "executable": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "product"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "configuration",
+        "fingerprint",
+        "platform",
+        "project",
+        "repo",
+        "stimBuild",
+        "windows"
+      ],
+      "additionalProperties": false
     },
     "BuildStartMacosParams": {
       "type": "object",
@@ -8223,6 +8566,9 @@
         },
         {
           "$ref": "#/$defs/HostedMacosDeviceOfferRequest"
+        },
+        {
+          "$ref": "#/$defs/HostedWindowsDeviceOfferRequest"
         }
       ],
       "description": "Platform-specific device selectors: iOS takes deviceType/runtime, Android takes systemImage/deviceProfile, macOS takes none."
@@ -8286,6 +8632,19 @@
       ],
       "additionalProperties": false
     },
+    "HostedWindowsDeviceOfferRequest": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "const": "windows"
+        }
+      },
+      "required": [
+        "platform"
+      ],
+      "additionalProperties": false
+    },
     "HostedDeviceRequest": {
       "anyOf": [
         {
@@ -8296,6 +8655,35 @@
         },
         {
           "$ref": "#/$defs/HostedMacosDeviceRequest"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "platform": {
+              "type": "string",
+              "const": "windows"
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "slot": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+            },
+            "attempt": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            }
+          },
+          "required": [
+            "attempt",
+            "platform",
+            "slot",
+            "workspace"
+          ]
         }
       ],
       "description": "A hosted device reservation; selector fields follow the per-platform exclusivity of  {@link  HostedDeviceOfferRequest } ."
@@ -8418,6 +8806,9 @@
           "pattern": "^[a-zA-Z0-9_-]{1,128}$"
         },
         "bundleId": {
+          "type": "string"
+        },
+        "windowsExecutable": {
           "type": "string"
         },
         "mode": {
@@ -14238,6 +14629,194 @@
             },
             "platform": {
               "type": "string",
+              "const": "windows"
+            },
+            "choice": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/HostedWindowsChoice"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "resources": {
+              "type": "object",
+              "properties": {
+                "cpus": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "loadPerCore": {
+                  "type": "number",
+                  "description": "Five-minute system load divided by available CPU count.",
+                  "minimum": 0
+                },
+                "maxLoadPerCore": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "memoryFreeBytes": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "memoryPressure": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "normal",
+                    "warning",
+                    "critical",
+                    null
+                  ]
+                },
+                "workerDiskFreeBytes": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Available bytes on the Stim home volume, not necessarily the Android AVD volume."
+                },
+                "localDevices": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "unknown": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        }
+                      },
+                      "required": [
+                        "unknown"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "localPlatforms": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/HostedLocalPlatformCounts"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "unknown": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        }
+                      },
+                      "required": [
+                        "unknown"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Local owned simulators and emulators by platform; `localDevices` is their sum. Read by the server, never sent to clients."
+                }
+              },
+              "required": [
+                "cpus",
+                "loadPerCore",
+                "memoryFreeBytes",
+                "memoryPressure",
+                "workerDiskFreeBytes"
+              ],
+              "additionalProperties": false
+            },
+            "declined": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "capacity",
+            "choice",
+            "declined",
+            "platform",
+            "resources"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "capacity": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "available": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "local": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "unknown": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        }
+                      },
+                      "required": [
+                        "unknown"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "running",
+                "max",
+                "available"
+              ],
+              "additionalProperties": false
+            },
+            "platform": {
+              "type": "string",
               "const": "macos"
             },
             "choice": {
@@ -14451,6 +15030,28 @@
         "systemImage",
         "deviceProfile",
         "architecture"
+      ],
+      "additionalProperties": false
+    },
+    "HostedWindowsChoice": {
+      "type": "object",
+      "properties": {
+        "architecture": {
+          "type": "string",
+          "enum": [
+            "x64",
+            "arm64",
+            "ia32"
+          ]
+        },
+        "windowsVersion": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+){1,3}$"
+        }
+      },
+      "required": [
+        "architecture",
+        "windowsVersion"
       ],
       "additionalProperties": false
     },
@@ -14875,6 +15476,136 @@
             "state",
             "workspace"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "client": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/HostedDevicePhase"
+            },
+            "device": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/HostedWindowsState"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "consolePort": {
+              "type": "integer",
+              "minimum": 5554,
+              "maximum": 5584,
+              "multipleOf": 2
+            },
+            "appSlot": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "parked": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            "stoppedAt": {
+              "type": "string",
+              "description": "When the session last became `stopped`; stim-server removes the session's home a grace period later."
+            },
+            "clientAbsentMs": {
+              "type": "number",
+              "description": "Milliseconds this server ran with no connection from the session's client since it was last connected."
+            },
+            "idleStop": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "description": "Set when stim-server stopped this session because its client was gone for maintenance.idleStopHours."
+            },
+            "notice": {
+              "type": "string"
+            },
+            "appAttempt": {
+              "type": "string"
+            },
+            "agent": {
+              "$ref": "#/$defs/HostedAgentGrant"
+            },
+            "metroPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "clientMetroPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "reverses": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "platform": {
+              "type": "string",
+              "const": "windows"
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "slot": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+            },
+            "attempt": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            }
+          },
+          "required": [
+            "appSlot",
+            "attempt",
+            "client",
+            "createdAt",
+            "device",
+            "id",
+            "platform",
+            "slot",
+            "state",
+            "workspace"
+          ]
         }
       ]
     },
@@ -14898,6 +15629,9 @@
         },
         {
           "$ref": "#/$defs/HostedMacosDevice"
+        },
+        {
+          "$ref": "#/$defs/HostedWindowsState"
         }
       ]
     },
@@ -15008,6 +15742,34 @@
       "additionalProperties": false,
       "description": "A ready hosted macOS session's identity: the host it runs on and the app slot reserved for it."
     },
+    "HostedWindowsState": {
+      "type": "object",
+      "properties": {
+        "architecture": {
+          "type": "string",
+          "enum": [
+            "x64",
+            "arm64",
+            "ia32"
+          ]
+        },
+        "windowsVersion": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+){1,3}$"
+        },
+        "appSlot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "required": [
+        "appSlot",
+        "architecture",
+        "windowsVersion"
+      ],
+      "additionalProperties": false
+    },
     "HostedAgentGrant": {
       "anyOf": [
         {
@@ -15066,6 +15828,9 @@
           "pattern": "^[a-zA-Z0-9_-]{1,128}$"
         },
         "bundleId": {
+          "type": "string"
+        },
+        "windowsExecutable": {
           "type": "string"
         },
         "mode": {
@@ -15564,7 +16329,8 @@
       "enum": [
         "ios",
         "android",
-        "macos"
+        "macos",
+        "windows"
       ]
     },
     "HostedSessionStopResult": {

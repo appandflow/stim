@@ -723,6 +723,17 @@
 [*] interface HostedMacosDeviceOfferRequest { @@1 runtime?: never;
 [*] interface HostedMacosDeviceOfferRequest { @@1 systemImage?: never;
 [*] interface HostedMacosDeviceRequest extends HostedDeviceRequestBase, HostedMacosDeviceOfferRequest {}
+[*] interface HostedWindowsChoice {
+[*] interface HostedWindowsChoice { @@1 architecture: "x64" | "arm64" | "ia32";
+[*] interface HostedWindowsChoice { @@1 windowsVersion: string;
+[*] interface HostedWindowsDeviceOfferRequest {
+[*] interface HostedWindowsDeviceOfferRequest { @@1 deviceProfile?: never;
+[*] interface HostedWindowsDeviceOfferRequest { @@1 deviceType?: never;
+[*] interface HostedWindowsDeviceOfferRequest { @@1 platform: "windows";
+[*] interface HostedWindowsDeviceOfferRequest { @@1 runtime?: never;
+[*] interface HostedWindowsDeviceOfferRequest { @@1 systemImage?: never;
+[*] interface HostedWindowsState extends HostedWindowsChoice {
+[*] interface HostedWindowsState extends HostedWindowsChoice { @@1 appSlot: number;
 [*] interface Inspection {
 [*] interface Inspection { @@1 findings: Finding[];
 [*] interface Inspection { @@1 machines: MachineReport[];
@@ -1707,9 +1718,9 @@
 [*] type HostedAndroidStatus = { @@2 api: number;
 [*] type HostedAndroidStatus = { @@2 name: string;
 [*] type HostedAndroidStatus = { @@2 systemImage: string;
-[*] type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice;
+[*] type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice | HostedWindowsState;
 [*] type HostedDevicePhase = "preparing" | "ready" | "stopping" | "stopped" | "unknown";
-[*] type HostedDeviceRequest = HostedIosDeviceRequest | HostedAndroidDeviceRequest | HostedMacosDeviceRequest;
+[*] type HostedDeviceRequest = HostedIosDeviceRequest | HostedAndroidDeviceRequest | HostedMacosDeviceRequest | (HostedDeviceRequestBase & HostedWindowsDeviceOfferRequest);
 [*] type HostedDeviceSession = HostedDeviceRequest & HostedDeviceSessionFields;
 [*] type HostedIosStatus = {
 [*] type HostedIosStatus = { @@1 agent: HostedAgentAccess;

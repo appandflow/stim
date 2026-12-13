@@ -372,6 +372,16 @@ function applyDesktopAppStates(
   }
 }
 
+async function readWindowsAppState(path: string): Promise<ReturnType<typeof windowsAppState>> {
+  const windowsRecord = readWindowsRecord(path);
+  if (windowsRecord?.host && windowsRecord.hostLaunched) {
+    const { probeHostedSession } = await import('./device-host/hosted-client.ts');
+    const result = await probeHostedSession({ ...windowsRecord.host, platform: 'windows' });
+    windowsRecord.hostLaunched = result.state === 'ready' ? true : result.state === 'stopped' ? false : 'unverified';
+  }
+  return windowsAppState(windowsRecord);
+}
+
 async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: string): Promise<StatusSnapshot> {
   const cfg = loadConfig();
   const projects = Object.entries(cfg?.projects || {});
@@ -468,7 +478,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     const web = webFacts(readWebRecord(path));
     const macosFacts = await macosReads[i]!;
     const macos = macosAppState(macosFacts.record);
-    const windows = windowsAppState(readWindowsRecord(path));
+    const windows = await readWindowsAppState(path);
     const linux = linuxAppState(readLinuxRecord(path));
     const activeBuild = parseActiveBuild(saved?.[ACTIVE_BUILD_KEY]);
     roots.push({

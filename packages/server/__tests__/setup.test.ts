@@ -333,6 +333,21 @@ test('on Linux, setup approves --test', async () => {
   expect(f.stored).toEqual([['test']]);
 });
 
+test('Windows hosting approval runs desktop apps under this user without granting build access', async () => {
+  const questions: string[] = [];
+  const f = fixture({
+    platform: 'win32',
+    tty: true,
+    confirm: async (question) => {
+      questions.push(question);
+      return true;
+    },
+  });
+  expect(await runSetup(['--expires', '2026-10-06T12:30:00Z', '--device-host'], '1.16.0', f.deps)).toBe(0);
+  expect(f.stored).toEqual([['device-host']]);
+  expect(questions.join(' ')).toContain('without a sandbox');
+});
+
 test('on Windows, setup approves --test', async () => {
   const f = fixture({ platform: 'win32', health: testHealth });
   expect(await runSetup([...testArgs, '--yes'], '1.16.0', f.deps)).toBe(0);
@@ -519,12 +534,9 @@ test.each(['linux', 'win32'] as const)(
   },
 );
 
-test.each([
-  ['linux', 'On Linux'],
-  ['win32', 'On Windows'],
-] as const)('on %s, setup refuses device hosting before preflight', async (platform, where) => {
+test('on Linux, setup refuses device hosting before preflight', async () => {
   const f = fixture({
-    platform,
+    platform: 'linux',
     preflight: async () => {
       throw new Error('Preflight must not run');
     },
@@ -532,7 +544,7 @@ test.each([
   expect(await runSetup([...args, '--device-host', '--json'], '1.16.0', f.deps)).toBe(1);
   expect(f.actions).toEqual([]);
   expect(f.stored).toEqual([]);
-  expect(JSON.parse(f.stdout.join('')).warnings.join('\n')).toContain(`Hosting simulators needs a Mac. ${where}, run`);
+  expect(JSON.parse(f.stdout.join('')).warnings.join('\n')).toContain('Hosting simulators needs a Mac. On Linux, run');
 });
 
 test('a newer managed server stays installed and a different Stim build produces partial success', async () => {

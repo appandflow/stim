@@ -536,7 +536,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
       if (done) unsubscribe();
     });
-  const hostsDevices = options.hostsDevices ?? process.platform === 'darwin';
+  const hostsDevices = options.hostsDevices ?? (process.platform === 'darwin' || process.platform === 'win32');
   const frameLimits: FrameLimits = { ...DEFAULT_FRAME_LIMITS, ...options.frameLimits };
   let helperPath = options.frameHelper ?? null;
   let helperBuilding = false;

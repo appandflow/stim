@@ -23,6 +23,7 @@ export interface WindowsAppPlan {
   product: string;
   configuration: WindowsBuildConfiguration;
   buildCommand: string[];
+  customCommand?: string;
   executable: string;
   arguments: string[];
   kind: 'custom' | 'dotnet' | 'cargo';
@@ -399,7 +400,7 @@ export function resolveWindowsAppPlan(
         },
       );
     }
-    const executable = assertInsideRoot(root, win.executable, 'windows.executable');
+    const executable = assertInsideRoot(root, win.executable.replaceAll('\\', '/'), 'windows.executable');
     const dotnetProjects = findDotnetProjects(root);
     const localCargoTargetDir = join(realpathSync(root), 'target');
     const defaultCargoOutDir = join(localCargoTargetDir, configuration);
@@ -415,7 +416,15 @@ export function resolveWindowsAppPlan(
           ? ['dotnet', 'build', selectDotnetProject(root, dotnetProjects, executable).csproj, '-c', label]
           : ['cargo', 'build', ...cargoTargetArgs, ...(configuration === 'release' ? ['--release'] : [])];
     const product = productSetting || basename(executable, extname(executable));
-    return { product, configuration, buildCommand, executable, arguments: args, kind: 'custom' };
+    return {
+      product,
+      configuration,
+      buildCommand,
+      executable,
+      arguments: args,
+      kind: 'custom',
+      ...(typeof win.buildCommand === 'string' ? { customCommand: win.buildCommand } : {}),
+    };
   }
 
   const dotnetProjects = findDotnetProjects(root);

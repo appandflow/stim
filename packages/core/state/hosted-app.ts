@@ -24,6 +24,7 @@ export interface HostedAppOffer {
   /** @pattern ^[a-zA-Z0-9_-]{1,128}$ */
   attempt: string;
   bundleId: string;
+  windowsExecutable?: string;
   mode: 'development' | 'release' | 'process';
   /** @pattern ^[a-zA-Z][a-zA-Z0-9+.-]{0,127}$ */
   devClientScheme?: string;
@@ -141,11 +142,18 @@ export function parseHostedAppOffer(value: unknown): HostedAppOffer | null {
     value.manifest.size > 8 * 1024 ** 2
   )
     return null;
+  if (
+    value.windowsExecutable !== undefined &&
+    (typeof value.windowsExecutable !== 'string' ||
+      !/^[^\\/:*?"<>|\p{Cc}]{1,251}\.exe$/iu.test(value.windowsExecutable))
+  )
+    return null;
   if (value.arguments !== undefined && !validHostedAppArguments(value.arguments)) return null;
   return {
     session: value.session,
     attempt: value.attempt,
     bundleId: value.bundleId,
+    ...(value.windowsExecutable ? { windowsExecutable: value.windowsExecutable } : {}),
     mode: value.mode,
     ...(typeof value.devClientScheme === 'string' ? { devClientScheme: value.devClientScheme } : {}),
     ...(Array.isArray(value.arguments) && value.arguments.length ? { arguments: value.arguments as string[] } : {}),
@@ -154,7 +162,7 @@ export function parseHostedAppOffer(value: unknown): HostedAppOffer | null {
 }
 
 /** Relative normalized paths, with no file or link as another entry's ancestor. */
-export function parseHostedAppManifest(value: unknown): HostedAppFile[] | null {
+export function parseHostedAppManifest(value: unknown, windowsExecutable?: string): HostedAppFile[] | null {
   if (!Array.isArray(value) || !value.length || value.length > 20000) return null;
   const files: HostedAppFile[] = [];
   const paths = new Set<string>();
@@ -192,7 +200,19 @@ export function parseHostedAppManifest(value: unknown): HostedAppFile[] | null {
       ancestor = posix.dirname(ancestor);
     }
   }
-  if (
+  if (windowsExecutable) {
+    if (
+      !files.some((file) => file.path === windowsExecutable) ||
+      files.some(
+        (file) =>
+          file.kind === 'link' ||
+          file.path
+            .split('/')
+            .some((part) => /[:*?"<>|\p{Cc}]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/iu.test(part)),
+      )
+    )
+      return null;
+  } else if (
     !files.some((file) => file.path === 'Info.plist' && file.kind === 'file') &&
     !(
       files.some((file) => file.path === 'Contents/Info.plist' && file.kind === 'file') &&
@@ -240,7 +260,9 @@ export function readHostedApp(session: string, attempt: string, workerHome?: str
   const manifest = join(hostedAppBlobs(session, workerHome), record.manifest.sha256);
   if (existsSync(manifest) && !validHostedAppBlob(manifest, record.manifest))
     throw new Error('The hosted app manifest differs from its digest.');
-  const files = existsSync(manifest) ? parseHostedAppManifest(JSON.parse(readFileSync(manifest, 'utf8'))) : [];
+  const files = existsSync(manifest)
+    ? parseHostedAppManifest(JSON.parse(readFileSync(manifest, 'utf8')), record.windowsExecutable)
+    : [];
   if (!files || (!files.length && record.state !== 'receiving'))
     throw new Error('The hosted app manifest is missing or malformed.');
   return { ...record, files };

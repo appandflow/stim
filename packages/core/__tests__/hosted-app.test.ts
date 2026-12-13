@@ -24,6 +24,14 @@ test('rejects traversal, aliases and entries below a file or link before any bun
   ]);
 });
 
+test('Windows manifests require the offered executable and reject links and Windows path aliases', () => {
+  const exe = file('Runner.exe');
+  expect(parseHostedAppManifest([exe, file('Assets/logo.png')], 'Runner.exe')).toHaveLength(2);
+  expect(parseHostedAppManifest([exe], 'Other.exe')).toBeNull();
+  for (const entry of [file('data', 'link'), file('data:stream'), file('Assets/CON.txt'), file('Runner.exe.')])
+    expect(parseHostedAppManifest([exe, entry], 'Runner.exe')).toBeNull();
+});
+
 test('journal rejects missing, foreign and mismatched macOS app slots', () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-hosted-journal-'));
   process.env.STIM_HOME = home;
