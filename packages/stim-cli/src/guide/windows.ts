@@ -32,6 +32,15 @@ Linux, a remote build also needs a Windows host. With --remote-build alone,
 Stim selects a host automatically unless windows.remote sets one. Use --remote
 to override windows.remote. Stop the session before changing hosts.
 
+VIEWING AND CONTROL
+
+Open the running app's card in Stim Desktop. Control lets you click, drag,
+scroll, type and choose a window of the launched process. A paired Desktop
+needs control access. Stim Mobile shows a read-only live preview.
+Restore minimized windows on the Windows host. Keep Stim and the app on
+the same desktop. Apps that need an active display or raw input may not
+render or respond in a headless or disconnected Remote Desktop session.
+
 PROJECT DETECTION AND CONFIGURATION
 
 stim windows auto-detects:

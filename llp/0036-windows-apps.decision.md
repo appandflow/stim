@@ -2,7 +2,7 @@
 
 **Type:** Decision
 **Status:** Active
-**Systems:** CLI, Core state, Claims
+**Systems:** CLI, Core state, Claims, Server, Desktop, Mobile
 **Author:** Janic Duplessis / Antigravity
 **Date:** 2026-12-12
 **Related:** LLP 0007, LLP 0009, LLP 0010, LLP 0017, LLP 0020
@@ -44,11 +44,31 @@ locally on Windows or deliver it to a separate Windows worker.
 Hosting requires `device-host` approval. The app runs as the host user without
 a sandbox. The worker accepts a named executable and a digest-checked manifest
 of regular files, stages them in the session's private directory, and runs the
-same Job Object supervisor as a local launch. Windows sessions provide process
-state and logs. They do not provide screen sharing or agent control.
+same Job Object supervisor as a local launch.
 
 The CLI records the session before uploading. Closing the CLI leaves a launched
 app running. `stim status` probes the current app attempt and `stim logs` copies
 new records by cursor. Explicit stop, revocation, and idle reclamation use the
 hosted session lifecycle in LLP 0010. Stop the existing session before changing
 hosts.
+
+## Live Windows app windows
+
+Maintainer decision: "Can we build builds and viewer for windows in deskt and apps", 2026-12-12 ([#7320](https://github.com/appandflow/stim/issues/7320)).
+
+A read pairing can subscribe to live Windows frames. Desktop requires control
+access to send input or pin a window. Mobile stays read-only. Like macOS,
+desktop app windows have no recording or replay. The Windows helper sends
+JPEGs and reuses the `macos-windows` inventory event and `input.window` selector.
+The hosted relay uses the workspace's recorded session. The worker checks the
+owner, ready session, held claim, slot, installed attempt and staged executable
+before using the same helper as a local launch. Agent commands remain unavailable.
+
+The helper matches the recorded PID, Windows creation time and executable.
+Only visible, restored top-level windows of that process are candidates.
+PrintWindow captures the client area. Mouse coordinates are fractions of that
+area, independent of JPEG scaling. Messages go to the selected window or a
+verified child control of the same process. Global input and screen copies
+could reach unrelated windows when focus changes. Apps with a separate UI
+process, raw input or GPU-only surfaces may not work. A headless or disconnected
+desktop must still let the app paint its window and process messages.

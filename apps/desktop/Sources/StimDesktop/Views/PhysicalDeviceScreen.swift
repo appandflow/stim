@@ -135,6 +135,7 @@ struct PhysicalDeviceScreen: View {
   }
 
   private var keyboardChords: Bool {
+    if device.platform == "windows" { return true }
     guard !device.isPhysical, device.platform == "ios" || device.platform == "android",
       case .open(let desktopApi, _) = ServerSession.session(for: owner)?.link ?? .connecting
     else { return false }
@@ -280,6 +281,7 @@ final class PhysicalDisplayView: NSView {
     layer = CALayer()
     layer?.contentsGravity = .resizeAspect
     layer?.minificationFilter = .trilinear
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseMoved], owner: self))
   }
 
   required init?(coder: NSCoder) { nil }
@@ -358,6 +360,13 @@ final class PhysicalDisplayView: NSView {
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { interactive }
 
+  override func mouseMoved(with event: NSEvent) {
+    guard interactive, stream?.target.platform == "windows", let point = point(event, clamped: false) else {
+      return super.mouseMoved(with: event)
+    }
+    stream?.hover(x: point.x, y: point.y)
+  }
+
   override func mouseDown(with event: NSEvent) {
     guard interactive else { return super.mouseDown(with: event) }
     window?.makeFirstResponder(self)
@@ -389,6 +398,11 @@ final class PhysicalDisplayView: NSView {
 
   override func scrollWheel(with event: NSEvent) {
     if twoFinger.isActive { return }
+    if interactive, stream?.target.platform == "windows", let point = point(event, clamped: false) {
+      let scale = event.hasPreciseScrollingDeltas ? 1.0 : 120.0
+      stream?.scroll(x: point.x, y: point.y, deltaX: event.scrollingDeltaX * scale, deltaY: event.scrollingDeltaY * scale)
+      return
+    }
     guard interactive, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
       return super.scrollWheel(with: event)
     }

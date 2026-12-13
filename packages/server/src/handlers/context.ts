@@ -1,5 +1,7 @@
 import {
   readMacosRecord,
+  readWindowsRecord,
+  type HostedWindowsPlacement,
   hostedIosPlacements,
   readWorkspaceState,
   hostedAndroidPlacements,
@@ -83,13 +85,14 @@ export function viewHostedPlacement(
   platform: string,
   slot: string | undefined,
   physical: unknown,
-): HostedMacosPlacement | HostedIosPlacement | HostedAndroidPlacement | undefined {
+): HostedWindowsPlacement | HostedMacosPlacement | HostedIosPlacement | HostedAndroidPlacement | undefined {
   return (platform === 'ios' || platform === 'android') && physical === true
     ? undefined
     : hostedPlacement(dir, platform, slot);
 }
 
 function hostedPlacement(dir: string, platform: string, slot = 'default') {
+  if (platform === 'windows') return readWindowsRecord(dir)?.host;
   if (platform === 'macos') return readMacosRecord(dir)?.host;
   if (platform === 'ios') return hostedIosPlacements(readWorkspaceState(dir))[slot];
   if (platform === 'android') return hostedAndroidPlacements(readWorkspaceState(dir))[slot];
@@ -314,7 +317,7 @@ export interface ConnectionContext {
   readonly viewsOf: (payload: JsonObject) => StatusViews;
   readonly currentStatus: () => Promise<{ payload: StatusPayload } | { failed: string }>;
   readonly hostsDevices: boolean;
-  readonly frameHelper: () => string | null;
+  readonly frameHelper: (platform?: string) => string | null;
   nativeViewerOpened: boolean;
   readonly frames: FramePool;
   recorder: Recorder | null;

@@ -106,7 +106,7 @@ describe('devicesOf', () => {
   });
 });
 
-it('shows Windows app placement and status without requesting a stream', () => {
+it('streams running local and hosted Windows apps only with window support', () => {
   const windows: NonNullable<EnvironmentState['windows']> = {
     launchId: 'launch',
     product: 'Notes',
@@ -120,13 +120,14 @@ it('shows Windows app placement and status without requesting a stream', () => {
   expect(device).toMatchObject({ platform: 'windows', running: true, name: 'Notes', slot: 'default' });
   expect(isActive(local)).toBe(true);
   if (!device) throw new Error('Missing local Windows app');
-  expect(streamsFrames(device, null)).toBe(false);
+  expect(streamsFrames(device, ['windows-window'])).toBe(true);
+  expect(streamsFrames({ ...device, running: false }, ['windows-window'])).toBe(false);
   const host = { machine: 'worker:7443', session: 'session', appSlot: 1, appAttempt: 'attempt' };
   const [hosted] = devicesOf(env('/notes', { windows: { ...windows, host } }));
   if (!hosted) throw new Error('Missing hosted Windows app');
   expect(hosted.host).toBe('worker');
   expect(streamsFrames(hosted, ['macos-window'])).toBe(false);
-  expect(unservedReason(hosted)).toContain('Windows');
+  expect(streamsFrames(hosted, ['windows-window'])).toBe(true);
   expect(isActive(env('/notes', { windows: { ...windows, state: 'stopped' } }))).toBe(false);
 });
 

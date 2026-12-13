@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, type ClientHttp2Session } from 'node:http2';
 import { join } from 'node:path';
-import type { DeviceLeaseState, MacosAppState, StatusPayload } from '@stim-cli/core/state';
+import type { DeviceLeaseState, MacosAppState, StatusPayload, WindowsAppState } from '@stim-cli/core/state';
 import type { ClaimHandle } from '@stim-cli/core/ownership-claim';
 import type { DevicePosture, FrameTarget, DeviceFrameArtwork, DuoFramePose, MacosWindow } from './protocol.ts';
 import { serverDir } from './registry.ts';
@@ -23,6 +23,7 @@ export type Device =
   | { platform: 'ios'; udid: string; foldable: boolean; physical?: true; name?: string }
   | { platform: 'android'; serial: string; physical?: true; avdName?: string }
   | { platform: 'web'; endpoint: string; pid: number; targetId: string }
+  | { platform: 'windows'; app: WindowsAppState & { app: NonNullable<WindowsAppState['app']> } }
   | { platform: 'macos'; app: MacosAppState & { app: NonNullable<MacosAppState['app']> } };
 
 export type Posture = 'folded' | 'unfolded';
@@ -48,7 +49,6 @@ export interface DeviceInput {
 export interface FrameListener {
   frame: (frame: Frame) => void;
   artwork?: (artwork: DeviceFrameArtwork | null) => void;
-  /** macOS only. */
   windows?: (windows: { current: MacosWindow | null; windows: MacosWindow[]; pinned: boolean }) => void;
   duo?: (frame: Frame) => void;
   /**
@@ -99,7 +99,7 @@ const MAX_EDGE = 1280;
 const JPEG_QUALITY = 70;
 
 export function deviceKey(device: Device): string {
-  if (device.platform === 'macos') return `macos:${device.app.launchId}:${device.app.app.pid}`;
+  if ('app' in device) return `${device.platform}:${device.app.launchId}:${device.app.app.pid}`;
   if (device.platform === 'web') return `web:${device.pid}:${device.targetId}`;
   if (device.platform === 'ios') return `ios:${device.udid}`;
   return device.physical ? `android-device:${device.serial}` : `android:${device.serial}`;
@@ -159,6 +159,13 @@ export function ownedDevice(
       ? { ios: environment.ios, android: environment.android }
       : environment.slots?.find((candidate) => candidate.slot === slot);
   const where = `${target.platform} in slot ${slot} of ${target.workspace}`;
+  if (target.platform === 'windows') {
+    if (target.physical || slot !== 'default') return 'A Windows app has only the default owned window target.';
+    const app = environment.windows;
+    if (!app?.app || !app.supervisor || app.host || app.state !== 'running')
+      return `No verified owned Windows app runs for ${target.workspace}. Run stim windows there.`;
+    return { platform: 'windows', app: { ...app, app: app.app } };
+  }
   if (target.platform === 'macos') {
     if (target.physical || slot !== 'default') return 'A native macOS app has only the default owned window target.';
     const app = environment.macos;
@@ -586,7 +593,7 @@ export async function devicePostures(
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
 ): Promise<DevicePosture[]> {
-  if (device.platform === 'web' || device.platform === 'macos') return [];
+  if (device.platform === 'web' || 'app' in device) return [];
   if (device.platform === 'ios') return device.foldable ? ['folded', 'unfolded'] : [];
   if (device.physical) return [];
   const endpoint = emulatorEndpoint(env, device.serial);
@@ -805,7 +812,7 @@ export class FramePool {
   private readonly upgrades = new Set<() => void>();
   private readonly env: NodeJS.ProcessEnv;
   private readonly limits: FrameLimits;
-  private readonly helper: () => string | null;
+  private readonly helper: (platform?: string) => string | null;
   private readonly viewers: DeviceViewers | null;
   private readonly claim: ClaimHandle | undefined;
   private readonly foldHelper: (() => Promise<string>) | undefined;
@@ -813,7 +820,7 @@ export class FramePool {
   constructor(
     env: NodeJS.ProcessEnv,
     limits: FrameLimits = DEFAULT_FRAME_LIMITS,
-    helper: () => string | null = () => null,
+    helper: (platform?: string) => string | null = () => null,
     viewers: DeviceViewers | null = null,
     claim?: ClaimHandle,
     foldHelper?: () => Promise<string>,
@@ -841,13 +848,15 @@ export class FramePool {
   }
 
   private attach(device: Device, listener: FrameListener, hint: FrameHint): () => void {
-    const helper = this.helper();
+    const helper = this.helper(device.platform);
     const physical = (device.platform === 'ios' || device.platform === 'android') && device.physical === true;
-    const helperOnly = physical || device.platform === 'macos';
+    const helperOnly = physical || 'app' in device;
     if (helper === null && helperOnly) {
       queueMicrotask(() =>
         listener.failed(
-          'This app or physical device streams through the stim-frames helper, which this Mac has not built.',
+          device.platform === 'windows'
+            ? 'Windows capture requires the stim-frames helper. Check the .NET Framework compiler on the host and reconnect.'
+            : 'This app or physical device streams through the stim-frames helper, which this Mac has not built.',
         ),
       );
       return () => {};
@@ -862,7 +871,7 @@ export class FramePool {
         },
       });
       const upgrade = () => {
-        if (this.helper() === null) return;
+        if (this.helper(device.platform) === null) return;
         this.upgrades.delete(upgrade);
         current();
         if (delayed) listener.delayed(false);
@@ -921,8 +930,8 @@ export class FramePool {
    * helper: screenshots are not recorded.
    */
   record(device: Device, listener: FrameListener): (() => void) | null {
-    if (device.platform === 'macos') return null;
-    const helper = this.helper();
+    if ('app' in device) return null;
+    const helper = this.helper(device.platform);
     return helper === null ? null : this.stream(helper, device).add(listener, RECORD_HINT);
   }
 
@@ -968,11 +977,11 @@ export class FramePool {
    * the helper exits.
    */
   control(device: Device, failed: (message: string) => void): DeviceInput | null {
-    const helper = this.helper();
+    const helper = this.helper(device.platform);
     if (helper === null) return null;
     const source = this.stream(helper, device);
     if (!source.active) return null;
-    const controlSession = device.platform === 'macos' ? randomUUID() : null;
+    const controlSession = 'app' in device ? randomUUID() : null;
     const detach = source.add(
       {
         frame: () => {},
@@ -1038,7 +1047,7 @@ export class FramePool {
   }
 
   private screenshots(device: Device): FrameSource {
-    if (device.platform === 'macos') throw new Error('Native macOS capture requires the owned-window helper.');
+    if ('app' in device) throw new Error('Desktop app capture requires the owned-window helper.');
     const key = deviceKey(device);
     const existing = this.sources.get(key);
     if (existing instanceof FrameSource) return existing;

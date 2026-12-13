@@ -559,7 +559,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       if (helperPath) frames.helperReady();
     })();
   };
-  const frameHelper = () => {
+  const frameHelper = (platform?: string) => {
+    if (process.platform === 'win32' && platform !== 'windows') return null;
     if (options.frameHelper === undefined && !helperPath && !helperBuilding && Date.now() >= helperRetryAt) {
       buildHelper();
     }

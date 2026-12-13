@@ -156,7 +156,10 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
   const result: HelloResult = {
     host: {
       owner: ctx.options.owner ?? (ctx.options.service?.label ? 'service' : 'cli'),
-      capabilities: ctx.hostsDevices && process.platform !== 'win32' ? [...HOST_CAPABILITIES] : ['physical-android'],
+      capabilities:
+        ctx.hostsDevices && process.platform !== 'win32'
+          ? [...HOST_CAPABILITIES]
+          : ['physical-android', 'windows-window'],
       app: host ?? null,
     },
     protocol: PROTOCOL_VERSION,

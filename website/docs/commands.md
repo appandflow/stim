@@ -206,8 +206,16 @@ Windows. `stim status` reports the host, `stim logs` reads app output and
 
 Stim Desktop can preview a Windows build and run it with the project's
 configured host and build placement. Desktop and Mobile show app status,
-build history and logs. Live window viewing and input are unavailable for
-Windows apps.
+build history, logs and a live preview of the running app. Open the Windows
+card in Desktop and choose **Control** to click, drag, scroll and type.
+Use the window menu to select another window of the same app or follow its
+front window. A paired Desktop needs control access. Mobile is view only.
+
+The Windows host captures the visible client area of the launched process.
+Restore minimized windows and keep the app and Stim in the same desktop
+session. Apps that require an active display or raw input may not render or
+respond in a headless or disconnected Remote Desktop session. Windows
+previews are live only, with no recording or replay.
 
 ### `reload`
 

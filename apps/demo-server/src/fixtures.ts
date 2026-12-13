@@ -10,6 +10,8 @@ import notesIos from '../fixtures/frame-notes-ios.jpg';
 import notesIosMeta from '../fixtures/frame-notes-ios.json';
 import notesMacos from '../fixtures/frame-notes-macos.jpg';
 import notesMacosMeta from '../fixtures/frame-notes-macos.json';
+import notesWindows from '../fixtures/frame-notes-windows.jpg';
+import notesWindowsMeta from '../fixtures/frame-notes-windows.json';
 import notesWeb from '../fixtures/frame-notes-web.jpg';
 import notesWebMeta from '../fixtures/frame-notes-web.json';
 import web from '../fixtures/frame-web.jpg';
@@ -35,6 +37,7 @@ export function bundledFixtures(): Fixtures {
       'notes-ios': { meta: notesIosMeta, images: [bytes(notesIos), bytes(notesIosTapped)] },
       'notes-android': { meta: notesAndroidMeta, images: [bytes(notesAndroid)] },
       'notes-web': { meta: notesWebMeta, images: [bytes(notesWeb)] },
+      'notes-windows': { meta: notesWindowsMeta, images: [bytes(notesWindows)] },
       'notes-macos': { meta: notesMacosMeta, images: [bytes(notesMacos)] },
     },
   });

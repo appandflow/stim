@@ -13,7 +13,13 @@ import {
 import type { JsonObject } from '../feed.ts';
 import { readTargetError } from '../logs.ts';
 import { SLOT_NAME } from '../control.ts';
-import { listSegments, isJsonObject, type RecordingPlatform, type StatusPayload } from '@stim-cli/core/state';
+import {
+  hostedDesktop,
+  listSegments,
+  isJsonObject,
+  type RecordingPlatform,
+  type StatusPayload,
+} from '@stim-cli/core/state';
 import { send, viewHostedPlacement, type ConnectionContext } from './context.ts';
 import { presenceKey } from '../presence.ts';
 import { HostedViews } from '../hosted-view.ts';
@@ -45,7 +51,7 @@ function frameTargetError(target: JsonObject, hosted: boolean): string | null {
     return 'Archived frames require params.at and cannot be physical.';
   }
   if (!PLATFORMS.includes(platform as Platform)) {
-    return 'frames.subscribe needs params.workspace or params.archive and params.platform (ios, android, web or macos).';
+    return 'frames.subscribe needs params.workspace or params.archive and params.platform (ios, android, web, macos or windows).';
   }
   if (slot !== undefined && (typeof slot !== 'string' || !SLOT_NAME.test(slot))) {
     return 'slot must be 1-64 letters, digits, underscores or hyphens.';
@@ -140,10 +146,10 @@ export function subscribeFrames(
   const host =
     archive || hosted || !resolvedDir
       ? undefined
-      : viewHostedPlacement(resolvedDir, platform as Platform, slot as string | undefined, physical);
+      : viewHostedPlacement(resolvedDir, platform as Platform, slot, physical);
   if (host) {
     if (
-      (platform === 'macos' && slot !== undefined && slot !== 'default') ||
+      (hostedDesktop(platform) && slot !== undefined && slot !== 'default') ||
       physical ||
       duoFrame ||
       at !== undefined ||
@@ -156,7 +162,7 @@ export function subscribeFrames(
           ? 'Hosted iOS frames require a non-physical target without replay or duoFrame.'
           : platform === 'android'
             ? 'Hosted Android frames require a non-physical target without replay or duoFrame.'
-            : 'Hosted macOS frames require the default, non-physical target without replay.',
+            : 'Hosted desktop app frames require the default, non-physical target without replay.',
       );
     }
     return void ctx.relay.subscribe(
@@ -167,7 +173,11 @@ export function subscribeFrames(
       hostedPresenceFor(ctx, target, host, resolvedDir),
     );
   }
-  const offersVideo = wantsVideo && !wantsDuo && (archive !== undefined || ctx.frameHelper() !== null);
+  const offersVideo =
+    platform !== 'windows' &&
+    wantsVideo &&
+    !wantsDuo &&
+    (archive !== undefined || ctx.frameHelper(platform as Platform) !== null);
   const replayAt = parseReplay(at, rate);
   if (typeof replayAt === 'string') return ctx.error(id, 'bad-request', replayAt);
   if (replayAt && !offersVideo) {
@@ -178,10 +188,9 @@ export function subscribeFrames(
     maxEdge: maxEdge ?? FRAME_EDGE.default,
     ...(hosted ? { maxBitrate: HOSTED_MAX_BITRATE } : {}),
   };
-  const replayDir =
-    platform === 'macos'
-      ? null
-      : recordingDir(workspace, platform as RecordingPlatform, typeof slot === 'string' ? slot : 'default', archive);
+  const replayDir = hostedDesktop(platform)
+    ? null
+    : recordingDir(workspace, platform as RecordingPlatform, typeof slot === 'string' ? slot : 'default', archive);
   if (replayAt && (physical || replayDir === null || !hasFootage(replayDir, archive !== undefined))) {
     return ctx.error(
       id,
@@ -246,7 +255,7 @@ export function subscribeFrames(
       if (!ended) send(ctx.socket, { event: 'frame-delayed', subscription, delayed, ...(reason ? { reason } : {}) });
     },
     failed: end,
-    ...(frameTarget.platform === 'macos'
+    ...(hostedDesktop(frameTarget.platform)
       ? {
           windows: ({
             current,

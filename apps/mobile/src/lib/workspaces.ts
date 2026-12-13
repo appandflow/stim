@@ -81,9 +81,8 @@ type ServedDevice = Pick<DeviceRef, 'platform' | 'owned' | 'physical' | 'running
  */
 export function streamsFrames(device: ServedDevice, hostCapabilities: readonly string[] | null): boolean {
   if (device.host && (device.platform === 'ios' || device.platform === 'android')) return device.state !== 'stopped';
-  if (device.platform === 'windows') return false;
-  if (device.platform === 'macos')
-    return device.running && (hostCapabilities === null || hostCapabilities.includes('macos-window'));
+  if (device.platform === 'windows' || device.platform === 'macos')
+    return device.running && (hostCapabilities === null || hostCapabilities.includes(`${device.platform}-window`));
   if (!device.physical) return device.owned;
   return device.running && (hostCapabilities === null || hostCapabilities.includes(`physical-${device.platform}`));
 }
@@ -91,8 +90,7 @@ export function streamsFrames(device: ServedDevice, hostCapabilities: readonly s
 /** Why a device {@link streamsFrames} does not serve shows no screen. */
 export function unservedReason(device: ServedDevice): string {
   if (device.host && (device.platform === 'ios' || device.platform === 'android')) return t`Not running`;
-  if (device.platform === 'windows') return t`Live view is unavailable for Windows apps.`;
-  if (device.platform === 'macos') return t`This machine does not serve app windows.`;
+  if (device.platform === 'windows' || device.platform === 'macos') return t`This machine does not serve app windows.`;
   if (!device.physical) return t`Frames are only served for devices Stim owns.`;
   if (!device.running) return device.state;
   return t`This machine does not stream this device's screen.`;

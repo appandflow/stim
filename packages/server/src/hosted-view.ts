@@ -6,7 +6,7 @@ import type { FrameHint } from './frame-helper.ts';
 import type { ControlBeginResult, ProtocolError } from './protocol.ts';
 
 interface HostedView {
-  device: Extract<Device, { platform: 'ios' | 'android' | 'macos' }>;
+  device: Extract<Device, { platform: 'ios' | 'android' | 'macos' | 'windows' }>;
   frames: FramePool;
   home: string;
   claim: ClaimHandle;
@@ -22,6 +22,13 @@ function sameTarget(device: HostedView['device'], target: ReturnType<DeviceHost[
   if (device.platform === 'ios') return target.platform === 'ios' && device.udid === target.session.device.udid;
   if (device.platform === 'android')
     return target.platform === 'android' && device.serial === target.session.device.serial;
+  if (device.platform === 'windows')
+    return (
+      target.platform === 'windows' &&
+      device.app.launchId === target.app.launchId &&
+      device.app.app.pid === target.app.app.pid &&
+      device.app.app.processToken === target.app.app.processToken
+    );
   return (
     target.platform === 'macos' &&
     device.app.launchId === target.app.launchId &&
@@ -35,9 +42,14 @@ export class HostedViews {
   private readonly host: DeviceHost;
   private readonly control: ControlHub;
   private readonly env: NodeJS.ProcessEnv;
-  private readonly helper: () => string | null;
+  private readonly helper: (platform?: string) => string | null;
 
-  constructor(host: DeviceHost, control: ControlHub, env: NodeJS.ProcessEnv, helper: () => string | null) {
+  constructor(
+    host: DeviceHost,
+    control: ControlHub,
+    env: NodeJS.ProcessEnv,
+    helper: (platform?: string) => string | null,
+  ) {
     this.host = host;
     this.control = control;
     this.env = env;
@@ -53,18 +65,21 @@ export class HostedViews {
         throw new Error('The hosted device changed; stop this session before retrying.');
       return existing;
     }
-    const helper = this.helper();
-    if (!helper) throw new Error('Hosted view and input need the stim-frames helper, which this Mac has not built.');
+    const helper = this.helper(target.platform);
+    if (!helper)
+      throw new Error('Hosted view and input need the stim-frames helper, which this machine has not built.');
     const device: HostedView['device'] =
-      target.platform === 'macos'
-        ? { platform: 'macos', app: target.app }
-        : target.platform === 'android'
-          ? { platform: 'android', serial: target.session.device.serial, physical: true }
-          : {
-              platform: 'ios',
-              udid: target.session.device.udid,
-              foldable: /\bDuo\b/.test(target.session.device.name),
-            };
+      target.platform === 'windows'
+        ? { platform: 'windows', app: target.app }
+        : target.platform === 'macos'
+          ? { platform: 'macos', app: target.app }
+          : target.platform === 'android'
+            ? { platform: 'android', serial: target.session.device.serial, physical: true }
+            : {
+                platform: 'ios',
+                udid: target.session.device.udid,
+                foldable: /\bDuo\b/.test(target.session.device.name),
+              };
     const view: HostedView = {
       device,
       frames: new FramePool(

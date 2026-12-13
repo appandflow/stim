@@ -14,7 +14,7 @@ struct DeviceViewerToolbar: View {
   var showsActions: Binding<Bool>?
   @Binding var scalingMode: DeviceScalingMode
   var scalingModes: [DeviceScalingMode]
-  var windowChoice: MacosWindowChoice
+  @ObservedObject var windowChoice: MacosWindowChoice
   var close: () -> Void
   @State private var confirmingStop = false
   @EnvironmentObject private var actions: ActionCenter
@@ -166,6 +166,11 @@ struct DeviceViewerToolbar: View {
       localCommands
     } else {
       takeOverButton
+      if case .windows = device, windowChoice.windows.count > 1 || windowChoice.pinned {
+        Menu("Windows", systemImage: "macwindow") {
+          MacosWindowItems(choice: windowChoice, hosted: true, openBuildLogs: nil)
+        }
+      }
     }
   }
 
