@@ -123,10 +123,27 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '  operationState(context).abortOperation = (reason) => controller.abort(reason);',
         '  return { value: await fn(context) };',
         '};',
-        'const operate = tool.startsWith("embedded") ? embedded : runProcessOperation;',
+        'const operate = tool.startsWith("embedded") ? embedded : (root, fn) => runProcessOperation(root, fn, { hangup: tool === "fingerprint-hangup" });',
         'if (tool === "stubborn") process.on("SIGINT", () => {});',
         'const { value: result } = await operate(root, (context) => withNativeBuildRun(context, root, { command, platform: command, slot }, async () => {',
         '  console.log("holding");',
+        '  if (tool === "compiler-fingerprint") {',
+        '    const buildSlot = tryAcquireBuildSlot({ max: 1, root, context });',
+        '    if (!buildSlot?.claim) throw new Error("no build slot");',
+        '    try {',
+        '      const compiler = await spawnManagedCapture(context, process.execPath, ["-e", "process.on(\'SIGTERM\', () => {}); setInterval(() => {}, 1000)"], { stdio: "ignore" });',
+        '      const fp = withFingerprintOwnership(context, root, async () => {',
+        '        console.log(`tool:${compiler.child.pid}`);',
+        '        const keep = setInterval(() => {}, 1000);',
+        '        if (!context.signal.aborted) await once(context.signal, "abort");',
+        '        clearInterval(keep);',
+        '      });',
+        '      await compiler.result.catch(() => {});',
+        '      await compiler.finish().catch(() => {});',
+        '      await fp.catch(() => {});',
+        '    } finally { releaseBuildSlot(buildSlot); }',
+        '    return runCancellation(context);',
+        '  }',
         '  if (tool.endsWith("-fingerprint")) {',
         '    const buildSlot = tryAcquireBuildSlot({ max: 1, root, context });',
         '    if (!buildSlot?.claim) throw new Error("no build slot");',
@@ -181,7 +198,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '      const body = tool === "fingerprint-running" ? "setInterval(() => {}, 1000)" : "";',
         '      const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", body], { stdio: "ignore" }));',
         '      const exited = once(child, "exit");',
-        '      if (tool === "fingerprint") await exited;',
+        '      if (tool === "fingerprint" || tool === "fingerprint-hangup") await exited;',
         '      console.log(`tool:${child.pid}`);',
         '      const keep = setInterval(() => {}, 1000);',
         '      if (!context.signal.aborted) await once(context.signal, "abort");',
@@ -189,6 +206,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '      child.kill("SIGTERM");',
         '      await exited;',
         '    });',
+        '    if (runCancellation(context)) return runCancellation(context);',
         '    console.log("after the fingerprint");',
         '  }',
         '  await new Promise((resolve) => setTimeout(resolve, 20_000));',
@@ -220,7 +238,9 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       | 'kill-fingerprint'
       | 'shared-group-fingerprint'
       | 'fingerprint'
-      | 'fingerprint-running',
+      | 'fingerprint-running'
+      | 'fingerprint-hangup'
+      | 'compiler-fingerprint',
   ) {
     const child = getExecutor().spawn(process.execPath, [script, root, command, slot, tool], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -235,9 +255,12 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     const ready =
       tool === 'queue'
         ? 'queued'
-        : tool.endsWith('-fingerprint')
+        : tool.endsWith('-fingerprint') && tool !== 'compiler-fingerprint'
           ? 'build ok; fingerprinting'
-          : tool.endsWith('tool') || tool === 'embedded' || tool.startsWith('fingerprint')
+          : tool.endsWith('tool') ||
+              tool === 'embedded' ||
+              tool.startsWith('fingerprint') ||
+              tool === 'compiler-fingerprint'
             ? 'tool:'
             : 'holding';
     while (!out.includes(ready)) {
@@ -400,12 +423,32 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       ['SIGTERM', 'whose child already exited', 'fingerprint', { code: null, by: 'SIGTERM' }],
       ['SIGTERM', 'whose child still runs', 'fingerprint-running', { code: null, by: 'SIGTERM' }],
       ['SIGINT', 'whose child already exited', 'fingerprint', { code: 130, by: null }],
+      ['SIGINT', 'whose child still runs', 'fingerprint-running', { code: 0, by: null }],
+      ['SIGHUP', 'whose child already exited', 'fingerprint-hangup', { code: 129, by: null }],
     ] as const)('%s inside a fence %s ends the run once the fence closes', async (signal, _child, tool, end) => {
       const holder = await startHolder('ios', 'default', tool);
       holder.child.kill(signal);
       const [code, by] = await holder.exited;
       expect({ code, by }).toEqual(end);
       expect(holder.output().out).not.toContain('after the fingerprint');
+      const records = readdirSync(join(dir, 'home'), { recursive: true })
+        .map(String)
+        .filter((entry) => entry.endsWith('.child'))
+        .map((entry) => readFileSync(join(dir, 'home', entry), 'utf8'));
+      expect(records).not.toContainEqual(expect.stringContaining('"record":null'));
+    });
+
+    test('a second SIGTERM during an overlapping managed compiler and fingerprint fence escalates and clears claims', async () => {
+      const holder = await startHolder('ios', 'default', 'compiler-fingerprint');
+      holder.child.kill('SIGTERM');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      holder.child.kill('SIGTERM');
+      const [code, by] = await holder.exited;
+      expect({ code, by }).toEqual({ code: null, by: 'SIGTERM' });
+      const claimRoots = [join(workspaceDir(root), 'native-run.lock'), join(dir, 'home', 'build-slots')];
+      expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
+        claimRoots.map(() => ({ live: [], unresolved: [], orphans: [] })),
+      );
       const records = readdirSync(join(dir, 'home'), { recursive: true })
         .map(String)
         .filter((entry) => entry.endsWith('.child'))
