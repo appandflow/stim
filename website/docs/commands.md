@@ -191,6 +191,19 @@ stim macos
 Builds and launches an owned Swift Package macOS Debug app. See
 [macOS](./macos.md).
 
+### `windows`
+
+```bash
+stim windows --plan --json
+stim windows --configuration Release
+stim windows --remote win --remote-build win
+```
+
+Builds and runs a .NET, Cargo or custom Windows desktop app. Use
+[Windows workers](./remote-machines.md#windows-worker) from macOS, Linux or
+Windows. `stim status` reports the host, `stim logs` reads app output and
+`stim stop` ends the owned process tree.
+
 ### `reload`
 
 ```bash

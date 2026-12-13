@@ -6,6 +6,11 @@ import {
   buildCriteria,
   recordMatches,
   readMacosRecord,
+  readWorkspaceState,
+  parseWindowsRecord,
+  parseMacosRecord,
+  hostedIosPlacements,
+  hostedAndroidPlacements,
   type LogDir,
   type NdjsonRecord,
   compileGrep,
@@ -30,6 +35,17 @@ export interface WorkspaceLogs {
   hostedReachable: boolean;
 }
 
+export function hasWorkspaceLogs(root: string): boolean {
+  if (logFiles(workspaceLogsDir(root)).length) return true;
+  const state = readWorkspaceState(root);
+  return Boolean(
+    parseWindowsRecord(state?.windows)?.host ||
+    parseMacosRecord(state?.macos)?.host ||
+    Object.keys(hostedIosPlacements(state)).length ||
+    Object.keys(hostedAndroidPlacements(state)).length,
+  );
+}
+
 export async function openWorkspaceLogs(
   context: StimContext,
   options: LogReadOptions = {},
@@ -38,7 +54,7 @@ export async function openWorkspaceLogs(
   context.signal.throwIfAborted();
   const root = context.projectRoot;
   const dir = workspaceLogsDir(root);
-  if (!logFiles(dir).length)
+  if (!hasWorkspaceLogs(root))
     throw Object.assign(
       new Error(`No Stim workspace has run in ${root}. Run stim start, stim ios, or stim android in the app first.`),
       { code: 'STIM_NO_PROJECT' },

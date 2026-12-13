@@ -9,6 +9,8 @@ import {
   type DevicePlacement,
   type HostedAndroidChoice,
   type HostedIosChoice,
+  hostedDesktop,
+  type HostedWindowsChoice,
   type HostedMacosChoice,
   type HostedDeviceSelectors,
   type HostedNativePlacement,
@@ -55,7 +57,7 @@ async function localDiskPressure(): Promise<string | null> {
 }
 export async function probeHost(
   machine: string,
-  platform: 'ios' | 'android' | 'macos',
+  platform: 'ios' | 'android' | 'macos' | 'windows',
   selectors: HostedDeviceSelectors,
   signal?: AbortSignal,
 ): Promise<{ probe: PlacementProbe; target?: HostedNativeTarget }> {
@@ -73,7 +75,7 @@ export async function probeHost(
       ...offer,
       resources: { ...resources, loadPerCore: resources.loadPerCore ?? 0 },
     });
-    let choice: HostedIosChoice | HostedAndroidChoice | HostedMacosChoice | null =
+    let choice: HostedIosChoice | HostedAndroidChoice | HostedMacosChoice | HostedWindowsChoice | null =
       platform === 'ios'
         ? offer.platform === 'ios'
           ? parseHostedChoice(offer.choice)
@@ -83,7 +85,7 @@ export async function probeHost(
           : null;
     if (
       choice &&
-      platform !== 'macos' &&
+      !hostedDesktop(platform) &&
       ('runtime' in choice
         ? (selectors.deviceType && selectors.deviceType !== choice.deviceType) ||
           (selectors.runtime && selectors.runtime.replace(/^iOS /, '') !== choice.runtime.replace(/^iOS /, ''))
@@ -174,7 +176,7 @@ export async function automaticDevicePlacement(
   }: {
     root: string;
     slot: string;
-    platform: 'ios' | 'android' | 'macos';
+    platform: 'ios' | 'android' | 'macos' | 'windows';
     placement?: AutomaticPlacement;
     selectors: HostedDeviceSelectors;
     buildMachine?: string;
@@ -193,7 +195,7 @@ export async function automaticDevicePlacement(
     write = writeHostedNativeAsync,
     resume = prepareHostedNative,
     peek = () =>
-      platform === 'macos'
+      hostedDesktop(platform)
         ? { count: 0, max: 0, queued: 0, localLive: false }
         : peekDeviceSlots({
             platform,
@@ -227,9 +229,10 @@ export async function automaticDevicePlacement(
   skipped: PlacementSkip[];
   sticky?: true;
 }> {
-  const recorded: HostedNativePlacement<HostedIosDevice | HostedAndroidDevice> | undefined =
-    platform === 'macos' ? undefined : read(root, platform, slot)[slot];
-  if (recorded && platform !== 'macos') {
+  const recorded: HostedNativePlacement<HostedIosDevice | HostedAndroidDevice> | undefined = hostedDesktop(platform)
+    ? undefined
+    : read(root, platform, slot)[slot];
+  if (recorded && !hostedDesktop(platform)) {
     const target = await resume(recorded.machine, selectors, recorded, platform, true);
     if (target)
       return {
@@ -294,7 +297,7 @@ export async function automaticDevicePlacement(
     if (immediate || waited >= waitMs)
       throw Object.assign(new Error(refusalText(decision, immediate ? null : waited)), {
         code: 'STIM_AT_CAPACITY',
-        remedy: `Wait for a remote machine in remote.machines to have room, ${platform === 'macos' ? 'retry later' : 'retry with a longer --wait <seconds>'}, or select a placement that may run here.`,
+        remedy: `Wait for a remote machine in remote.machines to have room, ${hostedDesktop(platform) ? 'retry later' : 'retry with a longer --wait <seconds>'}, or select a placement that may run here.`,
       });
     if (!announced) {
       announced = true;
@@ -318,7 +321,7 @@ export async function automaticDevicePlacement(
       remedy:
         placement === 'remote-only'
           ? entries.length === 0
-            ? 'Add an approved Mac to remote.machines (stim guide settings remote), or select a placement that may run here.'
+            ? `Add an approved ${platform === 'windows' ? 'Windows host' : 'Mac'} to remote.machines (stim guide settings remote), or select a placement that may run here.`
             : 'Wait for a remote machine in remote.machines to have room, check stim doctor for the ones that are unreachable or unapproved, or select a placement that may run here.'
           : 'Enable an available member in remote.devicePoolDisabled or select a machine explicitly.',
     });

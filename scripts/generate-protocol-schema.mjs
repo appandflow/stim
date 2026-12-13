@@ -41,6 +41,7 @@ const HOSTED_SESSION_DEVICE_REF = {
   ios: '#/$defs/HostedIosDevice',
   android: '#/$defs/HostedAndroidDevice',
   macos: '#/$defs/HostedMacosDevice',
+  windows: '#/$defs/HostedWindowsState',
 };
 
 const NUMBER_CONSTANTS = {
@@ -222,7 +223,7 @@ export function generateProtocolSchema() {
     branch.properties.device = {
       anyOf: [{ $ref: HOSTED_SESSION_DEVICE_REF[platform] }, { type: 'null' }],
     };
-    if (platform === 'macos') {
+    if (platform === 'macos' || platform === 'windows') {
       branch.required = [...new Set([...(branch.required ?? []), 'appSlot'])].toSorted();
     } else {
       delete branch.properties.appSlot;

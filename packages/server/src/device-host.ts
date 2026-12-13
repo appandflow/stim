@@ -43,6 +43,8 @@ import {
   hostedIdleStopHours,
   isJsonObject,
   validRunId,
+  hostedDesktop,
+  parseHostedWindowsDevice,
   parseHostedMacosDevice,
   parseHostedPlatformDevice,
   hostedDeviceId,
@@ -53,6 +55,8 @@ import {
   parseHostedRequest,
   readHostedDevice,
   readHostedDeviceLedger,
+  readHostedWindowsApp,
+  windowsAppState,
   readHostedMacosApp,
   macosAppState,
   readJsonObject,
@@ -189,7 +193,7 @@ function hostedDeviceExclusions(records: HostedDeviceSession[]) {
 
 function occupiedBy(records: HostedDeviceSession[], platform: HostedDeviceSession['platform']): number {
   return records.filter(
-    (record) => record.state !== 'stopped' && (record.platform === 'macos') === (platform === 'macos'),
+    (record) => record.state !== 'stopped' && hostedDesktop(record.platform) === hostedDesktop(platform),
   ).length;
 }
 
@@ -198,6 +202,7 @@ const capacityUnknown = (why: string) => `Hosted device capacity is unknown: ${w
 const HOSTED_PLATFORM_CAPS = {
   ios: { setting: 'concurrency.maxIosDevices', label: 'iOS', noun: 'iOS simulator' },
   android: { setting: 'concurrency.maxAndroidDevices', label: 'Android', noun: 'Android emulator' },
+  windows: { setting: 'concurrency.maxDevices', label: 'Windows', noun: 'Windows app' },
   macos: { setting: 'concurrency.maxMacosApps', label: 'macOS', noun: 'macOS app' },
 } as const;
 
@@ -215,7 +220,7 @@ function hostedCapacity(
   cap: number,
   local: HostedLocalPlatformCounts | undefined,
 ): { running: number; available: number | null; full: string | null } {
-  const macos = platform === 'macos';
+  const desktop = hostedDesktop(platform);
   const localTotal = local ? local.ios + local.android : 0;
   const pool = occupiedBy(records, platform);
   const limits: { setting: string; label: string; noun: string; hosted: number; local: number | null; max: number }[] =
@@ -224,21 +229,21 @@ function hostedCapacity(
     limits.push({
       ...HOSTED_PLATFORM_CAPS[platform],
       hosted: records.filter((record) => record.state !== 'stopped' && record.platform === platform).length,
-      local: macos ? null : (local?.[platform] ?? 0),
+      local: desktop ? null : (local?.[platform] ?? 0),
       max: cap,
     });
   if (max > 0)
     limits.push({
       setting: 'concurrency.maxDevices',
-      label: macos ? 'macOS' : 'device',
-      noun: macos ? 'macOS app' : 'device',
+      label: desktop ? HOSTED_PLATFORM_CAPS[platform].label : 'device',
+      noun: desktop ? HOSTED_PLATFORM_CAPS[platform].noun : 'device',
       hosted: pool,
-      local: macos ? null : localTotal,
+      local: desktop ? null : localTotal,
       max,
     });
   const full = limits.find((limit) => used(limit) >= limit.max);
   return {
-    running: pool + (macos ? 0 : localTotal),
+    running: pool + (desktop ? 0 : localTotal),
     available: limits.length ? Math.max(0, Math.min(...limits.map((limit) => limit.max - used(limit)))) : null,
     full: full
       ? `Hosted ${full.label} capacity is full: ${full.local === null ? full.hosted : `${full.hosted} hosted + ${full.local} local`} of ${full.max} ${full.noun} reservations are occupied (${full.setting}), including unresolved sessions.`
@@ -404,8 +409,9 @@ export class DeviceHost {
     if (!request) return refused('bad-request', 'offer needs a platform and valid optional selectors.');
     try {
       const max = getConcurrencyLimits({ env: this.options.env }).maxDevices;
-      const cap = getPlatformDeviceLimits({ env: this.options.env })[request.platform];
-      const counted = request.platform !== 'macos' && (max > 0 || cap > 0);
+      const cap =
+        request.platform === 'windows' ? 0 : getPlatformDeviceLimits({ env: this.options.env })[request.platform];
+      const counted = !hostedDesktop(request.platform) && (max > 0 || cap > 0);
       const recordsBefore = readHostedSessions();
       const result = await this.probe(client, {
         mode: 'offer',
@@ -434,11 +440,11 @@ export class DeviceHost {
           ? 'Hosted sessions are paused; resume with stim settings set server.devicesPaused false'
           : null) ??
         native.declined ??
-        hostedMemoryRefusal(native.resources.memoryPressure);
-      if (request.platform === 'android' || request.platform === 'macos') {
+        (request.platform === 'windows' ? null : hostedMemoryRefusal(native.resources.memoryPressure));
+      if (request.platform === 'android' || hostedDesktop(request.platform)) {
         try {
           if (request.platform === 'android') reserveAndroidPort(records);
-          else reserveMacosSlot(records);
+          else reserveAppSlot(records);
         } catch (error) {
           declined = (error as Error).message;
         }
@@ -488,12 +494,13 @@ export class DeviceHost {
     if (!request)
       return refused(
         'bad-request',
-        'reserve needs an iOS, Android or macOS workspace, slot, attempt and valid optional selectors.',
+        'reserve needs an iOS, Android, macOS or Windows workspace, slot, attempt and valid optional selectors.',
       );
     let start: HostedDeviceSession | null = null;
     try {
       const max = getConcurrencyLimits({ env: this.options.env }).maxDevices;
-      const cap = getPlatformDeviceLimits({ env: this.options.env })[request.platform];
+      const cap =
+        request.platform === 'windows' ? 0 : getPlatformDeviceLimits({ env: this.options.env })[request.platform];
       const recordsBefore = readHostedSessions();
       const candidate = await this.parkedCandidate(client, request, recordsBefore);
       if (this.closed || !this.options.allowed(client))
@@ -501,7 +508,7 @@ export class DeviceHost {
       let local: HostedLocalPlatformCounts | { unknown: string } = { ios: 0, android: 0 };
       if (
         (max > 0 || cap > 0) &&
-        request.platform !== 'macos' &&
+        !hostedDesktop(request.platform) &&
         !recordsBefore.some((record) => record.client === client && record.attempt === request.attempt)
       ) {
         const probe = await this.probe(client, { mode: 'count', exclude: hostedDeviceExclusions(recordsBefore) });
@@ -614,7 +621,7 @@ export class DeviceHost {
           device: null,
           createdAt: new Date().toISOString(),
           ...(request.platform === 'android' ? { consolePort: reserveAndroidPort(records) } : {}),
-          ...(request.platform === 'macos' ? { appSlot: reserveMacosSlot(records) } : {}),
+          ...(hostedDesktop(request.platform) ? { appSlot: reserveAppSlot(records) } : {}),
         };
         this.acquire(record);
         records.push(record);
@@ -634,7 +641,7 @@ export class DeviceHost {
     records: HostedDeviceSession[],
   ): Promise<HostedDeviceSession | null> {
     if (
-      request.platform === 'macos' ||
+      hostedDesktop(request.platform) ||
       this.parkedMax(request.platform) === 0 ||
       records.some((record) => record.client === client && record.attempt === request.attempt)
     )
@@ -1290,8 +1297,9 @@ export class DeviceHost {
         throw new Error('The hosted Android device identity or running ABI changed.');
       return { platform: 'android', session: { ...record, device: record.device }, home, claim: owned.claim };
     }
+    if (record.platform === 'windows') throw new Error('Hosted Windows apps do not support view or control.');
     if (record.platform === 'macos') {
-      if (!('appSlot' in record.device) || record.device.appSlot !== record.appSlot)
+      if (!('macosVersion' in record.device) || record.device.appSlot !== record.appSlot)
         throw new Error('The device record no longer matches this session.');
       assertHostedDeviceLedger(home, `macos-${record.appSlot}`, 'macos');
       const device = readHostedDevice(home, 'macos');
@@ -1421,10 +1429,17 @@ export class DeviceHost {
       );
     try {
       const record = this.appSession(client, offer);
+      if (
+        (record.platform === 'windows') !== !!offer.windowsExecutable ||
+        (record.platform === 'windows' && (offer.mode !== 'release' || offer.devClientScheme !== undefined))
+      )
+        throw new Error(
+          'Only Windows sessions take a Windows executable, in release mode without a development client scheme.',
+        );
       if (offer.mode === 'process' && record.platform === 'macos')
         throw new Error('Process-mode app offers require a hosted iOS or Android session.');
-      if (record.platform !== 'macos' && offer.arguments !== undefined)
-        throw new Error('App arguments are supported only for hosted macOS sessions.');
+      if (!hostedDesktop(record.platform) && offer.arguments !== undefined)
+        throw new Error('App arguments are supported only for hosted desktop sessions.');
       if (record.platform === 'macos') {
         if (offer.mode !== 'release' || offer.devClientScheme !== undefined)
           throw new Error('Hosted macOS apps require release mode without a development client scheme.');
@@ -1446,7 +1461,7 @@ export class DeviceHost {
         readHostedApp(record.id, record.appAttempt).state === 'receiving'
       )
         throw new Error('Complete the current app transfer or stop this hosted session before offering another app.');
-      const initiatingRunId = record.platform === 'macos' ? validRunId(runId) : null;
+      const initiatingRunId = hostedDesktop(record.platform) ? validRunId(runId) : null;
       const result = offerHostedApp(offer, initiatingRunId ?? undefined);
       this.change(record.id, (current) => {
         current.appAttempt = offer.attempt;
@@ -1545,6 +1560,19 @@ export class DeviceHost {
       return refused('bad-request', 'App state requires a session and app attempt.');
     try {
       const record = this.appSession(client, params);
+      if (record.platform === 'windows') {
+        const owned = this.owned.get(record.id);
+        if (
+          record.state !== 'ready' ||
+          !owned ||
+          owned.stopping ||
+          owned.installing ||
+          owned.installedAttempt !== params.attempt
+        )
+          throw new Error('Windows app state requires the current installed attempt.');
+        const app = windowsAppState(readHostedWindowsApp(join(deviceHostArea(record.id), 'home')));
+        return { result: { state: app?.state === 'running' || app?.state === 'stopped' ? app.state : 'unknown' } };
+      }
       if (record.platform !== 'ios' && record.platform !== 'android')
         throw new Error('App state supports hosted iOS and Android sessions only.');
       this.viewTarget(client, record.id);
@@ -1595,12 +1623,14 @@ export class DeviceHost {
       const record = readHostedSessions().find((each) => each.client === client && each.id === params.session);
       if (!record) return refused('unknown-session', 'This client has no such hosted session.');
       const home = join(deviceHostArea(record.id), 'home');
-      const dir = record.platform === 'macos' ? hostedMacosLogsDir(home) : hostedNativeLogsDir(home, record.platform);
+      const dir = hostedDesktop(record.platform)
+        ? hostedMacosLogsDir(home, record.platform)
+        : hostedNativeLogsDir(home, record.platform);
       const saved = dir ? readLogsSince(dir, cursor) : { records: [], cursor, more: false };
       const owned = this.owned.get(record.id);
       const attempt = owned?.installedAttempt ?? record.appAttempt;
       if (
-        record.platform !== 'macos' &&
+        !hostedDesktop(record.platform) &&
         record.state === 'ready' &&
         attempt &&
         readHostedAppMetadata(record.id, attempt).state === 'installed' &&
@@ -1623,7 +1653,7 @@ export class DeviceHost {
           ...page,
           more:
             page.more || (record.state === 'ready' && !owned?.stopping && !owned?.installing && !!owned?.logs?.more),
-          ...(record.platform !== 'macos'
+          ...(!hostedDesktop(record.platform)
             ? { checkpoint: readHostedNativeLogsCheckpoint(home, record.platform)?.until }
             : {}),
         },
@@ -1650,7 +1680,7 @@ export class DeviceHost {
   private collectLogs(record: HostedDeviceSession, owned: OwnedSession, final = false): Promise<void> {
     if (owned.logs?.pending && !this.reapLogs(owned.logs)) return owned.logs.pending;
     const attempt = owned.installedAttempt ?? record.appAttempt;
-    if (record.platform === 'macos' || !attempt || readHostedAppMetadata(record.id, attempt).state !== 'installed')
+    if (hostedDesktop(record.platform) || !attempt || readHostedAppMetadata(record.id, attempt).state !== 'installed')
       return Promise.resolve();
     const claim = this.takeLogsClaim(owned.claim);
     const logs = (owned.logs = { started: Date.now(), more: false, claim } as NonNullable<OwnedSession['logs']>);
@@ -1746,8 +1776,8 @@ export class DeviceHost {
       );
     };
     try {
-      if (record.platform !== 'macos' || this.options.agents.access(record.id))
-        await this.stopAgent(record.id, record.platform !== 'macos');
+      if (!hostedDesktop(record.platform) || this.options.agents.access(record.id))
+        await this.stopAgent(record.id, !hostedDesktop(record.platform));
       if (interrupted()) return;
       await this.closeView(owned);
       if (interrupted()) return;
@@ -1774,7 +1804,7 @@ export class DeviceHost {
       if (installed) owned.installedAttempt = attempt;
       if (
         installed &&
-        (record.platform !== 'macos' ||
+        (!hostedDesktop(record.platform) ||
           (typeof value.pid === 'number' && Number.isSafeInteger(value.pid) && value.pid > 0))
       )
         await this.startAgent(record);
@@ -1819,6 +1849,7 @@ export class DeviceHost {
   }
 
   private async startAgent(record: HostedDeviceSession): Promise<void> {
+    if (record.platform === 'windows') return;
     try {
       await this.options.agents.appRunning(record.id, record.platform);
     } catch (error) {
@@ -1926,7 +1957,7 @@ export class DeviceHost {
     const owned = this.acquire(record);
     if (owned.stopping) return;
     owned.stopGeneration = (owned.stopGeneration ?? 0) + 1;
-    const agentStop = this.stopAgent(record.id, record.platform !== 'macos');
+    const agentStop = this.stopAgent(record.id, !hostedDesktop(record.platform));
     void this.closeMetro(owned).catch((error: unknown) => this.failed(record.id, error));
     void this.closeView(owned).catch((error: unknown) => this.failed(record.id, error));
     this.change(record.id, (current) => {
@@ -1940,7 +1971,7 @@ export class DeviceHost {
   }
 
   private async finishStop(record: HostedDeviceSession, owned: OwnedSession, agentStop: Promise<void>): Promise<void> {
-    if (record.platform !== 'macos') await agentStop;
+    if (!hostedDesktop(record.platform)) await agentStop;
     const home = join(deviceHostArea(record.id), 'home');
     let healthy = owned.reachedReady === true && record.state === 'ready';
     owned.run?.cancel();
@@ -2408,7 +2439,7 @@ export class DeviceHost {
 
   private async retireStopped(): Promise<void> {
     for (const record of readHostedSessions()) {
-      if (record.state !== 'stopped' || !record.parked || record.platform === 'macos') continue;
+      if (record.state !== 'stopped' || !record.parked || hostedDesktop(record.platform)) continue;
       try {
         const ledger = readHostedDeviceLedger(join(deviceHostArea(record.id), 'home'));
         if (ledger && ledger[record.platform].length === 0)
@@ -2424,7 +2455,7 @@ export class DeviceHost {
     await this.evictParked();
     for (const record of readHostedSessions()) {
       if (this.closed) break;
-      if (record.state !== 'stopped' || record.parked || record.platform === 'macos' || this.owned.has(record.id))
+      if (record.state !== 'stopped' || record.parked || hostedDesktop(record.platform) || this.owned.has(record.id))
         continue;
       await this.retire(record);
     }
@@ -2546,7 +2577,7 @@ export class DeviceHost {
   private detachable(record: HostedDeviceSession, owned: OwnedSession): boolean {
     return (
       record.state === 'ready' &&
-      record.platform !== 'macos' &&
+      !hostedDesktop(record.platform) &&
       owned.reachedReady === true &&
       !owned.stopping &&
       !owned.installing &&
@@ -2585,7 +2616,7 @@ export class DeviceHost {
       if (
         this.closed ||
         record.state !== 'ready' ||
-        record.platform === 'macos' ||
+        hostedDesktop(record.platform) ||
         !record.device ||
         this.owned.has(record.id) ||
         this.revoked.has(record.id) ||
@@ -2848,7 +2879,9 @@ export class DeviceHost {
       // https://pubs.opengroup.org/onlinepubs/009696699/basedefs/xbd_chap04.html#tag_04_12
       if (status !== 'same' && status !== 'gone') return;
       try {
-        process.kill(-child.pid, name);
+        if (process.platform === 'win32') {
+          if (status === 'same') signalChild(child, name);
+        } else process.kill(-child.pid, name);
       } catch {}
     };
     const cancel = (reason = 'requested') => {
@@ -2929,9 +2962,12 @@ export class DeviceHost {
 function ownsNoDevice(home: string, platform: HostedDeviceSession['platform'] | undefined): boolean {
   const ledger = readHostedDeviceLedger(home);
   if (ledger) return !ledger.ios.length && !ledger.android.length && !ledger.web.length;
-  if (platform === 'macos') return true;
+  if (hostedDesktop(platform)) return true;
   if (!existsSync(join(home, 'hosted-device.json'))) return true;
-  return platform === undefined && parseHostedMacosDevice(readJsonObject(join(home, 'hosted-device.json'))) !== null;
+  const device = readJsonObject(join(home, 'hosted-device.json'));
+  return (
+    platform === undefined && (parseHostedMacosDevice(device) !== null || parseHostedWindowsDevice(device) !== null)
+  );
 }
 
 function oneLine(error: unknown): string {
@@ -2965,19 +3001,19 @@ function reserveAndroidPort(records: HostedDeviceSession[]): number {
   throw new Error('All supported hosted Android console ports are reserved. Attach or stop an existing session.');
 }
 
-function reserveMacosSlot(records: HostedDeviceSession[]): number {
+function reserveAppSlot(records: HostedDeviceSession[]): number {
   const slots = new Set(
     records
-      .filter((record) => record.platform === 'macos' && record.state !== 'stopped')
+      .filter((record) => hostedDesktop(record.platform) && record.state !== 'stopped')
       .map((record) => record.appSlot),
   );
   for (let slot = 1; slot <= HOSTED_MACOS_APP_SLOTS; slot++) if (!slots.has(slot)) return slot;
-  throw new Error('All hosted macOS app slots are reserved. Attach or stop an existing session.');
+  throw new Error('All hosted app slots are reserved. Attach or stop an existing session.');
 }
 
 function assertSessionDevice(record: HostedDeviceSession, device: NonNullable<HostedDeviceSession['device']>): void {
-  if (record.platform === 'macos' && (!('appSlot' in device) || device.appSlot !== record.appSlot))
-    throw new Error('The macOS worker app slot does not match its reserved session.');
+  if (hostedDesktop(record.platform) && (!('appSlot' in device) || device.appSlot !== record.appSlot))
+    throw new Error('The worker app slot does not match its reserved session.');
   if (
     record.platform === 'android' &&
     (!('avdName' in device) ||

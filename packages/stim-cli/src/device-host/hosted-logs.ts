@@ -1,9 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES, withDirLockAsync, ambientWrite } from '@stim-cli/core';
-import { isJsonObject, parseHostedLogsCursor, type HostedLogsCursor } from '@stim-cli/core/state';
+import { hostedDesktop, isJsonObject, parseHostedLogsCursor, type HostedLogsCursor } from '@stim-cli/core/state';
 import { deviceSlotFileKey, validateDeviceSlot } from '../devices/device-slots.ts';
-import { macosDir } from '../macos/state.ts';
 import { androidLogGroups, isAndroidCrashText } from '../stimd/logs/android.ts';
 import { createNdjsonWriter, readNdjsonGenerations, type NdjsonRecord } from '../ndjson.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
@@ -11,18 +10,18 @@ import { call, type HostConnection } from './hosted-client.ts';
 
 const MAX_PAGES = 64;
 
-type LogTarget = { platform: 'ios' | 'android' | 'macos'; slot: string };
+type LogTarget = { platform: 'ios' | 'android' | 'macos' | 'windows'; slot: string };
 const MACOS: LogTarget = { platform: 'macos', slot: 'default' };
 const logsStateDir = (root: string, target: LogTarget): string =>
-  target.platform === 'macos'
-    ? macosDir(root)
+  hostedDesktop(target.platform)
+    ? join(workspaceDir(root), target.platform)
     : join(workspaceDir(root), target.platform, validateDeviceSlot(target.slot));
 const cursorFile = (root: string, target: LogTarget): string =>
   join(logsStateDir(root, target), 'host-logs-cursor.json');
 const hostLogFile = (root: string, target: LogTarget): string =>
   join(
     workspaceLogsDir(root),
-    `${target.platform === 'macos' ? 'macos' : deviceSlotFileKey(target.platform, target.slot)}-host.ndjson`,
+    `${hostedDesktop(target.platform) ? target.platform : deviceSlotFileKey(target.platform, target.slot)}-host.ndjson`,
   );
 
 function readCursor(root: string, session: string, target: LogTarget): HostedLogsCursor | undefined {
@@ -67,7 +66,7 @@ async function commitPage(
           const crashes = target.platform === 'android' ? androidCrashRecords(records) : new Set<object>();
           for (const record of records)
             writer.write(
-              target.platform !== 'macos'
+              !hostedDesktop(target.platform)
                 ? {
                     ...record,
                     src: 'device',
@@ -138,12 +137,12 @@ export async function pullHostedMacosLogs(
     const nextCheckpoint = typeof result.checkpoint === 'number' ? result.checkpoint : undefined;
     if (!result.more) return nextCheckpoint;
     if (sameCursor(cursor, before) && nextCheckpoint === checkpoint) {
-      if (target.platform === 'macos' && !final) return undefined;
+      if (hostedDesktop(target.platform) && !final) return undefined;
       throw new Error('Hosted native logs made no progress; keeping the logs already copied here.');
     }
     checkpoint = nextCheckpoint;
   }
-  if (target.platform !== 'macos')
+  if (!hostedDesktop(target.platform))
     throw new Error(
       final
         ? 'Final native log copy reached its time or page bound; the host keeps collected logs after stop.'

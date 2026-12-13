@@ -4,6 +4,7 @@ import {
   type AutomaticPlacement,
   type HostedAndroidChoice,
   type HostedIosChoice,
+  type HostedWindowsChoice,
   type HostedMacosChoice,
 } from '@stim-cli/core/state';
 
@@ -17,8 +18,8 @@ export interface PlacementHere {
 }
 
 export interface PlacementOffer {
-  platform: 'ios' | 'android' | 'macos';
-  choice: HostedIosChoice | HostedAndroidChoice | HostedMacosChoice | null;
+  platform: 'ios' | 'android' | 'macos' | 'windows';
+  choice: HostedIosChoice | HostedAndroidChoice | HostedMacosChoice | HostedWindowsChoice | null;
   declined: string | null;
   capacity: { available: number | null };
   resources: {
@@ -58,7 +59,7 @@ export function decideDevicePlacement(
   inputs:
     | { sticky: { machine: string } | { local: true } }
     | {
-        platform: 'ios' | 'android' | 'macos';
+        platform: 'ios' | 'android' | 'macos' | 'windows';
         placement?: AutomaticPlacement;
         here: PlacementHere;
         offers: PlacementProbe[];
@@ -132,7 +133,7 @@ export function decideDevicePlacement(
   if (
     !remoteFirst &&
     !cannotTake &&
-    here.memoryPressure === 'normal' &&
+    (here.memoryPressure === 'normal' || (platform === 'windows' && here.memoryPressure === null)) &&
     !here.budgetRefusal &&
     here.loadPerCore < here.maxLoadPerCore
   )
@@ -149,7 +150,10 @@ export function decideDevicePlacement(
       if (offer.declined !== null) [code, reason] = ['declined', `declined: ${offer.declined}`];
       else if (offer.platform !== platform || !offer.choice)
         [code, reason] = ['no-matching-device', `no matching ${platform} device choice`];
-      else if (offer.resources.memoryPressure !== 'normal')
+      else if (
+        offer.resources.memoryPressure !== 'normal' &&
+        !(platform === 'windows' && offer.resources.memoryPressure === null)
+      )
         [code, reason] = [
           'memory',
           offer.resources.memoryPressure === null

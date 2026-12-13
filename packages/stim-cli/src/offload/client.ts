@@ -920,6 +920,7 @@ function dependencySelection(identity: RepoIdentity, target: BuildTarget): Build
   if (
     !identity.lockfile ||
     target.platform === 'macos' ||
+    target.platform === 'windows' ||
     target.native ||
     (target.platform === 'ios' && target.plugin)
   )
@@ -1227,7 +1228,7 @@ export async function chooseBuildMachine({
           ...identity,
           rubyVersion,
           dependencies: dependencySelection(identity, target),
-          ...(target.platform !== 'macos' ? { native: target.native } : {}),
+          ...('native' in target ? { native: target.native } : {}),
           ...(target.platform === 'ios' && target.plugin ? { plugin: target.plugin } : {}),
           ...(artifact ? { artifact } : {}),
           ...(gradleQuery ? { gradleArtifact: gradleQuery } : {}),
@@ -1305,6 +1306,12 @@ export interface AndroidBuildOptions {
 
 /** What `build.start` builds besides the synced checkout. */
 export type BuildRequest =
+  | {
+      platform: 'windows';
+      configuration: 'debug' | 'release';
+      windows: Extract<BuildStartParams, { platform: 'windows' }>['windows'];
+      executable: string;
+    }
   | {
       platform: 'ios';
       cacheArtifact?: boolean;
@@ -1395,25 +1402,30 @@ function macosBuildParameters(request: Extract<BuildRequest, { platform: 'macos'
 }
 
 function startIdentity(request: BuildRequest, synced: string, expected: string | null | undefined) {
-  if (request.platform === 'macos') return { fingerprint: synced };
+  if (request.platform === 'macos' || request.platform === 'windows') return { fingerprint: synced };
   return request.platform === 'ios' && request.plugin
     ? { fingerprint: synced, plugin: request.plugin }
     : { fingerprint: expected };
 }
 
 function builtIdentity(request: BuildRequest, synced: string | null, expected: string | null | undefined) {
-  return request.platform === 'ios' && request.plugin ? synced : expected;
+  return request.platform === 'windows' || (request.platform === 'ios' && request.plugin) ? synced : expected;
 }
 
 function validArtifactIdentity(request: BuildRequest, fingerprint: string | null | undefined): boolean {
-  if (request.platform === 'macos') return true;
+  if (request.platform === 'macos' || request.platform === 'windows') return true;
   if (request.platform === 'ios' && request.plugin) return fingerprint === null;
   return request.native?.provider === 'gradle'
     ? fingerprint === null
     : typeof fingerprint === 'string' && fingerprint.length > 0;
 }
 
-const ARTIFACT_NAME = { ios: /^[^/]+\.app$/, android: /^[^/]+\.apk$/, macos: /^[^/]+\.app$/ } as const;
+const ARTIFACT_NAME = {
+  windows: /^WindowsApp$/,
+  ios: /^[^/]+\.app$/,
+  android: /^[^/]+\.apk$/,
+  macos: /^[^/]+\.app$/,
+} as const;
 
 function reportedArtifact(request: BuildRequest, value: unknown) {
   const artifact = value as { name?: unknown; size?: unknown; sha256?: unknown; prefixMapped?: unknown };
@@ -1573,7 +1585,7 @@ const MACOS_RELEASE_COMPAT = 15;
 const MACOS_RELEASE_UNSUPPORTED = 'update Stim on that Mac to offload macOS Release builds';
 
 function unsupportedBuild(connection: BuildConnection, offer: BuildOffer, request: BuildRequest): string | null {
-  if (request.platform !== 'macos' && request.native?.provider === 'xcode' && !connection.can('native-xcode-build'))
+  if ('native' in request && request.native?.provider === 'xcode' && !connection.can('native-xcode-build'))
     return XCODE_UNSUPPORTED;
   if (
     request.platform === 'macos' &&
@@ -1757,6 +1769,11 @@ async function fetchArtifact({
   if (request.platform === 'android' && !(lstatSync(artifactPath, { throwIfNoEntry: false })?.isFile() ?? false)) {
     return { failure: `fetch: ${name} is not a file` };
   }
+  if (
+    request.platform === 'windows' &&
+    !lstatSync(join(artifactPath, request.executable), { throwIfNoEntry: false })?.isFile()
+  )
+    return { failure: `fetch: ${name} has no regular ${request.executable}` };
   if (request.platform === 'macos') {
     for (const segments of [
       ['Contents', 'Info.plist'],
@@ -1837,10 +1854,10 @@ function buildStartParams(
   inputs: FingerprintInputs | null,
 ) {
   const { identity } = choice;
-  const native = request.platform !== 'macos' ? request.native : undefined;
+  const native = 'native' in request ? request.native : undefined;
   return {
     repo: identity.repo,
-    project: identity.project,
+    project: identity.project.split(sep).join('/'),
     platform: request.platform,
     warmthProject: identity.warmthProject,
     ...startIdentity(request, digest, expectedFingerprint),
@@ -1858,18 +1875,20 @@ function buildStartParams(
       : {}),
     ...(request.platform === 'macos'
       ? macosBuildParameters(request)
-      : {
-          configuration: request.platform === 'ios' ? request.configuration : null,
-          scheme: request.platform === 'ios' ? request.scheme : null,
-          iosProjectPath: request.platform === 'ios' ? (request.iosProjectPath ?? null) : null,
-          runtime: request.platform === 'ios' ? request.runtime : null,
-          packageName: packageName(join(identity.repoRoot, identity.project)),
-          isExpo: request.isExpo,
-          ...(!native && request.cacheArtifact === true ? { cacheArtifact: true } : {}),
-          optimizations:
-            request.platform === 'ios' && isJsonObject(request.optimizations) ? request.optimizations : null,
-          ...(request.platform === 'android' ? { android: request.android } : {}),
-        }),
+      : request.platform === 'windows'
+        ? { configuration: request.configuration, windows: request.windows }
+        : {
+            configuration: request.platform === 'ios' ? request.configuration : null,
+            scheme: request.platform === 'ios' ? request.scheme : null,
+            iosProjectPath: request.platform === 'ios' ? (request.iosProjectPath ?? null) : null,
+            runtime: request.platform === 'ios' ? request.runtime : null,
+            packageName: packageName(join(identity.repoRoot, identity.project)),
+            isExpo: request.isExpo,
+            ...(!native && request.cacheArtifact === true ? { cacheArtifact: true } : {}),
+            optimizations:
+              request.platform === 'ios' && isJsonObject(request.optimizations) ? request.optimizations : null,
+            ...(request.platform === 'android' ? { android: request.android } : {}),
+          }),
     stimBuild: choice.target.local.stimBuild,
     compat: choice.target.local.compat,
     ...startJdk(choice),
@@ -1929,15 +1948,15 @@ export async function offloadBuild(
     fingerprintInputs?: () => Promise<FingerprintInputs | Uncertain>;
     restarts?: number;
   } & (
-    | { request: Extract<BuildRequest, { platform: 'macos' }>; expectedFingerprint?: never }
-    | { request: Exclude<BuildRequest, { platform: 'macos' }>; expectedFingerprint: string | null }
+    | { request: Extract<BuildRequest, { platform: 'macos' | 'windows' }>; expectedFingerprint?: never }
+    | { request: Exclude<BuildRequest, { platform: 'macos' | 'windows' }>; expectedFingerprint: string | null }
   ),
 ): Promise<OffloadOutcome> {
   const { choice, expectedFingerprint, request, stagingDir, onPhase, onEnter, onRecord, note } = input;
   let cacheHit = false;
   let keepStaging = false;
   const { identity } = choice;
-  const native = request.platform !== 'macos' ? request.native : undefined;
+  const native = 'native' in request ? request.native : undefined;
   let sourceDigest: string | null = null;
   const started = Date.now();
   const fail = (reason: string, refusalReason?: BuildRefusalReason): Extract<OffloadOutcome, { ok: false }> => {
@@ -2107,7 +2126,10 @@ export async function offloadBuild(
     let lastOutput: { at: number; line: string | null } = { at: Date.now(), line: null };
     let fingerprintInputs: Promise<FingerprintInputs | Uncertain | null> | undefined;
     const keyedByFingerprint =
-      !native && request.platform !== 'macos' && !(request.platform === 'ios' && request.plugin);
+      !native &&
+      request.platform !== 'macos' &&
+      request.platform !== 'windows' &&
+      !(request.platform === 'ios' && request.plugin);
     const readFingerprintInputs = () =>
       (fingerprintInputs ??=
         keyedByFingerprint && input.fingerprintInputs ? input.fingerprintInputs() : Promise.resolve(null));
@@ -2380,7 +2402,7 @@ export function machineNotes(offer: BuildOffer, targets: BuildTarget[]): Offload
 
 const DOCTOR_CONNECT_MS = 5000;
 const DOCTOR_OFFER_MS = 8000;
-const PLATFORM_LABEL = { ios: 'iOS', android: 'Android', macos: 'macOS' } as const;
+const PLATFORM_LABEL = { windows: 'Windows', ios: 'iOS', android: 'Android', macos: 'macOS' } as const;
 const SHARED_PROBLEMS: ReadonlySet<OffloadProblem['code']> = new Set(['disk', 'busy']);
 
 /**

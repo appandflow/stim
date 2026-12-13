@@ -1383,7 +1383,7 @@ export interface BuildOfferParams {
  * between apps of one repository.
  */
 export interface BuildWarmth {
-  platform: 'ios' | 'android' | 'macos';
+  platform: 'ios' | 'android' | 'macos' | 'windows';
   project: WarmthProjectId;
 }
 
@@ -1798,6 +1798,15 @@ export interface BuildStartMobileRequiredFields {
   macos?: BuildStartMacosOptions | null;
 }
 
+export interface BuildStartWindowsParams extends BuildStartParamsBase {
+  platform: 'windows';
+  fingerprint: NonEmptyString;
+  configuration: 'debug' | 'release';
+  windows: { product: string; buildCommand?: string; executable?: string };
+  native?: never;
+  macos?: never;
+}
+
 export interface BuildStartMacosParams extends BuildStartParamsBase {
   platform: 'macos';
   macos: BuildStartMacosOptions;
@@ -1828,7 +1837,11 @@ export interface BuildStartNativeGradleParams extends BuildStartParamsBase, Buil
  * `configuration`, `scheme`, `runtime`, `packageName`, `isExpo` and `optimizations`; native Gradle requires `platform: 'android'`
  * and `fingerprint: null`, while every other build requires a string `fingerprint`.
  */
-export type BuildStartParams = BuildStartMacosParams | BuildStartMobileParams | BuildStartNativeGradleParams;
+export type BuildStartParams =
+  | BuildStartWindowsParams
+  | BuildStartMacosParams
+  | BuildStartMobileParams
+  | BuildStartNativeGradleParams;
 
 export interface BuildJobParams {
   job: string;
