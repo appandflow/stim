@@ -492,6 +492,165 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
     expect(await listens(port)).toBe(false);
   });
 
+  test('stop, teardown and run-by-hand reuse the Docker env captured at start and honor overrides', async () => {
+    const dockerHost = 'unix:///tmp/colima-test/docker.sock';
+    const dockerConfig = '/tmp/my docker config';
+    const envFileHost = 'unix:///tmp/envfile/docker.sock';
+    const declaredHost = 'unix:///tmp/declared/docker.sock';
+    const baseEnv = { ...ctx().env };
+    for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) {
+      delete baseEnv[key];
+    }
+    const checkScript = join(scripts, 'docker-check.mjs');
+    const failOnceMarker = join(home, 'fail-once');
+    writeFileSync(failOnceMarker, '1');
+    writeFileSync(
+      checkScript,
+      [
+        "import { existsSync, rmSync, writeFileSync } from 'node:fs';",
+        'const [mode, expectedHost, expectedContext, expectedConfig, marker] = process.argv.slice(2);',
+        "if (mode === 'fail') { console.error('daemon unreachable'); process.exit(1); }",
+        `if (mode === 'fail-once' && existsSync(${JSON.stringify(failOnceMarker)})) { rmSync(${JSON.stringify(failOnceMarker)}); console.error('transient failure'); process.exit(1); }`,
+        'const actual = JSON.stringify({ host: process.env.DOCKER_HOST ?? "", context: process.env.DOCKER_CONTEXT ?? "", config: process.env.DOCKER_CONFIG ?? "" });',
+        'const expected = JSON.stringify({ host: expectedHost, context: expectedContext, config: expectedConfig });',
+        'if (actual !== expected) { console.error(`bad env: ${actual} !== ${expected}`); process.exit(1); }',
+        'if (marker) writeFileSync(marker, actual);',
+      ].join('\n'),
+    );
+    const stopScript = join(scripts, 'docker-stop.mjs');
+    writeFileSync(
+      stopScript,
+      [
+        "import { execFileSync } from 'node:child_process';",
+        `execFileSync(process.execPath, [${JSON.stringify(checkScript)}, 'check', ...process.argv.slice(2)], { stdio: 'inherit' });`,
+        `execFileSync(process.execPath, [${JSON.stringify(join(scripts, 'db.mjs'))}, 'stop'], { stdio: 'inherit' });`,
+      ].join('\n'),
+    );
+    const stopMarker = join(home, 'stop-docker-env');
+    const teardownMarker = join(home, 'teardown-docker-env');
+    const overrideMarker = join(home, 'override-docker-env');
+    const fileStopMarker = join(home, 'file-stop-docker-env');
+    const byHandMarker = join(home, 'by-hand-docker-env');
+    writeFileSync(join(root, '.env.docker'), `DOCKER_HOST=${envFileHost}\n`);
+    declare({
+      db: {
+        ports: { pg: 'DB_PORT' },
+        start: run('start'),
+        stop: [process.execPath, stopScript, dockerHost, '', dockerConfig, stopMarker],
+        teardown: [process.execPath, checkScript, 'check', dockerHost, '', dockerConfig, teardownMarker],
+      },
+      'from-file': {
+        ports: { 'file-pg': 'DB_PORT' },
+        envFile: '.env.docker',
+        start: run('start'),
+        stop: [process.execPath, stopScript, envFileHost, '', dockerConfig, fileStopMarker],
+        teardown: [process.execPath, checkScript, 'fail', envFileHost, '', dockerConfig],
+      },
+      manual: {
+        ports: { 'manual-pg': 'DB_PORT' },
+        start: run('start'),
+        stop: run('stop'),
+        teardown: [process.execPath, checkScript, 'fail-once', dockerHost, '', dockerConfig, byHandMarker],
+      },
+      declared: {
+        ports: { 'dec-pg': 'DB_PORT' },
+        env: { DOCKER_HOST: declaredHost },
+        start: run('start'),
+        stop: run('stop'),
+        teardown: [process.execPath, checkScript, 'check', declaredHost, '', dockerConfig, overrideMarker],
+      },
+    });
+    expect(await servicesEnv(root, 'db')).toEqual({ db: { DB_PORT: expect.any(String) } });
+
+    const startOp = testContext({
+      env: { ...baseEnv, DOCKER_HOST: dockerHost, DOCKER_CONFIG: dockerConfig, UNRELATED_CALLER_VAR: 'ignore-me' },
+    });
+    expect(await startServices(root, 'db', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    const { port: dbPort } = recorded('db');
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(serviceRecords(root).db?.callerEnv).toEqual({
+      DOCKER_HOST: dockerHost,
+      DOCKER_CONFIG: dockerConfig,
+    });
+
+    const conflictingOp = testContext({
+      env: { ...baseEnv, DOCKER_HOST: 'unix:///tmp/wrong.sock', DOCKER_CONTEXT: 'wrong-context' },
+    });
+    expect(await stopServices(root, 'db', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    expect(await listens(dbPort)).toBe(false);
+    expect(JSON.parse(readFileSync(stopMarker, 'utf8'))).toEqual({
+      host: dockerHost,
+      context: '',
+      config: dockerConfig,
+    });
+    expect(await teardownServices(root, { operation: conflictingOp })).toMatchObject([
+      { name: 'db', outcome: 'torn-down' },
+    ]);
+    expect(JSON.parse(readFileSync(teardownMarker, 'utf8'))).toEqual({
+      host: dockerHost,
+      context: '',
+      config: dockerConfig,
+    });
+
+    expect(await startServices(root, 'declared', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'declared', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    expect(await teardownServices(root, { operation: conflictingOp })).toMatchObject([
+      { name: 'declared', outcome: 'torn-down' },
+    ]);
+    expect(JSON.parse(readFileSync(overrideMarker, 'utf8'))).toEqual({
+      host: declaredHost,
+      context: '',
+      config: dockerConfig,
+    });
+
+    expect(await startServices(root, 'from-file', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'from-file', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    expect(JSON.parse(readFileSync(fileStopMarker, 'utf8'))).toEqual({
+      host: envFileHost,
+      context: '',
+      config: dockerConfig,
+    });
+    let message = '';
+    try {
+      await teardownServices(root, { operation: conflictingOp });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain(`DOCKER_CONFIG='${dockerConfig}'`);
+    expect(message).toContain('-u DOCKER_CONTEXT');
+    expect(message).not.toContain(`DOCKER_HOST=${dockerHost}`);
+    await teardownServices(root, { force: true, operation: conflictingOp });
+
+    expect(await startServices(root, 'manual', { operation: startOp })).toMatchObject([{ outcome: 'started' }]);
+    pids.add(Number(readFileSync(join(root, 'db.pid'), 'utf8')));
+    expect(await stopServices(root, 'manual', 'command', { operation: conflictingOp })).toMatchObject([
+      { outcome: 'stopped' },
+    ]);
+    let manualHint = '';
+    try {
+      await teardownServices(root, { operation: conflictingOp });
+    } catch (error) {
+      manualHint = String(error);
+    }
+    const manualCmd = /run by hand in [^:]+: (.+)/.exec(manualHint)?.[1];
+    expect(manualCmd).toBeDefined();
+    execFileSync('/bin/sh', ['-c', manualCmd ?? ''], { cwd: root, env: conflictingOp.env });
+    expect(JSON.parse(readFileSync(byHandMarker, 'utf8'))).toEqual({
+      host: dockerHost,
+      context: '',
+      config: dockerConfig,
+    });
+    await teardownServices(root, { force: true, operation: conflictingOp });
+  });
+
   test('a service started while a reclaim runs keeps the workspace instead of losing its record', async () => {
     declare({ web: { ports: ['web'], start: [process.execPath, join(scripts, 'server.mjs'), '{web}'] } });
     const operation = ctx();

@@ -26,6 +26,7 @@ import { captureProcessIdentity, inspectProcessIdentity, waitForProcessExit } fr
 import { workspaceDir, workspaceLogsDir } from './workspace/paths.ts';
 import { resolveProjectSettings, settingValueAt } from './workspace/settings.ts';
 import { getProject, upsertProject } from './workspace/config.ts';
+import { shellQuoted } from './workspace/git.ts';
 import { readWorkspaceState, updateWorkspaceStateAsync } from './workspace/workspace-state.ts';
 import { repoRoot } from './workspace/worktree.ts';
 
@@ -329,12 +330,33 @@ function workspaceCwd(root: string, cwd: string, key = 'cwd'): string {
   return resolved;
 }
 
+// @ref LLP 0027#stim-runs-only-what-it-recorded -- container-runtime daemon variables captured from the start caller
+const CAPTURED_CALLER_ENV = [
+  'DOCKER_HOST',
+  'DOCKER_CONTEXT',
+  'DOCKER_CONFIG',
+  'DOCKER_TLS_VERIFY',
+  'DOCKER_CERT_PATH',
+] as const;
+
+function capturedCallerEnv(source: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!source) return out;
+  for (const key of CAPTURED_CALLER_ENV) {
+    const value = source[key];
+    if (typeof value === 'string' && value.length > 0) out[key] = value;
+  }
+  return out;
+}
+
 async function resolveService(
   root: string,
   definition: ServiceDefinition,
   definitions: ServiceDefinition[],
-  path?: string,
+  callerEnvSource?: NodeJS.ProcessEnv,
 ): Promise<Omit<ServiceRecord, 'state' | 'at'>> {
+  const path = callerEnvSource?.PATH;
+  const callerEnv = capturedCallerEnv(callerEnvSource);
   const ports: Record<string, number> = {};
   for (const label of Object.keys(definition.ports)) ports[label] = await getNamedPort(root, label);
   const cwd = workspaceCwd(root, definition.cwd);
@@ -358,6 +380,7 @@ async function resolveService(
     ...(definition.envFile !== undefined ? { envFile: workspaceCwd(root, definition.envFile, 'envFile') } : {}),
     env,
     ...(path ? { path } : {}),
+    ...(Object.keys(callerEnv).length > 0 ? { callerEnv } : {}),
     dependsOn: [...definition.dependsOn],
     ports,
     reverse: Object.entries(ports).flatMap(([label, port]) => (definition.local.includes(label) ? [] : [port])),
@@ -434,7 +457,7 @@ async function runCommand(
   name: string,
   kind: string,
   argv: string[],
-  record: Pick<ServiceRecord, 'cwd' | 'env' | 'path' | 'envFile'>,
+  record: Pick<ServiceRecord, 'cwd' | 'env' | 'path' | 'callerEnv' | 'envFile'>,
   cwd: string,
   timeoutMs: number,
   { signal, operation }: RunOptions,
@@ -450,8 +473,9 @@ async function runCommand(
   } catch (error) {
     failure = messageOf(error);
   }
-  // @ref LLP 0027#stim-runs-only-what-it-recorded -- stimd's PATH may lack the tools the start found
-  const env = { ...fileEnv, ...record.env, ...(record.path ? { PATH: record.path } : {}) };
+  // @ref LLP 0027#stim-runs-only-what-it-recorded -- stimd and later shells may lack the start caller's PATH or container env
+  const env = { ...record.callerEnv, ...fileEnv, ...record.env, ...(record.path ? { PATH: record.path } : {}) };
+  const omitEnv = record.callerEnv ? CAPTURED_CALLER_ENV.filter((key) => !(key in env)) : [];
   const file = exec.findExecutable(program, {
     cwd,
     ...(operation || record.path ? { env: { ...operation?.env, ...env } } : {}),
@@ -462,6 +486,7 @@ async function runCommand(
       output = await runOperationFile(operation, exec, file, args, {
         cwd,
         env,
+        ...(omitEnv.length ? { omitEnv } : {}),
         timeoutMs,
         killSignal: 'SIGKILL',
         ...(signal ? { signal } : {}),
@@ -593,18 +618,22 @@ function logTail(root: string, name: string): string {
 async function spawnProcess(root: string, name: string, record: ServiceRecord, operation: StimContext | undefined) {
   if (!operation) throw new Error('a supervised service starts only from a Stim command');
   const [program = '', ...args] = record.start;
+  const baseEnv: NodeJS.ProcessEnv = { ...operation.env };
+  if (record.callerEnv) for (const key of CAPTURED_CALLER_ENV) delete baseEnv[key];
   const env = {
-    ...operation.env,
+    ...baseEnv,
+    ...record.callerEnv,
     ...readEnvFile(record),
     ...record.env,
     ...(record.path ? { PATH: record.path } : {}),
   };
+  const omitEnv = record.callerEnv ? CAPTURED_CALLER_ENV.filter((key) => !(key in env)) : [];
   const file = getExecutor().findExecutable(program, { cwd: record.cwd, env });
   if (!file) throw new Error(`${program} is not on PATH`);
   mkdirSync(workspaceLogsDir(root), { recursive: true });
   const pid =
     process.platform === 'win32'
-      ? startWindows(file, args, record.cwd, env, root, name)
+      ? startWindows(file, args, record.cwd, env, root, name, omitEnv)
       : startDetached(file, args, record.cwd, env, root, name);
   if (pid === undefined) throw new Error(`${record.start.join(' ')} did not start`);
   const identity = captureProcessIdentity(pid);
@@ -643,6 +672,7 @@ function startWindows(
   env: NodeJS.ProcessEnv,
   root: string,
   name: string,
+  omitEnv: readonly string[],
 ): number | undefined {
   const launcher = windowsDetachedLaunchArgs({
     file,
@@ -660,6 +690,7 @@ function startWindows(
       getExecutor().runFile(launcher.file, launcher.args, {
         cwd,
         env: { ...definedEnv, ...launcher.env },
+        ...(omitEnv.length ? { omitEnv } : {}),
         timeoutMs: 30_000,
       }),
     );
@@ -752,8 +783,21 @@ type Transition =
   | { op: 'forget' };
 
 function byHand(record: ServiceRecord, argv: readonly string[], cwd: string, envFile = record.envFile): string {
-  const env = Object.entries(record.env).map(([key, value]) => `${key}=${value}`);
-  return `run by hand in ${cwd}${envFile ? ` with the variables of ${envFile}` : ''}: ${[...env, ...argv].join(' ')}`;
+  let fileEnv: NodeJS.Dict<string> = {};
+  if (envFile) {
+    try {
+      fileEnv = readEnvFile({ envFile });
+    } catch {}
+  }
+  const caller = Object.fromEntries(
+    Object.entries(record.callerEnv ?? {}).filter(([key]) => !(key in fileEnv) && !(key in record.env)),
+  );
+  const omitted = record.callerEnv
+    ? CAPTURED_CALLER_ENV.filter((key) => !(key in caller) && !(key in fileEnv) && !(key in record.env))
+    : [];
+  const env = Object.entries({ ...caller, ...record.env }).map(([key, value]) => `${key}=${shellQuoted(value)}`);
+  const prefix = omitted.length ? ['env', ...omitted.flatMap((key) => ['-u', key])] : [];
+  return `run by hand in ${cwd}${envFile ? ` with the variables of ${envFile}` : ''}: ${[...prefix, ...env, ...argv.map(shellQuoted)].join(' ')}`;
 }
 
 /** Runs `argv` as one of the service's commands, then checks that its ports closed. */
@@ -884,7 +928,7 @@ async function startOne(
   const resolved =
     'record' in source
       ? source.record
-      : await resolveService(root, source.definition, source.definitions, options.operation?.env.PATH);
+      : await resolveService(root, source.definition, source.definitions, options.operation?.env);
   const { stoppedBy: _, idleStopFailedAt: __, teardownFailure: ___, process: ____, ...fresh } = resolved;
   const base: ServiceRecord = { ...fresh, state: 'running', at: new Date().toISOString() };
   // @ref LLP 0027#revive-resumes-what-the-idle-pass-stopped -- the idle mark stays until a start succeeds
