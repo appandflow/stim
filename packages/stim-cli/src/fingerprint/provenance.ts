@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { LOCKFILES } from '@stim-cli/core/state';
 import type { Provenance } from './index-store.ts';
 import { field } from './walk.ts';
@@ -161,21 +161,227 @@ function yarnBerry(text: string): Classifier {
   };
 }
 
-/** `bun.lock`: a registry tuple names `<name>@<version>` and ends with its integrity. */
+function realOf(path: string): string | null {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+/** Parses JSONC (`bun.lock`): strips line/block comments and trailing commas outside string literals. */
+export function parseJsonc(text: string): unknown {
+  let stripped = '';
+  for (let i = 0; i < text.length;) {
+    const ch = text[i];
+    if (ch === '"') {
+      let end = i + 1;
+      while (end < text.length) {
+        if (text[end] === '\\') {
+          end += 2;
+          continue;
+        }
+        if (text[end] === '"') {
+          end += 1;
+          break;
+        }
+        end += 1;
+      }
+      stripped += text.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      let end = i + 2;
+      while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end += 1;
+      stripped += ' ';
+      i = end;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) throw new SyntaxError('Unterminated block comment in JSONC');
+      stripped += ' ';
+      i = end + 2;
+      continue;
+    }
+    stripped += ch;
+    i += 1;
+  }
+  let out = '';
+  for (let i = 0; i < stripped.length;) {
+    const ch = stripped[i];
+    if (ch === '"') {
+      let end = i + 1;
+      while (end < stripped.length) {
+        if (stripped[end] === '\\') {
+          end += 2;
+          continue;
+        }
+        if (stripped[end] === '"') {
+          end += 1;
+          break;
+        }
+        end += 1;
+      }
+      out += stripped.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === ',') {
+      let next = i + 1;
+      while (next < stripped.length && /\s/.test(stripped[next] ?? '')) next += 1;
+      if (stripped[next] === '}' || stripped[next] === ']') {
+        i += 1;
+        continue;
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return JSON.parse(out);
+}
+
+export function bunPatchTags(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+      .filter((entry) => /^\.bun-tag-[0-9a-f]+$/.test(entry))
+      .toSorted();
+  } catch {
+    return [];
+  }
+}
+
+export function parseBunGlobalStorePath(
+  dir: string,
+  lockDir: string,
+  name: string,
+  version: string,
+): { link: string; storeDir: string; hash: string } | null {
+  const escapedPrefix = `${name.replace('/', '+')}@${version}`;
+  const segments = dir.split(sep);
+  const lastNm = segments.lastIndexOf('node_modules');
+  const pkgTail = lastNm === -1 ? '' : segments.slice(lastNm + 1).join('/');
+  const parent = lastNm >= 1 ? (segments[lastNm - 1] ?? null) : null;
+  const grandParent = lastNm >= 2 ? (segments[lastNm - 2] ?? null) : null;
+  if (pkgTail !== name || grandParent !== 'links' || parent === null || !parent.startsWith(escapedPrefix)) {
+    return null;
+  }
+  const match = /^(\+[0-9a-f]+)?-([0-9a-f]+)$/.exec(parent.slice(escapedPrefix.length));
+  if (!match?.[2]) return null;
+  return {
+    link: join(lockDir, 'node_modules', '.bun', `${escapedPrefix}${match[1] ?? ''}`),
+    storeDir: segments.slice(0, lastNm).join(sep),
+    hash: match[2],
+  };
+}
+
+export function bunGlobalStoreAnchored(parsed: { link: string; storeDir: string }): boolean {
+  const linkedTarget = realOf(parsed.link);
+  const resolvedStoreDir = realOf(parsed.storeDir);
+  return Boolean(linkedTarget && resolvedStoreDir && linkedTarget === resolvedStoreDir);
+}
+
+function bunRegistryTuple(tuple: unknown, spec: string): { integrity: string; resolved: string } | null {
+  if (!Array.isArray(tuple) || tuple.length !== 4 || tuple[0] !== spec) return null;
+  const resolved = tuple[1];
+  const meta = tuple[2];
+  const integrity = tuple[3];
+  if (typeof resolved !== 'string' || (resolved !== '' && !isUrl(resolved))) return null;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  if (typeof integrity !== 'string' || !/^sha\d+-/.test(integrity)) return null;
+  return { integrity, resolved };
+}
+
+/**
+ * `bun.lock`: a registry tuple is `[spec, resolved, meta, integrity]`. Supports hoisted installs,
+ * isolated virtual store paths (`node_modules/.bun/<escaped>@<version>[+<hash>]/node_modules/<name>`), global store
+ * links anchored from `node_modules/.bun/`, and `patchedDependencies` verified against Bun's `.bun-tag-<hash>` marker.
+ */
 function bun(text: string, lockDir: string): Classifier | null {
-  const lock: unknown = JSON.parse(text.replace(/,(\s*[}\]])/g, '$1'));
+  const lock: unknown = parseJsonc(text);
   const packages = field(lock, 'packages');
   if (!packages || typeof packages !== 'object') return null;
-  return (dir, { name, version }) => {
-    const key = toPosix(relative(lockDir, dir))
-      .split('/')
-      .filter((segment) => segment !== 'node_modules')
-      .join('/');
+  const patched = field(lock, 'patchedDependencies');
+  const bySpec = new Map<string, unknown[][]>();
+  for (const key of Object.keys(packages)) {
     const tuple = field(packages, key);
-    if (!Array.isArray(tuple) || tuple[0] !== `${name}@${version}`) return CONTENT;
-    const integrity = tuple.at(-1);
-    if (typeof integrity !== 'string' || !/^sha\d+-/.test(integrity) || typeof tuple[1] !== 'string') return CONTENT;
-    return { mode: 'identity', integrity, ...(tuple[1] ? { resolved: tuple[1] } : {}) };
+    if (!Array.isArray(tuple) || typeof tuple[0] !== 'string') continue;
+    const list = bySpec.get(tuple[0]);
+    if (list) list.push(tuple);
+    else bySpec.set(tuple[0], [tuple]);
+  }
+  const toProvenance = (
+    dir: string,
+    entry: { integrity: string; resolved: string },
+    spec: string,
+    globalStoreHash: string | null,
+  ): Provenance => {
+    const tags = bunPatchTags(dir);
+    let patch: string | null = null;
+    if (patched && typeof patched === 'object' && Object.hasOwn(patched, spec)) {
+      const path = field(patched, spec);
+      if (typeof path !== 'string' || !path || tags.length !== 1) return CONTENT;
+      patch = `${path}#${tags[0]}`;
+    } else if (tags.length > 0) {
+      return CONTENT;
+    }
+    const resolved = globalStoreHash
+      ? entry.resolved
+        ? `${entry.resolved}#bun-store:${globalStoreHash}`
+        : `bun-store:${globalStoreHash}`
+      : entry.resolved;
+    return {
+      mode: 'identity',
+      integrity: entry.integrity,
+      ...(resolved ? { resolved } : {}),
+      ...(patch ? { patch } : {}),
+    };
+  };
+  return (dir, { name, version }) => {
+    const spec = `${name}@${version}`;
+    const rel = toPosix(relative(lockDir, dir));
+    const insideLockDir = rel !== '' && rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);
+    if (insideLockDir) {
+      const key = rel
+        .split('/')
+        .filter((segment) => segment !== 'node_modules')
+        .join('/');
+      const direct = bunRegistryTuple(field(packages, key), spec);
+      if (direct) return toProvenance(dir, direct, spec, null);
+    }
+    const escapedPrefix = `${name.replace('/', '+')}@${version}`;
+    const relParts = insideLockDir ? rel.split('/') : [];
+    const localBunEntry =
+      relParts[0] === 'node_modules' &&
+      relParts[1] === '.bun' &&
+      relParts[3] === 'node_modules' &&
+      relParts.slice(4).join('/') === name
+        ? (relParts[2] ?? null)
+        : null;
+    const isLocalBun =
+      localBunEntry !== null &&
+      localBunEntry.startsWith(escapedPrefix) &&
+      /^(?:$|\+[0-9a-f]+)$/.test(localBunEntry.slice(escapedPrefix.length));
+    let globalStoreHash: string | null = null;
+    if (!isLocalBun) {
+      const parsed = parseBunGlobalStorePath(dir, lockDir, name, version);
+      if (parsed && bunGlobalStoreAnchored(parsed)) {
+        globalStoreHash = parsed.hash;
+      }
+    }
+    if (!isLocalBun && !globalStoreHash) return CONTENT;
+    const tuples = bySpec.get(spec);
+    if (!tuples || tuples.length === 0) return CONTENT;
+    let first: { integrity: string; resolved: string } | null = null;
+    for (const tuple of tuples) {
+      const parsed = bunRegistryTuple(tuple, spec);
+      if (!parsed) return CONTENT;
+      if (!first) first = parsed;
+      else if (parsed.integrity !== first.integrity || parsed.resolved !== first.resolved) return CONTENT;
+    }
+    if (!first) return CONTENT;
+    return toProvenance(dir, first, spec, globalStoreHash);
   };
 }
 

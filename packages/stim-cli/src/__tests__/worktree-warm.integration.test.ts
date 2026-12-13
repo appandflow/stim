@@ -598,17 +598,18 @@ test.skipIf(process.platform === 'win32')(
   30_000,
 );
 
-test('warm removes the Xcode derived data an Expo package left in node_modules, hoisted or in the pnpm store', async () => {
+test('warm removes the Xcode derived data an Expo package left in node_modules, hoisted or in the pnpm or bun store', async () => {
   const hoisted = 'node_modules/expo-modules-jsi/apple';
   const virtual = 'node_modules/.pnpm/expo-modules-jsi@58.0.4_react-native@0.88.0/node_modules/expo-modules-jsi/apple';
+  const bunVirtual = 'node_modules/.bun/expo-modules-jsi@58.0.23+0a57719f75d98280/node_modules/expo-modules-jsi/apple';
   const other = 'node_modules/.pnpm/expo-modules-jsi-extra@1.0.0/node_modules/expo-modules-jsi/apple';
-  for (const dir of [hoisted, virtual, other]) {
+  for (const dir of [hoisted, virtual, bunVirtual, other]) {
     write(root, `${dir}/.DerivedData/ModuleCache.noindex/foo.pcm`, 'baked source paths');
     write(root, `${dir}/Package.swift`, 'import PackageDescription');
   }
   const result = await warm();
   expect(result.failed).toEqual([]);
-  for (const dir of [hoisted, virtual]) {
+  for (const dir of [hoisted, virtual, bunVirtual]) {
     expect(existsSync(join(target, dir, '.DerivedData'))).toBe(false);
     expect(readFileSync(join(target, dir, 'Package.swift'), 'utf-8')).toBe('import PackageDescription');
     expect(existsSync(join(root, dir, '.DerivedData/ModuleCache.noindex/foo.pcm'))).toBe(true);

@@ -23,6 +23,7 @@ import {
   type Platform,
   type Uncertain,
 } from './key.ts';
+import { bunGlobalStoreAnchored, bunPatchTags, parseBunGlobalStorePath } from './provenance.ts';
 import { field, within, type Roots } from './walk.ts';
 
 const RECORDS_PER_DIR = 8;
@@ -257,6 +258,7 @@ function stampReads(roots: Roots, since: bigint): Read[] | null {
     if (!read) return null;
     reads.push(read);
   }
+  const seenFiles = new Set<string>(paths);
   for (const dir of [...new Set([roots.project, roots.install])].flatMap((root) =>
     PATCH_DIRS.map((name) => join(root, name)),
   )) {
@@ -265,10 +267,21 @@ function stampReads(roots: Roots, since: bigint): Read[] | null {
     if (!read) return null;
     reads.push(read);
     for (const name of names ?? []) {
-      const file = takeRead(join(dir, name), 'file', roots, since);
+      const full = join(dir, name);
+      seenFiles.add(full);
+      const file = takeRead(full, 'file', roots, since);
       if (!file) return null;
       reads.push(file);
     }
+  }
+  const patched = patches(roots);
+  if (isUncertain(patched)) return null;
+  for (const path of patched.files) {
+    if (seenFiles.has(path)) continue;
+    seenFiles.add(path);
+    const read = takeRead(path, statSync(path, { throwIfNoEntry: false }) ? 'file' : 'absent', roots, since);
+    if (!read) return null;
+    reads.push(read);
   }
   return reads;
 }
@@ -685,16 +698,18 @@ export function traceReads(
   };
   const realInModules = new Map<string, boolean>();
   const linkables = new Map<string, boolean>();
+  const bunPatched = new Map<string, boolean>();
   for (const { path, kind, hash } of entries) {
     const inside = within(path, roots.install) || within(path, roots.project);
     const root = packageRoot(path);
     const owner = root ?? path;
     const throughModules = inside && modulesSegment(path);
     if (throughModules && !realInModules.has(owner)) realInModules.set(owner, modulesSegment(real(owner) ?? ''));
+    if (root !== null && !bunPatched.has(root)) bunPatched.set(root, bunPatchTags(real(root) ?? root).length > 0);
     const installed =
       throughModules &&
       realInModules.get(owner) === true &&
-      !(root !== null && content(root)) &&
+      !(root !== null && (content(root) || bunPatched.get(root) === true)) &&
       !(kind === 'module' && root !== null && !named(root));
     if (root !== null && !linkables.has(root)) linkables.set(root, topLevel(root, roots));
     const linkable = root !== null && linkables.get(root) === true;
@@ -730,6 +745,7 @@ export class IndexSession {
   readonly dir: string;
   readonly since: bigint;
   readonly stamped: boolean;
+  private readonly hasBunLock: boolean;
   private readonly roots: Roots;
   private readonly key: RecordKey;
   private readonly consult: boolean;
@@ -743,6 +759,7 @@ export class IndexSession {
     this.home = home;
     this.since = since;
     this.stamped = installStamped(roots);
+    this.hasBunLock = Boolean(statSync(join(roots.install, 'bun.lock'), { throwIfNoEntry: false }));
     this.hashes = new FileHashes(dir, roots, since, consult);
   }
 
@@ -806,6 +823,7 @@ export class IndexSession {
       if (!own && !shareable(slot, recorded)) continue;
       if (!recorded.env.every(([name, hash]) => envDigest(name) === hash)) continue;
       if (!this.holds(recorded.reads, own)) continue;
+      if (recorded.derived.packages.some((form) => this.staleBunPackage(form, loaded?.record.packages[form]))) continue;
       if (!own) this.sibling = true;
       this.parts[slot] = recorded;
       this.used.add(loaded?.file ?? '');
@@ -828,9 +846,38 @@ export class IndexSession {
     };
   }
 
+  private staleBunPackage(form: string, known?: PackageEntry): boolean {
+    if (!this.hasBunLock) return false;
+    const dir = locate(form, this.roots);
+    const realDir = realOf(dir) ?? dir;
+    let name = known?.name ?? null;
+    let version = known?.version ?? '';
+    if (!name) {
+      const manifest = readJson(join(realDir, 'package.json'));
+      const manifestName = field(manifest, 'name');
+      if (typeof manifestName === 'string') {
+        name = manifestName;
+        const manifestVersion = field(manifest, 'version');
+        version = typeof manifestVersion === 'string' ? manifestVersion : '';
+      }
+    }
+    if (name) {
+      const parsed = parseBunGlobalStorePath(realDir, this.roots.install, name, version);
+      if (parsed && !bunGlobalStoreAnchored(parsed)) return true;
+    }
+    const provenance = known?.provenance;
+    if (!provenance) return false;
+    const tags = bunPatchTags(realDir);
+    if (provenance.mode === 'content') return tags.length === 1;
+    const hashAt = provenance.patch?.lastIndexOf('#') ?? -1;
+    const recordedTag = hashAt !== -1 ? provenance.patch?.slice(hashAt + 1) : null;
+    if (recordedTag?.startsWith('.bun-tag-')) return tags.length !== 1 || tags[0] !== recordedTag;
+    return tags.length > 0;
+  }
+
   private known(form: string): PackageEntry | null {
     const known = this.packages[form] ?? this.base()?.packages[form];
-    if (!known || !this.holds([known.read])) return null;
+    if (!known || this.staleBunPackage(form, known) || !this.holds([known.read])) return null;
     return (this.packages[form] = known);
   }
 
