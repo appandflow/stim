@@ -13,6 +13,7 @@ import {
   androidDevClientUrl,
   debugHttpHostScript,
   deviceShellArg,
+  installAndroidApp,
   installIosApp,
   launchAndroidReleaseApp,
   launchAndroidApp,
@@ -1645,5 +1646,170 @@ describe('verifyLaunch: bundle deliveries in a workspace with device slots', () 
     });
     expect(result).toMatchObject({ verified: false, requested: true });
     expect(result.unattributed).toBeUndefined();
+  });
+});
+
+describe('installAndroidApp transient adb device state', () => {
+  test.each([
+    ['still authorizing', 'adb: device still authorizing'],
+    ['offline', 'adb: device offline'],
+  ])('waits for adb get-state to report device and retries install after %s', async (_label, failureText) => {
+    let installCalls = 0;
+    let stateCalls = 0;
+    const exec = asyncMock({
+      runFile(_file, args) {
+        if (args[2] === 'install') {
+          installCalls += 1;
+          if (installCalls === 1) {
+            throw Object.assign(new Error(`Command failed: adb ${args.join(' ')}`), { stderr: failureText });
+          }
+          return 'Success';
+        }
+        if (args[2] === 'get-state') {
+          stateCalls += 1;
+          if (stateCalls === 1) {
+            throw Object.assign(new Error('adb get-state failed'), { stderr: failureText });
+          }
+          return 'device\n';
+        }
+        return '';
+      },
+    });
+
+    const pending = installAndroidApp({ serial: 'emulator-5634', apkPath: '/tmp/app.apk' }, { exec });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await pending;
+    expect(result).toEqual({ ok: true, apkPath: '/tmp/app.apk' });
+    expect(installCalls).toBe(2);
+    expect(stateCalls).toBe(2);
+  });
+
+  test('fails with STIM_INSTALL_FAILED preserving the adb state if the device stays authorizing past the wait budget', async () => {
+    let installCalls = 0;
+    let stateCalls = 0;
+    const exec = asyncMock({
+      runFile(_file, args) {
+        if (args[2] === 'install') {
+          installCalls += 1;
+          throw Object.assign(new Error(`Command failed: adb ${args.join(' ')}`), {
+            stderr: 'adb: device still authorizing',
+          });
+        }
+        if (args[2] === 'get-state') {
+          stateCalls += 1;
+          throw Object.assign(new Error('adb get-state failed'), { stderr: 'error: device still authorizing' });
+        }
+        return '';
+      },
+    });
+
+    const pending = installAndroidApp({ serial: 'emulator-5634', apkPath: '/tmp/app.apk' }, { exec });
+    await vi.advanceTimersByTimeAsync(20_000);
+    const result = await pending;
+    expect(result).toMatchObject({
+      failed: true,
+      code: 'STIM_INSTALL_FAILED',
+      reason: expect.stringContaining('device still authorizing'),
+    });
+    expect(installCalls).toBe(1);
+    expect(stateCalls).toBeGreaterThan(1);
+  });
+
+  test('stops after the bounded retry cap even when adb get-state keeps reporting device', async () => {
+    let installCalls = 0;
+    let stateCalls = 0;
+    const exec = asyncMock({
+      runFile(_file, args) {
+        if (args[2] === 'install') {
+          installCalls += 1;
+          throw Object.assign(new Error(`Command failed: adb ${args.join(' ')}`), {
+            stderr: 'adb: device still authorizing',
+          });
+        }
+        if (args[2] === 'get-state') {
+          stateCalls += 1;
+          return 'device\n';
+        }
+        return '';
+      },
+    });
+
+    const result = await installAndroidApp({ serial: 'emulator-5634', apkPath: '/tmp/app.apk' }, { exec });
+    expect(result).toMatchObject({
+      failed: true,
+      code: 'STIM_INSTALL_FAILED',
+      reason: expect.stringContaining('device still authorizing'),
+    });
+    expect(installCalls).toBe(3);
+    expect(stateCalls).toBe(2);
+  });
+
+  test('starts the transient wait budget after a slow first install and keeps retry timeouts inside the total lease budget', async () => {
+    const installTimeouts: number[] = [];
+    let installCalls = 0;
+    let stateCalls = 0;
+    const exec: Executor = {
+      ...recordingExec(),
+      async runFileAsync(_file, args, opts) {
+        if (args[2] === 'shell') {
+          await new Promise((resolve) => setTimeout(resolve, 10_000));
+          return '';
+        }
+        if (args[2] === 'install') {
+          installCalls += 1;
+          installTimeouts.push(typeof opts?.timeoutMs === 'number' ? opts.timeoutMs : -1);
+          if (installCalls === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20_000));
+            throw Object.assign(new Error('adb install failed'), { stderr: 'adb: device offline' });
+          }
+          return 'Success';
+        }
+        if (args[2] === 'get-state') {
+          stateCalls += 1;
+          return stateCalls === 1 ? 'offline\n' : 'device\n';
+        }
+        return '';
+      },
+    };
+
+    const pending = installAndroidApp(
+      { serial: 'emulator-5634', apkPath: '/tmp/app.apk', packageName: 'com.example.app' },
+      { exec },
+    );
+    await vi.advanceTimersByTimeAsync(31_000);
+    const result = await pending;
+    expect(result).toEqual({ ok: true, apkPath: '/tmp/app.apk' });
+    expect(installCalls).toBe(2);
+    expect(stateCalls).toBe(2);
+    expect(installTimeouts[0]).toBeLessThanOrEqual(290_000);
+    expect(installTimeouts[1]).toBeLessThanOrEqual(270_000);
+  });
+
+  test('propagates cancellation immediately while waiting for adb get-state', async () => {
+    const controller = new AbortController();
+    const exec = asyncMock({
+      runFile(_file, args) {
+        if (args[2] === 'install') {
+          throw Object.assign(new Error('adb install failed'), { stderr: 'adb: device still authorizing' });
+        }
+        if (args[2] === 'get-state') {
+          throw Object.assign(new Error('adb get-state failed'), { stderr: 'error: device still authorizing' });
+        }
+        return '';
+      },
+    });
+
+    const pending = installAndroidApp(
+      { serial: 'emulator-5634', apkPath: '/tmp/app.apk' },
+      { exec, signal: controller.signal },
+    );
+    const handled = pending.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    const error = await handled;
+    expect(error).toMatchObject({ code: 'STIM_CANCELLED' });
   });
 });

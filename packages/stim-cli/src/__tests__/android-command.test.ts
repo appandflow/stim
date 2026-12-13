@@ -3196,6 +3196,29 @@ describe('the other refusals', () => {
     );
   });
 
+  test.each([
+    [
+      'adb: device still authorizing',
+      /still authorizing.*adb -s emulator-5584 get-state/,
+      /Unlock the device|USB debugging/,
+    ],
+    ['adb: device offline', /offline in adb.*adb -s emulator-5584 get-state.*stim stop/, /Reconnect the device/],
+  ])(
+    'an install failure from %s names the adb state in its remedy instead of APK room',
+    async (reason, expected, forbidden) => {
+      const h = harness({
+        install: () => ({ failed: true, code: 'STIM_INSTALL_FAILED', reason: `adb install failed: ${reason}` }),
+        launch: never('the launch'),
+      });
+      const result = await h.run();
+      assert(result.error);
+      expect(result.error.code).toBe('STIM_INSTALL_FAILED');
+      expect(result.error.remedy).toMatch(expected);
+      expect(result.error.remedy).not.toMatch(/room for the APK/);
+      expect(result.error.remedy).not.toMatch(forbidden);
+    },
+  );
+
   test('a launch failure preserves cache statistics already printed before install', async () => {
     const h = harness({
       json: true,
@@ -6642,6 +6665,29 @@ test('a signature conflict on install names the conflict instead of blaming the 
   expect(result.error?.remedy).toMatch(/signer|uninstall/i);
   expect(result.error?.remedy).not.toMatch(/still connected/);
 });
+
+test.each([
+  ['adb: device still authorizing', /Unlock the device.*USB debugging.*adb -s RFCR7081Q9L get-state/],
+  ['adb: device offline', /Reconnect the device.*adb reconnect.*adb -s RFCR7081Q9L get-state/],
+])(
+  'a transient %s failure on a physical device gives physical-device advice without mentioning an emulator',
+  async (reason, expected) => {
+    const h = harness({
+      device: true,
+      listDevices: async () => ({ emulators: [], physical: [{ serial: 'RFCR7081Q9L' }], unhealthy: [] }),
+      deviceModel: async () => 'SM-G996W',
+      isEmulatorDevice: async () => false,
+      checkCapacity: never('the device-capacity check'),
+      ensureDevice: never('the owned-device path'),
+      ensureDeviceBooted: never('the emulator boot'),
+      install: () => ({ failed: true, code: 'STIM_INSTALL_FAILED', reason: `adb install failed: ${reason}` }),
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(false);
+    expect(result.error?.remedy).toMatch(expected);
+    expect(result.error?.remedy).not.toMatch(/emulator|stim stop/i);
+  },
+);
 
 test('the wired line reports the reverses that were actually registered', async () => {
   const h = harness({
