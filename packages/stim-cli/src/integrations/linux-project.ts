@@ -596,6 +596,128 @@ function assertSupportedCargoTarget(cargoConfig: CargoBuildConfig): void {
   );
 }
 
+function findEqualsOutsideQuotes(text: string): number {
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === undefined) continue;
+    if (quote === '"') {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '=') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function parseTomlQuotedSegment(text: string, start: number): { value: string; next: number } | null {
+  const quote = text[start];
+  if (quote !== '"' && quote !== "'") return null;
+  if (text.startsWith(quote.repeat(3), start)) return null;
+  let i = start + 1;
+  let value = '';
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === undefined) break;
+    if (quote === '"' && ch === '\\') {
+      i += 1;
+      const esc = text[i];
+      if (esc === undefined || (esc !== '"' && esc !== '\\')) return null;
+      value += esc;
+      i += 1;
+      continue;
+    }
+    if (ch === quote) return { value, next: i + 1 };
+    value += ch;
+    i += 1;
+  }
+  return null;
+}
+
+function parseTomlKeySegments(raw: string): string[] | null {
+  const segments: string[] = [];
+  let i = 0;
+  const skipWs = () => {
+    while (i < raw.length && /\s/.test(raw[i] ?? '')) i += 1;
+  };
+  skipWs();
+  if (i >= raw.length) return null;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '"' || ch === "'") {
+      const parsed = parseTomlQuotedSegment(raw, i);
+      if (!parsed) return null;
+      segments.push(parsed.value);
+      i = parsed.next;
+    } else {
+      const start = i;
+      while (i < raw.length && /[A-Za-z0-9_-]/.test(raw[i] ?? '')) i += 1;
+      if (i === start) return null;
+      segments.push(raw.slice(start, i));
+    }
+    skipWs();
+    if (i < raw.length) {
+      if (raw[i] !== '.') return null;
+      i += 1;
+      skipWs();
+      if (i >= raw.length) return null;
+    }
+  }
+  return segments;
+}
+
+function parseTomlStringValue(rhs: string): string | null {
+  const trimmed = rhs.trim();
+  const parsed = parseTomlQuotedSegment(trimmed, 0);
+  if (!parsed || trimmed.slice(parsed.next).trim() !== '') return null;
+  return parsed.value;
+}
+
+function parseCargoTargetValue(rhs: string): {
+  target: string | null;
+  unsupportedTargetReason: string | null;
+  collecting: string | null;
+} {
+  if (rhs.startsWith('[')) {
+    const body = rhs.slice(1);
+    if (findClosingBracketOutsideQuotes(body) >= 0) {
+      return { ...resolveCargoTargetArray(body), collecting: null };
+    }
+    return { target: null, unsupportedTargetReason: null, collecting: body };
+  }
+  const value = parseTomlStringValue(rhs)?.trim();
+  if (!value) {
+    return {
+      target: null,
+      unsupportedTargetReason: 'Cargo config [build].target uses an unsupported or unparseable value.',
+      collecting: null,
+    };
+  }
+  if (!isValidCargoTargetTriple(value)) {
+    return {
+      target: null,
+      unsupportedTargetReason: `Cargo config [build].target (${value}) is not a supported target triple.`,
+      collecting: null,
+    };
+  }
+  return { target: value, unsupportedTargetReason: null, collecting: null };
+}
+
 function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConfig {
   let text: string;
   try {
@@ -603,7 +725,7 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
   } catch {
     return { targetDir: null, target: null, unsupportedTargetReason: null };
   }
-  let section = '';
+  let sectionSegments: string[] = [];
   let targetDir: string | null = null;
   let target: string | null = null;
   let unsupportedTargetReason: string | null = null;
@@ -621,63 +743,41 @@ function parseCargoConfigFile(filePath: string, baseDir: string): CargoBuildConf
       }
       continue;
     }
-    const arrayHeader = /^\[\[\s*([^\]]+)\s*\]\]$/.exec(line);
-    if (arrayHeader) {
-      section = arrayHeader[1]?.trim() ?? '';
+    const header = /^\[\[?\s*(.+?)\s*\]\]?$/.exec(line);
+    if (header?.[1] !== undefined && line.startsWith('[') && line.endsWith(']')) {
+      sectionSegments = parseTomlKeySegments(header[1]) ?? [];
       continue;
     }
-    const tableHeader = /^\[\s*([^\]]+)\s*\]$/.exec(line);
-    if (tableHeader) {
-      section = tableHeader[1]?.trim() ?? '';
-      continue;
-    }
-    if (section === '' && /^build\s*=\s*\{/.test(line) && /\btarget\s*=/.test(line)) {
-      target = null;
-      unsupportedTargetReason = 'Cargo config inline [build] table target setting is unsupported.';
-      continue;
-    }
-    const rawTargetAssign =
-      section === 'build'
-        ? /^target\s*=(.*)$/.exec(line)
-        : section === ''
-          ? /^build\.target\s*=(.*)$/.exec(line)
-          : null;
-    if (rawTargetAssign?.[1] !== undefined) {
-      const rhs = rawTargetAssign[1].trim();
-      if (rhs.startsWith('[')) {
-        const body = rhs.slice(1);
-        if (findClosingBracketOutsideQuotes(body) >= 0) {
-          const resolved = resolveCargoTargetArray(body);
-          target = resolved.target;
-          unsupportedTargetReason = resolved.unsupportedTargetReason;
-        } else {
-          collectingTargetArray = body;
-        }
-        continue;
-      }
-      const parsedTarget = parseTomlStringAssignment(line);
-      if (parsedTarget?.[1]) {
-        const value = parsedTarget[1].trim();
-        if (isValidCargoTargetTriple(value)) {
-          target = value;
-          unsupportedTargetReason = null;
-        } else {
-          target = null;
-          unsupportedTargetReason = `Cargo config [build].target (${value}) is not a supported target triple.`;
-        }
-      } else {
+    const eqIdx = findEqualsOutsideQuotes(line);
+    if (eqIdx < 0) continue;
+    const keySegments = parseTomlKeySegments(line.slice(0, eqIdx));
+    if (!keySegments) continue;
+    const fullPath = [...sectionSegments, ...keySegments];
+    const rhs = line.slice(eqIdx + 1).trim();
+    if (fullPath.length === 1 && fullPath[0] === 'build' && rhs.startsWith('{')) {
+      if (/(?:^|[{,\s])(?:target|"target"|'target')\s*=/.test(rhs)) {
         target = null;
-        unsupportedTargetReason = 'Cargo config [build].target uses an unsupported or unparseable value.';
+        unsupportedTargetReason = 'Cargo config inline [build] table target setting is unsupported.';
+      } else if (/(?:^|[{,\s])(?:target-dir|"target-dir"|'target-dir')\s*=/.test(rhs)) {
+        target = null;
+        unsupportedTargetReason = 'Cargo config inline [build] table target-dir setting is unsupported.';
       }
       continue;
     }
-    const parsed = parseTomlStringAssignment(line);
-    if (!parsed || !parsed[1]) continue;
-    const [key, value] = parsed;
-    if ((section === 'build' && key === 'target-dir') || (section === '' && key === 'build.target-dir')) {
-      targetDir = isAbsolute(value)
-        ? canonicalizeExistingPrefix(value)
-        : canonicalizeExistingPrefix(resolve(baseDir, value));
+    if (fullPath.length === 2 && fullPath[0] === 'build' && fullPath[1] === 'target') {
+      const parsed = parseCargoTargetValue(rhs);
+      target = parsed.target;
+      unsupportedTargetReason = parsed.unsupportedTargetReason;
+      collectingTargetArray = parsed.collecting;
+      continue;
+    }
+    if (fullPath.length === 2 && fullPath[0] === 'build' && fullPath[1] === 'target-dir') {
+      const value = parseTomlStringValue(rhs);
+      if (value) {
+        targetDir = isAbsolute(value)
+          ? canonicalizeExistingPrefix(value)
+          : canonicalizeExistingPrefix(resolve(baseDir, value));
+      }
     }
   }
   if (collectingTargetArray !== null) {
@@ -1085,6 +1185,74 @@ export function detectLinuxProject(root: string, settings: SettingsObject): bool
   return findCargoBinary(root) !== null || findMesonBinaries(root).length > 0 || findCmakeBinaries(root).length > 0;
 }
 
+function mesonTargetRef(target: { name: string; relDir: string }): string {
+  const dir = target.relDir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return dir ? `${dir}/${target.name}` : target.name;
+}
+
+function assertExecutableInsideBuildDir(
+  buildDir: string,
+  executable: string,
+  rawExecutable: string,
+  toolName: 'Meson' | 'CMake',
+  configuration: LinuxBuildConfiguration,
+): void {
+  if (isInsideDirectory(buildDir, executable)) return;
+  const label = linuxConfigurationLabel(configuration);
+  throw Object.assign(
+    new Error(
+      `linux.executable (${rawExecutable}) does not match the ${toolName} ${label} build directory (${join('build', configuration)}). Set linux.buildCommand in .stim.json or point linux.executable inside ${join('build', configuration)}.`,
+    ),
+    {
+      code: 'STIM_BAD_ARG',
+      remedy: `Set linux.buildCommand in .stim.json, or match linux.executable to the ${toolName} configuration output.`,
+    },
+  );
+}
+
+function resolveOverrideBuildTarget(
+  targets: { name: string; relDir: string }[],
+  toolName: 'Meson' | 'CMake',
+  productSetting: string,
+  executable: string,
+  rawExecutable: string,
+  buildDir: string,
+): { name: string; relDir: string } | null {
+  if (targets.length === 0) return null;
+  const relExe = relative(buildDir, executable).replace(/\\/g, '/');
+  const exeName = basename(executable);
+  if (productSetting) {
+    const byProduct = targets.filter(
+      (entry) => entry.name === productSetting || mesonTargetRef(entry) === productSetting,
+    );
+    if (byProduct.length === 1 && byProduct[0]) return byProduct[0];
+    const byProductAndPath = byProduct.filter((entry) => mesonTargetRef(entry) === relExe);
+    if (byProductAndPath.length === 1 && byProductAndPath[0]) return byProductAndPath[0];
+    throw Object.assign(
+      new Error(
+        `linux.product (${productSetting}) did not match a unique ${toolName} target (${targets.map((entry) => entry.name).join(', ')}). Set linux.buildCommand in .stim.json.`,
+      ),
+      {
+        code: 'STIM_BAD_ARG',
+        remedy: `Set linux.product to a declared ${toolName} target or set linux.buildCommand in .stim.json.`,
+      },
+    );
+  }
+  const byPath = targets.filter((entry) => mesonTargetRef(entry) === relExe);
+  if (byPath.length === 1 && byPath[0]) return byPath[0];
+  const byName = targets.filter((entry) => entry.name === exeName);
+  if (byName.length === 1 && byName[0]) return byName[0];
+  throw Object.assign(
+    new Error(
+      `linux.executable (${rawExecutable}) does not match a unique declared ${toolName} target (${targets.map((entry) => entry.name).join(', ')}). Set linux.product or linux.buildCommand in .stim.json.`,
+    ),
+    {
+      code: 'STIM_BAD_ARG',
+      remedy: `Set linux.product to the ${toolName} target name or set linux.buildCommand in .stim.json.`,
+    },
+  );
+}
+
 export function resolveLinuxAppPlan(
   root: string,
   settings: SettingsObject,
@@ -1140,12 +1308,23 @@ export function resolveLinuxAppPlan(
     }
     if (existsSync(join(canonicalRoot, 'meson.build'))) {
       const buildDir = join(canonicalRoot, 'build', configuration);
+      assertExecutableInsideBuildDir(buildDir, executable, linux.executable, 'Meson', configuration);
+      const mesonTargets = findMesonBinaries(canonicalRoot);
+      const matchedTarget = resolveOverrideBuildTarget(
+        mesonTargets,
+        'Meson',
+        productSetting,
+        executable,
+        linux.executable,
+        buildDir,
+      );
+      const targetArgs = matchedTarget ? [mesonTargetRef(matchedTarget)] : productSetting ? [productSetting] : [];
       return {
         product,
         configuration,
         configureCommand: ['meson', 'setup', buildDir, `--buildtype=${configuration}`],
         configureReadyFile: join(buildDir, 'build.ninja'),
-        buildCommand: ['meson', 'compile', '-C', buildDir],
+        buildCommand: ['meson', 'compile', '-C', buildDir, ...targetArgs],
         executable,
         arguments: args,
         kind: 'custom',
@@ -1153,10 +1332,21 @@ export function resolveLinuxAppPlan(
     }
     if (existsSync(join(canonicalRoot, 'CMakeLists.txt'))) {
       const buildDir = join(canonicalRoot, 'build', configuration);
+      assertExecutableInsideBuildDir(buildDir, executable, linux.executable, 'CMake', configuration);
       const cmakeTargets = findCmakeBinaries(canonicalRoot);
-      const exeName = basename(executable);
-      const matches = cmakeTargets.filter((entry) => entry.name === exeName);
-      const targetArgs = matches.length === 1 && matches[0] ? ['--target', matches[0].name] : [];
+      const matchedTarget = resolveOverrideBuildTarget(
+        cmakeTargets,
+        'CMake',
+        productSetting,
+        executable,
+        linux.executable,
+        buildDir,
+      );
+      const targetArgs = matchedTarget
+        ? ['--target', matchedTarget.name]
+        : productSetting
+          ? ['--target', productSetting]
+          : [];
       return {
         product,
         configuration,
@@ -1186,7 +1376,6 @@ export function resolveLinuxAppPlan(
     const targetDir = join(canonicalRoot, 'target');
     const profileParts = cargoConfig.target ? [cargoConfig.target, configuration] : [configuration];
     const executable = assertInsideRoot(root, join(targetDir, ...profileParts, binaryName), 'Linux executable');
-    const binArgs = cargo.hasExplicitBins || cargo.binaries.length > 1 ? ['--bin', binaryName] : [];
     return {
       product,
       configuration,
@@ -1196,7 +1385,10 @@ export function resolveLinuxAppPlan(
         '--target-dir',
         targetDir,
         ...(configuration === 'release' ? ['--release'] : []),
-        ...binArgs,
+        '-p',
+        cargo.packageName,
+        '--bin',
+        binaryName,
       ],
       executable,
       arguments: args,
@@ -1214,7 +1406,7 @@ export function resolveLinuxAppPlan(
       configuration,
       configureCommand: ['meson', 'setup', buildDir, `--buildtype=${configuration}`],
       configureReadyFile: join(buildDir, 'build.ninja'),
-      buildCommand: ['meson', 'compile', '-C', buildDir],
+      buildCommand: ['meson', 'compile', '-C', buildDir, mesonTargetRef(target)],
       executable,
       arguments: args,
       kind: 'meson',

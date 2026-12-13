@@ -86,14 +86,33 @@ describe('resolveLinuxAppPlan', () => {
     expect(debugPlan).toEqual({
       product: 'anvil-linux',
       configuration: 'debug',
-      buildCommand: ['cargo', 'build', '--target-dir', join(root, 'target')],
+      buildCommand: [
+        'cargo',
+        'build',
+        '--target-dir',
+        join(root, 'target'),
+        '-p',
+        'anvil-linux',
+        '--bin',
+        'anvil-linux',
+      ],
       executable: join(root, 'target', 'debug', 'anvil-linux'),
       arguments: [],
       kind: 'cargo',
     });
 
     const releasePlan = resolveLinuxAppPlan(root, {}, resolveLinuxConfiguration('Release'));
-    expect(releasePlan.buildCommand).toEqual(['cargo', 'build', '--target-dir', join(root, 'target'), '--release']);
+    expect(releasePlan.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(root, 'target'),
+      '--release',
+      '-p',
+      'anvil-linux',
+      '--bin',
+      'anvil-linux',
+    ]);
     expect(releasePlan.executable).toBe(join(root, 'target', 'release', 'anvil-linux'));
   });
 
@@ -114,7 +133,7 @@ path = "src/viewer.rs"
     expect(singlePlan).toEqual({
       product: 'viewer',
       configuration: 'debug',
-      buildCommand: ['cargo', 'build', '--target-dir', join(root, 'target'), '--bin', 'viewer'],
+      buildCommand: ['cargo', 'build', '--target-dir', join(root, 'target'), '-p', 'desktop-suite', '--bin', 'viewer'],
       executable: join(root, 'target', 'debug', 'viewer'),
       arguments: [],
       kind: 'cargo',
@@ -162,6 +181,8 @@ path = "src/helper.rs"
       '--target-dir',
       join(root, 'target'),
       '--release',
+      '-p',
+      'desktop-suite',
       '--bin',
       'viewer',
     ]);
@@ -174,6 +195,8 @@ path = "src/helper.rs"
       'build',
       '--target-dir',
       join(root, 'target'),
+      '-p',
+      'desktop-suite',
       '--bin',
       'helper',
     ]);
@@ -189,7 +212,16 @@ path = "src/helper.rs"
 
     expect(findProjectRoot(member)).toBe(member);
     const inferred = resolveLinuxAppPlan(member, {}, 'debug', {});
-    expect(inferred.buildCommand).toEqual(['cargo', 'build', '--target-dir', join(member, 'target')]);
+    expect(inferred.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(member, 'target'),
+      '-p',
+      'desktop',
+      '--bin',
+      'desktop',
+    ]);
     expect(inferred.executable).toBe(join(member, 'target', 'debug', 'desktop'));
 
     expect(() => resolveLinuxAppPlan(member, { linux: { executable: 'out/debug/desktop' } }, 'debug', {})).toThrow(
@@ -346,6 +378,11 @@ default-members = ["helper"]
       join(singleCrate, 'target', 'x86_64-unknown-linux-gnu', 'debug', 'viewer'),
     );
 
+    writeFileSync(join(singleCrate, '.cargo', 'config.toml'), '["build"]\n"target" = ["x86_64-unknown-linux-gnu"]\n');
+    expect(resolveLinuxAppPlan(singleCrate, {}, 'debug', {}).executable).toBe(
+      join(singleCrate, 'target', 'x86_64-unknown-linux-gnu', 'debug', 'viewer'),
+    );
+
     writeFileSync(
       join(singleCrate, '.cargo', 'config.toml'),
       '[build]\ntarget = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]\n',
@@ -353,6 +390,35 @@ default-members = ["helper"]
     expect(() => resolveLinuxAppPlan(singleCrate, {}, 'debug', {})).toThrow(
       /multiple targets.*Set linux\.buildCommand and linux\.executable/i,
     );
+
+    const rootMemberWs = join(dir, 'cargo-root-default-members');
+    mkdirSync(join(rootMemberWs, 'src'), { recursive: true });
+    mkdirSync(join(rootMemberWs, 'helper', 'src'), { recursive: true });
+    writeFileSync(
+      join(rootMemberWs, 'Cargo.toml'),
+      `[package]
+name = "viewer"
+version = "0.1.0"
+
+[workspace]
+members = ["helper"]
+default-members = ["helper"]
+`,
+    );
+    writeFileSync(join(rootMemberWs, 'src', 'main.rs'), 'fn main() {}\n');
+    writeFileSync(join(rootMemberWs, 'helper', 'Cargo.toml'), '[package]\nname = "helper"\nversion = "0.1.0"\n');
+    writeFileSync(join(rootMemberWs, 'helper', 'src', 'main.rs'), 'fn main() {}\n');
+    const rootMemberPlan = resolveLinuxAppPlan(rootMemberWs, {}, 'debug', {});
+    expect(rootMemberPlan.buildCommand).toEqual([
+      'cargo',
+      'build',
+      '--target-dir',
+      join(rootMemberWs, 'target'),
+      '-p',
+      'viewer',
+      '--bin',
+      'viewer',
+    ]);
   });
 
   test('detects Meson GTK projects including subdir("src") and meson.project_name() while skipping sibling git repos', () => {
@@ -365,7 +431,10 @@ subdir('src')
 subdir('vendor-repo')
 `,
     );
-    writeFileSync(join(root, 'src', 'meson.build'), `executable(meson.project_name(), 'main.c')\n`);
+    writeFileSync(
+      join(root, 'src', 'meson.build'),
+      `executable(meson.project_name(), 'main.c', build_by_default: false)\n`,
+    );
     writeFileSync(join(root, 'vendor-repo', 'meson.build'), `executable('ignored-vendor', 'main.c')\n`);
 
     expect(detectLinuxProject(root, {})).toBe(true);
@@ -376,11 +445,15 @@ subdir('vendor-repo')
       configuration: 'debug',
       configureCommand: ['meson', 'setup', join(root, 'build', 'debug'), '--buildtype=debug'],
       configureReadyFile: join(root, 'build', 'debug', 'build.ninja'),
-      buildCommand: ['meson', 'compile', '-C', join(root, 'build', 'debug')],
+      buildCommand: ['meson', 'compile', '-C', join(root, 'build', 'debug'), 'src/gtk-notes'],
       executable: join(root, 'build', 'debug', 'src', 'gtk-notes'),
       arguments: [],
       kind: 'meson',
     });
+
+    expect(() => resolveLinuxAppPlan(root, { linux: { executable: 'build/debug/src/gtk-notes' } }, 'release')).toThrow(
+      /does not match the Meson Release build directory/i,
+    );
   });
 
   test('detects CMake executable targets, resolves ${PROJECT_NAME}, and ignores IMPORTED/ALIAS targets', () => {
@@ -458,6 +531,39 @@ add_subdirectory(src EXCLUDE_FROM_ALL)
       '--target',
       'viewer',
     ]);
+
+    const renamedRoot = join(dir, 'cmake-output-name');
+    mkdirSync(renamedRoot, { recursive: true });
+    writeFileSync(
+      join(renamedRoot, 'CMakeLists.txt'),
+      `cmake_minimum_required(VERSION 3.22)
+project(viewer-app C)
+add_executable(viewer EXCLUDE_FROM_ALL main.c)
+set_target_properties(viewer PROPERTIES OUTPUT_NAME viewer-app)
+`,
+    );
+    const renamedPlan = resolveLinuxAppPlan(
+      renamedRoot,
+      { linux: { product: 'viewer', executable: 'build/debug/viewer-app' } },
+      'debug',
+    );
+    expect(renamedPlan.buildCommand).toEqual([
+      'cmake',
+      '--build',
+      join(renamedRoot, 'build', 'debug'),
+      '--target',
+      'viewer',
+    ]);
+    expect(() =>
+      resolveLinuxAppPlan(renamedRoot, { linux: { executable: 'build/debug/viewer-app' } }, 'debug'),
+    ).toThrow(/does not match a unique declared CMake target/i);
+    expect(() =>
+      resolveLinuxAppPlan(
+        renamedRoot,
+        { linux: { product: 'viewer', executable: 'build/debug/viewer-app' } },
+        'release',
+      ),
+    ).toThrow(/does not match the CMake Release build directory/i);
 
     writeFileSync(
       join(cmakeRoot, 'CMakeLists.txt'),
