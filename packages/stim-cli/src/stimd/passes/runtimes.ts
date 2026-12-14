@@ -6,7 +6,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isStimOwnedSim } from '../../devices/device-ownership.ts';
 import { projectDeviceSlots } from '../../devices/device-slots.ts';
-import { isAbsentPath, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { rootPresenceAsync } from '../../commands/gc/workspaces.ts';
 import { listAllIosSimsAsync, type IosSimRecord } from '../../devices/ios.ts';
 import { teardownUnavailableOwnedIosSim } from '../../devices/teardown.ts';
 import { resolveRuntime } from '../../commands/ios/support.ts';
@@ -65,9 +66,11 @@ async function projectPins(operation?: StimContext): Promise<ProjectPin[]> {
   const mounted = listMountedVolumes();
   const projects: ProjectPin[] = [];
   for (const path of Object.keys(loadConfig()?.projects ?? {})) {
-    if (!existsSync(path)) {
+    operation?.signal.throwIfAborted();
+    const present = await rootPresenceAsync(path, operation?.signal);
+    if (present !== true) {
       projects.push(
-        isAbsentPath(path) && isOnMountedVolume(path, mounted)
+        present === false && isOnMountedVolume(path, mounted)
           ? { path, state: 'gone' }
           : { path, state: 'unresolved', reason: 'its path cannot be reached' },
       );

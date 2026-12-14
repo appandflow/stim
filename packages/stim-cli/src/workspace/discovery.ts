@@ -164,13 +164,40 @@ function nodeCheckout(path: string, unanswered?: () => void): NodeCheckout | und
 }
 
 /** `read`'s result, or null when it fails, has not answered within the timeout, or waits on another hung read. */
-async function within<T>(path: string, read: () => Promise<T>, unanswered?: () => void): Promise<T | null> {
+async function within<T>(
+  path: string,
+  read: () => Promise<T>,
+  unanswered?: () => void,
+  signal?: AbortSignal,
+): Promise<T | null> {
   try {
-    return await answered(path, read, READ_TIMEOUT_MS);
+    return await answered(path, read, READ_TIMEOUT_MS, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     if (!absent(error)) unanswered?.();
     return null;
   }
+}
+
+function darwinPrivacyHomes(): string[] {
+  if (process.platform !== 'darwin') return [];
+  const raw = homedir();
+  const real = canonicalPath(raw);
+  return real === raw ? [raw] : [raw, real];
+}
+
+function isMacosPrivacyPath(path: string, homes: readonly string[]): boolean {
+  return homes.some((home) => inPrivacyProtectedFolder(path, home));
+}
+
+async function boundedCanonical(
+  path: string,
+  signal: AbortSignal | undefined,
+  homes: readonly string[],
+  managedRoots: readonly string[],
+): Promise<string> {
+  if (isMacosPrivacyPath(path, homes) && !managedRoots.some((root) => inside(path, root))) return resolve(path);
+  return (await within(path, () => nativeRealpath(path), undefined, signal)) ?? resolve(path);
 }
 
 async function childrenOf(
@@ -184,13 +211,13 @@ async function childrenOf(
   let entries: Pick<Dirent, 'name' | 'isDirectory' | 'isSymbolicLink'>[] | null;
   let canonicalFolder = folder;
   if (targets) {
-    const resolved = await within(folder, () => nativeRealpath(folder), unanswered);
+    const resolved = await within(folder, () => nativeRealpath(folder), unanswered, operation?.signal);
     if (resolved === null) return [];
     canonicalFolder = resolved;
     entries = [];
     for (const path of targets) {
       if (dirname(path) !== canonicalFolder) continue;
-      const info = await within(path, () => lstat(path), unanswered);
+      const info = await within(path, () => lstat(path), unanswered, operation?.signal);
       if (info)
         entries.push({
           name: basename(path),
@@ -198,14 +225,14 @@ async function childrenOf(
           isSymbolicLink: () => info.isSymbolicLink(),
         });
     }
-  } else entries = await within(folder, () => readdir(folder, { withFileTypes: true }));
+  } else entries = await within(folder, () => readdir(folder, { withFileTypes: true }), undefined, operation?.signal);
   operation?.signal.throwIfAborted();
   const children: DiscoveryChild[] = [];
   for (const entry of entries ?? []) {
     operation?.signal.throwIfAborted();
     if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
     const path = canonicalPath(join(canonicalFolder, entry.name));
-    const listed = (await within(path, () => readdir(path), unanswered)) !== null;
+    const listed = (await within(path, () => readdir(path), unanswered, operation?.signal)) !== null;
     const state = listed && recognition(path);
     if (state === 'unknown') unanswered?.();
     const recognised = state === true;
@@ -255,6 +282,42 @@ function canonicalDiscoverRoots(
     .filter((root) => !isBroadFolder(root));
 }
 
+/** Bounded async counterpart of {@link canonicalDiscoverRoots}. */
+async function canonicalDiscoverRootsAsync(
+  config: Config | null,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+  unanswered?: () => void,
+  missing?: Set<string>,
+  identities?: Map<string, string>,
+): Promise<string[]> {
+  const { roots, invalid } = configuredRoots(config, env);
+  if (invalid.length) unanswered?.();
+  const resolved: string[] = [];
+  for (const root of roots) {
+    signal?.throwIfAborted();
+    const present = await within(
+      root,
+      () =>
+        stat(root).catch((error: unknown) => {
+          if (absent(error)) missing?.add(root);
+          throw error;
+        }),
+      unanswered,
+      signal,
+    );
+    if (present === null) continue;
+    const canonical = await within(root, () => nativeRealpath(root), unanswered, signal);
+    if (canonical === null && identities) continue;
+    const chosen = canonical ?? resolve(root);
+    if (canonical !== null && identities) {
+      identities.set(root, canonical);
+      identities.set(canonical, canonical);
+    }
+    if (!isBroadFolder(chosen)) resolved.push(chosen);
+  }
+  return resolved;
+}
 /** The `maintenance.managedFolders` entries that do not name a folder, for doctor to report. */
 export function missingDiscoverRoots(config: Config | null, env: NodeJS.ProcessEnv): string[] {
   return configuredRoots(config, env).roots.filter((root) => {
@@ -369,6 +432,7 @@ async function scopeIdentity(
   identities: Map<string, string>,
   unanswered?: () => void,
   missing?: Set<string>,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   const previous = identities.get(path);
   if (previous !== undefined) return previous;
@@ -380,6 +444,7 @@ async function scopeIdentity(
         throw error;
       }),
     unanswered,
+    signal,
   );
   if (identity !== null) {
     identities.set(path, identity);
@@ -393,6 +458,7 @@ async function readRepository(
   operation?: StimContext,
   targets?: ReadonlySet<string>,
   unanswered?: () => void,
+  managedRoots: readonly string[] = [],
 ): Promise<DiscoveryRepository | null> {
   operation?.signal.throwIfAborted();
   const { entries, ...source } = await resolveSourceCheckoutAsync(root, {
@@ -420,15 +486,20 @@ async function readRepository(
     if (entries.length) unanswered?.();
     return null;
   }
-  const home = process.platform === 'darwin' ? canonicalPath(homedir()) : null;
+  const homes = darwinPrivacyHomes();
+  const allowedByExplicit = (path: string): boolean =>
+    inside(path, root) ||
+    inside(root, path) ||
+    inside(path, source.path) ||
+    managedRoots.some((managed) => inside(path, managed));
   const kept: { path: string }[] = [];
   for (const entry of entries) {
     if (entry.bare || entry.prunable) continue;
     if (targets) {
       if (entry.path === source.path || targets.has(entry.path) || inside(root, entry.path)) kept.push(entry);
     } else if (
-      !(home && inPrivacyProtectedFolder(entry.path, home) && !inside(root, entry.path)) &&
-      (await within(entry.path, () => stat(entry.path))) !== null
+      !(isMacosPrivacyPath(entry.path, homes) && !allowedByExplicit(entry.path)) &&
+      (await within(entry.path, () => stat(entry.path), undefined, operation?.signal)) !== null
     ) {
       kept.push(entry);
     }
@@ -454,14 +525,23 @@ export async function targetedCheckouts(
   const env = operation?.env ?? {};
   const automatic = !scoped && autoDiscoverEnabled(config, env);
   const missingFolders = unanswered ? new Set<string>() : undefined;
-  const configured = canonicalDiscoverRoots(config, env, unanswered, missingFolders);
   const paths = new Set<string>();
   const identities = new Map<string, string>();
+  const configured = await canonicalDiscoverRootsAsync(
+    config,
+    env,
+    operation?.signal,
+    unanswered,
+    missingFolders,
+    identities,
+  );
   const repositories = new Map<string, DiscoveryRepository | null>();
   const read = async (root: string) => {
     if (repositories.has(root)) return repositories.get(root) ?? null;
-    const repository = await readRepository(root, operation, paths, unanswered);
-    const main = repository ? await scopeIdentity(repository.main, identities, unanswered) : null;
+    const repository = await readRepository(root, operation, paths, unanswered, selection.roots);
+    const main = repository
+      ? await scopeIdentity(repository.main, identities, unanswered, undefined, operation?.signal)
+      : null;
     const current = repository && main !== null ? Object.assign({}, repository, { main }) : null;
     repositories.set(root, current);
     if (current) repositories.set(current.main, current);
@@ -477,7 +557,7 @@ export async function targetedCheckouts(
     unanswered,
   };
   for (const folder of configured) {
-    const identity = await scopeIdentity(folder, selection.identities, unanswered, missingFolders);
+    const identity = await scopeIdentity(folder, selection.identities, unanswered, missingFolders, operation?.signal);
     if (identity !== null) selection.roots.push(identity);
   }
   if (missingFolders?.size) {
@@ -486,7 +566,7 @@ export async function targetedCheckouts(
     else if (missing.some(missingRootMayBeAliased)) {
       for (const root of roots) {
         operation?.signal.throwIfAborted();
-        if ((await scopeIdentity(root, identities, unanswered)) !== null) continue;
+        if ((await scopeIdentity(root, identities, unanswered, undefined, operation?.signal)) !== null) continue;
         unanswered?.();
         break;
       }
@@ -496,7 +576,7 @@ export async function targetedCheckouts(
   const wanted = selection.requested;
   for (const root of roots) {
     operation?.signal.throwIfAborted();
-    const identity = await scopeIdentity(root, selection.identities, unanswered);
+    const identity = await scopeIdentity(root, selection.identities, unanswered, undefined, operation?.signal);
     if (identity === null) {
       if (automatic || selection.roots.some((folder) => inside(root, folder))) unanswered?.();
       continue;
@@ -509,7 +589,7 @@ export async function targetedCheckouts(
   if (!wanted.size) return [];
   const missing = new Set<string>();
   for (const root of new Set([...known, ...Object.keys(config?.projects ?? {})])) {
-    const identity = await scopeIdentity(root, selection.identities, unanswered, missing);
+    const identity = await scopeIdentity(root, selection.identities, unanswered, missing, operation?.signal);
     if (identity === null) {
       if (missing.has(root)) continue;
       return [];
@@ -561,14 +641,17 @@ async function computeDiscovered(
   const env = operation?.env ?? {};
   const scoped = isScopedHome(operation?.env);
   const automatic = !scoped && (automaticOverride ?? autoDiscoverEnabled(config, env));
-  const canonicalRoots = targeted?.roots ?? canonicalDiscoverRoots(config, env);
+  const canonicalRoots = targeted?.roots ?? (await canonicalDiscoverRootsAsync(config, env, operation?.signal));
+  const homes = darwinPrivacyHomes();
+  const canonicalOf = (path: string) =>
+    targeted ? Promise.resolve(path) : boundedCanonical(path, operation?.signal, homes, canonicalRoots);
   const targets = targeted?.paths;
   const repositories: DiscoveryRepository[] = [];
   const folders = new Map<string, string>();
   const children: DiscoveryChild[] = [];
-  const read = targeted?.read ?? ((root: string) => readRepository(root, operation));
+  const read =
+    targeted?.read ?? ((root: string) => readRepository(root, operation, undefined, undefined, canonicalRoots));
   if (automatic) {
-    const home = process.platform === 'darwin' ? canonicalPath(homedir()) : null;
     const seen = new Set<string>();
     for (const root of Object.keys(config?.projects ?? {}).filter(isAbsolute)) {
       const current = targeted ? targeted.identities.get(root) : root;
@@ -576,7 +659,7 @@ async function computeDiscovered(
         targeted?.unanswered?.();
         continue;
       }
-      if (!targeted && (await within(root, () => stat(root))) === null) continue;
+      if (!targeted && (await within(root, () => stat(root), undefined, operation?.signal)) === null) continue;
       const repository = await read(current);
       if (!repository) {
         targeted?.unanswered?.();
@@ -587,12 +670,10 @@ async function computeDiscovered(
             .filter((entry) => inside(current, entry.path))
             .toSorted((a, b) => b.path.length - a.path.length)[0]
         : matchWorktreeEntry(repository.entries, root);
-      for (const folder of [
-        dirname(targeted ? (holder?.path ?? repository.main) : canonicalPath(holder?.path ?? repository.main)),
-        dirname(targeted ? repository.main : canonicalPath(repository.main)),
-      ])
-        if (!isBroadFolder(folder) && !(home && inPrivacyProtectedFolder(folder, home)))
-          folders.set(folder, repository.main);
+      const holderCanonical = await canonicalOf(holder?.path ?? repository.main);
+      const mainCanonical = await canonicalOf(repository.main);
+      for (const folder of [dirname(holderCanonical), dirname(mainCanonical)])
+        if (!isBroadFolder(folder) && !isMacosPrivacyPath(folder, homes)) folders.set(folder, repository.main);
       if (!seen.has(repository.main)) {
         seen.add(repository.main);
         repositories.push(repository);
@@ -605,16 +686,15 @@ async function computeDiscovered(
     children.push(...(await childrenOf(root, 'root', root, operation, targets, targeted?.unanswered)));
   if (!scoped) {
     const seen = new Set(repositories.map(({ main }) => main));
-    const reached = new Set(
-      repositories.flatMap(({ entries }) => entries.map(({ path }) => (targeted ? path : canonicalPath(path)))),
-    );
+    const reached = new Set<string>();
+    for (const repo of repositories) for (const { path } of repo.entries) reached.add(await canonicalOf(path));
     const byKind = (node?: NodeCheckout) => children.filter((child) => (node ? child.node === node : child.recognised));
     for (const child of [...byKind(), ...byKind('source'), ...byKind('linked')]) {
       if (reached.has(child.path)) continue;
       const repository = await read(child.path);
       if (!repository || seen.has(repository.main)) continue;
       seen.add(repository.main);
-      for (const { path } of repository.entries) reached.add(targeted ? path : canonicalPath(path));
+      for (const { path } of repository.entries) reached.add(await canonicalOf(path));
       repositories.push(child.node ? { ...repository, node: true } : repository);
     }
   }
@@ -622,10 +702,11 @@ async function computeDiscovered(
   const outside: Discovery['outside'] = [];
   for (const { entries, main, node, prunableTargets } of repositories) {
     const kind = node ? { node: 'linked' as const } : {};
+    const canonicalMain = await canonicalOf(main);
     const inScope = (path: string) =>
       automatic
         ? worktreeInScope(path, {
-            main: targeted ? main : canonicalPath(main),
+            main: canonicalMain,
             folders: [...folders.keys()],
             roots: canonicalRoots,
           })
@@ -633,8 +714,8 @@ async function computeDiscovered(
     if (prunableTargets?.some(inScope)) targeted?.unanswered?.();
     for (const entry of entries) {
       if (targets && !targets.has(entry.path)) continue;
-      const path = targeted ? entry.path : canonicalPath(entry.path);
-      if (path === (targeted ? main : canonicalPath(main))) continue;
+      const path = await canonicalOf(entry.path);
+      if (path === canonicalMain) continue;
       if (inScope(path)) worktrees.push({ path, from: main, ...kind });
       else if (!node) outside.push({ path, from: main });
     }
@@ -642,7 +723,10 @@ async function computeDiscovered(
   const allowed = children.filter(
     (child) => canonicalRoots.some((root) => inside(child.path, root)) || !isProtectedLocation(child.path),
   );
-  const knownRoots = targeted?.known ?? known.map(canonicalPath);
+  const knownRoots = targeted?.known ?? [];
+  if (!targeted) {
+    for (const path of known) knownRoots.push(await boundedCanonical(path, operation?.signal, homes, canonicalRoots));
+  }
   const everything = selectDiscovered({ known: knownRoots, worktrees, children: allowed });
   const listed = new Set(everything.map(({ path }) => path));
   const coveredByKnown = (path: string) => knownRoots.some((root) => inside(path, root) || inside(root, path));

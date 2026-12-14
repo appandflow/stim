@@ -38,7 +38,11 @@ export function readVolumeSpace(paths: readonly string[]): VolumeSpace[] {
   return volumes;
 }
 
-export async function readVolumeSpaceAsync(paths: readonly string[], signal?: AbortSignal): Promise<VolumeSpace[]> {
+export async function readVolumeSpaceAsync(
+  paths: readonly string[],
+  signal?: AbortSignal,
+  timeoutMs: number = READ_TIMEOUT_MS,
+): Promise<VolumeSpace[]> {
   const seen = new Set<number>();
   const volumes: VolumeSpace[] = [];
   for (const path of paths) {
@@ -48,7 +52,7 @@ export async function readVolumeSpaceAsync(paths: readonly string[], signal?: Ab
       let info;
       while (!info) {
         try {
-          info = await answered(existing, () => stat(existing), READ_TIMEOUT_MS, signal);
+          info = await answered(existing, () => stat(existing), timeoutMs, signal);
         } catch (error) {
           signal?.throwIfAborted();
           if (error instanceof Unanswered || dirname(existing) === existing) throw error;
@@ -58,12 +62,12 @@ export async function readVolumeSpaceAsync(paths: readonly string[], signal?: Ab
       }
       if (seen.has(info.dev)) continue;
       seen.add(info.dev);
-      const fs = await answered(existing, () => statfs(existing), READ_TIMEOUT_MS, signal);
+      const fs = await answered(existing, () => statfs(existing), timeoutMs, signal);
       signal?.throwIfAborted();
       let volume = existing;
       while (dirname(volume) !== volume) {
         const parent = dirname(volume);
-        const parentInfo = await answered(parent, () => stat(parent), READ_TIMEOUT_MS, signal);
+        const parentInfo = await answered(parent, () => stat(parent), timeoutMs, signal);
         signal?.throwIfAborted();
         if (parentInfo.dev !== info.dev) break;
         volume = parent;

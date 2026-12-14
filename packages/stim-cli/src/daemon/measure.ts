@@ -58,8 +58,12 @@ async function availableMemory(signal?: AbortSignal): Promise<number | null> {
 }
 
 /** Free disk on the volume of each of `diskPressurePaths`. */
-export function measureDisk(config: Config | null, signal?: AbortSignal): Promise<DaemonMeasurement['disk']> {
-  return readVolumeSpaceAsync(diskPressurePaths(config), signal);
+export function measureDisk(
+  config: Config | null,
+  signal?: AbortSignal,
+  timeoutMs?: number,
+): Promise<DaemonMeasurement['disk']> {
+  return readVolumeSpaceAsync(diskPressurePaths(config), signal, timeoutMs);
 }
 
 /** macOS memory pressure and available memory, or free memory elsewhere. */

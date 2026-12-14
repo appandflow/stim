@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cpus, freemem, loadavg, totalmem } from 'node:os';
+import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os';
 import { configDir, metroCacheRoot, buildCacheRoot, type StimContext } from '@stim-cli/core';
 import {
   buildWorkerRoot,
@@ -23,11 +23,20 @@ import { planCacheEmptying } from '../../commands/gc/caches.ts';
 import { canonicalPath } from '../../commands/gc/paths.ts';
 import { collectWorkspaceOutputs } from '../../commands/gc/workspaces.ts';
 import { cacheUser } from '../../cache/cache-claim.ts';
+import { inMacosHomePrivacyFolder } from '../../workspace/git-summary.ts';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 
 /** The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root and every registered project. */
 export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string[] {
-  return [configDir(), buildWorkerRoot(config), metroCacheRoot(), ...Object.keys(config?.projects ?? {})];
+  const home = process.platform === 'darwin' ? homedir() : null;
+  const canonicalHome = home ? canonicalPath(home) : null;
+  const projects = Object.keys(config?.projects ?? {}).map((path) =>
+    home &&
+    (inMacosHomePrivacyFolder(path, home) || (canonicalHome !== null && inMacosHomePrivacyFolder(path, canonicalHome)))
+      ? home
+      : path,
+  );
+  return [...new Set([configDir(), buildWorkerRoot(config), metroCacheRoot(), ...projects])];
 }
 
 export function measureDisk(): MaintenancePressure['disk'] {
