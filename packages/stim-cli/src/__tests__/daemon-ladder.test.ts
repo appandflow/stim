@@ -3729,6 +3729,14 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     );
   };
 
+  function activeSession(app: string): string {
+    const sessions = join(home, '.claude', 'sessions');
+    mkdirSync(sessions, { recursive: true });
+    const active = join(sessions, `${process.pid}.json`);
+    writeFileSync(active, JSON.stringify({ pid: process.pid, sessionId: 'active', cwd: app }));
+    return active;
+  }
+
   test('critical pressure reclaims marked idle linked builds inside worktree grace, retaining locks and keypairs', async () => {
     const root = join(projects, 'swift-rust');
     const app = join(root, 'apps', 'apple');
@@ -3773,10 +3781,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(artifacts.every(existsSync)).toBe(true);
     expect(existsSync(build)).toBe(true);
     git('worktree', 'unlock', root);
-    const sessions = join(home, '.claude', 'sessions');
-    mkdirSync(sessions, { recursive: true });
-    const active = join(sessions, `${process.pid}.json`);
-    writeFileSync(active, JSON.stringify({ pid: process.pid, sessionId: 'active', cwd: app }));
+    const active = activeSession(app);
     await runOutputs('critical');
     expect(artifacts.every(existsSync)).toBe(true);
     expect(existsSync(build)).toBe(true);
@@ -3794,13 +3799,10 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(join(root, 'Cargo.toml'))).toBe(true);
   }, 20_000);
 
-  test.each([
-    { location: 'nested app', freeGb: 1 },
-    { location: 'root on a high volume', freeGb: 25 },
-  ])('a critical pass still clears ordinary registered Cargo output at a $location', async ({ location, freeGb }) => {
+  async function registeredCargoOutput(nested: boolean, freeGb: number) {
     const root = join(projects, 'registered');
     git('worktree', 'add', '-q', '-b', 'registered', root);
-    const app = location === 'nested app' ? join(root, 'apps', 'native') : root;
+    const app = nested ? join(root, 'apps', 'native') : root;
     const target = join(app, 'target');
     const profile = join(target, 'debug');
     mkdirSync(join(profile, '.fingerprint'), { recursive: true });
@@ -3824,6 +3826,25 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
         act,
         force: { level: 'critical', why: 'measured pressure', measured: true },
       });
+    return { app, target, profile, runOutputs };
+  }
+
+  test('a registered linked root on a critical volume keeps its target until the active session ends', async () => {
+    const { app, target, profile, runOutputs } = await registeredCargoOutput(false, 1);
+    const active = activeSession(app);
+    const busy = await runOutputs(true);
+    expect(busy.actions).toContainEqual(expect.objectContaining({ target, outcome: 'kept' }));
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(true);
+    rmSync(active);
+    await runOutputs(true);
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
+  });
+
+  test.each([
+    { location: 'nested app', freeGb: 1 },
+    { location: 'root on a high volume', freeGb: 25 },
+  ])('a critical pass still clears ordinary registered Cargo output at a $location', async ({ location, freeGb }) => {
+    const { app, profile, runOutputs } = await registeredCargoOutput(location === 'nested app', freeGb);
     const preview = await runOutputs(false);
     expect(preview.actions).toContainEqual(expect.objectContaining({ workspace: app, outcome: 'would' }));
     expect(existsSync(profile)).toBe(true);
