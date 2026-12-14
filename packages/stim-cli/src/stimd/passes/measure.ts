@@ -25,9 +25,9 @@ import { collectWorkspaceOutputs } from '../../commands/gc/workspaces.ts';
 import { cacheUser } from '../../cache/cache-claim.ts';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 
-/** The paths whose volumes disk pressure reads: the config dir, every registered project, the build worker root and the Metro cache root. */
+/** The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root and every registered project. */
 export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string[] {
-  return [configDir(), ...Object.keys(config?.projects ?? {}), buildWorkerRoot(config), metroCacheRoot()];
+  return [configDir(), buildWorkerRoot(config), metroCacheRoot(), ...Object.keys(config?.projects ?? {})];
 }
 
 export function measureDisk(): MaintenancePressure['disk'] {

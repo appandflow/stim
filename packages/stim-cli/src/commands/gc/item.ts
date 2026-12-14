@@ -11,7 +11,7 @@ import {
   collectWorkspaceOutputs,
   isInsideWorkspaces,
 } from './workspaces.ts';
-import { collectProjectRecords } from './records.ts';
+import { collectProjectRecordsAsync } from './records.ts';
 import { loadConfig } from '../../workspace/config.ts';
 import { workspaceDir } from '../../workspace/paths.ts';
 import { listMountedVolumes } from '../../fs-util.ts';
@@ -123,7 +123,7 @@ export async function deleteGcItem(
         now: Date.now(),
         exclude: [
           ...orphaned.map((entry) => entry.dir),
-          ...collectProjectRecords(config).deadProjects.map(workspaceDir),
+          ...(await collectProjectRecordsAsync(config, signal)).deadProjects.map(workspaceDir),
         ],
         signal,
         operation,

@@ -10,9 +10,10 @@ import {
   userHome,
 } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
-import { isAbsentPath, isOnMountedVolume, listMountedVolumes } from '../fs-util.ts';
+import { isAbsentPathBounded, isOnMountedVolume, listMountedVolumes } from '../fs-util.ts';
 import { refreshMeasure } from '../disk-usage.ts';
 import { getConfigDir, loadConfig } from '../workspace/config.ts';
+import { inPrivacyProtectedFolder } from '../workspace/git-summary.ts';
 import { androidLayoutSetting, resolveProjectSettingsAsync } from '../workspace/settings.ts';
 import { canonical, measureDu, writeUsageCache } from './report-only-usage.ts';
 import { parseSimctlList } from './ios.ts';
@@ -262,7 +263,8 @@ async function orphanedDerivedData(
   operation?: StimContext,
 ): Promise<OrphanedDerivedData[]> {
   if (process.platform !== 'darwin') return [];
-  const root = join(userHome(env), 'Library', 'Developer', 'Xcode', 'DerivedData');
+  const home = userHome(env);
+  const root = join(home, 'Library', 'Developer', 'Xcode', 'DerivedData');
   const mounted = listMountedVolumes();
   const orphans: OrphanedDerivedData[] = [];
   for (const name of directories(root, notices)) {
@@ -284,7 +286,8 @@ async function orphanedDerivedData(
     if (
       workspacePath &&
       isAbsolute(workspacePath) &&
-      isAbsentPath(workspacePath) &&
+      !inPrivacyProtectedFolder(workspacePath, home) &&
+      (await isAbsentPathBounded(workspacePath, operation?.signal)) &&
       isOnMountedVolume(workspacePath, mounted)
     )
       orphans.push({ dir, workspacePath });

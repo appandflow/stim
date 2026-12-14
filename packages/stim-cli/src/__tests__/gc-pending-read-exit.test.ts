@@ -1,11 +1,63 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGc } from '../commands/gc.ts';
+import { classifyProjectEntriesAsync } from '../commands/gc/projects.ts';
+import { collectTrash } from '../commands/gc/trash.ts';
+import { rootPresenceAsync } from '../commands/gc/workspaces.ts';
+import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
+import { diskPressurePaths } from '../stimd/passes/measure.ts';
+import { hungRead, pendingRead, READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
+import { TRASH_ENTRY_PREFIX, TRASH_MANIFEST } from '../workspace/worktree-trash.ts';
+import { trashRoot } from '@stim-cli/core/state';
 
-const state = vi.hoisted((): { scan: Error | null } => ({
-  scan: null,
-}));
+const state = vi.hoisted(
+  (): {
+    scan: Error | null;
+    hangPaths: Set<string>;
+    onHang: ((path: string) => void) | null;
+    release: (() => void)[];
+  } => ({
+    scan: null,
+    hangPaths: new Set(),
+    onHang: null,
+    release: [],
+  }),
+);
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const hangIfMatched = <T>(path: unknown, run: () => Promise<T>): Promise<T> => {
+    if (typeof path === 'string' && state.hangPaths.has(path)) {
+      state.onHang?.(path);
+      return new Promise<T>((_resolve, reject) => {
+        state.release.push(() => reject(Object.assign(new Error('released'), { code: 'EACCES' })));
+      });
+    }
+    return run();
+  };
+  return {
+    ...actual,
+    stat: (...args: Parameters<typeof actual.stat>) => hangIfMatched(args[0], () => actual.stat(...args)),
+    lstat: (...args: Parameters<typeof actual.lstat>) => hangIfMatched(args[0], () => actual.lstat(...args)),
+  };
+});
+
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  return {
+    ...actual,
+    stat: (...args: Parameters<typeof actual.stat>) => {
+      if (typeof args[0] === 'string' && state.hangPaths.has(args[0])) {
+        state.onHang?.(args[0]);
+        return new Promise<never>((_resolve, reject) => {
+          state.release.push(() => reject(Object.assign(new Error('released'), { code: 'EACCES' })));
+        });
+      }
+      return actual.stat(...args);
+    },
+  };
+});
 
 vi.mock('../commands/gc/unmanaged.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../commands/gc/unmanaged.ts')>()),
@@ -22,8 +74,12 @@ beforeEach(() => {
   vi.stubEnv('STIM_HOME', home);
 });
 
-afterEach(() => {
+afterEach(async () => {
   state.scan = null;
+  state.hangPaths.clear();
+  state.onHang = null;
+  for (const release of state.release.splice(0)) release();
+  await pendingRead();
   process.exitCode = undefined;
   vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
@@ -45,4 +101,43 @@ test('a cleanup refusal from the scan still fails the gc', async () => {
   onTestFinished(() => log.mockRestore());
 
   await expect(runGc({ dryRun: true })).rejects.toBe(state.scan);
+});
+
+test('diskPressurePaths measures Stim roots before registered projects and readVolumeSpaceAsync bounds a hung stat', async () => {
+  const hungProject = join(home, 'hung-project');
+  const paths = diskPressurePaths({ version: 2, projects: { [hungProject]: {} }, repos: {} });
+  expect(paths.at(-1)).toBe(hungProject);
+
+  state.hangPaths.add(hungProject);
+  const reached = new Promise<void>((resolve) => {
+    state.onHang = (path) => {
+      if (path === hungProject) resolve();
+    };
+  });
+  const pending = readVolumeSpaceAsync([home, hungProject]);
+  await reached;
+  await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+  const volumes = await pending;
+
+  expect(volumes.length).toBeGreaterThan(0);
+  expect(hungRead()).toBe(hungProject);
+});
+
+test('bounded gc presence checks fail closed instead of hanging on an unresponsive folder', async () => {
+  const stuck = join(home, 'stuck-folder');
+  state.hangPaths.add(stuck);
+
+  const classified = classifyProjectEntriesAsync({ [stuck]: {} }, ['/']);
+  await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+  expect(await classified).toEqual({ deadProjects: [], invalidProjects: [], skipped: [] });
+
+  expect(await rootPresenceAsync(stuck)).toBeNull();
+
+  const entry = join(trashRoot(), `${TRASH_ENTRY_PREFIX}stuck`);
+  mkdirSync(entry, { recursive: true });
+  writeFileSync(join(entry, TRASH_MANIFEST), JSON.stringify({ worktree: stuck, createdAt: new Date().toISOString() }));
+  const report = await collectTrash();
+  expect(report?.entries).toMatchObject([
+    { path: entry, willDelete: false, kept: `its worktree ${stuck} did not answer in time` },
+  ]);
 });

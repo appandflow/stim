@@ -3,6 +3,7 @@ import { stat, statfs } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { discoverCachesAsync } from '../../cache/caches.ts';
 import { planCacheEmptying, type GcCache } from '../../commands/gc/caches.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 
 const MB = 1024 * 1024;
 
@@ -47,21 +48,22 @@ export async function readVolumeSpaceAsync(paths: readonly string[], signal?: Ab
       let info;
       while (!info) {
         try {
-          info = await stat(existing);
+          info = await answered(existing, () => stat(existing), READ_TIMEOUT_MS, signal);
         } catch (error) {
-          if (dirname(existing) === existing) throw error;
+          signal?.throwIfAborted();
+          if (error instanceof Unanswered || dirname(existing) === existing) throw error;
           existing = dirname(existing);
         }
         signal?.throwIfAborted();
       }
       if (seen.has(info.dev)) continue;
       seen.add(info.dev);
-      const fs = await statfs(existing);
+      const fs = await answered(existing, () => statfs(existing), READ_TIMEOUT_MS, signal);
       signal?.throwIfAborted();
       let volume = existing;
       while (dirname(volume) !== volume) {
         const parent = dirname(volume);
-        const parentInfo = await stat(parent);
+        const parentInfo = await answered(parent, () => stat(parent), READ_TIMEOUT_MS, signal);
         signal?.throwIfAborted();
         if (parentInfo.dev !== info.dev) break;
         volume = parent;

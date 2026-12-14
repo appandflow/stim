@@ -21,7 +21,7 @@ import {
   clearStaleClaims,
   collectDeviceRecords,
   collectProjectEasSessions,
-  collectProjectRecords,
+  collectProjectRecordsAsync,
   collectStaleClaims,
   findStaleEasLedgerEntries,
   pruneDeadProjects,
@@ -89,7 +89,7 @@ export async function planRecords({
     }
   };
   const cfg = loadConfig();
-  const { deadProjects, invalidProjects, skipped } = collectProjectRecords(cfg);
+  const { deadProjects, invalidProjects, skipped } = await collectProjectRecordsAsync(cfg, operation?.signal);
   for (const path of deadProjects)
     actions.push({
       kind: 'would-prune-project',
@@ -216,7 +216,7 @@ export async function executeRecordAction(
   switch (action.kind) {
     case 'would-prune-project':
       return run(async () => {
-        const { deadProjects, invalidProjects } = collectProjectRecords();
+        const { deadProjects, invalidProjects } = await collectProjectRecordsAsync(undefined, signal);
         if (invalidProjects.includes(action.target)) {
           await removeInvalidProjectEntries([action.target], GC_OUTPUT, signal);
           return 0;
@@ -226,7 +226,8 @@ export async function executeRecordAction(
     case 'would-delete-orphaned-devices':
       return run(async () => {
         if (deviceSweepIsScoped(operation?.env ?? process.env)) return 0;
-        const records = await collectDeviceRecords(loadConfig(), collectProjectRecords().deadProjects, { operation });
+        const { deadProjects } = await collectProjectRecordsAsync(undefined, signal);
+        const records = await collectDeviceRecords(loadConfig(), deadProjects, { operation });
         return deleteProjectDevices(records.orphanedDevices, [], records.staleDeviceRecords, GC_OUTPUT, operation);
       });
     case 'would-forget-stale-records':
@@ -234,7 +235,11 @@ export async function executeRecordAction(
         const mounted = listMountedVolumes();
         const records = deviceSweepIsScoped(operation?.env ?? process.env)
           ? null
-          : await collectDeviceRecords(loadConfig(), collectProjectRecords().deadProjects, { operation });
+          : await collectDeviceRecords(
+              loadConfig(),
+              (await collectProjectRecordsAsync(undefined, signal)).deadProjects,
+              { operation },
+            );
         let failures = await forgetStaleLedgerEntries(records?.staleLedgerEntries ?? [], GC_OUTPUT, signal);
         failures += await forgetStaleEasLedgerEntries(
           findStaleEasLedgerEntries(mounted),

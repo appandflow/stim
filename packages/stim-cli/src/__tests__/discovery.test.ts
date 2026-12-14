@@ -683,4 +683,22 @@ describe('discoverCheckouts', () => {
     const config: Config = { projects: { [repo]: {} }, repos: {}, maintenance: { autoDiscover: true } };
     expect(await discoverCheckouts(config, [repo])).toEqual([]);
   });
+
+  it('never scans macOS privacy-protected home folders as automatic sibling folders', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    vi.stubEnv('HOME', join(base, 'home'));
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      const repo = join(base, 'home', 'Documents', 'repo');
+      app(repo);
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+      app(join(base, 'home', 'Documents', 'neighbour'));
+      const config: Config = { projects: { [repo]: {} }, repos: {}, maintenance: { autoDiscover: true } };
+      expect(await discoverCheckouts(config, [repo])).toEqual([]);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    }
+  });
 });

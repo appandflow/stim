@@ -344,3 +344,24 @@ test('no DerivedData is listed off macOS', async () => {
 
   expect((await getMachineCacheReport(null)).orphanedDerivedData).toEqual([]);
 });
+
+test('DerivedData skips macOS privacy-protected workspaces without probing them', async () => {
+  const guarded = [
+    join(home, 'Desktop', 'App.xcworkspace'),
+    join(home, 'Documents', 'App.xcworkspace'),
+    join(home, 'documents', 'Lower.xcworkspace'),
+    join(home, 'Downloads', 'App.xcworkspace'),
+    join(home, 'Movies', 'App.xcworkspace'),
+    join(home, 'Library', 'CloudStorage', 'Drive', 'App.xcworkspace'),
+    '/Volumes/External/App.xcworkspace',
+  ];
+  for (const [index, workspace] of guarded.entries()) {
+    derivedData(`Guarded-${index}`, workspacePlist(workspace));
+  }
+  const safe = derivedData('Safe-gone', workspacePlist(join(home, 'Developer', 'Gone.xcworkspace')));
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+
+  const report = await getMachineCacheReport(null);
+
+  expect(report.orphanedDerivedData.map((entry) => entry.dir)).toEqual([safe]);
+});

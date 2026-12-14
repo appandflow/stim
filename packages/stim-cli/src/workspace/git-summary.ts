@@ -43,10 +43,18 @@ function parseGitStatus(text: string): GitStatusSummary {
  * Desktop runs status as its child, so status opens a worktree there only when the user registered an environment in it.
  */
 export function inPrivacyProtectedFolder(path: string, home: string): boolean {
-  const guarded = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents', 'Library/CloudStorage'].map((dir) =>
-    posix.join(home, dir),
-  );
-  return [...guarded, '/Volumes'].some((dir) => path === dir || path.startsWith(`${dir}/`));
+  const target = posix.normalize(path).toLowerCase();
+  const guarded = [
+    'Desktop',
+    'Documents',
+    'Downloads',
+    'Movies',
+    'Music',
+    'Pictures',
+    'Library/Mobile Documents',
+    'Library/CloudStorage',
+  ].map((dir) => posix.normalize(posix.join(home, dir)).toLowerCase());
+  return [...guarded, '/volumes'].some((dir) => target === dir || target.startsWith(`${dir}/`));
 }
 
 function git(path: string, args: string[]): Promise<string | null> {

@@ -28,7 +28,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { removeWorktreeTarget } from '../commands/worktree.ts';
 import { matchWorktreeEntry } from '../workspace/worktree.ts';
 import * as agentSessions from '../agent-sessions.ts';
-import { classifyStatusCaches, deleteStaleStatusCaches } from '../commands/gc/status-caches.ts';
+import { classifyStatusCachesAsync, deleteStaleStatusCaches } from '../commands/gc/status-caches.ts';
 import {
   classifyWorkspaceDirs,
   listWorkspaceDirs,
@@ -3719,10 +3719,10 @@ describe('status cache entries of gone workspaces', () => {
     expect(payload.failures).toBe(0);
   });
 
-  test('entries whose volume is not mounted are kept', () => {
+  test('entries whose volume is not mounted are kept', async () => {
     const file = seedDisk('/Volumes/never-mounted/app');
     const entry = { kind: 'disk-usage' as const, file, path: '/Volumes/never-mounted/app', bytes: 1 };
-    expect(classifyStatusCaches([entry], [])).toEqual({
+    expect(await classifyStatusCachesAsync([entry], [])).toEqual({
       stale: [],
       skipped: [{ dir: dirname(file), reason: '1 entry kept: the volume of the folder it measures is not mounted' }],
     });

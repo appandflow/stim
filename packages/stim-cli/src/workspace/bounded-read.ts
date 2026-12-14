@@ -54,7 +54,7 @@ export async function answered<T>(
       }),
     ]);
   } catch (error) {
-    if (error instanceof Unanswered || (signal?.aborted && !settled)) {
+    if ((error instanceof Unanswered || (signal?.aborted && !settled)) && !hung) {
       const mine: { label: string; settled?: Promise<void> } = { label };
       hung = mine;
       const release = () => {

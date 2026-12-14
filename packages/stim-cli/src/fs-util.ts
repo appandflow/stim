@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, readlinkSync, statSync, type Dirent } from 'fs';
-import { lstat, readdir } from 'fs/promises';
+import { lstat, readdir, stat } from 'fs/promises';
 import { dirname, isAbsolute, join, normalize, parse, sep } from 'path';
 import { getExecutor, isTimeoutError } from './exec.ts';
 import { lowPriorityCommand } from './io-priority.ts';
@@ -7,6 +7,7 @@ import { noteSizeFailure, sizeFailure } from './size-failures.ts';
 import type { StimContext } from '@stim-cli/core';
 import { runOperationFile } from './engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from './workspace/bounded-read.ts';
 
 const WINDOWS = process.platform === 'win32';
 const DRIVE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -125,6 +126,19 @@ export function isAbsentPath(path: string): boolean {
     statSync(path);
     return false;
   } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
+}
+
+/** Bounded async counterpart of {@link isAbsentPath}: a timed-out read proves nothing and returns false. */
+export async function isAbsentPathBounded(path: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await answered(path, () => stat(path), READ_TIMEOUT_MS, signal);
+    return false;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Unanswered) return false;
     const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
     return code === 'ENOENT' || code === 'ENOTDIR';
   }

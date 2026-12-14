@@ -9,6 +9,7 @@ import { dirname, sep } from 'node:path';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import {
   GC_REPORT_CACHE_VERSION,
+  listStatusCacheEntriesAsync,
   GC_REPORT_IDLE_REFRESH_MS,
   gcReportCacheFile,
   gcReportFile,
@@ -45,7 +46,7 @@ import { unmanagedUsage, type UnmanagedUsage } from './gc/unmanaged.ts';
 import { collectOrphanedWorkspaces, collectWorkspaceOutputs, isInsideWorkspaces } from './gc/workspaces.ts';
 import { collectWorktreeSweep } from './gc/worktrees.ts';
 import { measureWorktreeSweep } from './gc/worktree-sizes.ts';
-import { collectStaleStatusCaches } from './gc/status-caches.ts';
+import { classifyStatusCachesAsync } from './gc/status-caches.ts';
 import { collectWorkspaceLogs } from './gc/logs.ts';
 import { collectRecordings } from './gc/recordings.ts';
 import { collectTempLeftovers } from './gc/temp-leftovers.ts';
@@ -60,7 +61,7 @@ import { openGitReads } from '../workspace/git-reads.ts';
 import { expireRescued, rescuedSince } from '../workspace/rescue.ts';
 import {
   collectDeviceRecords,
-  collectProjectRecords,
+  collectProjectRecordsAsync,
   collectStaleClaims,
   findStaleEasLedgerEntries,
   type RecordDependencies,
@@ -167,12 +168,16 @@ async function collectGcReport(
   const trash = await collectTrash({ signal: operation?.signal, operation });
   const mountedVolumes = listMountedVolumes();
   const cfg = loadConfig();
-  const { deadProjects, invalidProjects, skipped } = collectProjectRecords(cfg);
+  const { deadProjects, invalidProjects, skipped } = await collectProjectRecordsAsync(cfg, operation?.signal);
   const workspaceDirs = await collectOrphanedWorkspaces(Object.keys(cfg?.projects ?? {}), mountedVolumes, {
     operation,
   });
   skipped.push(...workspaceDirs.skipped);
-  const statusCaches = collectStaleStatusCaches(mountedVolumes);
+  const statusCaches = await classifyStatusCachesAsync(
+    await listStatusCacheEntriesAsync(operation?.signal),
+    mountedVolumes,
+    operation?.signal,
+  );
   skipped.push(...statusCaches.skipped);
   const hosted = collectParkedHostedDevices({ now });
   const hostedApps = await collectHostedAppStorage(operation);

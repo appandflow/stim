@@ -1,8 +1,9 @@
 import { removeTree } from '../../engine/remove-tree.ts';
 import { closeSync, existsSync, lstatSync, openSync, readSync, readdirSync, rmdirSync, statSync } from 'fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'path';
 import chalk from 'chalk';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 import {
   addSize,
   formatBytes,
@@ -290,12 +291,24 @@ export function classifyWorkspaceDirs(
   return { orphaned, skipped };
 }
 
-export function rootPresence(path: string): boolean | null {
+function rootPresence(path: string): boolean | null {
   try {
     lstatSync(path);
     return true;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? false : null;
+  }
+}
+
+export async function rootPresenceAsync(path: string, signal?: AbortSignal): Promise<boolean | null> {
+  try {
+    await answered(path, () => lstat(path), READ_TIMEOUT_MS, signal);
+    return true;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Unanswered) return null;
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
     return code === 'ENOENT' || code === 'ENOTDIR' ? false : null;
   }
 }
@@ -316,9 +329,13 @@ export async function collectOrphanedWorkspaces(
   const classified: ReturnType<typeof classifyWorkspaceDirs> = { orphaned: [], skipped: [] };
   for (const entry of await listWorkspaceDirsAsync(operation?.signal)) {
     operation?.signal.throwIfAborted();
+    const present =
+      entry.projectRoot && isAbsolute(entry.projectRoot)
+        ? await rootPresenceAsync(entry.projectRoot, operation?.signal)
+        : undefined;
     const current = classifyWorkspaceDirs([entry], {
       registryKeys,
-      exists: rootPresence,
+      exists: (path) => (path === entry.projectRoot && present !== undefined ? present : rootPresence(path)),
       isMounted: (path) => isOnMountedVolume(path, mountedVolumes),
       inUse: () => [],
     });

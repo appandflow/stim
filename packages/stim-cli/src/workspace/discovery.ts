@@ -1,4 +1,4 @@
-import { lstat, readdir, realpath as nativeRealpath } from 'node:fs/promises';
+import { lstat, readdir, realpath as nativeRealpath, stat } from 'node:fs/promises';
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
@@ -9,6 +9,7 @@ import { KNOWN_PLUGINS } from '../integrations/known-plugins.ts';
 import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { holdsMarkers } from '../project-plugin.ts';
 import { answered } from './bounded-read.ts';
+import { inPrivacyProtectedFolder } from './git-summary.ts';
 import { isProtectedLocation } from './protected-locations.ts';
 import { absent, scanEntryValid, scanSkipper } from './scan-rules.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from './worktree.ts';
@@ -419,15 +420,21 @@ async function readRepository(
     if (entries.length) unanswered?.();
     return null;
   }
+  const home = process.platform === 'darwin' ? canonicalPath(homedir()) : null;
+  const kept: { path: string }[] = [];
+  for (const entry of entries) {
+    if (entry.bare || entry.prunable) continue;
+    if (targets) {
+      if (entry.path === source.path || targets.has(entry.path) || inside(root, entry.path)) kept.push(entry);
+    } else if (
+      !(home && inPrivacyProtectedFolder(entry.path, home) && !inside(root, entry.path)) &&
+      (await within(entry.path, () => stat(entry.path))) !== null
+    ) {
+      kept.push(entry);
+    }
+  }
   return {
-    entries: entries.filter(
-      (entry) =>
-        !entry.bare &&
-        !entry.prunable &&
-        (targets
-          ? entry.path === source.path || targets.has(entry.path) || inside(root, entry.path)
-          : existsSync(entry.path)),
-    ),
+    entries: kept,
     main: source.path,
     prunableTargets: unanswered
       ? entries.filter((entry) => !entry.bare && entry.prunable && targets?.has(entry.path)).map(({ path }) => path)
@@ -561,6 +568,7 @@ async function computeDiscovered(
   const children: DiscoveryChild[] = [];
   const read = targeted?.read ?? ((root: string) => readRepository(root, operation));
   if (automatic) {
+    const home = process.platform === 'darwin' ? canonicalPath(homedir()) : null;
     const seen = new Set<string>();
     for (const root of Object.keys(config?.projects ?? {}).filter(isAbsolute)) {
       const current = targeted ? targeted.identities.get(root) : root;
@@ -568,7 +576,7 @@ async function computeDiscovered(
         targeted?.unanswered?.();
         continue;
       }
-      if (!targeted && !existsSync(root)) continue;
+      if (!targeted && (await within(root, () => stat(root))) === null) continue;
       const repository = await read(current);
       if (!repository) {
         targeted?.unanswered?.();
@@ -583,7 +591,8 @@ async function computeDiscovered(
         dirname(targeted ? (holder?.path ?? repository.main) : canonicalPath(holder?.path ?? repository.main)),
         dirname(targeted ? repository.main : canonicalPath(repository.main)),
       ])
-        if (!isBroadFolder(folder)) folders.set(folder, repository.main);
+        if (!isBroadFolder(folder) && !(home && inPrivacyProtectedFolder(folder, home)))
+          folders.set(folder, repository.main);
       if (!seen.has(repository.main)) {
         seen.add(repository.main);
         repositories.push(repository);

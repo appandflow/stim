@@ -25,6 +25,7 @@ import { GC_OUTPUT, type GcOutput } from './results.ts';
 import { ITEM_TRASH_PREFIX, readItemTrash } from '../../workspace/item-trash.ts';
 import { reconcileTrashedArchivePart } from '../../archive.ts';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from '../../engine/spawn-claims.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 
 interface TrashEntry {
   path: string;
@@ -54,10 +55,12 @@ function claimKept(dir: string): { kept: string | null; live: boolean } {
   return { kept: null, live: false };
 }
 
-async function worktreeKept(worktree: string): Promise<string | null> {
+async function worktreeKept(worktree: string, signal?: AbortSignal): Promise<string | null> {
   try {
-    await lstat(worktree);
+    await answered(worktree, () => lstat(worktree), READ_TIMEOUT_MS, signal);
   } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Unanswered) return `its worktree ${worktree} did not answer in time`;
     const code = error instanceof Error && 'code' in error ? error.code : undefined;
     if (code === 'ENOENT' || code === 'ENOTDIR') return null;
     return `its worktree ${worktree} cannot be checked (${String(code ?? 'unknown error')})`;
@@ -103,7 +106,8 @@ export async function collectTrash({
         ? claimKept(path)
         : { kept: 'it has no valid trash.json, so Stim did not create it', live: false };
     const live = claim.live;
-    const kept = claim.kept ?? (manifest && manifest.kind !== 'warm' ? await worktreeKept(manifest.worktree) : null);
+    const kept =
+      claim.kept ?? (manifest && manifest.kind !== 'warm' ? await worktreeKept(manifest.worktree, signal) : null);
     entries.push({
       path,
       worktree: manifest?.worktree ?? null,

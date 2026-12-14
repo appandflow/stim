@@ -1,11 +1,11 @@
 import { rm } from 'node:fs/promises';
 import { basename, dirname, sep } from 'node:path';
 import chalk from 'chalk';
-import { listStatusCacheEntries, listStatusCacheEntriesAsync, type StatusCacheEntry } from '@stim-cli/core/state';
+import { listStatusCacheEntriesAsync, type StatusCacheEntry } from '@stim-cli/core/state';
 import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import type { GcSkip } from './types.ts';
 import { GC_OUTPUT, type GcOutput } from './results.ts';
-import { rootPresence } from './workspaces.ts';
+import { rootPresenceAsync } from './workspaces.ts';
 
 export interface StaleStatusCache {
   kind: StatusCacheEntry['kind'];
@@ -30,10 +30,10 @@ function witnessPath(path: string): string {
   return basename(path).startsWith('node_modules') ? dirname(path) : path;
 }
 
-function judge(path: string | null, mountedVolumes: string[]): Verdict {
+async function judgeAsync(path: string | null, mountedVolumes: string[], signal?: AbortSignal): Promise<Verdict> {
   if (path === null) return 'unreadable';
   const witness = witnessPath(path);
-  const present = rootPresence(witness);
+  const present = await rootPresenceAsync(witness, signal);
   if (present === null) return 'unknown';
   if (present) return 'present';
   return isOnMountedVolume(witness, mountedVolumes) ? 'gone' : 'unmounted';
@@ -45,17 +45,19 @@ export interface KeptStatusCaches {
   count: number;
 }
 
-export function judgeStatusCaches(
+async function judgeStatusCachesAsync(
   entries: readonly StatusCacheEntry[],
   mountedVolumes: string[],
-): { stale: StaleStatusCache[]; kept: KeptStatusCaches[] } {
+  signal?: AbortSignal,
+): Promise<{ stale: StaleStatusCache[]; kept: KeptStatusCaches[] }> {
   const stale: StaleStatusCache[] = [];
   const kept = new Map<string, KeptStatusCaches>();
   for (const { kind, file, path, bytes } of entries) {
-    const verdict = judge(path, mountedVolumes);
+    signal?.throwIfAborted();
+    const verdict = await judgeAsync(path, mountedVolumes, signal);
     if (verdict === 'present') continue;
     if (verdict === 'gone') {
-      stale.push({ kind, file, path: path as string, bytes });
+      if (path !== null) stale.push({ kind, file, path, bytes });
       continue;
     }
     const dir = dirname(file);
@@ -71,23 +73,20 @@ export function keptStatusCachesReason({ verdict, count }: KeptStatusCaches): st
   return `${count} entr${count === 1 ? 'y' : 'ies'} kept: ${KEPT_REASON[verdict]}`;
 }
 
-export function classifyStatusCaches(
+export async function classifyStatusCachesAsync(
   entries: readonly StatusCacheEntry[],
   mountedVolumes: string[],
-): { stale: StaleStatusCache[]; skipped: GcSkip[] } {
-  const { stale, kept } = judgeStatusCaches(entries, mountedVolumes);
+  signal?: AbortSignal,
+): Promise<{ stale: StaleStatusCache[]; skipped: GcSkip[] }> {
+  const { stale, kept } = await judgeStatusCachesAsync(entries, mountedVolumes, signal);
   return { stale, skipped: kept.map((group) => ({ dir: group.dir, reason: keptStatusCachesReason(group) })) };
-}
-
-export function collectStaleStatusCaches(mountedVolumes: string[]): { stale: StaleStatusCache[]; skipped: GcSkip[] } {
-  return classifyStatusCaches(listStatusCacheEntries(), mountedVolumes);
 }
 
 export async function collectStaleStatusCachesAsync(
   mountedVolumes: string[],
   signal?: AbortSignal,
-): Promise<ReturnType<typeof judgeStatusCaches>> {
-  return judgeStatusCaches(await listStatusCacheEntriesAsync(signal), mountedVolumes);
+): Promise<Awaited<ReturnType<typeof judgeStatusCachesAsync>>> {
+  return judgeStatusCachesAsync(await listStatusCacheEntriesAsync(signal), mountedVolumes, signal);
 }
 
 export async function deleteStaleStatusCaches(
@@ -103,7 +102,7 @@ export async function deleteStaleStatusCaches(
     let bytes = 0;
     for (const entry of stale.filter((candidate) => candidate.kind === kind)) {
       signal?.throwIfAborted();
-      if (judge(entry.path, mountedVolumes) !== 'gone') continue;
+      if ((await judgeAsync(entry.path, mountedVolumes, signal)) !== 'gone') continue;
       try {
         await rm(entry.file, { force: true });
         removed++;
