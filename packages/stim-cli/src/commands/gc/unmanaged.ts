@@ -13,7 +13,7 @@ import { diskThresholds, shortVolumeDevices } from '../../daemon/pressure.ts';
 import { readVolumeSpaceAsync, type VolumeSpace } from '../../stimd/passes/budget.ts';
 import type { LevelRun } from '../../stimd/passes/level-run.ts';
 import { loadConfig } from '../../workspace/config.ts';
-import { answered, hungRead, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
+import { answered, hungRead, Unanswered } from '../../workspace/bounded-read.ts';
 import { SWIFTPM_PATTERN, TRACE_PATTERN } from './temp-leftovers.ts';
 
 const BUDGET_MS = 15_000;
@@ -149,10 +149,9 @@ class Scan {
   async onShortVolume(path: string): Promise<boolean> {
     const signal = this.operation?.signal;
     signal?.throwIfAborted();
-    const left = this.left();
-    if (left <= 0) return false;
+    if (this.left() <= 0) return false;
     const [volume] =
-      (await readVolumeSpaceAsync([path], signal, Math.min(READ_TIMEOUT_MS, left)).catch(() => {
+      (await readVolumeSpaceAsync([path], signal, { deadline: this.deadline }).catch(() => {
         signal?.throwIfAborted();
         return [];
       })) ?? [];
@@ -385,11 +384,10 @@ export async function unmanagedUsage(
     },
     operation,
   );
-  const left = scan.left();
   const disk =
-    left <= 0
+    scan.left() <= 0
       ? null
-      : await measureDisk(config, operation?.signal, Math.min(READ_TIMEOUT_MS, left)).catch(() => {
+      : await measureDisk(config, operation?.signal, { deadline: scan.deadline }).catch(() => {
           operation?.signal.throwIfAborted();
           return null;
         });

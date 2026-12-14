@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'fs';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, relative, resolve, sep } from 'path';
 import type { CacheProviderConfig } from '@stim-cli/cache';
 import type { StimContext } from '@stim-cli/core';
 import { throwIfCancelled } from '../cancellation.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from './bounded-read.ts';
 import { getConfigPath, getProjectSettings, getRepoSettings, loadConfig } from './config.ts';
 import {
   gitCommonDir as projectGitCommonDir,
@@ -633,6 +635,20 @@ export function readCommittedSettings(directory?: string | null): SettingsObject
   }
 }
 
+async function readCommittedSettingsAsync(directory?: string | null, signal?: AbortSignal): Promise<SettingsObject> {
+  if (!directory) return {};
+  throwIfCancelled(signal, 'settings resolution');
+  const p = join(directory, '.stim.json');
+  try {
+    const parsed: unknown = JSON.parse(await answered(p, () => readFile(p, 'utf-8'), READ_TIMEOUT_MS, signal));
+    return isPlainObject(parsed) ? parsed : {};
+  } catch (error) {
+    throwIfCancelled(signal, 'settings resolution');
+    if (error instanceof Unanswered) throw error;
+    return {};
+  }
+}
+
 const MACHINE_READABLE_SETTINGS = SETTINGS.filter(
   (setting) =>
     isLayeredSetting(setting) && setting.scopes.includes('machine') && !setting.key.startsWith('optimizations.'),
@@ -690,15 +706,18 @@ export interface SettingsLayer {
   settings: SettingsObject;
 }
 
-export function settingsLayers({
-  projectPath,
-  gitCommonDir,
-  repoRoot,
-}: {
-  projectPath?: string | null;
-  gitCommonDir?: string | null;
-  repoRoot?: string | null;
-}): SettingsLayer[] {
+export function settingsLayers(
+  {
+    projectPath,
+    gitCommonDir,
+    repoRoot,
+  }: {
+    projectPath?: string | null;
+    gitCommonDir?: string | null;
+    repoRoot?: string | null;
+  },
+  committed?: SettingsObject,
+): SettingsLayer[] {
   const machine = loadConfig();
   const machineFile = getConfigPath();
   const committedDir = projectPath ?? repoRoot;
@@ -722,7 +741,7 @@ export function settingsLayers({
       ? {
           scope: 'committed' as const,
           file: join(committedDir, '.stim.json'),
-          settings: readCommittedSettings(committedDir),
+          settings: committed ?? readCommittedSettings(committedDir),
         }
       : null,
     machineSettings ? { scope: 'machine' as const, file: machineFile, settings: machineSettings } : null,
@@ -752,12 +771,15 @@ export function settingFile(
   return settingOrigin(settingsLayers(context), dottedKey)?.file ?? null;
 }
 
-export function resolveSettings(context: {
-  projectPath?: string | null;
-  gitCommonDir?: string | null;
-  repoRoot?: string | null;
-}): SettingsObject {
-  return mergeSettingsLayers(settingsLayers(context).map((layer) => layer.settings));
+export function resolveSettings(
+  context: {
+    projectPath?: string | null;
+    gitCommonDir?: string | null;
+    repoRoot?: string | null;
+  },
+  committed?: SettingsObject,
+): SettingsObject {
+  return mergeSettingsLayers(settingsLayers(context, committed).map((layer) => layer.settings));
 }
 
 export interface ProjectSettingsContext {
@@ -822,7 +844,8 @@ export async function resolveProjectSettingsAsync(
   options?: ProjectSettingsReadOptions,
 ): Promise<ResolvedProjectSettings> {
   const context = await projectSettingsContextAsync(root, undefined, options);
-  return { context, settings: resolveSettings(context) };
+  const committed = await readCommittedSettingsAsync(context.projectPath ?? context.repoRoot, options?.signal);
+  return { context, settings: resolveSettings(context, committed) };
 }
 
 export const METRO_COMMAND_PORT = '{port}';

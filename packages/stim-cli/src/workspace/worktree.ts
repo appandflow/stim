@@ -1071,8 +1071,11 @@ export function matchWorktreeEntry(
 ): MatchedWorktreeEntry | null {
   let best: MatchedWorktreeEntry | null = null;
   const target = nativeCanonicalPath(path);
+  const homes = darwinPrivacyHomes();
   (entries || []).forEach((entry, index) => {
-    if (!entry?.path || !isPathPrefix(nativeCanonicalPath(entry.path), target)) return;
+    if (!entry?.path) return;
+    if (skipProtectedEntry(entry.path, path, homes) && skipProtectedEntry(entry.path, target, homes)) return;
+    if (!isPathPrefix(nativeCanonicalPath(entry.path), target)) return;
     if (!best || entry.path.length > best.path.length) best = { ...entry, index };
   });
   return best;
@@ -1167,9 +1170,8 @@ async function boundedCanonicalPath(path: string, signal?: AbortSignal): Promise
 async function commonDirOfBounded(entry: WorktreeEntry, signal?: AbortSignal): Promise<string | null> {
   try {
     return await answered(entry.path, () => commonDirOf(entry), READ_TIMEOUT_MS, signal);
-  } catch (error) {
+  } catch {
     signal?.throwIfAborted();
-    if (error instanceof Unanswered) return null;
     return null;
   }
 }

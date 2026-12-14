@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGc } from '../commands/gc.ts';
@@ -11,6 +11,9 @@ import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import { diskPressurePaths } from '../stimd/passes/measure.ts';
 import { answered, hungRead, pendingRead, READ_TIMEOUT_MS, Unanswered } from '../workspace/bounded-read.ts';
 import { saveConfig } from '../workspace/config.ts';
+import { discoverCheckouts } from '../workspace/discovery.ts';
+import { resolveProjectSettingsAsync } from '../workspace/settings.ts';
+import { matchWorktreeEntry } from '../workspace/worktree.ts';
 import { TRASH_ENTRY_PREFIX, TRASH_MANIFEST } from '../workspace/worktree-trash.ts';
 import { trashRoot } from '@stim-cli/core/state';
 
@@ -43,22 +46,26 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     ...actual,
     stat: (...args: Parameters<typeof actual.stat>) => hangIfMatched(args[0], () => actual.stat(...args)),
     lstat: (...args: Parameters<typeof actual.lstat>) => hangIfMatched(args[0], () => actual.lstat(...args)),
+    readFile: (...args: Parameters<typeof actual.readFile>) => hangIfMatched(args[0], () => actual.readFile(...args)),
   };
 });
 
 vi.mock('fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs/promises')>();
+  const hangIfMatched = <T>(path: unknown, run: () => Promise<T>): Promise<T> => {
+    if (typeof path === 'string' && state.hangPaths.has(path)) {
+      state.onHang?.(path);
+      return new Promise<T>((_resolve, reject) => {
+        state.release.push(() => reject(Object.assign(new Error('released'), { code: 'EACCES' })));
+      });
+    }
+    return run();
+  };
   return {
     ...actual,
-    stat: (...args: Parameters<typeof actual.stat>) => {
-      if (typeof args[0] === 'string' && state.hangPaths.has(args[0])) {
-        state.onHang?.(args[0]);
-        return new Promise<never>((_resolve, reject) => {
-          state.release.push(() => reject(Object.assign(new Error('released'), { code: 'EACCES' })));
-        });
-      }
-      return actual.stat(...args);
-    },
+    stat: (...args: Parameters<typeof actual.stat>) => hangIfMatched(args[0], () => actual.stat(...args)),
+    lstat: (...args: Parameters<typeof actual.lstat>) => hangIfMatched(args[0], () => actual.lstat(...args)),
+    readFile: (...args: Parameters<typeof actual.readFile>) => hangIfMatched(args[0], () => actual.readFile(...args)),
   };
 });
 
@@ -221,10 +228,12 @@ test('candidateRootsAsync skips implicitly discovered linked worktrees under mac
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'secret', guardedWt]);
     saveConfig({ version: 2, projects: { [repo]: {} }, repos: {} });
 
+    const guardedReal = realpathSync(guardedWt);
     let probedGuarded = false;
     state.hangPaths.add(guardedWt);
+    state.hangPaths.add(guardedReal);
     state.onHang = (path) => {
-      if (path === guardedWt) probedGuarded = true;
+      if (path === guardedWt || path === guardedReal) probedGuarded = true;
     };
 
     const roots = await candidateRootsAsync();
@@ -233,4 +242,90 @@ test('candidateRootsAsync skips implicitly discovered linked worktrees under mac
   } finally {
     Object.defineProperty(process, 'platform', { value: originalPlatform });
   }
+});
+
+test('discoverCheckouts and matchWorktreeEntry do not probe an unmanaged macOS privacy-protected primary checkout', async () => {
+  const originalPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  const userHomeDir = join(home, 'user-home');
+  vi.stubEnv('HOME', userHomeDir);
+  vi.stubEnv('USERPROFILE', userHomeDir);
+  try {
+    const guardedMain = join(userHomeDir, 'Documents', 'primary-repo');
+    mkdirSync(guardedMain, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main', guardedMain]);
+    execFileSync('git', [
+      '-C',
+      guardedMain,
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'init',
+    ]);
+    const linkedWt = join(userHomeDir, 'Developer', 'linked-wt');
+    mkdirSync(join(userHomeDir, 'Developer'), { recursive: true });
+    execFileSync('git', ['-C', guardedMain, 'worktree', 'add', '-q', '-b', 'linked', linkedWt]);
+
+    const guardedReal = realpathSync(guardedMain);
+    let probedGuarded = false;
+    state.hangPaths.add(guardedMain);
+    state.hangPaths.add(guardedReal);
+    state.onHang = (path) => {
+      if (path === guardedMain || path === guardedReal) probedGuarded = true;
+    };
+
+    const nativeSpy = vi.spyOn(realpathSync, 'native');
+    onTestFinished(() => nativeSpy.mockRestore());
+
+    const matched = matchWorktreeEntry([{ path: guardedMain }, { path: linkedWt }], linkedWt);
+    expect(matched?.path).toBe(linkedWt);
+    expect(nativeSpy.mock.calls.some(([p]) => p === guardedMain || p === guardedReal)).toBe(false);
+
+    const config = { version: 2, projects: { [linkedWt]: {} }, repos: {} };
+    await discoverCheckouts(config, [linkedWt]);
+    expect(probedGuarded).toBe(false);
+  } finally {
+    Object.defineProperty(process, 'platform', { value: originalPlatform });
+  }
+});
+
+test('readVolumeSpaceAsync enforces an absolute scan deadline across multiple paths', async () => {
+  const first = join(home, 'hung-1');
+  const second = join(home, 'hung-2');
+  state.hangPaths.add(first);
+  state.hangPaths.add(second);
+  let secondProbed = false;
+  state.onHang = (path) => {
+    if (path === second) secondProbed = true;
+  };
+
+  const deadline = Date.now() + 1_200;
+  const reading = readVolumeSpaceAsync([first, second], undefined, { deadline });
+  await vi.advanceTimersByTimeAsync(1_200);
+  expect(await reading).toEqual([]);
+  expect(secondProbed).toBe(false);
+});
+
+test('resolveProjectSettingsAsync rejects with Unanswered when .stim.json hangs', async () => {
+  const project = join(home, 'project-with-hung-settings');
+  mkdirSync(project, { recursive: true });
+  const settingsFile = join(project, '.stim.json');
+  state.hangPaths.add(settingsFile);
+  let hung!: () => void;
+  const readingSettings = new Promise<void>((resolve) => {
+    hung = resolve;
+  });
+  state.onHang = (path) => {
+    if (path === settingsFile) hung();
+  };
+
+  const resolving = resolveProjectSettingsAsync(project).catch((error: unknown) => error);
+  await readingSettings;
+  await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+  expect(await resolving).toBeInstanceOf(Unanswered);
 });

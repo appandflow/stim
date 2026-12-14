@@ -488,10 +488,7 @@ async function readRepository(
   }
   const homes = darwinPrivacyHomes();
   const allowedByExplicit = (path: string): boolean =>
-    inside(path, root) ||
-    inside(root, path) ||
-    inside(path, source.path) ||
-    managedRoots.some((managed) => inside(path, managed));
+    inside(path, root) || inside(root, path) || managedRoots.some((managed) => inside(path, managed));
   const kept: { path: string }[] = [];
   for (const entry of entries) {
     if (entry.bare || entry.prunable) continue;
