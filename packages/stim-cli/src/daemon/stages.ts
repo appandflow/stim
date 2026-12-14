@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { answered } from '../workspace/bounded-read.ts';
 import { homedir } from 'node:os';
-import { isAbsolute, join, sep } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import {
   currentStage,
@@ -17,6 +17,7 @@ import {
   type DormantStageRecord,
   type MaintenanceAction,
   type GcMark,
+  type GcMarkCandidate,
 } from '@stim-cli/core/state';
 import { archiveWorkspace } from '../archive.ts';
 import { canonicalPath, realpathAsync } from '../commands/gc/paths.ts';
@@ -46,10 +47,17 @@ import { discoverCheckouts, type DiscoveredCheckout } from '../workspace/discove
 import { discoveredEvidence } from '../workspace/discovered-activity.ts';
 import { lockReason, worktreeLockAsync } from '../workspace/worktree.ts';
 import { discoveredReads, type DiscoveredReads } from '../workspace/discovered-reads.ts';
+import { reclaimKeysAsync } from '../commands/worktree.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
-import { existingBuildDirKindsAsync } from '../workspace/regenerable-dirs.ts';
+import { rescueBeforeDelete } from '../workspace/rescue.ts';
+import {
+  cargoTargetDirsAsync,
+  existingBuildDirKindsAsync,
+  nestedSwiftBuild,
+  regenerableDirProblem,
+} from '../workspace/regenerable-dirs.ts';
 import {
   idleMinutesSetting,
   maintenanceKeepSetting,
@@ -494,96 +502,53 @@ export async function stoppedOutputs(
   };
 }
 
-/**
- * Deletes a stopped workspace's regenerable outputs under its native-run and metro-start locks. A selected marked
- * refusal returns kept; an absent selection or an unmarked all-kept workspace returns null.
- */
-export async function clearStoppedOutputs(
-  candidate: Pick<StageCandidate, 'path'>,
-  config: Config,
-  thresholdMs: number,
+async function criticalLinkedOutputs(
+  root: string,
+  candidate: GcMarkCandidate,
   operation?: StimContext,
-  deletable?: (path: string) => boolean,
-  mark?: GcMark,
-  reading?: DeviceReading & { act?: boolean },
-  throttleIo = true,
+): Promise<{ paths: string[]; targets: string[]; kept: string[] } | { locked: string }> {
+  const { path, kind } = candidate;
+  const signal = operation?.signal;
+  const owner = await checkoutOwnerOf(root, operation);
+  if (owner.role !== 'linked' || owner.checkout !== root) return { locked: 'not a linked worktree root' };
+  const lock = await worktreeLockAsync(root, { env: operation?.env, signal, declareFor: operation });
+  if (lock) return { locked: lockReason(lock) };
+  const cargo = kind === 'cargo-target';
+  if (cargo) {
+    if (path !== join(root, 'target') || !(await cargoTargetDirsAsync(root, signal)).includes(path))
+      return { locked: 'no longer a recognised Cargo target' };
+  } else {
+    const app = dirname(path);
+    if (
+      (await nestedSwiftBuild(root, app, signal)) !== path ||
+      (await checkoutOwnerOf(app, operation)).checkout !== root
+    )
+      return { locked: 'no longer a Swift package in this worktree' };
+  }
+  const problem = await regenerableDirProblem(root, path, signal);
+  if (problem) return { locked: problem };
+  if (!cargo) {
+    const hold = await rescueBeforeDelete(root, { trees: [], swiftBuild: path }, signal);
+    if (hold) return { locked: hold };
+  }
+  return { paths: [path], targets: cargo ? [path] : [], kept: [] };
+}
+
+async function withOutputClaims(
+  keys: readonly string[],
+  operation: StimContext | undefined,
+  clear: () => Promise<StageResult | null>,
 ): Promise<StageResult | null> {
-  const { path } = candidate;
+  const [key, ...rest] = keys;
+  if (!key) return clear();
   const run = await withIdleWorkspace(
-    path,
+    key,
     async (): Promise<StageResult | null> => {
       try {
         return await withWorkspaceProcessLock(
-          workspaceDir(path),
+          workspaceDir(key),
           'metro-start',
-          async (): Promise<StageResult | null> => {
-            let outputs: { paths: string[]; targets: string[]; kept: string[] } | { locked: string };
-            let paths: string[];
-            try {
-              if (mark) {
-                const canonical = await answered(path, () => realpathAsync(path), 3_000, operation?.signal);
-                const info = await answered(path, () => stat(path), 3_000, operation?.signal);
-                if (canonical !== mark.root || info.dev !== mark.device)
-                  return { outcome: 'kept', bytes: 0, detail: 'marked checkout moved or changed volume' };
-              }
-              if (reading && (await runsSomething(path, config.projects[path] ?? {}, reading)))
-                return { outcome: 'kept', bytes: 0, detail: 'something of it runs' };
-              if (
-                (await idleFor(path, thresholdMs, PRESSURE_THRESHOLD, {
-                  locked: true,
-                  operation,
-                })) === null
-              )
-                return { outcome: 'kept', bytes: 0, detail: 'it is no longer idle' };
-              const keptByPath = new Map<string, string>();
-              outputs = await stoppedOutputs(candidate, config, operation, deletable, keptByPath);
-              if ('locked' in outputs) return { outcome: 'kept', bytes: 0, detail: outputs.locked };
-              paths = mark
-                ? outputs.paths.filter((output) => mark.candidates.some((entry) => entry.path === output))
-                : outputs.paths;
-              if (!paths.length) {
-                const kept =
-                  mark?.candidates.flatMap((entry) => {
-                    const reason = keptByPath.get(entry.path);
-                    return reason ? [reason] : [];
-                  }) ?? [];
-                return kept.length ? { outcome: 'kept', bytes: 0, detail: kept.join('; ') } : null;
-              }
-              if (mark) {
-                const verified: string[] = [];
-                for (const output of paths) {
-                  const canonical = await answered(output, () => realpathAsync(output), 3_000, operation?.signal);
-                  const info = await answered(output, () => stat(output), 3_000, operation?.signal);
-                  const expected = mark.candidates.find((entry) => entry.path === output);
-                  if (canonical === output && info.dev === expected?.device) verified.push(output);
-                  else outputs.kept.push(`kept ${output}: marked output moved or changed volume`);
-                }
-                paths = verified;
-                if (!paths.length) return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
-              }
-            } catch (error) {
-              if (isClaimUnavailable(error) && 'reportCleanup' in error) throw error;
-              operation?.signal.throwIfAborted();
-              return {
-                outcome: 'kept',
-                bytes: 0,
-                detail: `output safety recheck failed: ${error instanceof Error ? error.message : String(error)}`,
-              };
-            }
-            if (reading?.act === false)
-              return { outcome: 'would', bytes: 0, detail: 'daemon.mode report acts on nothing' };
-            const freed = await deleteOutputs(paths, operation?.signal, {
-              operation,
-              throttleIo,
-              targets: outputs.targets,
-              kept: outputs.kept,
-            });
-            return {
-              outcome: 'done',
-              ...freed,
-              detail: `deleted ${formatSize(freed)} of regenerable build outputs${outputs.kept.length ? `; ${outputs.kept.join('; ')}` : ''}`,
-            };
-          },
+          () => withOutputClaims(rest, operation, clear),
           {
             external: true,
             waitMs: 0,
@@ -601,6 +566,103 @@ export async function clearStoppedOutputs(
     { purpose: 'pressure ladder', devServer: false, hosted: false, hostedMacos: false, operation },
   );
   return run.ran ? run.value : { outcome: 'kept', bytes: 0, detail: `in use: ${run.reasons.join('; ')}` };
+}
+
+/**
+ * Deletes a stopped workspace's regenerable outputs under its native-run and metro-start locks. A selected marked
+ * refusal returns kept; an absent selection or an unmarked all-kept workspace returns null.
+ */
+export async function clearStoppedOutputs(
+  candidate: Pick<StageCandidate, 'path'> & { criticalBuild?: GcMarkCandidate },
+  config: Config,
+  thresholdMs: number,
+  operation?: StimContext,
+  deletable?: (path: string) => boolean,
+  mark?: GcMark,
+  reading?: DeviceReading & { act?: boolean },
+  throttleIo = true,
+): Promise<StageResult | null> {
+  const { path } = candidate;
+  const keys = candidate.criticalBuild ? await reclaimKeysAsync(path, operation, []) : [path];
+  if (candidate.criticalBuild?.kind === 'swiftpm-build') {
+    const app = dirname(candidate.criticalBuild.path);
+    if (!keys.includes(app)) keys.push(app);
+  }
+  return withOutputClaims(keys, operation, async () => {
+    let outputs: { paths: string[]; targets: string[]; kept: string[] } | { locked: string };
+    let paths: string[];
+    try {
+      if (mark) {
+        const canonical = await answered(path, () => realpathAsync(path), 3_000, operation?.signal);
+        const info = await answered(path, () => stat(path), 3_000, operation?.signal);
+        if (canonical !== mark.root || info.dev !== mark.device)
+          return { outcome: 'kept', bytes: 0, detail: 'marked checkout moved or changed volume' };
+      }
+      const reads = discoveredReads(operation?.signal, candidate.criticalBuild ? operation : undefined);
+      for (const key of keys) {
+        if (reading && (await runsSomething(key, getProject(key) ?? config.projects[key] ?? {}, reading)))
+          return { outcome: 'kept', bytes: 0, detail: 'something of it runs' };
+        if (
+          (await idleFor(key, thresholdMs, PRESSURE_THRESHOLD, {
+            locked: true,
+            full: Boolean(candidate.criticalBuild),
+            checkout: path,
+            reads,
+            operation,
+          })) === null
+        )
+          return { outcome: 'kept', bytes: 0, detail: 'it is no longer idle' };
+      }
+      const keptByPath = new Map<string, string>();
+      outputs = candidate.criticalBuild
+        ? await criticalLinkedOutputs(path, candidate.criticalBuild, operation)
+        : await stoppedOutputs(candidate, config, operation, deletable, keptByPath);
+      if ('locked' in outputs) return { outcome: 'kept', bytes: 0, detail: outputs.locked };
+      paths = mark
+        ? outputs.paths.filter((output) => mark.candidates.some((entry) => entry.path === output))
+        : outputs.paths;
+      if (!paths.length) {
+        const kept =
+          mark?.candidates.flatMap((entry) => {
+            const reason = keptByPath.get(entry.path);
+            return reason ? [reason] : [];
+          }) ?? [];
+        return kept.length ? { outcome: 'kept', bytes: 0, detail: kept.join('; ') } : null;
+      }
+      if (mark) {
+        const verified: string[] = [];
+        for (const output of paths) {
+          const canonical = await answered(output, () => realpathAsync(output), 3_000, operation?.signal);
+          const info = await answered(output, () => stat(output), 3_000, operation?.signal);
+          const expected = mark.candidates.find((entry) => entry.path === output);
+          if (canonical === output && info.dev === expected?.device) verified.push(output);
+          else outputs.kept.push(`kept ${output}: marked output moved or changed volume`);
+        }
+        paths = verified;
+        if (!paths.length) return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
+      }
+    } catch (error) {
+      if (isClaimUnavailable(error) && 'reportCleanup' in error) throw error;
+      operation?.signal.throwIfAborted();
+      return {
+        outcome: 'kept',
+        bytes: 0,
+        detail: `output safety recheck failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    if (reading?.act === false) return { outcome: 'would', bytes: 0, detail: 'daemon.mode report acts on nothing' };
+    const freed = await deleteOutputs(paths, operation?.signal, {
+      operation,
+      throttleIo,
+      targets: outputs.targets,
+      kept: outputs.kept,
+    });
+    return {
+      outcome: 'done',
+      ...freed,
+      detail: `deleted ${formatSize(freed)} of regenerable build outputs${outputs.kept.length ? `; ${outputs.kept.join('; ')}` : ''}`,
+    };
+  });
 }
 
 function ownsDevice(project: ProjectRecord): boolean {

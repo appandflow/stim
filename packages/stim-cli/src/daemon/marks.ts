@@ -20,7 +20,7 @@ import type { Config } from '../workspace/config.ts';
 import { idleOutputs } from './idle.ts';
 import { dormantAfterMs, readCheckout, type CheckoutReading, type DeviceReading } from './stages.ts';
 import { discoverCheckouts, targetedCheckouts, type DiscoveredCheckout } from '../workspace/discovery.ts';
-import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
+import { cargoTargetDirsAsync, nestedSwiftBuild } from '../workspace/regenerable-dirs.ts';
 import { appRoots, artifactCheckoutsAsync, type ArtifactWorktree } from '../stimd/passes/artifacts.ts';
 import { discoveredCargoCandidates, discoveredCargoHolders, registeredCargoHolders } from './cargo-marks.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
@@ -81,7 +81,10 @@ async function writeMark(
     metroCache,
   });
   if (Date.now() >= expiresAt) throw new Unanswered('mark read deadline');
+  const swiftBuilds = new Set<string>();
   for (const base of cargoScope?.roots ?? appRoots({ path: reading.path, keys: [] }, 'build')) {
+    const swiftBuild = await nestedSwiftBuild(root, base, signal);
+    if (swiftBuild && !Object.hasOwn(config.projects, base)) swiftBuilds.add(swiftBuild);
     for (const target of await cargoTargetDirsAsync(base, signal)) {
       if (!paths.includes(target)) paths.push(target);
       if (!targets.includes(target)) targets.push(target);
@@ -91,10 +94,10 @@ async function writeMark(
   signal?.throwIfAborted();
   const markedAt = new Date(reading.at).toISOString();
   const candidates: GcMarkCandidate[] = [];
-  for (const path of paths) {
+  for (const path of [...paths, ...swiftBuilds]) {
     const size = readDiskUsage(path);
     const candidate: GcMarkCandidate = {
-      kind: targets.includes(path) ? 'cargo-target' : 'outputs',
+      kind: targets.includes(path) ? 'cargo-target' : swiftBuilds.has(path) ? 'swiftpm-build' : 'outputs',
       path,
       device: (await answered(path, () => stat(path), 3_000, signal)).dev,
       bytes: size?.bytes ?? null,

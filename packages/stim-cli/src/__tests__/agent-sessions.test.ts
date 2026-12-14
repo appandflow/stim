@@ -732,4 +732,25 @@ test('discovery reads T3 Code and Antigravity SQLite stores and deduplicates T3-
       },
     ],
   ]);
+
+  const db = new DatabaseSync(join(t3Home, 'statev2.sqlite'));
+  const task = 'thread:delegated-task:wt-review';
+  db.prepare(
+    "UPDATE orchestration_v2_projection_threads SET payload_json = json_set(payload_json, '$.worktreePath', ?) WHERE thread_id = ?",
+  ).run(worktree, task);
+  db.exec('CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, status TEXT, completed_at TEXT)');
+  const insert = db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?)');
+  insert.run(task, 'completed', new Date(now).toISOString());
+  insert.run('t3-main', 'completed', new Date(now).toISOString());
+  const read = () => discoverAgentSessionSnapshot({ home, codexHome, t3Home, antigravityHome, apps: APPS, now });
+  try {
+    const finished = await read();
+    expect(finished.sessions.map((session) => session.sessionId)).toEqual(['t3-main', 'ag-standalone']);
+    expect(finished.aliases['codex:codex-hosted']).toBe('');
+    expect(finished.aliases[`t3-code:${task}`]).toBe('');
+    insert.run(task, 'running', null);
+    expect((await read()).sessions.some((session) => session.sessionId === task)).toBe(true);
+  } finally {
+    db.close();
+  }
 });

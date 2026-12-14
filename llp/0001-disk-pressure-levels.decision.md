@@ -259,10 +259,13 @@ volume again and skips the target once its volume is no longer short, since a
 larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
-Rung 1 leaves out a discovered checkout whose only output is a Cargo
-`target/`: rung 1 deletes a `target/` only in a registered Stim workspace (The
-idle stop keeps build outputs), so reading the evidence of other such
-checkouts bought nothing. A registered workspace whose only output is its
+At high, rung 1 skips a discovered checkout whose only output is a Cargo
+`target/`. If the volume is still critical after trimming, a linked worktree's
+marked root Cargo target and Swift package builds under `apps/*/.build` qualify
+after two idle minutes (#7335). The sweep takes the workspace locks and checks
+activity and pins across the checkout, including registered nested apps.
+The grace period still gates removal of the worktree itself.
+A registered workspace whose only output is its
 `target/` stays a candidate, so `stim gc --dry-run` lists what the acting pass
 deletes.
 
@@ -1051,9 +1054,9 @@ outputs of the workspaces it stops that lie on a volume under
 `disk.minFreeGb` (every volume in a forced `stim gc --pressure`), and rung 1
 takes those of workspaces already stopped, a registered workspace's
 recognised Exact or tagged Cargo `target/` included, whole through the Cargo
-delete (LLP 0005), as the idle stage took it before; a discovered checkout's
-`target/`, and every `target/` in a predictive sweep, stays with rung 3's
-trims. When memory and disk are both above normal, the idle stage gets both:
+delete (LLP 0005). A discovered checkout's `target/` stays with rung 3's
+trims unless its linked worktree still faces critical pressure after them.
+Predictive sweeps only trim. When memory and disk are both above normal, the idle stage gets both:
 the 2-minute threshold and the short-volume delete. A locked worktree keeps
 its outputs, as in every other step. The dormant step leaves the Metro store,
 so a stopped workspace's store goes only

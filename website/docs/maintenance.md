@@ -85,6 +85,17 @@ daily. High and critical add to the rows above them.
 Only reported, by `stim gc --dry-run`: Android NDKs, unused system images,
 Exact's cache and Xcode device support.
 
+If a volume is still critical after the cache and Cargo trims, Stim can
+clear a linked worktree's marked Cargo `target/` and `apps/*/.build` beside
+`Package.swift` after 2 minutes idle. That includes recent dependencies and
+cross-compiled profiles. The grace period for removing the worktree still
+applies. The critical sweep skips outputs it hasn't marked.
+
+A clean SwiftPM clone under an ignored `.build/checkouts/` can go with a
+finished worktree when its detached HEAD matches SwiftPM's recorded revision.
+Other nested repositories still block removal. A T3 delegated task stops
+counting as active once T3 records all its runs as finished.
+
 If the disk is still critical after the other rungs, the ladder can also
 remove an idle linked worktree's `node_modules` or `ios/Pods`, taking dormant
 worktrees first and then worktrees idle for 2 minutes. The tree needs a safe

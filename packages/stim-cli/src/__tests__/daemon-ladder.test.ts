@@ -3630,7 +3630,7 @@ describe.skipIf(process.platform === 'win32')(
   },
 );
 
-describe.skipIf(process.platform === 'win32')('critical linked-worktree dependencies (rung 10)', () => {
+describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup', () => {
   let main: string;
 
   beforeEach(() => {
@@ -3727,6 +3727,108 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
       pressure(level),
     );
   };
+
+  test('critical pressure reclaims marked idle linked builds inside worktree grace, retaining locks and keypairs', async () => {
+    const root = join(projects, 'swift-rust');
+    const app = join(root, 'apps', 'apple');
+    const build = join(app, '.build');
+    const target = join(root, 'target');
+    git('worktree', 'add', '-q', '-b', 'swift-rust', root);
+    mkdirSync(build, { recursive: true });
+    writeFileSync(join(app, 'Package.swift'), '');
+    writeFileSync(join(build, 'build.db'), 'output');
+    writeFileSync(join(root, 'Cargo.toml'), '[workspace]\n');
+    writeFileSync(join(root, '.gitignore'), 'target/\n.build/\n');
+    const artifacts = ['debug', 'aarch64-apple-ios/debug'].map((name) => {
+      const dir = join(target, name);
+      mkdirSync(join(dir, '.fingerprint'), { recursive: true });
+      mkdirSync(join(dir, 'deps'));
+      writeFileSync(join(dir, '.cargo-lock'), '');
+      const artifact = join(dir, 'deps', 'lib.rlib');
+      writeFileSync(artifact, 'recent');
+      return artifact;
+    });
+    const keypair = join(target, 'app-keypair.json');
+    writeFileSync(keypair, 'keep');
+    const config = { projects: {}, repos: {}, maintenance: { managedFolders: [projects] } };
+    saveConfig(config);
+    const at = Date.now() - 10 * MINUTE_MS;
+    recordWorkspaceUse(root, new Date(at));
+    await marks.markWriter(config)({ path: root, at, lastActivityAt: at, kept: null });
+    const runOutputs = (level: 'high' | 'critical', act = true) =>
+      run(level, {
+        act,
+        fromRung: 1,
+        lastRung: 1,
+        force: { level, why: 'explicit gc' },
+      });
+    await runOutputs('high');
+    expect(artifacts.every(existsSync)).toBe(true);
+    expect(existsSync(build)).toBe(true);
+    git('worktree', 'lock', root);
+    await runOutputs('critical');
+    expect(artifacts.every(existsSync)).toBe(true);
+    expect(existsSync(build)).toBe(true);
+    git('worktree', 'unlock', root);
+    const sessions = join(home, '.claude', 'sessions');
+    mkdirSync(sessions, { recursive: true });
+    const active = join(sessions, `${process.pid}.json`);
+    writeFileSync(active, JSON.stringify({ pid: process.pid, sessionId: 'active', cwd: app }));
+    await runOutputs('critical');
+    expect(artifacts.every(existsSync)).toBe(true);
+    expect(existsSync(build)).toBe(true);
+    rmSync(active);
+    const preview = await runOutputs('critical', false);
+    expect(preview.actions.filter(({ outcome }) => outcome === 'would').map((action) => action.target)).toEqual(
+      expect.arrayContaining([target, build]),
+    );
+    expect(artifacts.every(existsSync)).toBe(true);
+    expect(existsSync(build)).toBe(true);
+    await runOutputs('critical');
+    expect(artifacts.some(existsSync)).toBe(false);
+    expect(existsSync(build)).toBe(false);
+    expect(readFileSync(keypair, 'utf8')).toBe('keep');
+    expect(existsSync(join(root, 'Cargo.toml'))).toBe(true);
+  }, 20_000);
+
+  test('a shared root target waits for the registered nested app to be idle and unpinned', async () => {
+    const root = join(projects, 'shared-rust');
+    git('worktree', 'add', '-q', '-b', 'shared-rust', root);
+    const app = join(root, 'apps', 'apple');
+    mkdirSync(app, { recursive: true });
+    writeFileSync(join(app, 'Package.swift'), '');
+    upsertProject(app, { metroPort: null });
+    recordWorkspaceUse(app, new Date());
+    const target = join(root, 'target');
+    const profile = join(target, 'debug');
+    mkdirSync(join(profile, '.fingerprint'), { recursive: true });
+    writeFileSync(join(root, '.gitignore'), 'target/\n');
+    writeFileSync(join(target, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    writeFileSync(join(profile, '.cargo-lock'), '');
+    const artifact = join(profile, 'binary');
+    writeFileSync(artifact, 'built');
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    await marks.markWriter(config)({ path: root, at: Date.now(), lastActivityAt: null, kept: null });
+    const runOutputs = () => run('critical', { fromRung: 1, lastRung: 1, between: async () => {} });
+    await runOutputs();
+    expect(existsSync(artifact)).toBe(true);
+    recordWorkspaceUse(app, new Date(Date.now() - 10 * MINUTE_MS));
+    const pin = join(app, '.stim.json');
+    writeFileSync(pin, JSON.stringify({ maintenance: { keep: true } }));
+    await runOutputs();
+    expect(existsSync(artifact)).toBe(true);
+    rmSync(pin);
+    const disk = vi.mocked(daemonMeasure.measureDisk);
+    disk.mockResolvedValue([{ volume: '/', device: statSync(home).dev, freeMb: 25 * 1024 }]);
+    await runOutputs();
+    expect(existsSync(artifact)).toBe(true);
+    disk.mockResolvedValue([{ volume: '/', device: statSync(home).dev, freeMb: 1024 }]);
+    await withWorkspaceProcessLock(workspaceDir(app), 'native-run', runOutputs, { external: true });
+    expect(existsSync(artifact)).toBe(true);
+    await runOutputs();
+    expect(existsSync(artifact)).toBe(false);
+  }, 20_000);
 
   test('takes both trees by private size and records the volume gain rather than the estimate', async () => {
     const modules = tree('old', 5 * GIB, 'node_modules', 2 * GIB);

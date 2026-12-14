@@ -271,7 +271,7 @@ export function parseT3State(
         threadId: row.thread_id,
         hasWorktreePath,
         isSubagent: row.relationship === 'subagent',
-        active: row.deleted_at == null && row.archived_at == null,
+        active: row.deleted_at == null && row.archived_at == null && row.completed !== true,
       };
       if (title !== undefined) owner.title = title;
       if (typeof cwd === 'string') owner.cwd = cwd;
@@ -550,8 +550,25 @@ if (tables.has('orchestration_v2_projection_threads')) {
     providerLinks = db.prepare(\`SELECT pt.provider, CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.driver') END AS native_driver, CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END AS native_id, t.thread_id, t.title, t.created_at, t.updated_at, t.deleted_at, t.archived_at, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.worktreePath') END AS worktree_path, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END AS relationship, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.titleRenamed') END AS title_renamed, CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lastTitleRegeneration.status') END AS title_regen_status, \${workspaceCol} FROM orchestration_v2_projection_provider_threads pt JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id \${projectJoin} WHERE CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END IS NOT NULL ORDER BY (t.deleted_at IS NULL AND t.archived_at IS NULL) DESC, julianday(t.updated_at) DESC LIMIT 1000\`).all();
   }
 }
+const completed = new Set();
+if (tables.has('orchestration_v2_projection_runs')) {
+  const columns = db.prepare('PRAGMA table_info(orchestration_v2_projection_runs)').all().map(row => row.name);
+  if (['thread_id', 'status', 'completed_at'].every(name => columns.includes(name))) {
+    const tasks = [...threads, ...providerLinks]
+      .filter(row => row.relationship === 'subagent' && row.thread_id.startsWith('thread:delegated-task:'))
+      .map(row => row.thread_id);
+    const finished = db.prepare(\`SELECT thread_id FROM orchestration_v2_projection_runs
+      WHERE thread_id IN (SELECT value FROM json_each(?))
+      GROUP BY thread_id
+      HAVING min(CASE WHEN status IN ('completed', 'failed', 'interrupted', 'cancelled')
+        AND completed_at IS NOT NULL THEN 1 ELSE 0 END) = 1\`);
+    for (const row of finished.all(JSON.stringify(tasks))) completed.add(row.thread_id);
+    threads = threads.filter(row => !completed.has(row.thread_id));
+    for (const row of providerLinks) if (completed.has(row.thread_id)) row.completed = true;
+  }
+}
 db.close();
-process.stdout.write(JSON.stringify({ threads, providerLinks }));`;
+process.stdout.write(JSON.stringify({ threads, providerLinks, completed: [...completed] }));`;
 
 async function readT3EnvironmentId(t3Home: string, operation?: StimContext): Promise<string | null> {
   const file = join(t3Home, 'environment-id');
@@ -572,7 +589,7 @@ async function t3Sessions(
   apps: AgentApps,
   now: number,
   operation?: StimContext,
-): Promise<{ sessions: AgentSession[]; owners: Map<string, T3ProviderOwner> }> {
+): Promise<{ sessions: AgentSession[]; owners: Map<string, T3ProviderOwner>; completed?: string[] }> {
   let names: string[];
   try {
     names = operation ? await answered(t3Home, () => readdir(t3Home), 3_000, operation.signal) : await readdir(t3Home);
@@ -589,13 +606,14 @@ async function t3Sessions(
       [join(t3Home, 'statev2.sqlite'), new Date(now - ACTIVE_WINDOW_MS).toISOString()],
       operation,
     );
-    const parsed = parseT3State(JSON.parse(out), apps, environmentId, now);
+    const data = JSON.parse(out);
+    const parsed = parseT3State(data, apps, environmentId, now);
     const sessions = parsed.sessions.map(canonical).filter((session): session is AgentSession => session !== null);
     for (const owner of parsed.owners.values()) {
       const resolved = canonicalPath(owner.cwd);
       if (resolved !== undefined) owner.cwd = resolved;
     }
-    return { sessions, owners: parsed.owners };
+    return { sessions, owners: parsed.owners, completed: data.completed };
   } catch (error) {
     if (operation && error instanceof Error && 'reportCleanup' in error) throw error;
     operation?.signal.throwIfAborted();
@@ -646,11 +664,12 @@ async function antigravitySessions(
   }
 }
 
-function ownerAliases(owners: Map<string, T3ProviderOwner>): Record<string, string> {
+function ownerAliases({ owners, completed }: Awaited<ReturnType<typeof t3Sessions>>): Record<string, string> {
   const aliases: Record<string, string> = {};
   for (const [key, owner] of owners) {
     aliases[key] = owner.active ? agentKey({ tool: 't3-code', sessionId: owner.threadId }) : '';
   }
+  for (const id of completed ?? []) aliases[`t3-code:${id}`] = '';
   return aliases;
 }
 
@@ -685,7 +704,7 @@ export async function discoverAgentSessionSnapshot({
     const antigravity = await antigravitySessions(antigravityHome, now, operation);
     return {
       sessions: reconcileAgentSessions(t3.sessions, [...claude, ...codex, ...antigravity], t3.owners),
-      aliases: ownerAliases(t3.owners),
+      aliases: ownerAliases(t3),
     };
   }
   const [claude, codex, t3, antigravity] = await Promise.all([
@@ -696,7 +715,7 @@ export async function discoverAgentSessionSnapshot({
   ]);
   return {
     sessions: reconcileAgentSessions(t3.sessions, [...claude, ...codex, ...antigravity], t3.owners),
-    aliases: ownerAliases(t3.owners),
+    aliases: ownerAliases(t3),
   };
 }
 

@@ -118,6 +118,21 @@ function* existingDirsReads(root: string, dirs: readonly string[]): DirReads<str
   return found;
 }
 
+export async function nestedSwiftBuild(root: string, app: string, signal?: AbortSignal): Promise<string | null> {
+  if (dirname(app) !== join(root, 'apps')) return null;
+  const build = join(app, '.build');
+  try {
+    for (const path of [dirname(app), app, build])
+      if (!(await answered(path, () => lstat(path), 3_000, signal)).isDirectory()) return null;
+    const manifest = join(app, 'Package.swift');
+    return (await answered(manifest, () => lstat(manifest), 3_000, signal)).isFile() ? build : null;
+  } catch (error) {
+    if (error instanceof Unanswered) throw error;
+    signal?.throwIfAborted();
+    return null;
+  }
+}
+
 const DERIVED_DATA_NAME = '.dd';
 const CXX_NAME = '.cxx';
 const NOT_SCANNED = new Set(['node_modules', 'Pods', '.git', '.worktrees', ...ARTIFACT_DIRS.build]);

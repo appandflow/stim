@@ -5,8 +5,8 @@ import { gcLogDir, gcMarkFile } from './paths.ts';
 
 export const GC_MARK_VERSION = 2;
 
-/** `outputs`: a regenerable build output or Metro store rung 1 deletes; `cargo-target`: a Cargo `target/`. */
-export type GcMarkKind = 'outputs' | 'cargo-target';
+/** `outputs`: a regenerable build output or Metro store rung 1 deletes; `cargo-target`: a Cargo `target/`; `swiftpm-build`: a nested Swift package build. */
+export type GcMarkKind = 'outputs' | 'cargo-target' | 'swiftpm-build';
 
 export interface GcMarkCandidate {
   kind: GcMarkKind;
@@ -99,7 +99,7 @@ export interface GcMarkHealth {
   candidates?: GcCandidateInventory;
 }
 
-const KINDS: readonly unknown[] = ['outputs', 'cargo-target'] satisfies GcMarkKind[];
+const KINDS: readonly unknown[] = ['outputs', 'cargo-target', 'swiftpm-build'] satisfies GcMarkKind[];
 
 function isCandidate(value: unknown): value is GcMarkCandidate {
   if (!isJsonObject(value)) return false;

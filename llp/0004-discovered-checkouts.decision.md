@@ -647,7 +647,9 @@ included, checked again under the removal locks:
 
 Its `pnpm patch` edit folders and Solana keypairs are copied aside first, as for
 every removal (LLP 0002, rescue copies). The same walk keeps a nested Git
-checkout outside `node_modules`.
+checkout outside `node_modules` except for verified SwiftPM clones (LLP 0002).
+T3 delegated tasks with only terminal, timestamped runs no longer count as
+live sessions. Missing run evidence leaves the usual activity window in force.
 
 A dirty discovered worktree is kept, never archived. Any change to a tracked
 file keeps it: a registered worktree may lose a `Podfile.lock` change proven to
