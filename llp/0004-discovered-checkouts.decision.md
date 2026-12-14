@@ -322,11 +322,13 @@ recognise it.
 Cleanup does not read PATH (see "Cleanup does not read PATH" below). A read of
 the home scan, a source scan or a discovery listing has 3 seconds to answer, and
 a timeout ends that read as unanswered at once. A native read cannot be
-cancelled, so at most one read that timed out is outstanding per JavaScript
-isolate, shared by the home scan, the source scans and discovery's listings
-(`bounded-read.ts`): while it is pending, no further scan read starts and a
-scheduled scan is skipped. A hung mount therefore holds one libuv thread per
-isolate. stimd does not retire an idle worker thread while such a read is
+cancelled, so timed-out reads are tracked in a set per JavaScript isolate,
+shared by the home scan, the source scans, discovery's listings and gc's own
+bounded probes (`bounded-read.ts`): while any is pending, no further bounded
+read starts and a scheduled scan is skipped, and concurrent reads that started
+before one timed out remain tracked until every one settles. A hung mount
+therefore holds at most the libuv threads already in flight per isolate. stimd
+does not retire an idle worker thread while such a read is
 pending, because its replacement would start with no pending read and could hold
 another thread. Discovery's listings of sibling and `maintenance.managedFolders`
 folders and their children take the same slot: a folder or child not listed
@@ -376,7 +378,9 @@ decision leaves open that still apply:
    fast.
 4. The line Stim commands print on low disk also names what the scan found, its
    size and the command that adds it.
-5. `~/Desktop`, `~/Documents` and `~/Downloads` are not scanned. Other volumes are not
+5. `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Movies`, `~/Music`,
+   `~/Pictures`, `~/Library/Mobile Documents` and `~/Library/CloudStorage` are
+   not scanned or automatically discovered as siblings. Other volumes are not
    scanned. A folder of checkouts there is named in `maintenance.managedFolders`,
    which `stim doctor` says once the scan has run.
 6. "Idle for a long time" has no number yet.
@@ -458,8 +462,8 @@ maintainer:
   measured" and a directory not reached is "not measured yet", never zero; a total
   with either is "at least".
 - Every read of a checkout's layout goes through the shared bounded reader
-  (`answered`: 3 seconds, one outstanding timed-out read, none while one is
-  pending) with the abort and the run's budget checked first, driving the same
+  (`answered`: 3 seconds, tracking all pending timed-out reads in a set, none
+  starting while any is pending) with the abort and the run's budget checked first, driving the same
   directory rules the deleting passes use. A path that does not exist is absent; a
   denied or timed-out read is "could not be measured", never zero. Walks and their
   bounds are the ones above. Idle evidence is not read: it walks a checkout's
@@ -468,25 +472,27 @@ maintainer:
   holds uncommitted or unpushed work, and leaves deleting one to the person.
 - What is and is not bounded on the census path. Bounded (`answered`): the scan's
   safety gate for each folder (`folderSafety`, `nestedSafety`), the census's own
-  layout reads and the git activity reads. Not bounded by the shared
-  reader, found by reading `computeDiscovered`, `unmanagedScanFinds`, `scanSkipper` and
-  `childrenOf` (the callees of project recognition and of the git helpers were not
-  traced): synchronous `existsSync` on each configured `maintenance.managedFolders`
-  entry, each registered project root and each worktree entry of a repository;
-  synchronous `realpathSync` (through `canonicalPath`) on those, on the repository
-  folders, on the home folder, on every child `childrenOf` lists, on the known roots
-  and, in `scanSkipper`, on the Stim home, the build worker root and the temporary
-  directories (with a config read under the Stim home); `isProtectedLocation`
-  (`realpathSync`) on every worktree path and on every candidate child outside a
-  configured root, scan finds included; project recognition (`recognises`:
-  `projectRegistry.selectDoctor(path)` and a synchronous `readdirSync` of the folder's
-  `apps`, `examples` and `packages`) in `childrenOf` and at the end of
-  `scanEntryValid`; the `childrenOf` listings, which are raced against 3 seconds
-  rather than going through the shared reader; and git subprocesses
-  (`git worktree list` and `git symbolic-ref`, through the exec wrapper, abortable
-  and bounded by their own timeouts) in `resolveSourceCheckoutAsync`. The passes run
-  discovery the same way; what this change adds is that project recognition now also
-  runs on finds under home dot-folders.
+  layout reads, the git activity reads, configured `maintenance.managedFolders`
+  existence and canonicalisation (`canonicalDiscoverRootsAsync`), registered
+  project root `stat` and `boundedCanonical`, and `readRepository`'s worktree
+  entry `stat` probes (which also skip unmanaged macOS privacy-protected folders
+  before any syscall). Not bounded by the shared reader, found by reading
+  `computeDiscovered`, `unmanagedScanFinds`, `scanSkipper` and `childrenOf` (the
+  callees of project recognition and of the git helpers were not traced):
+  synchronous `realpathSync` on the home folder, on every child `childrenOf`
+  lists and, in `scanSkipper`, on the Stim home, the build worker root and the
+  temporary directories (with a config read under the Stim home);
+  `isProtectedLocation` (`realpathSync`) on every worktree path and on every
+  candidate child outside a configured root, scan finds included; project
+  recognition (`recognises`: `projectRegistry.selectDoctor(path)` and a
+  synchronous `readdirSync` of the folder's `apps`, `examples` and `packages`)
+  in `childrenOf` and at the end of `scanEntryValid`; the `childrenOf` listings,
+  which are raced against 3 seconds rather than going through the shared reader;
+  and git subprocesses (`git worktree list` and `git symbolic-ref`, through the
+  exec wrapper, abortable and bounded by their own timeouts) in
+  `resolveSourceCheckoutAsync`. The passes run discovery the same way; what this
+  change adds is that project recognition now also runs on finds under home
+  dot-folders.
 - Instead of idle, the census records one bounded fact per checkout, the last git
   activity: the newest modification time of `HEAD`, `index` and `logs/HEAD` in the
   checkout's git directory. That is `<checkout>/.git` for a main checkout, and for a

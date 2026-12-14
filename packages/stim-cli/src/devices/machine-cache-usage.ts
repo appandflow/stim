@@ -209,6 +209,7 @@ async function projectWrapperRoots(
       env: operation?.env,
       signal: operation?.signal,
       declareFor: operation,
+      bounded: true,
     });
     return {
       roots: [project, androidLayoutSetting(settings, project, context.repoRoot ?? project).gradleRoot],

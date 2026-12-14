@@ -135,7 +135,7 @@ test('diskPressurePaths measures Stim roots before registered projects, maps mac
       if (path === hungProject) resolve();
     };
   });
-  const pending = readVolumeSpaceAsync([home, hungProject]);
+  const pending = readVolumeSpaceAsync([home, hungProject], undefined, { timeoutMs: READ_TIMEOUT_MS });
   await reached;
   await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
   const volumes = await pending;
@@ -286,7 +286,7 @@ test('discoverCheckouts and matchWorktreeEntry do not probe an unmanaged macOS p
     expect(matched?.path).toBe(linkedWt);
     expect(nativeSpy.mock.calls.some(([p]) => p === guardedMain || p === guardedReal)).toBe(false);
 
-    const config = { version: 2, projects: { [linkedWt]: {} }, repos: {} };
+    const config = { version: 2, maintenance: { autoDiscover: true }, projects: { [linkedWt]: {} }, repos: {} };
     await discoverCheckouts(config, [linkedWt]);
     expect(probedGuarded).toBe(false);
   } finally {
@@ -294,7 +294,7 @@ test('discoverCheckouts and matchWorktreeEntry do not probe an unmanaged macOS p
   }
 });
 
-test('readVolumeSpaceAsync enforces an absolute scan deadline across multiple paths', async () => {
+test('readVolumeSpaceAsync enforces an absolute scan deadline when bounded and stays unbounded without options', async () => {
   const first = join(home, 'hung-1');
   const second = join(home, 'hung-2');
   state.hangPaths.add(first);
@@ -309,9 +309,23 @@ test('readVolumeSpaceAsync enforces an absolute scan deadline across multiple pa
   await vi.advanceTimersByTimeAsync(1_200);
   expect(await reading).toEqual([]);
   expect(secondProbed).toBe(false);
+
+  for (const release of state.release.splice(0)) release();
+  for (let pending = pendingRead(); pending; pending = pendingRead()) await pending;
+
+  const slow = join(home, 'slow-external');
+  state.hangPaths.clear();
+  state.hangPaths.add(slow);
+  state.onHang = null;
+  const unbounded = readVolumeSpaceAsync([slow, home]);
+  await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + 500);
+  expect(hungRead()).toBeNull();
+  for (const release of state.release.splice(0)) release();
+  const volumes = await unbounded;
+  expect(volumes.length).toBeGreaterThanOrEqual(1);
 });
 
-test('resolveProjectSettingsAsync rejects with Unanswered when .stim.json hangs', async () => {
+test('resolveProjectSettingsAsync rejects with Unanswered when bounded and .stim.json hangs', async () => {
   const project = join(home, 'project-with-hung-settings');
   mkdirSync(project, { recursive: true });
   const settingsFile = join(project, '.stim.json');
@@ -324,7 +338,7 @@ test('resolveProjectSettingsAsync rejects with Unanswered when .stim.json hangs'
     if (path === settingsFile) hung();
   };
 
-  const resolving = resolveProjectSettingsAsync(project).catch((error: unknown) => error);
+  const resolving = resolveProjectSettingsAsync(project, { bounded: true }).catch((error: unknown) => error);
   await readingSettings;
   await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
   expect(await resolving).toBeInstanceOf(Unanswered);

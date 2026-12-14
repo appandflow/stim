@@ -43,12 +43,14 @@ export async function readVolumeSpaceAsync(
   signal?: AbortSignal,
   options?: { timeoutMs?: number; deadline?: number },
 ): Promise<VolumeSpace[]> {
+  const bounded = options !== undefined;
   const capMs = options?.timeoutMs ?? READ_TIMEOUT_MS;
   const deadline = options?.deadline;
-  const budget = (): number => {
+  const probe = <T>(label: string, start: () => Promise<T>): Promise<T> => {
+    if (!bounded) return start();
     const remaining = deadline === undefined ? capMs : Math.min(capMs, deadline - Date.now());
-    if (remaining <= 0) throw new Unanswered('timed out');
-    return remaining;
+    if (remaining <= 0) return Promise.reject(new Unanswered('timed out'));
+    return answered(label, start, remaining, signal);
   };
   const seen = new Set<number>();
   const volumes: VolumeSpace[] = [];
@@ -60,7 +62,7 @@ export async function readVolumeSpaceAsync(
       let info;
       while (!info) {
         try {
-          info = await answered(existing, () => stat(existing), budget(), signal);
+          info = await probe(existing, () => stat(existing));
         } catch (error) {
           signal?.throwIfAborted();
           if (error instanceof Unanswered || dirname(existing) === existing) throw error;
@@ -70,12 +72,12 @@ export async function readVolumeSpaceAsync(
       }
       if (seen.has(info.dev)) continue;
       seen.add(info.dev);
-      const fs = await answered(existing, () => statfs(existing), budget(), signal);
+      const fs = await probe(existing, () => statfs(existing));
       signal?.throwIfAborted();
       let volume = existing;
       while (dirname(volume) !== volume) {
         const parent = dirname(volume);
-        const parentInfo = await answered(parent, () => stat(parent), budget(), signal);
+        const parentInfo = await probe(parent, () => stat(parent));
         signal?.throwIfAborted();
         if (parentInfo.dev !== info.dev) break;
         volume = parent;

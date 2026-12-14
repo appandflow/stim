@@ -808,7 +808,12 @@ export function resolveProjectSettings(root: string): ResolvedProjectSettings {
   return { context, settings: resolveSettings(context) };
 }
 
-type ProjectSettingsReadOptions = { env?: NodeJS.ProcessEnv; signal?: AbortSignal; declareFor?: StimContext };
+type ProjectSettingsReadOptions = {
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  declareFor?: StimContext;
+  bounded?: boolean;
+};
 
 export interface ProjectSettingsReaders {
   gitCommonDir: (cwd: string, options?: ProjectSettingsReadOptions) => string | null | Promise<string | null>;
@@ -844,7 +849,9 @@ export async function resolveProjectSettingsAsync(
   options?: ProjectSettingsReadOptions,
 ): Promise<ResolvedProjectSettings> {
   const context = await projectSettingsContextAsync(root, undefined, options);
-  const committed = await readCommittedSettingsAsync(context.projectPath ?? context.repoRoot, options?.signal);
+  const committed = options?.bounded
+    ? await readCommittedSettingsAsync(context.projectPath ?? context.repoRoot, options.signal)
+    : undefined;
   return { context, settings: resolveSettings(context, committed) };
 }
 

@@ -88,7 +88,9 @@ async function projectPins(operation?: StimContext): Promise<ProjectPin[]> {
     try {
       const { context, settings } = await resolveProjectSettingsAsync(
         path,
-        operation ? { env: operation.env, signal: operation.signal, declareFor: operation } : {},
+        operation
+          ? { env: operation.env, signal: operation.signal, declareFor: operation, bounded: true }
+          : { bounded: true },
       );
       const dirs = [
         context.projectPath,
