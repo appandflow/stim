@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import { configDir, isScopedHome, type StimContext } from '@stim-cli/core';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { loadConfig, removeProject, withConfigLockAsync, type Config } from '../../workspace/config.ts';
-import { directorySizeAsync, isAbsentPath, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { directorySizeAsync, isAbsentPathBounded, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import { listBuildLocks, type BuildLockInfo } from '../../engine/build-lock.ts';
 import { listBuildSlots, type BuildSlotInfo } from '../../engine/build-slots.ts';
 import { clearFreeClaimSet } from '../../ownership-claim.ts';
@@ -15,7 +15,7 @@ import { readCreatedDevices } from '../../devices/created-devices.ts';
 import { withEasProjectLock } from '../../engine/eas-project-lock.ts';
 import { ownedDeviceUsage } from '../../stimd/passes/devices.ts';
 import type { OrphanedDevice } from './types.ts';
-import { classifyProjectEntries } from './projects.ts';
+import { classifyProjectEntriesAsync, type classifyProjectEntries } from './projects.ts';
 import type { GcOutput } from './results.ts';
 import {
   describeDeadProjectDevices,
@@ -261,8 +261,11 @@ export async function collectDeviceRecords(
 }
 
 /** The registry entries whose project is gone or that cannot be read, and the ones whose absence cannot be proven. */
-export function collectProjectRecords(cfg: Config | null = loadConfig()): ReturnType<typeof classifyProjectEntries> {
-  return classifyProjectEntries(cfg?.projects ?? {}, listMountedVolumes());
+export function collectProjectRecordsAsync(
+  cfg: Config | null = loadConfig(),
+  signal?: AbortSignal,
+): Promise<ReturnType<typeof classifyProjectEntries>> {
+  return classifyProjectEntriesAsync(cfg?.projects ?? {}, listMountedVolumes(), signal);
 }
 
 export interface StaleClaims {
@@ -310,7 +313,7 @@ export async function pruneDeadProjects(
   let deleteFailures = 0;
   for (const path of deadProjects) {
     operation?.signal.throwIfAborted();
-    if (!isAbsentPath(path) || !isOnMountedVolume(path)) {
+    if (!(await isAbsentPathBounded(path, operation?.signal)) || !isOnMountedVolume(path)) {
       output.log(chalk.yellow(`Kept ${path}: its absence can no longer be confirmed.`));
       output.record('project', 'kept', path, { detail: 'its absence can no longer be confirmed' });
       continue;

@@ -17,6 +17,7 @@ import {
   utimes,
 } from 'node:fs/promises';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'fs';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'path';
 import { getExecutor, isTimeoutError } from '../exec.ts';
 import { git, gitAsync, gitQuiet, gitQuietAsync, shellQuoted } from './git.ts';
@@ -27,6 +28,7 @@ import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.t
 import { clonePairs } from '../clone.ts';
 import { gitReadsOpen, sharedRead } from './git-reads.ts';
 import { answered, READ_TIMEOUT_MS, Unanswered } from './bounded-read.ts';
+import { inPrivacyProtectedFolder } from './git-summary.ts';
 
 const CARRY_SKIP_BASENAMES = new Set(['.DerivedData', '.DS_Store', '.idea', '.jj', '.pnpm-store']);
 
@@ -1069,8 +1071,11 @@ export function matchWorktreeEntry(
 ): MatchedWorktreeEntry | null {
   let best: MatchedWorktreeEntry | null = null;
   const target = nativeCanonicalPath(path);
+  const homes = darwinPrivacyHomes();
   (entries || []).forEach((entry, index) => {
-    if (!entry?.path || !isPathPrefix(nativeCanonicalPath(entry.path), target)) return;
+    if (!entry?.path) return;
+    if (skipProtectedEntry(entry.path, path, homes) && skipProtectedEntry(entry.path, target, homes)) return;
+    if (!isPathPrefix(nativeCanonicalPath(entry.path), target)) return;
     if (!best || entry.path.length > best.path.length) best = { ...entry, index };
   });
   return best;
@@ -1140,6 +1145,37 @@ async function commonDirOf(entry: WorktreeEntry): Promise<string | null> {
   }
 }
 
+function darwinPrivacyHomes(): string[] {
+  if (process.platform !== 'darwin') return [];
+  const raw = homedir();
+  const real = canonicalPath(raw);
+  return real === raw ? [raw] : [raw, real];
+}
+
+function skipProtectedEntry(path: string, cwd: string, homes: readonly string[]): boolean {
+  if (homes.length === 0) return false;
+  if (cwd === path || cwd.startsWith(`${path}${sep}`)) return false;
+  return homes.some((home) => inPrivacyProtectedFolder(path, home));
+}
+
+async function boundedCanonicalPath(path: string, signal?: AbortSignal): Promise<string> {
+  try {
+    return await answered(path, () => realpath(path), READ_TIMEOUT_MS, signal);
+  } catch {
+    signal?.throwIfAborted();
+    return resolve(path);
+  }
+}
+
+async function commonDirOfBounded(entry: WorktreeEntry, signal?: AbortSignal): Promise<string | null> {
+  try {
+    return await answered(entry.path, () => commonDirOf(entry), READ_TIMEOUT_MS, signal);
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
+}
+
 /**
  * The worktrees git lists from `cwd`. In an open `git-reads` scope the answer also serves every checkout whose `.git`
  * leads to the same common directory, and every listed worktree whose `.git` still leads there: git prints the same
@@ -1153,6 +1189,7 @@ export async function listWorktreesAsync(cwd: string, options: AsyncReadOptions 
   const repository = gitReadsOpen(options.declareFor)
     ? await answered(cwd, () => gitCommonDirOnDiskAsync(cwd), READ_TIMEOUT_MS, options.signal).catch(
         (error: unknown) => {
+          options.signal?.throwIfAborted();
           if (!(error instanceof Unanswered)) throw error;
           return null;
         },
@@ -1170,9 +1207,14 @@ export async function listWorktreesAsync(cwd: string, options: AsyncReadOptions 
     if (error !== UNLISTED) throw error;
     return listedFrom(cwd, options);
   }
-  const here = canonicalPath(cwd);
-  const holder = listed
-    .map((entry) => ({ entry, path: canonicalPath(entry.path) }))
+  const homes = darwinPrivacyHomes();
+  const here = await boundedCanonicalPath(cwd, options.signal);
+  const candidates: { entry: WorktreeEntry; path: string }[] = [];
+  for (const entry of listed) {
+    if (skipProtectedEntry(entry.path, cwd, homes)) continue;
+    candidates.push({ entry, path: await boundedCanonicalPath(entry.path, options.signal) });
+  }
+  const holder = candidates
     .filter(({ path }) => here === path || here.startsWith(`${path}${sep}`))
     .toSorted((a, b) => b.path.length - a.path.length)[0];
   return holder && !holder.entry.prunable ? [...listed] : listedFrom(cwd, options);
@@ -1184,10 +1226,16 @@ async function listedFrom(cwd: string, options: AsyncReadOptions): Promise<Workt
   const entries = await sharedRead(options.declareFor, readKey(cwd, LIST_WORKTREES, options), async (share) => {
     const out = await gitReadAsync(cwd, LIST_WORKTREES, options);
     const listed = out ? parseWorktrees(out) : [];
-    const common = listed[0] ? await commonDirOf(listed[0]) : null;
-    for (const entry of listed)
-      if (common && !entry.prunable && (await commonDirOf(entry)) === common)
+    const homes = darwinPrivacyHomes();
+    const common =
+      listed[0] && !skipProtectedEntry(listed[0].path, cwd, homes)
+        ? await commonDirOfBounded(listed[0], options.signal)
+        : null;
+    for (const entry of listed) {
+      if (!common || entry.prunable || skipProtectedEntry(entry.path, cwd, homes)) continue;
+      if ((await commonDirOfBounded(entry, options.signal)) === common)
         share(readKey(entry.path, LIST_WORKTREES, options), Promise.resolve(listed));
+    }
     return listed;
   });
   return [...entries];

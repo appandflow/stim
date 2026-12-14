@@ -1,5 +1,6 @@
 import type { StimContext } from '@stim-cli/core';
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
+import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'path';
 import chalk from 'chalk';
 import { machineNumber } from '../../machine-number.ts';
@@ -64,9 +65,10 @@ import { uncommittedActivityOf, type WorktreeArchive } from '../../workspace/wor
 import { DEVICE_LIST_TIMEOUT_MS } from './devices.ts';
 import { canonicalPath } from './paths.ts';
 import { discoverCheckouts } from '../../workspace/discovery.ts';
+import { inPrivacyProtectedFolder } from '../../workspace/git-summary.ts';
 import { discoveredReads } from '../../workspace/discovered-reads.ts';
 import { hiddenEditHold } from '../../workspace/hidden-edits.ts';
-import { listWorkspaceDirs } from './workspaces.ts';
+import { listWorkspaceDirs, rootPresenceAsync } from './workspaces.ts';
 import { eachLimited, readConcurrency } from './limited.ts';
 import { phase } from './progress.ts';
 import { GC_OUTPUT, type GcOutput } from './results.ts';
@@ -672,19 +674,44 @@ export async function candidateRootsAsync(
   const options = { env: operation?.env, signal: operation?.signal, declareFor: operation };
   const registered = Object.keys(loadConfig()?.projects ?? {}).filter(isAbsolute);
   const recorded = listWorkspaceDirs().flatMap((entry) => (entry.projectRoot ? [entry.projectRoot] : []));
+  const explicit = new Set([...registered, ...recorded]);
+  const homes =
+    process.platform === 'darwin'
+      ? (() => {
+          const raw = homedir();
+          const real = canonicalPath(raw);
+          return real === raw ? [raw] : [raw, real];
+        })()
+      : [];
+  const isProtected = (path: string) => homes.some((home) => inPrivacyProtectedFolder(path, home));
+  const presence = new Map<string, boolean>();
+  const present = async (root: string): Promise<boolean> => {
+    const known = presence.get(root);
+    if (known !== undefined) return known;
+    const exists = (await rootPresenceAsync(root, operation?.signal)) === true;
+    presence.set(root, exists);
+    return exists;
+  };
   const linked = new Set<string>();
   for (const root of registered) {
     operation?.signal.throwIfAborted();
-    if (!existsSync(root)) continue;
+    if (!(await present(root))) continue;
     const { entries, ...source } = await resolveSourceCheckoutAsync(root, options);
     if ('refusal' in source) continue;
-    for (const entry of entries)
-      if (!entry.bare && !entry.prunable && entry.path !== source.path) linked.add(entry.path);
+    for (const entry of entries) {
+      if (entry.bare || entry.prunable || entry.path === source.path) continue;
+      if (isProtected(entry.path) && !explicit.has(entry.path)) continue;
+      linked.add(entry.path);
+    }
   }
   const found = discovered ?? (await discoverCheckouts(loadConfig(), listedRoots(), operation));
-  return [...new Set([...registered, ...recorded, ...linked, ...found.map(({ path }) => path)])]
-    .filter((root) => existsSync(root))
-    .toSorted();
+  const candidates = [...new Set([...registered, ...recorded, ...linked, ...found.map(({ path }) => path)])].toSorted();
+  const kept: string[] = [];
+  for (const root of candidates) {
+    operation?.signal.throwIfAborted();
+    if (await present(root)) kept.push(root);
+  }
+  return kept;
 }
 
 function linkedWorktreesOf(roots: readonly string[]): string[] {

@@ -38,15 +38,36 @@ function parseGitStatus(text: string): GitStatusSummary {
   return summary;
 }
 
+const HOME_PRIVACY_FOLDERS = [
+  'Desktop',
+  'Documents',
+  'Downloads',
+  'Movies',
+  'Music',
+  'Pictures',
+  'Library/Mobile Documents',
+  'Library/CloudStorage',
+];
+
+const normalizePosix = (path: string): string => posix.normalize(path.replaceAll('\\', '/')).toLowerCase();
+
+/** macOS home folders guarded by TCC privacy prompts, all living on the home volume. */
+export function inMacosHomePrivacyFolder(path: string, home: string): boolean {
+  const target = normalizePosix(path);
+  const homePosix = home.replaceAll('\\', '/');
+  return HOME_PRIVACY_FOLDERS.some((dir) => {
+    const guarded = normalizePosix(posix.join(homePosix, dir));
+    return target === guarded || target.startsWith(`${guarded}/`);
+  });
+}
+
 /**
  * Folders macOS guards with a privacy prompt (TCC) that names the app responsible for the reading process. Stim
  * Desktop runs status as its child, so status opens a worktree there only when the user registered an environment in it.
  */
 export function inPrivacyProtectedFolder(path: string, home: string): boolean {
-  const guarded = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents', 'Library/CloudStorage'].map((dir) =>
-    posix.join(home, dir),
-  );
-  return [...guarded, '/Volumes'].some((dir) => path === dir || path.startsWith(`${dir}/`));
+  const target = normalizePosix(path);
+  return inMacosHomePrivacyFolder(path, home) || target === '/volumes' || target.startsWith('/volumes/');
 }
 
 function git(path: string, args: string[]): Promise<string | null> {

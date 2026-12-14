@@ -147,7 +147,14 @@ class Scan {
   }
 
   async onShortVolume(path: string): Promise<boolean> {
-    const [volume] = (await this.read(path, () => readVolumeSpaceAsync([path], this.operation?.signal))) ?? [];
+    const signal = this.operation?.signal;
+    signal?.throwIfAborted();
+    if (this.left() <= 0) return false;
+    const [volume] =
+      (await readVolumeSpaceAsync([path], signal, { deadline: this.deadline }).catch(() => {
+        signal?.throwIfAborted();
+        return [];
+      })) ?? [];
     return volume !== undefined && this.isShort(volume);
   }
 
@@ -377,7 +384,13 @@ export async function unmanagedUsage(
     },
     operation,
   );
-  const disk = await scan.read('disk', () => measureDisk(config, operation?.signal));
+  const disk =
+    scan.left() <= 0
+      ? null
+      : await measureDisk(config, operation?.signal, { deadline: scan.deadline }).catch(() => {
+          operation?.signal.throwIfAborted();
+          return null;
+        });
   if (!disk) return null;
   for (const volume of disk) if (volume.device !== undefined) measured.add(volume.device);
   short = shortVolumeDevices(disk, thresholds, 'high');

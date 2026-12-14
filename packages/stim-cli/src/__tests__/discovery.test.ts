@@ -683,4 +683,55 @@ describe('discoverCheckouts', () => {
     const config: Config = { projects: { [repo]: {} }, repos: {}, maintenance: { autoDiscover: true } };
     expect(await discoverCheckouts(config, [repo])).toEqual([]);
   });
+
+  it('never scans macOS privacy-protected home folders as automatic sibling folders', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    vi.stubEnv('HOME', join(base, 'home'));
+    vi.stubEnv('USERPROFILE', join(base, 'home'));
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      const repo = join(base, 'home', 'Documents', 'repo');
+      app(repo);
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+      app(join(base, 'home', 'Documents', 'neighbour'));
+      const config: Config = { projects: { [repo]: {} }, repos: {}, maintenance: { autoDiscover: true } };
+      expect(await discoverCheckouts(config, [repo])).toEqual([]);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    }
+  });
+
+  it('still discovers children and linked worktrees inside an explicit maintenance.managedFolders entry under ~/Documents', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    vi.stubEnv('HOME', join(base, 'home'));
+    vi.stubEnv('USERPROFILE', join(base, 'home'));
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      const managed = join(base, 'home', 'Documents', 'managed');
+      const repo = join(base, 'home', 'Developer', 'repo');
+      app(repo);
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, 'add', '-A');
+      git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+      const nestedWt = join(managed, 'nested', 'wt');
+      mkdirSync(join(managed, 'nested'), { recursive: true });
+      git(repo, 'worktree', 'add', '-q', '-b', 'nested', nestedWt);
+      const child = join(managed, 'direct-app');
+      app(child);
+      const unmanagedWt = join(base, 'home', 'Documents', 'unmanaged-wt');
+      git(repo, 'worktree', 'add', '-q', '-b', 'unmanaged', unmanagedWt);
+      const config: Config = {
+        projects: { [repo]: {} },
+        repos: {},
+        maintenance: { autoDiscover: true, managedFolders: [managed] },
+      };
+
+      expect((await discoverCheckouts(config, [repo])).map(({ path }) => path)).toEqual([child, nestedWt].toSorted());
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    }
+  });
 });

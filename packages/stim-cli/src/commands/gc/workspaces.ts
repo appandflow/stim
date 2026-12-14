@@ -1,8 +1,9 @@
 import { removeTree } from '../../engine/remove-tree.ts';
 import { closeSync, existsSync, lstatSync, openSync, readSync, readdirSync, rmdirSync, statSync } from 'fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'path';
 import chalk from 'chalk';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 import {
   addSize,
   formatBytes,
@@ -290,12 +291,24 @@ export function classifyWorkspaceDirs(
   return { orphaned, skipped };
 }
 
-export function rootPresence(path: string): boolean | null {
+function rootPresence(path: string): boolean | null {
   try {
     lstatSync(path);
     return true;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? false : null;
+  }
+}
+
+export async function rootPresenceAsync(path: string, signal?: AbortSignal): Promise<boolean | null> {
+  try {
+    await answered(path, () => lstat(path), READ_TIMEOUT_MS, signal);
+    return true;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Unanswered) return null;
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
     return code === 'ENOENT' || code === 'ENOTDIR' ? false : null;
   }
 }
@@ -316,9 +329,12 @@ export async function collectOrphanedWorkspaces(
   const classified: ReturnType<typeof classifyWorkspaceDirs> = { orphaned: [], skipped: [] };
   for (const entry of await listWorkspaceDirsAsync(operation?.signal)) {
     operation?.signal.throwIfAborted();
+    const targetRoot = entry.projectRoot ?? (entry.residue?.blocked === null ? entry.residue.projectRoot : null);
+    const present =
+      targetRoot && isAbsolute(targetRoot) ? await rootPresenceAsync(targetRoot, operation?.signal) : undefined;
     const current = classifyWorkspaceDirs([entry], {
       registryKeys,
-      exists: rootPresence,
+      exists: (path) => (path === targetRoot && present !== undefined ? present : rootPresence(path)),
       isMounted: (path) => isOnMountedVolume(path, mountedVolumes),
       inUse: () => [],
     });
@@ -601,11 +617,18 @@ export function collectWorkspaceOutputs({
       lock: WorktreeLock | null;
     })[] = [];
     const listed = await listWorkspaceDirsAsync(signal);
+    const reachable: WorkspaceDirEntry[] = [];
+    for (const entry of listed) {
+      signal?.throwIfAborted();
+      if (exclude.includes(entry.dir)) continue;
+      if (entry.projectRoot !== null && (await rootPresenceAsync(entry.projectRoot, signal)) === null) continue;
+      reachable.push(entry);
+    }
     const inTree = new Map<string, string[]>();
     if (lighten)
-      for (const { dir, projectRoot } of listed)
-        if (projectRoot !== null && !exclude.includes(dir)) inTree.set(dir, await inTreeBuildDirs(projectRoot, signal));
-    const entries = outputEntries(listed, inTree);
+      for (const { dir, projectRoot } of reachable)
+        if (projectRoot !== null) inTree.set(dir, await inTreeBuildDirs(projectRoot, signal));
+    const entries = outputEntries(reachable, inTree);
     const bytes = measure
       ? await outputBytes(
           entries.map((entry) => entry.paths),
@@ -779,10 +802,14 @@ function removeEmptyResidue(dir: string): boolean {
   }
 }
 
-function stillOrphaned({ dir, projectRoot, residue }: OrphanedWorkspace): boolean {
+async function stillOrphaned({ dir, projectRoot, residue }: OrphanedWorkspace, signal?: AbortSignal): Promise<boolean> {
   if (projectRoot === null) return false;
   const recorded = { projectRoot: residue ? residueRoot(dir) : readRecordedRoot(dir, basename(dir)).projectRoot };
-  if (recorded.projectRoot !== projectRoot || rootPresence(projectRoot) !== false || !isOnMountedVolume(projectRoot)) {
+  if (
+    recorded.projectRoot !== projectRoot ||
+    (await rootPresenceAsync(projectRoot, signal)) !== false ||
+    !isOnMountedVolume(projectRoot)
+  ) {
     return false;
   }
   return !Object.keys(loadConfig()?.projects ?? {}).some((key) => isPathPrefix(projectRoot, key));
@@ -816,7 +843,7 @@ export async function deleteOrphanedWorkspaces(
       run = await withIdleWorkspace(
         root,
         async () => {
-          if (!stillOrphaned(entry)) return false;
+          if (!(await stillOrphaned(entry, operation?.signal))) return false;
           const browser = await teardownOwnedBrowser(root, {
             deleteProfile: true,
             ...(operation ? { operation } : {}),

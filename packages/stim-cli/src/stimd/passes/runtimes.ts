@@ -2,14 +2,16 @@ import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { MaintenanceAction } from '@stim-cli/core/state';
 import { parseSimRuntimeList, type SimRuntimeRecord } from '../../commands/gc/inventory.ts';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isStimOwnedSim } from '../../devices/device-ownership.ts';
 import { projectDeviceSlots } from '../../devices/device-slots.ts';
-import { isAbsentPath, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { rootPresenceAsync } from '../../commands/gc/workspaces.ts';
 import { listAllIosSimsAsync, type IosSimRecord } from '../../devices/ios.ts';
 import { teardownUnavailableOwnedIosSim } from '../../devices/teardown.ts';
 import { resolveRuntime } from '../../commands/ios/support.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 import { loadConfig } from '../../workspace/config.ts';
 import { resolveProjectSettingsAsync } from '../../workspace/settings.ts';
 import { getExecutor } from '../../exec.ts';
@@ -49,14 +51,22 @@ function runtimePins(projects: readonly ProjectPin[]): { pins: string[]; unresol
   };
 }
 
-function unreadableSettings(dir: string | null): boolean {
+async function unreadableSettingsAsync(dir: string | null, signal?: AbortSignal): Promise<boolean> {
   if (!dir) return false;
   const file = join(dir, '.stim.json');
-  if (!existsSync(file)) return false;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf-8'));
+    const parsed: unknown = JSON.parse(await answered(file, () => readFile(file, 'utf-8'), READ_TIMEOUT_MS, signal));
     return typeof parsed !== 'object' || parsed === null || Array.isArray(parsed);
-  } catch {
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Unanswered) return true;
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    )
+      return false;
     return true;
   }
 }
@@ -65,9 +75,11 @@ async function projectPins(operation?: StimContext): Promise<ProjectPin[]> {
   const mounted = listMountedVolumes();
   const projects: ProjectPin[] = [];
   for (const path of Object.keys(loadConfig()?.projects ?? {})) {
-    if (!existsSync(path)) {
+    operation?.signal.throwIfAborted();
+    const present = await rootPresenceAsync(path, operation?.signal);
+    if (present !== true) {
       projects.push(
-        isAbsentPath(path) && isOnMountedVolume(path, mounted)
+        present === false && isOnMountedVolume(path, mounted)
           ? { path, state: 'gone' }
           : { path, state: 'unresolved', reason: 'its path cannot be reached' },
       );
@@ -76,10 +88,23 @@ async function projectPins(operation?: StimContext): Promise<ProjectPin[]> {
     try {
       const { context, settings } = await resolveProjectSettingsAsync(
         path,
-        operation ? { env: operation.env, signal: operation.signal, declareFor: operation } : {},
+        operation
+          ? { env: operation.env, signal: operation.signal, declareFor: operation, bounded: true }
+          : { bounded: true },
       );
+      const dirs = [
+        context.projectPath,
+        ...(context.repoRoot && context.repoRoot !== context.projectPath ? [context.repoRoot] : []),
+      ];
+      let unreadable = false;
+      for (const dir of dirs) {
+        if (await unreadableSettingsAsync(dir, operation?.signal)) {
+          unreadable = true;
+          break;
+        }
+      }
       projects.push(
-        [context.projectPath, context.repoRoot].some(unreadableSettings)
+        unreadable
           ? { path, state: 'unresolved', reason: 'its .stim.json cannot be read' }
           : { path, state: 'resolved', pin: resolveRuntime(null, settings) },
       );

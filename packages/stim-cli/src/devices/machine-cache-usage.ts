@@ -1,5 +1,6 @@
 import type { StimContext } from '@stim-cli/core';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import {
   machineCacheUsageFile,
@@ -10,9 +11,11 @@ import {
   userHome,
 } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
-import { isAbsentPath, isOnMountedVolume, listMountedVolumes } from '../fs-util.ts';
+import { isAbsentPathBounded, isOnMountedVolume, listMountedVolumes } from '../fs-util.ts';
 import { refreshMeasure } from '../disk-usage.ts';
 import { getConfigDir, loadConfig } from '../workspace/config.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../workspace/bounded-read.ts';
+import { inPrivacyProtectedFolder } from '../workspace/git-summary.ts';
 import { androidLayoutSetting, resolveProjectSettingsAsync } from '../workspace/settings.ts';
 import { canonical, measureDu, writeUsageCache } from './report-only-usage.ts';
 import { parseSimctlList } from './ios.ts';
@@ -173,10 +176,21 @@ function isDirectory(path: string): boolean {
   }
 }
 
-function readWrapper(path: string): string | null | 'unreadable' {
+async function isDirectoryBounded(path: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    return readFileSync(path, 'utf8');
+    return (await answered(path, () => stat(path), READ_TIMEOUT_MS, signal)).isDirectory();
+  } catch {
+    signal?.throwIfAborted();
+    return false;
+  }
+}
+
+async function readWrapperBounded(path: string, signal?: AbortSignal): Promise<string | null | 'unreadable'> {
+  try {
+    return await answered(path, () => readFile(path, 'utf8'), READ_TIMEOUT_MS, signal);
   } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Unanswered) return 'unreadable';
     return missing(error) ? null : 'unreadable';
   }
 }
@@ -195,6 +209,7 @@ async function projectWrapperRoots(
       env: operation?.env,
       signal: operation?.signal,
       declareFor: operation,
+      bounded: true,
     });
     return {
       roots: [project, androidLayoutSetting(settings, project, context.repoRoot ?? project).gradleRoot],
@@ -213,13 +228,16 @@ async function projectPins(
   operation?: StimContext,
 ): Promise<{ versions: string[]; unreadable: boolean }> {
   operation?.signal.throwIfAborted();
-  if (!isDirectory(project)) return { versions: [], unreadable: true };
+  if (!(await isDirectoryBounded(project, operation?.signal))) return { versions: [], unreadable: true };
   const { roots, resolved } = await projectWrapperRoots(project, operation);
   let unreadable = !resolved;
   const versions: string[] = [];
   for (const root of roots) {
     operation?.signal.throwIfAborted();
-    const text = readWrapper(join(root, 'gradle', 'wrapper', 'gradle-wrapper.properties'));
+    const text = await readWrapperBounded(
+      join(root, 'gradle', 'wrapper', 'gradle-wrapper.properties'),
+      operation?.signal,
+    );
     if (text === null) continue;
     const version = text === 'unreadable' ? null : parseWrapperVersion(text);
     if (version === null) unreadable = true;
@@ -262,7 +280,9 @@ async function orphanedDerivedData(
   operation?: StimContext,
 ): Promise<OrphanedDerivedData[]> {
   if (process.platform !== 'darwin') return [];
-  const root = join(userHome(env), 'Library', 'Developer', 'Xcode', 'DerivedData');
+  const home = userHome(env);
+  const canonicalHome = canonical(home);
+  const root = join(home, 'Library', 'Developer', 'Xcode', 'DerivedData');
   const mounted = listMountedVolumes();
   const orphans: OrphanedDerivedData[] = [];
   for (const name of directories(root, notices)) {
@@ -284,7 +304,9 @@ async function orphanedDerivedData(
     if (
       workspacePath &&
       isAbsolute(workspacePath) &&
-      isAbsentPath(workspacePath) &&
+      !inPrivacyProtectedFolder(workspacePath, home) &&
+      !(canonicalHome !== home && inPrivacyProtectedFolder(workspacePath, canonicalHome)) &&
+      (await isAbsentPathBounded(workspacePath, operation?.signal)) &&
       isOnMountedVolume(workspacePath, mounted)
     )
       orphans.push({ dir, workspacePath });
