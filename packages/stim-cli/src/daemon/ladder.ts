@@ -64,7 +64,7 @@ import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassI
 import { planCriticalDependencies } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
-import { checkoutRoleOf } from '../workspace/checkout-role.ts';
+import { checkoutOwnerOf } from '../workspace/checkout-role.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   clearStoppedOutputs,
@@ -370,7 +370,10 @@ async function previewIdleOutputsRung(context: RungContext): Promise<void> {
         'paths' in outputs
           ? outputs.paths.filter(
               (path) =>
-                context.level !== 'critical' || candidate.role !== 'linked' || path !== join(candidate.path, 'target'),
+                context.level !== 'critical' ||
+                candidate.role !== 'linked' ||
+                candidate.checkout !== candidate.path ||
+                path !== join(candidate.path, 'target'),
             )
           : [];
       result = paths.length
@@ -413,7 +416,7 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
   const sweep = async (marks: GcMark[]) => {
     const ranked = marks
       .flatMap((mark) =>
-        mark.candidates.flatMap((candidate) => {
+        [...mark.candidates, ...(mark.swiftBuilds ?? [])].flatMap((candidate) => {
           const linkedBuild =
             context.level === 'critical' &&
             !context.target &&
@@ -436,18 +439,46 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       if (context.act && context.between) await time('queueMs', context.between);
       context.stop?.throwIfAborted();
       context.operation?.signal.throwIfAborted();
-      const criticalBuild = linkedBuild && (await checkoutRoleOf(mark.root, context.operation)) === 'linked';
-      if (linkedBuild && !criticalBuild && (preview || !registeredCargo)) continue;
-      if (criticalBuild) {
-        const current = loadConfig();
-        const allowed = current && (await outputMark(current, mark.root, context.operation));
-        if (
-          !allowed ||
-          allowed.markedAt !== mark.markedAt ||
-          !allowed.candidates.some((entry) => entry.kind === candidate.kind && entry.path === candidate.path)
-        )
+      let linkedRoot = false;
+      if (linkedBuild) {
+        let hold: string | undefined;
+        try {
+          const owner = await checkoutOwnerOf(mark.root, context.operation);
+          linkedRoot = owner.role === 'linked' && owner.checkout === mark.root;
+          if (!linkedRoot && (preview || !registeredCargo)) continue;
+          if (linkedRoot) {
+            const current = loadConfig();
+            const allowed = current && (await outputMark(current, mark.root, context.operation));
+            const entries = candidate.kind === 'swiftpm-build' ? allowed?.swiftBuilds : allowed?.candidates;
+            if (
+              allowed?.markedAt !== mark.markedAt ||
+              !entries?.some((entry) => entry.kind === candidate.kind && entry.path === candidate.path)
+            )
+              hold = 'the saved output mark or its cleanup scope changed';
+          }
+        } catch (error) {
+          if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
+          context.operation?.signal.throwIfAborted();
+          hold = `cannot verify the marked checkout: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        if (hold) {
+          recordAction(
+            context,
+            {
+              rung: 1,
+              kind: 'delete-build-outputs',
+              target: candidate.path,
+              workspace: mark.root,
+              outcome: 'kept',
+              bytes: 0,
+              detail: hold,
+            },
+            context.why,
+          );
           continue;
-      } else if (context.act && context.between) {
+        }
+      }
+      if (!linkedRoot && context.act && context.between) {
         const authorized = await time('authorizeMs', async () => {
           const config = loadConfig();
           // @ref LLP 0001#one-task-runs-every-gc-deletion -- a rewritten registry alias without current discovery proof stays kept
@@ -468,12 +499,10 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
             ? await time('measureMs', () => shortDevices(context, 'high'))
             : new Set([context.volume]);
       if (!onShort(context, [candidate.path])) continue;
-      if (
-        criticalBuild &&
-        !(context.force && !context.force.measured) &&
-        !(await shortDevices(context, 'critical')).has(candidate.device)
-      )
-        continue;
+      const criticalBuild =
+        linkedRoot &&
+        ((context.force && !context.force.measured) || (await shortDevices(context, 'critical')).has(candidate.device));
+      if (linkedRoot && !criticalBuild && !registeredCargo) continue;
       const protectedRoot = context.protectedRoot && canonicalOrNull(context.protectedRoot);
       if (protectedRoot === mark.root || (criticalBuild && protectedRoot?.startsWith(`${mark.root}${sep}`))) {
         if (context.act) keepMarkCandidate(mark, candidate, 'the command that started this pass runs in it');

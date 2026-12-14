@@ -51,7 +51,6 @@ import { reclaimKeysAsync } from '../commands/worktree.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
-import { rescueBeforeDelete } from '../workspace/rescue.ts';
 import {
   cargoTargetDirsAsync,
   existingBuildDirKindsAsync,
@@ -527,10 +526,6 @@ async function criticalLinkedOutputs(
   }
   const problem = await regenerableDirProblem(root, path, signal);
   if (problem) return { locked: problem };
-  if (!cargo) {
-    const hold = await rescueBeforeDelete(root, { trees: [], swiftBuild: path }, signal);
-    if (hold) return { locked: hold };
-  }
   return { paths: [path], targets: cargo ? [path] : [], kept: [] };
 }
 
@@ -583,7 +578,21 @@ export async function clearStoppedOutputs(
   throttleIo = true,
 ): Promise<StageResult | null> {
   const { path } = candidate;
-  const keys = candidate.criticalBuild ? await reclaimKeysAsync(path, operation, []) : [path];
+  const safetyFailure = (error: unknown): StageResult => {
+    if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
+    operation?.signal.throwIfAborted();
+    return {
+      outcome: 'kept',
+      bytes: 0,
+      detail: `output safety recheck failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  };
+  let keys: string[];
+  try {
+    keys = candidate.criticalBuild ? await reclaimKeysAsync(path, operation, []) : [path];
+  } catch (error) {
+    return safetyFailure(error);
+  }
   if (candidate.criticalBuild?.kind === 'swiftpm-build') {
     const app = dirname(candidate.criticalBuild.path);
     if (!keys.includes(app)) keys.push(app);
@@ -642,13 +651,7 @@ export async function clearStoppedOutputs(
         if (!paths.length) return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
       }
     } catch (error) {
-      if (isClaimUnavailable(error) && 'reportCleanup' in error) throw error;
-      operation?.signal.throwIfAborted();
-      return {
-        outcome: 'kept',
-        bytes: 0,
-        detail: `output safety recheck failed: ${error instanceof Error ? error.message : String(error)}`,
-      };
+      return safetyFailure(error);
     }
     if (reading?.act === false) return { outcome: 'would', bytes: 0, detail: 'daemon.mode report acts on nothing' };
     const freed = await deleteOutputs(paths, operation?.signal, {

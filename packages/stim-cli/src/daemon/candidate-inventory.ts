@@ -1,6 +1,6 @@
 import type { GcCandidateCoverage, GcCandidateInventory, GcMark } from '@stim-cli/core/state';
 
-type InventoryMark = Pick<GcMark, 'root' | 'markedAt' | 'candidates' | 'dependencies' | 'worktree'>;
+type InventoryMark = Pick<GcMark, 'root' | 'markedAt' | 'candidates' | 'swiftBuilds' | 'dependencies' | 'worktree'>;
 type Candidate = { kind: string; path: string; bytes: number | null; measuredAt: string | null };
 type Observation = { markedAt: string; candidates: readonly Candidate[] };
 
@@ -48,7 +48,10 @@ export function candidateInventory(
   return {
     readState: !listed ? 'unavailable' : complete ? 'ready' : 'partial',
     outputs: coverage(
-      marks.map(({ markedAt, candidates }) => ({ markedAt, candidates })),
+      marks.map(({ markedAt, candidates, swiftBuilds }) => ({
+        markedAt,
+        candidates: swiftBuilds ? candidates.concat(swiftBuilds) : candidates,
+      })),
       complete,
     ),
     dependencies: coverage(

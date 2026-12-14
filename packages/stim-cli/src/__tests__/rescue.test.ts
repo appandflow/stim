@@ -235,6 +235,14 @@ test('only ignored, clean SwiftPM clones at their resolved revision pass the nes
   expect(await check()).toContain(clone);
   writeFileSync(join(root, '.gitignore'), '.build/\n');
   expect(await check()).toBeNull();
+  const alias = join(base, 'alias');
+  symlinkSync(app, alias, 'junction');
+  expect(await rescueBeforeDelete(alias, { trees: [], swiftBuild: join(alias, '.build') })).toBeNull();
+  const keypair = join(build, 'app-keypair.json');
+  writeFileSync(keypair, 'private');
+  expect(await rescueBeforeDelete(app, { trees: [], swiftBuild: build })).toContain('keypair');
+  expect(readFileSync(keypair, 'utf8')).toBe('private');
+  rmSync(keypair);
   git(clone, 'update-index', '--assume-unchanged', 'source.swift');
   expect(await check()).toContain(clone);
   git(clone, 'update-index', '--no-assume-unchanged', 'source.swift');
@@ -245,5 +253,7 @@ test('only ignored, clean SwiftPM clones at their resolved revision pass the nes
   expect(await check()).toContain(clone);
   git(clone, 'branch', 'unpublished');
   git(clone, 'checkout', '-q', '--detach', state.checkoutState.revision);
+  expect(await check()).toContain(clone);
+  writeFileSync(join(build, 'workspace-state.json'), '{');
   expect(await check()).toContain(clone);
 });

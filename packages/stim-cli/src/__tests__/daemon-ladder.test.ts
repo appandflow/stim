@@ -12,6 +12,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -3754,7 +3755,9 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     saveConfig(config);
     const at = Date.now() - 10 * MINUTE_MS;
     recordWorkspaceUse(root, new Date(at));
-    await marks.markWriter(config)({ path: root, at, lastActivityAt: at, kept: null });
+    const alias = join(home, 'checkout-link');
+    symlinkSync(root, alias, 'dir');
+    await marks.markWriter(config)({ path: alias, at, lastActivityAt: at, kept: null });
     const runOutputs = (level: 'high' | 'critical', act = true) =>
       run(level, {
         act,
@@ -3790,6 +3793,65 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(readFileSync(keypair, 'utf8')).toBe('keep');
     expect(existsSync(join(root, 'Cargo.toml'))).toBe(true);
   }, 20_000);
+
+  test.each([
+    { location: 'nested app', freeGb: 1 },
+    { location: 'root on a high volume', freeGb: 25 },
+  ])('a critical pass still clears ordinary registered Cargo output at a $location', async ({ location, freeGb }) => {
+    const root = join(projects, 'registered');
+    git('worktree', 'add', '-q', '-b', 'registered', root);
+    const app = location === 'nested app' ? join(root, 'apps', 'native') : root;
+    const target = join(app, 'target');
+    const profile = join(target, 'debug');
+    mkdirSync(join(profile, '.fingerprint'), { recursive: true });
+    writeFileSync(join(root, '.gitignore'), 'target/\n');
+    writeFileSync(join(target, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    writeFileSync(join(profile, '.cargo-lock'), '');
+    upsertProject(app, { metroPort: null });
+    recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    await marks.markWriter(config)({ path: app, at: Date.now(), lastActivityAt: null, kept: null });
+    const device = statSync(home).dev;
+    vi.mocked(daemonMeasure.measureDisk).mockResolvedValue([
+      { volume: '/', device, freeMb: freeGb * 1024 },
+      { volume: '/other', device: device + 1, freeMb: 1024 },
+    ]);
+    const runOutputs = (act: boolean) =>
+      run('critical', {
+        fromRung: 1,
+        lastRung: 1,
+        act,
+        force: { level: 'critical', why: 'measured pressure', measured: true },
+      });
+    const preview = await runOutputs(false);
+    expect(preview.actions).toContainEqual(expect.objectContaining({ workspace: app, outcome: 'would' }));
+    expect(existsSync(profile)).toBe(true);
+    await runOutputs(true);
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
+  });
+
+  test('a worktree disappearing during the volume check keeps only its own output', async () => {
+    const root = join(projects, 'moving');
+    git('worktree', 'add', '-q', '-b', 'moving', root);
+    const app = join(root, 'apps', 'apple');
+    const build = join(app, '.build');
+    mkdirSync(build, { recursive: true });
+    writeFileSync(join(app, 'Package.swift'), '');
+    writeFileSync(join(root, '.gitignore'), '.build/\n');
+    const config = { projects: { [root]: {} }, repos: {} };
+    saveConfig(config);
+    await marks.markWriter(config)({ path: root, at: Date.now(), lastActivityAt: null, kept: null });
+    const device = statSync(home).dev;
+    const moved = join(projects, 'moved');
+    vi.mocked(daemonMeasure.measureDisk).mockImplementationOnce(async () => {
+      renameSync(root, moved);
+      return [{ volume: '/', device, freeMb: 1024 }];
+    });
+    const { actions } = await run('critical', { fromRung: 1, lastRung: 1, volume: device });
+    expect(actions).toContainEqual(expect.objectContaining({ target: build, outcome: 'kept' }));
+    expect(existsSync(join(moved, 'apps', 'apple', '.build'))).toBe(true);
+  });
 
   test('a shared root target waits for the registered nested app to be idle and unpinned', async () => {
     const root = join(projects, 'shared-rust');

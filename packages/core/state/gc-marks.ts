@@ -58,6 +58,8 @@ export interface GcMark {
   /** The newest activity the mark read; null when none is known. */
   lastActivityAt: string | null;
   candidates: GcMarkCandidate[];
+  /** Kept separate because older v2 readers reject marks with unknown candidate kinds. */
+  swiftBuilds?: GcMarkCandidate[];
   /** Missing or unreadable dependency evidence is unknown, not an empty inventory. */
   dependencies?: GcDependencyObservation;
   worktree?: GcWorktreeObservation;
@@ -186,7 +188,14 @@ export function parseGcMark(root: string, entry: unknown): GcMark | null {
     !Array.isArray(candidates)
   )
     return null;
-  const parsed = candidates.filter(isCandidate);
+  const parsed = candidates.filter(
+    (candidate): candidate is GcMarkCandidate => isCandidate(candidate) && candidate.kind !== 'swiftpm-build',
+  );
+  const swiftBuilds = Array.isArray(entry.swiftBuilds)
+    ? entry.swiftBuilds.filter(
+        (candidate): candidate is GcMarkCandidate => isCandidate(candidate) && candidate.kind === 'swiftpm-build',
+      )
+    : [];
   if (parsed.length !== candidates.length) return null;
   const dependencies = dependencyObservation(entry.dependencies);
   return {
@@ -197,6 +206,7 @@ export function parseGcMark(root: string, entry: unknown): GcMark | null {
     ...(dirtyAt === undefined ? {} : { dirtyAt }),
     lastActivityAt,
     candidates: parsed,
+    ...(swiftBuilds.length ? { swiftBuilds } : {}),
     ...(dependencies === undefined ? {} : { dependencies }),
     ...(isWorktreeObservation(entry.worktree) ? { worktree: entry.worktree } : {}),
     ...(Array.isArray(entry.cargoVia) && entry.cargoVia.every((path) => typeof path === 'string' && isAbsolute(path))

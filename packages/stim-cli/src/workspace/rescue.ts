@@ -5,13 +5,14 @@ import { workspaceId } from '@stim-cli/core';
 import { readRescuedCopies, rescuedRoot, type RescuedCopy, type RescuedItem } from '@stim-cli/core/state';
 import type { Finding } from '../diagnostics/doctor.ts';
 import { answered } from './bounded-read.ts';
-import { isKeypairName } from './cargo-target.ts';
 import { gitQuietAsync } from './git.ts';
 import { hiddenEditHold } from './hidden-edits.ts';
 import { absent } from './scan-rules.ts';
 
 const RESCUE_KEEP_MS = 30 * 24 * 60 * 60_000;
 const RESCUE_MS = 30_000;
+
+export const isKeypairName = (name: string): boolean => name.toLowerCase().endsWith('-keypair.json');
 
 async function swiftPackageCheckout(root: string, path: string, signal?: AbortSignal): Promise<boolean> {
   const build = dirname(dirname(path));
@@ -24,8 +25,9 @@ async function swiftPackageCheckout(root: string, path: string, signal?: AbortSi
     if (absent(error)) return false;
     throw error;
   }
-  const dependencies = JSON.parse(await readFile(state, 'utf8')).object.dependencies;
-  const dependency = dependencies.find((item: { subpath: string }) => item.subpath === basename(path));
+  const dependencies = JSON.parse(await readFile(state, 'utf8'))?.object?.dependencies;
+  if (!Array.isArray(dependencies)) return false;
+  const dependency = dependencies.find((item) => item?.subpath === basename(path));
   if (dependency?.state?.name !== 'sourceControlCheckout') return false;
   const revision = dependency.state.checkoutState?.revision;
   if (
@@ -84,8 +86,15 @@ export async function rescueBeforeDelete(
           const path = join(here, entry.name);
           if (worktree && entry.name === '.git') {
             if (here !== checkout && (entry.isDirectory() || entry.isFile())) {
-              if (entry.isDirectory() && (await bounded(here, () => swiftPackageCheckout(checkout, here, signal))))
-                continue;
+              if (entry.isDirectory()) {
+                try {
+                  if (await bounded(here, () => swiftPackageCheckout(checkout, here, signal))) continue;
+                } catch (error) {
+                  signal?.throwIfAborted();
+                  if (error instanceof Error && 'reportCleanup' in error) throw error;
+                  return `cannot verify the nested Git checkout at ${here}: ${message(error)}`;
+                }
+              }
               return `it contains a nested Git checkout at ${here}`;
             }
           } else if (worktree && entry.name === 'node_modules') {
@@ -106,7 +115,10 @@ export async function rescueBeforeDelete(
       if (stat?.isDirectory()) await walk(patchDir, false);
     };
     if (whole || swiftBuild) {
-      const hold = await walk(swiftBuild ?? checkout, true);
+      const top = swiftBuild ? await real(swiftBuild) : checkout;
+      if (!top || (swiftBuild && top !== join(checkout, relative(root, swiftBuild))))
+        return 'the build directory moved';
+      const hold = await walk(top, true);
       if (hold) return hold;
     }
     for (const tree of trees) {
@@ -135,6 +147,7 @@ export async function rescueBeforeDelete(
     if (deadline - performance.now() <= 0) throw new Error(`it took over ${RESCUE_MS / 1000} s`);
   } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof Error && 'reportCleanup' in error) throw error;
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
     return `its pnpm patches and Solana keypairs could not be copied aside: ${message(error)}`;
   }

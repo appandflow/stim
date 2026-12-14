@@ -5,6 +5,7 @@ import { canonicalPath } from '../commands/gc/paths.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, Unanswered } from './bounded-read.ts';
 import { gitQuietAsync } from './git.ts';
+import { rescueBeforeDelete } from './rescue.ts';
 import { APP_DEPENDENCIES } from './project-files.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
 
@@ -415,6 +416,7 @@ export async function regenerableDirProblem(
       const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
       const running = runningFromReason(dirname(path), others);
       if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;
+      if (base === '.build') return rescueBeforeDelete(root, { trees: [], swiftBuild: path }, signal);
     }
   }
   return null;

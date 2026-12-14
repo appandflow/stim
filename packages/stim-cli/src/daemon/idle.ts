@@ -49,7 +49,6 @@ import { MODE_COMMAND, readWorkspaceLaunches, launchWithoutMetro } from '../stim
 import { getProject, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
-import { rescueBeforeDelete } from '../workspace/rescue.ts';
 import { existingBuildDirKindsAsync, regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   idleMinutesSetting,
@@ -267,11 +266,7 @@ export async function idleOutputs(
   const kept: string[] = [];
   const { dirs, cargo } = await existingBuildDirKindsAsync(path, inUse === false ? signal : undefined);
   for (const dir of dirs) {
-    const problem =
-      (await regenerableDirProblem(path, dir, signal, { processes: inUse !== false })) ??
-      (inUse !== false && dir === join(path, '.build')
-        ? await rescueBeforeDelete(path, { trees: [], swiftBuild: dir }, signal)
-        : null);
+    const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false });
     if (problem) {
       const reason = `kept ${dir}: ${problem}`;
       kept.push(reason);
