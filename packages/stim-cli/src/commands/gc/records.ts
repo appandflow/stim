@@ -1,13 +1,14 @@
 import chalk from 'chalk';
 import { configDir, isScopedHome, type StimContext } from '@stim-cli/core';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
-import { loadConfig, removeProject, withConfigLockAsync, type Config } from '../../workspace/config.ts';
+import { getProject, loadConfig, removeProject, withConfigLockAsync, type Config } from '../../workspace/config.ts';
 import { directorySizeAsync, isAbsentPathBounded, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import { listBuildLocks, type BuildLockInfo } from '../../engine/build-lock.ts';
 import { listBuildSlots, type BuildSlotInfo } from '../../engine/build-slots.ts';
 import { clearFreeClaimSet } from '../../ownership-claim.ts';
 import { detectIsExpo, findProjectRoot } from '../../workspace/project.ts';
 import { reclaimProject } from '../../devices/reclaim.ts';
+import { pruneDeletedWorktree } from '../worktree.ts';
 import { readBuildAreas, readWorkspaceState } from '@stim-cli/core/state';
 import { listAllIosSimsAsync, listIosLaunchdOverridesFolders, type IosSimRecord } from '../../devices/ios.ts';
 import { listAvdsAsync, listOrphanedAvdDirectories, ownedAvdDirectory } from '../../devices/android.ts';
@@ -319,6 +320,7 @@ export async function pruneDeadProjects(
       continue;
     }
     const buildAreas = readBuildAreas(readWorkspaceState(path));
+    const record = getProject(path);
     const result = await reclaimProject(path, {
       archive: { removedBy: 'gc' },
       deleteOwnedDevices: deviceSweepIsScoped(operation?.env ?? process.env),
@@ -341,6 +343,16 @@ export async function pruneDeadProjects(
         const { dropBuildAreas } = await import('../../offload/build-areas.ts');
         await dropBuildAreas(buildAreas, operation?.signal);
       }
+      const pruned = await pruneDeletedWorktree(record, path, {
+        env: operation?.env,
+        signal: operation?.signal,
+        declareFor: operation,
+      });
+      for (const line of pruned.lines) output.log(chalk.dim(line));
+      if (pruned.error) {
+        output.record('worktree', 'failed', path, { detail: pruned.error });
+        deleteFailures += 1;
+      } else if (pruned.kept) output.record('worktree', 'kept', path, { detail: pruned.kept });
     }
     for (const dir of result.removedWorkspaceDirs) output.record('workspaceDirectory', 'done', dir);
     for (const { dir, reason } of result.failedWorkspaceDirs) {
