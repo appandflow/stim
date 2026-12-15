@@ -1996,7 +1996,8 @@ RULES
   git worktree root. \`status --watch\` looks for sessions at most every 15
   seconds: Claude Code sessions in ~/.claude/sessions whose process runs,
   Codex threads in $CODEX_HOME (~/.codex) updated in the last 30 minutes,
-  T3 Code threads in ~/.t3/userdata updated in the last 30 minutes, and
+  T3 Code threads in ~/.t3/userdata updated in the last 30 minutes
+  except completed delegated tasks, and
   Antigravity conversations in ~/.gemini/antigravity running or updated in
   the last 30 minutes. Sessions hosted by a T3 Code thread attribute to
   t3-code rather than the underlying provider. It caches them in
@@ -2017,7 +2018,7 @@ RULES
                 openUrl?, webUrl?, endedAt }], most recently ended first
     endedAt     the last time a watcher found the session running; a Codex,
                 T3 Code, or idle Antigravity session ends 30 minutes after
-                its last update
+                its last update, or earlier when a T3 delegated task ends
 
   The other fields are as the watcher last found them. A session that runs
   again is listed in agents only.

@@ -420,7 +420,7 @@ export function MacStatus({ id }: { id: string }) {
                   <View key={machine.id} style={[styles.row, index > 0 && styles.separated]}>
                     <Icon name="desktopcomputer" size={16} color={theme.colors.secondary} />
                     <View style={styles.grow}>
-                      <Text variant="callout" numberOfLines={1}>
+                      <Text variant="callout" numberOfLines={1} ellipsizeMode="middle">
                         {machine.name}
                       </Text>
                       <CodeText variant="footnote" tone={machine.tone}>

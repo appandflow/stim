@@ -27,7 +27,8 @@ Run stim remote add ubuntu. A person on the Linux worker approves build to
 compile, device-host to run the app, or both. Each allows code to run as the
 worker user without a sandbox. Only approve clients you trust. The builder and
 host can differ. Install the project's tools on the builder and compatible
-runtime libraries on the host.
+runtime libraries on the host. On Linux, Stim appends existing ~/.local/bin
+and ~/.cargo/bin directories to the worker PATH. Earlier entries win.
 
 Set linux.remoteBuild to override remote.build for this project. STIM_REMOTE_BUILD
 overrides both, and --remote-build wins. Set linux.remote to choose a host or
@@ -44,7 +45,16 @@ or select another window of the same process. A paired Desktop needs control
 access. Stim Mobile shows a read-only preview. There is no recording or replay.
 
 Run the app and Stim server on the same X11 DISPLAY with Composite and XRes
-1.2. For headless hosts use Xvfb. On Wayland run the app through XWayland.
+1.2. On Wayland run the app through XWayland. On a headless host start a
+private Xvfb display as the worker user. For example, with Xvfb running on
+:99, run systemctl --user edit dev.stim.server.service and add:
+
+  [Service]
+  Environment=DISPLAY=:99
+
+If Xvfb uses a separate authority file, add Environment=XAUTHORITY=/absolute/path
+with its actual path. Run systemctl --user restart dev.stim.server.service
+when the worker is idle, then relaunch the app. Stim does not start Xvfb.
 On Ubuntu install the helper build dependencies on the host:
 
   sudo apt install build-essential libx11-dev libxcomposite-dev libxres-dev libjpeg-dev libjson-c-dev

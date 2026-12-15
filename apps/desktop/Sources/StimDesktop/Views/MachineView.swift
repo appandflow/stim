@@ -82,7 +82,7 @@ struct MachineView: View {
             work: ForeignWork.list(status.ownedEnvironments, server: pairing.id))
         } else if let machine {
           MachineBuildMachines(
-            model: buildMachines, checkout: checkout, selectedMachine: machine,
+            model: buildMachines, checkout: checkout, selectedMachine: machine, displayName: remoteName(machine),
             placed: PlacedWork.list(status.ownedEnvironments).filter { $0.isOn(machine) })
         } else {
           MachineHeading(
@@ -133,6 +133,9 @@ struct MachineView: View {
       await buildMachines.refreshTailnet()
       while !Task.isCancelled {
         await buildMachines.refresh(checkout: checkout)
+        if !pairedSessions.entries.isEmpty, buildMachines.entries?.isEmpty == false, buildMachines.listing == nil {
+          await buildMachines.refreshListing()
+        }
         await hosted.refresh()
         try? await Task.sleep(for: .seconds(60))
       }
@@ -207,7 +210,7 @@ struct MachineView: View {
     case .remote(let entry):
       let readiness = buildMachines.check(in: checkout)?.statuses.first { $0.machine == entry }?.readiness
       return MachineChip(
-        title: machineName(entry), subtitle: readiness?.title ?? "Not checked", tone: readiness?.tone ?? .neutral,
+        title: remoteName(entry), subtitle: readiness?.title ?? "Not checked", tone: readiness?.tone ?? .neutral,
         help: "\(entry): your work placed on this machine")
     case .paired(let id):
       guard let entry = pairedSessions.entries.first(where: { $0.id == id }) else {
@@ -259,6 +262,12 @@ struct MachineView: View {
       selectedMachine = nil
       selectedPairing = nil
     }
+  }
+
+  private func remoteName(_ entry: String) -> String {
+    let key = buildMachines.listing?.machines.first { $0.machine == entry }?.serverKeyFingerprint
+    let name = pairedSessions.entries.first { $0.id == key }?.pairing?.name
+    return machineName(entry, pairedName: name)
   }
 
   private func pairedName(_ entry: PairedServers.Entry) -> String {

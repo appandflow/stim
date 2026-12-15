@@ -125,7 +125,7 @@ import Testing
     let ported = try JSONDecoder().decode(
       BuildPlacements.Placement.self,
       from: Data(#"{"at":"x","project":"/p","platform":"ios","decision":"offloaded","machine":"mini:7444","reason":"r"}"#.utf8))
-    #expect(ported.title == "Built on mini")
+    #expect(ported.title == "Built on mini:7444")
     let older = try JSONDecoder().decode(MachineStats.self, from: Data(#"{"version":1}"#.utf8))
     #expect(older.offload == nil)
     #expect(older.capacityRefusals == nil)

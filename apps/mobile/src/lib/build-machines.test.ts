@@ -15,7 +15,11 @@ const approved = (patch: Partial<BuildMachineReport> = {}): BuildMachineReport =
 
 describe('machineReadiness', () => {
   it('reads an approved machine as Ready, or its first reason with a remedy', () => {
-    expect(machineReadiness(approved())).toMatchObject({ name: 'janics-mac-mini', title: 'Ready', tone: 'success' });
+    expect(machineReadiness(approved())).toMatchObject({
+      name: 'janics-mac-mini:7869',
+      title: 'Ready',
+      tone: 'success',
+    });
     const reasons = ['Stim build 6bbe there, e774 here', 'busy (load at or above 2/core; load 8.2/core, 2 builds)'];
     expect(
       machineReadiness(
@@ -30,7 +34,7 @@ describe('machineReadiness', () => {
       ),
     ).toEqual({
       id: 'janics-mac-mini:7869',
-      name: 'janics-mac-mini',
+      name: 'janics-mac-mini:7869',
       title: 'Stim build differs',
       remedy: 'update the remote machine',
       tone: 'error',
@@ -157,7 +161,7 @@ describe('buildPlacements', () => {
     });
     expect(read?.today).toEqual({ here: 2, offloaded: 1, fellBack: 0 });
     expect(read?.machines['mini:7444']?.total).toEqual({ offloaded: 3, offloadedMs: 0, savedMs: -4000, fallbacks: 0 });
-    expect(read?.placements.map(placementTitle)).toEqual(['Built on mini', 'Built here after offloading']);
+    expect(read?.placements.map(placementTitle)).toEqual(['Built on mini:7444', 'Built here after offloading']);
     expect(read?.placements[1]?.failed).toBe(true);
     const fellBack = { ...read!.placements[1]!, machine: 'old-mini', reason: 'old-mini: Stim build 6bbe there' };
     expect(placementReason(fellBack)).toBe('Stim build 6bbe there');

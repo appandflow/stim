@@ -151,12 +151,14 @@ struct WorktreePageTests {
     #expect(page.diskBreakdown == nil)
   }
 
-  @Test func unifiedPageOffersDetectedMacosBeforeItsFirstRun() throws {
+  @Test func unifiedPageLabelsEachDetectedDesktopTargetBeforeItsFirstRun() throws {
     let environments = try JSONDecoder().decode(
       [Workspace].self,
       from: Data(
         """
         [
+          {"path":"/w/linux/app","live":false,"warnings":[],"worktree":{"path":"/w"},"platforms":["linux"]},
+          {"path":"/w/windows","live":false,"warnings":[],"worktree":{"path":"/w"},"platforms":["windows"]},
           {"path":"/w/desktop","live":false,"warnings":[],"worktree":{"path":"/w"},"platforms":["macos"]},
           {"path":"/w/mobile","live":false,"warnings":[],"worktree":{"path":"/w"},"platforms":["ios","android"]}
         ]
@@ -167,7 +169,10 @@ struct WorktreePageTests {
         .init(path: "/w/mobile", platform: "ios"),
         .init(path: "/w/mobile", platform: "android"),
         .init(path: "/w/desktop", platform: "macos"),
+        .init(path: "/w/windows", platform: "windows"),
+        .init(path: "/w/linux/app", platform: "linux"),
       ])
+    #expect(unified.buildEntries.map { platformName($0.platform) } == ["iOS", "Android", "macOS", "Windows", "Linux"])
   }
 
   @Test func sharedAgentSessionsAppearOnceInAssociatedOrder() throws {

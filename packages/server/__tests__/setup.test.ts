@@ -348,8 +348,17 @@ test.each(['win32', 'linux'] as const)(
     expect(await runSetup(['--expires', '2026-10-06T12:30:00Z', '--device-host'], '1.16.0', f.deps)).toBe(0);
     expect(f.stored).toEqual([['device-host']]);
     expect(questions.join(' ')).toContain('without a sandbox');
+    expect(f.stdout.some((line) => /Session 0.*Run only when user is logged on/.test(line))).toBe(platform === 'win32');
   },
 );
+
+test('Windows hosting reports the scheduled task desktop requirement in JSON without macOS permissions', async () => {
+  const f = fixture({ platform: 'win32' });
+  expect(await runSetup([...args, '--device-host', '--yes', '--json'], '1.16.0', f.deps)).toBe(0);
+  const { warnings } = JSON.parse(f.stdout.join(''));
+  expect(warnings).toContainEqual(expect.stringContaining('Session 0'));
+  expect(warnings).not.toContainEqual(expect.stringContaining('macOS permission'));
+});
 
 test('on Windows, setup approves --test', async () => {
   const f = fixture({ platform: 'win32', health: testHealth });
@@ -530,6 +539,7 @@ test.each(['linux', 'win32'] as const)(
     expect(f.actions).toEqual(['service']);
     expect(f.stored).toEqual([['build']]);
     const output = JSON.parse(f.stdout.join(''));
+    expect(output.warnings).not.toContainEqual(expect.stringContaining('Session 0'));
     expect(
       output.tools.filter((t: { state: string }) => t.state !== 'present').map((t: { tool: string }) => t.tool),
     ).toEqual(['Xcode', 'iOS runtime', 'CocoaPods']);

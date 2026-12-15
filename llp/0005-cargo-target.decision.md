@@ -33,8 +33,9 @@ open and each profile whose lock a build holds (below).
 
 Ladder rung 1, for a checkout with nothing running, leaves a `target/` to the
 trim of rung 3, except in a registered Stim workspace, where it deletes a
-recognised one whole through the Cargo delete (LLP 0001, The idle stop keeps
-build outputs).
+recognised one whole through the Cargo delete. If the volume remains critical,
+rung 1 can also take a marked root target of any of the three kinds in an
+idle linked worktree through that same remover (#7335, LLP 0001).
 
 Maintainer decision: "Yes leys have same rules for cargo as exact", 2026-11-19
 (#5958). Reason for the third kind: a Cargo `target/` can lack the root tag.
@@ -47,8 +48,8 @@ out. A `CACHEDIR.TAG` in a child is not evidence: it is a generic standard any
 tool may write. Reason the third kind is never listed as build output: such a
 `target/` can also hold another tool's output, as Exact's `bake/` and `web/`
 are, and Cargo's files in it do not show the rest is build output, so the idle
-stage leaves it and the trims remove only Cargo's profiles from it. Only the dormant
-reduction deletes it whole, under the maintainer decision in the next section.
+stage leaves it and the trims remove only Cargo's profiles from it. The dormant
+reduction and critical linked-worktree sweep can delete it whole.
 
 A project type can declare its own `target/` as data (`outputs`, LLP 0023,
 Project plugin manifest data): a project plugin does, as the `exact` plugin

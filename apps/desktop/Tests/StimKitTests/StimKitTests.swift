@@ -44,7 +44,7 @@ import Testing
     hosted.android?.host?.machine = "android-host:7787"
     hosted.android?.host?.reason = nil
     #expect(
-      hosted.devices[1].placement == DevicePlacementLabel(machine: "android-host", reason: "selected janics-mac-mini"))
+      hosted.devices[1].placement == DevicePlacementLabel(machine: "android-host:7787", reason: "selected janics-mac-mini"))
   }
 
   @Test func listsDefaultDevicesBeforeSlotsAndRemoteSessionsLast() {

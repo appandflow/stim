@@ -484,6 +484,24 @@ describe.skipIf(process.platform === 'win32')(
       expect(discover).not.toHaveBeenCalled();
     });
 
+    test('a nested repository added after marking protects a dormant Swift build', async () => {
+      const root = register(repo('swift'));
+      const build = join(root, '.build');
+      mkdirSync(build);
+      writeFileSync(join(root, '.gitignore'), 'build/\n.build/\n');
+      writeFileSync(join(root, 'Package.swift'), '');
+      writeFileSync(join(build, 'build.db'), 'output');
+      idleFor(3, root);
+      await hourlyStep(false);
+      expect(readGcMark(root)?.candidates).toContainEqual(expect.objectContaining({ path: build }));
+      const nested = join(build, 'checkouts', 'local');
+      mkdirSync(join(nested, '.git'), { recursive: true });
+      idleFor(3, root);
+      await hourlyStep(true);
+      expect(existsSync(join(root, BUILD))).toBe(false);
+      expect(existsSync(nested)).toBe(true);
+    });
+
     test('files tracked after marking keep the saved build output', async () => {
       const root = register(repo('new-tracked-file'));
       idleFor(3, root);

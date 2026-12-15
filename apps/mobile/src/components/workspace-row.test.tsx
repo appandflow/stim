@@ -168,7 +168,7 @@ describe('single-app row platforms', () => {
 
   it('names the machine an offloaded build and a hosted device run on', async () => {
     const now = new Date().toISOString();
-    const machine = 'janics-mac-mini-2:7443';
+    const machine = 'local:127.0.0.1:17788';
     const screen = await renderRow(
       single({
         ios: {
@@ -195,12 +195,12 @@ describe('single-app row platforms', () => {
           expectedMs: null,
           expectedPhaseMs: null,
           basis: 0,
-          placement: { host: 'janics-mac-mini:7869', phase: 'pods', startedAt: now, phaseStartedAt: now },
+          placement: { host: 'local:127.0.0.1:17787', phase: 'pods', startedAt: now, phaseStartedAt: now },
         },
       }),
     );
-    expect(screen.getByLabelText('Building on janics-mac-mini')).toBeTruthy();
-    expect(screen.getByLabelText('Running on janics-mac-mini-2')).toBeTruthy();
+    expect(screen.getByLabelText('Building on local:127.0.0.1:17787')).toBeTruthy();
+    expect(screen.getByLabelText('Running on local:127.0.0.1:17788')).toBeTruthy();
   });
 
   it('shows no platform line for an app that never ran', async () => {

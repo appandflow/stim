@@ -50,8 +50,7 @@ time. Then the delete goes ahead.
   `.pnpm_patches` (the edit folders and `state.json`, so `pnpm patch-commit`
   still finds an edit after a restore, including one made with
   `pnpm patch --edit-dir` elsewhere).
-  For a worktree removal, one walk of the whole worktree, which does not ask git
-  or recognise Cargo targets: it skips `.git`, looks into each node_modules only
+  For a worktree removal, one walk of the whole worktree skips `.git`, looks into each node_modules only
   for its `.pnpm_patches` as above, and copies every `*-keypair.json` in any
   letter case anywhere else. A keypair-named fixture is copied too, which costs
   little. The walk took 190 to 310 ms on three checkouts of 28,000 to 33,000
@@ -64,7 +63,11 @@ time. Then the delete goes ahead.
   copy. The worktree walk skips the root `.git` entry and keeps the whole
   worktree if it finds a nested `.git` directory or gitfile outside
   node_modules. The nested checkout can hold local work the outer checkout's
-  Git status does not see.
+  Git status does not see. The exception is a clean, detached SwiftPM clone
+  under an ignored `.build/checkouts/` at its recorded dependency revision,
+  without local branch or stash commits beyond HEAD and remote history.
+  SwiftPM fetches tags outside that history, so tags alone do not block
+  removal. A build-only sweep keeps protected files in place (#7335).
 - Each rescue gets its own new folder; the store is created when missing.
 - `stim gc` removes rescued copies older than 30 days, lists what it copied in
   that run (`rescued` in `--json`), and `stim doctor` lists every rescued copy

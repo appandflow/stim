@@ -310,7 +310,7 @@ describe('Workspace test runs', () => {
     expect(screen.getByText('Tests')).toBeTruthy();
     expect(screen.getByText('Rust \u00B7 nextest')).toBeTruthy();
     expect(screen.getByText('cargo nextest run --workspace')).toBeTruthy();
-    expect(screen.getByText('on build-mac')).toBeTruthy();
+    expect(screen.getByText('on build-mac:7869')).toBeTruthy();
     expect(screen.getByText('Rust \u00B7 cargo')).toBeTruthy();
     expect(screen.getByText('Failed (exit 101)')).toBeTruthy();
     expect(screen.getByText('test engine::tests::parses_header ... FAILED')).toBeTruthy();

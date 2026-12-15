@@ -15,6 +15,7 @@ import {
 import { pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { bundledProjectIds } from '../integrations/projects.ts';
 import { withCargoLocks } from './cargo-lock.ts';
+import { isKeypairName } from './rescue.ts';
 import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
 
@@ -84,7 +85,6 @@ const DEADLINE_KEPT = 'the rest was left at the build headroom deadline';
 /** Solana's `cargo build-sbf` and Anchor keep each program's private key in `deploy/<program>-keypair.json`. */
 const KEYPAIR_DIR = 'deploy';
 const isKeypairDir = (name: string): boolean => name.toLowerCase() === KEYPAIR_DIR;
-export const isKeypairName = (name: string): boolean => name.toLowerCase().endsWith('-keypair.json');
 
 /**
  * The top-level entries of `target` the dormant delete removes (`output`), and those it keeps (`kept`): a symbolic link,

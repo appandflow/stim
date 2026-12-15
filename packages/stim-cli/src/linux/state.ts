@@ -8,6 +8,11 @@ import { readWorkspaceState, updateWorkspaceState } from '../workspace/workspace
 export const LINUX_OWNER_HINT =
   'Inspect the named process and the workspace record. Do not replace a PID or token with another running app. Run `stim stop` again.';
 
+export function linuxDisplayHint(env: NodeJS.ProcessEnv): string {
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return '';
+  return ' No DISPLAY or WAYLAND_DISPLAY is set. For GUI apps, run Stim on a desktop or start a private Xvfb display. For the default systemd service, set DISPLAY with systemctl --user edit dev.stim.server.service and restart it. See stim guide linux.';
+}
+
 export const linuxDir = (root: string): string => join(workspaceDir(root), 'linux');
 export const linuxLogFile = (root: string): string => join(workspaceLogsDir(root), 'linux.ndjson');
 export const linuxRuntimeClaim = (root: string): string => join(linuxDir(root), 'runtime.lock');

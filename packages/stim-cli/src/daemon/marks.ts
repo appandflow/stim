@@ -20,7 +20,7 @@ import type { Config } from '../workspace/config.ts';
 import { idleOutputs } from './idle.ts';
 import { dormantAfterMs, readCheckout, type CheckoutReading, type DeviceReading } from './stages.ts';
 import { discoverCheckouts, targetedCheckouts, type DiscoveredCheckout } from '../workspace/discovery.ts';
-import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
+import { cargoTargetDirsAsync, nestedSwiftBuild } from '../workspace/regenerable-dirs.ts';
 import { appRoots, artifactCheckoutsAsync, type ArtifactWorktree } from '../stimd/passes/artifacts.ts';
 import { discoveredCargoCandidates, discoveredCargoHolders, registeredCargoHolders } from './cargo-marks.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
@@ -81,7 +81,10 @@ async function writeMark(
     metroCache,
   });
   if (Date.now() >= expiresAt) throw new Unanswered('mark read deadline');
-  for (const base of cargoScope?.roots ?? appRoots({ path: reading.path, keys: [] }, 'build')) {
+  const swiftBuilds = new Set<string>();
+  for (const base of cargoScope?.roots ?? appRoots({ path: root, keys: [] }, 'build')) {
+    const swiftBuild = await nestedSwiftBuild(root, base, signal);
+    if (swiftBuild && !Object.hasOwn(config.projects, base)) swiftBuilds.add(swiftBuild);
     for (const target of await cargoTargetDirsAsync(base, signal)) {
       if (!paths.includes(target)) paths.push(target);
       if (!targets.includes(target)) targets.push(target);
@@ -91,10 +94,10 @@ async function writeMark(
   signal?.throwIfAborted();
   const markedAt = new Date(reading.at).toISOString();
   const candidates: GcMarkCandidate[] = [];
-  for (const path of paths) {
+  for (const path of [...paths, ...swiftBuilds]) {
     const size = readDiskUsage(path);
     const candidate: GcMarkCandidate = {
-      kind: targets.includes(path) ? 'cargo-target' : 'outputs',
+      kind: targets.includes(path) ? 'cargo-target' : swiftBuilds.has(path) ? 'swiftpm-build' : 'outputs',
       path,
       device: (await answered(path, () => stat(path), 3_000, signal)).dev,
       bytes: size?.bytes ?? null,
@@ -118,7 +121,8 @@ async function writeMark(
     device,
     markedAt,
     lastActivityAt: reading.lastActivityAt === null ? null : new Date(reading.lastActivityAt).toISOString(),
-    candidates,
+    candidates: candidates.filter(({ kind }) => kind !== 'swiftpm-build'),
+    swiftBuilds: swiftBuilds.size ? candidates.filter(({ kind }) => kind === 'swiftpm-build') : undefined,
     ...(cargoVia?.length ? { cargoVia: [...cargoVia] } : {}),
   };
   if (!retainDirty) delete mark.dirtyAt;
@@ -279,6 +283,7 @@ async function authorizedMarks(
         ? mark.candidates.filter(({ kind }) => kind === 'cargo-target')
         : await discoveredCargoCandidates(mark, operation);
       const selectedMark = { ...mark, candidates };
+      delete selectedMark.swiftBuilds;
       // @ref LLP 0001#the-lane-marks-what-each-checkout-could-free -- Cargo-only routes authorize neither dependency nor worktree reports
       if (!cargoHolders.has(mark.root)) {
         delete selectedMark.dependencies;
@@ -344,9 +349,10 @@ export function keepMarkCandidate(mark: GcMark, selected: GcMarkCandidate, reaso
   const current = readGcMark(mark.root);
   if (!current || current.markedAt !== mark.markedAt) return;
   const at = new Date().toISOString();
+  const key = selected.kind === 'swiftpm-build' ? 'swiftBuilds' : 'candidates';
   writeCacheFile(gcMarkFile(mark.root), {
     ...current,
-    candidates: current.candidates.map((candidate) =>
+    [key]: current[key]?.map((candidate) =>
       candidate.kind === selected.kind && candidate.path === selected.path
         ? Object.assign({}, candidate, { keep: { reason, at } })
         : candidate,

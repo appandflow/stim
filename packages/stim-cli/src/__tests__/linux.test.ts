@@ -1,3 +1,4 @@
+import { ChildProcess } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -12,12 +13,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseLinuxRecord, readBuildLedger, type LinuxAppRecord } from '@stim-cli/core/state';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { runLinux } from '../commands/linux.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import { buildLedgerRecord } from '../engine/build-ledger.ts';
 import { parseActiveBuild, recordFinishedBuild, startBuildProgress } from '../engine/build-progress.ts';
 import { decideStopAction } from '../engine/native-run.ts';
+import { getExecutor } from '../exec.ts';
 import {
   detectLinuxProject,
   parseCargoJsonMessage,
@@ -29,6 +31,7 @@ import {
   verifyCmakeBuiltExecutable,
   verifyMesonBuiltExecutable,
 } from '../integrations/linux-project.ts';
+import { launchLinuxApp } from '../linux/launch.ts';
 import { planLinux } from '../linux/plan.ts';
 import { linuxRuntimeClaim } from '../linux/state.ts';
 import { releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
@@ -48,6 +51,33 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
+});
+
+test.for([
+  { env: {}, missing: true },
+  { env: { DISPLAY: ':7', XAUTHORITY: '/private/auth' }, missing: false },
+  { env: { WAYLAND_DISPLAY: 'wayland-0' }, missing: false },
+])('diagnoses a failed Linux launch with display environment $env', async ({ env, missing }, { onTestFinished }) => {
+  vi.stubEnv('STIM_HOME', dir);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const child = new ChildProcess();
+  const spawn = vi.spyOn(getExecutor(), 'spawn').mockReturnValue(child);
+  onTestFinished(() => spawn.mockRestore());
+  const launch = launchLinuxApp(testContext({ cwd: root, env }), root, {
+    launchId: 'attempt',
+    product: 'Viewer',
+    executable: '/app/viewer',
+    appDir: '/app',
+    arguments: [],
+    build: { state: 'ok', startedAt: '2026-12-12T00:00:00.000Z' },
+  });
+  child.emit('exit', 1);
+  expect(spawn.mock.calls[0]?.[2]?.env).toMatchObject(env);
+  await expect(launch).rejects.toThrow(
+    missing ? /DISPLAY.*Xvfb.*systemctl --user/ : /^Linux app Viewer did not register(?!.*Xvfb)/,
+  );
 });
 
 describe('parseLinuxRecord', () => {

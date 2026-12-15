@@ -41,9 +41,13 @@ windows. See stim guide lifecycle tools for type, key and scroll.
 Open the running app's card in Stim Desktop. Control lets you click, drag,
 scroll, type and choose a window of the launched process. A paired Desktop
 needs control access. Stim Mobile shows a read-only live preview.
-Restore minimized windows on the Windows host. Keep Stim and the app on
-the same desktop. Apps that need an active display or raw input may not
-render or respond in a headless or disconnected Remote Desktop session.
+Restore minimized windows on the Windows host. The scheduled task installed
+by stim setup runs without an interactive desktop. For capture, sign in as
+the worker user. In Task Scheduler, set the Stim task to "Run only when user
+is logged on", then restart it and relaunch the app in that session. A task
+running as SYSTEM in Session 0 cannot use the signed-in user's desktop.
+Apps that need an active display or raw input may not render or respond
+in a headless or disconnected Remote Desktop session.
 
 PROJECT DETECTION AND CONFIGURATION
 

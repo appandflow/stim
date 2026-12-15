@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync,
 import { basename, dirname, extname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
+import { hasDesktopTarget } from './desktop-target.ts';
 
 export type WindowsBuildConfiguration = 'debug' | 'release';
 
@@ -373,10 +374,11 @@ export function detectWindowsRoot(root: string, lexicalStart?: string): 'explici
 }
 
 export function detectWindowsProject(root: string, settings: SettingsObject): boolean {
-  const win = windowsSettings(settings);
-  if (typeof win.executable === 'string' || typeof win.buildCommand === 'string' || typeof win.product === 'string')
-    return true;
-  return findDotnetProjects(root).length > 0 || findCargoBinary(root) !== null;
+  return (
+    hasDesktopTarget(settings.windows) ||
+    findDotnetProjects(root).length > 0 ||
+    (!hasDesktopTarget(settings.linux) && findCargoBinary(root) !== null)
+  );
 }
 
 export function resolveWindowsAppPlan(

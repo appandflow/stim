@@ -18,7 +18,7 @@ import {
   sameProcessRecord,
   waitForProcessExit,
 } from '../process-identity.ts';
-import { linuxLogFile, linuxProcess, linuxRuntimeClaim, updateLinuxRecord } from './state.ts';
+import { linuxDisplayHint, linuxLogFile, linuxProcess, linuxRuntimeClaim, updateLinuxRecord } from './state.ts';
 
 function signalTarget(targetPid: number, sig: NodeJS.Signals): void {
   try {
@@ -191,7 +191,7 @@ export async function runLinuxSupervisor(root: string, launchId: string): Promis
       const failed = !wasStopping && child.exitCode !== 0;
       log(
         failed ? 'error' : 'info',
-        `Exited ${record.product} (${child.exitCode ?? child.signalCode ?? 'unknown'}).`,
+        `Exited ${record.product} (${child.exitCode ?? child.signalCode ?? 'unknown'}).${failed ? linuxDisplayHint(process.env) : ''}`,
         failed ? 'linux_app_crash' : undefined,
       );
     };

@@ -229,8 +229,7 @@ public enum BuildLedger {
 
   /// The builds that ran on the build machine a `remote.machines` entry names, newest first when `items` is.
   public static func items(on entry: String, in items: [LedgerBuild]) -> [LedgerBuild] {
-    let name = OffloadMachines.name(entry)
-    return items.filter { $0.machine.map(OffloadMachines.name) == name }
+    items.filter { item in item.machine.map { isSameMachine($0, entry) } == true }
   }
 
   public struct ProjectChoice: Hashable, Sendable {
