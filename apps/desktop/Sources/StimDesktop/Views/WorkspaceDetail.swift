@@ -59,10 +59,12 @@ struct WorkspaceDetail: View {
     var fixtureDate: Date? = nil
     var fixtureDetail: ArchiveDetail? = nil
     var readsServer = true
+    var fixtureServicesRun: ((ServicesAction, String?) async throws -> Void)? = nil
   #else
     private var fixtureDate: Date? { nil }
     private var fixtureDetail: ArchiveDetail? { nil }
     private var readsServer: Bool { true }
+    private var fixtureServicesRun: ((ServicesAction, String?) async throws -> Void)? { nil }
   #endif
 
   private var archivedPage: ArchivedPage? {
@@ -435,11 +437,32 @@ struct WorkspaceDetail: View {
     }
   }
 
+  private var services: (services: [WorkspaceService], controls: Bool) {
+    detailServices(workspace, owner: access.owner, localServer: server.statsConnection?.client.state)
+  }
+
+  private func servicesSection(_ services: [WorkspaceService], controls: Bool) -> some View {
+    let path = workspace.path
+    return ServicesSection(
+      services: services,
+      run: fixtureServicesRun
+        ?? (controls
+          ? { action, service in
+            try await runServerServicesAction(
+              action, service: service, workspace: path, stimHome: StimHome.path(environment: await environment.value),
+              connection: server.statsConnection)
+          } : nil)
+    )
+    .id(path)
+    .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
+  }
+
   private func canvas(devices: [DeviceRef], focused: DeviceRef?) -> some View {
     let tests = workspace.tests ?? []
+    let (services, servicesControls) = self.services
     return GeometryReader { geo in
       ScrollView {
-        if devices.isEmpty && tests.isEmpty {
+        if devices.isEmpty && tests.isEmpty && services.isEmpty {
           emptyCanvas.frame(maxWidth: .infinity).padding(Space.xxxl)
         } else {
           VStack(alignment: .leading, spacing: Space.xxl) {
@@ -452,6 +475,10 @@ struct WorkspaceDetail: View {
                   tile(device, focused: device.id == focused?.id, cardWidth: cardWidth, cardHeight: cardHeight)
                 }
               }
+            }
+            if !services.isEmpty {
+              servicesSection(services, controls: servicesControls)
+                .frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
             }
             if !tests.isEmpty {
               TestRunsSection(runs: tests)
@@ -469,13 +496,14 @@ struct WorkspaceDetail: View {
     let devices = page.orderedDevices
     let entries = page.canvasEntries
     let tests = page.testRuns
+    let (services, servicesControls) = self.services
     let target = page.canvasScrollTarget(selectedPath: selectedPath, focusedID: focusedID, devices: devices).map {
       $0 == devices.first?.id ? "devices" : $0
     }
     return GeometryReader { geo in
       ScrollViewReader { reader in
         ScrollView {
-          if devices.isEmpty && tests.isEmpty {
+          if devices.isEmpty && tests.isEmpty && services.isEmpty {
             TimelineView(.periodic(from: .now, by: 30)) { context in
               emptyCanvas(stage: page.lead(now: context.date).stage(now: context.date))
             }.frame(maxWidth: .infinity).padding(Space.xxxl)
@@ -492,6 +520,10 @@ struct WorkspaceDetail: View {
                     ).id(entry.id)
                   }
                 }
+              }
+              if !services.isEmpty {
+                servicesSection(services, controls: servicesControls)
+                  .frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
               }
               if !tests.isEmpty {
                 TestRunsSection(runs: tests)

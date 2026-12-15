@@ -779,14 +779,21 @@ export interface EnvironmentState {
   /** Present while the workspace is in the idle stage: no activity since the daemon stopped it. */
   idleStage?: IdleStageRecord;
   /**
-   * The services `stim services start` started in this workspace, in start order: whether each runs (its process by
-   * identity, else a listener on one of its ports) and who stopped one that does not; absent when it started none.
+   * The services the project's `services` setting declares, in declaration order, then any other service
+   * `stim services start` recorded: whether each runs (its process by identity, else a listener on one of its ports) and
+   * who stopped one that does not. A declared service that never started is not running, with no ports. Absent when
+   * the workspace declares and recorded none.
    */
   services?: {
     name: string;
     running: boolean;
+    /** Its allocated ports by label; empty until its first start. */
     ports: Record<string, number>;
     stoppedBy: 'idle' | 'command' | null;
+    /** The services it starts after and stops before; absent when none. */
+    dependsOn?: string[];
+    /** Present on a recorded service the settings no longer declare: it can be stopped but not started. */
+    undeclared?: true;
     /** Why removal could not tear it down, and what to run by hand; the workspace is kept until a teardown succeeds. */
     teardownFailure?: string;
   }[];

@@ -30,6 +30,7 @@ import {
   type ErrorCode,
   RELOAD_PLATFORMS,
   type ProtocolError,
+  type ActionParams,
 } from '../protocol.ts';
 import type { PairedDevice } from '../registry.ts';
 import { type AuditRecord, appendAudit, parseAction, actionOutcome } from '../actions.ts';
@@ -556,6 +557,36 @@ function remedyAction(
   );
 }
 
+const SERVICES_ACTION_TIMEOUT_MS = 600_000;
+
+function servicesAction(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  limits: CommandLimits,
+  request: Extract<ActionParams, { action: 'services-start' | 'services-stop' }>,
+) {
+  const label = request.action === 'services-start' ? 'stim services start' : 'stim services stop';
+  return lifecycleAction(
+    cwd,
+    env,
+    { ...limits, timeoutMs: Math.max(limits.timeoutMs, SERVICES_ACTION_TIMEOUT_MS) },
+    label,
+    'STIM_SERVICES_TIMEOUT',
+    async (client, signal) => {
+      const outcomes = await client.services({
+        action: request.action === 'services-start' ? 'start' : 'stop',
+        name: request.service,
+        signal,
+      });
+      const stdout = JSON.stringify({ services: outcomes });
+      const failed = outcomes.find((outcome) => outcome.outcome === 'failed');
+      return failed
+        ? { ok: false, stdout, message: `${failed.name}: ${failed.detail}` }
+        : { ok: true, stdout, summary: `${label} completed.` };
+    },
+  );
+}
+
 function worktreeWarmAction(
   cwd: string,
   env: NodeJS.ProcessEnv,
@@ -615,6 +646,7 @@ export function runAction(ctx: ConnectionContext, id: RequestId, params: unknown
     action: clip(raw.action),
     workspace: clip(raw.workspace),
     ...(typeof raw.platform === 'string' ? { platform: clip(raw.platform)! } : {}),
+    ...(typeof raw.service === 'string' ? { service: raw.service.slice(0, AUDIT_FIELD_CHARS) } : {}),
     ok: false,
   };
   const audit = (outcome: Pick<AuditRecord, 'ok' | 'error' | 'durationMs'>) => {
@@ -645,38 +677,40 @@ export function runAction(ctx: ConnectionContext, id: RequestId, params: unknown
     return refuseAction('action-busy', `An action is already running in ${resolved.dir}. Try again when it finishes.`);
   }
   let admittedCwd = resolved.dir;
-  let run: ReturnType<typeof stopAction> | ReturnType<typeof reloadAction>;
+  let run: ReturnType<typeof stopAction> | ReturnType<typeof reloadAction> | ReturnType<typeof servicesAction>;
   try {
     run =
-      action.action === 'stop'
-        ? stopAction(resolved.dir, ctx.options.env, ctx.actionLimits, {
-            missing: resolved.missing,
-            beforeStop: (workspace) => {
-              if (workspace === resolved.dir) return;
-              if (ctx.busyWorkspaces.has(workspace))
-                throw new StimError({
-                  code: 'STIM_ACTION_BUSY',
-                  message: `An action is already running in ${workspace}.`,
-                });
-              ctx.busyWorkspaces.add(workspace);
-              admittedCwd = workspace;
-              record.workspace = clip(workspace);
-            },
-          })
-        : reloadAction(resolved.dir, ctx.options.env, ctx.actionLimits, {
-            platform: action.platform,
-            beforeReload: (workspace) => {
-              if (workspace === resolved.dir) return;
-              if (ctx.busyWorkspaces.has(workspace))
-                throw new StimError({
-                  code: 'STIM_ACTION_BUSY',
-                  message: `An action is already running in ${workspace}.`,
-                });
-              ctx.busyWorkspaces.add(workspace);
-              admittedCwd = workspace;
-              record.workspace = clip(workspace);
-            },
-          });
+      action.action === 'services-start' || action.action === 'services-stop'
+        ? servicesAction(resolved.dir, ctx.options.env, ctx.actionLimits, action)
+        : action.action === 'stop'
+          ? stopAction(resolved.dir, ctx.options.env, ctx.actionLimits, {
+              missing: resolved.missing,
+              beforeStop: (workspace) => {
+                if (workspace === resolved.dir) return;
+                if (ctx.busyWorkspaces.has(workspace))
+                  throw new StimError({
+                    code: 'STIM_ACTION_BUSY',
+                    message: `An action is already running in ${workspace}.`,
+                  });
+                ctx.busyWorkspaces.add(workspace);
+                admittedCwd = workspace;
+                record.workspace = clip(workspace);
+              },
+            })
+          : reloadAction(resolved.dir, ctx.options.env, ctx.actionLimits, {
+              platform: action.platform,
+              beforeReload: (workspace) => {
+                if (workspace === resolved.dir) return;
+                if (ctx.busyWorkspaces.has(workspace))
+                  throw new StimError({
+                    code: 'STIM_ACTION_BUSY',
+                    message: `An action is already running in ${workspace}.`,
+                  });
+                ctx.busyWorkspaces.add(workspace);
+                admittedCwd = workspace;
+                record.workspace = clip(workspace);
+              },
+            });
   } catch (cause) {
     return refuseAction('action-failed', `stim ${action.action} could not start (${(cause as Error).message}).`);
   }

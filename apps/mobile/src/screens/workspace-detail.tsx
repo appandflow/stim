@@ -14,6 +14,7 @@ import {
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { ActionToast, type Toast } from '@/components/action-toast';
+import { Button } from '@/components/button';
 import { ConnectionBanner } from '@/components/connection-banner';
 import { DeviceTile, WarmingPlaceholder } from '@/components/device-tile';
 import { EmptyState } from '@/components/empty-state';
@@ -23,6 +24,13 @@ import { SectionHeader } from '@/components/list';
 import { ScrollView } from '@/components/lists';
 import { explainReadOnly, readOnlyReason } from '@/components/read-only';
 import { RemoteTile } from '@/components/remote-tile';
+import {
+  ServicesCard,
+  servicesBulkActions,
+  servicesChanged,
+  type ServicesActionName,
+  type ServiceTransition,
+} from '@/components/services-card';
 import { Text } from '@/components/text';
 import {
   BuildCard,
@@ -274,6 +282,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
   const inCheckout = item?.inCheckout ?? null;
   const actions = useAction(path);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [serviceTransitions, setServiceTransitions] = useState<Record<string, ServiceTransition>>({});
   const [bannerHeight, setBannerHeight] = useState(0);
   const dismissToast = useCallback(() => setToast(null), []);
   useAnnounce(toast?.message);
@@ -389,6 +398,16 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
         ? { kind: 'success', message: action === 'stop' ? t`Stopped ${title}` : reloadMessage(platform, true) }
         : { kind: 'error', message: error },
     );
+  };
+
+  const runServices = async (action: ServicesActionName, service?: string) => {
+    if (actions.pending !== null) return;
+    const names = service ? [service] : servicesChanged(action, env?.services ?? []);
+    const transition: ServiceTransition = action === 'services-start' ? 'starting' : 'stopping';
+    setServiceTransitions(Object.fromEntries(names.map((name) => [name, transition])));
+    const error = await actions.run(action, service ? { service } : {});
+    setServiceTransitions({});
+    if (error !== null) setToast({ kind: 'error', message: error });
   };
 
   const choose = (title: string, buttons: { text: string; onPress: () => void; style?: 'destructive' }[]) => {
@@ -648,6 +667,9 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
   const health = metroHealth(env);
   const reportsBundles = status?.environments.some((e) => e.metro?.bundle) ?? false;
   const tests = env.tests ?? [];
+  const services = env.services ?? [];
+  const controlsServices =
+    actions.available?.includes('services-start') === true && actions.available.includes('services-stop');
   const buildTarget = build
     ? devices.find((d) => d.platform === build.platform && d.slot === build.slot && !d.physical)
     : undefined;
@@ -737,6 +759,34 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
                 {tildeHome(warning, home)}
               </Text>
             ))}
+            {services.length ? (
+              <>
+                <SectionHeader
+                  title={t`Services`}
+                  action={
+                    controlsServices && services.length > 1 ? (
+                      <View style={styles.headerActions}>
+                        {servicesBulkActions(services).map((action) => (
+                          <Button
+                            key={action}
+                            title={action === 'services-start' ? t`Start All` : t`Stop All`}
+                            variant="plain"
+                            size="small"
+                            disabled={actions.pending !== null}
+                            onPress={() => void runServices(action)}
+                          />
+                        ))}
+                      </View>
+                    ) : undefined
+                  }
+                />
+                <ServicesCard
+                  services={services}
+                  transitions={serviceTransitions}
+                  onRun={controlsServices ? (action, service) => void runServices(action, service) : null}
+                />
+              </>
+            ) : null}
             {tests.length ? (
               <>
                 <SectionHeader title={t`Tests`} />
@@ -764,7 +814,11 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
               </View>
             ) : null}
             {devices.length === 0 && stage.kind === 'warming' ? <WarmingPlaceholder subtitle={stage.subtitle} /> : null}
-            {devices.length === 0 && !env.remoteDevices?.length && stage.kind !== 'warming' && tests.length === 0 ? (
+            {devices.length === 0 &&
+            !env.remoteDevices?.length &&
+            stage.kind !== 'warming' &&
+            tests.length === 0 &&
+            services.length === 0 ? (
               <Text variant="footnote" tone="secondary" style={styles.none}>
                 {stage.kind === 'stopped'
                   ? t`Nothing is running. Ask your agent to run the app.`
@@ -981,6 +1035,7 @@ const styles = StyleSheet.create((theme) => ({
   container: { padding: theme.space.xl, gap: theme.space.lg, paddingBottom: 40 },
   deviceGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: theme.space.lg },
   device: { width: '100%', maxWidth: 640 },
+  headerActions: { flexDirection: 'row', gap: theme.space.sm },
   warning: {
     padding: theme.space.md,
     borderRadius: theme.radius.control,

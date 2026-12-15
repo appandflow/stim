@@ -546,20 +546,31 @@ export async function serviceRunning(
   return !ports.length || (await listening(ports, isFree)).length > 0;
 }
 
-/** Sets what `stim status` shows of the services recorded in a workspace state; it starts nothing and reads one TCP table. */
-export async function applyServiceStatuses(target: EnvironmentState, state: WorkspaceState | null): Promise<void> {
-  const records = Object.entries(readServiceRecords(state));
-  if (!records.length) return;
+/** Sets the status `services` from the declared services, in declaration order, then the other recorded ones. */
+export async function applyServiceStatuses(
+  target: EnvironmentState,
+  state: WorkspaceState | null,
+  declared: readonly Pick<ServiceDefinition, 'name' | 'dependsOn'>[],
+): Promise<void> {
+  const records = readServiceRecords(state);
+  const names = [...new Set([...declared.map((definition) => definition.name), ...Object.keys(records)])];
+  if (!names.length) return;
   const isFree = createPortProbe();
   const out: NonNullable<EnvironmentState['services']> = [];
-  for (const [name, record] of records)
+  for (const name of names) {
+    const record = records[name];
+    const definition = declared.find((each) => each.name === name);
+    const dependsOn = record?.dependsOn ?? definition?.dependsOn ?? [];
     out.push({
       name,
-      running: await serviceRunning(record, isFree),
-      ports: record.ports,
-      stoppedBy: record.state === 'stopped' ? (record.stoppedBy ?? null) : null,
-      ...(record.teardownFailure ? { teardownFailure: record.teardownFailure } : {}),
+      running: record ? await serviceRunning(record, isFree) : false,
+      ports: record?.ports ?? {},
+      stoppedBy: record?.state === 'stopped' ? (record.stoppedBy ?? null) : null,
+      ...(dependsOn.length ? { dependsOn } : {}),
+      ...(definition ? {} : { undeclared: true as const }),
+      ...(record?.teardownFailure ? { teardownFailure: record.teardownFailure } : {}),
     });
+  }
   target.services = out;
 }
 

@@ -137,7 +137,7 @@ import {
   withWebFacts,
 } from './status.ts';
 import { readWebPage, readWebRecord, webFacts, type WebFacts } from './web/state.ts';
-import { applyServiceStatuses } from './services.ts';
+import { applyServiceStatuses, declaredServicesFrom, ServiceError } from './services.ts';
 import { attributeMachineUsage, type WorkspaceProcessRoots } from './machine-usage.ts';
 import { metroBundleState } from './metro-bundle.ts';
 import { applyStatusMeasures } from './status-measures.ts';
@@ -333,6 +333,16 @@ export function readStatus({
 }
 
 /** The idle and dormant stages the daemon recorded, each while no Stim command has run in the workspace since. */
+function declaredServicesOrNone(settings: unknown, state: EnvironmentState): ReturnType<typeof declaredServicesFrom> {
+  try {
+    return declaredServicesFrom(settings);
+  } catch (error) {
+    if (!(error instanceof ServiceError)) throw error;
+    state.warnings.push(error.message);
+    return [];
+  }
+}
+
 function applyStages(state: EnvironmentState, saved: WorkspaceState | null): void {
   const idle = currentStage(saved, readIdleStage(saved));
   if (idle) state.idleStage = idle;
@@ -539,7 +549,13 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     const state = states[states.length - 1];
     if (state) {
       applyCheckout(state, checkouts.get(path), verifiedCheckouts);
-      await applyServiceStatuses(state, saved);
+      const settingsContext = {
+        projectPath: path,
+        gitCommonDir: gitCommonDirOnDisk(path),
+        repoRoot: state.worktree?.path ?? path,
+      };
+      const settings = resolveSettings(settingsContext);
+      await applyServiceStatuses(state, saved, declaredServicesOrNone(settings, state));
       for (const [slot, record] of Object.entries(hostedIosRecords(saved))) {
         if (!parseHostedIosPlacement(record)) state.warnings.push(unreadableHostedIos(slot));
       }
@@ -574,18 +590,8 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
       const phase = workspacePhase(state.live, saved, { now: leaseNow });
       Object.assign(state, builds, missing && phase.phase !== 'live' ? { phase: 'idle', phaseSince: null } : phase, {
         ...(missing ? { pathMissing: true as const } : {}),
-        ...(() => {
-          const context = {
-            projectPath: path,
-            gitCommonDir: gitCommonDirOnDisk(path),
-            repoRoot: state.worktree?.path ?? path,
-          };
-          const settings = resolveSettings(context);
-          return {
-            ...projectRegistry.detectProject(path, { context, settings }),
-            agentDriver: agentDriverState(settings, process.env, path),
-          };
-        })(),
+        ...projectRegistry.detectProject(path, { context: settingsContext, settings }),
+        agentDriver: agentDriverState(settings, process.env, path),
         recording: { enabled: workspaceRecordingEnabled(path, proj, cfg, process.env) },
       });
       if (workspaceHiddenSetting(proj.settings)) state.hidden = true;

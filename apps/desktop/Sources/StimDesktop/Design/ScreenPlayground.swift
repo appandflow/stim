@@ -148,7 +148,9 @@
         view.env =
           ArchivedPage(archive: fixtures.archive, detail: scenario == .empty ? nil : fixtures.archiveDetail, now: fixtureDate)
           .workspace
+        view.env.services = fixtures.environment.services
         view.page = WorktreePage.groups(environments: [view.env])[0]
+        view.fixtureServicesRun = { _, _ in try await Task.sleep(for: .seconds(2)) }
       }
       return view
     }

@@ -2,7 +2,7 @@ import { filterRecords, shiftTimestamps, usageHistory } from './payloads.mjs';
 
 /** @typedef {{ result: unknown } | { error: [string, string] } | { deferred: true }} Outcome */
 
-const ACTIONS = ['reload', 'stop'];
+const ACTIONS = ['reload', 'stop', 'services-start', 'services-stop'];
 const GB = 1e9;
 const HISTORY_INTERVAL_MS = 5000;
 

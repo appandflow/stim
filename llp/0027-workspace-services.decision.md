@@ -268,6 +268,23 @@ services and not a stack an outer shell pointed at. `stim services env` prints
 the values the current settings resolve to, for commands an agent runs itself;
 they match the records unless the settings changed since the start.
 
+## Desktop and the phone show and control services
+
+The status payload lists every service the settings declare, in declaration
+order, then any other service with a record, so Stim Desktop and the phone app
+show a Services section for a workspace that declares one and nothing for one
+that does not. A declared service that never started is not running and has no
+ports. A recorded service the settings no longer declare carries `undeclared`:
+the clients offer Stop while it runs and never Start, since only a declared
+service starts. The header offers Stop All while any service runs and Start
+All while a declared one is stopped, both in a partly started stack. The `action` method's `services-start` and `services-stop` run the same
+transitions as `stim services start|stop`, for one service or all, through the
+engine client in stimd; a control pairing gets them and a read-only one does
+not. A start from a client records stimd's `PATH` and container variables, as
+the caller's. The clients show a service as starting or stopping while their
+own request runs; the payload has no such state. Chosen by the implementing
+agent, at the coordinating session's request (#7349).
+
 ## Follow-ups
 
 Maintainer decision: "Lets keep it simple for now", 2026-11-24 (#6202). Left

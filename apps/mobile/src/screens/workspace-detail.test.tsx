@@ -346,3 +346,83 @@ describe('Workspace test runs', () => {
     expect(screen.getByText('Devices')).toBeTruthy();
   });
 });
+
+describe('Workspace services', () => {
+  const services: NonNullable<EnvironmentState['services']> = [
+    { name: 'db', running: true, ports: { pg: 45122 }, stoppedBy: null },
+    { name: 'api', running: false, ports: {}, stoppedBy: 'idle', dependsOn: ['db'] },
+  ];
+
+  it('lists each declared service with its state and ports, and starts or stops one through the action', async () => {
+    mockActions = {
+      available: ['reload', 'stop', 'services-start', 'services-stop'],
+      pending: null,
+      run: jest.fn(async () => null),
+    };
+    mockEnvironments = [{ ...mobile(), services }];
+    const screen = await render(body());
+    expect(screen.getByText('Services')).toBeTruthy();
+    expect(screen.getByLabelText('db, Running')).toBeTruthy();
+    expect(screen.getByLabelText('api, Stopped while idle')).toBeTruthy();
+    expect(screen.getByText('Starts after db')).toBeTruthy();
+    expect(screen.getByText(':45122')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Start api'));
+    expect(mockActions.run).toHaveBeenCalledWith('services-start', { service: 'api' });
+    await fireEvent.press(screen.getByText('Start All'));
+    expect(mockActions.run).toHaveBeenLastCalledWith('services-start', {});
+    await fireEvent.press(screen.getByText('Stop All'));
+    expect(mockActions.run).toHaveBeenLastCalledWith('services-stop', {});
+  });
+
+  it.each([
+    ['all running', true, false, true],
+    ['all stopped', false, true, false],
+  ])('offers only the bulk action that applies when %s', async (_, running, startAll, stopAll) => {
+    mockActions = {
+      available: ['reload', 'stop', 'services-start', 'services-stop'],
+      pending: null,
+      run: jest.fn(async () => null),
+    };
+    mockEnvironments = [{ ...mobile(), services: services.map((service) => ({ ...service, running })) }];
+    const screen = await render(body());
+    expect(screen.queryByText('Start All') !== null).toBe(startAll);
+    expect(screen.queryByText('Stop All') !== null).toBe(stopAll);
+  });
+
+  it('stops a running service the settings no longer declare and never offers to start a stopped one', async () => {
+    mockActions = {
+      available: ['reload', 'stop', 'services-start', 'services-stop'],
+      pending: null,
+      run: jest.fn(async () => null),
+    };
+    mockEnvironments = [
+      {
+        ...mobile(),
+        services: [
+          { name: 'old', running: true, ports: {}, stoppedBy: null, undeclared: true },
+          { name: 'gone', running: false, ports: {}, stoppedBy: 'command', undeclared: true },
+        ],
+      },
+    ];
+    const screen = await render(body());
+    expect(screen.getByLabelText('Stop old')).toBeTruthy();
+    expect(screen.queryByLabelText('Start gone')).toBeNull();
+    expect(screen.queryByText('Start All')).toBeNull();
+    expect(screen.getByText('Stop All')).toBeTruthy();
+  });
+
+  it('shows state without controls when the Mac does not offer the services actions', async () => {
+    mockActions = { available: ['reload', 'stop'], pending: null, run: jest.fn(async () => null) };
+    mockEnvironments = [{ ...mobile(), services }];
+    const screen = await render(body());
+    expect(screen.getByLabelText('db, Running')).toBeTruthy();
+    expect(screen.queryByLabelText('Stop db')).toBeNull();
+    expect(screen.queryByText('Start All')).toBeNull();
+  });
+
+  it('adds no Services section to a workspace that declares none', async () => {
+    mockEnvironments = [mobile()];
+    const screen = await render(body());
+    expect(screen.queryByText('Services')).toBeNull();
+  });
+});

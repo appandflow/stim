@@ -71,6 +71,7 @@ connection is encrypted.
 | With read access                               | With control added                                 |
 | ---------------------------------------------- | -------------------------------------------------- |
 | Workspace status, builds and logs              | Reload an app and Stop the workspace               |
+| Declared services, their state and ports       | Start and stop workspace services                  |
 | Device screens and replay                      | Tap, swipe, pinch, type and use device buttons     |
 | Changed and untracked text files in workspaces | Paste from the phone and copy the device clipboard |
 

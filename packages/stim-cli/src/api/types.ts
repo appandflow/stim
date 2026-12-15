@@ -403,8 +403,16 @@ export type EngineGcOptions = StimGcOptions & {
   onPart?: (part: GcReportPartial) => void;
 };
 
+/** Starts or stops the workspace's declared services, or the one named, as `stim services start|stop` does. */
+export interface EngineServicesOptions extends StimReadOptions {
+  action: 'start' | 'stop';
+  name?: string;
+}
+
 export interface EngineClient extends Omit<StimClient, 'previewGarbage' | 'run' | 'diagnostics'> {
   gc(options?: EngineGcOptions): Promise<StimGcReport>;
+  /** @internal For stim-server's services actions; not part of the `stim` API and may change in any release. */
+  services(options: EngineServicesOptions): Promise<import('../services.ts').ServiceOutcome[]>;
   run<P extends StimPlatform>(
     options: EngineRunOptions & { platform: P },
   ): Promise<Extract<StimRunResult, { platform: P }>>;
