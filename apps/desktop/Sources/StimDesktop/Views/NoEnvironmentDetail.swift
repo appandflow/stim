@@ -24,7 +24,7 @@ struct NoEnvironmentDetail: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-        .padding(.horizontal, Space.xxl)
+        .padding(.horizontal, PageInset.horizontal)
         .padding(.vertical, Space.md)
       Rectangle().fill(Palette.border).frame(height: 1)
       GeometryReader { geometry in
@@ -33,7 +33,7 @@ struct NoEnvironmentDetail: View {
             NoDeviceArt()
             Text("Stim Hasn't Run Here Yet").font(.stim(.headline))
             Text(
-              "Set up copies dependencies from \(projectName.map { $0 + "'s " } ?? "")main checkout, then runs the app with its own dev server and simulator."
+              "Stim copies dependencies from \(projectName.map { $0 + "'s " } ?? "")main checkout, then runs the app with its own dev server and simulator."
             )
             .font(.stim(.body)).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
             if apps.count > 1 {
@@ -44,7 +44,7 @@ struct NoEnvironmentDetail: View {
               }
               .pickerStyle(.menu)
             }
-            HStack(spacing: Space.sm) {
+            FlowLayout(spacing: Space.sm, lineSpacing: Space.md, centered: true) {
               ForEach(Array(app.platforms.enumerated()), id: \.element) { index, platform in
                 Button("Run on \(platformName(platform))") {
                   actions.run(
