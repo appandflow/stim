@@ -322,10 +322,13 @@ function unlaunchedRefusal(
 ): ReloadFailure {
   const connected = metroPort ? ` and no app is connected to this workspace's Metro on port ${metroPort}` : '';
   if (remote) {
-    const run = `stim ${platform ?? remote.platform ?? 'ios'} --remote ${remote.backend ?? 'eas'}`;
+    const backend = remote.backend ?? 'eas';
+    const label = backend === 'devicerouter' ? 'DeviceRouter' : 'EAS Simulator';
+    const sessionArticle = backend === 'devicerouter' ? 'a DeviceRouter' : 'an EAS';
+    const run = `stim ${platform ?? remote.platform ?? 'ios'} --remote ${backend}`;
     return failure(
       'STIM_RELOAD_STOPPED',
-      `This workspace's remote device is EAS Simulator session ${remote.sessionId}, and no app is connected to this workspace's Metro${metroPort ? ` on port ${metroPort}` : ''}. An app in an EAS session may not open Metro's websocket through the tunnel, so Stim cannot reload it.`,
+      `This workspace's remote device is ${label} session ${remote.sessionId}, and no app is connected to this workspace's Metro${metroPort ? ` on port ${metroPort}` : ''}. An app in ${sessionArticle} session may not open Metro's websocket through the tunnel, so Stim cannot reload it.`,
       `Run \`${run}\` to relaunch the app on the session; that restarts the app and loses in-memory state.`,
     );
   }
@@ -413,7 +416,9 @@ async function reloadUnrecorded(
     facts: {
       platform: target,
       deviceId: `metro:${port}`,
-      deviceName: session ? `EAS Simulator session ${session.sessionId}` : 'devices connected to Metro',
+      deviceName: session
+        ? `${session.backend === 'devicerouter' ? 'DeviceRouter' : 'EAS Simulator'} session ${session.sessionId}`
+        : 'devices connected to Metro',
       appId: null,
       metroPort: port,
       strategy: reloaded.broadcast ? 'metro-broadcast' : 'metro-websocket',

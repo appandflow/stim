@@ -44,6 +44,8 @@ export interface WorkspaceDevice {
   agent?: HostedAgentAccess;
   /** EAS Simulator remote config path (`kind === 'eas'` only). */
   remoteConfig?: string | null;
+  /** Recorded AGENT_DEVICE_STATE_DIR active when a DeviceRouter booking was created (null = default ~/.agent-device). */
+  stateDir?: string | null;
   sessionId?: string;
   /** The owned Chrome's DevTools port, while the page is live. */
   cdpPort?: number;
@@ -134,7 +136,7 @@ export function workspaceDevices(
     }
   }
   const remote = parseRemoteSession(state);
-  if (remote?.platform) {
+  if (remote?.platform && !remote.pending) {
     const index = devices.findIndex((device) => device.platform === remote.platform && device.slot === 'default');
     if (index !== -1) devices.splice(index, 1);
     if (remote.backend === 'devicerouter') {
@@ -145,6 +147,7 @@ export function workspaceDevices(
         id: null,
         name: remote.vendor ? `DeviceRouter (${remote.vendor})` : 'DeviceRouter',
         sessionId: remote.sessionId,
+        stateDir: remote.stateDir ?? null,
         ...(remote.sessionName ? { session: remote.sessionName } : {}),
       });
     } else {

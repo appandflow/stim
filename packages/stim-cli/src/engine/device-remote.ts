@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
+import { withWorkspaceStateLockAsync, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -36,10 +36,12 @@ import {
   connectCloudArgs,
   deviceRouterSessionName,
   disconnectCloudArgs,
+  formatMaxUsd,
   MIN_DEVICEROUTER_AGENT_DEVICE_VERSION,
   parseAuthStatus,
   parseConnectCloudOutput,
   parseDisconnectCloudOutput,
+  pendingDeviceRouterSessionId,
   routerAcceptAlertArgs,
   routerInstallArgs,
   routerOpenArgs,
@@ -191,6 +193,7 @@ export interface RemoteContext {
   platform?: 'ios' | 'android';
   maxDurationMinutes?: number | null;
   maxUsd?: number | null;
+  stateDir?: string | null;
   deviceType?: string | null;
   publicMetroUrl?: string | null;
   tunnelMode?: TunnelMode;
@@ -235,24 +238,56 @@ function writeProfile(ctx: RemoteContext, daemon: RemoteDaemon): string {
   return path;
 }
 
+function routerEnvOptions(
+  cwd: string,
+  stateDir: string | null | undefined,
+  timeoutMs: number,
+): {
+  cwd: string;
+  env?: Record<string, string>;
+  omitEnv: readonly string[];
+  timeoutMs: number;
+  killSignal: 'SIGKILL';
+} {
+  if (stateDir) {
+    return {
+      cwd,
+      env: { AGENT_DEVICE_STATE_DIR: stateDir },
+      omitEnv: PROXY_CREDENTIAL_ENV,
+      timeoutMs,
+      killSignal: 'SIGKILL',
+    };
+  }
+  return {
+    cwd,
+    omitEnv: [...PROXY_CREDENTIAL_ENV, 'AGENT_DEVICE_STATE_DIR'],
+    timeoutMs,
+    killSignal: 'SIGKILL',
+  };
+}
+
+function deviceRouterManualDisconnect(sessionName: string, stateDir: string | null | undefined): string {
+  const prefix = stateDir ? `AGENT_DEVICE_STATE_DIR=${JSON.stringify(stateDir)} ` : '';
+  return `Run \`${prefix}agent-device disconnect --session ${sessionName} --shutdown\`.`;
+}
+
 async function disconnectDeviceRouter(
   ctx: Pick<RemoteContext, 'root' | 'agentDeviceBin' | 'agentDeviceArgs' | 'operation'>,
   sessionName: string,
-  cwd = ctx.root,
+  {
+    cwd = ctx.root,
+    stateDir = null,
+    verifiedExpired = false,
+  }: { cwd?: string; stateDir?: string | null; verifiedExpired?: boolean } = {},
 ): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
-  const manual = `Run \`agent-device disconnect --session ${sessionName} --shutdown\`.`;
+  const manual = deviceRouterManualDisconnect(sessionName, stateDir);
   let stdout: string;
   try {
     stdout = await remoteCommand(
       ctx,
       ctx.agentDeviceBin,
       disconnectCloudArgs(sessionName),
-      {
-        cwd,
-        omitEnv: PROXY_CREDENTIAL_ENV,
-        timeoutMs: AGENT_DEVICE_TIMEOUT_MS,
-        killSignal: 'SIGKILL',
-      },
+      routerEnvOptions(cwd, stateDir, AGENT_DEVICE_TIMEOUT_MS),
       true,
     );
   } catch (err) {
@@ -268,6 +303,12 @@ async function disconnectDeviceRouter(
       reason: `Could not confirm DeviceRouter disconnect for session ${sessionName} (${verified.reason}). The session may bill until its cap; ${manual}`,
     };
   }
+  if (!verified.released && !verifiedExpired) {
+    return {
+      status: 'failed',
+      reason: `agent-device found no local cloud connection for session ${sessionName}, so broker release could not be confirmed before its cap expires. ${manual}`,
+    };
+  }
   return { status: 'torn-down' };
 }
 
@@ -275,25 +316,15 @@ function deviceRouterDeps(ctx: RemoteContext) {
   let active: {
     id: string;
     sessionName: string;
+    stateDir: string | null;
     vendor: string | null;
     deadlineAt: string | null;
   } | null = null;
   let created: string | null = null;
   const platform = ctx.platform ?? 'ios';
 
-  const routerExecOptions = (
-    timeoutMs: number,
-  ): {
-    cwd: string;
-    omitEnv: readonly string[];
-    timeoutMs: number;
-    killSignal: 'SIGKILL';
-  } => ({
-    cwd: ctx.root,
-    omitEnv: PROXY_CREDENTIAL_ENV,
-    timeoutMs,
-    killSignal: 'SIGKILL',
-  });
+  const activeExecOptions = (timeoutMs: number) =>
+    routerEnvOptions(ctx.root, active ? active.stateDir : (ctx.stateDir ?? null), timeoutMs);
 
   return {
     checkCapacity: async () => null,
@@ -329,7 +360,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
           remedy: 'Run `stim stop` for this workspace before selecting a different remote platform.',
         };
       }
-      if (recorded && ctx.deviceType && recorded.deviceType !== ctx.deviceType) {
+      if (recorded && !recorded.pending && ctx.deviceType && recorded.deviceType !== ctx.deviceType) {
         return {
           failed: true,
           code: 'STIM_REMOTE_DEVICE_MISMATCH',
@@ -337,16 +368,25 @@ function deviceRouterDeps(ctx: RemoteContext) {
           remedy: `Run \`stim stop\` to end that session, then run \`stim ${platform} --remote devicerouter --device-type "${ctx.deviceType}"\` again.`,
         };
       }
-      if (recorded && remoteSessionExpired(recorded, Date.now())) {
+      const recordedExpired = Boolean(recorded && remoteSessionExpired(recorded, Date.now()));
+      if (recorded && (recorded.pending || recordedExpired)) {
         const staleSession = recorded.sessionName ?? ctx.sessionName;
-        note(`Recorded DeviceRouter session ${recorded.sessionId} expired; disconnecting before replacement.`);
-        const cleanup = await disconnectDeviceRouter(ctx, staleSession);
+        const staleStateDir = recorded.stateDir ?? null;
+        note(
+          recorded.pending
+            ? `Unconfirmed DeviceRouter booking ${staleSession} found; disconnecting before booking a new session.`
+            : `Recorded DeviceRouter session ${recorded.sessionId} expired; disconnecting before replacement.`,
+        );
+        const cleanup = await disconnectDeviceRouter(ctx, staleSession, {
+          stateDir: staleStateDir,
+          verifiedExpired: recordedExpired,
+        });
         if (cleanup.status === 'failed') {
           return {
             failed: true,
             code: 'STIM_REMOTE_SESSION_CLEANUP',
             reason: cleanup.reason ?? `Could not confirm disconnect of DeviceRouter session ${recorded.sessionId}.`,
-            remedy: `Run \`agent-device disconnect --session ${staleSession} --shutdown\`, then retry.`,
+            remedy: deviceRouterManualDisconnect(staleSession, staleStateDir),
           };
         }
         const staleId = recorded.sessionId;
@@ -355,12 +395,39 @@ function deviceRouterDeps(ctx: RemoteContext) {
       }
 
       const sessionName = recorded?.sessionName ?? ctx.sessionName;
+      const effectiveStateDir = recorded ? (recorded.stateDir ?? null) : (ctx.stateDir ?? null);
       const maxMinutes = ctx.maxDurationMinutes ?? 15;
       const maxUsd = ctx.maxUsd ?? 1;
+      const pendingId = pendingDeviceRouterSessionId(sessionName);
+      if (!recorded) {
+        const startedAt = new Date().toISOString();
+        const pendingExpiresAt = new Date(Date.now() + maxMinutes * 60_000 + SESSION_END_MARGIN_MS).toISOString();
+        await withWorkspaceStateLockAsync(ctx.root, () =>
+          writeWorkspaceState(ctx.root, {
+            remoteDevice: {
+              backend: 'devicerouter',
+              platform,
+              sessionId: pendingId,
+              sessionName,
+              ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
+              pending: true,
+              startedAt,
+              expiresAt: pendingExpiresAt,
+              ...(ctx.deviceType ? { deviceType: ctx.deviceType } : {}),
+            },
+          }),
+        );
+      }
+      const clearPending = async () => {
+        if (recorded) return;
+        try {
+          await withWorkspaceStateLockAsync(ctx.root, () => clearRemoteSession(ctx.root, pendingId));
+        } catch {}
+      };
       note(
         recorded
           ? `Revalidating DeviceRouter session ${recorded.sessionId}.`
-          : `Booking DeviceRouter ${platform} session ${sessionName} (cap: ${maxMinutes}m, $${maxUsd.toFixed(2)}).`,
+          : `Booking DeviceRouter ${platform} session ${sessionName} (cap: ${maxMinutes}m, $${formatMaxUsd(maxUsd)}).`,
       );
       let stdout: string;
       try {
@@ -374,7 +441,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
             maxUsd,
             deviceType: ctx.deviceType ?? null,
           }),
-          routerExecOptions(DEVICEROUTER_CONNECT_TIMEOUT_MS),
+          routerEnvOptions(ctx.root, effectiveStateDir, DEVICEROUTER_CONNECT_TIMEOUT_MS),
         );
       } catch (err) {
         const cancelled = Boolean(
@@ -394,8 +461,9 @@ function deviceRouterDeps(ctx: RemoteContext) {
         const needsCleanup =
           cancelled || timedOut || Boolean(parsedError && !parsedError.ok && parsedError.cleanupUnconfirmed);
         if (needsCleanup) {
-          const cleaned = await disconnectDeviceRouter(ctx, sessionName);
+          const cleaned = await disconnectDeviceRouter(ctx, sessionName, { stateDir: effectiveStateDir });
           if (cleaned.status === 'torn-down') {
+            await clearPending();
             return {
               failed: true,
               code: cancelled ? 'STIM_CANCELLED' : REMOTE_SESSION_ERROR,
@@ -406,9 +474,10 @@ function deviceRouterDeps(ctx: RemoteContext) {
             failed: true,
             code: 'STIM_REMOTE_SESSION_CLEANUP',
             reason: `${detail}. ${cleaned.reason ?? ''}`.trim(),
-            remedy: `Run \`agent-device disconnect --session ${sessionName} --shutdown\`.`,
+            remedy: `${deviceRouterManualDisconnect(sessionName, effectiveStateDir)} Or run \`stim stop\` to retry teardown.`,
           };
         }
+        await clearPending();
         return {
           failed: true,
           code:
@@ -425,16 +494,17 @@ function deviceRouterDeps(ctx: RemoteContext) {
       const parsed = parseConnectCloudOutput(stdout, sessionName);
       if (!parsed.ok) {
         if (parsed.cleanupUnconfirmed) {
-          const cleaned = await disconnectDeviceRouter(ctx, sessionName);
+          const cleaned = await disconnectDeviceRouter(ctx, sessionName, { stateDir: effectiveStateDir });
           if (cleaned.status === 'failed') {
             return {
               failed: true,
               code: 'STIM_REMOTE_SESSION_CLEANUP',
               reason: `${parsed.message} ${cleaned.reason ?? ''}`.trim(),
-              remedy: `Run \`agent-device disconnect --session ${sessionName} --shutdown\`.`,
+              remedy: `${deviceRouterManualDisconnect(sessionName, effectiveStateDir)} Or run \`stim stop\` to retry teardown.`,
             };
           }
         }
+        await clearPending();
         return {
           failed: true,
           code: parsed.code === 'UNAUTHORIZED' ? 'STIM_REMOTE_DEVICEROUTER_UNAVAILABLE' : REMOTE_SESSION_ERROR,
@@ -446,6 +516,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
       active = {
         id: parsed.sessionId,
         sessionName: parsed.sessionName,
+        stateDir: effectiveStateDir,
         vendor: parsed.vendor,
         deadlineAt: parsed.deadlineAt,
       };
@@ -469,7 +540,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
           ctx,
           ctx.agentDeviceBin,
           routerInstallArgs(active.sessionName, artifactPath),
-          routerExecOptions(AGENT_DEVICE_INSTALL_TIMEOUT_MS),
+          activeExecOptions(AGENT_DEVICE_INSTALL_TIMEOUT_MS),
         );
         return { ok: true, appPath: artifactPath };
       } catch (err) {
@@ -497,7 +568,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
             ctx,
             ctx.agentDeviceBin,
             routerOpenArgs(active.sessionName, appId, null, null),
-            routerExecOptions(AGENT_DEVICE_TIMEOUT_MS),
+            activeExecOptions(AGENT_DEVICE_TIMEOUT_MS),
           );
           return { ok: true, mode: 'launch' };
         } catch (err) {
@@ -519,7 +590,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
           ctx,
           ctx.agentDeviceBin,
           routerOpenArgs(active.sessionName, appId, url, metroHintFrom(origin.origin)),
-          routerExecOptions(AGENT_DEVICE_TIMEOUT_MS),
+          activeExecOptions(AGENT_DEVICE_TIMEOUT_MS),
         );
         if (url) {
           try {
@@ -527,7 +598,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
               ctx,
               ctx.agentDeviceBin,
               routerAcceptAlertArgs(active.sessionName),
-              routerExecOptions(AGENT_DEVICE_TIMEOUT_MS),
+              activeExecOptions(AGENT_DEVICE_TIMEOUT_MS),
             );
           } catch {}
         }
@@ -543,7 +614,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
       if (!created || !active) return { ok: true, sessionId: null };
       const id = created;
       const sessionName = active.sessionName;
-      const stopped = await disconnectDeviceRouter(ctx, sessionName);
+      const stopped = await disconnectDeviceRouter(ctx, sessionName, { stateDir: active.stateDir });
       if (stopped.status === 'torn-down') {
         active = null;
         created = null;
@@ -553,7 +624,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
         failed: true,
         code: 'STIM_REMOTE_SESSION_CLEANUP',
         reason: stopped.reason ?? `Could not confirm disconnect of DeviceRouter session ${id}.`,
-        remedy: `Run \`agent-device disconnect --session ${sessionName} --shutdown\`.`,
+        remedy: deviceRouterManualDisconnect(sessionName, active.stateDir),
         sessionId: id,
       };
     },
@@ -963,10 +1034,12 @@ export async function resolveRemoteContext({
     args: string[],
     root: string,
     operation?: StimContext,
+    stateDir?: string | null,
   ) => AuthStatusResult | Promise<AuthStatusResult>;
   operation?: StimContext;
   maxDurationMinutes?: number | null;
   maxUsd?: number | null;
+  stateDir?: string | null;
   deviceType?: string | null;
 }): Promise<{ ctx: RemoteContext } | { failed: string; remedy: string; code?: string }> {
   let reason: string | undefined;
@@ -1022,7 +1095,13 @@ export async function resolveRemoteContext({
         code: 'STIM_REMOTE_DEVICEROUTER_UNAVAILABLE',
       };
     }
-    const auth = await checkDeviceRouterAuth(agentDevice.command, agentDevice.args, root, operation);
+    const auth = await checkDeviceRouterAuth(
+      agentDevice.command,
+      agentDevice.args,
+      root,
+      operation,
+      env.AGENT_DEVICE_STATE_DIR?.trim() || null,
+    );
     if (!auth.ok || !auth.authenticated) {
       return {
         failed: !auth.ok
@@ -1135,6 +1214,7 @@ export async function resolveRemoteContext({
       operation,
       maxDurationMinutes: sessionMaxMinutes,
       maxUsd: sessionMaxUsd,
+      stateDir: backend === 'devicerouter' ? env.AGENT_DEVICE_STATE_DIR?.trim() || null : null,
       deviceType: backend === 'eas' || backend === 'devicerouter' ? deviceType : null,
       publicMetroUrl: null,
       existingDaemon,
@@ -1165,13 +1245,14 @@ async function readDeviceRouterAuthStatusAsync(
   args: string[],
   root: string,
   operation?: StimContext,
+  stateDir: string | null = null,
 ): Promise<AuthStatusResult> {
   try {
     const stdout = await remoteCommand(
       { operation, agentDeviceBin: bin, agentDeviceArgs: args },
       bin,
       authStatusArgs(),
-      { cwd: root, omitEnv: PROXY_CREDENTIAL_ENV, timeoutMs: 15_000, killSignal: 'SIGKILL' },
+      routerEnvOptions(root, stateDir, 15_000),
     );
     return parseAuthStatus(stdout);
   } catch (err) {
@@ -1323,6 +1404,7 @@ async function bootOwned<T extends BootResult>({
   webPreviewUrl = () => null,
   sessionVendor = () => null,
   sessionExpiresAt = () => null,
+  sessionStateDir = null,
   activeSessionName = () => sessionName,
   writeState,
   register = () => {},
@@ -1347,6 +1429,7 @@ async function bootOwned<T extends BootResult>({
   webPreviewUrl?: () => string | null;
   sessionVendor?: () => string | null;
   sessionExpiresAt?: () => string | null;
+  sessionStateDir?: string | null;
   activeSessionName?: () => string;
   writeState: (root: string, patch: Record<string, unknown>) => unknown;
   register?: () => unknown;
@@ -1381,6 +1464,7 @@ async function bootOwned<T extends BootResult>({
                 platform,
                 sessionId,
                 sessionName: resolvedSessionName,
+                ...(sessionStateDir ? { stateDir: sessionStateDir } : {}),
                 startedAt,
                 ...(vendor ? { vendor } : {}),
                 ...(deviceType ? { deviceType } : {}),
@@ -1391,6 +1475,11 @@ async function bootOwned<T extends BootResult>({
           } catch (err) {
             const cleanup = await abandonCreatedSession();
             if (cleanup.ok) {
+              try {
+                await withWorkspaceStateLockAsync(root, () =>
+                  clearRemoteSession(root, pendingDeviceRouterSessionId(resolvedSessionName)),
+                );
+              } catch {}
               return {
                 failed: true,
                 code: 'STIM_REMOTE_SESSION_STATE',
@@ -1710,10 +1799,12 @@ export async function endRecordedSession({
   const record = readRemoteSession(root);
   if (record?.sessionId === sessionId && record.backend === 'devicerouter') {
     const sessionName = record.sessionName ?? deviceRouterSessionName(root, record.platform ?? 'ios');
+    const stateDir = record.stateDir ?? null;
+    const verifiedExpired = remoteSessionExpired(record, Date.now());
     if (!agentDevice) {
       return {
         status: 'failed',
-        reason: `No agent-device binary to disconnect DeviceRouter session ${sessionId}; it may keep billing until its cap. Run \`agent-device disconnect --session ${sessionName} --shutdown\`.`,
+        reason: `No agent-device binary to disconnect DeviceRouter session ${sessionId}; it may keep billing until its cap. ${deviceRouterManualDisconnect(sessionName, stateDir)}`,
       };
     }
     return withRemoteSessionLock(
@@ -1727,7 +1818,11 @@ export async function endRecordedSession({
             operation,
           },
           sessionName,
-          existsSync(root) ? root : tmpdir(),
+          {
+            cwd: existsSync(root) ? root : tmpdir(),
+            stateDir,
+            verifiedExpired,
+          },
         ),
       { declareSpawnsFor: operation },
     );
@@ -1909,6 +2004,14 @@ export async function ensureMetroReachable({
   let gate = false;
   let managed = false;
   if ('origin' in plan) {
+    if (!plan.gate && ctx.backend === 'devicerouter') {
+      return {
+        failed: `metro.tunnel is "off" and no metro.publicUrl is set, so a DeviceRouter device cannot reach ${plan.origin}.`,
+        remedy:
+          'Set metro.tunnel to "auto", "cloudflared", "ngrok", or "expo", set metro.publicUrl to a reachable URL, or run a self-contained --release build.',
+        code: REMOTE_METRO_ERROR,
+      };
+    }
     resolvedUrl = plan.origin;
     gate = plan.gate;
   } else if ('expoTunnel' in plan) {

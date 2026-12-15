@@ -37,21 +37,31 @@ interactive OAuth browser flow.
 
 Stim leaves `AGENT_DEVICE_STATE_DIR` untouched for `devicerouter` runs so the user's
 `agent-device auth login` session and installed `@agent-device/router` plugins remain
-reachable. Per-workspace isolation is enforced by pinning every command (`connect`,
-`install`, `open`, `alert`, `disconnect`, and `stim agent-device`) to a deterministic
-per-workspace, per-platform session name `stim-dr-<workspaceId>-<platform>`.
+reachable, and records the active `stateDir` (or `null` for the default directory) on
+the workspace's `remoteDevice` state so subsequent `stim agent-device` and `stim stop`
+calls always target the same store. Per-workspace isolation is enforced by pinning every
+command (`connect`, `install`, `open`, `alert`, `disconnect`, and `stim agent-device`)
+to a deterministic per-workspace, per-platform session name
+`stim-dr-<workspaceId>-<platform>`. Before dispatching `stim agent-device`, Stim verifies
+via `agent-device connection status --session <name> --json` that a live cloud binding
+matching the recorded `cloudSessionId` is active so a manually disconnected session can
+never fall through to a local simulator or emulator.
 
-Teardown on `stim stop` and `stim worktree remove` runs
-`agent-device disconnect --session <name> --shutdown --json` and never passes `--forget`
-automatically: if broker release is unconfirmed, Stim keeps the `remoteDevice` state
-record so the user can retry `stim stop` or disconnect manually. DeviceRouter sessions do
-not write to the EAS machine ledger and are ignored by EAS session GC sweeps.
+Before calling `connect cloud` for a new booking, Stim writes a `pending: true`
+`remoteDevice` record so an interrupted booking whose rollback cannot confirm release
+remains visible to `stim stop` and `stim worktree remove`. Teardown runs
+`agent-device disconnect --session <name> --shutdown --json` under the recorded
+`stateDir`, never passes `--forget` automatically, and clears workspace state only when
+`agent-device` confirms `released: true` or the recorded booking deadline has already
+passed. DeviceRouter sessions do not write to the EAS machine ledger and are ignored by
+EAS session GC sweeps.
 
 ## Metro reachability and self-contained builds
 
 Development builds that need Metro reuse Stim's managed public tunnel gate
-(`ensureMetroReachable`) and refuse `metro.tunnel=tailscale`, since DeviceRouter cloud
-devices are not on the user's tailnet. Self-contained builds (`--release`,
+(`ensureMetroReachable`) and refuse both `metro.tunnel=tailscale` and
+`metro.tunnel=off` without `metro.publicUrl`, since DeviceRouter cloud devices cannot
+reach either the user's tailnet or `localhost`. Self-contained builds (`--release`,
 `metroPort === null`) skip Metro reachability and launch directly.
 
 ## Code

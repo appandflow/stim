@@ -1474,6 +1474,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               webPreviewUrl: managed.device.webPreviewUrl,
               sessionVendor: managed.device.sessionVendor,
               sessionExpiresAt: managed.device.sessionExpiresAt,
+              sessionStateDir: managed.device.ctx.stateDir ?? null,
               activeSessionName: managed.device.activeSessionName,
               writeState,
               register: registerProject,

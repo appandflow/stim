@@ -22,6 +22,8 @@ export interface AgentDeviceWorkspaceDevice {
   agent?: { driver: 'none'; setting: 'hosting.agentDriver' } | { driver: string; drivers?: string[]; command: string };
   /** EAS Simulator remote config path (`kind === 'eas'` only). */
   remoteConfig?: string | null;
+  /** Recorded AGENT_DEVICE_STATE_DIR active when a DeviceRouter booking was created (null = default ~/.agent-device). */
+  stateDir?: string | null;
   sessionId?: string;
   cdpPort?: number;
 }
@@ -890,6 +892,13 @@ export function localAgentDeviceArgs(
         `Run \`stim ${device.platform} --remote devicerouter\` to reconnect.`,
       );
     }
+    if (sessionless) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `stim agent-device ${plan.command} is not supported on a DeviceRouter session because DeviceRouter routes commands by --session.`,
+        'Use a session-scoped command such as snapshot, press, fill, open, or screenshot.',
+      );
+    }
     const routed = plan.args.find((arg) =>
       ISOLATED_DAEMON_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
     );
@@ -908,7 +917,7 @@ export function localAgentDeviceArgs(
       );
     }
     return {
-      args: [...plan.args, ...(sessionless ? [] : ['--session', device.session])],
+      args: [...plan.args, '--session', device.session],
       session: null,
     };
   }

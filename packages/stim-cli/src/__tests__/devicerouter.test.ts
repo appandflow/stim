@@ -9,9 +9,12 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import {
   deviceRouterSessionName,
   agentDeviceRouterSupport,
+  formatMaxUsd,
   parseAuthStatus,
   parseConnectCloudOutput,
+  parseConnectionStatus,
   parseDisconnectCloudOutput,
+  pendingDeviceRouterSessionId,
 } from '../engine/devicerouter.ts';
 import {
   endRecordedSession,
@@ -75,11 +78,33 @@ test('version and JSON parsers enforce DeviceRouter contracts', () => {
     source: 'cli-session',
     reason: 'agent-device CLI session is expired',
   });
+  expect(formatMaxUsd(1)).toBe('1.00');
+  expect(formatMaxUsd(0.5)).toBe('0.50');
+  expect(formatMaxUsd(1.006)).toBe('1.006');
+  expect(formatMaxUsd(0.123456)).toBe('0.123456');
+  expect(formatMaxUsd(1.0000009)).toBe('1.00');
+  expect(
+    parseConnectionStatus(
+      '{"success":true,"data":{"connected":true,"cloudSessionId":"dr-1","deadlineAt":"2030-01-01T00:00:00.000Z"}}',
+    ),
+  ).toEqual({
+    ok: true,
+    connected: true,
+    cloudSessionId: 'dr-1',
+    deadlineAt: '2030-01-01T00:00:00.000Z',
+  });
+  expect(parseConnectionStatus('{"success":true,"data":{"connected":false,"session":"s1"}}')).toEqual({
+    ok: true,
+    connected: false,
+    cloudSessionId: null,
+    deadlineAt: null,
+  });
   expect(
     parseDisconnectCloudOutput('{"success":true,"data":{"connected":false,"session":"s1","released":true}}'),
-  ).toEqual({ ok: true });
+  ).toEqual({ ok: true, released: true });
   expect(parseDisconnectCloudOutput('{"success":true,"data":{"connected":false,"session":"s1"}}')).toEqual({
     ok: true,
+    released: false,
   });
   expect(
     parseDisconnectCloudOutput(
@@ -342,6 +367,119 @@ test('refuses backend mismatch without double-booking and refuses tailnet-only M
     available: ['tailscale'],
   });
   expect(metro).toMatchObject({ failed: expect.stringContaining('DeviceRouter') });
+
+  const metroOff = await ensureMetroReachable({
+    ctx: resolved.ctx,
+    metroPort: 8081,
+    isExpo: false,
+    tunnelMode: 'off',
+    available: [],
+  });
+  expect(metroOff).toMatchObject({ failed: expect.stringContaining('metro.tunnel is "off"') });
+});
+
+test('teardown requires affirmative release or verified expiry and preserves recorded stateDir', async () => {
+  const sessionName = deviceRouterSessionName(root, 'ios');
+  const future = new Date(Date.now() + 15 * 60_000).toISOString();
+  const seenEnvs: Array<Record<string, string | undefined> | undefined> = [];
+  writeWorkspaceState(root, {
+    remoteDevice: {
+      backend: 'devicerouter',
+      platform: 'ios',
+      sessionId: 'dr-live-1',
+      sessionName,
+      stateDir: '/custom/agent-device-state',
+      startedAt: new Date().toISOString(),
+      expiresAt: future,
+    },
+  });
+  setExecutor({
+    ...getExecutor(),
+    runFileAsync: async (_file: string, _args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
+      seenEnvs.push(options?.env);
+      return JSON.stringify({ success: true, data: { connected: false, session: sessionName } });
+    },
+  });
+  const missingLocal = await endRecordedSession({
+    root,
+    sessionId: 'dr-live-1',
+    easBin: null,
+    lookupAgentDevice: fakeAgentDevice,
+  });
+  expect(missingLocal.status).toBe('failed');
+  expect(missingLocal.reason).toContain('no local cloud connection');
+  expect(seenEnvs[0]?.AGENT_DEVICE_STATE_DIR).toBe('/custom/agent-device-state');
+
+  const expired = new Date(Date.now() - 60_000).toISOString();
+  writeWorkspaceState(root, {
+    remoteDevice: {
+      backend: 'devicerouter',
+      platform: 'ios',
+      sessionId: 'dr-expired-1',
+      sessionName,
+      startedAt: expired,
+      expiresAt: expired,
+    },
+  });
+  const expiredTeardown = await endRecordedSession({
+    root,
+    sessionId: 'dr-expired-1',
+    easBin: null,
+    lookupAgentDevice: fakeAgentDevice,
+  });
+  expect(expiredTeardown).toEqual({ status: 'torn-down' });
+});
+
+test('interrupted first booking keeps a pending record for stim stop until disconnect confirms release', async () => {
+  const sessionName = deviceRouterSessionName(root, 'ios');
+  let disconnectAttempts = 0;
+  setExecutor({
+    ...getExecutor(),
+    runFileAsync: async (_file: string, args: string[]) => {
+      if (args[0] === 'connect') {
+        throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' });
+      }
+      if (args[0] === 'disconnect') {
+        disconnectAttempts += 1;
+        if (disconnectAttempts === 1) {
+          return JSON.stringify({ success: true, data: { connected: false, session: sessionName } });
+        }
+        return JSON.stringify({ success: true, data: { connected: false, session: sessionName, released: true } });
+      }
+      throw new Error(`unexpected call: ${args.join(' ')}`);
+    },
+  });
+
+  const resolved = await resolveRemoteContext({
+    root,
+    backend: 'devicerouter',
+    platform: 'ios',
+    easBin: null,
+    lookupAgentDevice: fakeAgentDevice,
+    readAgentDeviceVersion: () => '0.22.4',
+    checkDeviceRouterAuth: () => ({ ok: true, authenticated: true, source: 'cli' }),
+  });
+  if (!('ctx' in resolved)) throw new Error(resolved.failed);
+  const booted = await remoteIosDeps(resolved.ctx).ensureBooted();
+  expect(booted).toMatchObject({ failed: true, code: 'STIM_REMOTE_SESSION_CLEANUP' });
+
+  const pending = readRemoteSession(root);
+  expect(pending).toMatchObject({
+    backend: 'devicerouter',
+    sessionId: pendingDeviceRouterSessionId(sessionName),
+    sessionName,
+    pending: true,
+  });
+  expect(workspaceDevices(null, readWorkspaceState(root))).toEqual([]);
+  expect(remoteDeviceState(pending, { claims: new Map(), safe: true }, root)).toMatchObject({ state: 'unknown' });
+
+  const recovered = await endRecordedSession({
+    root,
+    sessionId: pendingDeviceRouterSessionId(sessionName),
+    easBin: null,
+    lookupAgentDevice: fakeAgentDevice,
+  });
+  expect(recovered).toEqual({ status: 'torn-down' });
 });
 
 test('stim agent-device pins DeviceRouter --session and stim argent refuses DeviceRouter sessions', () => {
@@ -381,6 +519,12 @@ test('stim agent-device pins DeviceRouter --session and stim argent refuses Devi
   });
 
   expect(planAgentDevice(devices, ['snapshot', '--remote-config', '/tmp/a.json'])).toMatchObject({
+    refusal: { code: 'STIM_BAD_ARG' },
+  });
+
+  const sessionlessPlan = planAgentDevice(devices, ['device', 'status']);
+  if ('refusal' in sessionlessPlan) throw new Error(sessionlessPlan.refusal.message);
+  expect(localAgentDeviceArgs(sessionlessPlan, 'fallback', '/unused')).toMatchObject({
     refusal: { code: 'STIM_BAD_ARG' },
   });
 

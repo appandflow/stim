@@ -85,7 +85,7 @@ export function remoteDeviceState(
       platform: record.platform,
       backend: 'devicerouter',
       sessionId: record.sessionId,
-      state: 'claimed',
+      state: record.pending ? 'unknown' : 'claimed',
       startedAt: record.startedAt,
       webPreviewUrl: record.webPreviewUrl,
     };

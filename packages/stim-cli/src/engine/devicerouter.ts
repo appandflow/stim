@@ -27,8 +27,55 @@ export function deviceRouterSessionName(root: string, platform: 'ios' | 'android
   return `stim-dr-${workspaceId(root)}-${platform}`;
 }
 
-function formatMaxUsd(maxUsd: number): string {
-  return maxUsd.toFixed(2);
+export function pendingDeviceRouterSessionId(sessionName: string): string {
+  return `pending:${sessionName}`;
+}
+
+// agent-device parses --max-usd into integer USD micros (at most 6 decimal places).
+// Floor rather than round so a booking never exceeds the configured machine spend cap.
+export function formatMaxUsd(maxUsd: number): string {
+  const fixed = maxUsd.toFixed(12);
+  const dot = fixed.indexOf('.');
+  const whole = dot === -1 ? fixed : fixed.slice(0, dot);
+  const frac6 = (dot === -1 ? '' : fixed.slice(dot + 1)).slice(0, 6).padEnd(6, '0');
+  const trimmed = frac6.replace(/0+$/, '');
+  return `${whole}.${trimmed.length < 2 ? frac6.slice(0, 2) : trimmed}`;
+}
+
+export function connectionStatusArgs(sessionName: string): string[] {
+  return ['connection', 'status', '--session', sessionName, '--json'];
+}
+
+export type ConnectionStatusResult =
+  | {
+      ok: true;
+      connected: boolean;
+      cloudSessionId: string | null;
+      deadlineAt: string | null;
+    }
+  | { ok: false; reason: string };
+
+export function parseConnectionStatus(stdout: string): ConnectionStatusResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return { ok: false, reason: 'agent-device connection status returned invalid JSON' };
+  }
+  if (!isRecord(parsed) || parsed.success !== true || !isRecord(parsed.data)) {
+    return { ok: false, reason: 'agent-device connection status did not succeed' };
+  }
+  const data = parsed.data;
+  const cloudSessionId =
+    typeof data.cloudSessionId === 'string' && data.cloudSessionId.trim() ? data.cloudSessionId.trim() : null;
+  const deadlineAt =
+    typeof data.deadlineAt === 'string' && Number.isFinite(Date.parse(data.deadlineAt)) ? data.deadlineAt : null;
+  return {
+    ok: true,
+    connected: data.connected === true,
+    cloudSessionId,
+    deadlineAt,
+  };
 }
 
 export function authStatusArgs(): string[] {
@@ -209,7 +256,9 @@ export function parseConnectCloudOutput(
   };
 }
 
-export function parseDisconnectCloudOutput(stdout: string): { ok: true } | { ok: false; reason: string } {
+export function parseDisconnectCloudOutput(
+  stdout: string,
+): { ok: true; released: boolean } | { ok: false; reason: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -235,5 +284,5 @@ export function parseDisconnectCloudOutput(stdout: string): { ok: true } | { ok:
   if (data.released === false) {
     return { ok: false, reason: 'broker release was not confirmed' };
   }
-  return { ok: true };
+  return { ok: true, released: data.released === true };
 }

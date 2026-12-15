@@ -38,12 +38,8 @@ import { readClaimSet, releaseClaim } from '../ownership-claim.ts';
 import { parkedMaxSetting } from './sim-pool.ts';
 import { verifyCollectorOwnership } from '../stimd/logs/ownership.ts';
 import { sameCollectorRecord } from '../stimd/logs/state.ts';
-import {
-  MODE_COMMAND,
-  clearRemoteSession,
-  readRemoteSessionId,
-  type ManagedTunnelRecord,
-} from '../stimd/metro/state.ts';
+import { MODE_COMMAND, clearRemoteSession, readRemoteSession, type ManagedTunnelRecord } from '../stimd/metro/state.ts';
+import { deviceRouterSessionName } from '../engine/devicerouter.ts';
 import { readWorkspaceState, withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
 import {
   isJsonObject,
@@ -170,7 +166,8 @@ async function reclaimRemoteSession(
   root: string,
   { stopSession = defaultStopSession, operation }: { stopSession?: StopSession; operation?: StimContext } = {},
 ): Promise<{ stopped: string | null; failed: SkippedDevice | null }> {
-  const sessionId = readRemoteSessionId(root);
+  const record = readRemoteSession(root);
+  const sessionId = record?.sessionId ?? null;
   if (!sessionId) return { stopped: null, failed: null };
   let result: { status: 'torn-down' | 'failed'; reason?: string };
   try {
@@ -185,7 +182,7 @@ async function reclaimRemoteSession(
       return {
         stopped: sessionId,
         failed: {
-          platform: 'ios',
+          platform: record?.platform ?? 'ios',
           name: `remote session ${sessionId}`,
           reason: `${result.reason} The session is stopped. Re-run cleanup to reconcile its retained ownership claim.`,
         },
@@ -194,14 +191,16 @@ async function reclaimRemoteSession(
     await withWorkspaceStateLockAsync(root, () => clearRemoteSession(root, sessionId));
     return { stopped: sessionId, failed: null };
   }
+  const manualStop =
+    record?.backend === 'devicerouter'
+      ? `Stop it by hand: ${record.stateDir ? `AGENT_DEVICE_STATE_DIR=${JSON.stringify(record.stateDir)} ` : ''}agent-device disconnect --session ${record.sessionName ?? deviceRouterSessionName(root, record.platform ?? 'ios')} --shutdown`
+      : `Stop it by hand from any directory with a package.json: eas simulator:stop --id ${sessionId}`;
   return {
     stopped: null,
     failed: {
-      platform: 'ios',
+      platform: record?.platform ?? 'ios',
       name: `remote session ${sessionId}`,
-      reason:
-        `${result.reason ?? 'stop failed'} -- it keeps billing until its max duration. ` +
-        `Stop it by hand from any directory with a package.json: eas simulator:stop --id ${sessionId}`,
+      reason: `${result.reason ?? 'stop failed'} -- it keeps billing until its max duration. ${manualStop}`,
     },
   };
 }

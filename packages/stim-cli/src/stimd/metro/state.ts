@@ -128,6 +128,8 @@ export interface RemoteSessionRecord {
   sessionId: string;
   sessionName?: string | null;
   vendor?: string | null;
+  stateDir?: string | null;
+  pending?: boolean;
   startedAt: string | null;
   webPreviewUrl: string | null;
   deviceType?: string | null;
@@ -286,6 +288,8 @@ export function parseRemoteSession(state: WorkspaceState | null): RemoteSessionR
   const platform = (record as { platform?: unknown }).platform;
   const sessionName = 'sessionName' in record ? record.sessionName : undefined;
   const vendor = 'vendor' in record ? record.vendor : undefined;
+  const stateDir = 'stateDir' in record ? record.stateDir : undefined;
+  const pending = 'pending' in record ? record.pending : undefined;
   const startedAt = (record as { startedAt?: unknown }).startedAt;
   const webPreviewUrl = (record as { webPreviewUrl?: unknown }).webPreviewUrl;
   const deviceType = (record as { deviceType?: unknown }).deviceType;
@@ -296,15 +300,13 @@ export function parseRemoteSession(state: WorkspaceState | null): RemoteSessionR
     sessionId: id,
     sessionName: typeof sessionName === 'string' && sessionName.length > 0 ? sessionName : null,
     vendor: typeof vendor === 'string' && vendor.length > 0 ? vendor : null,
+    stateDir: typeof stateDir === 'string' && stateDir.length > 0 ? stateDir : null,
+    pending: pending === true,
     startedAt: typeof startedAt === 'string' ? startedAt : null,
     webPreviewUrl: typeof webPreviewUrl === 'string' && webPreviewUrl.length > 0 ? webPreviewUrl : null,
     deviceType: typeof deviceType === 'string' && deviceType.length > 0 ? deviceType : null,
     expiresAt: typeof expiresAt === 'string' && Number.isFinite(Date.parse(expiresAt)) ? expiresAt : null,
   };
-}
-
-export function readRemoteSessionId(root: string): string | null {
-  return readRemoteSession(root)?.sessionId ?? null;
 }
 
 export function clearRemoteSession(root: string, expectedSessionId: string): void {
