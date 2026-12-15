@@ -457,9 +457,9 @@ struct WorkspaceDetail: View {
     .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
   }
 
-  static func stoppedCardWidth(availableWidth: CGFloat, deviceCount: Int) -> CGFloat {
+  static func stoppedCardWidth(availableWidth: CGFloat, stoppedCount: Int) -> CGFloat {
     let singleColumnWidth = min(maximumCardWidth, max(0, availableWidth))
-    let fitsMultiple = deviceCount > 1 && availableWidth >= DeviceTile.stoppedMaximumWidth * 2 + Space.xl
+    let fitsMultiple = stoppedCount > 1 && availableWidth >= DeviceTile.stoppedMaximumWidth * 2 + Space.xl
     return fitsMultiple ? DeviceTile.stoppedMaximumWidth : singleColumnWidth
   }
 
@@ -475,7 +475,12 @@ struct WorkspaceDetail: View {
             if !devices.isEmpty {
               let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
               let cardWidth = min(Self.maximumCardWidth, availableWidth)
-              let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, deviceCount: devices.count)
+              let stoppedCount = devices.filter {
+                DeviceTile.showsStoppedBar(
+                  device: $0, owner: access.owner, workspace: workspace.path,
+                  building: workspace.runningBuild(for: $0) != nil)
+              }.count
+              let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, stoppedCount: stoppedCount)
               let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
               FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
                 ForEach(devices) { device in
@@ -521,7 +526,12 @@ struct WorkspaceDetail: View {
               if !devices.isEmpty {
                 let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
                 let cardWidth = min(Self.maximumCardWidth, availableWidth)
-                let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, deviceCount: devices.count)
+                let stoppedCount = devices.filter {
+                  DeviceTile.showsStoppedBar(
+                    device: $0.device, owner: access.owner, workspace: $0.workspace.path,
+                    building: $0.workspace.runningBuild(for: $0.device) != nil)
+                }.count
+                let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, stoppedCount: stoppedCount)
                 let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
                 FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
                   ForEach(devices) { entry in

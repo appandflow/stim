@@ -673,11 +673,17 @@ struct DeviceTile: View {
     .allowsHitTesting(false)
   }
 
-  var showsStoppedBar: Bool {
+  static func showsStoppedBar(
+    device: DeviceRef, owner: ServerOwner, workspace: String?, building: Bool
+  ) -> Bool {
     if case .remote = device { return false }
     if !owner.isLocal, workspace != nil { return false }
-    if isPhysical || device.hostedMachine != nil, workspace != nil { return false }
-    return !device.isRunning && build == nil && !["Booting", "unknown"].contains(device.state)
+    if device.isPhysical || device.hostedMachine != nil, workspace != nil { return false }
+    return !device.isRunning && !building && !["Booting", "unknown"].contains(device.state)
+  }
+
+  var showsStoppedBar: Bool {
+    Self.showsStoppedBar(device: device, owner: owner, workspace: workspace, building: build != nil)
   }
 
   private func stoppedBar(_ run: StimCommand?) -> some View {
