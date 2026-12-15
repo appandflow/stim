@@ -327,10 +327,18 @@ struct MetroLogsSection: View {
           StatusDot(
             color: health == .healthy ? Palette.success : health == .unhealthy ? Palette.error : Palette.tertiary,
             filled: health != .stopped)
-          if let appLabel { Text(appLabel).font(.stim(.callout, weight: .semibold)) }
-          Text("Metro").font(.stim(.callout, weight: .semibold))
-          Text(":\(String(metro.port))").foregroundStyle(Palette.secondary).monospacedDigit()
-          Text(health.rawValue).foregroundStyle(Palette.tertiary)
+          VStack(alignment: .leading, spacing: Space.xxs) {
+            if let appLabel {
+              Text(appLabel).font(.stim(.callout, weight: .semibold))
+                .lineLimit(1).truncationMode(.middle).help(appLabel)
+            }
+            HStack(spacing: Space.sm) {
+              if appLabel == nil { Text("Metro").font(.stim(.callout, weight: .semibold)) }
+              Text(":\(String(metro.port))").foregroundStyle(Palette.secondary).monospacedDigit()
+              Text(health.rawValue).foregroundStyle(Palette.tertiary)
+            }
+            .fixedSize()
+          }
           if !showsHeading {
             Spacer(minLength: Space.sm)
             Button("Show Logs", action: openLogs).buttonStyle(.stim()).fixedSize()
