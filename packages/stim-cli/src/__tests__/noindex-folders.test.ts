@@ -199,8 +199,10 @@ test('unverifiable or malformed agent-device daemon locks fail closed while reus
   const old = oldFolder(join(workspaceDir(root), 'agent-device'));
   const lockDir = join(old, 'daemon.lock');
   const ownerFile = join(lockDir, 'owner.json');
-  const acquiredAtMs = Date.parse('2026-11-11T16:28:06Z');
-  const validOwner = { pid: process.pid, startTime: 'Wed Nov 11 11:28:05 2026', acquiredAtMs };
+  const startTime = 'Wed Nov 11 11:28:05 2026';
+  const tzShiftedStartMs = Date.parse(startTime) + 5 * 3_600_000;
+  const acquiredAtMs = tzShiftedStartMs + 1_000;
+  const validOwner = { pid: process.pid, startTime, acquiredAtMs };
   const kept = () => expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false });
 
   mkdirSync(lockDir, { recursive: true });
@@ -243,14 +245,19 @@ test('unverifiable or malformed agent-device daemon locks fail closed while reus
   vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({ status: 'unknown' });
   kept();
 
-  // Zone-less ps lstart with a running PID started before acquiredAtMs fails closed across time zones.
   vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
     status: 'running',
-    startedAtMs: acquiredAtMs - 1_000,
+    startedAtMs: tzShiftedStartMs,
   });
   kept();
 
-  // A PID started well after acquiredAtMs proves reuse even with zone-less ps lstart.
+  vi.spyOn(identity, 'inspectProcessStart').mockImplementationOnce(() => {
+    writeFileSync(join(old, 'daemon.reclaim.lock'), '');
+    return { status: 'gone' };
+  });
+  kept();
+  rmSync(join(old, 'daemon.reclaim.lock'));
+
   vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
     status: 'running',
     startedAtMs: acquiredAtMs + 60_000,

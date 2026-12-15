@@ -187,15 +187,19 @@ export function agentDeviceDaemon(
   return owner ? processMatches(owner, startOf) : 'unknown';
 }
 
+function reclaimLockPresent(stateDir: string): boolean {
+  try {
+    return Boolean(lstatSync(join(stateDir, 'daemon.reclaim.lock'), { throwIfNoEntry: false }));
+  } catch {
+    return true;
+  }
+}
+
 export function agentDeviceDaemonLock(
   stateDir: string,
   startOf: (pid: number) => ProcessStart = inspectProcessStart,
 ): 'none' | Liveness {
-  try {
-    if (lstatSync(join(stateDir, 'daemon.reclaim.lock'), { throwIfNoEntry: false })) return 'unknown';
-  } catch {
-    return 'unknown';
-  }
+  if (reclaimLockPresent(stateDir)) return 'unknown';
   const lockPath = join(stateDir, 'daemon.lock');
   let info;
   try {
@@ -203,7 +207,7 @@ export function agentDeviceDaemonLock(
   } catch {
     return 'unknown';
   }
-  if (!info) return 'none';
+  if (!info) return reclaimLockPresent(stateDir) ? 'unknown' : 'none';
   if (!info.isDirectory()) return 'unknown';
   let entries: string[];
   try {
@@ -231,9 +235,10 @@ export function agentDeviceDaemonLock(
     start.status === 'running' &&
     ZONELESS_LSTART.test(owner.startTime) &&
     start.startedAtMs <= acquiredAtMs + 2_000 &&
-    Math.abs(start.startedAtMs - recordedStartTime(owner.startTime)) <= MAX_TZ_OFFSET_MS
+    Math.abs(Math.floor(start.startedAtMs / 1000) * 1000 - recordedStartTime(owner.startTime)) <= MAX_TZ_OFFSET_MS
   )
     return 'unknown';
+  if (liveness === 'dead' && reclaimLockPresent(stateDir)) return 'unknown';
   return liveness;
 }
 
