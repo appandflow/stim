@@ -21,13 +21,13 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'path';
 import { getExecutor, isTimeoutError } from '../exec.ts';
 import { git, gitAsync, gitQuiet, gitQuietAsync, shellQuoted } from './git.ts';
-import { isAbsentPath, isOnMountedVolume } from '../fs-util.ts';
+import { isAbsentPathBounded, isOnMountedVolume } from '../fs-util.ts';
 import { removeTemporaryEntryAsync } from '../temporary.ts';
 import { warmTrash } from './worktree-trash.ts';
 import { childEnvironment } from './git-read.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { clonePairs } from '../clone.ts';
-import { gitReadsOpen, sharedRead } from './git-reads.ts';
+import { forgetGitReads, gitReadsOpen, sharedRead } from './git-reads.ts';
 import { answered, READ_TIMEOUT_MS, Unanswered } from './bounded-read.ts';
 import { inPrivacyProtectedFolder } from './git-summary.ts';
 
@@ -1045,45 +1045,158 @@ export interface DeletedWorktreePrune {
   kept: string | null;
 }
 
+async function worktreeAdminDirAsync(
+  mainRoot: string,
+  listedPath: string,
+  options: AsyncReadOptions,
+): Promise<string | null> {
+  const common = await gitCommonDirAsync(mainRoot, options);
+  if (!common) return null;
+  const worktreesDir = join(common, 'worktrees');
+  const target = nativeCanonicalPath(listedPath);
+  let entries;
+  try {
+    entries = await answered(
+      worktreesDir,
+      () => readdir(worktreesDir, { withFileTypes: true }),
+      READ_TIMEOUT_MS,
+      options.signal,
+    );
+  } catch {
+    options.signal?.throwIfAborted();
+    return null;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const adminDir = join(worktreesDir, entry.name);
+    const gitdirFile = join(adminDir, 'gitdir');
+    try {
+      const raw = await answered(gitdirFile, () => readFile(gitdirFile, 'utf8'), READ_TIMEOUT_MS, options.signal);
+      const linked = dirname(resolve(adminDir, raw.trim()));
+      if (nativeCanonicalPath(linked) === target) return adminDir;
+    } catch {
+      options.signal?.throwIfAborted();
+    }
+  }
+  return null;
+}
+
+async function indexHasStagedChangesAsync(
+  mainRoot: string,
+  adminDir: string,
+  head: string,
+  options: AsyncReadOptions,
+): Promise<'clean' | 'dirty' | 'unreadable'> {
+  if (!/^[0-9a-f]{40,}$/i.test(head) || /^0+$/.test(head)) return 'unreadable';
+  const indexPath = join(adminDir, 'index');
+  let info;
+  try {
+    info = await answered(indexPath, () => lstat(indexPath), READ_TIMEOUT_MS, options.signal);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return 'clean';
+    return 'unreadable';
+  }
+  if (!info.isFile()) return 'unreadable';
+  const envOpts = options.env
+    ? childEnvironment({ ...options.env, GIT_INDEX_FILE: indexPath })
+    : { env: { GIT_INDEX_FILE: indexPath } };
+  const out = await gitQuietAsync(mainRoot, ['diff-index', '--cached', '--quiet', head], {
+    ...envOpts,
+    signal: options.signal,
+    declareFor: options.declareFor,
+    timeoutMs: options.timeoutMs,
+  });
+  return out === '' ? 'clean' : 'dirty';
+}
+
 export async function pruneDeletedWorktreeAsync(
   mainRoot: string,
   path: string,
   branch: string | null,
   options: AsyncReadOptions = {},
 ): Promise<DeletedWorktreePrune> {
-  const gitOptions = {
-    ...(options.env ? childEnvironment(options.env) : {}),
-    signal: options.signal,
-    declareFor: options.declareFor,
-    write: true,
-  };
-  let entryKept: string | null = null;
-  const listed = (await listWorktreesAsync(mainRoot, options)).find((entry) => resolve(entry.path) === resolve(path));
+  const fresh: AsyncReadOptions = { ...options, cache: false };
+  const entries = await listWorktreesAsync(mainRoot, fresh);
+  if (!entries.length) return { entryKept: 'git could not list worktrees', deleted: null, kept: null };
+  const matched = matchWorktreeEntry(entries, path);
+  const listed = matched && nativeCanonicalPath(matched.path) === nativeCanonicalPath(path) ? matched : null;
   if (listed) {
-    if (!isAbsentPath(path)) entryKept = 'its folder exists again';
-    else if (!isOnMountedVolume(path)) entryKept = 'its volume is not mounted';
-    else await gitAsync(mainRoot, ['worktree', 'remove', '--force', listed.path], gitOptions);
+    if (listed.index === 0 || listed.bare) return { entryKept: 'it is the main checkout', deleted: null, kept: null };
+    if (listed.locked) {
+      const reason = listed.lockedReason ? `${LOCKED_REASON} (${listed.lockedReason})` : LOCKED_REASON;
+      return { entryKept: reason, deleted: null, kept: null };
+    }
+    if (
+      !listed.prunable ||
+      !(await isAbsentPathBounded(path, options.signal)) ||
+      !(await isAbsentPathBounded(listed.path, options.signal))
+    )
+      return { entryKept: 'its folder exists again', deleted: null, kept: null };
+    if (!isOnMountedVolume(path) || !isOnMountedVolume(listed.path))
+      return { entryKept: 'its volume is not mounted', deleted: null, kept: null };
+    if (listed.detached || !listed.branch) {
+      if (!listed.head || /^0+$/.test(listed.head))
+        return { entryKept: 'git could not inspect its detached HEAD', deleted: null, kept: null };
+      const detachedUnique = await gitReadAsync(
+        mainRoot,
+        ['rev-list', '-1', listed.head, '--not', '--branches', '--remotes'],
+        fresh,
+      );
+      if (detachedUnique === null)
+        return { entryKept: 'git could not inspect its detached HEAD', deleted: null, kept: null };
+      if (detachedUnique.trim())
+        return {
+          entryKept: 'its detached HEAD has commits no branch or remote has',
+          deleted: null,
+          kept: null,
+        };
+    }
+    const adminDir = await worktreeAdminDirAsync(mainRoot, listed.path, fresh);
+    if (!adminDir || !listed.head)
+      return { entryKept: 'git could not inspect its worktree index', deleted: null, kept: null };
+    const staged = await indexHasStagedChangesAsync(mainRoot, adminDir, listed.head, fresh);
+    if (staged !== 'clean') {
+      return {
+        entryKept: staged === 'dirty' ? 'its index has staged changes' : 'git could not inspect its worktree index',
+        deleted: null,
+        kept: null,
+      };
+    }
+    await removeWorktreeAsync(listed.path, {
+      from: mainRoot,
+      force: false,
+      env: options.env,
+      signal: options.signal,
+      declareFor: options.declareFor,
+    });
+    forgetGitReads(options.declareFor);
   }
-  const none = { entryKept, deleted: null, kept: null };
-  if (!branch || !SAFE_BRANCH_NAME.test(branch) || !(await branchExistsAsync(mainRoot, branch, options))) return none;
-  if ((await listWorktreesAsync(mainRoot, options)).some((entry) => entry.branch === branch))
-    return { ...none, kept: 'it is checked out in another worktree' };
-  const unpushed = await gitReadAsync(
-    mainRoot,
-    ['log', '--oneline', `refs/heads/${branch}`, '--not', '--remotes'],
-    options,
-  );
-  if (unpushed === null) return { ...none, kept: 'git could not tell whether its commits reached a remote' };
-  if (unpushed.trim()) return { ...none, kept: 'it has commits that no remote has' };
-  const sha = await resolveFullRefAsync(mainRoot, `refs/heads/${branch}`, options);
+  const none: DeletedWorktreePrune = { entryKept: null, deleted: null, kept: null };
+  if (!branch || !SAFE_BRANCH_NAME.test(branch) || branch.startsWith('-')) return none;
+  const sha = await resolveFullRefAsync(mainRoot, `refs/heads/${branch}`, fresh);
   if (!sha) return none;
+  const remaining = await listWorktreesAsync(mainRoot, fresh);
+  if (!remaining.length) return { ...none, kept: 'git could not list worktrees' };
+  if (remaining.some((entry) => entry.branch === branch))
+    return { ...none, kept: 'it is checked out in another worktree' };
+  const unmerged = await gitReadAsync(
+    mainRoot,
+    ['rev-list', '-1', sha, '--not', `--exclude=*/${branch}`, '--remotes', `--exclude=${branch}`, '--branches'],
+    fresh,
+  );
+  if (unmerged === null) return { ...none, kept: 'git could not tell whether its commits are merged' };
+  if (unmerged.trim()) return { ...none, kept: 'it has unmerged commits' };
   await deleteBranchAsync(mainRoot, branch, sha, options);
+  forgetGitReads(options.declareFor);
   return { ...none, deleted: branch };
 }
 
 export interface WorktreeEntry {
   path: string;
+  head?: string;
   branch?: string;
+  detached?: boolean;
   prunable?: boolean;
   locked?: boolean;
   lockedReason?: string;
@@ -1141,8 +1254,12 @@ function parseWorktrees(out: string): WorktreeEntry[] {
     if (line.startsWith('worktree ')) {
       if (current.path) entries.push(current as WorktreeEntry);
       current = { path: nativePath(line.slice('worktree '.length)) };
+    } else if (line.startsWith('HEAD ')) {
+      current.head = line.slice('HEAD '.length).trim();
     } else if (line.startsWith('branch ')) {
       current.branch = line.slice('branch '.length).replace('refs/heads/', '');
+    } else if (line === 'detached') {
+      current.detached = true;
     } else if (line === 'prunable' || line.startsWith('prunable ')) {
       current.prunable = true;
     } else if (line === 'locked' || line.startsWith('locked ')) {

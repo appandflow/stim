@@ -4,8 +4,8 @@ import type { StimContext } from '@stim-cli/core';
 import { runProcessOperation } from '../cli-operation.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
-import { lstat, readFile, realpath } from 'node:fs/promises';
-import { answered } from '../workspace/bounded-read.ts';
+import { lstat, readFile, realpath, stat as statAsync } from 'node:fs/promises';
+import { answered, READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
 import { declaredPackagesText } from '../workspace/regenerable-dirs.ts';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
@@ -1649,29 +1649,57 @@ async function reclaimDeletedWorktree(
     opts.beforeRemove,
   );
   if (!reclaimed) return;
-  for (const line of await pruneDeletedWorktree(record, path, options)) output.error(chalk.dim(line));
+  for (const line of (await pruneDeletedWorktree(record, path, options)).lines) output.error(chalk.dim(line));
+}
+
+export interface DeletedWorktreeOutcome {
+  lines: string[];
+  kept: string | null;
+  error: string | null;
 }
 
 export async function pruneDeletedWorktree(
   record: ProjectRecord | null | undefined,
   path: string,
   options: AsyncReadOptions,
-): Promise<string[]> {
-  const mainRoot = record?.worktreeMainRoot;
-  if (!mainRoot || !existsSync(mainRoot))
-    return [`git still lists ${path}; run \`git worktree remove --force ${path}\` in its source checkout`];
-  const branch = record?.worktreeBranchOwned === true ? (record.worktreeBranch ?? null) : null;
+): Promise<DeletedWorktreeOutcome> {
+  if (!record || (!record.worktreeRoot && !record.worktreeMainRoot && !record.worktreeBranch))
+    return { lines: [], kept: null, error: null };
+  const mainRoot = record.worktreeMainRoot;
+  const sourceReady = mainRoot
+    ? await answered(mainRoot, () => statAsync(mainRoot), READ_TIMEOUT_MS, options.signal).then(
+        (info) => info.isDirectory(),
+        () => {
+          options.signal?.throwIfAborted();
+          return false;
+        },
+      )
+    : false;
+  if (!mainRoot || !sourceReady) {
+    return {
+      lines: [`git still lists ${path}; run \`git worktree remove ${shellQuoted(path)}\` in its source checkout`],
+      kept: 'its source checkout is unavailable',
+      error: null,
+    };
+  }
+  const branch = record.worktreeBranchOwned === true ? (record.worktreeBranch ?? null) : null;
   try {
     const { entryKept, deleted, kept } = await pruneDeletedWorktreeAsync(mainRoot, path, branch, options);
     const lines: string[] = [];
     if (entryKept) lines.push(phaseLine('worktree', `kept the git entry of ${path} (${entryKept})`));
     if (deleted) lines.push(phaseLine('branch', `deleted ${deleted}`));
     else if (kept) lines.push(phaseLine('branch', `kept ${branch} (${kept})`));
-    return lines;
+    return { lines, kept: entryKept ?? (kept ? `kept ${branch} (${kept})` : null), error: null };
   } catch (error) {
     if (error instanceof WorkspaceProcessCleanupError || (error instanceof Error && 'reportCleanup' in error))
       throw error;
-    return [`Could not prune the git entry of ${path}: ${error instanceof Error ? error.message : String(error)}`];
+    options.signal?.throwIfAborted();
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      lines: [`Could not prune the git entry of ${path}: ${message}`],
+      kept: null,
+      error: message,
+    };
   }
 }
 

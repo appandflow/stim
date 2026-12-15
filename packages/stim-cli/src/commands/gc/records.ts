@@ -343,12 +343,14 @@ export async function pruneDeadProjects(
         const { dropBuildAreas } = await import('../../offload/build-areas.ts');
         await dropBuildAreas(buildAreas, operation?.signal);
       }
-      for (const line of await pruneDeletedWorktree(record, path, {
+      const pruned = await pruneDeletedWorktree(record, path, {
         env: operation?.env,
         signal: operation?.signal,
         declareFor: operation,
-      }))
-        output.log(chalk.dim(line));
+      });
+      for (const line of pruned.lines) output.log(chalk.dim(line));
+      if (pruned.error) output.record('worktree', 'failed', path, { detail: pruned.error });
+      else if (pruned.kept) output.record('worktree', 'kept', path, { detail: pruned.kept });
     }
     for (const dir of result.removedWorkspaceDirs) output.record('workspaceDirectory', 'done', dir);
     for (const { dir, reason } of result.failedWorkspaceDirs) {
