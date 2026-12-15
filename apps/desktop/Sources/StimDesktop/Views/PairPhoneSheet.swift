@@ -31,7 +31,7 @@ struct PairPhoneSheet: View {
         }
         Spacer()
       }
-      .padding(Space.xl).frame(width: 170).background(Palette.sidebar)
+      .padding(Space.xl).frame(width: 190).background(Palette.sidebar)
       Divider()
       VStack(spacing: 0) {
         if model.isFixture {
