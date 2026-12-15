@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { fstatSync, ftruncate, lstatSync, type BigIntStats } from 'node:fs';
-import { lstat, open, rename, rm, truncate, writeFile } from 'node:fs/promises';
+import { constants, fstatSync, ftruncate, lstatSync, readFileSync, type BigIntStats } from 'node:fs';
+import { lstat, open, rename, rm, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { LOG_ROTATE_BYTES, rotatedLogPath, withDirLockTransaction } from '@stim-cli/core';
 
@@ -8,11 +8,23 @@ const ftruncateAsync = promisify(ftruncate);
 const CHECK_INTERVAL_MS = 60_000;
 const DEFAULT_FDS: readonly number[] = [1, 2];
 
+function fdIsAppend(fd: number): boolean {
+  if (process.platform !== 'linux') return true;
+  try {
+    const info = readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8');
+    const match = /^flags:\s*([0-7]+)/m.exec(info);
+    if (!match?.[1]) return false;
+    return (Number.parseInt(match[1], 8) & constants.O_APPEND) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 function matchOpenFd(fileStat: BigIntStats, fds: readonly number[]): number | null {
   for (const fd of fds) {
     try {
       const fdStat = fstatSync(fd, { bigint: true });
-      if (fdStat.isFile() && fdStat.dev === fileStat.dev && fdStat.ino === fileStat.ino) return fd;
+      if (fdStat.isFile() && fdStat.dev === fileStat.dev && fdStat.ino === fileStat.ino && fdIsAppend(fd)) return fd;
     } catch {}
   }
   return null;
@@ -66,7 +78,7 @@ export async function rotateOpenLog(
           if (bytesRead === 0) break;
           total += bytesRead;
         }
-        if (total === 0) return false;
+        if (total < length) return false;
         const slice = buf.subarray(0, total);
         if (offset > 0n) {
           const newline = slice.indexOf(10);
@@ -96,9 +108,30 @@ export async function rotateOpenLog(
         ) {
           throw error;
         }
-        const verified = await lstat(logPath, { bigint: true });
-        if (!verified.isFile() || verified.dev !== current.dev || verified.ino !== current.ino) return false;
-        await truncate(logPath, 0);
+        let pathStat: BigIntStats;
+        try {
+          pathStat = await lstat(logPath, { bigint: true });
+        } catch (statError) {
+          const statCode = statError instanceof Error && 'code' in statError ? statError.code : undefined;
+          if (statCode === 'ENOENT') return false;
+          throw statError;
+        }
+        if (!pathStat.isFile() || pathStat.dev !== current.dev || pathStat.ino !== current.ino) return false;
+        let writeHandle;
+        try {
+          writeHandle = await open(logPath, 'r+');
+        } catch (openError) {
+          const openCode = openError instanceof Error && 'code' in openError ? openError.code : undefined;
+          if (openCode === 'ENOENT') return false;
+          throw openError;
+        }
+        try {
+          const verified = await writeHandle.stat({ bigint: true });
+          if (!verified.isFile() || verified.dev !== current.dev || verified.ino !== current.ino) return false;
+          await writeHandle.truncate(0);
+        } finally {
+          await writeHandle.close();
+        }
       }
       return true;
     },

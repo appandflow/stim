@@ -18,7 +18,7 @@ import {
 } from './service-plist.ts';
 import { PROTOCOL_VERSION, type Capability } from './protocol.ts';
 import { startServiceLogRotation } from './service-log.ts';
-import { serviceManagerOrNull } from './service-manager.ts';
+import { serviceManagerOrNull, type ServiceManager } from './service-manager.ts';
 import {
   capabilitiesFor,
   createPairingToken,
@@ -125,6 +125,21 @@ export interface NetThread {
 /** Thrown when the net thread cannot serve; its message is the whole refusal. */
 export class NetRefusal extends Error {}
 
+function startInstalledServiceLogRotation(manager: ServiceManager, label: string): () => void {
+  let stop: (() => void) | null = null;
+  let cancelled = false;
+  void (async () => {
+    const installed = await manager.read(label).catch(() => null);
+    if (cancelled) return;
+    const logFile = installed ? installed.logPath : manager.logPath(label);
+    if (logFile) stop = startServiceLogRotation(logFile);
+  })();
+  return () => {
+    cancelled = true;
+    stop?.();
+  };
+}
+
 /**
  * stim-server's listeners and handlers as stimd's net thread runs them. `idle` runs when a share-only server ends;
  * `requestUpdate` asks stimd to check for a newer engine. `spawnStatusWorker` asks stimd to start the status worker.
@@ -207,7 +222,7 @@ export async function serve(
     throw error;
   }
   const stopServiceLogRotation =
-    serviceManager && serviceLabel ? startServiceLogRotation(serviceManager.logPath(serviceLabel)) : () => {};
+    serviceManager && serviceLabel ? startInstalledServiceLogRotation(serviceManager, serviceLabel) : null;
   console.log(`stim-server ${pkg.version} (stim ${stim.version}, protocol ${PROTOCOL_VERSION})`);
   for (const { host, port: bound } of server.addresses) {
     console.log(`listening on ws://${host.includes(':') ? `[${host}]` : host}:${bound}`);
@@ -249,7 +264,7 @@ export async function serve(
   let closed: Promise<void> | null = null;
   const close = () =>
     (closed ??= (async () => {
-      stopServiceLogRotation();
+      stopServiceLogRotation?.();
       stopLan();
       stopTriggers();
       lanSetting.stop();

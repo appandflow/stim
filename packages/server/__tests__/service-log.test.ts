@@ -101,6 +101,17 @@ test.skipIf(process.platform === 'win32')('refuses to follow a symlink at logPat
   expect(statSync(target).size).toBe(2048);
 });
 
+test.runIf(process.platform === 'linux')('refuses to rotate a descriptor opened without O_APPEND', async () => {
+  const log = join(dir, 'dev.stim.server.log');
+  writeFileSync(log, 'w'.repeat(2048));
+  const fd = openSync(log, 'r+');
+  openFds.push(fd);
+
+  expect(await rotateOpenLog(log, { maxBytes: 512, fds: [fd] })).toBe(false);
+  expect(existsSync(rotatedLogPath(log))).toBe(false);
+  expect(statSync(log).size).toBe(2048);
+});
+
 test('does not truncate the active log when replacing .1 fails', async () => {
   const log = join(dir, 'dev.stim.server.log');
   const fd = openAppend(log);
