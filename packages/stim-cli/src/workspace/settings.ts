@@ -135,6 +135,8 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   'remote.easFallback': 'eas',
   'remote.easBuildFallback': 'eas',
   'remote.easMaxDurationMinutes': 'eas',
+  'remote.deviceRouterMaxMinutes': 'remote',
+  'remote.deviceRouterMaxUsd': 'remote',
   server: 'worker',
   services: 'project',
   share: 'machine',

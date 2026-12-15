@@ -85,12 +85,12 @@ async function remotePlacement(
     source = 'test.remote';
   }
   const trimmed = value.trim();
-  if (!trimmed || !parseMachine(trimmed) || ['eas', 'proxy'].includes(trimmed.toLowerCase()))
+  if (!trimmed || !parseMachine(trimmed) || ['eas', 'proxy', 'devicerouter'].includes(trimmed.toLowerCase()))
     return {
       refused: refusal(
         context,
         'STIM_BAD_ARG',
-        `${source} ${value} is not a placement: it takes local, auto, remote, remote-only or a paired machine's name; tests have no eas or proxy backend.`,
+        `${source} ${value} is not a placement: it takes local, auto, remote, remote-only or a paired machine's name; tests have no eas, proxy, or devicerouter backend.`,
         source === '--remote' ? 'stim test --remote local' : 'stim settings unset test.remote',
       ),
     };

@@ -273,10 +273,10 @@ export async function runMacos(
 }
 
 function refuseDeviceBackend(requested: string | undefined): void {
-  if (requested !== undefined && ['eas', 'proxy'].includes(requested.trim().toLowerCase()))
+  if (requested !== undefined && ['eas', 'proxy', 'devicerouter'].includes(requested.trim().toLowerCase()))
     throw Object.assign(
       new Error(
-        'stim macos --remote and macos.remote take local, auto, remote, remote-only or a remote Mac name from remote.machines; macOS has no eas or proxy backend.',
+        'stim macos --remote and macos.remote take local, auto, remote, remote-only or a remote Mac name from remote.machines; macOS has no eas, proxy, or devicerouter backend.',
       ),
       { code: 'STIM_BAD_ARG' },
     );

@@ -889,6 +889,15 @@ export function checkRemoteDevice({
     );
   }
 
+  if (configured === 'devicerouter') {
+    return finding(
+      'note',
+      'This project uses DeviceRouter for a remote device',
+      '`ios --remote devicerouter` / `android --remote devicerouter` book a cloud device through `agent-device connect cloud` (capped by `remote.deviceRouterMaxMinutes` and `remote.deviceRouterMaxUsd`) and disconnect it on `stop` and `worktree remove`. Requires `agent-device` 0.22.4+ signed in via `agent-device auth login` or `AGENT_DEVICE_CLOUD_API_KEY`.',
+      null,
+    );
+  }
+
   if (!easCliResolvable) {
     return finding(
       'cost',

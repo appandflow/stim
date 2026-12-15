@@ -21001,7 +21001,10 @@
         },
         "backend": {
           "type": "string",
-          "const": "eas"
+          "enum": [
+            "eas",
+            "devicerouter"
+          ]
         },
         "sessionId": {
           "type": "string"

@@ -129,6 +129,7 @@ function readRecordedRemoteSessionIds(roots: string[]): {
       notices.push(`${path} has a malformed remote session record.`);
       continue;
     }
+    if ('backend' in remote && remote.backend === 'devicerouter') continue;
     const id = (remote as { sessionId?: unknown }).sessionId;
     if (typeof id !== 'string' || id.length === 0) {
       safe = false;
@@ -167,6 +168,7 @@ function claimStateAbsence(claim: EasSessionClaim): { absent: boolean; notice: s
   if (!remote || typeof remote !== 'object' || Array.isArray(remote)) {
     return { absent: false, notice: `${claim.stateFile} has a malformed remote session record.` };
   }
+  if ('backend' in remote && remote.backend === 'devicerouter') return { absent: true, notice: null };
   const sessionId = (remote as { sessionId?: unknown }).sessionId;
   if (typeof sessionId !== 'string' || !sessionId) {
     return { absent: false, notice: `${claim.stateFile} has a remote session record with no valid session id.` };

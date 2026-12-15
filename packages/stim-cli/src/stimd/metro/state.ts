@@ -123,8 +123,11 @@ export interface ManagedTunnelRecord {
 export type MetroTunnelRecord = ExpoTunnelRecord | ManagedTunnelRecord;
 
 export interface RemoteSessionRecord {
+  backend?: 'eas' | 'devicerouter';
   platform: 'ios' | 'android' | null;
   sessionId: string;
+  sessionName?: string | null;
+  vendor?: string | null;
   startedAt: string | null;
   webPreviewUrl: string | null;
   deviceType?: string | null;
@@ -279,14 +282,20 @@ export function parseRemoteSession(state: WorkspaceState | null): RemoteSessionR
   if (!record || typeof record !== 'object') return null;
   const id = (record as { sessionId?: unknown }).sessionId;
   if (typeof id !== 'string' || id.length === 0) return null;
+  const backend = 'backend' in record ? record.backend : undefined;
   const platform = (record as { platform?: unknown }).platform;
+  const sessionName = 'sessionName' in record ? record.sessionName : undefined;
+  const vendor = 'vendor' in record ? record.vendor : undefined;
   const startedAt = (record as { startedAt?: unknown }).startedAt;
   const webPreviewUrl = (record as { webPreviewUrl?: unknown }).webPreviewUrl;
   const deviceType = (record as { deviceType?: unknown }).deviceType;
   const expiresAt = 'expiresAt' in record ? record.expiresAt : undefined;
   return {
+    backend: backend === 'devicerouter' ? 'devicerouter' : 'eas',
     platform: platform === 'ios' || platform === 'android' ? platform : null,
     sessionId: id,
+    sessionName: typeof sessionName === 'string' && sessionName.length > 0 ? sessionName : null,
+    vendor: typeof vendor === 'string' && vendor.length > 0 ? vendor : null,
     startedAt: typeof startedAt === 'string' ? startedAt : null,
     webPreviewUrl: typeof webPreviewUrl === 'string' && webPreviewUrl.length > 0 ? webPreviewUrl : null,
     deviceType: typeof deviceType === 'string' && deviceType.length > 0 ? deviceType : null,

@@ -13,6 +13,7 @@ import { processContext } from '../cli-operation.ts';
 import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
 import { remoteProfilePath } from '../engine/agent-device.ts';
+import { deviceRouterSessionName } from '../engine/devicerouter.ts';
 import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
 import { parseRemoteSession, readWorkspaceLaunches } from '../stimd/metro/state.ts';
 import { liveWebRecord, readWebRecord } from '../web/state.ts';
@@ -27,7 +28,7 @@ type Platform = 'ios' | 'android';
 export interface WorkspaceDevice {
   platform: Platform | 'macos' | 'web';
   slot: string;
-  kind: 'owned' | 'physical' | 'hosted' | 'eas';
+  kind: 'owned' | 'physical' | 'hosted' | 'eas' | 'devicerouter';
   /** The UDID, serial, local macOS bundleId, or web targetId; null for hosted or stopped emulator/app. */
   id: string | null;
   name: string | null;
@@ -136,14 +137,26 @@ export function workspaceDevices(
   if (remote?.platform) {
     const index = devices.findIndex((device) => device.platform === remote.platform && device.slot === 'default');
     if (index !== -1) devices.splice(index, 1);
-    devices.push({
-      platform: remote.platform,
-      slot: 'default',
-      kind: 'eas',
-      id: null,
-      name: null,
-      sessionId: remote.sessionId,
-    });
+    if (remote.backend === 'devicerouter') {
+      devices.push({
+        platform: remote.platform,
+        slot: 'default',
+        kind: 'devicerouter',
+        id: null,
+        name: remote.vendor ? `DeviceRouter (${remote.vendor})` : 'DeviceRouter',
+        sessionId: remote.sessionId,
+        ...(remote.sessionName ? { session: remote.sessionName } : {}),
+      });
+    } else {
+      devices.push({
+        platform: remote.platform,
+        slot: 'default',
+        kind: 'eas',
+        id: null,
+        name: null,
+        sessionId: remote.sessionId,
+      });
+    }
   }
   for (const [key, record] of Object.entries(parseWorkspaceLeases(state?.deviceLeases))) {
     const parsed = parseDeviceSlotKey(key);
@@ -172,7 +185,16 @@ export async function resolveWorkspaceDevices(
   opts: { androidEnv?: NodeJS.ProcessEnv; skipAndroidDiscovery?: boolean } = {},
 ): Promise<WorkspaceDevice[]> {
   const devices = workspaceDevices(project, state);
-  for (const device of devices) if (device.kind === 'eas') device.remoteConfig = remoteProfilePath(root);
+  for (const device of devices) {
+    if (device.kind === 'eas') device.remoteConfig = remoteProfilePath(root);
+    else if (
+      device.kind === 'devicerouter' &&
+      !device.session &&
+      (device.platform === 'ios' || device.platform === 'android')
+    ) {
+      device.session = deviceRouterSessionName(root, device.platform);
+    }
+  }
   const launches = readWorkspaceLaunches(root);
   const androidOperation = opts.androidEnv ? { ...processContext(root), env: opts.androidEnv } : undefined;
   for (const device of devices) {

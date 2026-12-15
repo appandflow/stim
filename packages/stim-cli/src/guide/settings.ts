@@ -196,7 +196,17 @@ an explicit placement. Build and simulator memberships are independent.
 A remote machine is used for a capability only after it grants that approval. Build
 and device-host approvals are separate: a machine in the list that never granted
 one is not an error, it is not used for that capability, and doctor reports
-it plainly.`;
+it plainly.
+
+CALLSTACK DEVICEROUTER LIMITS
+  remote.deviceRouterMaxMinutes
+                        Maximum minutes of each Callstack DeviceRouter session
+                        (--remote devicerouter), passed as --max-minutes;
+                        positive integer, default 15, machine scope only.
+  remote.deviceRouterMaxUsd
+                        Maximum USD charge of each Callstack DeviceRouter
+                        session, passed as --max-usd; number >= 0.01, default
+                        1, machine scope only. Never used by automatic fallback.`;
 
 const REMOTE_LAN = `REMOTE MACHINES ON THE LOCAL NETWORK
 A machine on the same local network, without Tailscale, is named
@@ -285,8 +295,8 @@ const IOS = `IOS SETTINGS
                         STIM_REMOTE_BUILD or remote.build) first, then
                         remote.machines order, here only when none takes it;
                         "remote-only" the same but never here; a named
-                        approved Mac exactly that Mac; "proxy" or "eas" a
-                        remote device backend. Unset runs here. A --device run
+                        approved Mac exactly that Mac; "proxy", "eas" or
+                        "devicerouter" a remote device backend. Unset runs here. A --device run
                         ignores it. See lifecycle hosted-ios.
   ios.projectPath       directory under the app holding a bare React Native
                         app's Xcode project and Podfile; default "ios". "."
@@ -457,8 +467,8 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         overrides hw.gpu.mode the same way.
   android.remote        where the emulator runs, with the same words as
                         ios.remote: "local", "auto", "remote", "remote-only",
-                        a named approved Mac in remote.machines, "proxy" or
-                        "eas". Unset runs here. A --device run ignores it. See
+                        a named approved Mac in remote.machines, "proxy",
+                        "eas" or "devicerouter". Unset runs here. A --device run ignores it. See
                         lifecycle hosted-android.`;
 
 const ANDROID_BUILD = `ANDROID BUILD SETTINGS

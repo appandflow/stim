@@ -235,7 +235,7 @@ function writeHostedAgentLog(
     src: 'agent',
     level: failed ? 'error' : 'info',
     event: failed ? 'agent_failed' : 'agent_action',
-    msg: `${hosted.device.kind === 'eas' ? 'EAS' : 'Hosted'} agent-device ${hosted.command} ${failed ? 'failed' : 'finished'}`,
+    msg: `${hosted.device.kind === 'eas' ? 'EAS' : hosted.device.kind === 'devicerouter' ? 'DeviceRouter' : 'Hosted'} agent-device ${hosted.command} ${failed ? 'failed' : 'finished'}`,
     command: hosted.command,
     platform: hosted.device.platform,
     ...(slot === undefined ? {} : { slot }),
@@ -773,6 +773,11 @@ async function spawnAgentDevice(
   return { ...exit, stdout: Buffer.concat(out), stderr: Buffer.concat(err) };
 }
 
+function userStateRemoteRun(run: Run | null): Run | null {
+  const kind = run?.plan.device.kind;
+  return kind === 'eas' || kind === 'devicerouter' ? run : null;
+}
+
 async function execute(
   invocation: { command: string; args: string[] },
   argv: string[],
@@ -785,7 +790,7 @@ async function execute(
   },
   extraEnv?: Record<string, string>,
 ): Promise<void> {
-  const remote = run && run.plan.device.kind === 'eas';
+  const remote = userStateRemoteRun(run);
   const local = root !== null && !remote;
   if (local) migrateWorkspaceAgentDeviceDir(root);
   const env: NodeJS.ProcessEnv = {
@@ -847,7 +852,7 @@ async function execute(
       : null;
   const cursor = tracked ? eventsCursor(tracked.sessionsDir) : {};
   const eas =
-    root && remote && command && COMMAND_NAME.test(command) ? { root, device: run.plan.device, command } : null;
+    root && remote && command && COMMAND_NAME.test(command) ? { root, device: remote.plan.device, command } : null;
   const shown = tracked ?? eas;
   const platform = shown?.device.platform;
   const target: Omit<PresencePublishParams, 'command' | 'phase'> | null =

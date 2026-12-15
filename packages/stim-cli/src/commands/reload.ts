@@ -322,7 +322,7 @@ function unlaunchedRefusal(
 ): ReloadFailure {
   const connected = metroPort ? ` and no app is connected to this workspace's Metro on port ${metroPort}` : '';
   if (remote) {
-    const run = `stim ${platform ?? remote.platform ?? 'ios'} --remote eas`;
+    const run = `stim ${platform ?? remote.platform ?? 'ios'} --remote ${remote.backend ?? 'eas'}`;
     return failure(
       'STIM_RELOAD_STOPPED',
       `This workspace's remote device is EAS Simulator session ${remote.sessionId}, and no app is connected to this workspace's Metro${metroPort ? ` on port ${metroPort}` : ''}. An app in an EAS session may not open Metro's websocket through the tunnel, so Stim cannot reload it.`,

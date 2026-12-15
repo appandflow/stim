@@ -76,7 +76,12 @@ import {
   localAgentDriverLookups,
   resolveLocalAgentDriver,
 } from '../devices/local-agent-drivers.ts';
-import { REMOTE_SESSION_ERROR, binOnPath } from '../engine/device-remote.ts';
+import {
+  isManagedRemoteBackend,
+  managedRemoteTarget,
+  REMOTE_SESSION_ERROR,
+  binOnPath,
+} from '../engine/device-remote.ts';
 import {
   iosDeviceBounds,
   iosPoolCandidates,
@@ -234,10 +239,10 @@ export function iosOp(deps: Partial<IosDeps> = {}): Op {
       remote: {
         flags: '--remote <target>',
         description:
-          'Run on eas, proxy, or an approved Mac in remote.machines; named Macs never fall back locally. auto places on an approved Mac when this machine is full or busy. remote tries remote.machines in order first and runs here only when none takes it. remote-only never runs here. local runs here, whatever ios.remote says.',
+          'Run on eas, proxy, devicerouter, or an approved Mac in remote.machines; named Macs never fall back locally. auto places on an approved Mac when this machine is full or busy. remote tries remote.machines in order first and runs here only when none takes it. remote-only never runs here. local runs here, whatever ios.remote says.',
         parse: (value: string) => {
           if (parseMachine(value)) return value.trim();
-          throw new Error('expected eas, proxy, local, auto, remote, remote-only, or a remote Mac name');
+          throw new Error('expected eas, proxy, devicerouter, local, auto, remote, remote-only, or a remote Mac name');
         },
       },
       wait: {
@@ -959,7 +964,7 @@ async function runIos(
       const bundleId = await integration.bundleId();
       return d.upsertProject(root, { ...(bundleId ? { bundleId } : {}), isExpo });
     };
-    if (remoteBackend !== 'eas') await registerProject();
+    if (!isManagedRemoteBackend(remoteBackend)) await registerProject();
     const proj = d.getProject(root);
 
     const limits = d.getConcurrencyLimits();
@@ -1299,21 +1304,26 @@ async function runIos(
             }));
       const startBoot = (): Promise<string> => {
         const bootTimer = stepTimer(d.now);
-        bootPending = remoteDevice?.ctx.backend !== 'eas';
+        const managed = managedRemoteTarget(remoteDevice);
+        bootPending = !managed;
         bootPromise = (
-          remoteDevice?.ctx.backend === 'eas'
+          managed
             ? d.ensureRemoteBootOwned({
                 root,
                 platform: PLATFORM,
-                sessionName: remoteDevice.ctx.sessionName,
+                backend: managed.backend,
+                sessionName: managed.device.ctx.sessionName,
                 operation: context,
                 startedAt: new Date(d.now()).toISOString(),
-                deviceType: remoteDevice.ctx.deviceType ?? null,
-                maxDurationMinutes: remoteDevice.ctx.maxDurationMinutes ?? null,
+                deviceType: managed.device.ctx.deviceType ?? null,
+                maxDurationMinutes: managed.device.ctx.maxDurationMinutes ?? null,
                 boot,
-                createdSessionId: remoteDevice.createdSessionId,
-                abandonCreatedSession: remoteDevice.abandonCreatedSession,
-                webPreviewUrl: remoteDevice.webPreviewUrl,
+                createdSessionId: managed.device.createdSessionId,
+                abandonCreatedSession: managed.device.abandonCreatedSession,
+                webPreviewUrl: managed.device.webPreviewUrl,
+                sessionVendor: managed.device.sessionVendor,
+                sessionExpiresAt: managed.device.sessionExpiresAt,
+                activeSessionName: managed.device.activeSessionName,
                 writeState: d.writeWorkspaceState,
                 register: registerProject,
                 notice: (line: string) => note(chalk.dim(phaseLine('lock', line))),

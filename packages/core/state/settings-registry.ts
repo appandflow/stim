@@ -11,7 +11,7 @@ export type TunnelMode = 'auto' | 'off' | 'expo' | 'cloudflared' | 'ngrok' | 'ta
 
 export const TUNNEL_MODES: readonly TunnelMode[] = ['auto', 'off', 'expo', 'cloudflared', 'ngrok', 'tailscale'];
 
-export type RemoteDeviceBackend = 'proxy' | 'eas';
+export type RemoteDeviceBackend = 'proxy' | 'eas' | 'devicerouter';
 
 export type SettingScope = 'machine' | 'workspace' | 'repo' | 'committed';
 
@@ -144,7 +144,7 @@ export interface SettingWriteResult {
   recordingsDeleted?: string[];
 }
 
-export const REMOTE_DEVICE_BACKENDS: readonly RemoteDeviceBackend[] = ['proxy', 'eas'] as const;
+export const REMOTE_DEVICE_BACKENDS: readonly RemoteDeviceBackend[] = ['proxy', 'eas', 'devicerouter'] as const;
 
 export const IOS_SIMULATOR_APPS = ['xcode', 'siniulator', 'stim-desktop', 'none'] as const;
 
@@ -309,11 +309,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: {
       kind: 'string',
       pattern: TAILNET_MACHINE_PATTERN,
-      patternHelp: 'eas, proxy, local, auto, remote, remote-only, or a tailnet machine name',
+      patternHelp: 'eas, proxy, devicerouter, local, auto, remote, remote-only, or a tailnet machine name',
     },
     scopes: EVERY,
     description:
-      'Where the iOS simulator runs: local here (overriding a lower layer); auto here first, then a remote.machines entry when this machine is full or busy; remote on a remote.machines entry in order, here only when none takes it; remote-only the same but never here; a machine name exactly that machine; eas or proxy a remote device backend',
+      'Where the iOS simulator runs: local here (overriding a lower layer); auto here first, then a remote.machines entry when this machine is full or busy; remote on a remote.machines entry in order, here only when none takes it; remote-only the same but never here; a machine name exactly that machine; eas, proxy, or devicerouter a remote device backend',
   },
   {
     key: 'ios.projectPath',
@@ -470,11 +470,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: {
       kind: 'string',
       pattern: TAILNET_MACHINE_PATTERN,
-      patternHelp: 'eas, proxy, local, auto, remote, remote-only, or a tailnet machine name',
+      patternHelp: 'eas, proxy, devicerouter, local, auto, remote, remote-only, or a tailnet machine name',
     },
     scopes: EVERY,
     description:
-      'Where the Android emulator runs: local here (overriding a lower layer); auto here first, then a remote.machines entry when this machine is full or busy; remote on a remote.machines entry in order, here only when none takes it; remote-only the same but never here; a machine name exactly that machine; eas or proxy a remote device backend',
+      'Where the Android emulator runs: local here (overriding a lower layer); auto here first, then a remote.machines entry when this machine is full or busy; remote on a remote.machines entry in order, here only when none takes it; remote-only the same but never here; a machine name exactly that machine; eas, proxy, or devicerouter a remote device backend',
   },
   {
     key: 'metro.tunnel',
@@ -573,8 +573,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'macos.remote',
     type: {
       kind: 'string',
-      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
-      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (macOS has no eas or proxy backend)',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$|[Dd][Ee][Vv][Ii][Cc][Ee][Rr][Oo][Uu][Tt][Ee][Rr]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp:
+        'local, auto, remote, remote-only, or a tailnet machine name (macOS has no eas, proxy, or devicerouter backend)',
     },
     scopes: EVERY,
     description:
@@ -622,8 +623,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'windows.remote',
     type: {
       kind: 'string',
-      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
-      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas or proxy backend)',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$|[Dd][Ee][Vv][Ii][Cc][Ee][Rr][Oo][Uu][Tt][Ee][Rr]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp:
+        'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas, proxy, or devicerouter backend)',
     },
     scopes: EVERY,
     description:
@@ -658,8 +660,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'linux.remote',
     type: {
       kind: 'string',
-      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
-      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas or proxy backend)',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$|[Dd][Ee][Vv][Ii][Cc][Ee][Rr][Oo][Uu][Tt][Ee][Rr]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp:
+        'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas, proxy, or devicerouter backend)',
     },
     scopes: EVERY,
     description:
@@ -892,8 +895,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'test.remote',
     type: {
       kind: 'string',
-      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
-      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (tests have no eas or proxy backend)',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$|[Dd][Ee][Vv][Ii][Cc][Ee][Rr][Oo][Uu][Tt][Ee][Rr]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp:
+        'local, auto, remote, remote-only, or a tailnet machine name (tests have no eas, proxy, or devicerouter backend)',
     },
     scopes: EVERY,
     default: 'auto',
@@ -1371,6 +1375,22 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 30,
     description:
       "Maximum minutes of each EAS Simulator session Stim creates, after which EAS stops it and stops billing; stim stop and stim gc end a session sooner. EAS rejects a value above the account plan's session limit",
+  },
+  {
+    key: 'remote.deviceRouterMaxMinutes',
+    type: { kind: 'number', integer: true, minimum: 1 },
+    scopes: MACHINE,
+    default: 15,
+    description:
+      'Maximum minutes of each Callstack DeviceRouter session Stim books (--max-minutes), after which DeviceRouter stops billing; stim stop disconnects sooner',
+  },
+  {
+    key: 'remote.deviceRouterMaxUsd',
+    type: { kind: 'number', minimum: 0.01 },
+    scopes: MACHINE,
+    default: 1,
+    description:
+      'Maximum USD charge of each Callstack DeviceRouter session Stim books (--max-usd); booking is refused if the session would exceed this cap',
   },
   {
     key: 'remote.build',

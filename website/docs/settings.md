@@ -82,6 +82,10 @@ review a committed value the way you review a build script.
 - `remote.easMaxDurationMinutes` (default `30`): EAS stops each EAS Simulator
   session Stim creates after this many minutes, which bounds the bill for a
   session nobody ended. `stim stop` and `stim gc` end it sooner.
+- `remote.deviceRouterMaxMinutes` (default `15`, machine only) and
+  `remote.deviceRouterMaxUsd` (default `1`, machine only): duration and USD
+  spend caps passed to `agent-device connect cloud` for `--remote devicerouter`.
+  DeviceRouter is explicit-only and never used as an automatic fallback.
 - `remote.easBuildFallback` (unset by default): an `eas.json` development
   profile. When no build slot is free here and no remote machine takes a
   cache-missed Expo debug build, Stim builds it on billed EAS Build with that

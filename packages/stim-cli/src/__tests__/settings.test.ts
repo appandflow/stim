@@ -182,7 +182,8 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'macos.remote': {
     valid: 'remote-only',
     invalid: 'bad name',
-    expected: 'local, auto, remote, remote-only, or a tailnet machine name (macOS has no eas or proxy backend)',
+    expected:
+      'local, auto, remote, remote-only, or a tailnet machine name (macOS has no eas, proxy, or devicerouter backend)',
   },
   'windows.product': { valid: 'Anvilpass', invalid: {}, expected: 'a string' },
   'windows.buildCommand': { valid: 'dotnet build -c Debug', invalid: [], expected: 'a string' },
@@ -195,7 +196,8 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'windows.remote': {
     valid: 'remote-only',
     invalid: 'proxy',
-    expected: 'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas or proxy backend)',
+    expected:
+      'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas, proxy, or devicerouter backend)',
   },
   'linux.product': { valid: 'Anvilpass', invalid: {}, expected: 'a string' },
   'linux.buildCommand': { valid: 'cargo build', invalid: [], expected: 'a string' },
@@ -208,7 +210,8 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'linux.remote': {
     valid: 'remote-only',
     invalid: 'proxy',
-    expected: 'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas or proxy backend)',
+    expected:
+      'local, auto, remote, remote-only, or a tailnet machine name (Linux has no eas, proxy, or devicerouter backend)',
   },
   'linux.remoteBuild': {
     valid: 'remote-only',
@@ -218,7 +221,8 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'test.remote': {
     valid: 'auto',
     invalid: 'proxy',
-    expected: 'local, auto, remote, remote-only, or a tailnet machine name (tests have no eas or proxy backend)',
+    expected:
+      'local, auto, remote, remote-only, or a tailnet machine name (tests have no eas, proxy, or devicerouter backend)',
   },
   'ios.projectPath': { valid: '.', invalid: {}, expected: 'a string path' },
   'ios.simslim': { valid: 'on', invalid: true, expected: 'one of: on, off' },
@@ -260,7 +264,7 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'android.remote': {
     valid: 'mini:7443',
     invalid: 'bad name',
-    expected: 'eas, proxy, local, auto, remote, remote-only, or a tailnet machine name',
+    expected: 'eas, proxy, devicerouter, local, auto, remote, remote-only, or a tailnet machine name',
   },
   'metro.tunnel': {
     valid: 'tailscale',

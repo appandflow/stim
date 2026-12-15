@@ -403,6 +403,7 @@ export async function connectIosBackend(
   if (!backend) return { remote: null, arch: null };
   const resolved = await d.resolveRemoteContext({
     root,
+    platform: 'ios',
     backend,
     env,
     operation,

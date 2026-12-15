@@ -20,7 +20,7 @@ import {
 export function refuseLinuxDeviceBackend(value: string | undefined): void {
   if (!value) return;
   const lower = value.trim().toLowerCase();
-  if (lower === 'eas' || lower === 'proxy') {
+  if (lower === 'eas' || lower === 'proxy' || lower === 'devicerouter') {
     throw Object.assign(new Error(`stim linux has no ${value} backend. Use local or a remote Linux machine.`), {
       code: 'STIM_BAD_ARG',
       remedy: 'Pass --remote local or a paired Linux machine name.',
