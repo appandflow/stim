@@ -226,6 +226,15 @@
           ],
         ]
       }
+      if scenario != .empty {
+        env["services"] = [
+          ["name": "db", "running": true, "ports": ["pg": 45122], "stoppedBy": NSNull()],
+          [
+            "name": "api", "running": true, "ports": ["http": 45123, "admin": 45124], "stoppedBy": NSNull(), "dependsOn": ["db"],
+          ],
+          ["name": "worker", "running": false, "ports": [:] as [String: Any], "stoppedBy": "idle", "dependsOn": ["api"]],
+        ]
+      }
       let build = env["build"] as? [String: Any]
       let lastIos = (env["lastBuilds"] as? [String: Any])?["ios"] as? [String: Any]
       env["stage"] =
