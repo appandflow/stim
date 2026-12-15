@@ -162,14 +162,6 @@ public struct RemoteBuild: Equatable, Sendable {
   }
 }
 
-/// A remote Mac's `remote.machines` entry without its `:port`.
-public func machineName(_ entry: String) -> String {
-  guard let colon = entry.lastIndex(of: ":"), entry[entry.index(after: colon)...].allSatisfy(\.isNumber),
-    colon != entry.index(before: entry.endIndex)
-  else { return entry }
-  return String(entry[..<colon])
-}
-
 /// The build tool's step inside a build phase. `done` and `total` count `unit`s: xcodebuild `targets` it finished
 /// or Gradle `tasks` with no total. `line` is the latest compile, link or task line.
 public struct BuildDetail: Decodable, Hashable, Sendable {

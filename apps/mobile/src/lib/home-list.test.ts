@@ -283,7 +283,7 @@ const offloaded = (host: string) =>
   build({ phase: 'pods', placement: { host, phase: 'pods', startedAt: ago(MIN), phaseStartedAt: ago(MIN / 2) } });
 
 describe('rowHosts', () => {
-  it('names the machine of an offloaded build and of running hosted devices, each once, without the entry port', () => {
+  it('names the machine of an offloaded build and of running hosted devices, each once, without the default port', () => {
     const e = env('/w', {
       live: true,
       build: offloaded('janics-mac-mini-2:7443'),

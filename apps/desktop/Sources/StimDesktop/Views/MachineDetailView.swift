@@ -83,7 +83,9 @@ struct MachineDetailPage<Toggles: View>: View {
           .frame(width: 24).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: Space.xs) {
           HStack(spacing: Space.sm) {
-            Text(verbatim: entry).font(.stim(.headline, weight: .semibold)).lineLimit(1).textSelection(.enabled)
+            Text(verbatim: machineName(entry, pairedName: pairing?.pairing?.name)).truncationMode(.middle).font(
+              .stim(.headline, weight: .semibold)
+            ).lineLimit(1).textSelection(.enabled)
             if let pill = detail.pill {
               Pill(pill.title, tone: pill.tone, size: .small).help(status?.readiness.reasons ?? status?.detail ?? "")
             }

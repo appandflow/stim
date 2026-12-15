@@ -253,13 +253,3 @@ public func hostedDevices(on machine: String, in workspaces: [Workspace]) -> [Ho
   }
   return hosted
 }
-
-/// Whether two `remote.machines` entries or reported hosts name one machine: the same name without its port, or a
-/// short name and the full MagicDNS name that starts with it.
-public func isSameMachine(_ entry: String, _ other: String) -> Bool {
-  let name = OffloadMachines.name(entry)
-  let otherName = OffloadMachines.name(other)
-  if otherName == name { return true }
-  guard !name.contains(".") || !otherName.contains(".") else { return false }
-  return name.split(separator: ".").first == otherName.split(separator: ".").first
-}

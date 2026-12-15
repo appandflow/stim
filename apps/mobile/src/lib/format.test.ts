@@ -211,7 +211,7 @@ describe('build cache outcome', () => {
     );
     expect(lastBuildSummary({ ...last, cacheHit: 'local' }, now)).toBe('Cache hit (local) \u00B7 1:23 \u00B7 <1m ago');
     expect(lastBuildSummary({ ...last, offloadedTo: 'janics-mac-mini:7869' }, now)).toBe(
-      'Built on janics-mac-mini \u00B7 1:23 \u00B7 <1m ago',
+      'Built on janics-mac-mini:7869 \u00B7 1:23 \u00B7 <1m ago',
     );
     expect(
       lastBuildSummary(

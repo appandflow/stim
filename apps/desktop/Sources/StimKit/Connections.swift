@@ -142,7 +142,7 @@ public enum Connections {
       }
       let build = statuses?.first { $0.machine == entry } ?? listed?.build
       let host =
-        hosts?.first { OffloadMachines.name($0.machine) == OffloadMachines.name(entry) } ?? listed?.deviceHost
+        hosts?.first { isSameMachine($0.machine, entry) } ?? listed?.deviceHost
       var access = pairing.map(pairingAccess) ?? []
       if build?.state == .approved { access.append(.build) }
       if host?.state == .approved { access.append(.runDevices) }
@@ -153,7 +153,8 @@ public enum Connections {
       }
       if let command = pairing.flatMap(revokeCommand), !commands.contains(command) { commands.append(command) }
       return OutgoingConnection(
-        name: entry, entry: entry, pairing: pairing, access: ConnectionAccess.ordered(access), revokeCommands: commands)
+        name: machineName(entry, pairedName: pairing?.pairing?.name), entry: entry, pairing: pairing,
+        access: ConnectionAccess.ordered(access), revokeCommands: commands)
     }
     rows += unmatched.map { entry in
       let name = entry.pairing.map { $0.name.isEmpty ? "Machine" : $0.name } ?? "Unreadable pairing"

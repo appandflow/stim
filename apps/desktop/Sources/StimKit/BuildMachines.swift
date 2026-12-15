@@ -518,8 +518,7 @@ public struct MachineListStatus: Equatable, Sendable {
 /// What a listed remote Mac does for this Mac: it always builds, and hosts simulators when its device-host access
 /// is approved. `hosts` is the doctor report's `deviceHosts`, nil when unknown.
 public func buildMachineCapabilities(_ machine: String, hosts: [BuildMachineStatus]?) -> [String] {
-  let name = OffloadMachines.name(machine)
-  let simulators = hosts?.contains { $0.state == .approved && OffloadMachines.name($0.machine) == name } == true
+  let simulators = hosts?.contains { $0.state == .approved && isSameMachine($0.machine, machine) } == true
   return simulators ? ["Builds", "Simulators"] : ["Builds"]
 }
 
@@ -571,11 +570,54 @@ public struct AddedMachine: Equatable, Sendable {
   public var detail: String?
 }
 
+public struct MachineEndpoint {
+  let name: String
+  let explicitPort: Int?
+
+  var isLocal: Bool { name.hasPrefix("local:") }
+  var defaultPort: Int { isLocal ? 7787 : Tailnet.servePort }
+  public var port: Int { explicitPort ?? defaultPort }
+
+  public init(_ entry: String) {
+    let address = entry.hasPrefix("local:") ? entry.dropFirst("local:".count) : entry[...]
+    if let colon = address.lastIndex(of: ":"), let port = Int(address[address.index(after: colon)...]) {
+      name = String(entry[..<colon])
+      explicitPort = port
+    } else {
+      name = entry
+      explicitPort = nil
+    }
+  }
+}
+
+public func machineName(_ entry: String) -> String {
+  let endpoint = MachineEndpoint(entry)
+  return endpoint.port == endpoint.defaultPort ? endpoint.name : entry
+}
+
+public func machineName(_ entry: String, pairedName: String?) -> String {
+  let label = machineName(entry)
+  guard let pairedName, !pairedName.isEmpty, pairedName != label else { return label }
+  let address = label.hasPrefix("local:") ? String(label.dropFirst("local:".count)) : label
+  return pairedName == address ? address : "\(pairedName) (\(address))"
+}
+
+public func isSameMachine(_ entry: String, _ other: String) -> Bool {
+  let left = MachineEndpoint(entry)
+  let right = MachineEndpoint(other)
+  guard left.port == right.port, left.isLocal == right.isLocal else { return false }
+  let name = left.name.lowercased()
+  let otherName = right.name.lowercased()
+  if otherName == name { return true }
+  guard !left.isLocal, !name.contains(".") || !otherName.contains(".") else { return false }
+  return name.split(separator: ".").first == otherName.split(separator: ".").first
+}
+
 /// `remote.machines` edits, as the JSON text `stim settings set` takes.
 public enum OffloadMachines {
   /// The name part of an entry, without its port.
   public static func name(_ entry: String) -> String {
-    String(entry.split(separator: ":").first ?? Substring(entry)).lowercased()
+    MachineEndpoint(entry).name.lowercased()
   }
 
   /// Whether an entry names `mac`: its first label or its full MagicDNS name.

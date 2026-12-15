@@ -50,9 +50,9 @@ describe('test run formatting helpers', () => {
     expect(testRunTitle(makeRun({ kind: null, runner: null }))).toBe('Tests');
   });
 
-  it('formats local, remote machine (stripping port), and unknown placement subtitles', () => {
+  it('formats local, remote machine, and unknown placement subtitles', () => {
     expect(testRunPlacement(makeRun({ placement: 'local', machine: null }))).toBe('Local');
-    expect(testRunPlacement(makeRun({ placement: 'remote', machine: 'build-mac:7869' }))).toBe('on build-mac');
+    expect(testRunPlacement(makeRun({ placement: 'remote', machine: 'build-mac:7869' }))).toBe('on build-mac:7869');
     expect(testRunPlacement(makeRun({ placement: 'remote', machine: null }))).toBe('Remote');
     expect(testRunPlacement(makeRun({ placement: 'cloud', machine: null }))).toBe('Cloud');
     expect(
@@ -120,7 +120,7 @@ describe('test run formatting helpers', () => {
       runningCount: 2,
       tone: 'brand',
       text: 'Rust \u00B7 nextest running +1',
-      label: 'Rust \u00B7 nextest running on worker-mac +1',
+      label: 'Rust \u00B7 nextest running on worker-mac:7869 +1',
     });
     expect(workspaceTestSummary({ tests: [failedCargo, passedCargo] })).toMatchObject({
       runningCount: 0,

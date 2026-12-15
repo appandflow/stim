@@ -317,11 +317,11 @@ private let booted = #"{"name":"stim-w (iPhone 18 27.0)","udid":"SIM-1","owned":
 }
 
 @Suite struct OffloadedBuildTests {
-  @Test func namesTheBuildMachineWithoutItsPortAndTheStepItRunsThere() throws {
+  @Test func namesTheBuildMachineWithItsNonDefaultPortAndTheStepItRunsThere() throws {
     let placement =
       #","placement":{"host":"janics-mac-mini:7869","phase":"pods","startedAt":"\#(iso(90))","phaseStartedAt":"\#(iso(56))"}"#
     let build = try #require(try workspace(#""build":\#(runningBuild(placement))"#).build)
-    #expect(build.remote(at: now) == RemoteBuild(host: "janics-mac-mini", phase: "Pods", phaseElapsedMs: 56_000))
+    #expect(build.remote(at: now) == RemoteBuild(host: "janics-mac-mini:7869", phase: "Pods", phaseElapsedMs: 56_000))
     #expect(build.currentPhaseLabel.phase == "Pods")
     let local = try #require(try workspace(#""build":\#(runningBuild(#","placement":"local""#))"#).build)
     #expect(local.remote(at: now) == nil && local.currentPhaseLabel.phase == "Compile")
@@ -334,7 +334,7 @@ private let booted = #"{"name":"stim-w (iPhone 18 27.0)","udid":"SIM-1","owned":
         #""lastBuilds":{"ios":\#(lastBuild(cacheHit: "false", durationMs: 71_000).dropLast()),"offloadedTo":"janics-mac-mini:7869"}}"#
       )
       .lastBuilds?.ios)
-    #expect(offloaded.summary == "Built on janics-mac-mini in 1m 11s")
+    #expect(offloaded.summary == "Built on janics-mac-mini:7869 in 1m 11s")
   }
 }
 

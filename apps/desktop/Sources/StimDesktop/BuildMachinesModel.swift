@@ -363,7 +363,7 @@ final class BuildMachinesModel {
     await refreshListing()
   }
 
-  private func refreshListing() async {
+  func refreshListing() async {
     runs += 1
     defer { runs -= 1 }
     guard let listed = try? await remoteListing(), !Task.isCancelled else { return }
@@ -457,7 +457,7 @@ final class BuildMachinesModel {
 
   private func loadServerVersion(_ entry: String, status: BuildMachineStatus) async {
     guard let dnsName = status.dnsName else { return }
-    let port = entry.split(separator: ":").dropFirst().first.flatMap { Int($0) } ?? Tailnet.servePort
+    let port = MachineEndpoint(entry).port
     if let version = await serverVersion(dnsName, port) { serverVersions[entry] = version }
   }
 
@@ -466,7 +466,7 @@ final class BuildMachinesModel {
     let status = check?.statuses.first { $0.machine == entry }
     var input = MachineDetail.Input(entry: entry, status: status)
     input.findings = check?.findings ?? []
-    input.host = check?.hosts?.first { OffloadMachines.name($0.machine) == OffloadMachines.name(entry) }
+    input.host = check?.hosts?.first { isSameMachine($0.machine, entry) }
     input.hostsSimulators = !androidOnlyNames.contains(OffloadMachines.name(entry))
     input.hostsKnown = check?.hosts != nil
     if let status {

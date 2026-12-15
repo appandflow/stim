@@ -49,6 +49,7 @@ struct MachineBuildMachines: View {
   var model: BuildMachinesModel
   var checkout: String?
   var selectedMachine: String
+  var displayName: String
   var placed: [PlacedWork] = []
 
   private var machines: [BuildMachineStatus] { model.check(in: checkout)?.statuses ?? [] }
@@ -69,7 +70,7 @@ struct MachineBuildMachines: View {
       if let machine = machines.first(where: { $0.machine == selectedMachine }) {
         section(machine)
       } else {
-        MachineHeading(icon: "desktopcomputer", title: machineName(selectedMachine), subtitle: nil) {
+        MachineHeading(icon: "desktopcomputer", title: displayName, subtitle: nil) {
           EmptyView()
         }
         Text(
@@ -96,7 +97,7 @@ struct MachineBuildMachines: View {
     let recent = Array((offload?.placements(for: machine.machine) ?? []).prefix(5))
     return VStack(alignment: .leading, spacing: Space.lg) {
       MachineHeading(
-        icon: "desktopcomputer", title: machineName(machine.machine),
+        icon: "desktopcomputer", title: displayName,
         subtitle: machine.capacity?.line.nilIfEmpty ?? machine.dnsName
       ) {
         Pill(
@@ -111,7 +112,7 @@ struct MachineBuildMachines: View {
       MachineUpdateLine(machine: machine.machine, phase: model.updates[machine.machine], install: install) {
         Task { await model.update(machine.machine, checkout: checkout) }
       }
-      PlacedWorkSection(machine: machineName(machine.machine), work: placed)
+      PlacedWorkSection(machine: displayName, work: placed)
       let detail = model.detail(for: machine.machine, checkout: checkout)
       ForEach(detail.groups) { group in
         VStack(alignment: .leading, spacing: Space.md) {

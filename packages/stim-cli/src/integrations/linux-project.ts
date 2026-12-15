@@ -14,6 +14,7 @@ import {
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
+import { hasDesktopTarget } from './desktop-target.ts';
 
 export type LinuxBuildConfiguration = 'debug' | 'release';
 
@@ -1030,15 +1031,12 @@ export function detectLinuxRoot(root: string, lexicalStart?: string): 'explicit'
 }
 
 export function detectLinuxProject(root: string, settings: SettingsObject): boolean {
-  const linux = linuxSettings(settings);
-  if (
-    typeof linux.executable === 'string' ||
-    typeof linux.buildCommand === 'string' ||
-    typeof linux.product === 'string'
-  ) {
-    return true;
-  }
-  return findCargoBinary(root) !== null || findMesonBinaries(root).length > 0 || findCmakeBinaries(root).length > 0;
+  return (
+    hasDesktopTarget(settings.linux) ||
+    (!hasDesktopTarget(settings.windows) && findCargoBinary(root) !== null) ||
+    findMesonBinaries(root).length > 0 ||
+    findCmakeBinaries(root).length > 0
+  );
 }
 
 function mesonTargetRef(target: { name: string; relDir: string }): string {

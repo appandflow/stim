@@ -139,9 +139,9 @@ describe('worktreeRowSummary', () => {
       stage: stage('building', 'ios'),
     });
     const summary = worktreeRowSummary([item(building), item(desktop({ ios: hosted }))], NOW, null);
-    expect(summary.hosts).toEqual({ build: 'janics-mac-mini', devices: ['janics-mac-mini-2'] });
+    expect(summary.hosts).toEqual({ build: 'janics-mac-mini:7869', devices: ['janics-mac-mini-2'] });
     expect(worktreeRowLabel('feat/x', summary, null)).toMatch(
-      /^feat\/x, Building iOS on janics-mac-mini, .*running on janics-mac-mini-2/,
+      /^feat\/x, Building iOS on janics-mac-mini:7869, .*running on janics-mac-mini-2/,
     );
   });
 
