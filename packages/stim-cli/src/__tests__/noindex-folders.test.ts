@@ -165,6 +165,20 @@ test.each([
   expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
 
   rmSync(join(daemonDir, 'daemon.lock'));
+  mkdirSync(join(daemonDir, 'daemon.lock'), { recursive: true });
+  expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
+
+  writeFileSync(
+    join(daemonDir, 'daemon.lock', 'owner.json'),
+    JSON.stringify({ pid: process.pid, startTime: '2026-11-01T05:50:03Z' }),
+  );
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
+    status: 'running',
+    startedAtMs: Date.parse('2026-11-01T05:50:03Z'),
+  });
+  expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
+
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({ status: 'gone' });
   expect(moved().map((rename) => rename.from)).toEqual([old]);
   expect(existsSync(join(workspaceDir(root), 'agent-device.noindex', 'entry'))).toBe(true);
 });

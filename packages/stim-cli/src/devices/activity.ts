@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -181,6 +181,30 @@ export function agentDeviceDaemon(
   }
   const entry = parseObject(raw);
   const owner = entry && field(entry, 'pid', 'processStartTime');
+  return owner ? processMatches(owner, startOf) : 'unknown';
+}
+
+export function agentDeviceDaemonLock(
+  stateDir: string,
+  startOf: (pid: number) => ProcessStart = inspectProcessStart,
+): 'none' | Liveness {
+  const lockPath = join(stateDir, 'daemon.lock');
+  let info;
+  try {
+    info = lstatSync(lockPath, { throwIfNoEntry: false });
+  } catch {
+    return 'unknown';
+  }
+  if (!info) return 'none';
+  if (!info.isDirectory()) return 'unknown';
+  let raw: string;
+  try {
+    raw = readFileSync(join(lockPath, 'owner.json'), 'utf8');
+  } catch {
+    return 'unknown';
+  }
+  const entry = parseObject(raw);
+  const owner = entry && field(entry, 'pid', 'startTime');
   return owner ? processMatches(owner, startOf) : 'unknown';
 }
 

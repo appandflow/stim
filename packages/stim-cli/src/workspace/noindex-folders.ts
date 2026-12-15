@@ -4,7 +4,7 @@ import { configDir, defaultMetroCacheRoot, legacyNoindexDir, updateCacheManifest
 import { agentDeviceStateDirsIn, sharedNoindexCaches } from '@stim-cli/core/state';
 import { claimForEmptying } from '../cache/cache-claim.ts';
 import { manifestPath } from '../cache/cache-manifest.ts';
-import { agentDeviceDaemon } from '../devices/activity.ts';
+import { agentDeviceDaemon, agentDeviceDaemonLock } from '../devices/activity.ts';
 import { listBuildLocks } from '../engine/build-lock.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
 import { readClaimSet, releaseClaim } from '../ownership-claim.ts';
@@ -143,7 +143,8 @@ function moveAgentDeviceDir(directory: string): NoindexRename | null {
     const daemon = agentDeviceDaemon(stateDir);
     if (daemon === 'live' || daemon === 'unknown')
       return { from, to, moved: false, kept: 'its agent-device daemon may be running' };
-    if (present(join(stateDir, 'daemon.lock')))
+    const lock = agentDeviceDaemonLock(stateDir);
+    if (lock === 'live' || lock === 'unknown')
       return { from, to, moved: false, kept: 'its agent-device daemon may be starting' };
   }
   return rename(from, to);
