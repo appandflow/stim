@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -29,7 +29,11 @@ const TURNED_AWAY_1_41 = new Set(['unauthorized', 'forbidden', 'protocol-unsuppo
 const REFUSED = { code: 4401, reason: 'protocol-unsupported' };
 
 const home = mkdtempSync(join(tmpdir(), 'stim-skew-'));
-const env = { ...process.env, STIM_HOME: home, HOME: home, USERPROFILE: home, PATH: '' };
+const fakeBin = join(home, 'bin');
+mkdirSync(fakeBin, { recursive: true });
+const tailscaleStub = join(fakeBin, process.platform === 'win32' ? 'tailscale.exe' : 'tailscale');
+writeFileSync(tailscaleStub, process.platform === 'win32' ? '' : '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+const env = { ...process.env, STIM_HOME: home, HOME: home, USERPROFILE: home, PATH: fakeBin };
 let server;
 let exited;
 let port;
