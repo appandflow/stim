@@ -53,13 +53,25 @@ describe('planSourceRepairs', () => {
     expect(step).toMatchObject({ id: 'prebuild:ios', cleanPods: false, mayUpdatePods: true });
   });
 
-  test('a prebuild repair says it deletes the directory before asking, unless the record is one Stim cannot read', () => {
+  test('a prebuild repair says it deletes the directory before asking', () => {
+    for (const problem of [
+      { platform: 'ios' as const, status: { kind: 'unrecorded' as const } },
+      IOS_UNFINISHED,
+      ANDROID_MOVED,
+    ]) {
+      const steps = planSourceRepairs(facts({ prebuild: [problem] }));
+      expect(steps).toHaveLength(1);
+      expect(steps[0]?.announce).toMatch(/`expo prebuild --clean`.*deletes and regenerates it/);
+    }
+  });
+
+  test('a foreign prebuild record plans no prebuild step, so the Pods repair still runs', () => {
     const steps = planSourceRepairs(
-      facts({ prebuild: [{ platform: 'ios', status: { kind: 'unrecorded' } }, IOS_UNFINISHED, ANDROID_MOVED] }),
+      facts({ pods: PODS, prebuild: [{ platform: 'ios', status: { kind: 'foreign' } }] }),
     );
-    for (const step of steps) expect(step.announce).toMatch(/`expo prebuild --clean`.*deletes and regenerates it/);
-    for (const step of planSourceRepairs(facts({ prebuild: [{ platform: 'android', status: { kind: 'foreign' } }] })))
-      expect(step.announce).not.toMatch(/--clean|deletes/);
+    expect(steps.map((step) => step.id)).toEqual(['pods']);
+    expect(planSourceRepairs(facts({ prebuild: [{ platform: 'ios', status: { kind: 'foreign' } }] }))).toEqual([]);
+    expect(planSourceRepairs(facts({ prebuild: [{ platform: 'android', status: { kind: 'foreign' } }] }))).toEqual([]);
   });
 
   test('a git-tracked ios/ never gets pod update', () => {

@@ -2256,8 +2256,10 @@ step at a time (no new flag):
      again (on iOS with its own Pods, about 1.5 to 2 GB each). The repair runs the
      same prebuild step, then on iOS the same pod install, that \`stim ios\` runs,
      without compiling, then fingerprints again and records it under the rule a
-     build uses: never when a config input changed while it ran, which it says. A
-     tracked native directory is part of the fingerprint and needs no record.
+     build uses: never when a config input changed while it ran, which it says. An
+     unreadable record is skipped by --fix and keeps the manual remedy in the
+     report. A tracked native directory is part of the fingerprint and needs no
+     record.
   4. The prebuilt React Native flavor note above, which only a build changes.
 Later steps skip when the dependency step is declined or fails. Without a terminal
 (--json, a pipe, Desktop, the API) every step is announced with its manual command

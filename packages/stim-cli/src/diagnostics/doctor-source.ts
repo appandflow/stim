@@ -157,7 +157,8 @@ function cleanNote(platform: NativePlatform): string {
 
 export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[] {
   const steps: SourceRepairStep[] = [];
-  const { deps, pods, prebuild } = facts;
+  const { deps, pods } = facts;
+  const prebuild = facts.prebuild.filter((problem) => problem.status.kind !== 'foreign');
   if (deps) {
     const replaces =
       deps.command === 'npm ci' ? ' `npm ci` deletes node_modules first, so it replaces the whole tree.' : '';
@@ -175,7 +176,7 @@ export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[
   if (ios) {
     steps.push({
       id: 'prebuild:ios',
-      announce: `Runs \`expo prebuild${ios.status.kind === 'foreign' ? '' : ' --clean'}\` for ios/, then \`pod install\`, and records the fingerprint. This does not compile, and takes a few minutes. It runs on the source checkout's own ios/, which git ignores.${ios.status.kind === 'foreign' ? '' : cleanNote('ios')}`,
+      announce: `Runs \`expo prebuild --clean\` for ios/, then \`pod install\`, and records the fingerprint. This does not compile, and takes a few minutes. It runs on the source checkout's own ios/, which git ignores.${cleanNote('ios')}`,
       manual: `cd ${quotedPath(facts.root)} && stim ios`,
       cleanPods: pods?.broken ?? false,
       mayUpdatePods,
@@ -193,7 +194,7 @@ export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[
   if (android) {
     steps.push({
       id: 'prebuild:android',
-      announce: `Runs \`expo prebuild${android.status.kind === 'foreign' ? '' : ' --clean'}\` for android/ and records the fingerprint. This does not compile, and takes under a minute. It runs on the source checkout's own android/, which git ignores.${android.status.kind === 'foreign' ? '' : cleanNote('android')}`,
+      announce: `Runs \`expo prebuild --clean\` for android/ and records the fingerprint. This does not compile, and takes under a minute. It runs on the source checkout's own android/, which git ignores.${cleanNote('android')}`,
       manual: `cd ${quotedPath(facts.root)} && stim android`,
     });
   }
