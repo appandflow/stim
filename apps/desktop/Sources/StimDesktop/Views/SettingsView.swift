@@ -275,7 +275,7 @@ private struct SettingRow: View {
         } else {
           Text("Not set")
         }
-        if let lower = entry.overridden(by: scope, field: field) {
+        if let lower = entry.overridden(by: scope, field: field), lower.source != entry.origin {
           Text(
             abbreviatingHome(
               layerValue == nil
