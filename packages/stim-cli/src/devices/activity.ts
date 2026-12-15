@@ -238,7 +238,21 @@ export function agentDeviceDaemonLock(
     Math.abs(Math.floor(start.startedAtMs / 1000) * 1000 - recordedStartTime(owner.startTime)) <= MAX_TZ_OFFSET_MS
   )
     return 'unknown';
-  if (liveness === 'dead' && reclaimLockPresent(stateDir)) return 'unknown';
+  if (liveness === 'dead') {
+    if (reclaimLockPresent(stateDir)) return 'unknown';
+    try {
+      const currentEntries = readdirSync(lockPath);
+      if (
+        currentEntries.length !== 1 ||
+        currentEntries[0] !== 'owner.json' ||
+        !lstatSync(ownerPath, { throwIfNoEntry: false })?.isFile() ||
+        readFileSync(ownerPath, 'utf8') !== raw
+      )
+        return 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
   return liveness;
 }
 

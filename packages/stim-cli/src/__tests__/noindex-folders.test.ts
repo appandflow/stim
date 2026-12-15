@@ -258,6 +258,13 @@ test('unverifiable or malformed agent-device daemon locks fail closed while reus
   kept();
   rmSync(join(old, 'daemon.reclaim.lock'));
 
+  vi.spyOn(identity, 'inspectProcessStart').mockImplementationOnce(() => {
+    writeFileSync(ownerFile, JSON.stringify({ ...validOwner, pid: process.pid + 1 }));
+    return { status: 'gone' };
+  });
+  kept();
+  writeFileSync(ownerFile, JSON.stringify(validOwner));
+
   vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
     status: 'running',
     startedAtMs: acquiredAtMs + 60_000,
