@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
@@ -206,4 +207,53 @@ test('gc expiry removes a rescued copy older than 30 days, and doctor lists the 
   const [finding] = rescuedFindings(now);
   expect(finding?.detail).toContain('1 day old');
   expect(finding?.detail).toContain(join(root, 'target', 'deploy', 'recent-keypair.json'));
+});
+
+test('only ignored, clean SwiftPM clones at their resolved revision pass the nested checkout guard', async () => {
+  const app = join(root, 'apps', 'apple');
+  const build = join(app, '.build');
+  const clone = join(build, 'checkouts', 'Sparkle');
+  mkdirSync(clone, { recursive: true });
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], {
+      cwd,
+      encoding: 'utf8',
+    }).trim();
+  git(root, 'init', '-q');
+  git(clone, 'init', '-q');
+  writeFileSync(join(clone, 'source.swift'), 'clean');
+  git(clone, 'add', 'source.swift');
+  git(clone, 'commit', '-qm', 'init');
+  git(clone, 'checkout', '-q', '--detach');
+  writeFileSync(join(app, 'Package.swift'), '');
+  const check = () => rescueBeforeDelete(root, { trees: [], whole: true });
+  const state = { name: 'sourceControlCheckout', checkoutState: { revision: git(clone, 'rev-parse', 'HEAD') } };
+  writeFileSync(
+    join(build, 'workspace-state.json'),
+    JSON.stringify({ object: { dependencies: [{ subpath: 'Sparkle', state }] } }),
+  );
+  expect(await check()).toContain(clone);
+  writeFileSync(join(root, '.gitignore'), '.build/\n');
+  expect(await check()).toBeNull();
+  const alias = join(base, 'alias');
+  symlinkSync(app, alias, 'junction');
+  expect(await rescueBeforeDelete(alias, { trees: [], swiftBuild: join(alias, '.build') })).toBeNull();
+  const keypair = join(build, 'app-keypair.json');
+  writeFileSync(keypair, 'private');
+  expect(await rescueBeforeDelete(app, { trees: [], swiftBuild: build })).toContain('keypair');
+  expect(readFileSync(keypair, 'utf8')).toBe('private');
+  rmSync(keypair);
+  git(clone, 'update-index', '--assume-unchanged', 'source.swift');
+  expect(await check()).toContain(clone);
+  git(clone, 'update-index', '--no-assume-unchanged', 'source.swift');
+  writeFileSync(join(clone, 'local.swift'), 'work');
+  expect(await check()).toContain(clone);
+  git(clone, 'add', 'local.swift');
+  git(clone, 'commit', '-qm', 'local');
+  expect(await check()).toContain(clone);
+  git(clone, 'tag', 'local-tag');
+  git(clone, 'checkout', '-q', '--detach', state.checkoutState.revision);
+  expect(await check()).toContain(clone);
+  writeFileSync(join(build, 'workspace-state.json'), '{');
+  expect(await check()).toContain(clone);
 });

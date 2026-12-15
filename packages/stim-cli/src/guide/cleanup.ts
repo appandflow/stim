@@ -642,6 +642,8 @@ After updating Stim Host, unregister and register the helper again.`,
   no commits of their own), after gc.worktreeGraceMinutes
     maintenance worktree check, N. Kept: uncommitted (archived first) or
     unpushed work, in use, leased, locked, pinned, cannot prove finished.
+    A clean, ignored SwiftPM clone at its resolved revision under
+    .build/checkouts/ does not count as a nested repository.
   Workspace idle idle.dormantDays (default 1): build outputs (android/build,
   android/.gradle, .build, .cxx, .dd DerivedData, a Cargo target/ but a Solana
   deploy/ keypair folder), owned devices, logs archived
@@ -665,8 +667,10 @@ After updating Stim Host, unregister and register the helper again.`,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers (idle 2 minutes) and outputs on a short volume
     idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
-    Kept: as above; rung 1 skips a Cargo target/ outside a registered
-    workspace.
+    At H only registered workspaces lose a whole Cargo target/. At C a
+    linked worktree can lose its marked root target/ and apps/*/.build
+    beside Package.swift even during worktree grace. Pins, active sessions,
+    builds and locks still protect it. Unmarked outputs wait.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
@@ -984,7 +988,8 @@ SWEEPING FINISHED WORKTREES
   a worktree is kept when it is the source checkout, bare, locked, pinned by maintenance.keep, holds
   another worktree (worktree remove refuses it too), in use (the sweep also
   counts a running Claude Code session, a Codex or T3 Code thread active in
-  the last 30 minutes, or a running or recent Antigravity conversation whose
+  the last 30 minutes (except finished T3 delegated tasks), or a running
+  or recent Antigravity conversation whose
   working directory is in the worktree),
   not known to this Stim home (not-registered: no project, workspace.json root
   or discovery source of this Stim home names it),
