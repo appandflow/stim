@@ -17,6 +17,7 @@ import {
   validatePort,
 } from './service-plist.ts';
 import { PROTOCOL_VERSION, type Capability } from './protocol.ts';
+import { startServiceLogRotation } from './service-log.ts';
 import { serviceManagerOrNull } from './service-manager.ts';
 import {
   capabilitiesFor,
@@ -151,10 +152,10 @@ export async function serve(
   Object.assign(process.env, env);
   const currentEnv = () => ({ ...serveEnvironment(() => {}), ...(env.STIM_HOME ? { STIM_HOME: env.STIM_HOME } : {}) });
 
+  const serviceManager = serviceManagerOrNull();
+  const serviceLabel = serviceManager?.runningLabel(process.env) ?? null;
   const tailnet = createTailnet(env);
-  const stopTriggers = loopbackOnly
-    ? () => {}
-    : await watchTailnetTriggers(tailnet, serviceManagerOrNull()?.runningLabel(process.env) ?? null);
+  const stopTriggers = loopbackOnly ? () => {} : await watchTailnetTriggers(tailnet, serviceLabel);
   const lanSetting = watchServerSettings();
   await Promise.race([lanSetting.ready, new Promise((done) => setTimeout(done, 1000).unref())]);
   const lan = localTransport({ entries: lanSetting.current });
@@ -184,7 +185,7 @@ export async function serve(
       ...(spawnStatusWorker ? { spawnStatusWorker } : {}),
       ...(busy ? { busy } : {}),
       service: {
-        label: serviceManagerOrNull()?.runningLabel(process.env) ?? null,
+        label: serviceLabel,
         node: process.execPath,
         script: options.script,
       },
@@ -205,6 +206,8 @@ export async function serve(
     }
     throw error;
   }
+  const stopServiceLogRotation =
+    serviceManager && serviceLabel ? startServiceLogRotation(serviceManager.logPath(serviceLabel)) : () => {};
   console.log(`stim-server ${pkg.version} (stim ${stim.version}, protocol ${PROTOCOL_VERSION})`);
   for (const { host, port: bound } of server.addresses) {
     console.log(`listening on ws://${host.includes(':') ? `[${host}]` : host}:${bound}`);
@@ -246,6 +249,7 @@ export async function serve(
   let closed: Promise<void> | null = null;
   const close = () =>
     (closed ??= (async () => {
+      stopServiceLogRotation();
       stopLan();
       stopTriggers();
       lanSetting.stop();
