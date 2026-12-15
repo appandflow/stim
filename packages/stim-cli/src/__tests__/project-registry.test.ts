@@ -82,6 +82,21 @@ afterEach(() => {
   delete process.env.STIM_HOME;
 });
 
+test('a shared Cargo binary only advertises the configured desktop targets when specified', () => {
+  write(join(dir, 'Cargo.toml'), '[package]\nname = "viewer"\nversion = "0.1.0"\n');
+  write(join(dir, 'src/main.rs'));
+  const context = { projectPath: dir, gitCommonDir: null, repoRoot: null };
+  const linux = { product: 'viewer' };
+  const windows = { executable: 'viewer.exe', buildCommand: 'build' };
+  expect(projectRegistry.detectProject(dir, { context, settings: { linux } }).platforms).toEqual(['linux']);
+  expect(projectRegistry.detectProject(dir, { context, settings: { windows } }).platforms).toEqual(['windows']);
+  expect(projectRegistry.detectProject(dir, { context, settings: { linux, windows } }).platforms).toEqual([
+    'windows',
+    'linux',
+  ]);
+  expect(projectRegistry.detectProject(dir, { context, settings: {} }).platforms).toEqual(['windows', 'linux']);
+});
+
 test('RN admission is independent of advertised platforms and composes with SwiftPM and configured web', () => {
   packageAt(dir);
   expect(
