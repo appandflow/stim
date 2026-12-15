@@ -126,6 +126,8 @@ export interface StimConfig {
   remote?: {
     machines?: unknown;
     easMaxDurationMinutes?: unknown;
+    deviceRouterMaxMinutes?: unknown;
+    deviceRouterMaxUsd?: unknown;
     build?: unknown;
     buildPoolDisabled?: unknown;
     devicePoolDisabled?: unknown;

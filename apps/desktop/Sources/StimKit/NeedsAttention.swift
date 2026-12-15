@@ -209,10 +209,11 @@ private func workspaceItems(
     guard !driven, let started = epochMs(session.startedAt), now - started >= Double(easSessionMinutes) * 60_000
     else { continue }
     let minutes = Format.int(((now - started) / 60_000).rounded(.down))
+    let label = session.backend == "devicerouter" ? "DeviceRouter" : "EAS"
     items.append(
       NeedsAttentionItem(
         id: "eas-\(session.sessionId):\(env.path)", category: .attention, severity: "warning", workspace: env.path,
-        body: "EAS session running for \(minutes) min with no agent; billed while it runs", remedy: "stim stop"))
+        body: "\(label) session running for \(minutes) min with no agent; billed while it runs", remedy: "stim stop"))
   }
   if let stuck = stuckItem(env, now: now, stuckMinutes: stuckMinutes, ownLeases: ownLeases) { items.append(stuck) }
   return items

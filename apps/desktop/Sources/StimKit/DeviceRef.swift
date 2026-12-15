@@ -49,8 +49,9 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
   }
 
   public var placement: DevicePlacementLabel? {
-    if case .remote(let device) = self, device.backend == "eas" {
-      return DevicePlacementLabel(machine: "EAS", reason: nil)
+    if case .remote(let device) = self {
+      if device.backend == "eas" { return DevicePlacementLabel(machine: "EAS", reason: nil) }
+      if device.backend == "devicerouter" { return DevicePlacementLabel(machine: "DeviceRouter", reason: nil) }
     }
     guard let machine = hostedMachine else { return nil }
     let reason: String?
@@ -241,7 +242,8 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
       if let name = d.host?.device?.name { return name }
       guard d.owned else { return d.name }
       return d.deviceProfile.map(DeviceRef.readableDeviceProfile) ?? "Android emulator"
-    case .remote(let d): return "\(d.backend.uppercased()) \(model)"
+    case .remote(let d):
+      return "\(d.backend == "devicerouter" ? "DeviceRouter" : d.backend.uppercased()) \(model)"
     case .web: return "Web"
     case .macos(let d): return d.name
     case .windows(let d): return d.displayName ?? d.product

@@ -171,7 +171,7 @@ struct WorkspaceActions<Content: View>: View {
         actions.run("Stop \(env.names.title)", steps: [StimCommand(["stop"], cwd: env.path)], present: false)
       }
     } message: {
-      Text("This also ends the workspace's billable EAS Simulator session.")
+      Text("This also ends the workspace's billable \(billableRemoteSessionLabel(env.remoteDevices)) session.")
     }
     .confirmationDialog(
       "Remove This Worktree?",

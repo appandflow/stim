@@ -139,6 +139,8 @@ import { AvdRecoveryError, AvdBootError } from '../engine/device-android.ts';
 import {
   ensureRemoteBootOwned,
   ensureMetroReachable as ensureRemoteMetroReachable,
+  isManagedRemoteBackend,
+  managedRemoteTarget,
   remoteAndroidDeps,
   resolveRemoteContext,
   REMOTE_SESSION_ERROR,
@@ -295,10 +297,12 @@ export function androidOp(): Op {
       remote: {
         flags: '--remote <target>',
         description:
-          'Run on eas, proxy, or a named approved Mac from remote.machines; auto places on an approved Mac when this machine is full or busy; remote tries remote.machines in order first and runs here only when none takes it; remote-only never runs here; local runs here, whatever android.remote says',
+          'Run on eas, proxy, devicerouter, or a named approved Mac from remote.machines; auto places on an approved Mac when this machine is full or busy; remote tries remote.machines in order first and runs here only when none takes it; remote-only never runs here; local runs here, whatever android.remote says',
         parse: (value: string) => {
           if (!parseMachine(value))
-            throw new Error('expected eas, proxy, local, auto, remote, remote-only, or a tailnet machine name');
+            throw new Error(
+              'expected eas, proxy, devicerouter, local, auto, remote, remote-only, or a tailnet machine name',
+            );
           return value;
         },
       },
@@ -1230,7 +1234,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         isExpo,
       }),
     );
-  if (remoteBackend !== 'eas') await registerProject();
+  if (!isManagedRemoteBackend(remoteBackend)) await registerProject();
   const project = getProject(root);
   const label = projectShortcut(root, project);
 
@@ -1452,20 +1456,26 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
       }));
     const startBoot = (): Promise<AndroidBootLike> => {
       const bootTimer = stepTimer(now);
-      bootPending = remoteDevice?.ctx.backend !== 'eas';
+      const managed = managedRemoteTarget(remoteDevice);
+      bootPending = !managed;
       return (
-        remoteDevice?.ctx.backend === 'eas'
+        managed
           ? ensureRemoteOwned({
               root,
               platform: PLATFORM,
-              sessionName: remoteDevice.ctx.sessionName,
+              backend: managed.backend,
+              sessionName: managed.device.ctx.sessionName,
               operation: context,
               startedAt: new Date(now()).toISOString(),
-              maxDurationMinutes: remoteDevice.ctx.maxDurationMinutes ?? null,
+              maxDurationMinutes: managed.device.ctx.maxDurationMinutes ?? null,
               boot,
-              createdSessionId: remoteDevice.createdSessionId,
-              abandonCreatedSession: remoteDevice.abandonCreatedSession,
-              webPreviewUrl: remoteDevice.webPreviewUrl,
+              createdSessionId: managed.device.createdSessionId,
+              abandonCreatedSession: managed.device.abandonCreatedSession,
+              webPreviewUrl: managed.device.webPreviewUrl,
+              sessionVendor: managed.device.sessionVendor,
+              sessionExpiresAt: managed.device.sessionExpiresAt,
+              sessionStateDir: managed.device.activeStateDir,
+              activeSessionName: managed.device.activeSessionName,
               writeState,
               register: registerProject,
               notice: (line: string) => out(chalk.dim(phaseLine('lock', line))),

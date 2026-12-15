@@ -37,6 +37,7 @@ import { deviceSlotKey } from '../devices/device-slots.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
 import { androidAppProcess, iosAppProcess } from '../engine/app-install.ts';
 import { getSessionArgs, inspectSessionForTeardown, remoteDaemonFrom } from '../engine/eas-simulator.ts';
+import { connectionStatusArgs, parseConnectionStatus } from '../engine/devicerouter.ts';
 import { resolveEasCliBin } from '../engine/remote-cache.ts';
 import { getExecutor } from '../exec.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
@@ -235,7 +236,7 @@ function writeHostedAgentLog(
     src: 'agent',
     level: failed ? 'error' : 'info',
     event: failed ? 'agent_failed' : 'agent_action',
-    msg: `${hosted.device.kind === 'eas' ? 'EAS' : 'Hosted'} agent-device ${hosted.command} ${failed ? 'failed' : 'finished'}`,
+    msg: `${hosted.device.kind === 'eas' ? 'EAS' : hosted.device.kind === 'devicerouter' ? 'DeviceRouter' : 'Hosted'} agent-device ${hosted.command} ${failed ? 'failed' : 'finished'}`,
     command: hosted.command,
     platform: hosted.device.platform,
     ...(slot === undefined ? {} : { slot }),
@@ -773,6 +774,92 @@ async function spawnAgentDevice(
   return { ...exit, stdout: Buffer.concat(out), stderr: Buffer.concat(err) };
 }
 
+function userStateRemoteRun(run: Run | null): Run | null {
+  const kind = run?.plan.device.kind;
+  return kind === 'eas' || kind === 'devicerouter' ? run : null;
+}
+
+async function prepareRemoteDeviceEnv(
+  invocation: { command: string; args: string[] },
+  root: string,
+  device: WorkspaceDevice,
+  env: NodeJS.ProcessEnv,
+): Promise<AgentDeviceRefusal | null> {
+  if (device.kind === 'eas') {
+    const sessionId = device.sessionId ?? '';
+    const cli = resolveEasCliBin(root);
+    if (!cli) {
+      return {
+        code: 'STIM_NO_DEVICE',
+        message: 'EAS Simulator requires eas-cli.',
+        remedy: 'Install eas-cli: npm install --global eas-cli',
+      };
+    }
+    try {
+      const stdout = await getExecutor().runFileAsync(cli.file, getSessionArgs(sessionId), {
+        cwd: root,
+        timeoutMs: 30_000,
+        omitEnv: ['AGENT_DEVICE_DAEMON_BASE_URL', 'AGENT_DEVICE_DAEMON_AUTH_TOKEN'],
+      });
+      const inspection = inspectSessionForTeardown(stdout, sessionId);
+      if (inspection.action !== 'stop' || !['NEW', 'IN_PROGRESS'].includes(inspection.status)) throw new Error();
+      const daemon = remoteDaemonFrom(JSON.parse(stdout).remoteConfig);
+      if (!daemon) throw new Error();
+      Object.assign(env, daemonEnv(daemon));
+      return null;
+    } catch {
+      return {
+        code: 'STIM_NO_DEVICE',
+        message: 'The recorded EAS Simulator session is unavailable or ended.',
+        remedy: `Run \`stim ${device.platform} --remote eas\` to launch a session.`,
+      };
+    }
+  }
+  if (device.kind === 'devicerouter') {
+    delete env.AGENT_DEVICE_DAEMON_BASE_URL;
+    delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
+    const resolvedStateDir = device.stateDir ? resolve(root, device.stateDir) : null;
+    if (resolvedStateDir) env.AGENT_DEVICE_STATE_DIR = resolvedStateDir;
+    else delete env.AGENT_DEVICE_STATE_DIR;
+    const session = device.session ?? '';
+    const expectedId = device.sessionId ?? '';
+    if (!session || !expectedId) {
+      return {
+        code: 'STIM_NO_DEVICE',
+        message: 'The recorded DeviceRouter session metadata is incomplete.',
+        remedy: `Run \`stim stop\` and then \`stim ${device.platform} --remote devicerouter\` to start a session.`,
+      };
+    }
+    try {
+      const stdout = await getExecutor().runFileAsync(
+        invocation.command,
+        [...invocation.args, ...connectionStatusArgs(session)],
+        {
+          cwd: root,
+          ...(resolvedStateDir ? { env: { AGENT_DEVICE_STATE_DIR: resolvedStateDir } } : {}),
+          timeoutMs: 15_000,
+          omitEnv: [
+            'AGENT_DEVICE_DAEMON_BASE_URL',
+            'AGENT_DEVICE_DAEMON_AUTH_TOKEN',
+            ...(resolvedStateDir ? [] : ['AGENT_DEVICE_STATE_DIR']),
+          ],
+        },
+      );
+      const status = parseConnectionStatus(stdout);
+      const expired = status.ok && status.deadlineAt !== null && Date.parse(status.deadlineAt) <= Date.now();
+      if (!status.ok || !status.connected || status.cloudSessionId !== expectedId || expired) throw new Error();
+      return null;
+    } catch {
+      return {
+        code: 'STIM_NO_DEVICE',
+        message: `The recorded DeviceRouter cloud connection for session ${session} is not active or does not match ${expectedId}.`,
+        remedy: `Run \`stim stop\` and then \`stim ${device.platform} --remote devicerouter\` to book a fresh session.`,
+      };
+    }
+  }
+  return null;
+}
+
 async function execute(
   invocation: { command: string; args: string[] },
   argv: string[],
@@ -785,7 +872,7 @@ async function execute(
   },
   extraEnv?: Record<string, string>,
 ): Promise<void> {
-  const remote = run && run.plan.device.kind === 'eas';
+  const remote = userStateRemoteRun(run);
   const local = root !== null && !remote;
   if (local) migrateWorkspaceAgentDeviceDir(root);
   const env: NodeJS.ProcessEnv = {
@@ -804,40 +891,9 @@ async function execute(
     }
     Object.assign(env, extraEnv);
   }
-  if (root && run?.plan.device.kind === 'eas') {
-    const device = run.plan.device;
-    const sessionId = device.sessionId ?? '';
-    const cli = resolveEasCliBin(root);
-    if (!cli)
-      return refuse(
-        {
-          code: 'STIM_NO_DEVICE',
-          message: 'EAS Simulator requires eas-cli.',
-          remedy: 'Install eas-cli: npm install --global eas-cli',
-        },
-        argv.includes('--json'),
-      );
-    try {
-      const stdout = await getExecutor().runFileAsync(cli.file, getSessionArgs(sessionId), {
-        cwd: root,
-        timeoutMs: 30_000,
-        omitEnv: ['AGENT_DEVICE_DAEMON_BASE_URL', 'AGENT_DEVICE_DAEMON_AUTH_TOKEN'],
-      });
-      const inspection = inspectSessionForTeardown(stdout, sessionId);
-      if (inspection.action !== 'stop' || !['NEW', 'IN_PROGRESS'].includes(inspection.status)) throw new Error();
-      const daemon = remoteDaemonFrom(JSON.parse(stdout).remoteConfig);
-      if (!daemon) throw new Error();
-      Object.assign(env, daemonEnv(daemon));
-    } catch {
-      return refuse(
-        {
-          code: 'STIM_NO_DEVICE',
-          message: 'The recorded EAS Simulator session is unavailable or ended.',
-          remedy: `Run \`stim ${device.platform} --remote eas\` to launch a session.`,
-        },
-        argv.includes('--json'),
-      );
-    }
+  if (root && remote) {
+    const refusal = await prepareRemoteDeviceEnv(invocation, root, remote.plan.device, env);
+    if (refusal) return refuse(refusal, argv.includes('--json'));
   }
   const sessionsDir = root ? join(workspaceAgentDeviceDir(root), 'sessions') : null;
   const command = run?.plan.command ?? null;
@@ -847,7 +903,7 @@ async function execute(
       : null;
   const cursor = tracked ? eventsCursor(tracked.sessionsDir) : {};
   const eas =
-    root && remote && command && COMMAND_NAME.test(command) ? { root, device: run.plan.device, command } : null;
+    root && remote && command && COMMAND_NAME.test(command) ? { root, device: remote.plan.device, command } : null;
   const shown = tracked ?? eas;
   const platform = shown?.device.platform;
   const target: Omit<PresencePublishParams, 'command' | 'phase'> | null =

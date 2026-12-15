@@ -425,7 +425,7 @@ Ask the user before these actions:
 - settings set daemon.mode on in a home where it is off or report, because
   it lets Stim itself stop idle workspaces and delete their outputs, devices
   and finished worktrees later, with no command from you.
-- stop when the workspace owns an EAS session, because it irreversibly ends
+- stop when the workspace owns an EAS or DeviceRouter session, because it irreversibly ends
   that remote session. For a local device, stop shuts it down but does not
   delete it. An explicit stop shuts down a Stim-owned simulator even when
   another process uses it, after the pool.bootedGraceMinutes grace period

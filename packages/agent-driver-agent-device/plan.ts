@@ -7,7 +7,7 @@ export { REFUSED_DEVICE_COMMANDS } from './device-policy.ts';
 export interface AgentDeviceWorkspaceDevice {
   platform: 'ios' | 'android' | 'macos' | 'web';
   slot: string;
-  kind: 'owned' | 'physical' | 'hosted' | 'eas';
+  kind: 'owned' | 'physical' | 'hosted' | 'eas' | 'devicerouter';
   /** The UDID, serial, local macOS bundleId, or web targetId; null for hosted or stopped emulator/app. */
   id: string | null;
   name: string | null;
@@ -22,6 +22,8 @@ export interface AgentDeviceWorkspaceDevice {
   agent?: { driver: 'none'; setting: 'hosting.agentDriver' } | { driver: string; drivers?: string[]; command: string };
   /** EAS Simulator remote config path (`kind === 'eas'` only). */
   remoteConfig?: string | null;
+  /** Recorded AGENT_DEVICE_STATE_DIR active when a DeviceRouter booking was created (null = default ~/.agent-device). */
+  stateDir?: string | null;
   sessionId?: string;
   cdpPort?: number;
 }
@@ -560,7 +562,7 @@ const HOSTED_REFUSED_STEP_KEYS: ReadonlySet<string> = new Set(
 const VALUE_FLAGS = ['--platform', '--udid', '--serial', '--device', '--session', '--remote-config', '--slot'] as const;
 type ValueFlag = (typeof VALUE_FLAGS)[number];
 
-const KIND_ORDER: AgentDeviceWorkspaceDevice['kind'][] = ['physical', 'hosted', 'eas', 'owned'];
+const KIND_ORDER: AgentDeviceWorkspaceDevice['kind'][] = ['physical', 'hosted', 'eas', 'devicerouter', 'owned'];
 const SAFE_SESSION_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_EXT = /^\.[A-Za-z0-9]{1,8}$/;
 const DEFAULT_HOSTED_SESSION = 'stim-hosted';
@@ -659,11 +661,13 @@ function describe(device: AgentDeviceWorkspaceDevice): string {
   const what =
     device.kind === 'eas'
       ? `EAS Simulator session ${device.sessionId}`
-      : device.kind === 'hosted'
-        ? `hosted ${device.platform === 'ios' ? 'iOS simulator' : 'Android emulator'}`
-        : device.kind === 'physical'
-          ? `${device.platform === 'ios' ? 'iPhone' : 'Android phone'} ${device.id}`
-          : `${device.platform === 'ios' ? 'simulator' : 'emulator'} ${device.id ?? device.avdName}`;
+      : device.kind === 'devicerouter'
+        ? `DeviceRouter session ${device.sessionId}`
+        : device.kind === 'hosted'
+          ? `hosted ${device.platform === 'ios' ? 'iOS simulator' : 'Android emulator'}`
+          : device.kind === 'physical'
+            ? `${device.platform === 'ios' ? 'iPhone' : 'Android phone'} ${device.id}`
+            : `${device.platform === 'ios' ? 'simulator' : 'emulator'} ${device.id ?? device.avdName}`;
   return device.slot === 'default' ? what : `${what} (slot ${device.slot})`;
 }
 
@@ -834,7 +838,9 @@ export function planAgentDevice(
       `${config} is not the agent-device remote config of this workspace's device.`,
       device.kind === 'hosted'
         ? 'Leave out --remote-config: stim agent-device routes hosted commands directly over stim-server RPC.'
-        : "Leave out --remote-config: stim agent-device passes the remote session's config itself.",
+        : device.kind === 'devicerouter'
+          ? "Leave out --remote-config: stim agent-device targets this workspace's DeviceRouter session with --session."
+          : "Leave out --remote-config: stim agent-device passes the remote session's config itself.",
     );
   }
   let finalArgs = rest;
@@ -878,6 +884,43 @@ export function localAgentDeviceArgs(
     };
   }
   const sessionless = plan.command !== null && SESSIONLESS_COMMANDS.has(plan.command);
+  if (device.kind === 'devicerouter') {
+    if (!device.session) {
+      return refusal(
+        'STIM_NO_DEVICE',
+        "This workspace's DeviceRouter session is missing its session name.",
+        `Run \`stim ${device.platform} --remote devicerouter\` to reconnect.`,
+      );
+    }
+    if (sessionless) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `stim agent-device ${plan.command} is not supported on a DeviceRouter session because DeviceRouter routes commands by --session.`,
+        'Use a session-scoped command such as snapshot, press, fill, open, or screenshot.',
+      );
+    }
+    const routed = plan.args.find((arg) =>
+      ISOLATED_DAEMON_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
+    );
+    if (routed) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `stim agent-device runs DeviceRouter commands on this workspace's cloud session, not one picked with ${routed.split('=')[0]}.`,
+        `Leave out ${routed.split('=')[0]}.`,
+      );
+    }
+    if (plan.session !== undefined && plan.session !== device.session) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `This workspace's DeviceRouter device is bound to session "${device.session}", not "${plan.session}".`,
+        "Leave out --session: stim agent-device passes the workspace's DeviceRouter session itself.",
+      );
+    }
+    return {
+      args: [...plan.args, '--session', device.session],
+      session: null,
+    };
+  }
   const name = plan.session ?? defaultSession;
   if (device.platform === 'web') {
     if (device.id === null) {

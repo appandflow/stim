@@ -614,7 +614,7 @@ public struct WebBrowser: Decodable, Hashable, Sendable {
   public var pageFailed: Bool { running && page?.state == "failed" }
 }
 
-/// A billable remote session recorded for the workspace, such as an EAS Simulator.
+/// A billable remote session recorded for the workspace, such as an EAS Simulator or DeviceRouter session.
 public struct RemoteDevice: Decodable, Hashable, Sendable {
   public var platform: String?
   public var backend: String
@@ -622,6 +622,21 @@ public struct RemoteDevice: Decodable, Hashable, Sendable {
   public var state: String
   public var startedAt: String?
   public var webPreviewUrl: String?
+}
+
+public func remoteDeviceDisplayName(_ backend: String) -> String {
+  switch backend {
+  case "eas": "EAS Simulator"
+  case "devicerouter": "DeviceRouter"
+  default: "Remote device"
+  }
+}
+
+public func billableRemoteSessionLabel(_ devices: [RemoteDevice]?) -> String {
+  let backends = Set((devices ?? []).map(\.backend))
+  if backends == ["devicerouter"] { return "DeviceRouter" }
+  if backends == ["eas"] { return "EAS Simulator" }
+  return "remote"
 }
 
 public struct Metro: Decodable, Hashable, Sendable {

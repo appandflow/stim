@@ -79,6 +79,17 @@ export function remoteDeviceState(
   root: string,
 ): RemoteDeviceState | null {
   if (!record || remoteSessionExpired(record, Date.now())) return null;
+  const backend = record.backend ?? 'eas';
+  if (backend === 'devicerouter') {
+    return {
+      platform: record.platform,
+      backend: 'devicerouter',
+      sessionId: record.sessionId,
+      state: record.pending ? 'unknown' : 'claimed',
+      startedAt: record.startedAt,
+      webPreviewUrl: record.webPreviewUrl,
+    };
+  }
   const claim = ledger.claims.get(record.sessionId);
   return {
     platform: record.platform,
@@ -575,7 +586,8 @@ export function activityLabel(activity: DeviceActivity | undefined, now: number)
 export function remoteDeviceLine(remote: RemoteDeviceState): string {
   const claim = remote.state === 'claimed' ? '' : ` (${remote.state})`;
   const watch = remote.webPreviewUrl ? ` -- watch: ${remote.webPreviewUrl}` : '';
-  return `remote ${remote.platform ?? '?'}: EAS session ${remote.sessionId} billable${claim}${watch}`;
+  const name = remote.backend === 'devicerouter' ? 'DeviceRouter' : 'EAS';
+  return `remote ${remote.platform ?? '?'}: ${name} session ${remote.sessionId} billable${claim}${watch}`;
 }
 
 export function capacity(states: EnvironmentState[], totalMemoryMb: number): StatusCapacity {

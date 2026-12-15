@@ -380,3 +380,70 @@ test.skipIf(process.platform === 'win32')(
   },
   60_000,
 );
+
+test('stim agent-device verifies a live DeviceRouter cloud binding and pins the recorded AGENT_DEVICE_STATE_DIR', () => {
+  const drBin = join(home, 'agent-device', 'bin', 'devicerouter-fake.mjs');
+  writeFileSync(
+    drBin,
+    `import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+appendFileSync(join(process.env.STIM_HOME, 'dr-invocations'), JSON.stringify({ args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null }) + '\\n');
+if (args[0] === 'connection' && args[1] === 'status') {
+  if (process.env.FAKE_CONNECTED === '1') {
+    process.stdout.write(JSON.stringify({ success: true, data: { connected: true, cloudSessionId: 'dr-live-99', deadlineAt: '2099-01-01T00:00:00.000Z' } }) + '\\n');
+  } else {
+    process.stdout.write(JSON.stringify({ success: true, data: { connected: false, session: args[3] ?? '' } }) + '\\n');
+  }
+  process.exit(0);
+}
+process.stdout.write(JSON.stringify({ ok: true, args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null }) + '\\n');
+`,
+  );
+  const stateDir = workspaceStateDir(app);
+  mkdirSync(stateDir, { recursive: true });
+  const recordedStateDir = join(home, 'recorded-dr-state');
+  const callerStateDir = join(home, 'wrong-caller-state');
+  const sessionName = `stim-dr-${workspaceId(app)}-ios`;
+  writeFileSync(
+    join(stateDir, 'state.json'),
+    JSON.stringify({
+      remoteDevice: {
+        backend: 'devicerouter',
+        platform: 'ios',
+        sessionId: 'dr-live-99',
+        sessionName,
+        stateDir: recordedStateDir,
+        startedAt: new Date().toISOString(),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      },
+    }),
+  );
+
+  const disconnected = run(['open', 'com.demo.app', '--json'], app, {
+    STIM_AGENT_DEVICE_BIN: drBin,
+    AGENT_DEVICE_STATE_DIR: callerStateDir,
+    FAKE_CONNECTED: '0',
+  });
+  expect(disconnected.status).toBe(1);
+  expect(JSON.parse(disconnected.stdout)).toMatchObject({ code: 'STIM_NO_DEVICE' });
+  const afterDisconnected = readFileSync(join(home, 'dr-invocations'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(afterDisconnected).toEqual([
+    { args: ['connection', 'status', '--session', sessionName, '--json'], stateDir: recordedStateDir },
+  ]);
+
+  const connected = run(['snapshot', '-i', '--json'], app, {
+    STIM_AGENT_DEVICE_BIN: drBin,
+    AGENT_DEVICE_STATE_DIR: callerStateDir,
+    FAKE_CONNECTED: '1',
+  });
+  expect(connected.status).toBe(0);
+  expect(JSON.parse(connected.stdout)).toEqual({
+    ok: true,
+    args: ['snapshot', '-i', '--json', '--session', sessionName],
+    stateDir: recordedStateDir,
+  });
+}, 60_000);

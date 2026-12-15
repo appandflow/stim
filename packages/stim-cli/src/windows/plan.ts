@@ -17,7 +17,7 @@ import {
 export function refuseWindowsDeviceBackend(value: string | undefined): void {
   if (!value) return;
   const lower = value.trim().toLowerCase();
-  if (lower === 'eas' || lower === 'proxy') {
+  if (lower === 'eas' || lower === 'proxy' || lower === 'devicerouter') {
     throw Object.assign(new Error(`stim windows has no ${value} backend. Use local or a remote Windows machine.`), {
       code: 'STIM_BAD_ARG',
       remedy: 'Pass --remote local or a paired Windows machine name.',

@@ -68,7 +68,7 @@ export interface OversightEnvironment {
     model: string | null;
     lease: { expiresAt: string };
   }[];
-  remoteDevices?: { sessionId: string; startedAt: string | null }[];
+  remoteDevices?: { sessionId: string; startedAt: string | null; backend?: string }[];
   lastBuilds?: { ios?: Build; android?: Build };
   builds?: { ios?: Build[]; android?: Build[] };
   logs?: { errorsSinceMarker: number } | null;
@@ -767,7 +767,7 @@ export type AttentionMessage =
   | { kind: 'launch-loop'; platform: string; count: number }
   | { kind: 'build-loop'; platform: string; count: number; errorCode: string | undefined }
   | { kind: 'lease'; leased: string }
-  | { kind: 'eas'; minutes: number }
+  | { kind: 'eas'; minutes: number; backend?: 'eas' | 'devicerouter' }
   | {
       kind: 'stuck';
       minutes: number;
@@ -799,7 +799,7 @@ function attentionBody(message: AttentionMessage): string {
     case 'lease':
       return `Lease on ${message.leased} expired`;
     case 'eas':
-      return `EAS session running for ${message.minutes} min with no agent; billed while it runs`;
+      return `${message.backend === 'devicerouter' ? 'DeviceRouter' : 'EAS'} session running for ${message.minutes} min with no agent; billed while it runs`;
     case 'stuck': {
       const after = message.green ? ` after a green ${platformName(message.green)} build` : '';
       return `No agent activity for ${message.minutes} min${after}; ${message.model} still up`;
@@ -894,7 +894,11 @@ function workspaceAttention(
       category: 'attention',
       severity: 'warning',
       workspace: env.path,
-      body: format({ kind: 'eas', minutes: Math.floor((now - started) / 60_000) }),
+      body: format({
+        kind: 'eas',
+        minutes: Math.floor((now - started) / 60_000),
+        ...(session.backend === 'devicerouter' ? { backend: 'devicerouter' } : {}),
+      }),
       remedy: 'stim stop',
     });
   }

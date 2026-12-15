@@ -432,10 +432,10 @@ test('macos rejects reserved remote backends and the retired option before state
   const cwd = process.cwd();
   process.chdir(root);
   try {
-    for (const machine of ['eas', 'proxy', ' EAS ', ' PrOxY ']) {
+    for (const machine of ['eas', 'proxy', 'devicerouter', ' EAS ', ' PrOxY ', ' DeviceRouter ']) {
       await expect(runCli(program, ['--remote', machine], { version: '0.0.0' })).rejects.toMatchObject({
         code: 'STIM_BAD_ARG',
-        message: expect.stringContaining('no eas or proxy backend'),
+        message: expect.stringContaining('no eas, proxy, or devicerouter backend'),
       });
     }
     await expect(runCli(program, ['--host', 'mini'], { version: '0.0.0' })).rejects.toMatchObject({

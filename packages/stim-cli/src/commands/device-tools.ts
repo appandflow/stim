@@ -87,7 +87,7 @@ export interface ToolDeps {
   findProjectRoot: typeof findProjectRoot;
   getProject: (root: string) => ProjectRecord | null;
   hostedSlots: (root: string, platform: ToolPlatform) => string[];
-  readRemotePlatform: (root: string) => { platform: ToolPlatform | null; sessionId: string } | null;
+  readRemotePlatform: (root: string) => { platform: ToolPlatform | null; sessionId: string; backend?: string } | null;
   readLaunch: (root: string, platform: ToolPlatform, slot: string) => { appId: string; deviceId: string } | null;
   resolveIos: (udid: string) => Promise<{ name: string; booted: boolean } | 'missing' | 'notOwned'>;
   resolveAndroid: (avdName: string, preferredSerial?: string) => Promise<string | null>;
@@ -283,9 +283,10 @@ async function resolveToolTarget(
   }
   const remote = d.readRemotePlatform(root);
   if (remote && (remote.platform === null || remote.platform === platform)) {
+    const label = remote.backend === 'devicerouter' ? 'DeviceRouter' : 'EAS Simulator';
     return failure(
       TARGET,
-      `This workspace's remote device is EAS Simulator session ${remote.sessionId}, and device tools act only on the workspace's own local simulator or emulator.`,
+      `This workspace's remote device is ${label} session ${remote.sessionId}, and device tools act only on the workspace's own local simulator or emulator.`,
       localRemedy,
     );
   }

@@ -617,7 +617,7 @@
     "out": "",
     "err": "",
     "exitCode": 1,
-    "error": "error: option '--remote <target>' argument 'bad name' is invalid. expected eas, proxy, local, auto, remote, remote-only, or a remote Mac name"
+    "error": "error: option '--remote <target>' argument 'bad name' is invalid. expected eas, proxy, devicerouter, local, auto, remote, remote-only, or a remote Mac name"
   },
   "[\"ios\",\"--remote-build\",\"\"]": {
     "out": "",
@@ -651,7 +651,7 @@
     "out": "",
     "err": "",
     "exitCode": 1,
-    "error": "error: option '--remote <target>' argument 'bad name' is invalid. expected eas, proxy, local, auto, remote, remote-only, or a tailnet machine name"
+    "error": "error: option '--remote <target>' argument 'bad name' is invalid. expected eas, proxy, devicerouter, local, auto, remote, remote-only, or a tailnet machine name"
   },
   "[\"android\",\"--slot\",\"web\"]": {
     "out": "",

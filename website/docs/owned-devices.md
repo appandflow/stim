@@ -188,10 +188,17 @@ Stim never touches simulators you created or physical devices.
   later, logged in with `eas login` or `EXPO_TOKEN`. This also works from
   Windows or Linux with `agent-device` and `ngrok` or `cloudflared` for the
   Metro tunnel. See [EAS development builds](./eas-builds.md).
+- **DeviceRouter.** `stim ios --remote devicerouter` (or `android`) books a
+  cloud device through `agent-device connect cloud`, capped by
+  `remote.deviceRouterMaxMinutes` (15 by default) and
+  `remote.deviceRouterMaxUsd` (1.00 by default). It is explicit-only (never an
+  automatic fallback), needs `agent-device` 0.22.4 or later signed in with
+  `agent-device auth login` or `AGENT_DEVICE_CLOUD_API_KEY`, and disconnects on
+  `stim stop` and `stim worktree remove`.
 - **An Agent Device daemon.** `stim ios --remote proxy` (or `android`) runs on
   a device an existing Agent Device daemon serves, with its URL and token.
-- EAS and proxy devices cannot prove a Release or native launch, so it stays
-  unverified, and they collect no device logs or crash reports.
+- EAS, DeviceRouter, and proxy devices cannot prove a Release or native launch,
+  so it stays unverified, and they collect no device logs or crash reports.
 - **Your tailnet.** Set `metro.tunnel` to `tailscale` and run
   `stim start --remote` to serve Metro to a device on the same tailnet. Stim
   never enables Funnel.

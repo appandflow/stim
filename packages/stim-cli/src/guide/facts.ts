@@ -129,28 +129,34 @@ shares: stim-server's finished-worktree notifications read it while it is under
 5 minutes old and ask GitHub only for the rest, and gc and \`worktree remove\`
 write their answers to it.
 
-status's remoteDevices lists each environment's recorded EAS Simulator
-session. The session is billable while it runs, and it makes the environment
-live. EAS stops it by itself after remote.easMaxDurationMinutes (default 30).
-status reads only local records; it does not ask EAS whether the session is
-still running, so a session EAS already stopped stays listed until the next
-run replaces it or stop clears it. A session records an expiry: the time it was ready plus its cap plus 5 minutes.
-Once it has passed, status stops listing the session and gc and stop clear it
-without eas-cli. A record with no expiry (from an older Stim) stays listed.
+status's remoteDevices lists each environment's recorded billable remote
+session (EAS Simulator or DeviceRouter). The session is billable while it runs,
+and it makes the environment live. EAS stops its session after
+remote.easMaxDurationMinutes (default 30); DeviceRouter caps each booking with
+remote.deviceRouterMaxMinutes (default 15) and remote.deviceRouterMaxUsd
+(default 1). status reads only local records; it does not query the remote
+backend, so a session the provider already stopped stays listed until the next
+run replaces it or stop clears it. A session records an expiry (ready time plus
+cap plus 5 minutes for EAS, or the broker deadline for DeviceRouter). Once it
+has passed, status stops listing the session; EAS cleanup clears expired records
+without eas-cli, while DeviceRouter teardown still runs \`agent-device
+disconnect --shutdown\` to clear local connection state. A record with no expiry
+stays listed.
 
   remoteDevices   [{ platform, backend, sessionId, state, startedAt,
                   webPreviewUrl }], empty when the workspace has none
-  backend         "eas"
-  state           "claimed"    Stim's ownership ledger holds this workspace's
-                               claim, so \`stop\` and \`gc\` can end it
-                  "unclaimed"  the ledger has no claim for this workspace;
+  backend         "eas" or "devicerouter"
+  state           "claimed"    Stim owns this session (EAS ledger claim or
+                               confirmed DeviceRouter booking)
+                  "unclaimed"  the EAS ledger has no claim for this workspace;
                                \`stop\` still ends the recorded session
-                  "unknown"    the ledger could not be read
+                  "unknown"    the EAS ledger could not be read, or a
+                               DeviceRouter booking is still pending confirmation
   webPreviewUrl   the browser page showing the remote screen, recorded when
                   Stim created the session, or null
 
-Plain status prints one "remote <platform>: EAS session <id> billable" line
-per session, with the preview URL.
+Plain status prints one "remote <platform>: <EAS|DeviceRouter> session <id>
+billable" line per session, with the preview URL when present.
 
 status's physicalDevices lists each physical phone or tablet the environment
 holds an unexpired lease on, from \`ios --device\`, \`android --device\` or

@@ -527,7 +527,7 @@ export interface PhysicalDeviceState {
 
 export interface RemoteDeviceState {
   platform: 'ios' | 'android' | null;
-  backend: 'eas';
+  backend: 'eas' | 'devicerouter';
   sessionId: string;
   state: 'claimed' | 'unclaimed' | 'unknown';
   startedAt: string | null;

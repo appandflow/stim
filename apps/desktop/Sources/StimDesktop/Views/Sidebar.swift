@@ -480,7 +480,8 @@ private struct ProjectRowActions: ViewModifier {
               key: "project:\(summary.project.root)")
           }
         } message: {
-          Text("This also ends any billable EAS Simulator sessions those workspaces hold.")
+          let remotes = store.environments(in: summary.project).flatMap { $0.remoteDevices ?? [] }
+          Text("This also ends any billable \(billableRemoteSessionLabel(remotes)) sessions those workspaces hold.")
         }
     } else {
       content

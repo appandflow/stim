@@ -4,7 +4,7 @@ import type { HostedAgentTarget } from '@stim-cli/agent-driver';
 export interface ArgentWorkspaceDevice {
   platform: 'ios' | 'android' | 'macos' | 'web';
   slot: string;
-  kind: 'owned' | 'physical' | 'hosted' | 'eas';
+  kind: 'owned' | 'physical' | 'hosted' | 'eas' | 'devicerouter';
   id: string | null;
   name: string | null;
   avdName?: string;
@@ -153,7 +153,7 @@ const TOOL_BOOLEAN_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
   'screenshot-diff': new Set(['captureBaseline', 'captureCurrent']),
 };
 
-const KIND_ORDER: ArgentWorkspaceDevice['kind'][] = ['physical', 'hosted', 'eas', 'owned'];
+const KIND_ORDER: ArgentWorkspaceDevice['kind'][] = ['physical', 'hosted', 'eas', 'devicerouter', 'owned'];
 const DEFAULT_SWIPE_DURATION_MS = 300;
 const TOOL_NAME_HINT =
   'describe, ui-tree, screenshot, gesture-tap, gesture-swipe, keyboard, button, paste, fill, open-url, launch-app, restart-app, screen-recording-start, screen-recording-stop';
@@ -250,11 +250,13 @@ function describe(device: ArgentWorkspaceDevice): string {
   const what =
     device.kind === 'eas'
       ? 'EAS Simulator session'
-      : device.kind === 'hosted'
-        ? `hosted ${device.platform === 'ios' ? 'iOS simulator' : 'Android emulator'}`
-        : device.kind === 'physical'
-          ? `${device.platform === 'ios' ? 'iPhone' : 'Android phone'} ${device.id ?? ''}`.trim()
-          : `${device.platform === 'ios' ? 'simulator' : 'emulator'} ${device.id ?? device.avdName ?? ''}`.trim();
+      : device.kind === 'devicerouter'
+        ? 'DeviceRouter session'
+        : device.kind === 'hosted'
+          ? `hosted ${device.platform === 'ios' ? 'iOS simulator' : 'Android emulator'}`
+          : device.kind === 'physical'
+            ? `${device.platform === 'ios' ? 'iPhone' : 'Android phone'} ${device.id ?? ''}`.trim()
+            : `${device.platform === 'ios' ? 'simulator' : 'emulator'} ${device.id ?? device.avdName ?? ''}`.trim();
   return device.slot === 'default' ? what : `${what} (slot ${device.slot})`;
 }
 
@@ -748,11 +750,12 @@ export function planArgent(
     return refusal('STIM_NO_DEVICE', 'This workspace has no device to drive.', 'Run `stim ios|android` first.');
   }
 
-  if (device.kind === 'eas') {
+  if (device.kind === 'eas' || device.kind === 'devicerouter') {
+    const label = device.kind === 'devicerouter' ? 'a DeviceRouter' : 'an EAS Simulator';
     return refusal(
       'STIM_NO_DEVICE',
       `stim argent drives local and Stim-hosted iOS and Android devices, not this workspace's ${describe(device)}.`,
-      'Use `stim agent-device` to drive an EAS Simulator session (see `stim guide agent device`).',
+      `Use \`stim agent-device\` to drive ${label} session (see \`stim guide agent device\`).`,
     );
   }
 
@@ -771,11 +774,12 @@ export function planArgent(
  */
 export function argentArgs(plan: ArgentPlan): ArgentBuiltArgs | { refusal: ArgentRefusal } {
   const { device } = plan;
-  if (device.kind === 'eas') {
+  if (device.kind === 'eas' || device.kind === 'devicerouter') {
+    const label = device.kind === 'devicerouter' ? 'a DeviceRouter' : 'an EAS Simulator';
     return refusal(
       'STIM_NO_DEVICE',
       `stim argent drives local and Stim-hosted iOS and Android devices, not this workspace's ${describe(device)}.`,
-      'Use `stim agent-device` to drive an EAS Simulator session (see `stim guide agent device`).',
+      `Use \`stim agent-device\` to drive ${label} session (see \`stim guide agent device\`).`,
     );
   }
   if (device.kind === 'hosted') {
