@@ -124,7 +124,7 @@ test('a service that names another service starts after it, and selecting one in
   expect(order(['webhooks'])).toEqual(['db', 'api', 'webhooks']);
 });
 
-test('status lists every declared service in declaration order, then a recorded one the settings no longer declare', async () => {
+test('status lists every declared service in declaration order, then a recorded one the settings no longer declare as undeclared', async () => {
   const definitions = declaredServicesFrom({
     services: {
       api: { ports: ['http'], start: ['api', '--port', '{http}'], dependsOn: ['db'] },
@@ -153,7 +153,12 @@ test('status lists every declared service in declaration order, then a recorded 
   expect(target.services).toEqual([
     { name: 'api', running: false, ports: {}, stoppedBy: null, dependsOn: ['db'] },
     { name: 'db', running: false, ports: { pg: 41001 }, stoppedBy: 'idle' },
-    { name: 'old', running: false, ports: { x: 41000 }, stoppedBy: 'idle' },
+    { name: 'old', running: false, ports: { x: 41000 }, stoppedBy: 'idle', undeclared: true },
+  ]);
+  const lastRemoved = makeEnvironmentState();
+  await applyServiceStatuses(lastRemoved, { services: { db: record({ pg: 41001 }) } }, []);
+  expect(lastRemoved.services).toEqual([
+    { name: 'db', running: false, ports: { pg: 41001 }, stoppedBy: 'idle', undeclared: true },
   ]);
 });
 

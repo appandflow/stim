@@ -1602,9 +1602,10 @@ RULES
 
   dormantStage  { at, dormantDays, deletedDevices, archived }
   services      declared services, then other recorded ones [{ name,
-                running, ports, stoppedBy, dependsOn?, teardownFailure? }],
-                ports {} until started; stoppedBy idle, command or
-                null; absent if none
+                running, ports, stoppedBy, dependsOn?, undeclared?,
+                teardownFailure? }], ports {} until started; stoppedBy
+                idle, command or null; undeclared true once the settings
+                drop it; absent if none
   A source (main) checkout whose node_modules or ios/Pods maintenance or gc
   deleted carries sourceDependenciesCleared { at, dirs } and a plain "source
   checkout" line while any of those directories is still missing; worktree

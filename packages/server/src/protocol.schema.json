@@ -19221,6 +19221,11 @@
                 },
                 "description": "The services it starts after and stops before; absent when none."
               },
+              "undeclared": {
+                "type": "boolean",
+                "const": true,
+                "description": "Present on a recorded service the settings no longer declare: it can be stopped but not started."
+              },
               "teardownFailure": {
                 "type": "string",
                 "description": "Why removal could not tear it down, and what to run by hand; the workspace is kept until a teardown succeeds."
@@ -22065,6 +22070,11 @@
                   "type": "string"
                 },
                 "description": "The services it starts after and stops before; absent when none."
+              },
+              "undeclared": {
+                "type": "boolean",
+                "const": true,
+                "description": "Present on a recorded service the settings no longer declare: it can be stopped but not started."
               },
               "teardownFailure": {
                 "type": "string",

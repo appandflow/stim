@@ -14,6 +14,18 @@ export type ServicesActionName = 'services-start' | 'services-stop';
 /** A start or stop this phone asked for and is still waiting on. */
 export type ServiceTransition = 'starting' | 'stopping';
 
+/** The services a Start All or Stop All changes: the stopped ones the settings still declare, or the running ones. */
+export function servicesChanged(action: ServicesActionName, services: readonly WorkspaceService[]): string[] {
+  return services
+    .filter((service) => (action === 'services-start' ? !service.running && !service.undeclared : service.running))
+    .map((service) => service.name);
+}
+
+/** The bulk actions the Services header offers: Start All while one can start, Stop All while one runs. */
+export function servicesBulkActions(services: readonly WorkspaceService[]): ServicesActionName[] {
+  return (['services-start', 'services-stop'] as const).filter((action) => servicesChanged(action, services).length);
+}
+
 function statusLabel(service: WorkspaceService, transition: ServiceTransition | undefined): string {
   if (transition === 'starting') return t`Starting...`;
   if (transition === 'stopping') return t`Stopping...`;
@@ -82,7 +94,7 @@ function ServiceRow({
             {status}
           </Text>
         </View>
-        {onRun ? (
+        {onRun && (service.running || !service.undeclared) ? (
           <Button
             title={service.running ? t`Stop` : t`Start`}
             accessibilityLabel={service.running ? t`Stop ${name}` : t`Start ${name}`}

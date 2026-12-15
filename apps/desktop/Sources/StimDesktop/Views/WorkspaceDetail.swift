@@ -437,13 +437,16 @@ struct WorkspaceDetail: View {
     }
   }
 
-  private var servicesSection: some View {
+  private var services: (services: [WorkspaceService], controls: Bool) {
+    detailServices(workspace, owner: access.owner, localServer: server.statsConnection?.client.state)
+  }
+
+  private func servicesSection(_ services: [WorkspaceService], controls: Bool) -> some View {
     let path = workspace.path
-    let offered = servicesActionsOffered(server.statsConnection?.client.state)
     return ServicesSection(
-      services: workspace.services ?? [],
+      services: services,
       run: fixtureServicesRun
-        ?? (offered
+        ?? (controls
           ? { action, service in
             try await runServerServicesAction(
               action, service: service, workspace: path, stimHome: StimHome.path(environment: await environment.value),
@@ -456,7 +459,7 @@ struct WorkspaceDetail: View {
 
   private func canvas(devices: [DeviceRef], focused: DeviceRef?) -> some View {
     let tests = workspace.tests ?? []
-    let services = workspace.services ?? []
+    let (services, servicesControls) = self.services
     return GeometryReader { geo in
       ScrollView {
         if devices.isEmpty && tests.isEmpty && services.isEmpty {
@@ -474,7 +477,8 @@ struct WorkspaceDetail: View {
               }
             }
             if !services.isEmpty {
-              servicesSection.frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
+              servicesSection(services, controls: servicesControls)
+                .frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
             }
             if !tests.isEmpty {
               TestRunsSection(runs: tests)
@@ -492,7 +496,7 @@ struct WorkspaceDetail: View {
     let devices = page.orderedDevices
     let entries = page.canvasEntries
     let tests = page.testRuns
-    let services = workspace.services ?? []
+    let (services, servicesControls) = self.services
     let target = page.canvasScrollTarget(selectedPath: selectedPath, focusedID: focusedID, devices: devices).map {
       $0 == devices.first?.id ? "devices" : $0
     }
@@ -518,7 +522,8 @@ struct WorkspaceDetail: View {
                 }
               }
               if !services.isEmpty {
-                servicesSection.frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
+                servicesSection(services, controls: servicesControls)
+                  .frame(maxWidth: .infinity, alignment: devices.isEmpty ? .center : .leading)
               }
               if !tests.isEmpty {
                 TestRunsSection(runs: tests)

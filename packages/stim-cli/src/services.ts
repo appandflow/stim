@@ -546,7 +546,6 @@ export async function serviceRunning(
   return !ports.length || (await listening(ports, isFree)).length > 0;
 }
 
-/** Sets what `stim status` shows of the services recorded in a workspace state; it starts nothing and reads one TCP table. */
 /** Sets the status `services` from the declared services, in declaration order, then the other recorded ones. */
 export async function applyServiceStatuses(
   target: EnvironmentState,
@@ -560,13 +559,15 @@ export async function applyServiceStatuses(
   const out: NonNullable<EnvironmentState['services']> = [];
   for (const name of names) {
     const record = records[name];
-    const dependsOn = record?.dependsOn ?? declared.find((definition) => definition.name === name)?.dependsOn ?? [];
+    const definition = declared.find((each) => each.name === name);
+    const dependsOn = record?.dependsOn ?? definition?.dependsOn ?? [];
     out.push({
       name,
       running: record ? await serviceRunning(record, isFree) : false,
       ports: record?.ports ?? {},
       stoppedBy: record?.state === 'stopped' ? (record.stoppedBy ?? null) : null,
       ...(dependsOn.length ? { dependsOn } : {}),
+      ...(definition ? {} : { undeclared: true as const }),
       ...(record?.teardownFailure ? { teardownFailure: record.teardownFailure } : {}),
     });
   }

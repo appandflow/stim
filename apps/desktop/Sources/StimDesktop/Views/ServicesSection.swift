@@ -24,10 +24,11 @@ struct ServicesSection: View {
         }
         Spacer(minLength: 0)
         if run != nil, services.count > 1 {
-          let anyStopped = services.contains { !$0.running }
-          Button(anyStopped ? "Start All" : "Stop All") { perform(anyStopped ? .start : .stop, service: nil) }
-            .buttonStyle(.stim(.plain))
-            .disabled(busy)
+          ForEach(servicesBulkActions(services), id: \.self) { action in
+            Button(action == .start ? "Start All" : "Stop All") { perform(action, service: nil) }
+              .buttonStyle(.stim(.plain))
+              .disabled(busy)
+          }
         }
       }
       Card(radius: Radius.card, border: Palette.border, clipsContent: false) {
@@ -56,7 +57,7 @@ struct ServicesSection: View {
 
   private func perform(_ action: ServicesAction, service: String?) {
     guard let run, !busy else { return }
-    let names = service.map { [$0] } ?? services.filter { $0.running != (action == .start) }.map(\.name)
+    let names = service.map { [$0] } ?? servicesChanged(by: action, in: services)
     for name in names { transitions[name] = action.transition }
     failure = nil
     Task {
@@ -100,7 +101,7 @@ private struct ServiceRow: View {
           }
           .help("Port \(entry.port), label \(entry.label)")
         }
-        if canRun {
+        if canRun, service.running || service.startable {
           Button(service.running ? "Stop" : "Start") { perform(service.running ? .stop : .start) }
             .buttonStyle(.stim(service.running ? .plain : .secondary))
             .disabled(busy)

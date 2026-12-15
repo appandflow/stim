@@ -2959,6 +2959,14 @@ describe('action', () => {
     expect(await client.request('action', { action: 'services-start', workspace, service: 'broken' })).toMatchObject({
       error: { code: 'action-failed', message: expect.stringMatching(/^broken: .* did not become ready/) },
     });
+    writeFileSync(join(workspace, '.stim.json'), '{}');
+    expect(await client.request('action', { action: 'services-start', workspace, service: 'web' })).toMatchObject({
+      error: { code: 'action-failed', message: expect.stringContaining('No service named web is declared') },
+    });
+    expect(await client.request('action', { action: 'services-start', workspace })).toMatchObject({
+      result: { output: { services: [] } },
+    });
+    expect(readWorkspaceState(workspace)).toMatchObject({ services: { web: { state: 'running' } } });
     expect(await client.request('action', { action: 'services-stop', workspace })).toMatchObject({
       result: {
         output: { services: expect.arrayContaining([{ name: 'web', outcome: 'stopped', detail: expect.any(String) }]) },
@@ -2969,8 +2977,67 @@ describe('action', () => {
     expect(readAudit()).toEqual([
       expect.objectContaining({ action: 'services-start', service: 'web', ok: true }),
       expect.objectContaining({ action: 'services-start', service: 'broken', ok: false }),
+      expect.objectContaining({ action: 'services-start', service: 'web', ok: false }),
+      expect.objectContaining({ action: 'services-start', ok: true }),
       expect.objectContaining({ action: 'services-stop', ok: true }),
     ]);
+  });
+
+  it('runs services actions in the registered workspace it names, never in a registered sibling app', async () => {
+    execFileSync('git', ['init', '-q', workspace]);
+    const listen = (variable: string) =>
+      `require('node:http').createServer((_, res) => res.end()).listen(Number(process.env.${variable}), '127.0.0.1')`;
+    const web = join(workspace, 'web');
+    const mobile = join(workspace, 'mobile');
+    for (const [dir, name, variable, dependencies] of [
+      [web, 'webapi', 'WEB_API_PORT', { vite: '7.0.0' }],
+      [mobile, 'mobileapi', 'MOBILE_API_PORT', { expo: '54.0.0', 'react-native': '0.81.0' }],
+    ] as const) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies }));
+      writeFileSync(
+        join(dir, '.stim.json'),
+        JSON.stringify({
+          services: { [name]: { start: [process.execPath, '-e', listen(variable)], ports: { http: variable } } },
+        }),
+      );
+    }
+    writeFileSync(join(root, 'home', 'config.json'), JSON.stringify({ projects: { [web]: {}, [mobile]: {} } }));
+    const port = await start();
+    const client = await authed(port, true);
+    const services = (dir: string) => readWorkspaceState(dir)?.services ?? {};
+    try {
+      expect(await client.request('action', { action: 'services-start', workspace: web })).toMatchObject({
+        result: { workspace: web, output: { services: [{ name: 'webapi', outcome: 'started' }] } },
+      });
+      expect(services(web)).toMatchObject({ webapi: { state: 'running' } });
+      expect(services(mobile)).toEqual({});
+      expect(await client.request('action', { action: 'services-start', workspace: mobile })).toMatchObject({
+        result: { workspace: mobile, output: { services: [{ name: 'mobileapi', outcome: 'started' }] } },
+      });
+      expect(await client.request('action', { action: 'services-stop', workspace: web })).toMatchObject({
+        result: { workspace: web, output: { services: [{ name: 'webapi', outcome: 'stopped' }] } },
+      });
+      expect(
+        await client.request('action', { action: 'services-start', workspace: web, service: 'webapi' }),
+      ).toMatchObject({ result: { workspace: web, output: { services: [{ name: 'webapi', outcome: 'started' }] } } });
+      expect(
+        await client.request('action', { action: 'services-stop', workspace: web, service: 'webapi' }),
+      ).toMatchObject({ result: { workspace: web, output: { services: [{ name: 'webapi', outcome: 'stopped' }] } } });
+      expect(services(web)).toMatchObject({ webapi: { state: 'stopped' } });
+      expect(Object.keys(services(web))).toEqual(['webapi']);
+      expect(services(mobile)).toMatchObject({ mobileapi: { state: 'running' } });
+      expect(Object.keys(services(mobile))).toEqual(['mobileapi']);
+      expect(readAudit().map((entry) => [entry.action, entry.workspace, entry.ok])).toEqual([
+        ['services-start', web, true],
+        ['services-start', mobile, true],
+        ['services-stop', web, true],
+        ['services-start', web, true],
+        ['services-stop', web, true],
+      ]);
+    } finally {
+      await client.request('action', { action: 'services-stop', workspace: mobile });
+    }
   });
 
   it('stops the registered workspace without a CLI and keeps the CLI JSON output and audit', async () => {

@@ -18,7 +18,6 @@ import { recordDiskFloorRefusal } from '../daemon/floor.ts';
 import {
   findCommandWorkspaceAsync,
   findProjectRoot as findStartRoot,
-  findServerWorkspace,
   projectProblem,
   noProjectRefusal,
 } from '../workspace/project.ts';
@@ -65,7 +64,7 @@ import { validateDeviceSlot } from '../devices/device-slots.ts';
 import type { FailArgs } from '../commands/ios/types.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
-import { refuseRelativeStimPaths } from '../workspace/config.ts';
+import { getProject, refuseRelativeStimPaths } from '../workspace/config.ts';
 import { runOperation, type Admission, type ApiOperation, type OperationRefusal } from '../run-operation.ts';
 import { STIM_VERSION as version } from '../stim-version.ts';
 import { ensureWorkspaceStorageAsync, workspaceLogsDir } from '../workspace/paths.ts';
@@ -673,9 +672,14 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
       )) as EngineClient['run'],
     services: ({ signal, action, name }: EngineServicesOptions) =>
       read(begin('services', signal), async (context) => {
-        const root = findServerWorkspace(context.projectRoot)?.root;
-        if (!root) throw new StimError(noProjectRefusal(context.projectRoot));
-        await recordWorkspaceUseAsync(root);
+        const root = context.projectRoot;
+        if (!getProject(root))
+          throw new StimError({
+            code: 'STIM_NO_PROJECT',
+            message: `No Stim workspace is registered at ${root}.`,
+            remedy: 'Pass a workspace path from the status payload.',
+          });
+        await recordWorkspaceUseAsync(root, new Date(), context.env, context.projectRoot, context.signal);
         const serviceRun = { operation: context, signal: context.signal };
         try {
           return await (action === 'start'

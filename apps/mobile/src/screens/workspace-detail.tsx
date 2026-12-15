@@ -24,7 +24,13 @@ import { SectionHeader } from '@/components/list';
 import { ScrollView } from '@/components/lists';
 import { explainReadOnly, readOnlyReason } from '@/components/read-only';
 import { RemoteTile } from '@/components/remote-tile';
-import { ServicesCard, type ServicesActionName, type ServiceTransition } from '@/components/services-card';
+import {
+  ServicesCard,
+  servicesBulkActions,
+  servicesChanged,
+  type ServicesActionName,
+  type ServiceTransition,
+} from '@/components/services-card';
 import { Text } from '@/components/text';
 import {
   BuildCard,
@@ -396,9 +402,7 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
 
   const runServices = async (action: ServicesActionName, service?: string) => {
     if (actions.pending !== null) return;
-    const names = service
-      ? [service]
-      : (env?.services ?? []).filter((each) => each.running !== (action === 'services-start')).map((each) => each.name);
+    const names = service ? [service] : servicesChanged(action, env?.services ?? []);
     const transition: ServiceTransition = action === 'services-start' ? 'starting' : 'stopping';
     setServiceTransitions(Object.fromEntries(names.map((name) => [name, transition])));
     const error = await actions.run(action, service ? { service } : {});
@@ -666,7 +670,6 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
   const services = env.services ?? [];
   const controlsServices =
     actions.available?.includes('services-start') === true && actions.available.includes('services-stop');
-  const startsAll = services.some((service) => !service.running);
   const buildTarget = build
     ? devices.find((d) => d.platform === build.platform && d.slot === build.slot && !d.physical)
     : undefined;
@@ -762,13 +765,18 @@ function LiveWorkspaceDetail({ path, scrollsToApp = true }: { path: string; scro
                   title={t`Services`}
                   action={
                     controlsServices && services.length > 1 ? (
-                      <Button
-                        title={startsAll ? t`Start All` : t`Stop All`}
-                        variant="plain"
-                        size="small"
-                        disabled={actions.pending !== null}
-                        onPress={() => void runServices(startsAll ? 'services-start' : 'services-stop')}
-                      />
+                      <View style={styles.headerActions}>
+                        {servicesBulkActions(services).map((action) => (
+                          <Button
+                            key={action}
+                            title={action === 'services-start' ? t`Start All` : t`Stop All`}
+                            variant="plain"
+                            size="small"
+                            disabled={actions.pending !== null}
+                            onPress={() => void runServices(action)}
+                          />
+                        ))}
+                      </View>
                     ) : undefined
                   }
                 />
@@ -1027,6 +1035,7 @@ const styles = StyleSheet.create((theme) => ({
   container: { padding: theme.space.xl, gap: theme.space.lg, paddingBottom: 40 },
   deviceGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: theme.space.lg },
   device: { width: '100%', maxWidth: 640 },
+  headerActions: { flexDirection: 'row', gap: theme.space.sm },
   warning: {
     padding: theme.space.md,
     borderRadius: theme.radius.control,

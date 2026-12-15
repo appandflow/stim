@@ -792,6 +792,8 @@ export interface EnvironmentState {
     stoppedBy: 'idle' | 'command' | null;
     /** The services it starts after and stops before; absent when none. */
     dependsOn?: string[];
+    /** Present on a recorded service the settings no longer declare: it can be stopped but not started. */
+    undeclared?: true;
     /** Why removal could not tear it down, and what to run by hand; the workspace is kept until a teardown succeeds. */
     teardownFailure?: string;
   }[];
