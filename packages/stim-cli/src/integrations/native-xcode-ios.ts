@@ -1,4 +1,4 @@
-import { configDir, type StimContext } from '@stim-cli/core';
+import { configDir, hostSimulatorArch, type StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { existsSync } from 'node:fs';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
@@ -18,7 +18,10 @@ import {
   simulatorBuildArch,
 } from '../commands/ios/support.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
+import { hostedIosSelectors } from '../commands/ios/remote.ts';
 import { planCachedBuild, planFlagRefusal } from '../commands/build-plan.ts';
+import { planHostedDevice } from '../device-host/plan-placement.ts';
+import type { SimulatorArch } from '../engine/agent-device.ts';
 import {
   buildXcode,
   compilationCacheSettings,
@@ -411,6 +414,14 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
   };
 }
 
+function nativeXcodePlanKeyArch(remoteArch: SimulatorArch | null) {
+  return simulatorBuildArch({
+    physical: false,
+    remoteArch,
+    hostArch: hostSimulatorArch(),
+  });
+}
+
 async function planNativeXcode(
   root: string,
   options: IosCommandOptions,
@@ -422,14 +433,23 @@ async function planNativeXcode(
     const { context, settings } = resolved;
     const errors = settingShapeErrors(settings);
     if (errors.length) throw new NativeXcodeError(errors.join('; '), 'Correct the project settings and retry.');
-    if (options.remote !== undefined ? parseIosRemote(options.remote) : remoteIosSetting(settings))
-      throw new NativeXcodeError(
-        `Native Xcode planning does not resolve hosted placement, which ${options.remote !== undefined ? '--remote' : 'ios.remote'} asks for.`,
-        'Plan again with --remote local to plan a local build, or run stim ios without --plan.',
-      );
+    const slot = options.slot ?? 'default';
+    const iosRemote = options.remote !== undefined ? parseIosRemote(options.remote) : remoteIosSetting(settings);
+    const remoteSource = options.remote !== undefined ? '--remote' : 'ios.remote';
+    if (iosRemote?.kind === 'backend') {
+      return {
+        refusal: {
+          code: 'STIM_BAD_ARG',
+          message: `Native Xcode projects do not support ${iosRemote.backend}, which ${remoteSource} asks for.`,
+          remedy: 'Plan again with --remote local, or use an approved hosted machine with --remote <machine|auto>.',
+        },
+      };
+    }
+    const remotePlanRemedy =
+      'Run `stim ios` to build for the remote device, or plan again with --remote local to plan the owned simulator.';
     const layers = DEFAULT_DEPS.settingsLayers(context);
     const modelRefusal = await deviceModelRefusal({
-      slot: options.slot ?? 'default',
+      slot,
       deviceTypeFlag: options.deviceType,
       runtimeFlag: options.runtime,
       deviceType: resolveDeviceType(options.deviceType, settings),
@@ -438,6 +458,7 @@ async function planNativeXcode(
       runtimeOrigin: DEFAULT_DEPS.settingOriginScope(layers, 'ios.runtime'),
       physical: false,
       remoteBackend: null,
+      hosted: iosRemote?.kind === 'machine' && !iosRemote.placement,
       listRuntimes: DEFAULT_DEPS.listIosRuntimes,
       signal: operation?.signal,
     });
@@ -445,11 +466,42 @@ async function planNativeXcode(
     const configuration = resolveConfiguration(options.configuration, settings) ?? 'Debug';
     const selection = selectNativeXcodeProject(root, resolveSchemeSelection(options, settings), configuration);
     const optimizations = resolveOptimizations(settings);
-    const architecture = simulatorBuildArch({
-      physical: false,
-      remoteArch: null,
-      hostArch: process.arch === 'arm64' ? 'arm64' : 'x86_64',
-    });
+    const localArchitecture = nativeXcodePlanKeyArch(null);
+    let architecture = localArchitecture;
+    let placement: string | undefined;
+    if (iosRemote?.kind === 'machine') {
+      const planned = await planHostedDevice({
+        operation,
+        root,
+        slot,
+        platform: 'ios',
+        machine: iosRemote.machine,
+        buildMachine: options.remoteBuild,
+        ...(iosRemote.placement ? { placement: iosRemote.placement } : {}),
+        selectors: hostedIosSelectors(
+          resolveDeviceType(options.deviceType, settings),
+          resolveRuntime(options.runtime, settings),
+        ),
+        sameKey: (choice) =>
+          nativeXcodePlanKeyArch('runtime' in choice ? choice.architecture : null) === localArchitecture,
+      });
+      if (planned.kind === 'refused') {
+        return { refusal: { code: planned.code, message: planned.message, remedy: planned.remedy } };
+      }
+      if (planned.kind === 'unknown') {
+        return {
+          refusal: {
+            code: 'STIM_BAD_ARG',
+            message: `${remoteSource} is ${iosRemote.placement ?? iosRemote.machine}, and its simulator architecture is unknown here: ${planned.reason}.`,
+            remedy: remotePlanRemedy,
+          },
+        };
+      }
+      placement = planned.placement;
+      if (planned.kind === 'hosted' && 'runtime' in planned.choice) {
+        architecture = nativeXcodePlanKeyArch(planned.choice.architecture);
+      }
+    }
     const snapshot = await nativeXcodeInputSnapshot(
       root,
       selection,
@@ -474,11 +526,11 @@ async function planNativeXcode(
       isSimulator: true,
       ...(architecture ? { arch: architecture } : {}),
     });
-    return await planCachedBuild(
+    const plan = await planCachedBuild(
       {
         root,
         platform: 'ios',
-        slot: options.slot ?? 'default',
+        slot,
         projectKey: statsProjectKey({ root, commonDir: context.gitCommonDir, repoRoot: context.repoRoot }),
         isExpo: false,
         fingerprint: snapshot.hash,
@@ -495,6 +547,7 @@ async function planNativeXcode(
         note: (line) => operation.output('stderr', `${line}\n`),
       },
     );
+    return placement ? { ...plan, placement } : plan;
   } catch (error) {
     if (error instanceof Error && 'reportCleanup' in error) throw error;
     operation?.signal.throwIfAborted();
