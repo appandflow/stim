@@ -7,6 +7,13 @@
   @testable import StimDesktop
 
   final class VisualFixtureTests: XCTestCase {
+    func testStoppedCardWidthMatchesTestsColumnInSingleColumnAndWrapsWhenWide() {
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 468, deviceCount: 3), 468)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 700, deviceCount: 3), 640)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 856, deviceCount: 3), 420)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 900, deviceCount: 1), 640)
+    }
+
     @MainActor func testWorkspaceCardScreenshots() async throws {
       guard let directory = ProcessInfo.processInfo.environment["STIM_WORKSPACE_SHOTS"] else {
         throw XCTSkip("Set STIM_WORKSPACE_SHOTS to render live and archived workspace cards.")

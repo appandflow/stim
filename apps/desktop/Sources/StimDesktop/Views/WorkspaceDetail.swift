@@ -457,6 +457,12 @@ struct WorkspaceDetail: View {
     .frame(maxWidth: Self.maximumCardWidth, alignment: .leading)
   }
 
+  static func stoppedCardWidth(availableWidth: CGFloat, deviceCount: Int) -> CGFloat {
+    let singleColumnWidth = min(maximumCardWidth, max(0, availableWidth))
+    let fitsMultiple = deviceCount > 1 && availableWidth >= DeviceTile.stoppedMaximumWidth * 2 + Space.xl
+    return fitsMultiple ? DeviceTile.stoppedMaximumWidth : singleColumnWidth
+  }
+
   private func canvas(devices: [DeviceRef], focused: DeviceRef?) -> some View {
     let tests = workspace.tests ?? []
     let (services, servicesControls) = self.services
@@ -465,14 +471,17 @@ struct WorkspaceDetail: View {
         if devices.isEmpty && tests.isEmpty && services.isEmpty {
           emptyCanvas.frame(maxWidth: .infinity).padding(Space.xxxl)
         } else {
-          VStack(alignment: .leading, spacing: Space.xxl) {
+          VStack(alignment: .leading, spacing: Space.xxxl) {
             if !devices.isEmpty {
               let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
               let cardWidth = min(Self.maximumCardWidth, availableWidth)
+              let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, deviceCount: devices.count)
               let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
               FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
                 ForEach(devices) { device in
-                  tile(device, focused: device.id == focused?.id, cardWidth: cardWidth, cardHeight: cardHeight)
+                  tile(
+                    device, focused: device.id == focused?.id, cardWidth: cardWidth, stoppedWidth: stoppedWidth,
+                    cardHeight: cardHeight)
                 }
               }
             }
@@ -508,15 +517,17 @@ struct WorkspaceDetail: View {
               emptyCanvas(stage: page.lead(now: context.date).stage(now: context.date))
             }.frame(maxWidth: .infinity).padding(Space.xxxl)
           } else {
-            VStack(alignment: .leading, spacing: Space.xxl) {
+            VStack(alignment: .leading, spacing: Space.xxxl) {
               if !devices.isEmpty {
-                let cardWidth = min(Self.maximumCardWidth, max(0, geo.size.width - PageInset.horizontal * 2))
+                let availableWidth = max(0, geo.size.width - PageInset.horizontal * 2)
+                let cardWidth = min(Self.maximumCardWidth, availableWidth)
+                let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, deviceCount: devices.count)
                 let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
                 FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
                   ForEach(devices) { entry in
                     tile(
-                      entry.device, focused: entry.device.id == focusedID, cardWidth: cardWidth, cardHeight: cardHeight,
-                      owner: entry.workspace, project: page.subtitle(for: entry.entry, among: entries)
+                      entry.device, focused: entry.device.id == focusedID, cardWidth: cardWidth, stoppedWidth: stoppedWidth,
+                      cardHeight: cardHeight, owner: entry.workspace, project: page.subtitle(for: entry.entry, among: entries)
                     ).id(entry.id)
                   }
                 }
@@ -583,7 +594,8 @@ struct WorkspaceDetail: View {
   }
 
   private func tile(
-    _ device: DeviceRef, focused: Bool, cardWidth: CGFloat, cardHeight: CGFloat, owner: Workspace? = nil, project: String? = nil
+    _ device: DeviceRef, focused: Bool, cardWidth: CGFloat, stoppedWidth: CGFloat, cardHeight: CGFloat,
+    owner: Workspace? = nil, project: String? = nil
   ) -> some View {
     let workspace = owner ?? self.workspace
     let canControl = OwnedDevice(owner: access.owner, ref: device).offersControl(
@@ -598,7 +610,7 @@ struct WorkspaceDetail: View {
       showsCovers: true,
       focused: focused,
       status: status,
-      maxWidth: cardWidth, maxCardHeight: cardHeight,
+      maxWidth: cardWidth, stoppedMaxWidth: stoppedWidth, maxCardHeight: cardHeight,
       showsScreen: viewing?.id != device.id || viewing?.workspace != workspace.path,
       onBuildLogs: access.isLocal ? desktopBuildLogs(device, workspace: workspace.path) : nil, clickThrough: true
     )
@@ -619,7 +631,7 @@ struct WorkspaceDetail: View {
         )
         .accessibilityLabel(status.headerAction.map { "\($0.rawValue) \(device.label)" } ?? device.label)
       }
-      .frame(width: tile.showsStoppedBar ? min(DeviceTile.stoppedMaximumWidth, cardWidth) : cardWidth)
+      .frame(width: tile.showsStoppedBar ? min(stoppedWidth, cardWidth) : cardWidth)
   }
 
   private func desktopBuildLogs(_ device: DeviceRef, workspace path: String) -> (() -> Void)? {
