@@ -83,34 +83,30 @@ private struct ServiceRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      HStack(alignment: .center, spacing: Space.sm) {
-        indicator
-        Text(service.name)
-          .font(.stim(.body, weight: .semibold))
-          .foregroundStyle(Palette.text)
-          .lineLimit(1)
-        Text(service.statusLabel(transition: transition))
-          .font(.stim(.caption, weight: .medium))
-          .foregroundStyle(Color(service.tone(transition: transition)))
-          .lineLimit(1)
-          .fixedSize()
-        Spacer(minLength: Space.sm)
-        ForEach(service.sortedPorts, id: \.label) { entry in
-          Pill(tone: .neutral, size: .small) {
-            Text(verbatim: "\(entry.label) :\(entry.port)").font(.stim(.caption2, mono: true))
-          }
-          .help("Port \(entry.port), label \(entry.label)")
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: Space.sm) {
+          summary
+          Spacer(minLength: Space.sm)
+          ports(compact: false)
+          action
         }
-        if canRun, service.running || service.startable {
-          Button(service.running ? "Stop" : "Start") { perform(service.running ? .stop : .start) }
-            .buttonStyle(.stim(service.running ? .plain : .secondary))
-            .disabled(busy)
+        VStack(alignment: .leading, spacing: Space.xs) {
+          HStack(spacing: Space.sm) {
+            summary
+            Spacer(minLength: Space.sm)
+            action
+          }
+          if !service.sortedPorts.isEmpty {
+            FlowLayout(spacing: Space.sm) { ports(compact: true) }
+              .padding(.leading, 12 + Space.sm)
+          }
         }
       }
       if let dependsOn = service.dependsOn, !dependsOn.isEmpty {
         Text("Starts after \(dependsOn.joined(separator: ", "))")
           .font(.stim(.caption))
           .foregroundStyle(Palette.tertiary)
+          .padding(.leading, 12 + Space.sm)
       }
       if let teardownFailure = service.teardownFailure {
         Text(verbatim: teardownFailure)
@@ -118,6 +114,7 @@ private struct ServiceRow: View {
           .foregroundStyle(Palette.warning)
           .textSelection(.enabled)
           .lineLimit(3)
+          .padding(.leading, 12 + Space.sm)
       }
     }
     .padding(.horizontal, Space.xl)
@@ -125,6 +122,44 @@ private struct ServiceRow: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("\(service.name), \(service.statusLabel(transition: transition))")
+  }
+
+  @ViewBuilder private var summary: some View {
+    indicator
+    Text(service.name)
+      .font(.stim(.body, weight: .semibold))
+      .foregroundStyle(Palette.text)
+      .lineLimit(1)
+    Text(service.statusLabel(transition: transition))
+      .font(.stim(.caption, weight: .medium))
+      .foregroundStyle(Color(service.tone(transition: transition)))
+      .lineLimit(1)
+      .fixedSize()
+  }
+
+  @ViewBuilder private func ports(compact: Bool) -> some View {
+    ForEach(service.sortedPorts, id: \.label) { entry in
+      Pill(tone: .neutral, size: .small) {
+        Text(verbatim: entry.label)
+          .font(.stim(.caption2, mono: true))
+          .lineLimit(1)
+          .truncationMode(.tail)
+          .frame(maxWidth: compact ? 140 : nil, alignment: .leading)
+        Text(verbatim: ":\(entry.port)")
+          .font(.stim(.caption2, mono: true))
+          .fixedSize()
+      }
+      .help("Port \(entry.port), label \(entry.label)")
+    }
+  }
+
+  @ViewBuilder private var action: some View {
+    if canRun, service.running || service.startable {
+      Button(service.running ? "Stop" : "Start") { perform(service.running ? .stop : .start) }
+        .buttonStyle(.stim(service.running ? .plain : .secondary))
+        .fixedSize()
+        .disabled(busy)
+    }
   }
 
   @ViewBuilder private var indicator: some View {
