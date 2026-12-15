@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -153,6 +153,9 @@ export function recordedStartTime(value: string): number {
   return at <= 0xe677d21fd818 ? at : NaN;
 }
 
+const ZONELESS_LSTART = /^\w{3}\s+\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4}$/;
+const MAX_TZ_OFFSET_MS = 26 * 3_600_000;
+
 export function processMatches(entry: PidStart, startOf: (pid: number) => ProcessStart): Liveness {
   const start = startOf(entry.pid);
   if (start.status === 'gone') return 'dead';
@@ -162,7 +165,7 @@ export function processMatches(entry: PidStart, startOf: (pid: number) => Proces
   if (Math.floor(start.startedAtMs / 1000) === Math.floor(recorded / 1000)) return 'live';
   // agent-device's zone-less ps lstart cannot distinguish repeated local seconds: https://github.com/appandflow/stim/issues/4729
   if (
-    /^\w{3}\s+\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4}$/.test(entry.startTime) &&
+    ZONELESS_LSTART.test(entry.startTime) &&
     new Date(start.startedAtMs).toLocaleString('en-US') === new Date(recorded).toLocaleString('en-US')
   )
     return 'unknown';
@@ -182,6 +185,75 @@ export function agentDeviceDaemon(
   const entry = parseObject(raw);
   const owner = entry && field(entry, 'pid', 'processStartTime');
   return owner ? processMatches(owner, startOf) : 'unknown';
+}
+
+function reclaimLockPresent(stateDir: string): boolean {
+  try {
+    return Boolean(lstatSync(join(stateDir, 'daemon.reclaim.lock'), { throwIfNoEntry: false }));
+  } catch {
+    return true;
+  }
+}
+
+export function agentDeviceDaemonLock(
+  stateDir: string,
+  startOf: (pid: number) => ProcessStart = inspectProcessStart,
+): 'none' | Liveness {
+  if (reclaimLockPresent(stateDir)) return 'unknown';
+  const lockPath = join(stateDir, 'daemon.lock');
+  let info;
+  try {
+    info = lstatSync(lockPath, { throwIfNoEntry: false });
+  } catch {
+    return 'unknown';
+  }
+  if (!info) return reclaimLockPresent(stateDir) ? 'unknown' : 'none';
+  if (!info.isDirectory()) return 'unknown';
+  let entries: string[];
+  try {
+    entries = readdirSync(lockPath);
+  } catch {
+    return 'unknown';
+  }
+  if (entries.length !== 1 || entries[0] !== 'owner.json') return 'unknown';
+  const ownerPath = join(lockPath, 'owner.json');
+  let raw: string;
+  try {
+    if (!lstatSync(ownerPath, { throwIfNoEntry: false })?.isFile()) return 'unknown';
+    raw = readFileSync(ownerPath, 'utf8');
+  } catch {
+    return 'unknown';
+  }
+  const entry = parseObject(raw);
+  const owner = entry && field(entry, 'pid', 'startTime');
+  const acquiredAtMs = entry?.acquiredAtMs;
+  if (!owner || typeof acquiredAtMs !== 'number' || !Number.isFinite(acquiredAtMs)) return 'unknown';
+  const start = startOf(owner.pid);
+  const liveness = processMatches(owner, () => start);
+  if (
+    liveness === 'dead' &&
+    start.status === 'running' &&
+    ZONELESS_LSTART.test(owner.startTime) &&
+    start.startedAtMs <= acquiredAtMs + 2_000 &&
+    Math.abs(Math.floor(start.startedAtMs / 1000) * 1000 - recordedStartTime(owner.startTime)) <= MAX_TZ_OFFSET_MS
+  )
+    return 'unknown';
+  if (liveness === 'dead') {
+    if (reclaimLockPresent(stateDir)) return 'unknown';
+    try {
+      const currentEntries = readdirSync(lockPath);
+      if (
+        currentEntries.length !== 1 ||
+        currentEntries[0] !== 'owner.json' ||
+        !lstatSync(ownerPath, { throwIfNoEntry: false })?.isFile() ||
+        readFileSync(ownerPath, 'utf8') !== raw
+      )
+        return 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+  return liveness;
 }
 
 export function agentDeviceLiveness(record: AgentDeviceRecord, startOf: (pid: number) => ProcessStart): Liveness {

@@ -165,8 +165,111 @@ test.each([
   expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
 
   rmSync(join(daemonDir, 'daemon.lock'));
+  mkdirSync(join(daemonDir, 'daemon.lock'), { recursive: true });
+  expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
+
+  const acquiredAtMs = Date.parse('2026-11-01T05:50:05Z');
+  writeFileSync(
+    join(daemonDir, 'daemon.lock', 'owner.json'),
+    JSON.stringify({ pid: process.pid, startTime: '2026-11-01T05:50:03Z', acquiredAtMs }),
+  );
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
+    status: 'running',
+    startedAtMs: Date.parse('2026-11-01T05:50:03Z'),
+  });
+  expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
+
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({ status: 'gone' });
+  writeFileSync(join(daemonDir, 'daemon.reclaim.lock'), '');
+  expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
+  rmSync(join(daemonDir, 'daemon.lock'), { recursive: true });
+  expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
+  rmSync(join(daemonDir, 'daemon.reclaim.lock'));
+
+  mkdirSync(join(daemonDir, 'daemon.lock'), { recursive: true });
+  writeFileSync(
+    join(daemonDir, 'daemon.lock', 'owner.json'),
+    JSON.stringify({ pid: process.pid, startTime: '2026-11-01T05:50:03Z', acquiredAtMs }),
+  );
   expect(moved().map((rename) => rename.from)).toEqual([old]);
   expect(existsSync(join(workspaceDir(root), 'agent-device.noindex', 'entry'))).toBe(true);
+});
+
+test('unverifiable or malformed agent-device daemon locks fail closed while reused PIDs migrate', () => {
+  const old = oldFolder(join(workspaceDir(root), 'agent-device'));
+  const lockDir = join(old, 'daemon.lock');
+  const ownerFile = join(lockDir, 'owner.json');
+  const startTime = 'Wed Nov 11 11:28:05 2026';
+  const tzShiftedStartMs = Date.parse(startTime) + 5 * 3_600_000;
+  const acquiredAtMs = tzShiftedStartMs + 1_000;
+  const validOwner = { pid: process.pid, startTime, acquiredAtMs };
+  const kept = () => expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false });
+
+  mkdirSync(lockDir, { recursive: true });
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({ status: 'gone' });
+  writeFileSync(ownerFile, '{');
+  kept();
+  writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, startTime: '2026-11-01T05:50:03Z' }));
+  kept();
+  writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, startTime: null, acquiredAtMs }));
+  kept();
+  writeFileSync(ownerFile, JSON.stringify(validOwner));
+  writeFileSync(join(lockDir, 'extra'), '');
+  kept();
+  rmSync(join(lockDir, 'extra'));
+
+  const decoy = join(home, 'decoy-owner.json');
+  writeFileSync(decoy, JSON.stringify(validOwner));
+  rmSync(ownerFile);
+  symlinkSync(decoy, ownerFile);
+  kept();
+  rmSync(lockDir, { recursive: true });
+  const decoyDir = join(home, 'decoy-lock');
+  mkdirSync(decoyDir, { recursive: true });
+  writeFileSync(join(decoyDir, 'owner.json'), JSON.stringify(validOwner));
+  symlinkSync(decoyDir, lockDir, 'dir');
+  kept();
+  rmSync(lockDir);
+
+  mkdirSync(lockDir, { recursive: true });
+  writeFileSync(ownerFile, JSON.stringify(validOwner));
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    chmodSync(ownerFile, 0o000);
+    try {
+      kept();
+    } finally {
+      chmodSync(ownerFile, 0o600);
+    }
+  }
+
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({ status: 'unknown' });
+  kept();
+
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
+    status: 'running',
+    startedAtMs: tzShiftedStartMs,
+  });
+  kept();
+
+  vi.spyOn(identity, 'inspectProcessStart').mockImplementationOnce(() => {
+    writeFileSync(join(old, 'daemon.reclaim.lock'), '');
+    return { status: 'gone' };
+  });
+  kept();
+  rmSync(join(old, 'daemon.reclaim.lock'));
+
+  vi.spyOn(identity, 'inspectProcessStart').mockImplementationOnce(() => {
+    writeFileSync(ownerFile, JSON.stringify({ ...validOwner, pid: process.pid + 1 }));
+    return { status: 'gone' };
+  });
+  kept();
+  writeFileSync(ownerFile, JSON.stringify(validOwner));
+
+  vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
+    status: 'running',
+    startedAtMs: acquiredAtMs + 60_000,
+  });
+  expect(moved().map((rename) => rename.from)).toEqual([old]);
 });
 
 test('a build that holds the compilation cache and a dev server that holds its Metro claim keep their folders', () => {
