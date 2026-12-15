@@ -756,7 +756,7 @@ test('stim ios, build and plan APIs and --plan share one native artifact key for
   });
 });
 
-test.each(['flag', 'setting'])('a hosted remote from the %s refuses the plan and names its source', async (origin) => {
+test.each(['flag', 'setting'])('a remote backend from the %s refuses the plan and names its source', async (origin) => {
   writeNativeXcodeProject(root);
   write(join(root, '.stim.json'), JSON.stringify({ ios: { remote: 'proxy' } }));
   setExecutor(makeExecutor({ runFile: () => 'Xcode 26.0 build 17A' }));
@@ -764,7 +764,7 @@ test.each(['flag', 'setting'])('a hosted remote from the %s refuses the plan and
   if (!plan) throw new Error('The native Xcode fixture has no plan.');
   expect(await plan(origin === 'flag' ? { remote: 'proxy' } : {}, resolvedSettings(root))).toMatchObject({
     refusal: {
-      message: expect.stringContaining(origin === 'flag' ? 'which --remote asks for' : 'which ios.remote asks for'),
+      message: expect.stringContaining(origin === 'flag' ? '--remote is proxy' : 'ios.remote is proxy'),
       remedy: expect.stringContaining('--remote local'),
     },
   });
@@ -1112,4 +1112,32 @@ test('an idle native iOS build checks peers before taking a compile slot, then s
   expect(warm).toMatchObject({ cacheHit: 'local', cacheKey: cold.cacheKey });
   expect(compile).not.toHaveBeenCalled();
   expect(choose).toHaveBeenCalledTimes(1);
+});
+
+test('native Xcode planning resolves ios.remote=auto locally and reports unknown hosted machines', async () => {
+  writeNativeXcodeProject(root);
+  setExecutor(makeExecutor({ runFile: () => 'Xcode 26.0 build 17A' }));
+  const plan = nativeXcodeIosProject(root).plan;
+  if (!plan) throw new Error('The native Xcode fixture has no plan.');
+
+  const autoResolved = {
+    context: { projectPath: root, gitCommonDir: null, repoRoot: null },
+    settings: { ios: { remote: 'auto' } },
+  };
+  const autoPlan = await plan({}, autoResolved);
+  expect(autoPlan).not.toHaveProperty('refusal');
+  expect(autoPlan).toMatchObject({ platform: 'ios', outcome: 'cold', cacheHit: false, placement: 'this machine' });
+
+  const machineResolved = {
+    context: { projectPath: root, gitCommonDir: null, repoRoot: null },
+    settings: { ios: { remote: 'mac-mini' } },
+  };
+  const machinePlan = await plan({}, machineResolved);
+  expect(machinePlan).toMatchObject({
+    refusal: {
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining('ios.remote is mac-mini'),
+      remedy: expect.stringContaining('--remote local'),
+    },
+  });
 });
