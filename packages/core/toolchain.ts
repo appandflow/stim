@@ -179,7 +179,7 @@ function pathEntries(path: string | undefined): string[] {
 
 /**
  * The toolchain environment a process started outside a login shell, such as stim-server under Stim Desktop or
- * launchd, needs: `base` with Homebrew, `~/.local/bin`, the default Node's directory and the Android SDK tools
+ * launchd, needs: `base` with Homebrew, `~/.local/bin`, Linux's `~/.cargo/bin`, the default Node and Android SDK tools
  * appended to `PATH`, and `ANDROID_HOME` and `JAVA_HOME` set when `base` lacks them and they can be found. It only
  * fills gaps: nothing `base` sets is replaced, and every added `PATH` entry goes after the existing ones. Unless
  * `runningNode` is false, the running Node's directory is always the last entry, so `node` resolves. `PNPM_HOME` is
@@ -206,6 +206,7 @@ export function discoverToolchain(
   if (defaultNode) append(defaultNode.bin);
   for (const dir of HOMEBREW_BINS) append(dir);
   for (const dir of ['.local/bin', 'Library/pnpm', '.bun/bin']) append(join(probe.home, dir));
+  if (platform === 'linux') append(join(probe.home, '.cargo', 'bin'));
   const pnpmHome = join(probe.home, 'Library', 'pnpm');
   if (!env.PNPM_HOME && path.includes(pnpmHome)) env.PNPM_HOME = pnpmHome;
 

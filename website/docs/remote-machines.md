@@ -365,6 +365,8 @@ stim stop
 ```
 
 The builder needs Cargo, Meson, CMake or the configured build tools on its PATH.
+Stim appends `~/.local/bin` and `~/.cargo/bin` when they exist. Tools already on
+the worker's PATH keep precedence.
 Stim returns the staged directory to the client for local launch on Linux or
 delivery to the host. Choose machines with compatible architectures and runtime
 libraries. On other operating systems, specify a Linux host or use automatic
@@ -375,6 +377,20 @@ For live previews, run the Stim server and app on the same local X11
 `DISPLAY` with Composite and XRes 1.2. Use Xvfb for a headless display.
 On Wayland, choose an XWayland backend for the app, such as
 `GDK_BACKEND=x11` for GTK. Native Wayland windows are unavailable.
+
+Stim inherits the server's display. It does not start Xvfb or select another
+user's display. For example, if a private Xvfb server is running as the worker
+user on `:99`, run `systemctl --user edit dev.stim.server.service` and add
+
+```ini
+[Service]
+Environment=DISPLAY=:99
+```
+
+If the display uses a separate authority file, also set
+`Environment=XAUTHORITY=/absolute/path/to/file` to its actual path. When the
+worker is idle, run `systemctl --user restart dev.stim.server.service` and
+launch the app again. Keep Xvfb running for the whole session.
 
 Install the capture helper's build dependencies on the Linux host. On Ubuntu run
 
@@ -437,6 +453,13 @@ The two machines can differ. On Windows you can build remotely and run
 locally. On macOS and Linux both steps require Windows workers. Set
 `windows.remote` in `.stim.json` to choose a default host. Use `stim stop`
 before switching hosts.
+
+The scheduled task installed by `stim setup` can build without a signed-in user.
+For window capture, sign in as the worker user. In Task Scheduler, open
+`Stim\dev.stim.server`, select **Run only when user is logged on**, and restart
+the task when the worker is idle. Relaunch the app and stay signed in. A task
+running as SYSTEM in Session 0 cannot use that desktop. If setup ran as SYSTEM,
+repeat setup as the intended desktop user before changing the task.
 
 For Android builds, install JDK 17 and the Android SDK, then run without
 administrator rights:
