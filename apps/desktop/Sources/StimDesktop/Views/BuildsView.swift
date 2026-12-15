@@ -62,7 +62,7 @@ struct BuildsView: View {
       }
       VStack(alignment: .leading, spacing: Space.lg) {
         Text("Builds").font(.stim(.title)).fixedSize()
-        HStack(spacing: Space.md) { filters(choices) }
+        FlowLayout(spacing: Space.md) { filters(choices) }
       }
     }
   }
