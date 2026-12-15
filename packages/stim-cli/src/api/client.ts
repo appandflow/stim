@@ -18,6 +18,7 @@ import { recordDiskFloorRefusal } from '../daemon/floor.ts';
 import {
   findCommandWorkspaceAsync,
   findProjectRoot as findStartRoot,
+  findServerWorkspace,
   projectProblem,
   noProjectRefusal,
 } from '../workspace/project.ts';
@@ -58,6 +59,8 @@ import { readAndroidBuildPlan } from '../commands/android/next-build.ts';
 import { isProjectPluginFailure } from '../integrations/ios-operation-scope.ts';
 import { planMacos } from '../macos/plan.ts';
 import { releaseWorkspaceLeasesAsync } from '../engine/device-lease.ts';
+import { BuildSlotCapacityError } from '../engine/build-slots.ts';
+import { ServiceError, startServices, stopServices } from '../services.ts';
 import { validateDeviceSlot } from '../devices/device-slots.ts';
 import type { FailArgs } from '../commands/ios/types.ts';
 import { operationState } from '../engine/operation-state.ts';
@@ -95,6 +98,7 @@ import type {
   StimDeviceToolOptions,
   StimMachineAccessOptions,
   EngineGcOptions,
+  EngineServicesOptions,
   StimGcMutationOptions,
   StimGcItemOptions,
   StimSettingWriteOptions,
@@ -667,6 +671,22 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
         (operation) => run(operation, request, lexicalStart),
         request,
       )) as EngineClient['run'],
+    services: ({ signal, action, name }: EngineServicesOptions) =>
+      read(begin('services', signal), async (context) => {
+        const root = findServerWorkspace(context.projectRoot)?.root;
+        if (!root) throw new StimError(noProjectRefusal(context.projectRoot));
+        await recordWorkspaceUseAsync(root);
+        const serviceRun = { operation: context, signal: context.signal };
+        try {
+          return await (action === 'start'
+            ? startServices(root, name, serviceRun)
+            : stopServices(root, name, 'command', serviceRun));
+        } catch (error) {
+          if (error instanceof ServiceError || error instanceof BuildSlotCapacityError)
+            throw new StimError({ code: error.code, message: error.message, remedy: error.remedy });
+          throw error;
+        }
+      }),
     stop: ({ signal, ...request } = {}) =>
       read(begin('stop', signal), (operation) =>
         stopAt(operation, findStartRoot(operation.projectRoot) ?? operation.projectRoot, request),

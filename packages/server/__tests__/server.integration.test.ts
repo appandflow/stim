@@ -2935,6 +2935,44 @@ describe.skipIf(process.platform === 'win32')('Desktop settings', () => {
 });
 
 describe('action', () => {
+  it('starts and stops a declared service in process, failing the action when the service fails', async () => {
+    const listen = `require('node:http').createServer((_, res) => res.end()).listen(Number(process.env.WEB_PORT), '127.0.0.1')`;
+    writeFileSync(join(workspace, 'package.json'), '{}');
+    writeFileSync(
+      join(workspace, '.stim.json'),
+      JSON.stringify({
+        services: {
+          web: { start: [process.execPath, '-e', listen], ports: { web: 'WEB_PORT' } },
+          broken: { start: [process.execPath, '-e', 'process.exit(3)'] },
+        },
+      }),
+    );
+    const port = await start();
+    const client = await authed(port, true);
+    const started = await client.request('action', { action: 'services-start', workspace, service: 'web' });
+    expect(readWorkspaceState(workspace)).toMatchObject({
+      services: { web: { state: 'running', ports: { web: expect.any(Number) } } },
+    });
+    expect(started).toMatchObject({
+      result: { action: 'services-start', workspace, output: { services: [{ name: 'web', outcome: 'started' }] } },
+    });
+    expect(await client.request('action', { action: 'services-start', workspace, service: 'broken' })).toMatchObject({
+      error: { code: 'action-failed', message: expect.stringMatching(/^broken: .* did not become ready/) },
+    });
+    expect(await client.request('action', { action: 'services-stop', workspace })).toMatchObject({
+      result: {
+        output: { services: expect.arrayContaining([{ name: 'web', outcome: 'stopped', detail: expect.any(String) }]) },
+      },
+    });
+    expect(readWorkspaceState(workspace)).toMatchObject({ services: { web: { state: 'stopped' } } });
+    expect(stimCalls()).toEqual([]);
+    expect(readAudit()).toEqual([
+      expect.objectContaining({ action: 'services-start', service: 'web', ok: true }),
+      expect.objectContaining({ action: 'services-start', service: 'broken', ok: false }),
+      expect.objectContaining({ action: 'services-stop', ok: true }),
+    ]);
+  });
+
   it('stops the registered workspace without a CLI and keeps the CLI JSON output and audit', async () => {
     writeFileSync(join(workspace, 'package.json'), '{}');
     const state = join(workspaceStateDir(workspace), 'state.json');
@@ -3307,7 +3345,7 @@ setTimeout(() => { fs.writeFileSync(${JSON.stringify(escaped)}, ''); process.exi
     const { id, keyPair } = await pair(port, undefined, true);
     const client = await connect(port, undefined, { keyPair });
     expect(await client.request('hello', { client: CLIENT })).toMatchObject({
-      result: { capabilities: ['read', 'control'], actions: ['reload', 'stop'] },
+      result: { capabilities: ['read', 'control'], actions: ['reload', 'stop', 'services-start', 'services-stop'] },
     });
     expect(grantDevice(id, capabilitiesFor(false))).toBe('granted');
     expect(await client.request('action', { action: 'reload', workspace })).toMatchObject({
@@ -3327,6 +3365,9 @@ setTimeout(() => { fs.writeFileSync(${JSON.stringify(escaped)}, ''); process.exi
       [{ action: 'stop', workspace, platform: 'ios' }, 'bad-request'],
       [{ action: 'stop', workspace, args: ['--delete'] }, 'bad-request'],
       [{ action: 'reload', workspace, platform: '--help' }, 'bad-request'],
+      [{ action: 'reload', workspace, service: 'web' }, 'bad-request'],
+      [{ action: 'services-start', workspace, service: '../web' }, 'bad-request'],
+      [{ action: 'services-stop', workspace, platform: 'ios' }, 'bad-request'],
       [{ action: 'stop', workspace: join(root, 'other') }, 'unknown-workspace'],
       [{ action: 'stop', workspace: `${workspace}/` }, 'unknown-workspace'],
       [{ action: 'stop', workspace: `${workspace}/../app` }, 'unknown-workspace'],

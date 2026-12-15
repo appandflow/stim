@@ -14,13 +14,15 @@ import {
 import { serverDir } from './registry.ts';
 import type { CommandOutcome } from './stim-command.ts';
 
+const SERVICE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
 export type ParsedAction =
   | { action: ActionParams }
   | { code: Extract<ErrorCode, 'unknown-action' | 'bad-request'>; message: string };
 
 export function parseAction(params: unknown): ParsedAction {
   if (!isJsonObject(params)) return { code: 'bad-request', message: 'params must be an object.' };
-  const { action, workspace, platform, ...rest } = params;
+  const { action, workspace, platform, service, ...rest } = params;
   if (typeof action !== 'string' || !ACTIONS.includes(action as ActionName)) {
     return {
       code: 'unknown-action',
@@ -30,10 +32,18 @@ export function parseAction(params: unknown): ParsedAction {
   if (typeof workspace !== 'string') {
     return { code: 'bad-request', message: 'params.workspace must be an environment path from a status payload.' };
   }
+  const services = action === 'services-start' || action === 'services-stop';
   const extra = Object.keys(rest);
-  if (action === 'stop' && platform !== undefined) extra.push('platform');
+  if (action !== 'reload' && platform !== undefined) extra.push('platform');
+  if (!services && service !== undefined) extra.push('service');
   if (extra.length) return { code: 'bad-request', message: `${action} does not take ${extra.join(', ')}.` };
   if (action === 'stop') return { action: { action, workspace } };
+  if (services) {
+    if (service === undefined) return { action: { action, workspace } };
+    if (typeof service !== 'string' || !SERVICE_NAME.test(service))
+      return { code: 'bad-request', message: 'service must be a service name from the status payload.' };
+    return { action: { action, workspace, service } };
+  }
   if (platform !== undefined && !RELOAD_PLATFORMS.includes(platform as ReloadPlatform)) {
     return { code: 'bad-request', message: `platform must be one of ${RELOAD_PLATFORMS.join(', ')}.` };
   }
@@ -75,6 +85,8 @@ export interface AuditRecord {
   workspace: string | null;
   platform?: string;
   slot?: string;
+  /** The service a services action named. */
+  service?: string;
   setting?: string;
   scope?: string;
   ok: boolean;

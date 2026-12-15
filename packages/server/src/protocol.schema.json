@@ -5112,9 +5112,51 @@
             "workspace"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "services-start"
+            },
+            "workspace": {
+              "type": "string"
+            },
+            "service": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            }
+          },
+          "required": [
+            "action",
+            "workspace"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "services-stop"
+            },
+            "workspace": {
+              "type": "string"
+            },
+            "service": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            }
+          },
+          "required": [
+            "action",
+            "workspace"
+          ],
+          "additionalProperties": false
         }
       ],
-      "description": "`reload` runs `stim reload --json`, with `platform` when more than one platform is live; `stop` runs `stim stop --json`. `workspace` is an environment `path` from a status payload. Needs `control`."
+      "description": "`reload` runs `stim reload --json`, with `platform` when more than one platform is live; `stop` runs `stim stop --json`; `services-start` and `services-stop` run `stim services start|stop [service] --json`, and fail when a service failed. `workspace` is an environment `path` from a status payload. Needs `control`."
     },
     "ControlBeginParams": {
       "type": "object",
@@ -10425,7 +10467,9 @@
       "type": "string",
       "enum": [
         "reload",
-        "stop"
+        "stop",
+        "services-start",
+        "services-stop"
       ]
     },
     "DesktopBootstrapChallenge": {
@@ -19156,7 +19200,8 @@
                 "type": "object",
                 "additionalProperties": {
                   "type": "number"
-                }
+                },
+                "description": "Its allocated ports by label; empty until its first start."
               },
               "stoppedBy": {
                 "type": [
@@ -19168,6 +19213,13 @@
                   "command",
                   null
                 ]
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The services it starts after and stops before; absent when none."
               },
               "teardownFailure": {
                 "type": "string",
@@ -19182,7 +19234,7 @@
             ],
             "additionalProperties": false
           },
-          "description": "The services `stim services start` started in this workspace, in start order: whether each runs (its process by identity, else a listener on one of its ports) and who stopped one that does not; absent when it started none."
+          "description": "The services the project's `services` setting declares, in declaration order, then any other service `stim services start` recorded: whether each runs (its process by identity, else a listener on one of its ports) and who stopped one that does not. A declared service that never started is not running, with no ports. Absent when the workspace declares and recorded none."
         },
         "dormantStage": {
           "$ref": "#/$defs/DormantStageRecord",
@@ -21993,7 +22045,8 @@
                 "type": "object",
                 "additionalProperties": {
                   "type": "number"
-                }
+                },
+                "description": "Its allocated ports by label; empty until its first start."
               },
               "stoppedBy": {
                 "type": [
@@ -22005,6 +22058,13 @@
                   "command",
                   null
                 ]
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The services it starts after and stops before; absent when none."
               },
               "teardownFailure": {
                 "type": "string",
@@ -22019,7 +22079,7 @@
             ],
             "additionalProperties": false
           },
-          "description": "The services `stim services start` started in this workspace, in start order: whether each runs (its process by identity, else a listener on one of its ports) and who stopped one that does not; absent when it started none."
+          "description": "The services the project's `services` setting declares, in declaration order, then any other service `stim services start` recorded: whether each runs (its process by identity, else a listener on one of its ports) and who stopped one that does not. A declared service that never started is not running, with no ports. Absent when the workspace declares and recorded none."
         },
         "dormantStage": {
           "$ref": "#/$defs/DormantStageRecord",

@@ -6,12 +6,13 @@ import { releaseBuildSlot, tryAcquireBuildSlot } from '../engine/build-slots.ts'
 import { liveWaiters } from '../engine/wait-queue.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 import * as daemon from '../daemon/client.ts';
-import { goneClaimOwner, plantClaim } from './_factories.ts';
+import { goneClaimOwner, makeEnvironmentState, plantClaim } from './_factories.ts';
 import { testContext } from './_context.ts';
 import { runCli } from '../cli/define-op.ts';
 import servicesOp from '../commands/services.ts';
 import { resetExecutor, setExecutor, type Executor } from '../exec.ts';
 import {
+  applyServiceStatuses,
   declaredServicesFrom,
   resumeServices,
   serviceId,
@@ -23,6 +24,7 @@ import {
   teardownServices,
 } from '../services.ts';
 import { updateWorkspaceState } from '../workspace/workspace-state.ts';
+import type { ServiceRecord } from '@stim-cli/core/state';
 
 test('plain services output shows a failed teardown and its recovery command', async () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-services-output-'));
@@ -120,6 +122,39 @@ test('a service that names another service starts after it, and selecting one in
     ).map((each) => each.name);
   expect(order(['webhooks', 'api', 'db'])).toEqual(['db', 'api', 'webhooks']);
   expect(order(['webhooks'])).toEqual(['db', 'api', 'webhooks']);
+});
+
+test('status lists every declared service in declaration order, then a recorded one the settings no longer declare', async () => {
+  const definitions = declaredServicesFrom({
+    services: {
+      api: { ports: ['http'], start: ['api', '--port', '{http}'], dependsOn: ['db'] },
+      db: { ports: { pg: 'PG_PORT' }, start: 'db up', stop: 'db stop' },
+    },
+  });
+  const record = (ports: Record<string, number>): ServiceRecord => ({
+    kind: 'commands',
+    cwd: '/app',
+    env: {},
+    dependsOn: [],
+    ports,
+    reverse: [],
+    start: ['up'],
+    stop: ['down'],
+    state: 'stopped',
+    stoppedBy: 'idle',
+    at: '2026-12-15T00:00:00.000Z',
+  });
+  const target = makeEnvironmentState();
+  await applyServiceStatuses(
+    target,
+    { services: { old: record({ x: 41000 }), db: record({ pg: 41001 }) } },
+    definitions,
+  );
+  expect(target.services).toEqual([
+    { name: 'api', running: false, ports: {}, stoppedBy: null, dependsOn: ['db'] },
+    { name: 'db', running: false, ports: { pg: 41001 }, stoppedBy: 'idle' },
+    { name: 'old', running: false, ports: { x: 41000 }, stoppedBy: 'idle' },
+  ]);
 });
 
 describe('teardown after the workspace folder is gone', () => {

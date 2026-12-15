@@ -445,6 +445,9 @@ type Base64UrlToken = string;
 /** @pattern ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ */
 type SlotName = string;
 
+/** @pattern ^[a-z][a-z0-9-]{0,31}$ */
+type ServiceName = string;
+
 /**
  * @pattern ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$
  * @stimNotEnum RESERVED_SLOT_NAMES
@@ -1058,17 +1061,20 @@ export interface VideoPacket {
 }
 
 /** Each action runs one fixed `stim` command in the workspace. */
-export const ACTIONS = ['reload', 'stop'] as const;
+export const ACTIONS = ['reload', 'stop', 'services-start', 'services-stop'] as const;
 
 export type ActionName = (typeof ACTIONS)[number];
 
 /**
  * `reload` runs `stim reload --json`, with `platform` when more than one platform is live; `stop` runs
- * `stim stop --json`. `workspace` is an environment `path` from a status payload. Needs `control`.
+ * `stim stop --json`; `services-start` and `services-stop` run `stim services start|stop [service] --json`, and
+ * fail when a service failed. `workspace` is an environment `path` from a status payload. Needs `control`.
  */
 export type ActionParams =
   | { action: 'reload'; workspace: string; platform?: ReloadPlatform }
-  | { action: 'stop'; workspace: string };
+  | { action: 'stop'; workspace: string }
+  | { action: 'services-start'; workspace: string; service?: ServiceName }
+  | { action: 'services-stop'; workspace: string; service?: ServiceName };
 
 /** `output` is the JSON the command printed. */
 export interface ActionResult {
