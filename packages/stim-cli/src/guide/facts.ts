@@ -137,9 +137,11 @@ remote.deviceRouterMaxMinutes (default 15) and remote.deviceRouterMaxUsd
 (default 1). status reads only local records; it does not query the remote
 backend, so a session the provider already stopped stays listed until the next
 run replaces it or stop clears it. A session records an expiry (ready time plus
-cap plus 5 minutes for EAS, or the broker deadline plus 5 minutes for
-DeviceRouter). Once it has passed, status stops listing the session and gc and
-stop clear it without the provider CLI. A record with no expiry stays listed.
+cap plus 5 minutes for EAS, or the broker deadline for DeviceRouter). Once it
+has passed, status stops listing the session; EAS cleanup clears expired records
+without eas-cli, while DeviceRouter teardown still runs \`agent-device
+disconnect --shutdown\` to clear local connection state. A record with no expiry
+stays listed.
 
   remoteDevices   [{ platform, backend, sessionId, state, startedAt,
                   webPreviewUrl }], empty when the workspace has none

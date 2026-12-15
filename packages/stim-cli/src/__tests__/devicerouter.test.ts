@@ -85,6 +85,10 @@ test('version and JSON parsers enforce DeviceRouter contracts', () => {
   expect(formatMaxUsd(1.0000009)).toBe('1.00');
   expect(formatMaxUsd(1.0000009999999)).toBe('1.00');
   expect(parseConnectCloudOutput('not json', 's1')).toMatchObject({ ok: false, cleanupUnconfirmed: true });
+  expect(parseConnectCloudOutput('{"success":false,"error":{}}', 's1')).toMatchObject({
+    ok: false,
+    cleanupUnconfirmed: true,
+  });
   expect(
     parseConnectionStatus(
       '{"success":true,"data":{"connected":true,"cloudSessionId":"dr-1","deadlineAt":"2030-01-01T00:00:00.000Z"}}',
@@ -515,6 +519,7 @@ test('killed connect keeps pending record, relative stateDir resolves absolute, 
   });
 
   const recordedStateDir = join(root, 'original-state');
+  const oldExpires = new Date(Date.now() + 60_000).toISOString();
   writeWorkspaceState(root, {
     remoteDevice: {
       backend: 'devicerouter',
@@ -523,13 +528,15 @@ test('killed connect keeps pending record, relative stateDir resolves absolute, 
       sessionName,
       stateDir: recordedStateDir,
       startedAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      expiresAt: oldExpires,
     },
   });
+  const inFlight: { record: ReturnType<typeof readRemoteSession> } = { record: null };
   setExecutor({
     ...getExecutor(),
     runFileAsync: async (_file: string, args: string[]) => {
       if (args[0] === 'connect') {
+        inFlight.record = readRemoteSession(root);
         return JSON.stringify({
           success: true,
           data: {
@@ -578,10 +585,17 @@ test('killed connect keeps pending record, relative stateDir resolves absolute, 
     activeSessionName: deps.activeSessionName,
     writeState: writeWorkspaceState,
   });
+  expect(inFlight.record).toMatchObject({
+    sessionId: 'dr-old-id',
+    pending: true,
+    stateDir: recordedStateDir,
+  });
+  expect(Date.parse(inFlight.record?.expiresAt ?? '')).toBeGreaterThan(Date.parse(oldExpires));
   expect(readRemoteSession(root)).toMatchObject({
     sessionId: 'dr-replacement-id',
     stateDir: recordedStateDir,
   });
+  expect(readRemoteSession(root)?.pending).toBe(false);
 });
 
 test('stim agent-device pins DeviceRouter --session and stim argent refuses DeviceRouter sessions', () => {

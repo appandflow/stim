@@ -259,14 +259,13 @@ export function parseConnectCloudOutput(
   const error = isRecord(parsed.error) ? parsed.error : null;
   const details = isRecord(error?.details) ? error.details : null;
   const cleanup = typeof details?.cleanup === 'string' ? details.cleanup : null;
-  const structuredError = parsed.success === false && error !== null;
+  const code = typeof error?.code === 'string' && error.code.trim() ? error.code.trim() : null;
+  const message = typeof error?.message === 'string' && error.message.trim() ? error.message.trim() : null;
+  const structuredError = parsed.success === false && code !== null && message !== null;
   return {
     ok: false,
-    code: typeof error?.code === 'string' ? error.code : null,
-    message:
-      typeof error?.message === 'string' && error.message.trim()
-        ? error.message.trim()
-        : 'DeviceRouter connect failed.',
+    code,
+    message: message ?? 'DeviceRouter connect failed.',
     hint: typeof error?.hint === 'string' && error.hint.trim() ? error.hint.trim() : null,
     cleanupUnconfirmed: !structuredError || (cleanup !== null && /unconfirmed/i.test(cleanup)),
   };

@@ -401,55 +401,40 @@ function deviceRouterDeps(ctx: RemoteContext) {
       const maxUsd = ctx.maxUsd ?? 1;
       const pendingId = pendingDeviceRouterSessionId(sessionName);
       const pendingExpiresAt = new Date(Date.now() + maxMinutes * 60_000 + SESSION_END_MARGIN_MS).toISOString();
-      const markUnconfirmed = async () => {
-        const currentExpires = recorded?.expiresAt ?? null;
-        const expiresAt =
-          currentExpires && Date.parse(currentExpires) > Date.parse(pendingExpiresAt)
-            ? currentExpires
-            : pendingExpiresAt;
+      const pendingRecordExpiresAt =
+        recorded?.expiresAt && Date.parse(recorded.expiresAt) > Date.parse(pendingExpiresAt)
+          ? recorded.expiresAt
+          : pendingExpiresAt;
+      await withWorkspaceStateLockAsync(ctx.root, () =>
+        writeWorkspaceState(ctx.root, {
+          remoteDevice: {
+            backend: 'devicerouter',
+            platform,
+            sessionId: recorded?.sessionId ?? pendingId,
+            sessionName,
+            ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
+            pending: true,
+            startedAt: recorded?.startedAt ?? new Date().toISOString(),
+            expiresAt: pendingRecordExpiresAt,
+            ...(ctx.deviceType
+              ? { deviceType: ctx.deviceType }
+              : recorded?.deviceType
+                ? { deviceType: recorded.deviceType }
+                : {}),
+          },
+        }),
+      );
+      const clearOrRestorePending = async (restoreRecorded: boolean) => {
         try {
+          if (restoreRecorded && recorded) {
+            await withWorkspaceStateLockAsync(ctx.root, () =>
+              writeWorkspaceState(ctx.root, { remoteDevice: { ...recorded } }),
+            );
+            return;
+          }
           await withWorkspaceStateLockAsync(ctx.root, () =>
-            writeWorkspaceState(ctx.root, {
-              remoteDevice: {
-                backend: 'devicerouter',
-                platform,
-                sessionId: recorded?.sessionId ?? pendingId,
-                sessionName,
-                ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
-                pending: true,
-                startedAt: recorded?.startedAt ?? new Date().toISOString(),
-                expiresAt,
-                ...(ctx.deviceType
-                  ? { deviceType: ctx.deviceType }
-                  : recorded?.deviceType
-                    ? { deviceType: recorded.deviceType }
-                    : {}),
-              },
-            }),
+            clearRemoteSession(ctx.root, recorded?.sessionId ?? pendingId),
           );
-        } catch {}
-      };
-      if (!recorded) {
-        await withWorkspaceStateLockAsync(ctx.root, () =>
-          writeWorkspaceState(ctx.root, {
-            remoteDevice: {
-              backend: 'devicerouter',
-              platform,
-              sessionId: pendingId,
-              sessionName,
-              ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
-              pending: true,
-              startedAt: new Date().toISOString(),
-              expiresAt: pendingExpiresAt,
-              ...(ctx.deviceType ? { deviceType: ctx.deviceType } : {}),
-            },
-          }),
-        );
-      }
-      const clearPending = async () => {
-        if (recorded) return;
-        try {
-          await withWorkspaceStateLockAsync(ctx.root, () => clearRemoteSession(ctx.root, pendingId));
         } catch {}
       };
       note(
@@ -491,14 +476,13 @@ function deviceRouterDeps(ctx: RemoteContext) {
         if (!confirmedNoBooking) {
           const cleaned = await disconnectDeviceRouter(ctx, sessionName, { stateDir: effectiveStateDir });
           if (cleaned.status === 'torn-down') {
-            await clearPending();
+            await clearOrRestorePending(false);
             return {
               failed: true,
               code: cancelled ? 'STIM_CANCELLED' : REMOTE_SESSION_ERROR,
               reason: `${detail}. Any pending DeviceRouter session was disconnected.`,
             };
           }
-          if (recorded) await markUnconfirmed();
           return {
             failed: true,
             code: 'STIM_REMOTE_SESSION_CLEANUP',
@@ -506,7 +490,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
             remedy: `${deviceRouterManualDisconnect(sessionName, effectiveStateDir)} Or run \`stim stop\` to retry teardown.`,
           };
         }
-        await clearPending();
+        await clearOrRestorePending(true);
         return {
           failed: true,
           code:
@@ -525,7 +509,6 @@ function deviceRouterDeps(ctx: RemoteContext) {
         if (parsed.cleanupUnconfirmed) {
           const cleaned = await disconnectDeviceRouter(ctx, sessionName, { stateDir: effectiveStateDir });
           if (cleaned.status === 'failed') {
-            if (recorded) await markUnconfirmed();
             return {
               failed: true,
               code: 'STIM_REMOTE_SESSION_CLEANUP',
@@ -533,8 +516,10 @@ function deviceRouterDeps(ctx: RemoteContext) {
               remedy: `${deviceRouterManualDisconnect(sessionName, effectiveStateDir)} Or run \`stim stop\` to retry teardown.`,
             };
           }
+          await clearOrRestorePending(false);
+        } else {
+          await clearOrRestorePending(true);
         }
-        await clearPending();
         return {
           failed: true,
           code: parsed.code === 'UNAUTHORIZED' ? 'STIM_REMOTE_DEVICEROUTER_UNAVAILABLE' : REMOTE_SESSION_ERROR,
@@ -551,6 +536,17 @@ function deviceRouterDeps(ctx: RemoteContext) {
         deadlineAt: parsed.deadlineAt,
       };
       created = recorded?.sessionId === parsed.sessionId ? null : parsed.sessionId;
+      if (!created && recorded) {
+        const restored = {
+          ...recorded,
+          sessionName: parsed.sessionName,
+          ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
+          ...(parsed.vendor ? { vendor: parsed.vendor } : {}),
+          ...(parsed.deadlineAt ? { expiresAt: parsed.deadlineAt } : {}),
+        };
+        delete restored.pending;
+        await withWorkspaceStateLockAsync(ctx.root, () => writeWorkspaceState(ctx.root, { remoteDevice: restored }));
+      }
       const deviceSummary = parsed.grantedDevice?.model
         ? `${parsed.grantedDevice.model}${parsed.grantedDevice.osVersion ? ` (${parsed.grantedDevice.osVersion})` : ''}`
         : null;
@@ -1050,9 +1046,15 @@ function resolveDeviceRouterAuthStateDir(
   operation?: StimContext,
 ): string | null {
   const recorded = readRemoteSession(root);
-  const recordedStateDir =
-    recorded?.backend === 'devicerouter' && recorded.platform === platform ? recorded.stateDir?.trim() : undefined;
-  if (recordedStateDir) return resolvePath(root, recordedStateDir);
+  if (
+    recorded?.backend === 'devicerouter' &&
+    recorded.platform === platform &&
+    !recorded.pending &&
+    !remoteSessionExpired(recorded, Date.now())
+  ) {
+    const recordedStateDir = recorded.stateDir?.trim();
+    return recordedStateDir ? resolvePath(root, recordedStateDir) : null;
+  }
   const envStateDir = env.AGENT_DEVICE_STATE_DIR?.trim();
   return envStateDir ? resolvePath(operation?.cwd ?? root, envStateDir) : null;
 }
