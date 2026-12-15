@@ -402,6 +402,8 @@ process.stdout.write(JSON.stringify({ ok: true, args, stateDir: process.env.AGEN
   );
   const stateDir = workspaceStateDir(app);
   mkdirSync(stateDir, { recursive: true });
+  const recordedStateDir = join(home, 'recorded-dr-state');
+  const callerStateDir = join(home, 'wrong-caller-state');
   const sessionName = `stim-dr-${workspaceId(app)}-ios`;
   writeFileSync(
     join(stateDir, 'state.json'),
@@ -411,7 +413,7 @@ process.stdout.write(JSON.stringify({ ok: true, args, stateDir: process.env.AGEN
         platform: 'ios',
         sessionId: 'dr-live-99',
         sessionName,
-        stateDir: '/recorded/dr-state',
+        stateDir: recordedStateDir,
         startedAt: new Date().toISOString(),
         expiresAt: '2099-01-01T00:00:00.000Z',
       },
@@ -420,7 +422,7 @@ process.stdout.write(JSON.stringify({ ok: true, args, stateDir: process.env.AGEN
 
   const disconnected = run(['open', 'com.demo.app', '--json'], app, {
     STIM_AGENT_DEVICE_BIN: drBin,
-    AGENT_DEVICE_STATE_DIR: '/wrong/caller-state',
+    AGENT_DEVICE_STATE_DIR: callerStateDir,
     FAKE_CONNECTED: '0',
   });
   expect(disconnected.status).toBe(1);
@@ -430,18 +432,18 @@ process.stdout.write(JSON.stringify({ ok: true, args, stateDir: process.env.AGEN
     .split('\n')
     .map((line) => JSON.parse(line));
   expect(afterDisconnected).toEqual([
-    { args: ['connection', 'status', '--session', sessionName, '--json'], stateDir: '/recorded/dr-state' },
+    { args: ['connection', 'status', '--session', sessionName, '--json'], stateDir: recordedStateDir },
   ]);
 
   const connected = run(['snapshot', '-i', '--json'], app, {
     STIM_AGENT_DEVICE_BIN: drBin,
-    AGENT_DEVICE_STATE_DIR: '/wrong/caller-state',
+    AGENT_DEVICE_STATE_DIR: callerStateDir,
     FAKE_CONNECTED: '1',
   });
   expect(connected.status).toBe(0);
   expect(JSON.parse(connected.stdout)).toEqual({
     ok: true,
     args: ['snapshot', '-i', '--json', '--session', sessionName],
-    stateDir: '/recorded/dr-state',
+    stateDir: recordedStateDir,
   });
 }, 60_000);
