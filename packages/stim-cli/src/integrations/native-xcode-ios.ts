@@ -1,4 +1,4 @@
-import { configDir, type StimContext } from '@stim-cli/core';
+import { configDir, hostSimulatorArch, type StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { existsSync } from 'node:fs';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
@@ -418,7 +418,7 @@ function nativeXcodePlanKeyArch(remoteArch: SimulatorArch | null) {
   return simulatorBuildArch({
     physical: false,
     remoteArch,
-    hostArch: process.arch === 'arm64' ? 'arm64' : 'x86_64',
+    hostArch: hostSimulatorArch(),
   });
 }
 
@@ -436,6 +436,15 @@ async function planNativeXcode(
     const slot = options.slot ?? 'default';
     const iosRemote = options.remote !== undefined ? parseIosRemote(options.remote) : remoteIosSetting(settings);
     const remoteSource = options.remote !== undefined ? '--remote' : 'ios.remote';
+    if (iosRemote?.kind === 'backend') {
+      return {
+        refusal: {
+          code: 'STIM_BAD_ARG',
+          message: `Native Xcode projects do not support ${iosRemote.backend}, which ${remoteSource} asks for.`,
+          remedy: 'Plan again with --remote local, or use an approved hosted machine with --remote <machine|auto>.',
+        },
+      };
+    }
     const remotePlanRemedy =
       'Run `stim ios` to build for the remote device, or plan again with --remote local to plan the owned simulator.';
     const layers = DEFAULT_DEPS.settingsLayers(context);
@@ -448,25 +457,17 @@ async function planNativeXcode(
       deviceTypeOrigin: DEFAULT_DEPS.settingOriginScope(layers, 'ios.deviceType'),
       runtimeOrigin: DEFAULT_DEPS.settingOriginScope(layers, 'ios.runtime'),
       physical: false,
-      remoteBackend: iosRemote?.kind === 'backend' ? iosRemote.backend : null,
-      hosted: iosRemote?.kind === 'machine',
+      remoteBackend: null,
+      hosted: iosRemote?.kind === 'machine' && !iosRemote.placement,
       listRuntimes: DEFAULT_DEPS.listIosRuntimes,
       signal: operation?.signal,
     });
     if (modelRefusal) return { refusal: modelRefusal };
-    if (iosRemote?.kind === 'backend') {
-      return {
-        refusal: {
-          code: 'STIM_BAD_ARG',
-          message: `${remoteSource} is ${iosRemote.backend}, whose simulator architecture --plan cannot read without a session.`,
-          remedy: remotePlanRemedy,
-        },
-      };
-    }
     const configuration = resolveConfiguration(options.configuration, settings) ?? 'Debug';
     const selection = selectNativeXcodeProject(root, resolveSchemeSelection(options, settings), configuration);
     const optimizations = resolveOptimizations(settings);
-    let architecture = nativeXcodePlanKeyArch(null);
+    const localArchitecture = nativeXcodePlanKeyArch(null);
+    let architecture = localArchitecture;
     let placement: string | undefined;
     if (iosRemote?.kind === 'machine') {
       const planned = await planHostedDevice({
@@ -481,7 +482,8 @@ async function planNativeXcode(
           resolveDeviceType(options.deviceType, settings),
           resolveRuntime(options.runtime, settings),
         ),
-        sameKey: (choice) => nativeXcodePlanKeyArch('runtime' in choice ? choice.architecture : null) === architecture,
+        sameKey: (choice) =>
+          nativeXcodePlanKeyArch('runtime' in choice ? choice.architecture : null) === localArchitecture,
       });
       if (planned.kind === 'refused') {
         return { refusal: { code: planned.code, message: planned.message, remedy: planned.remedy } };

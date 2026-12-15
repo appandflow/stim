@@ -1,4 +1,6 @@
+import { hostSimulatorArch } from '@stim-cli/core';
 import { resolveSettings } from '../workspace/settings.ts';
+import * as planPlacement from '../device-host/plan-placement.ts';
 import assert from 'node:assert';
 import { createStim } from '../api.ts';
 import { execFileSync, type ChildProcess } from 'node:child_process';
@@ -762,12 +764,16 @@ test.each(['flag', 'setting'])('a remote backend from the %s refuses the plan an
   setExecutor(makeExecutor({ runFile: () => 'Xcode 26.0 build 17A' }));
   const plan = nativeXcodeIosProject(root).plan;
   if (!plan) throw new Error('The native Xcode fixture has no plan.');
-  expect(await plan(origin === 'flag' ? { remote: 'proxy' } : {}, resolvedSettings(root))).toMatchObject({
+  const refused = await plan(origin === 'flag' ? { remote: 'proxy', slot: 'qa' } : {}, resolvedSettings(root));
+  expect(refused).toMatchObject({
     refusal: {
-      message: expect.stringContaining(origin === 'flag' ? '--remote is proxy' : 'ios.remote is proxy'),
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining(origin === 'flag' ? 'which --remote asks for' : 'which ios.remote asks for'),
       remedy: expect.stringContaining('--remote local'),
     },
   });
+  expect('refusal' in refused ? refused.refusal?.message : undefined).toContain('do not support proxy');
+  expect('refusal' in refused ? refused.refusal?.remedy : undefined).not.toContain('Run `stim ios`');
   expect(await plan({ remote: 'local' }, resolvedSettings(root))).not.toHaveProperty('refusal');
 });
 
@@ -1114,11 +1120,36 @@ test('an idle native iOS build checks peers before taking a compile slot, then s
   expect(choose).toHaveBeenCalledTimes(1);
 });
 
-test('native Xcode planning resolves ios.remote=auto locally and reports unknown hosted machines', async () => {
+test('native Xcode planning resolves hosted placement, architecture keys, automatic validation, and refusals', async () => {
   writeNativeXcodeProject(root);
-  setExecutor(makeExecutor({ runFile: () => 'Xcode 26.0 build 17A' }));
-  const plan = nativeXcodeIosProject(root).plan;
-  if (!plan) throw new Error('The native Xcode fixture has no plan.');
+  setExecutor(
+    makeExecutor({
+      runFile: (file, args) => {
+        if (file === 'xcrun' && args.includes('runtimes'))
+          return JSON.stringify({
+            runtimes: [
+              {
+                identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-0',
+                name: 'iOS 18.0',
+                version: '18.0',
+                platform: 'iOS',
+                isAvailable: true,
+                supportedDeviceTypes: [
+                  {
+                    identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+                    name: 'iPhone 16',
+                  },
+                ],
+              },
+            ],
+          });
+        return 'Xcode 26.0 build 17A';
+      },
+    }),
+  );
+  const project = nativeXcodeIosProject(root);
+  const plan = project.plan;
+  if (!plan || !project.artifact) throw new Error('The native Xcode fixture has no plan or artifact.');
 
   const autoResolved = {
     context: { projectPath: root, gitCommonDir: null, repoRoot: null },
@@ -1127,6 +1158,18 @@ test('native Xcode planning resolves ios.remote=auto locally and reports unknown
   const autoPlan = await plan({}, autoResolved);
   expect(autoPlan).not.toHaveProperty('refusal');
   expect(autoPlan).toMatchObject({ platform: 'ios', outcome: 'cold', cacheHit: false, placement: 'this machine' });
+  const localKey = 'cacheKey' in autoPlan ? autoPlan.cacheKey : null;
+
+  const missingRuntime = await plan(
+    {},
+    {
+      context: { projectPath: root, gitCommonDir: null, repoRoot: null },
+      settings: { ios: { remote: 'auto', runtime: 'iOS 99.0' } },
+    },
+  );
+  expect(missingRuntime).toMatchObject({
+    refusal: { message: expect.stringContaining('iOS 99.0') },
+  });
 
   const machineResolved = {
     context: { projectPath: root, gitCommonDir: null, repoRoot: null },
@@ -1140,4 +1183,71 @@ test('native Xcode planning resolves ios.remote=auto locally and reports unknown
       remedy: expect.stringContaining('--remote local'),
     },
   });
+
+  const otherArch = hostSimulatorArch() === 'arm64' ? 'x86_64' : 'arm64';
+  const hostedChoice = {
+    deviceTypeId: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+    runtimeId: 'com.apple.CoreSimulator.SimRuntime.iOS-18-0',
+    deviceType: 'iPhone 16',
+    runtime: 'iOS 18.0',
+    architecture: otherArch,
+  } as const;
+  const spy = vi.spyOn(planPlacement, 'planHostedDevice').mockResolvedValueOnce({
+    kind: 'hosted',
+    placement: 'mac-mini',
+    choice: hostedChoice,
+  });
+  const hostedPlan = await plan(
+    { remoteBuild: 'builder-1' },
+    {
+      context: { projectPath: root, gitCommonDir: null, repoRoot: null },
+      settings: { ios: { remote: 'remote', deviceType: 'iPhone 16', runtime: 'iOS 18.0' } },
+    },
+  );
+  expect(spy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      platform: 'ios',
+      machine: 'auto',
+      buildMachine: 'builder-1',
+      placement: 'remote',
+      selectors: { deviceType: 'iPhone 16', runtime: 'iOS 18.0' },
+      sameKey: expect.any(Function),
+    }),
+  );
+  const firstCall = spy.mock.calls[0]?.[0];
+  expect(firstCall?.sameKey({ ...hostedChoice, architecture: hostSimulatorArch() })).toBe(true);
+  expect(firstCall?.sameKey(hostedChoice)).toBe(false);
+  expect(hostedPlan).toMatchObject({ platform: 'ios', outcome: 'cold', placement: 'mac-mini' });
+  const baseContext = nativeXcodeIdentityContext(root, testContext());
+  const hostedArtifact = await project.artifact({
+    ...baseContext,
+    target: { ...baseContext.target, keyArch: otherArch },
+  });
+  const hostedIdentity = await hostedArtifact.identity();
+  assert('key' in hostedIdentity);
+  expect('cacheKey' in hostedPlan ? hostedPlan.cacheKey : null).toBe(hostedIdentity.key);
+  expect('cacheKey' in hostedPlan ? hostedPlan.cacheKey : null).not.toBe(localKey);
+
+  spy.mockResolvedValueOnce({
+    kind: 'refused',
+    code: 'STIM_HOSTING_REFUSED',
+    message: 'No approved remote Mac is available.',
+    remedy: 'Approve a remote Mac or use --remote local.',
+  });
+  expect(
+    await plan(
+      {},
+      {
+        context: { projectPath: root, gitCommonDir: null, repoRoot: null },
+        settings: { ios: { remote: 'remote-only' } },
+      },
+    ),
+  ).toEqual({
+    refusal: {
+      code: 'STIM_HOSTING_REFUSED',
+      message: 'No approved remote Mac is available.',
+      remedy: 'Approve a remote Mac or use --remote local.',
+    },
+  });
+  spy.mockRestore();
 });
