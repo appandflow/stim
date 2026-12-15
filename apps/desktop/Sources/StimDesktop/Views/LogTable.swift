@@ -237,7 +237,7 @@ enum LogRowText {
   private static let characterWidth = NSAttributedString(string: "0", attributes: [.font: font]).size().width
 
   static func messageColumn(slotWidth: Int) -> CGFloat {
-    LogRowView.inset + CGFloat(27 + slotWidth) * characterWidth
+    Space.lg + CGFloat(27 + slotWidth) * characterWidth
   }
 
   private static let paragraph: NSParagraphStyle = {
@@ -291,7 +291,7 @@ enum LogRowText {
     ]
     if slotWidth > 0 { fields.append((27, record.slot.map { "[\($0)]" } ?? "", Palette.accent)) }
     return fields.map { offset, text, color in
-      (LogRowView.inset + CGFloat(offset) * characterWidth, NSAttributedString(string: text, attributes: attributes(color)))
+      (Space.lg + CGFloat(offset) * characterWidth, NSAttributedString(string: text, attributes: attributes(color)))
     }
   }
 
