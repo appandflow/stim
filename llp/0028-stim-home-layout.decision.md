@@ -70,11 +70,14 @@ a copy, and only when:
   unresolved, and neither `caches.metroCache` nor `STIM_METRO_CACHE` names the
   root;
 - for an agent-device directory: its `daemon.json` names no daemon that may
-  still run, and no `daemon.lock` exists, whatever `daemon.json` says. A
-  replacement daemon takes the lock before it rewrites the record of a crashed
-  one, so a lock beside a dead record can mean a daemon starting; a stale lock
-  only defers the rename. A daemon keeps the old directory until it stops,
-  since agent-device refuses a symlinked state directory.
+  still run, no `daemon.reclaim.lock` exists, and any `daemon.lock` directory
+  holds only a real `owner.json` whose owner process is proven dead (`#7340`).
+  A replacement daemon holds `daemon.reclaim.lock` while reclaiming a stale lock
+  and creates `daemon.lock/` before writing `owner.json`, so an empty or
+  unreadable lock, a symlink, an extra entry, or an unverifiable owner keeps
+  the old directory; a dead lock left behind after a crash does not defer the
+  rename forever. A daemon keeps the old directory until it stops, since
+  agent-device refuses a symlinked state directory.
 
 After a shared cache moves, its entries in `caches.json` move with it.
 
