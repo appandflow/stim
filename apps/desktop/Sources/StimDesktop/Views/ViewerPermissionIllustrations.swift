@@ -8,17 +8,17 @@ private struct MiniWindow: View {
     RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
       .fill(Palette.surface)
       .frame(width: width, height: height)
-      .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.brand, lineWidth: 2))
+      .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.primary, lineWidth: 2))
       .overlay(alignment: .topLeading) {
         HStack(spacing: 3) {
-          ForEach(0..<3) { _ in Circle().fill(Palette.brand.opacity(0.45)).frame(width: 5, height: 5) }
+          ForEach(0..<3) { _ in Circle().fill(Palette.primary.opacity(0.6)).frame(width: 5, height: 5) }
         }
         .padding(Space.sm)
       }
       .overlay(alignment: .bottomLeading) {
         VStack(alignment: .leading, spacing: 3) {
-          Capsule().fill(Palette.brand.opacity(0.35)).frame(width: width * 0.6, height: 4)
-          Capsule().fill(Palette.brand.opacity(0.2)).frame(width: width * 0.4, height: 4)
+          Capsule().fill(Palette.primary.opacity(0.45)).frame(width: width * 0.6, height: 4)
+          Capsule().fill(Palette.primary.opacity(0.3)).frame(width: width * 0.4, height: 4)
         }
         .padding(Space.md)
       }
@@ -35,7 +35,7 @@ struct ViewerScreenArt: View {
         $0.move(to: CGPoint(x: 0, y: 0))
         $0.addLine(to: CGPoint(x: 44, y: 0))
       }
-      .stroke(Palette.brand.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [3, 5]))
+      .stroke(Palette.primary.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [3, 5]))
       .frame(width: 44, height: 2)
       TimelineView(.animation(paused: reduceMotion)) { context in
         let progress = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
