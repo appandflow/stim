@@ -29,6 +29,7 @@ struct DeviceTile: View {
   var viewer = false
   /// The card's maximum width, or the viewer's screen width limit; the screen shrinks below `screenHeight` to fit.
   var maxWidth: CGFloat? = nil
+  var stoppedMaxWidth: CGFloat = DeviceTile.stoppedMaximumWidth
   var maxCardHeight: CGFloat? = nil
   /// False while the device's viewer is open, so the tile does not stream a second copy of its screen.
   var showsScreen = true
@@ -326,12 +327,51 @@ struct DeviceTile: View {
       }
     }
     .frame(
-      width: showsStoppedBar ? min(maxWidth ?? Self.stoppedMaximumWidth, Self.stoppedMaximumWidth) : min(maxWidth ?? width, width)
+      width: showsStoppedBar ? min(maxWidth ?? stoppedMaxWidth, stoppedMaxWidth) : min(maxWidth ?? width, width)
     )
   }
 
+  private var hasStaticHeaderMeta: Bool {
+    if case .web(let browser) = device, browser.pageFailed { return true }
+    if isPhysical { return true }
+    if let usage, !usage.isEmpty { return true }
+    if duoPosture?.label != nil || emulatorPosture?.label != nil { return true }
+    return false
+  }
+
+  private func headerMeta(activity badge: ActivityBadge?, now: Date) -> some View {
+    FlowLayout(spacing: Space.sm) {
+      if let badge {
+        activityChip(badge)
+      }
+      if case .web(let browser) = device, browser.pageFailed {
+        Pill(tone: .warning) { Text("Page failed to load") }
+          .help(browser.page?.error ?? "The page's latest load failed.")
+      }
+      if isPhysical {
+        Pill { Text("Physical") }
+          .help(
+            device.platform == "ios"
+              ? "A device Stim uses through this workspace's lease and never owns. Its screen is view only."
+              : "A device Stim uses through this workspace's lease and never owns.")
+        if let expires = device.leaseExpiresAt {
+          Pill("Leased \u{00B7} \(Format.duration(expires.timeIntervalSince(now))) left")
+            .help("This workspace's lease ends at \(expires.formatted(date: .omitted, time: .shortened)).")
+        }
+      }
+      if let usage, !usage.isEmpty {
+        HStack(spacing: Space.md) { UsageFigures(usage: usage) }
+          .font(.stim(.caption))
+          .accessibilityElement(children: .combine)
+      }
+      if let posture = duoPosture?.label ?? emulatorPosture?.label {
+        Pill { Text(posture) }.help("Current posture")
+      }
+    }
+  }
+
   private var header: some View {
-    VStack(alignment: .leading, spacing: Space.sm) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: Space.md) {
         StatusDot(
           color: device.isRunning ? Palette.success : Palette.tertiary, filled: device.isRunning,
@@ -371,41 +411,26 @@ struct DeviceTile: View {
           Color.clear.frame(width: 24, height: 20)
         }
       }
-      DevicePlacementView(device: device)
-      if let project { Text(project).font(.stim(.footnote)).foregroundStyle(Palette.secondary) }
-      FlowLayout(spacing: Space.sm) {
+      if device.placement != nil {
+        DevicePlacementView(device: device)
+          .padding(.top, Space.sm)
+      }
+      if let project {
+        Text(project)
+          .font(.stim(.footnote))
+          .foregroundStyle(Palette.secondary)
+          .padding(.top, Space.sm)
+      }
+      if hasStaticHeaderMeta || device.activity != nil {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-          if let badge = ActivityBadge(
+          let badge = ActivityBadge(
             device.activity, screenChangedAt: owned.activityKey.flatMap(ScreenActivity.shared.lastChange),
-            now: context.date), badge.driverTool == nil
-          {
-            activityChip(badge)
+            now: context.date)
+          let showsActivity = badge != nil && badge?.driverTool == nil
+          if showsActivity || hasStaticHeaderMeta {
+            headerMeta(activity: showsActivity ? badge : nil, now: context.date)
+              .padding(.top, Space.sm)
           }
-        }
-        if case .web(let browser) = device, browser.pageFailed {
-          Pill(tone: .warning) { Text("Page failed to load") }
-            .help(browser.page?.error ?? "The page's latest load failed.")
-        }
-        if isPhysical {
-          Pill { Text("Physical") }
-            .help(
-              device.platform == "ios"
-                ? "A device Stim uses through this workspace's lease and never owns. Its screen is view only."
-                : "A device Stim uses through this workspace's lease and never owns.")
-          if let expires = device.leaseExpiresAt {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-              Pill("Leased \u{00B7} \(Format.duration(expires.timeIntervalSince(context.date))) left")
-                .help("This workspace's lease ends at \(expires.formatted(date: .omitted, time: .shortened)).")
-            }
-          }
-        }
-        if let usage, !usage.isEmpty {
-          HStack(spacing: Space.md) { UsageFigures(usage: usage) }
-            .font(.stim(.caption))
-            .accessibilityElement(children: .combine)
-        }
-        if let posture = duoPosture?.label ?? emulatorPosture?.label {
-          Pill { Text(posture) }.help("Current posture")
         }
       }
     }
@@ -648,11 +673,17 @@ struct DeviceTile: View {
     .allowsHitTesting(false)
   }
 
-  var showsStoppedBar: Bool {
+  static func showsStoppedBar(
+    device: DeviceRef, owner: ServerOwner, workspace: String?, building: Bool
+  ) -> Bool {
     if case .remote = device { return false }
     if !owner.isLocal, workspace != nil { return false }
-    if isPhysical || device.hostedMachine != nil, workspace != nil { return false }
-    return !device.isRunning && build == nil && !["Booting", "unknown"].contains(device.state)
+    if device.isPhysical || device.hostedMachine != nil, workspace != nil { return false }
+    return !device.isRunning && !building && !["Booting", "unknown"].contains(device.state)
+  }
+
+  var showsStoppedBar: Bool {
+    Self.showsStoppedBar(device: device, owner: owner, workspace: workspace, building: build != nil)
   }
 
   private func stoppedBar(_ run: StimCommand?) -> some View {
@@ -684,7 +715,8 @@ struct DeviceTile: View {
       }
     }
     .frame(minHeight: viewer ? nil : 24)
-    .padding(Space.lg)
+    .padding(.horizontal, CardMetrics.headerPadding)
+    .padding(.vertical, Space.lg)
   }
 
   @ViewBuilder private func activityChip(_ badge: ActivityBadge) -> some View {

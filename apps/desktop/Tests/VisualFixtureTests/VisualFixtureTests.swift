@@ -7,6 +7,33 @@
   @testable import StimDesktop
 
   final class VisualFixtureTests: XCTestCase {
+    func testStoppedCardWidthMatchesTestsColumnInSingleColumnAndWrapsWhenWide() throws {
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 468, stoppedCount: 3), 468)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 700, stoppedCount: 3), 640)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 856, stoppedCount: 3), 420)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 900, stoppedCount: 1), 640)
+
+      let dec = JSONDecoder()
+      let running = try dec.decode(
+        DesktopApp.self,
+        from: Data(
+          """
+          {"launchId":"r1","product":"App","state":"running","build":{"state":"ok","startedAt":"2026-12-14T00:00:00Z","finishedAt":"2026-12-14T00:01:00Z"}}
+          """.utf8))
+      let stopped = try dec.decode(
+        DesktopApp.self,
+        from: Data(
+          """
+          {"launchId":"s1","product":"App","state":"stopped","build":{"state":"ok","startedAt":"2026-12-14T00:00:00Z","finishedAt":"2026-12-14T00:01:00Z"}}
+          """.utf8))
+      let mixed: [DeviceRef] = [.windows(running), .linux(stopped)]
+      let stoppedCount = mixed.filter {
+        DeviceTile.showsStoppedBar(device: $0, owner: .local, workspace: "/tmp/app", building: false)
+      }.count
+      XCTAssertEqual(stoppedCount, 1)
+      XCTAssertEqual(WorkspaceDetail.stoppedCardWidth(availableWidth: 900, stoppedCount: stoppedCount), 640)
+    }
+
     @MainActor func testWorkspaceCardScreenshots() async throws {
       guard let directory = ProcessInfo.processInfo.environment["STIM_WORKSPACE_SHOTS"] else {
         throw XCTSkip("Set STIM_WORKSPACE_SHOTS to render live and archived workspace cards.")
