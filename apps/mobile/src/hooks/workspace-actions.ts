@@ -13,7 +13,7 @@ export interface WorkspaceActions {
   /** Resolves null when the action succeeded, and the error message when it failed. */
   run: (
     action: ActionName,
-    options?: { platform?: ReloadPlatform; workspace?: string | string[] },
+    options?: { platform?: ReloadPlatform; workspace?: string | string[]; service?: string },
   ) => Promise<string | null>;
 }
 
@@ -22,7 +22,10 @@ export function useAction(workspace: string): WorkspaceActions {
   const busy = useRef(false);
   const [pending, setPending] = useState<ActionName | null>(null);
   const run = useCallback(
-    async (action: ActionName, options: { platform?: ReloadPlatform; workspace?: string | string[] } = {}) => {
+    async (
+      action: ActionName,
+      options: { platform?: ReloadPlatform; workspace?: string | string[]; service?: string } = {},
+    ) => {
       if (!connection) return t`Not connected.`;
       if (busy.current) return t`An action is already running.`;
       busy.current = true;
@@ -33,7 +36,9 @@ export function useAction(workspace: string): WorkspaceActions {
         const params: ActionParams =
           action === 'reload'
             ? { action, workspace: target, ...(options.platform ? { platform: options.platform } : {}) }
-            : { action, workspace: target };
+            : action === 'services-start' || action === 'services-stop'
+              ? { action, workspace: target, ...(options.service ? { service: options.service } : {}) }
+              : { action, workspace: target };
         try {
           await connection.request('action', params);
         } catch (cause) {

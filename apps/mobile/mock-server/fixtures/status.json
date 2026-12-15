@@ -104,6 +104,11 @@
         "phaseSince": null,
         "memoryMb": 0,
         "warnings": [],
+        "services": [
+          { "name": "db", "running": true, "ports": { "pg": 45122 }, "stoppedBy": null },
+          { "name": "api", "running": true, "ports": { "http": 45123 }, "stoppedBy": null, "dependsOn": ["db"] },
+          { "name": "worker", "running": false, "ports": {}, "stoppedBy": "idle", "dependsOn": ["api"] }
+        ],
         "ios": null,
         "android": null,
         "metro": null,
