@@ -42,16 +42,12 @@ async function swiftPackageCheckout(root: string, path: string, signal?: AbortSi
   if (status?.trim() !== `# branch.oid ${revision}\n# branch.head (detached)`) return false;
   if (await hiddenEditHold(path, signal)) return false;
   // SwiftPM fetches release tags outside the remote branches, so tag-only commits cannot distinguish local work.
-  if (
-    (await gitQuietAsync(path, ['rev-list', '-1', '--exclude=refs/tags/*', '--all', '--not', '--remotes', 'HEAD'], {
-      signal,
-    })) !== ''
-  )
-    return false;
   return (
-    (await gitQuietAsync(path, ['rev-list', '-1', '--reflog', '--not', '--remotes', '--tags', 'HEAD'], {
-      signal,
-    })) === ''
+    (await gitQuietAsync(
+      path,
+      ['rev-list', '-1', '--exclude=refs/tags/*', '--all', '--reflog', '--not', '--remotes', 'HEAD'],
+      { signal },
+    )) === ''
   );
 }
 

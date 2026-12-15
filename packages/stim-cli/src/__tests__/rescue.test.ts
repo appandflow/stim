@@ -246,17 +246,12 @@ test('only ignored, clean SwiftPM clones at their resolved revision pass the nes
   git(clone, 'update-index', '--assume-unchanged', 'source.swift');
   expect(await check()).toContain(clone);
   git(clone, 'update-index', '--no-assume-unchanged', 'source.swift');
-  writeFileSync(join(clone, 'tag.swift'), 'v2');
-  git(clone, 'add', 'tag.swift');
-  git(clone, 'commit', '-qm', 'v2');
-  git(clone, 'tag', 'v2');
-  git(clone, 'checkout', '-q', '--detach', state.checkoutState.revision);
-  expect(await check()).toBeNull();
   writeFileSync(join(clone, 'local.swift'), 'work');
   expect(await check()).toContain(clone);
   git(clone, 'add', 'local.swift');
   git(clone, 'commit', '-qm', 'local');
   expect(await check()).toContain(clone);
+  git(clone, 'tag', 'local-tag');
   git(clone, 'checkout', '-q', '--detach', state.checkoutState.revision);
   expect(await check()).toContain(clone);
   writeFileSync(join(build, 'workspace-state.json'), '{');
