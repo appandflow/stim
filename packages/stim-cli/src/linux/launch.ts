@@ -7,7 +7,7 @@ import { clearClaimChild } from '../ownership-claim.ts';
 import { sameProcessRecord } from '../process-identity.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 import { waitForLinuxRegistration } from './registration.ts';
-import { linuxProcess } from './state.ts';
+import { linuxDisplayHint, linuxProcess } from './state.ts';
 import { LINUX_SUPERVISOR_EXIT_MS, stopLinuxProcesses } from './stop.ts';
 
 export async function launchLinuxApp(
@@ -41,7 +41,9 @@ export async function launchLinuxApp(
         await stopLinuxProcesses([supervisor], LINUX_SUPERVISOR_EXIT_MS, context);
       } catch {}
     }
-    throw new Error(`Linux app ${record.product} did not register within 30s; see stim logs.`);
+    throw new Error(
+      `Linux app ${record.product} did not register within 30s. See stim logs.${linuxDisplayHint(context.env)}`,
+    );
   }
   return registered;
 }

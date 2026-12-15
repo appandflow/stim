@@ -63,6 +63,19 @@ describe('discoverToolchain', () => {
     expect(env.KEEP).toBe('yes');
   });
 
+  it('finds user tools from a minimal Linux service PATH without shadowing or duplicating entries', () => {
+    const machine = probe({ [`${HOME}/.cargo/bin/cargo`]: '', [`${HOME}/.local/bin/stim`]: '' }, '/usr/bin/node');
+    const base = { PATH: ['/usr/bin', '/bin'].join(delimiter) };
+    const { env } = discoverToolchain(base, machine, { platform: 'linux' });
+    expect(env.PATH?.split(delimiter)).toEqual([
+      '/usr/bin',
+      '/bin',
+      join(HOME, '.local/bin'),
+      join(HOME, '.cargo/bin'),
+    ]);
+    expect(discoverToolchain(env, machine, { platform: 'linux' }).env.PATH).toBe(env.PATH);
+  });
+
   it('falls back to the running Node when no version manager has a default', () => {
     const { entries } = discoverToolchain(
       { PATH: '/usr/bin' },

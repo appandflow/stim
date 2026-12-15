@@ -750,7 +750,8 @@ function summarizeSetup(
       ['screenRecording', 'Viewing hosted simulators'],
       ['deviceControl', 'Controlling hosted simulators'],
     ] as const) {
-      if (output.permissions[key] !== 'granted') output.warnings.push(`${feature} requires a macOS permission grant.`);
+      if (output.permissions[key] !== 'granted' && output.permissions[key] !== 'not-needed')
+        output.warnings.push(`${feature} requires a macOS permission grant.`);
     }
   }
   for (const tool of output.tools)
@@ -1024,6 +1025,11 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
         { text: desktop ? `reusing the app server (no ${serviceNoun})` : `${serviceNoun} ${opts.label} running` },
       );
     });
+    if (deps.platform === 'win32' && output.managed && opts.capabilities.includes('device-host')) {
+      const warning = `The scheduled task runs without an interactive desktop (Session 0). For window capture, run setup as the signed-in desktop user (not SYSTEM). Set Stim\\${opts.label} to "Run only when user is logged on" in Task Scheduler, then restart the task and relaunch the app.`;
+      output.warnings.push(warning);
+      if (concise) log(warning);
+    }
     if (preflight.lan) {
       step('lan', 'running', 'Local network', undefined, undefined, {
         running: 'Checking the local network listener',
