@@ -101,7 +101,7 @@ function readKey(dir: string, args: readonly string[], options: AsyncReadOptions
 
 /** `gitReadAsync`, answered once per open `git-reads` scope of `declareFor`; a removal check always asks git. */
 function sharedGitRead(dir: string, args: string[], options: AsyncReadOptions): Promise<string | null> {
-  if (options.removal) return gitReadAsync(dir, args, options);
+  if (options.removal || options.cache === false) return gitReadAsync(dir, args, options);
   return sharedRead(options.declareFor, readKey(dir, args, options), () => gitReadAsync(dir, args, options));
 }
 
@@ -127,7 +127,8 @@ async function checkoutPathAsync(
   single: string[],
   options: AsyncReadOptions,
 ): Promise<string | null> {
-  if (options.removal || !gitReadsOpen(options.declareFor)) return gitReadAsync(cwd, single, options);
+  if (options.removal || options.cache === false || !gitReadsOpen(options.declareFor))
+    return gitReadAsync(cwd, single, options);
   const lines = (await sharedGitRead(cwd, CHECKOUT_PATHS, options))?.split('\n');
   return lines?.length === 3 ? (lines[index] ?? null) : sharedGitRead(cwd, single, options);
 }
@@ -1110,6 +1111,43 @@ async function indexHasStagedChangesAsync(
   return out === '' ? 'clean' : 'dirty';
 }
 
+const REFLOG_BATCH_SIZE = 200;
+
+async function worktreeHeadStateAsync(
+  mainRoot: string,
+  adminDir: string,
+  options: AsyncReadOptions,
+): Promise<{ head: string } | { kept: string }> {
+  const headOut = await gitReadAsync(
+    mainRoot,
+    ['--git-dir', adminDir, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}'],
+    options,
+  );
+  const head = headOut?.trim() ?? '';
+  if (!/^[0-9a-f]{40,}$/i.test(head) || /^0+$/.test(head)) return { kept: 'git could not inspect its worktree HEAD' };
+  const reflogOut = await gitReadAsync(mainRoot, ['--git-dir', adminDir, 'log', '-g', '--format=%H', 'HEAD'], options);
+  if (reflogOut === null) return { kept: 'git could not inspect its worktree HEAD' };
+  const commits = new Set<string>([head]);
+  for (const line of reflogOut.split('\n')) {
+    const sha = line.trim();
+    if (!sha) continue;
+    if (!/^[0-9a-f]{40,}$/i.test(sha) || /^0+$/.test(sha)) return { kept: 'git could not inspect its worktree HEAD' };
+    commits.add(sha);
+  }
+  const unique = [...commits];
+  for (let i = 0; i < unique.length; i += REFLOG_BATCH_SIZE) {
+    const batch = unique.slice(i, i + REFLOG_BATCH_SIZE);
+    const unreachable = await gitReadAsync(
+      mainRoot,
+      ['rev-list', '-1', ...batch, '--not', '--branches', '--remotes'],
+      options,
+    );
+    if (unreachable === null) return { kept: 'git could not inspect its worktree HEAD' };
+    if (unreachable.trim()) return { kept: 'its HEAD or reflog has commits no branch or remote has' };
+  }
+  return { head };
+}
+
 export async function pruneDeletedWorktreeAsync(
   mainRoot: string,
   path: string,
@@ -1135,27 +1173,11 @@ export async function pruneDeletedWorktreeAsync(
       return { entryKept: 'its folder exists again', deleted: null, kept: null };
     if (!isOnMountedVolume(path) || !isOnMountedVolume(listed.path))
       return { entryKept: 'its volume is not mounted', deleted: null, kept: null };
-    if (listed.detached || !listed.branch) {
-      if (!listed.head || /^0+$/.test(listed.head))
-        return { entryKept: 'git could not inspect its detached HEAD', deleted: null, kept: null };
-      const detachedUnique = await gitReadAsync(
-        mainRoot,
-        ['rev-list', '-1', listed.head, '--not', '--branches', '--remotes'],
-        fresh,
-      );
-      if (detachedUnique === null)
-        return { entryKept: 'git could not inspect its detached HEAD', deleted: null, kept: null };
-      if (detachedUnique.trim())
-        return {
-          entryKept: 'its detached HEAD has commits no branch or remote has',
-          deleted: null,
-          kept: null,
-        };
-    }
     const adminDir = await worktreeAdminDirAsync(mainRoot, listed.path, fresh);
-    if (!adminDir || !listed.head)
-      return { entryKept: 'git could not inspect its worktree index', deleted: null, kept: null };
-    const staged = await indexHasStagedChangesAsync(mainRoot, adminDir, listed.head, fresh);
+    if (!adminDir) return { entryKept: 'git could not inspect its worktree index', deleted: null, kept: null };
+    const headState = await worktreeHeadStateAsync(mainRoot, adminDir, fresh);
+    if ('kept' in headState) return { entryKept: headState.kept, deleted: null, kept: null };
+    const staged = await indexHasStagedChangesAsync(mainRoot, adminDir, headState.head, fresh);
     if (staged !== 'clean') {
       return {
         entryKept: staged === 'dirty' ? 'its index has staged changes' : 'git could not inspect its worktree index',
@@ -1194,9 +1216,7 @@ export async function pruneDeletedWorktreeAsync(
 
 export interface WorktreeEntry {
   path: string;
-  head?: string;
   branch?: string;
-  detached?: boolean;
   prunable?: boolean;
   locked?: boolean;
   lockedReason?: string;
@@ -1254,12 +1274,8 @@ function parseWorktrees(out: string): WorktreeEntry[] {
     if (line.startsWith('worktree ')) {
       if (current.path) entries.push(current as WorktreeEntry);
       current = { path: nativePath(line.slice('worktree '.length)) };
-    } else if (line.startsWith('HEAD ')) {
-      current.head = line.slice('HEAD '.length).trim();
     } else if (line.startsWith('branch ')) {
       current.branch = line.slice('branch '.length).replace('refs/heads/', '');
-    } else if (line === 'detached') {
-      current.detached = true;
     } else if (line === 'prunable' || line.startsWith('prunable ')) {
       current.prunable = true;
     } else if (line === 'locked' || line.startsWith('locked ')) {

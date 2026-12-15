@@ -166,11 +166,40 @@ test('a deleted worktree with an unpushed detached HEAD commit keeps its git ent
   const result = await pruneDeletedWorktreeAsync(main, wt, null, READS);
 
   expect(result).toEqual({
-    entryKept: 'its detached HEAD has commits no branch or remote has',
+    entryKept: 'its HEAD or reflog has commits no branch or remote has',
     deleted: null,
     kept: null,
   });
   expect(await listed()).toContain(wt);
+});
+
+test('a deleted worktree whose HEAD reflog holds an unreachable detached commit keeps its git entry and branch', async () => {
+  const wt = join(home, 'reflog-only');
+  git(main, ['worktree', 'add', '-q', '-b', 'worktree-reflog', wt]);
+  git(wt, ['checkout', '-q', '--detach']);
+  git(wt, [
+    '-c',
+    'user.name=test',
+    '-c',
+    'user.email=test@example.com',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'detached-reflog-work',
+  ]);
+  git(wt, ['checkout', '-q', 'worktree-reflog']);
+  rmSync(wt, { recursive: true, force: true });
+
+  const result = await pruneDeletedWorktreeAsync(main, wt, 'worktree-reflog', READS);
+
+  expect(result).toEqual({
+    entryKept: 'its HEAD or reflog has commits no branch or remote has',
+    deleted: null,
+    kept: null,
+  });
+  expect(await listed()).toContain(wt);
+  expect(await branchExistsAsync(main, 'worktree-reflog', READS)).toBe(true);
 });
 
 test('a deleted worktree with staged index changes keeps its git entry and branch', async () => {

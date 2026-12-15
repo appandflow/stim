@@ -1044,6 +1044,7 @@ test('action: removing a deleted folder prunes its git entry and deletes the bra
     if (/rev-parse --path-format=absolute --git-common-dir/.test(cmd) || /rev-parse --git-common-dir/.test(cmd))
       return join(mainDir, '.git');
     if (/rev-parse --verify --quiet/.test(cmd)) return head;
+    if (/log -g --format=%H HEAD/.test(cmd)) return head;
     if (/rev-list -1 /.test(cmd)) return '';
     return runFileQuiet(file, args);
   };

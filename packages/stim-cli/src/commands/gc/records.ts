@@ -349,8 +349,10 @@ export async function pruneDeadProjects(
         declareFor: operation,
       });
       for (const line of pruned.lines) output.log(chalk.dim(line));
-      if (pruned.error) output.record('worktree', 'failed', path, { detail: pruned.error });
-      else if (pruned.kept) output.record('worktree', 'kept', path, { detail: pruned.kept });
+      if (pruned.error) {
+        output.record('worktree', 'failed', path, { detail: pruned.error });
+        deleteFailures += 1;
+      } else if (pruned.kept) output.record('worktree', 'kept', path, { detail: pruned.kept });
     }
     for (const dir of result.removedWorkspaceDirs) output.record('workspaceDirectory', 'done', dir);
     for (const { dir, reason } of result.failedWorkspaceDirs) {
