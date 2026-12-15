@@ -563,6 +563,16 @@ if (tables.has('orchestration_v2_projection_runs')) {
       HAVING min(CASE WHEN status IN ('completed', 'failed', 'interrupted', 'cancelled')
         AND completed_at IS NOT NULL THEN 1 ELSE 0 END) = 1\`);
     for (const row of finished.all(JSON.stringify(tasks))) completed.add(row.thread_id);
+    if (completed.size && tables.has('orchestration_v2_projection_provider_threads')) {
+      const busy = db.prepare(\`SELECT DISTINCT thread_id FROM orchestration_v2_projection_provider_threads
+        WHERE thread_id IN (SELECT value FROM json_each(?))
+        AND (NOT json_valid(payload_json)
+          OR (json_type(payload_json, '$.pendingBackgroundTasks') IS NOT NULL
+            AND json_type(payload_json, '$.pendingBackgroundTasks') != 'null'
+            AND (json_type(payload_json, '$.pendingBackgroundTasks') != 'array'
+              OR json_array_length(payload_json, '$.pendingBackgroundTasks') > 0)))\`);
+      for (const row of busy.all(JSON.stringify([...completed]))) completed.delete(row.thread_id);
+    }
     threads = threads.filter(row => !completed.has(row.thread_id));
     for (const row of providerLinks) if (completed.has(row.thread_id)) row.completed = true;
   }

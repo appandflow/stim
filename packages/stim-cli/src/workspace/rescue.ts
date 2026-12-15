@@ -43,9 +43,11 @@ async function swiftPackageCheckout(root: string, path: string, signal?: AbortSi
   if (await hiddenEditHold(path, signal)) return false;
   // SwiftPM fetches release tags outside the remote branches, so tag-only commits cannot distinguish local work.
   return (
-    (await gitQuietAsync(path, ['rev-list', '-1', '--exclude=refs/tags/*', '--all', '--not', '--remotes', 'HEAD'], {
-      signal,
-    })) === ''
+    (await gitQuietAsync(
+      path,
+      ['rev-list', '-1', '--exclude=refs/tags/*', '--all', '--reflog', '--not', '--remotes', 'HEAD'],
+      { signal },
+    )) === ''
   );
 }
 

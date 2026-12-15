@@ -748,6 +748,16 @@ test('discovery reads T3 Code and Antigravity SQLite stores and deduplicates T3-
     expect(finished.sessions.map((session) => session.sessionId)).toEqual(['t3-main', 'ag-standalone']);
     expect(finished.aliases['codex:codex-hosted']).toBe('');
     expect(finished.aliases[`t3-code:${task}`]).toBe('');
+    db.prepare(
+      'UPDATE orchestration_v2_projection_provider_threads SET payload_json = json_set(payload_json, \'$.pendingBackgroundTasks\', json(\'[{"taskId":"bg-1"}]\')) WHERE thread_id = ?',
+    ).run(task);
+    const pending = await read();
+    expect(pending.sessions.some((session) => session.sessionId === task)).toBe(true);
+    expect(pending.aliases['codex:codex-hosted']).toBe(`t3-code:${task}`);
+    db.prepare(
+      "UPDATE orchestration_v2_projection_provider_threads SET payload_json = json_set(payload_json, '$.pendingBackgroundTasks', json('[]')) WHERE thread_id = ?",
+    ).run(task);
+    expect((await read()).sessions.some((session) => session.sessionId === task)).toBe(false);
     insert.run(task, 'running', null);
     expect((await read()).sessions.some((session) => session.sessionId === task)).toBe(true);
   } finally {

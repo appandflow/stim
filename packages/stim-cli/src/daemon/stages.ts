@@ -28,7 +28,7 @@ import { avdDataDirectories, listAvdsAsync } from '../devices/android.ts';
 import { projectDeviceSlots } from '../devices/device-slots.ts';
 import { listAllIosSimsAsync, type IosSimRecord } from '../devices/ios.ts';
 import { withWorkspaceProcessLock, workspaceProcessLockError } from '../engine/workspace-process-lock.ts';
-import { formatSize } from '../fs-util.ts';
+import { formatSize, measuredDirectorySizeAsync } from '../fs-util.ts';
 import { machineNumber } from '../machine-number.ts';
 import {
   decideIdleStop,
@@ -41,6 +41,7 @@ import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import { linkedFirst, type CheckoutRole } from '../policy/checkout-order.ts';
 import { dormantAction, dormantThresholdMs, longestIdleFirst } from '../policy/pressure.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
+import { ownerKeep, removablePaths } from '../workspace/cargo-target.ts';
 import { getProject, loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { checkoutOwnerOf, type Checkout } from '../workspace/checkout-role.ts';
 import { discoverCheckouts, type DiscoveredCheckout } from '../workspace/discovery.ts';
@@ -71,6 +72,7 @@ import { forgetGitReads } from '../workspace/git-reads.ts';
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const SIM_LIST_TIMEOUT_MS = 30_000;
+const PREVIEW_SIZE_TIMEOUT_MS = 120_000;
 
 export interface StageCandidate {
   path: string;
@@ -574,7 +576,7 @@ export async function clearStoppedOutputs(
   operation?: StimContext,
   deletable?: (path: string) => boolean,
   mark?: GcMark,
-  reading?: DeviceReading & { act?: boolean },
+  reading?: DeviceReading & { act?: boolean; measure?: boolean },
   throttleIo = true,
 ): Promise<StageResult | null> {
   const { path } = candidate;
@@ -653,7 +655,41 @@ export async function clearStoppedOutputs(
     } catch (error) {
       return safetyFailure(error);
     }
-    if (reading?.act === false) return { outcome: 'would', bytes: 0, detail: 'daemon.mode report acts on nothing' };
+    if (reading?.act === false) {
+      const previewPaths: string[] = [];
+      for (const output of paths) {
+        if (!outputs.targets.includes(output)) {
+          previewPaths.push(output);
+          continue;
+        }
+        const keep = await ownerKeep(output);
+        if (keep) {
+          outputs.kept.push(`kept ${output}: ${keep}`);
+          continue;
+        }
+        const removable = await removablePaths(output);
+        if ('kept' in removable) {
+          outputs.kept.push(`kept ${output}: ${removable.kept}`);
+          continue;
+        }
+        if (!removable.paths.length) {
+          outputs.kept.push(`kept ${output}: it holds nothing the Cargo delete removes`);
+          continue;
+        }
+        previewPaths.push(...removable.paths);
+      }
+      if (!previewPaths.length) return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
+      let bytes = 0;
+      if (reading.measure) {
+        for (const item of previewPaths)
+          bytes +=
+            (await measuredDirectorySizeAsync(item, {
+              timeoutMs: PREVIEW_SIZE_TIMEOUT_MS,
+              signal: operation?.signal,
+            })) ?? 0;
+      }
+      return { outcome: 'would', bytes, detail: 'daemon.mode report acts on nothing' };
+    }
     const freed = await deleteOutputs(paths, operation?.signal, {
       operation,
       throttleIo,

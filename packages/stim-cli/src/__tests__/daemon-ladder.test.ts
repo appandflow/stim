@@ -3852,6 +3852,38 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
   });
 
+  test('a critical dry run sizes only removable Cargo entries and keeps targets owned by another project type', async () => {
+    const { target, profile } = await registeredCargoOutput(false, 1);
+    writeFileSync(join(profile, 'artifact'), 'a'.repeat(4096));
+    const deploy = join(target, 'deploy');
+    mkdirSync(deploy, { recursive: true });
+    writeFileSync(join(deploy, 'program-keypair.json'), 'k'.repeat(65_536));
+    const dryRun = () =>
+      run('critical', {
+        fromRung: 1,
+        lastRung: 1,
+        act: false,
+        measure: true,
+        force: { level: 'critical', why: 'measured pressure', measured: true },
+      });
+    const sized = await dryRun();
+    const would = sized.actions.find((action) => action.target === target);
+    expect(would).toMatchObject({ outcome: 'would' });
+    expect(would?.bytes).toBeGreaterThan(0);
+    expect(would?.bytes).toBeLessThan(65_536);
+
+    writeFileSync(join(target, '.exact-sweep.json'), '{}');
+    const kept = await dryRun();
+    expect(kept.actions).toContainEqual(
+      expect.objectContaining({
+        target,
+        outcome: 'kept',
+        bytes: 0,
+        detail: expect.stringContaining('.exact-sweep.json'),
+      }),
+    );
+  });
+
   test('a worktree disappearing during the volume check keeps only its own output', async () => {
     const root = join(projects, 'moving');
     git('worktree', 'add', '-q', '-b', 'moving', root);

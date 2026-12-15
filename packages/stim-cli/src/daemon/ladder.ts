@@ -534,7 +534,6 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       if (!result) continue;
       if (preview && result.outcome === 'would') {
         result.detail = wouldDetail(context);
-        if (context.measure) result.bytes = await pathsBytes([candidate.path]);
       }
       if (context.act && result.outcome === 'kept')
         keepMarkCandidate(mark, candidate, result.detail ?? 'kept at sweep');
