@@ -191,6 +191,16 @@ async function reclaimRemoteSession(
     await withWorkspaceStateLockAsync(root, () => clearRemoteSession(root, sessionId));
     return { stopped: sessionId, failed: null };
   }
+  if (record?.backend === 'devicerouter' && result.reason?.includes('agent-device disconnect')) {
+    return {
+      stopped: null,
+      failed: {
+        platform: record.platform ?? 'ios',
+        name: `remote session ${sessionId}`,
+        reason: result.reason,
+      },
+    };
+  }
   const manualStop =
     record?.backend === 'devicerouter'
       ? `Stop it by hand: ${record.stateDir ? `AGENT_DEVICE_STATE_DIR=${JSON.stringify(record.stateDir)} ` : ''}agent-device disconnect --session ${record.sessionName ?? deviceRouterSessionName(root, record.platform ?? 'ios')} --shutdown`

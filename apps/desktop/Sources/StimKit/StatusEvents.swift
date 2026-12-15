@@ -65,10 +65,11 @@ public enum StatusEvents {
         guard let started = remote.startedAt.flatMap(parseTimestamp) else { continue }
         let minutes = Int(now.timeIntervalSince(started) / 60)
         guard minutes >= remoteMinutes else { continue }
+        let label = remote.backend == "devicerouter" ? "DeviceRouter" : "EAS"
         events.append(
           StatusEvent(
             kind: .remoteSession, id: "remote:\(remote.sessionId)",
-            title: "\(name): EAS session running for \(minutes) min",
+            title: "\(name): \(label) session running for \(minutes) min",
             body: "Session \(remote.sessionId) is billed while it runs. stim stop in the workspace ends it."))
       }
     }

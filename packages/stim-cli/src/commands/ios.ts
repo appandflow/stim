@@ -1323,7 +1323,7 @@ async function runIos(
                 webPreviewUrl: managed.device.webPreviewUrl,
                 sessionVendor: managed.device.sessionVendor,
                 sessionExpiresAt: managed.device.sessionExpiresAt,
-                sessionStateDir: managed.device.ctx.stateDir ?? null,
+                sessionStateDir: managed.device.activeStateDir,
                 activeSessionName: managed.device.activeSessionName,
                 writeState: d.writeWorkspaceState,
                 register: registerProject,

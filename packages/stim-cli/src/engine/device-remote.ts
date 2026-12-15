@@ -395,13 +395,41 @@ function deviceRouterDeps(ctx: RemoteContext) {
       }
 
       const sessionName = recorded?.sessionName ?? ctx.sessionName;
-      const effectiveStateDir = recorded ? (recorded.stateDir ?? null) : (ctx.stateDir ?? null);
+      const rawRecordedStateDir = recorded ? (recorded.stateDir ?? null) : (ctx.stateDir ?? null);
+      const effectiveStateDir = rawRecordedStateDir ? resolvePath(ctx.root, rawRecordedStateDir) : null;
       const maxMinutes = ctx.maxDurationMinutes ?? 15;
       const maxUsd = ctx.maxUsd ?? 1;
       const pendingId = pendingDeviceRouterSessionId(sessionName);
+      const pendingExpiresAt = new Date(Date.now() + maxMinutes * 60_000 + SESSION_END_MARGIN_MS).toISOString();
+      const markUnconfirmed = async () => {
+        const currentExpires = recorded?.expiresAt ?? null;
+        const expiresAt =
+          currentExpires && Date.parse(currentExpires) > Date.parse(pendingExpiresAt)
+            ? currentExpires
+            : pendingExpiresAt;
+        try {
+          await withWorkspaceStateLockAsync(ctx.root, () =>
+            writeWorkspaceState(ctx.root, {
+              remoteDevice: {
+                backend: 'devicerouter',
+                platform,
+                sessionId: recorded?.sessionId ?? pendingId,
+                sessionName,
+                ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
+                pending: true,
+                startedAt: recorded?.startedAt ?? new Date().toISOString(),
+                expiresAt,
+                ...(ctx.deviceType
+                  ? { deviceType: ctx.deviceType }
+                  : recorded?.deviceType
+                    ? { deviceType: recorded.deviceType }
+                    : {}),
+              },
+            }),
+          );
+        } catch {}
+      };
       if (!recorded) {
-        const startedAt = new Date().toISOString();
-        const pendingExpiresAt = new Date(Date.now() + maxMinutes * 60_000 + SESSION_END_MARGIN_MS).toISOString();
         await withWorkspaceStateLockAsync(ctx.root, () =>
           writeWorkspaceState(ctx.root, {
             remoteDevice: {
@@ -411,7 +439,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
               sessionName,
               ...(effectiveStateDir ? { stateDir: effectiveStateDir } : {}),
               pending: true,
-              startedAt,
+              startedAt: new Date().toISOString(),
               expiresAt: pendingExpiresAt,
               ...(ctx.deviceType ? { deviceType: ctx.deviceType } : {}),
             },
@@ -458,9 +486,9 @@ function deviceRouterDeps(ctx: RemoteContext) {
               : timedOut
                 ? `DeviceRouter connect did not finish within ${DEVICEROUTER_CONNECT_TIMEOUT_MS / 60_000} minutes`
                 : describe(err);
-        const needsCleanup =
-          cancelled || timedOut || Boolean(parsedError && !parsedError.ok && parsedError.cleanupUnconfirmed);
-        if (needsCleanup) {
+        const confirmedNoBooking =
+          !cancelled && !timedOut && Boolean(parsedError && !parsedError.ok && !parsedError.cleanupUnconfirmed);
+        if (!confirmedNoBooking) {
           const cleaned = await disconnectDeviceRouter(ctx, sessionName, { stateDir: effectiveStateDir });
           if (cleaned.status === 'torn-down') {
             await clearPending();
@@ -470,6 +498,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
               reason: `${detail}. Any pending DeviceRouter session was disconnected.`,
             };
           }
+          if (recorded) await markUnconfirmed();
           return {
             failed: true,
             code: 'STIM_REMOTE_SESSION_CLEANUP',
@@ -496,6 +525,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
         if (parsed.cleanupUnconfirmed) {
           const cleaned = await disconnectDeviceRouter(ctx, sessionName, { stateDir: effectiveStateDir });
           if (cleaned.status === 'failed') {
+            if (recorded) await markUnconfirmed();
             return {
               failed: true,
               code: 'STIM_REMOTE_SESSION_CLEANUP',
@@ -632,6 +662,7 @@ function deviceRouterDeps(ctx: RemoteContext) {
     webPreviewUrl: (): string | null => null,
     sessionVendor: (): string | null => active?.vendor ?? null,
     sessionExpiresAt: (): string | null => active?.deadlineAt ?? null,
+    activeStateDir: (): string | null => (active ? active.stateDir : (ctx.stateDir ?? null)),
     activeSessionName: (): string => active?.sessionName ?? ctx.sessionName,
 
     failureRemedy: (): string =>
@@ -985,6 +1016,7 @@ function remoteDeviceDeps(ctx: RemoteContext) {
     webPreviewUrl: (): string | null => session?.daemon.webPreviewUrl ?? null,
     sessionVendor: (): string | null => null,
     sessionExpiresAt: (): string | null => null,
+    activeStateDir: (): string | null => null,
     activeSessionName: (): string => ctx.sessionName,
 
     failureRemedy: (): string =>
@@ -992,6 +1024,37 @@ function remoteDeviceDeps(ctx: RemoteContext) {
         ? `EAS Simulator session ${session.id} is still running and billed until it reaches its time limit or \`stim stop\` ends it. Fix the error above and run this command again to reuse the session, or run \`stim stop\` to end it.`
         : 'Check that the remote daemon is reachable and still has the device, then run this command again.',
   };
+}
+
+function resolveNumericRemoteSetting(
+  key: 'remote.easMaxDurationMinutes' | 'remote.deviceRouterMaxMinutes' | 'remote.deviceRouterMaxUsd',
+  configured: unknown,
+  placeholder: string,
+): { value: number } | { failed: string; remedy: string; code: string } {
+  const setting = settingDefinition(key);
+  const problem = setting && configured !== undefined ? settingValueError(setting, configured) : null;
+  if (problem) {
+    return {
+      failed: `Invalid ${key} value ${JSON.stringify(configured)}. Expected ${problem}.`,
+      remedy: `Run \`stim settings set ${key} ${placeholder} --scope machine\`, then retry.`,
+      code: 'STIM_BAD_ARG',
+    };
+  }
+  return { value: typeof configured === 'number' ? configured : Number(setting?.default) };
+}
+
+function resolveDeviceRouterAuthStateDir(
+  root: string,
+  platform: 'ios' | 'android',
+  env: NodeJS.ProcessEnv,
+  operation?: StimContext,
+): string | null {
+  const recorded = readRemoteSession(root);
+  const recordedStateDir =
+    recorded?.backend === 'devicerouter' && recorded.platform === platform ? recorded.stateDir?.trim() : undefined;
+  if (recordedStateDir) return resolvePath(root, recordedStateDir);
+  const envStateDir = env.AGENT_DEVICE_STATE_DIR?.trim();
+  return envStateDir ? resolvePath(operation?.cwd ?? root, envStateDir) : null;
 }
 
 export async function resolveRemoteContext({
@@ -1039,7 +1102,6 @@ export async function resolveRemoteContext({
   operation?: StimContext;
   maxDurationMinutes?: number | null;
   maxUsd?: number | null;
-  stateDir?: string | null;
   deviceType?: string | null;
 }): Promise<{ ctx: RemoteContext } | { failed: string; remedy: string; code?: string }> {
   let reason: string | undefined;
@@ -1095,13 +1157,8 @@ export async function resolveRemoteContext({
         code: 'STIM_REMOTE_DEVICEROUTER_UNAVAILABLE',
       };
     }
-    const auth = await checkDeviceRouterAuth(
-      agentDevice.command,
-      agentDevice.args,
-      root,
-      operation,
-      env.AGENT_DEVICE_STATE_DIR?.trim() || null,
-    );
+    const authStateDir = resolveDeviceRouterAuthStateDir(root, platform, env, operation);
+    const auth = await checkDeviceRouterAuth(agentDevice.command, agentDevice.args, root, operation, authStateDir);
     if (!auth.ok || !auth.authenticated) {
       return {
         failed: !auth.ok
@@ -1154,48 +1211,39 @@ export async function resolveRemoteContext({
   let sessionMaxMinutes = maxDurationMinutes;
   let sessionMaxUsd = maxUsd;
   if (backend === 'eas' && sessionMaxMinutes === null) {
-    const setting = settingDefinition('remote.easMaxDurationMinutes');
-    const configured = loadConfig()?.remote?.easMaxDurationMinutes;
-    const problem = setting && configured !== undefined ? settingValueError(setting, configured) : null;
-    if (problem) {
-      return {
-        failed: `Invalid remote.easMaxDurationMinutes value ${JSON.stringify(configured)}. Expected ${problem}.`,
-        remedy: 'Run `stim settings set remote.easMaxDurationMinutes <minutes> --scope machine`, then retry.',
-        code: 'STIM_BAD_ARG',
-      };
-    }
-    sessionMaxMinutes = typeof configured === 'number' ? configured : Number(setting?.default);
+    const resolved = resolveNumericRemoteSetting(
+      'remote.easMaxDurationMinutes',
+      loadConfig()?.remote?.easMaxDurationMinutes,
+      '<minutes>',
+    );
+    if ('failed' in resolved) return resolved;
+    sessionMaxMinutes = resolved.value;
   }
   if (backend === 'devicerouter') {
     const config = loadConfig();
     if (sessionMaxMinutes === null) {
-      const setting = settingDefinition('remote.deviceRouterMaxMinutes');
-      const configured = config?.remote?.deviceRouterMaxMinutes;
-      const problem = setting && configured !== undefined ? settingValueError(setting, configured) : null;
-      if (problem) {
-        return {
-          failed: `Invalid remote.deviceRouterMaxMinutes value ${JSON.stringify(configured)}. Expected ${problem}.`,
-          remedy: 'Run `stim settings set remote.deviceRouterMaxMinutes <minutes> --scope machine`, then retry.',
-          code: 'STIM_BAD_ARG',
-        };
-      }
-      sessionMaxMinutes = typeof configured === 'number' ? configured : Number(setting?.default);
+      const resolved = resolveNumericRemoteSetting(
+        'remote.deviceRouterMaxMinutes',
+        config?.remote?.deviceRouterMaxMinutes,
+        '<minutes>',
+      );
+      if ('failed' in resolved) return resolved;
+      sessionMaxMinutes = resolved.value;
     }
     if (sessionMaxUsd === null) {
-      const setting = settingDefinition('remote.deviceRouterMaxUsd');
-      const configured = config?.remote?.deviceRouterMaxUsd;
-      const problem = setting && configured !== undefined ? settingValueError(setting, configured) : null;
-      if (problem) {
-        return {
-          failed: `Invalid remote.deviceRouterMaxUsd value ${JSON.stringify(configured)}. Expected ${problem}.`,
-          remedy: 'Run `stim settings set remote.deviceRouterMaxUsd <amount> --scope machine`, then retry.',
-          code: 'STIM_BAD_ARG',
-        };
-      }
-      sessionMaxUsd = typeof configured === 'number' ? configured : Number(setting?.default);
+      const resolved = resolveNumericRemoteSetting(
+        'remote.deviceRouterMaxUsd',
+        config?.remote?.deviceRouterMaxUsd,
+        '<amount>',
+      );
+      if ('failed' in resolved) return resolved;
+      sessionMaxUsd = resolved.value;
     }
   }
 
+  const rawStateDir = env.AGENT_DEVICE_STATE_DIR?.trim();
+  const resolvedStateDir =
+    backend === 'devicerouter' && rawStateDir ? resolvePath(operation?.cwd ?? root, rawStateDir) : null;
   const label = `${ownedDeviceLabel(root)}-${workspaceId(root)}`;
   return {
     ctx: {
@@ -1214,7 +1262,7 @@ export async function resolveRemoteContext({
       operation,
       maxDurationMinutes: sessionMaxMinutes,
       maxUsd: sessionMaxUsd,
-      stateDir: backend === 'devicerouter' ? env.AGENT_DEVICE_STATE_DIR?.trim() || null : null,
+      stateDir: resolvedStateDir,
       deviceType: backend === 'eas' || backend === 'devicerouter' ? deviceType : null,
       publicMetroUrl: null,
       existingDaemon,
@@ -1429,7 +1477,7 @@ async function bootOwned<T extends BootResult>({
   webPreviewUrl?: () => string | null;
   sessionVendor?: () => string | null;
   sessionExpiresAt?: () => string | null;
-  sessionStateDir?: string | null;
+  sessionStateDir?: string | null | (() => string | null);
   activeSessionName?: () => string;
   writeState: (root: string, patch: Record<string, unknown>) => unknown;
   register?: () => unknown;
@@ -1457,6 +1505,7 @@ async function bootOwned<T extends BootResult>({
             (maxDurationMinutes
               ? new Date(now() + maxDurationMinutes * 60_000 + SESSION_END_MARGIN_MS).toISOString()
               : null);
+          const resolvedStateDir = typeof sessionStateDir === 'function' ? sessionStateDir() : sessionStateDir;
           try {
             await writeState(root, {
               remoteDevice: {
@@ -1464,7 +1513,7 @@ async function bootOwned<T extends BootResult>({
                 platform,
                 sessionId,
                 sessionName: resolvedSessionName,
-                ...(sessionStateDir ? { stateDir: sessionStateDir } : {}),
+                ...(resolvedStateDir ? { stateDir: resolvedStateDir } : {}),
                 startedAt,
                 ...(vendor ? { vendor } : {}),
                 ...(deviceType ? { deviceType } : {}),
@@ -1706,6 +1755,7 @@ export function remoteIosDeps(ctx: RemoteContext): {
   webPreviewUrl: () => string | null;
   sessionVendor: () => string | null;
   sessionExpiresAt: () => string | null;
+  activeStateDir: () => string | null;
   activeSessionName: () => string;
   failureRemedy: () => string;
 } {
@@ -1724,6 +1774,7 @@ export function remoteIosDeps(ctx: RemoteContext): {
     webPreviewUrl: core.webPreviewUrl,
     sessionVendor: core.sessionVendor,
     sessionExpiresAt: core.sessionExpiresAt,
+    activeStateDir: core.activeStateDir,
     activeSessionName: core.activeSessionName,
     failureRemedy: core.failureRemedy,
   };
@@ -1754,6 +1805,7 @@ export function remoteAndroidDeps(ctx: RemoteContext): {
   webPreviewUrl: () => string | null;
   sessionVendor: () => string | null;
   sessionExpiresAt: () => string | null;
+  activeStateDir: () => string | null;
   activeSessionName: () => string;
   failureRemedy: () => string;
 } {
@@ -1775,6 +1827,7 @@ export function remoteAndroidDeps(ctx: RemoteContext): {
     webPreviewUrl: core.webPreviewUrl,
     sessionVendor: core.sessionVendor,
     sessionExpiresAt: core.sessionExpiresAt,
+    activeStateDir: core.activeStateDir,
     activeSessionName: core.activeSessionName,
     failureRemedy: core.failureRemedy,
   };
@@ -2006,9 +2059,9 @@ export async function ensureMetroReachable({
   if ('origin' in plan) {
     if (!plan.gate && ctx.backend === 'devicerouter') {
       return {
-        failed: `metro.tunnel is "off" and no metro.publicUrl is set, so a DeviceRouter device cannot reach ${plan.origin}.`,
+        failed: `metro.tunnel is "off", so a DeviceRouter device cannot reach ${plan.origin}.`,
         remedy:
-          'Set metro.tunnel to "auto", "cloudflared", "ngrok", or "expo", set metro.publicUrl to a reachable URL, or run a self-contained --release build.',
+          'Set metro.tunnel to "auto", "cloudflared", "ngrok", or "expo" (optionally with metro.publicUrl), or run a self-contained --release build.',
         code: REMOTE_METRO_ERROR,
       };
     }

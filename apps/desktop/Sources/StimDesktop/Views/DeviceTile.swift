@@ -1163,7 +1163,7 @@ struct DeviceTile: View {
     switch device {
     case .ios(_, let d): return d.physical ? "iOS device" : "iOS Simulator"
     case .android(_, let d): return d.physical ? "Android device" : "Android Emulator"
-    case .remote(let d): return d.backend == "eas" ? "EAS Simulator" : "Remote device"
+    case .remote(let d): return remoteDeviceDisplayName(d.backend)
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"
     case .windows: return "Windows app"

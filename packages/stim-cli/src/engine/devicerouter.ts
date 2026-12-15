@@ -31,13 +31,28 @@ export function pendingDeviceRouterSessionId(sessionName: string): string {
   return `pending:${sessionName}`;
 }
 
+function exactDecimalParts(value: number): { whole: string; frac: string } {
+  const raw = String(value).toLowerCase();
+  const [mantissa = '0', expPart] = raw.split('e');
+  const exp = expPart ? Number.parseInt(expPart, 10) : 0;
+  const dot = mantissa.indexOf('.');
+  const digits = (dot === -1 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1)).replace(/^0+/, '') || '0';
+  const fracLen = dot === -1 ? 0 : mantissa.length - dot - 1;
+  const point = digits.length - fracLen + exp;
+  if (point <= 0) {
+    return { whole: '0', frac: '0'.repeat(-point) + digits };
+  }
+  if (point >= digits.length) {
+    return { whole: digits + '0'.repeat(point - digits.length), frac: '' };
+  }
+  return { whole: digits.slice(0, point), frac: digits.slice(point) };
+}
+
 // agent-device parses --max-usd into integer USD micros (at most 6 decimal places).
 // Floor rather than round so a booking never exceeds the configured machine spend cap.
 export function formatMaxUsd(maxUsd: number): string {
-  const fixed = maxUsd.toFixed(12);
-  const dot = fixed.indexOf('.');
-  const whole = dot === -1 ? fixed : fixed.slice(0, dot);
-  const frac6 = (dot === -1 ? '' : fixed.slice(dot + 1)).slice(0, 6).padEnd(6, '0');
+  const { whole, frac } = exactDecimalParts(maxUsd);
+  const frac6 = frac.slice(0, 6).padEnd(6, '0');
   const trimmed = frac6.replace(/0+$/, '');
   return `${whole}.${trimmed.length < 2 ? frac6.slice(0, 2) : trimmed}`;
 }
@@ -201,7 +216,7 @@ export function parseConnectCloudOutput(
       code: null,
       message: 'agent-device connect cloud returned invalid JSON.',
       hint: null,
-      cleanupUnconfirmed: false,
+      cleanupUnconfirmed: true,
     };
   }
   if (!isRecord(parsed)) {
@@ -210,7 +225,7 @@ export function parseConnectCloudOutput(
       code: null,
       message: 'agent-device connect cloud returned an unexpected reply.',
       hint: null,
-      cleanupUnconfirmed: false,
+      cleanupUnconfirmed: true,
     };
   }
   if (parsed.success === true && isRecord(parsed.data)) {
@@ -244,6 +259,7 @@ export function parseConnectCloudOutput(
   const error = isRecord(parsed.error) ? parsed.error : null;
   const details = isRecord(error?.details) ? error.details : null;
   const cleanup = typeof details?.cleanup === 'string' ? details.cleanup : null;
+  const structuredError = parsed.success === false && error !== null;
   return {
     ok: false,
     code: typeof error?.code === 'string' ? error.code : null,
@@ -252,7 +268,7 @@ export function parseConnectCloudOutput(
         ? error.message.trim()
         : 'DeviceRouter connect failed.',
     hint: typeof error?.hint === 'string' && error.hint.trim() ? error.hint.trim() : null,
-    cleanupUnconfirmed: cleanup !== null && /unconfirmed/i.test(cleanup),
+    cleanupUnconfirmed: !structuredError || (cleanup !== null && /unconfirmed/i.test(cleanup)),
   };
 }
 

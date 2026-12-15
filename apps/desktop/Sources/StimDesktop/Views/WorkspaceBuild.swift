@@ -185,7 +185,7 @@ struct WorkspaceActionsButton: View {
     .confirmationDialog("Stop This Workspace?", isPresented: $confirmingStop, titleVisibility: .visible) {
       Button("Run stim stop", role: .destructive) { stop() }
     } message: {
-      Text("This also ends the workspace's billable EAS Simulator session.")
+      Text("This also ends the workspace's billable \(billableRemoteSessionLabel(env.remoteDevices)) session.")
     }
     .confirmationDialog(
       "Remove This Worktree?",
@@ -246,8 +246,8 @@ struct WorktreeActions<Content: View>: View {
       titleVisibility: .visible, presenting: stopping
     ) { app in
       Button("Run stim stop", role: .destructive) { stop(app) }
-    } message: { _ in
-      Text("This also ends the workspace's billable EAS Simulator session.")
+    } message: { app in
+      Text("This also ends the workspace's billable \(billableRemoteSessionLabel(app.remoteDevices)) session.")
     }
     .confirmationDialog(
       "Remove This Worktree?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
@@ -270,7 +270,8 @@ struct WorktreeActions<Content: View>: View {
       }
     } message: {
       if page.apps.contains(where: { $0.remoteDevices?.isEmpty == false }) {
-        Text("This also ends the worktree's billable EAS Simulator sessions.")
+        let remotes = page.apps.flatMap { $0.remoteDevices ?? [] }
+        Text("This also ends the worktree's billable \(billableRemoteSessionLabel(remotes)) sessions.")
       } else {
         Text("Stops each active app in this worktree.")
       }

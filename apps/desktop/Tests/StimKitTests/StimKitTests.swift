@@ -63,6 +63,22 @@ import Testing
     #expect(workspace.devices.map(\.detail) == ["iOS 27.0", "stim-wide-insets-mobile", "iPad Pro 11-inch (M5) 27.0", nil])
   }
 
+  @Test func formatsDeviceRouterRemoteSessionsDistinctlyFromEas() {
+    let dr = RemoteDevice(
+      platform: "android", backend: "devicerouter", sessionId: "dr-1", state: "claimed",
+      startedAt: "2026-12-15T12:00:00.000Z", webPreviewUrl: nil)
+    let eas = RemoteDevice(
+      platform: "ios", backend: "eas", sessionId: "eas-1", state: "claimed",
+      startedAt: "2026-12-15T12:00:00.000Z", webPreviewUrl: nil)
+    let ref: DeviceRef = .remote(dr)
+    #expect(ref.placement == DevicePlacementLabel(machine: "DeviceRouter", reason: nil))
+    #expect(ref.label == "DeviceRouter Android")
+    #expect(remoteDeviceDisplayName("devicerouter") == "DeviceRouter")
+    #expect(billableRemoteSessionLabel([dr]) == "DeviceRouter")
+    #expect(billableRemoteSessionLabel([eas]) == "EAS Simulator")
+    #expect(billableRemoteSessionLabel([dr, eas]) == "remote")
+  }
+
   @Test func stripsTheDisambiguationSuffixStimAppendsAfterTheClosingParen() {
     let sim = IosDevice(
       name: "stim-1347-expo-sdk-58 (iPhone 18 Pro 27.0) ff9a999768f466d6", udid: "U1", owned: true, state: "Booted")

@@ -60,7 +60,7 @@ EAS session GC sweeps.
 
 Development builds that need Metro reuse Stim's managed public tunnel gate
 (`ensureMetroReachable`) and refuse both `metro.tunnel=tailscale` and
-`metro.tunnel=off` without `metro.publicUrl`, since DeviceRouter cloud devices cannot
+`metro.tunnel=off`, since DeviceRouter cloud devices cannot
 reach either the user's tailnet or `localhost`. Self-contained builds (`--release`,
 `metroPort === null`) skip Metro reachability and launch directly.
 

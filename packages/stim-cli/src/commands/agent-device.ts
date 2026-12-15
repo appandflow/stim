@@ -818,7 +818,8 @@ async function prepareRemoteDeviceEnv(
   if (device.kind === 'devicerouter') {
     delete env.AGENT_DEVICE_DAEMON_BASE_URL;
     delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
-    if (device.stateDir) env.AGENT_DEVICE_STATE_DIR = device.stateDir;
+    const resolvedStateDir = device.stateDir ? resolve(root, device.stateDir) : null;
+    if (resolvedStateDir) env.AGENT_DEVICE_STATE_DIR = resolvedStateDir;
     else delete env.AGENT_DEVICE_STATE_DIR;
     const session = device.session ?? '';
     const expectedId = device.sessionId ?? '';
@@ -835,12 +836,12 @@ async function prepareRemoteDeviceEnv(
         [...invocation.args, ...connectionStatusArgs(session)],
         {
           cwd: root,
-          ...(device.stateDir ? { env: { AGENT_DEVICE_STATE_DIR: device.stateDir } } : {}),
+          ...(resolvedStateDir ? { env: { AGENT_DEVICE_STATE_DIR: resolvedStateDir } } : {}),
           timeoutMs: 15_000,
           omitEnv: [
             'AGENT_DEVICE_DAEMON_BASE_URL',
             'AGENT_DEVICE_DAEMON_AUTH_TOKEN',
-            ...(device.stateDir ? [] : ['AGENT_DEVICE_STATE_DIR']),
+            ...(resolvedStateDir ? [] : ['AGENT_DEVICE_STATE_DIR']),
           ],
         },
       );
