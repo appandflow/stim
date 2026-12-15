@@ -161,11 +161,11 @@ it('switches among the native and macOS builds and opens the selected macOS app 
   expect(screen.queryAllByTestId('project-subtitle')).toHaveLength(0);
   expect(screen.getByText('mobile error')).toBeTruthy();
   expect(screen.getByText('Selected: Remote only')).toBeTruthy();
-  expect(screen.getByText('Compiled on mini')).toBeTruthy();
+  expect(screen.getByText('Compiled on mini:7744')).toBeTruthy();
   await fireEvent.press(screen.getByRole('tab', { name: 'macOS' }));
   expect(screen.getByRole('tab', { name: 'macOS' }).props.accessibilityState.selected).toBe(true);
   expect(screen.getByText('desktop error')).toBeTruthy();
-  expect(screen.getByText('Selected: mini')).toBeTruthy();
+  expect(screen.getByText('Selected: mini:7744')).toBeTruthy();
   expect(screen.getByText('Build destination refused')).toBeTruthy();
   expect(screen.queryByText(/Compiled on/)).toBeNull();
   expect(screen.queryByText('mobile error')).toBeNull();

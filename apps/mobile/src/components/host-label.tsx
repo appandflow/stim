@@ -29,7 +29,12 @@ export function HostLabel({
       }
     >
       <Icon name="desktopcomputer" size={variant === 'footnote' ? 12 : 11} color={foreground} />
-      <Text variant={variant} style={[styles.text, { color: foreground }]} numberOfLines={numberOfLines}>
+      <Text
+        variant={variant}
+        style={[styles.text, { color: foreground }]}
+        numberOfLines={numberOfLines}
+        ellipsizeMode="middle"
+      >
         {host}
       </Text>
     </View>

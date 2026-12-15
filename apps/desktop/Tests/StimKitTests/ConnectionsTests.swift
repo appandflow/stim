@@ -47,6 +47,28 @@ struct ConnectionsTests {
     return PairedServers.Entry(id: server.id, kind: .pairing(server), connection: .open)
   }
 
+  @Test func sameHostTunnelsKeepSeparateNamesAndHostApprovals() throws {
+    let linux = "local:127.0.0.1:17787"
+    let windows = "local:127.0.0.1:17788"
+    let viewer = pairing(7, name: "linux-worker", capabilities: ["read"], deviceID: nil)
+    let listing = try JSONDecoder().decode(
+      RemoteMachineListing.self,
+      from: Data(#"{"machines":[{"machine":"\#(linux)","serverKeyFingerprint":"\#(viewer.id)","revoke":[]}]}"#.utf8))
+    let rows = Connections.outgoing(
+      entries: [linux, windows], statuses: nil,
+      hosts: [BuildMachineStatus(machine: windows, state: .approved, deviceId: "win")],
+      listing: listing, paired: [viewer])
+    #expect(rows.map(\.name) == ["linux-worker (127.0.0.1:17787)", windows])
+    #expect(rows.map(\.access) == [[.view], [.runDevices]])
+    #expect(rows[0].revokeCommands.isEmpty)
+    #expect([linux, windows].map(machineName) == [linux, windows])
+    #expect(!isSameMachine(linux, windows))
+    #expect(!isSameMachine(linux, "local:127.0.0.1"))
+    #expect(isSameMachine("local:127.0.0.1", "local:127.0.0.1:7787"))
+    #expect(!isSameMachine("local:127.0.0.1", "local:127.0.0.2"))
+    #expect(!isSameMachine("mini", "mini.tail.test:7444"))
+  }
+
   @Test func matchesAPairingToTheRemoteMachineThatPinnedTheSameServerKey() throws {
     let mini = pairing(7, name: "mini", capabilities: ["read", "control"], deviceID: "d-mini")
     let floco = pairing(8, name: "floco", capabilities: ["read"], deviceID: nil)

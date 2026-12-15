@@ -545,7 +545,9 @@ private struct BuildMachineRow<Toggles: View>: View {
               .help("Placement order: Stim tries the machine at 1 first and uses the next only when it has no room.")
               .accessibilityLabel("Priority \(position) of \(count)")
           }
-          Text(verbatim: entry).font(.stim(.body, weight: .semibold)).lineLimit(1)
+          Text(verbatim: machineName(entry, pairedName: pairing?.pairing?.name)).truncationMode(.middle).font(
+            .stim(.body, weight: .semibold)
+          ).lineLimit(1)
           if let status {
             let pill = status.pill(install: install, update: update)
             Pill(pill.title, tone: pill.tone, size: .small)

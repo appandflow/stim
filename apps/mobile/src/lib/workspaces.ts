@@ -67,7 +67,6 @@ export interface DeviceRef {
   diskBytes?: number | null;
   /** When the workspace's lease on a physical device ends. */
   leaseExpiresAt?: string;
-  /** The Mac a hosted device or app runs on, without the entry's port. */
   host?: string;
 }
 

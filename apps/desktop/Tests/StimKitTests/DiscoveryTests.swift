@@ -148,7 +148,7 @@ struct DiscoveryTests {
   @Test func capacityOffersUsingAnApprovedHostingMacInsteadOfSetup() throws {
     let event = try #require(source([refusal()]))
     let one = Discovery.capHit(source: event, peers: [mini], hosts: ["janics-mac-mini:7787"], paired: ["janics-mac-mini:7787"])
-    #expect(one?.title == "Device limit reached. Run on janics-mac-mini?")
+    #expect(one?.title == "Device limit reached. Run on janics-mac-mini:7787?")
     #expect(one?.action == .runOnAuto(workspaceID: "fixture", platform: "ios"))
     #expect(
       Discovery.capHit(source: event, peers: [], hosts: ["a", "b"], paired: ["a", "b"])?.title

@@ -23,7 +23,6 @@ public struct PlacedWork: Hashable, Identifiable, Sendable {
 
   public var id: String { identity(of: kind, workspace: workspace, owner: .local) }
 
-  /// The machine's name without its port.
   public var host: String { machineName(machine) }
 
   /// The badge a workspace row carries.

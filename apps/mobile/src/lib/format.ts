@@ -194,8 +194,8 @@ export function lastBuildSummary(last: LastBuild, now: number, withReason = true
   return `${built}${why}${took}`;
 }
 
-/** A build machine's `offload.machines` entry without its `:port`. */
-export const machineName = (entry: string) => entry.replace(/:\d+$/, '');
+export const machineName = (entry: string) =>
+  entry.startsWith('local:') ? entry.replace(/^(local:[^:]+):7787$/, '$1') : entry.replace(/:7443$/, '');
 
 /** A history row's title: how the run ended, and for a finished run where its app came from. */
 export function historyTitle(entry: BuildHistoryEntry): string {

@@ -10,6 +10,7 @@ struct DevicePlacementView: View {
         .font(.stim(.caption))
         .foregroundStyle(Palette.tertiary)
         .lineLimit(1)
+        .truncationMode(.middle)
         .help(placement.reason ?? "")
         .accessibilityLabel("Running on \(placement.machine)")
     }
@@ -24,6 +25,7 @@ struct PlacementBadgeView: View {
       .font(.stim(.caption))
       .foregroundStyle(Palette.tertiary)
       .lineLimit(1)
+      .truncationMode(.middle)
       .help(badge.reason ?? "")
       .accessibilityLabel(badge.accessibilityLabel)
   }

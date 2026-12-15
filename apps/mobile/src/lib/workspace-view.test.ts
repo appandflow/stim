@@ -243,7 +243,11 @@ describe('buildLine', () => {
     expect(buildLine('ios', last({ status: 'failed' }), undefined)).toMatchObject({ main: 'Failed', tone: 'error' });
     expect(
       buildLine('ios', last({ cacheHit: false, durationMs: 70_000, offloadedTo: 'janics-mac-mini:7869' }), undefined),
-    ).toMatchObject({ main: '1:10', sub: 'on janics-mac-mini', spoken: 'iOS last build 1:10, on janics-mac-mini' });
+    ).toMatchObject({
+      main: '1:10',
+      sub: 'on janics-mac-mini:7869',
+      spoken: 'iOS last build 1:10, on janics-mac-mini:7869',
+    });
     const plan = {
       kind: 'done' as const,
       plan: {
@@ -273,9 +277,9 @@ describe('buildLine', () => {
 describe('offloaded builds', () => {
   const remote = { host: 'janics-mac-mini:7869', phase: 'pods', startedAt: iso(90_000), phaseStartedAt: iso(56_000) };
 
-  it('names the build machine without its port and the step it runs there, with that step elapsed', () => {
+  it('names the build machine with its non-default port and the step it runs there, with that step elapsed', () => {
     expect(remoteBuild(build({ phase: 'pods', placement: remote }), NOW)).toEqual({
-      host: 'janics-mac-mini',
+      host: 'janics-mac-mini:7869',
       phase: 'Pods',
       phaseElapsedMs: 56_000,
     });
