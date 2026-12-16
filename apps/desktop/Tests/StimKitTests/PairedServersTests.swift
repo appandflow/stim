@@ -383,4 +383,44 @@ private let code =
     entry.kind = .pairing(pairing(10, capabilities: ["read"]))
     #expect(entry.status.title == "floco no longer knows this machine")
   }
+
+  @Test func sidebarLineExplainsMissingOrErroredInitialPayloadInsteadOfLeavingBlankSpace() {
+    let open = PairedServers.Entry(id: "x", kind: .pairing(pairing(11)), connection: .open)
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: false, delivering: false, hasError: false, offlineLine: nil)
+        == PairedSidebarLine(text: "Loading workspaces\u{2026}", tone: .tertiary))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: false, delivering: false, hasError: true, offlineLine: nil)
+        == PairedSidebarLine(text: "Status unavailable", tone: .warning))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: false, delivering: false, hasError: false, canRead: false, offlineLine: nil)
+        == PairedSidebarLine(text: "No read access", tone: .warning))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: true, delivering: true, hasError: false, offlineLine: nil) == nil)
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: true, delivering: false, hasError: false, offlineLine: nil)
+        == PairedSidebarLine(text: "Not updating", tone: .tertiary))
+    let offline = PairedServers.Entry(
+      id: "x", kind: .pairing(pairing(11)), connection: .offline(reason: "timeout", retryIn: 5, hadOpened: true))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: offline, hasPayload: true, delivering: false, hasError: false, offlineLine: "Offline since 11:40")
+        == PairedSidebarLine(text: "Offline \u{00B7} retrying in 5 s \u{00B7} Offline since 11:40", tone: .warning))
+  }
+
+  @Test func sidebarEmptyDistinguishesFilteredWorkspacesFromEmptyServers() {
+    var activeOnly = SidebarOptions()
+    activeOnly.statuses = [.live]
+    #expect(PairedServerWording.sidebarEmpty(environmentCount: 0, options: activeOnly) == "No workspaces")
+    #expect(PairedServerWording.sidebarEmpty(environmentCount: 2, options: activeOnly) == "No active workspaces")
+    var noneSelected = SidebarOptions()
+    noneSelected.statuses = []
+    #expect(PairedServerWording.sidebarEmpty(environmentCount: 2, options: noneSelected) == "No status selected")
+    #expect(PairedServerWording.sidebarEmpty(environmentCount: 2, options: SidebarOptions()) == "No matching workspaces")
+  }
 }

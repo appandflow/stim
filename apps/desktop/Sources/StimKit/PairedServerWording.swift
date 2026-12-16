@@ -165,6 +165,36 @@ public enum PairedServerWording {
   /// The sidebar title of a paired machine's section, which holds work that belongs to that machine.
   public static func sectionTitle(name: String) -> String { "\(displayName(name)) \(viewingSuffix)" }
 
+  /// Status line beneath an expanded paired machine's sidebar header, or nil when the server is open and delivering.
+  /// Keeps fixed client copy when status has not arrived or failed so untrusted server text never enters the sidebar.
+  public static func sidebarLine(
+    entry: PairedServers.Entry, hasPayload: Bool, delivering: Bool, hasError: Bool, canRead: Bool = true,
+    offlineLine: String?
+  ) -> PairedSidebarLine? {
+    if case .open = entry.connection {
+      if hasPayload {
+        guard !delivering else { return nil }
+        return PairedSidebarLine(text: offlineLine ?? "Not updating", tone: .tertiary)
+      }
+      if !canRead { return PairedSidebarLine(text: "No read access", tone: .warning) }
+      if hasError { return PairedSidebarLine(text: "Status unavailable", tone: .warning) }
+      return PairedSidebarLine(text: "Loading workspaces\u{2026}", tone: .tertiary)
+    }
+    let text = [entry.status.title, hasPayload ? offlineLine : nil].compactMap { $0 }
+      .joined(separator: " \u{00B7} ")
+    return PairedSidebarLine(text: text, tone: entry.status.tone)
+  }
+
+  /// Empty-state line under an expanded paired machine once its status has arrived and no row matches the filter.
+  public static func sidebarEmpty(environmentCount: Int, options: SidebarOptions) -> String {
+    guard environmentCount > 0 else { return "No workspaces" }
+    if options.statuses.isEmpty { return "No status selected" }
+    if options.statuses.count == 1, let status = options.statuses.first {
+      return "No \(status.title.lowercased()) workspaces"
+    }
+    return "No matching workspaces"
+  }
+
   /// The command that removes this machine's record on the server, which Remove does not do.
   public static func revokeCommand(deviceID: String?) -> String {
     plainDeviceID(deviceID).map { "stim pairings revoke \($0)" } ?? "stim pairings"
@@ -182,6 +212,17 @@ public enum PairedServerWording {
 extension String {
   fileprivate var sentence: String { hasSuffix(".") ? self : self + "." }
   fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// One line under an expanded paired machine's sidebar header.
+public struct PairedSidebarLine: Equatable, Sendable {
+  public var text: String
+  public var tone: Tone
+
+  public init(text: String, tone: Tone) {
+    self.text = text
+    self.tone = tone
+  }
 }
 
 /// One line for a pairing's row: how the connection is, with the notice that explains a refusal.

@@ -70,10 +70,12 @@ struct PairedSidebarSection: View {
           }
         }
         if trees.isEmpty, status?.payload != nil {
-          InlineEmpty("No workspaces")
-            .font(.stim(.callout))
-            .padding(.horizontal, Space.md)
-            .padding(.vertical, Space.xs)
+          InlineEmpty(
+            LocalizedStringKey(PairedServerWording.sidebarEmpty(environmentCount: environments.count, options: options))
+          )
+          .font(.stim(.callout))
+          .padding(.horizontal, Space.md)
+          .padding(.vertical, Space.xs)
         }
       }
     }
@@ -99,17 +101,21 @@ struct PairedSidebarSection: View {
     }
   }
 
+  private var canRead: Bool {
+    if case .open(let hello) = session?.state { return hello.capabilities.contains("read") }
+    return entry.pairing?.capabilities.contains("read") ?? true
+  }
+
   private var connectionLine: Text? {
     let offline = session?.offlineSince.map {
       "Offline since \($0.formatted(date: .omitted, time: .shortened))"
     }
-    if case .open = entry.connection {
-      guard status?.delivering == false, status?.payload != nil else { return nil }
-      return Text(offline ?? "Not updating").font(.stim(.caption)).foregroundStyle(Palette.tertiary)
-    }
-    let text = [entry.status.title, status?.payload == nil ? nil : offline].compactMap { $0 }
-      .joined(separator: " \u{00B7} ")
-    return Text(text).font(.stim(.caption)).foregroundStyle(Color(entry.status.tone))
+    guard
+      let line = PairedServerWording.sidebarLine(
+        entry: entry, hasPayload: status?.payload != nil, delivering: status?.delivering ?? false,
+        hasError: status?.error != nil, canRead: canRead, offlineLine: offline)
+    else { return nil }
+    return Text(line.text).font(.stim(.caption)).foregroundStyle(Color(line.tone))
   }
 
   private func isExpanded(_ tree: ProjectTree) -> Binding<Bool> {
