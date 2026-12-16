@@ -186,12 +186,8 @@ struct ResourcesSection: View {
       if !rows.isEmpty {
         ProcessRowsTable(rows: rows)
       }
-      if let page, page.isUnified {
-        ForEach(page.apps) { app in
-          if let disk = app.diskBreakdown {
-            DiskCard(breakdown: disk, title: WorktreePage.project(app))
-          }
-        }
+      if let page {
+        if let disk = page.diskBreakdown { DiskCard(breakdown: disk, apps: page.apps) }
       } else if let disk = env.diskBreakdown {
         DiskCard(breakdown: disk)
       }
@@ -238,7 +234,7 @@ struct ResourcesSection: View {
 
 private struct DiskCard: View {
   var breakdown: DiskBreakdown
-  var title = "Disk"
+  var apps: [Workspace] = []
 
   private func color(_ part: DiskBreakdown.Part) -> Color {
     switch part.kind {
@@ -251,8 +247,11 @@ private struct DiskCard: View {
   var body: some View {
     Card(radius: Radius.control, border: nil, clipsContent: false) {
       VStack(alignment: .leading, spacing: Space.sm) {
-        Label(title, systemImage: "internaldrive").foregroundStyle(Palette.secondary)
-        Text(Format.fileSize(Int64(breakdown.total))).font(.stim(.headline)).monospacedDigit()
+        HStack(alignment: .firstTextBaseline) {
+          Label("Disk", systemImage: "internaldrive").foregroundStyle(Palette.secondary)
+          Spacer()
+          Text(Format.fileSize(Int64(breakdown.total))).font(.stim(.headline)).monospacedDigit()
+        }
         GeometryReader { geo in
           HStack(spacing: 1) {
             ForEach(breakdown.parts) { part in
@@ -275,6 +274,20 @@ private struct DiskCard: View {
             }
             .accessibilityElement(children: .combine)
           }
+          if apps.count > 1, breakdown.parts.contains(where: { $0.kind == .build }) {
+            ForEach(apps) { app in
+              HStack(spacing: Space.sm) {
+                Text(verbatim: WorktreePage.project(app)).lineLimit(1).truncationMode(.middle)
+                  .help(WorktreePage.project(app))
+                Spacer(minLength: Space.sm)
+                Text(app.disk?.buildBytes.map { Format.fileSize(Int64($0)) } ?? "\u{2014}")
+                  .monospacedDigit().fixedSize()
+              }
+              .foregroundStyle(Palette.secondary)
+              .padding(.leading, Space.xl)
+              .accessibilityElement(children: .combine)
+            }
+          }
           if let shared = breakdown.sharedNodeModules, shared > 0 {
             HStack(spacing: Space.sm) {
               StatusDot(color: Palette.tertiary, filled: false)
@@ -291,11 +304,13 @@ private struct DiskCard: View {
         }
         .font(.stim(.footnote))
       }
-      .padding(Space.md)
+      .padding(Space.lg)
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .help(
-      "The worktree folder, with node_modules counted on its own and without files cloned from other folders, plus Stim's build folder for this workspace"
+      apps.count > 1
+        ? "One shared checkout plus measured build outputs. A dash means the app has no measurement."
+        : "The worktree folder, with node_modules counted on its own and without files cloned from other folders, plus Stim's build folder for this workspace"
     )
   }
 }
