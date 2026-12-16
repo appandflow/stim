@@ -33,22 +33,31 @@ struct SettingsView: View {
   }
 
   var body: some View {
-    TabView(selection: $tab) {
-      AppPreferencesView(stimHome: store.stimHome, settings: machine, history: history)
-        .tabItem { Label("App", systemImage: "macwindow") }
-        .tag("app")
-      ConnectionsView(
-        segment: $segment, store: store, machine: machine, buildMachines: buildMachines, ledger: builds,
-        workspace: workspace, actions: actions
-      )
-      .tabItem { Label("Connections", systemImage: "point.3.connected.trianglepath.dotted") }
-      .tag("connections")
-      stimSettings
-        .tabItem { Label("Stim Settings", systemImage: "slider.horizontal.3") }
-        .tag("stim-settings")
-      AdvancedSettingsView(server: ServerController.shared, settings: machine, stimHome: store.stimHome)
-        .tabItem { Label("Advanced", systemImage: "gearshape.2") }
-        .tag("advanced")
+    VStack(spacing: 0) {
+      switch tab {
+      case "connections":
+        ConnectionsView(
+          segment: $segment, store: store, machine: machine, buildMachines: buildMachines, ledger: builds,
+          workspace: workspace, actions: actions
+        )
+        .navigationTitle("Connections")
+      case "stim-settings":
+        stimSettings.navigationTitle("Stim Settings")
+      case "advanced":
+        AdvancedSettingsView(server: ServerController.shared, settings: machine, stimHome: store.stimHome)
+          .navigationTitle("Advanced")
+      default:
+        AppPreferencesView(stimHome: store.stimHome, settings: machine, history: history)
+          .navigationTitle("App")
+      }
+    }
+    .toolbar {
+      ToolbarItemGroup(placement: .principal) {
+        settingsTab("app", "App", icon: "macwindow")
+        settingsTab("connections", "Connections", icon: "point.3.connected.trianglepath.dotted")
+        settingsTab("stim-settings", "Stim Settings", icon: "slider.horizontal.3")
+        settingsTab("advanced", "Advanced", icon: "gearshape.2")
+      }
     }
     .frame(width: 780, height: 640)
     .font(.stim(.body))
@@ -77,6 +86,25 @@ struct SettingsView: View {
       lastWorkspace = path ?? ""
       model.load(directory: path)
     }
+  }
+
+  private func settingsTab(_ id: String, _ title: String, icon: String) -> some View {
+    Button {
+      tab = id
+    } label: {
+      VStack(spacing: Space.xs) {
+        Image(systemName: icon).font(.system(size: 18)).frame(height: 22)
+        Text(title).font(.caption)
+      }
+      .padding(.horizontal, Space.sm)
+      .frame(minWidth: 56, minHeight: 48)
+      .foregroundStyle(tab == id ? Color.accentColor : Color.secondary)
+      .background(tab == id ? Color.primary.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(title)
+    .accessibilityAddTraits(tab == id ? .isSelected : [])
   }
 
   private func openConnections(_ legacyTab: String) {

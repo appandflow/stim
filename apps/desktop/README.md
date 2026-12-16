@@ -1624,9 +1624,9 @@ title, and **Details** opens the machine's page. While a check runs, the row kee
 the last state and shows a small spinner next to the pill; **Checking...** appears
 only for a row with no state yet.
 
-**Details** (or **Remote Machines** at the top of the page, to go back) swaps the
-list for the page of one machine. It shows, from the list's doctor report and one
-`--platform android` report:
+Use the toolbar's Back button or `Command-[` to return to **This machine uses**.
+Switching to **Using this machine** closes the detail. The machine's page
+combines the list's doctor report with one `--platform android` report and shows
 
 - the state that stops the machine, with doctor's diagnosis title, message and remedy,
   and a Copy button for each command the remedy names in backticks;

@@ -194,7 +194,7 @@
       MachineDetailPage(
         entry: detail.entry, detail: detail, status: status, capabilities: ["Builds", "Simulators"], working: false,
         progress: nil, canAsk: true, hosted: [], builds: builds,
-        buildsNote: "No recorded build ran on this machine yet.", update: update, install: install, back: {}, ask: {},
+        buildsNote: "No recorded build ran on this machine yet.", update: update, install: install, ask: {},
         startUpdate: {},
         stopHosted: { _ in }, remove: {}, showsToggles: true,
         toggles: BuildMachinePoolToggles(

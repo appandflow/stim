@@ -18,13 +18,14 @@ struct MachineDetailPage<Toggles: View>: View {
   var buildsNote: String
   var update: MachineUpdatePhase?
   var install: StimInstall?
-  var back: () -> Void
   var ask: () -> Void
   var startUpdate: () -> Void
   var stopHosted: ([HostedOnMachine]) -> Void
   var remove: () -> Void
   var showsToggles: Bool
   var toggles: Toggles
+
+  private var name: String { machineName(entry, pairedName: pairing?.pairing?.name) }
 
   var body: some View {
     Form {
@@ -67,52 +68,46 @@ struct MachineDetailPage<Toggles: View>: View {
       MachineBuildsSection(builds: builds, note: buildsNote)
       if showsToggles { Section("Use This Machine For") { toggles } }
     }
+    .navigationTitle(name)
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
   }
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: Space.lg) {
-      Button(action: back) {
-        Label("Connections", systemImage: "chevron.left").font(.stim(.callout))
+    HStack(alignment: .center, spacing: Space.lg) {
+      Image(systemName: "desktopcomputer").font(.system(size: 18)).foregroundStyle(Palette.accent)
+        .frame(width: 24).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        HStack(spacing: Space.sm) {
+          Text(verbatim: name).truncationMode(.middle).font(
+            .stim(.headline, weight: .semibold)
+          ).lineLimit(1).textSelection(.enabled)
+          if let pill = detail.pill {
+            Pill(pill.title, tone: pill.tone, size: .small).help(status?.readiness.reasons ?? status?.detail ?? "")
+          }
+        }
+        if let identity = status?.identityLine {
+          Text(verbatim: identity).font(.stim(.footnote)).foregroundStyle(Palette.tertiary).textSelection(.enabled)
+        }
+        HStack(spacing: Space.xs) {
+          ForEach(capabilities, id: \.self) { name in
+            Pill(tone: .neutral, size: .small, outlined: true) { Text(verbatim: name) }
+          }
+        }
       }
-      .buttonStyle(.plain)
-      .foregroundStyle(Palette.accent)
-      HStack(alignment: .center, spacing: Space.lg) {
-        Image(systemName: "desktopcomputer").font(.system(size: 18)).foregroundStyle(Palette.accent)
-          .frame(width: 24).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: Space.xs) {
-          HStack(spacing: Space.sm) {
-            Text(verbatim: machineName(entry, pairedName: pairing?.pairing?.name)).truncationMode(.middle).font(
-              .stim(.headline, weight: .semibold)
-            ).lineLimit(1).textSelection(.enabled)
-            if let pill = detail.pill {
-              Pill(pill.title, tone: pill.tone, size: .small).help(status?.readiness.reasons ?? status?.detail ?? "")
-            }
-          }
-          if let identity = status?.identityLine {
-            Text(verbatim: identity).font(.stim(.footnote)).foregroundStyle(Palette.tertiary).textSelection(.enabled)
-          }
-          HStack(spacing: Space.xs) {
-            ForEach(capabilities, id: \.self) { name in
-              Pill(tone: .neutral, size: .small, outlined: true) { Text(verbatim: name) }
-            }
-          }
-        }
-        Spacer(minLength: 0)
-        if working {
-          if let progress { Text(verbatim: progress).font(.stim(.footnote)).foregroundStyle(Palette.secondary) }
-          ProgressView().controlSize(.small)
-        }
-        if let status, status.state.canAsk(requested: status.requestedAt != nil) {
-          Button(status.state == .notAsked ? "Ask" : "Ask Again", action: ask).disabled(working || !canAsk)
-        }
-        Button("Remove\u{2026}", action: remove)
-          .buttonStyle(.stim(.secondary))
-          .fixedSize()
-          .disabled(working || (status?.state == .keyChanged && !canAsk))
-          .accessibilityLabel("Remove \(entry)")
+      Spacer(minLength: 0)
+      if working {
+        if let progress { Text(verbatim: progress).font(.stim(.footnote)).foregroundStyle(Palette.secondary) }
+        ProgressView().controlSize(.small)
       }
+      if let status, status.state.canAsk(requested: status.requestedAt != nil) {
+        Button(status.state == .notAsked ? "Ask" : "Ask Again", action: ask).disabled(working || !canAsk)
+      }
+      Button("Remove\u{2026}", action: remove)
+        .buttonStyle(.stim(.secondary))
+        .fixedSize()
+        .disabled(working || (status?.state == .keyChanged && !canAsk))
+        .accessibilityLabel("Remove \(entry)")
     }
     .padding(.vertical, Space.sm)
   }

@@ -104,7 +104,7 @@
       return MachineDetailPage(
         entry: "mini", detail: MachineDetail(MachineDetail.Input(entry: "mini", status: status)), status: status,
         pairing: refused, capabilities: ["iOS"], working: false, canAsk: true, hosted: [], builds: [],
-        buildsNote: "No recorded build ran on this machine yet.", back: {}, ask: {}, startUpdate: {},
+        buildsNote: "No recorded build ran on this machine yet.", ask: {}, startUpdate: {},
         stopHosted: { _ in }, remove: {}, showsToggles: false, toggles: EmptyView()
       )
       .frame(width: 780, height: height)

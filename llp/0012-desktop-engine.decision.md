@@ -228,6 +228,19 @@ Chosen by the implementing agent, not the maintainer: which reads count as
 polls and which as actions, and keeping the wizard, the sidebar setup check,
 the remote listing and the debug log export on fresh reads.
 
+## Machine details use the Settings window's navigation
+
+In Settings > Connections, **This machine uses** pushes the selected machine
+onto a SwiftUI `NavigationStack`. This keeps Back in the window toolbar and
+leaves the machine card for status and actions. The direction picker stays
+outside the stack so changing direction returns to a list.
+
+The four Settings choices use a toolbar group. On macOS 27, `TabView` counts
+the stack's Back button as the first Settings tab, so Back opens App settings
+and the selected tab no longer matches the page.
+
+Maintainer decision: "Native NavigationStack (Recommended)", 2026-12-16, quoted on [#7371](https://github.com/appandflow/stim/issues/7371).
+
 ## Engine updates are opt-in
 
 stimd moves the machine engine and replaces an older Stim Host in

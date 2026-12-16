@@ -32,12 +32,9 @@ struct BuildMachinesView: View {
   }
 
   var body: some View {
-    Group {
-      if let opened, model.entries?.contains(opened) == true {
-        detailPage(opened)
-      } else {
-        list
-      }
+    NavigationStack {
+      list
+        .navigationDestination(item: $opened, destination: detailPage)
     }
     .background(Palette.background)
     .onChange(of: model.entries) {
@@ -107,7 +104,7 @@ struct BuildMachinesView: View {
       working: model.working == entry, progress: model.working == entry ? model.progress : nil, canAsk: checkout != nil,
       hosted: hostedDevices(on: entry, in: store.payload?.environments ?? []),
       builds: BuildLedger.items(on: entry, in: ledger.items), buildsNote: buildsNote(ledger), update: update,
-      install: status.flatMap { model.install(for: $0) }, back: { opened = nil },
+      install: status.flatMap { model.install(for: $0) },
       ask: { Task { await model.ask(entry, checkout: checkout) } },
       startUpdate: { Task { await model.update(entry, checkout: checkout) } },
       stopHosted: { stopHosted(entry, $0) },
@@ -116,6 +113,10 @@ struct BuildMachinesView: View {
         machine: entry, poolDisabled: model.poolDisabled,
         hostsSimulators: !model.androidOnlyNames.contains(OffloadMachines.name(entry)), disabled: model.isBusy,
         setPool: { role, machine, enabled in Task { await model.setPool(role, machine: machine, enabled: enabled) } })
+    )
+    .focusedSceneValue(
+      \.historyNavigation,
+      HistoryNavigation(canGoBack: true, canGoForward: false, back: { opened = nil }, forward: {})
     )
     .task { await ledger.poll() }
     .task(id: DetailKey(entry: entry, checkout: checkout)) {
