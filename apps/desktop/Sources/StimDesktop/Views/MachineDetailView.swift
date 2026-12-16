@@ -218,7 +218,7 @@ struct MachineIssueRow: View {
 
 /// Names a `remote.machines` entry for Stim Desktop, the phone app and `stim remote list`; an empty name goes back
 /// to the name the machine reports.
-private struct RenameMachineSheet: View {
+struct RenameMachineSheet: View {
   var entry: String
   @State var name: String
   var cancel: () -> Void
@@ -226,7 +226,8 @@ private struct RenameMachineSheet: View {
 
   private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var valid: Bool {
-    trimmed.unicodeScalars.count <= MachineNames.maxLength && !trimmed.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    trimmed.unicodeScalars.count <= MachineNames.maxLength
+      && !trimmed.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
   }
 
   var body: some View {

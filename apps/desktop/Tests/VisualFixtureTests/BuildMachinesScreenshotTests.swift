@@ -26,7 +26,7 @@
       installs: [String: StimInstall] = [:],
       poolDisabled: [String: [String]]? = nil, failure: String? = nil, hosted: [HostedOnMachine] = [],
       linux: Set<String> = [],
-      settingsReadFailure: String? = nil
+      settingsReadFailure: String? = nil, names: [String: String] = [:]
     ) -> some View {
       let hosts = [
         BuildMachineStatus(machine: "mini", state: .approved), BuildMachineStatus(machine: "janics-mac-mini", state: .approved),
@@ -34,7 +34,7 @@
       return BuildMachinesContent(
         entries: entries, statuses: statuses,
         connections: Connections.outgoing(
-          entries: entries ?? [], statuses: statuses, hosts: hosts, listing: nil, paired: []),
+          entries: entries ?? [], statuses: statuses, hosts: hosts, listing: nil, paired: [], names: names),
         updates: updates, installs: installs,
         working: nil, progress: nil, refreshing: false, failure: failure, tailscaleRunning: tailscale,
         settingsReadFailure: settingsReadFailure, canAsk: true,
@@ -189,14 +189,15 @@
 
     @MainActor private func page(
       _ detail: MachineDetail, status: BuildMachineStatus?, install: StimInstall? = nil, update: MachineUpdatePhase? = nil,
-      builds: [LedgerBuild] = []
+      builds: [LedgerBuild] = [], stimName: String? = nil
     ) -> some View {
       MachineDetailPage(
-        entry: detail.entry, detail: detail, status: status, capabilities: ["Builds", "Simulators"], working: false,
+        entry: detail.entry, name: stimName.map { machineName(detail.entry, pairedName: $0) }, stimName: stimName,
+        detail: detail, status: status, capabilities: ["Builds", "Simulators"], working: false,
         progress: nil, canAsk: true, hosted: [], builds: builds,
         buildsNote: "No recorded build ran on this machine yet.", update: update, install: install, ask: {},
         startUpdate: {},
-        stopHosted: { _ in }, remove: {}, showsToggles: true,
+        stopHosted: { _ in }, rename: { _ in }, remove: {}, showsToggles: true,
         toggles: BuildMachinePoolToggles(
           machine: detail.entry, poolDisabled: ["build": [], "device": []], hostsSimulators: true, disabled: false,
           setPool: { _, _, _ in })
@@ -247,6 +248,7 @@
       let down = try layers()[0]
       return [
         ("detail-notes", AnyView(page(MachineDetail(android), status: try noted()))),
+        ("detail-renamed", AnyView(page(MachineDetail(android), status: try noted(), stimName: "Office Mini"))),
         (
           "detail-builds",
           AnyView(page(MachineDetail(android), status: try noted(), builds: machineBuilds))
@@ -425,6 +427,20 @@
               tailscale: true, poolDisabled: ["build": [], "device": []]))
         ),
         ("busy", AnyView(content(entries: ["mini", "studio"], statuses: try busy(), tailscale: true))),
+        (
+          "renamed",
+          AnyView(
+            content(
+              entries: ["janics-mac-mini-2", "janics-mac-mini"], statuses: [try strictSdk(), try notedMini()],
+              tailscale: true, poolDisabled: ["build": [], "device": []], names: ["janics-mac-mini-2": "Office Mini"]))
+        ),
+        (
+          "rename-sheet",
+          AnyView(
+            RenameMachineSheet(entry: "janics-mac-mini-2", name: "Office Mini", cancel: {}, save: { _ in })
+              .font(.stim(.body)).foregroundStyle(Palette.text).background(Palette.background)
+              .frame(width: 780, height: 560))
+        ),
         ("tailscale-off", AnyView(content(entries: ["mini", "studio"], statuses: try statuses(), tailscale: false))),
         ("empty-tailscale-off", AnyView(content(entries: [], statuses: [], tailscale: false))),
         ("empty-checking", AnyView(content(entries: [], statuses: [], tailscale: nil))),
