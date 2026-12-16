@@ -54,10 +54,9 @@ struct MachineView: View {
         unprovisioned: status.payload?.unprovisionedWorktrees ?? [], gc: gc.report, disk: storage.disk,
         paths: storage.paths, projectRoots: status.projects.mapValues(\.root)))
     ScrollView {
-      VStack(alignment: .leading, spacing: Space.xxxl) {
+      VStack(alignment: .leading, spacing: Space.xxl) {
         header
         machineChoices
-        Divider()
         if pairing == nil, selectedTab == .overview,
           let variant = Tips.emptyState(
             gate: tips.established, machines: buildMachines.entries, settingsError: buildMachines.settings.error,
@@ -85,13 +84,16 @@ struct MachineView: View {
             model: buildMachines, checkout: checkout, selectedMachine: machine, displayName: remoteName(machine),
             placed: PlacedWork.list(status.ownedEnvironments).filter { $0.isOn(machine) })
         } else {
-          MachineHeading(
-            icon: "laptopcomputer", title: Host.current().localizedName ?? MachineChoices.thisMachineName,
-            subtitle: MachineChoices.thisMachineName
-          ) {
-            EmptyView()
+          let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.lg)) : AnyLayout(HStackLayout())
+          layout {
+            MachineHeading(
+              icon: "laptopcomputer", title: Host.current().localizedName ?? MachineChoices.thisMachineName,
+              subtitle: MachineChoices.thisMachineName
+            ) {
+              EmptyView()
+            }
+            tabs
           }
-          tabs
           if let daemon = pressure.daemon { pressureBanner(daemon) }
           switch selectedTab {
           case .overview:
@@ -223,27 +225,11 @@ struct MachineView: View {
   }
 
   private var tabs: some View {
-    HStack(spacing: Space.xxl) {
+    Picker("Machine details", selection: $selectedTab) {
       ForEach(MachineTab.allCases, id: \.self) { tab in
-        Button {
-          selectedTab = tab
-        } label: {
-          Text(tab.rawValue)
-            .font(.stim(.callout, weight: selectedTab == tab ? .semibold : .regular))
-            .foregroundStyle(selectedTab == tab ? Palette.primary : Palette.secondary)
-            .padding(.horizontal, Space.sm)
-            .padding(.bottom, Space.lg)
-            .overlay(alignment: .bottom) {
-              Rectangle().fill(selectedTab == tab ? Palette.primary : Color.clear).frame(height: 2)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(tab.rawValue) tab")
-        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+        Text(tab.rawValue).tag(tab)
       }
-      Spacer(minLength: 0)
-    }
-    .background(alignment: .bottom) { Rectangle().fill(Palette.border).frame(height: 1) }
+    }.labelsHidden().pickerStyle(.segmented).fixedSize()
   }
 
   private var choice: MachineChoice {
@@ -276,11 +262,7 @@ struct MachineView: View {
 
   private var header: some View {
     HStack(alignment: .firstTextBaseline) {
-      VStack(alignment: .leading, spacing: Space.xs) {
-        Text("Machines").font(.stim(.title))
-        Text("Your computers, at a glance.")
-          .foregroundStyle(Palette.secondary)
-      }
+      PageHeading(title: "Machines")
       Spacer()
       Button("Link Machine", systemImage: "plus") {
         settingsTab = "build-machines"
@@ -400,7 +382,7 @@ struct MachineView: View {
       VStack(alignment: .leading, spacing: Space.lg) {
         HStack(alignment: .firstTextBaseline, spacing: Space.md) {
           Text(lowest.map { Format.fileSize($0.freeBytes) } ?? "\u{2014}")
-            .font(.stim(.title))
+            .font(.stim(.title)).monospacedDigit()
             .foregroundStyle(under ? Palette.warning : Palette.text)
           VStack(alignment: .leading, spacing: Space.xxs) {
             Text(lowest.map { "free on \($0.name) of \(Format.fileSize($0.totalBytes))" } ?? "free")
@@ -424,13 +406,14 @@ struct MachineView: View {
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 14)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-        FlowLayout(spacing: Space.xl) {
+        .frame(height: 9)
+        .clipShape(Capsule())
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: Space.xxl)], alignment: .leading, spacing: Space.md) {
           ForEach(categories, id: \.0) { category, value in
             HStack(spacing: Space.sm) {
               RoundedRectangle(cornerRadius: 2).fill(Self.color(category)).frame(width: 9, height: 9)
               Text(category.title).foregroundStyle(Palette.secondary)
+              Spacer(minLength: Space.sm)
               Text(
                 value.complete
                   ? Format.fileSize(value.bytes) : value.bytes == 0 ? "\u{2014}" : "\u{2265} " + Format.fileSize(value.bytes)
@@ -441,6 +424,7 @@ struct MachineView: View {
             }
           }
         }
+        .finiteAccessibilityFrame()
         .font(.stim(.callout))
       }
       .padding(Space.xl)

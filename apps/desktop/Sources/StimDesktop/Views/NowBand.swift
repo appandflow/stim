@@ -10,15 +10,17 @@ struct MachineResourceSummary: View {
 
   var body: some View {
     let layout = compact ? AnyLayout(VStackLayout(spacing: Space.lg)) : AnyLayout(HStackLayout(spacing: Space.lg))
-    layout {
-      historyTile(
-        "Memory",
-        value: metrics.memory.map { "\(Format.memory($0.usedBytes)) / \(Format.memory($0.totalBytes))" } ?? "Unavailable",
-        values: metrics.memoryUsed, peak: Double(metrics.memory?.totalBytes ?? 1))
-      historyTile(
-        "CPU \u{00B7} tracked processes", value: metrics.ownersCpu.last.map(formatPercent) ?? "Unavailable",
-        values: metrics.ownersCpu, peak: 100)
-      Card {
+    Card {
+      layout {
+        historyTile(
+          "Memory",
+          value: metrics.memory.map { "\(Format.memory($0.usedBytes)) / \(Format.memory($0.totalBytes))" } ?? "Unavailable",
+          values: metrics.memoryUsed, peak: Double(metrics.memory?.totalBytes ?? 1))
+        Divider()
+        historyTile(
+          "CPU \u{00B7} tracked processes", value: metrics.ownersCpu.last.map(formatPercent) ?? "Unavailable",
+          values: metrics.ownersCpu, peak: 100)
+        Divider()
         VStack(alignment: .leading, spacing: Space.md) {
           Text("Disk available").font(.stim(.callout)).foregroundStyle(Palette.secondary)
           Text(volume.map { Format.fileSize($0.freeBytes) } ?? "Unavailable")
@@ -27,7 +29,7 @@ struct MachineResourceSummary: View {
           if let volume, volume.totalBytes > 0 {
             StimProgressBar(
               value: min(1, max(0, Double(volume.freeBytes) / Double(volume.totalBytes))),
-              tint: isLow ? Palette.warning : Palette.primary
+              tint: isLow ? Palette.warning : Palette.success
             )
             .accessibilityLabel("Available disk space")
             .accessibilityValue(
@@ -46,19 +48,17 @@ struct MachineResourceSummary: View {
   private var isLow: Bool { pressure?.disk == "high" || pressure?.disk == "critical" }
 
   private func historyTile(_ title: String, value: String, values: [Double], peak: Double) -> some View {
-    Card {
-      VStack(alignment: .leading, spacing: Space.md) {
-        Text(title).font(.stim(.callout)).foregroundStyle(Palette.secondary)
-        Text(value).font(.stim(.title)).monospacedDigit().minimumScaleFactor(0.8).lineLimit(1)
-        Sparkline(values: values, minimumPeak: peak).frame(height: 28)
-          .accessibilityElement(children: .ignore)
-          .accessibilityAddTraits(.isImage)
-          .accessibilityLabel(
-            "\(title), recent history. " + (values.isEmpty ? "Unavailable" : "\(values.count) measurements, oldest to newest"))
-      }
-      .padding(Space.xl)
-      .frame(maxWidth: .infinity, minHeight: 106, maxHeight: .infinity, alignment: .leading)
+    VStack(alignment: .leading, spacing: Space.md) {
+      Text(title).font(.stim(.callout)).foregroundStyle(Palette.secondary)
+      Text(value).font(.stim(.title)).monospacedDigit().minimumScaleFactor(0.8).lineLimit(1)
+      Sparkline(values: values, minimumPeak: peak).frame(height: 40)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel(
+          "\(title), recent history. " + (values.isEmpty ? "Unavailable" : "\(values.count) measurements, oldest to newest"))
     }
+    .padding(Space.xl)
+    .frame(maxWidth: .infinity, minHeight: 106, maxHeight: .infinity, alignment: .leading)
   }
 }
 
