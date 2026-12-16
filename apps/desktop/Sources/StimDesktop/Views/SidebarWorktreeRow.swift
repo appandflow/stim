@@ -122,28 +122,42 @@ private struct AppBadges: View {
   var body: some View {
     let shown = apps.filter { $0.name != nil || !$0.platforms.isEmpty }
     ViewThatFits(in: .horizontal) {
-      HStack(spacing: Space.lg) { groups(shown) }.fixedSize()
-      VStack(alignment: .leading, spacing: Space.xs) { groups(shown) }
+      HStack(spacing: Space.lg) {
+        ForEach(shown.indices, id: \.self) { index in
+          HStack(spacing: Space.md) {
+            name(shown[index])
+            platforms(shown[index])
+          }
+        }
+      }
+      VStack(alignment: .leading, spacing: Space.xs) {
+        ForEach(shown.indices, id: \.self) { index in
+          let app = shown[index]
+          name(app)
+          if !app.platforms.isEmpty {
+            FlowLayout(spacing: Space.md, lineSpacing: Space.xs) { platforms(app) }
+          }
+        }
+      }
     }
     .font(.stim(.caption))
+    .foregroundStyle(Palette.secondary)
   }
 
-  private func groups(_ apps: [WorktreeRowSummary.App]) -> some View {
-    ForEach(apps.indices, id: \.self) { index in
-      let app = apps[index]
-      HStack(spacing: Space.md) {
-        if let name = app.name {
-          HStack(spacing: Space.xs) {
-            if app.platforms.isEmpty { StatusDot(color: Color(app.status.tone), filled: app.active) }
-            Text(name).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.tail)
-          }
-        }
-        ForEach(app.platforms, id: \.platform) { state in
-          HStack(spacing: Space.xs) {
-            StatusDot(color: Color(state.tone), filled: state.filled)
-            Text(state.label).foregroundStyle(Palette.secondary).lineLimit(1)
-          }
-        }
+  @ViewBuilder private func name(_ app: WorktreeRowSummary.App) -> some View {
+    if let name = app.name {
+      HStack(spacing: Space.xs) {
+        if app.platforms.isEmpty { StatusDot(color: Color(app.status.tone), filled: app.active) }
+        Text(name).lineLimit(1).truncationMode(.tail)
+      }
+    }
+  }
+
+  private func platforms(_ app: WorktreeRowSummary.App) -> some View {
+    ForEach(app.platforms, id: \.platform) { state in
+      HStack(spacing: Space.xs) {
+        StatusDot(color: Color(state.tone), filled: state.filled)
+        Text(state.label).lineLimit(1)
       }
     }
   }

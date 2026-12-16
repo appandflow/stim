@@ -11,6 +11,7 @@ struct SidebarFooter: View {
   @ObservedObject private var server = ServerController.shared
   @Binding var selection: SidebarItem?
   @Environment(\.openSettings) private var openSettings
+  @Environment(\.colorSchemeContrast) private var contrast
 
   private var status: SidebarFooterStatus {
     SidebarFooterStatus.decide(
@@ -41,10 +42,12 @@ struct SidebarFooter: View {
       if let problem = server.problem { serverProblemButton(problem) }
       settingsButton
     }
-    .padding(.horizontal, Space.md)
-    .frame(height: 44)
-    .background(Palette.sidebar)
-    .overlay(alignment: .top) { Rectangle().fill(Palette.border).frame(height: 1) }
+    .padding(.horizontal, Space.xl)
+    .frame(height: 46)
+    .background(Palette.text.opacity(0.035))
+    .overlay(alignment: .top) {
+      if contrast == .increased { Rectangle().fill(Palette.border).frame(height: 1) }
+    }
   }
 
   @ViewBuilder private var leftStatus: some View {

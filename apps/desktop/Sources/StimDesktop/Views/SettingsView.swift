@@ -132,7 +132,7 @@ struct ScopeSettingsView: View {
       .safeAreaInset(edge: .top, spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
           header
-          Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, Space.xl)
+          Divider()
         }
         .background(Palette.background)
       }
@@ -157,7 +157,7 @@ struct ScopeSettingsView: View {
         }
       }
       if let file = model.payload?.file(for: scope) {
-        Text(abbreviatingHome(file))
+        Label(abbreviatingHome(file), systemImage: "doc.text")
           .font(.stim(.caption, mono: true))
           .foregroundStyle(Palette.secondary)
           .textSelection(.enabled)
@@ -186,16 +186,19 @@ struct ScopeSettingsView: View {
         message: "Pick a workspace above, or choose a project directory, to edit its \(scope.rawValue) settings.")
     } else {
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: Space.lg) {
           ForEach(model.fields(in: scope)) { field in
-            SettingRow(field: field, scope: scope, model: model)
-            Rectangle().fill(Palette.border).frame(height: 1)
+            Card(clipsContent: false) {
+              SettingRow(field: field, scope: scope, model: model)
+                .padding(.horizontal, Space.xl)
+            }
           }
           unknown
         }
         .finiteAccessibilityFrame()
-        .padding(.horizontal, Space.xl)
+        .padding(Space.xl)
       }
+      .background(Palette.grouped)
     }
   }
 
@@ -242,7 +245,7 @@ private struct SettingRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.sm) {
       HStack(alignment: .firstTextBaseline, spacing: Space.md) {
-        Text(field.key).font(.stim(.callout, mono: true)).foregroundStyle(Palette.text)
+        Text(field.key).font(.stim(.caption, mono: true)).foregroundStyle(Palette.secondary).textSelection(.enabled)
         if field.sensitive { Pill(tone: .warning) { Text("sensitive") } }
         Spacer()
         if model.writing.contains(id) { ProgressView().controlSize(.small) }
@@ -253,8 +256,9 @@ private struct SettingRow: View {
         }
       }
       if !field.description.isEmpty {
-        Text(field.description).font(.stim(.callout)).foregroundStyle(Palette.secondary)
+        Text(field.description).font(.stim(.body, weight: .medium)).foregroundStyle(Palette.text)
       }
+      Divider().padding(.vertical, Space.xs)
       SettingEditor(field: field, value: layerValue, effective: entry?.value == .null ? nil : entry?.value) { value in
         model.write(field, scope: scope, value: value)
       }

@@ -62,10 +62,8 @@ struct OverviewView: View {
       }
     } else {
       ScrollView {
-        VStack(alignment: .leading, spacing: Space.huge) {
-          Text("Overview")
-            .font(.stim(.title))
-            .foregroundStyle(Palette.text)
+        VStack(alignment: .leading, spacing: Space.xxxl) {
+          WorkspaceSummary(title: "Overview", cards: running)
           if !machines.isEmpty { machinesSection(machines) }
           runningSection(running)
           if !idle.isEmpty { idleSection(idle) }
@@ -168,11 +166,12 @@ struct OverviewView: View {
     } label: {
       Card {
         VStack(alignment: .leading, spacing: Space.md) {
-          Text(store.title(of: item.project)).font(.stim(.callout, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
+          Label(store.title(of: item.project), systemImage: "folder")
+            .font(.stim(.body, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
           VStack(alignment: .leading, spacing: Space.xs) {
-            Text(metadata).foregroundStyle(Palette.tertiary)
+            Text(metadata).foregroundStyle(Palette.secondary).monospacedDigit()
             if let pullRequest {
-              Text(pullRequest).foregroundStyle(Color(item.pullRequest?.state == "draft" ? Tone.neutral : Tone.brand))
+              Text(pullRequest).foregroundStyle(Palette.secondary)
             }
             if let failedBuild {
               Text(failedBuild).foregroundStyle(Palette.error)

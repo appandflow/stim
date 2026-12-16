@@ -79,7 +79,7 @@ struct BuildSheet: View {
       header
       Divider()
       HStack(alignment: .top, spacing: 0) {
-        recentBuilds.frame(width: 250)
+        recentBuilds.frame(width: 238).background(Palette.sidebar)
         Divider()
         ScrollView {
           if let run {
@@ -147,7 +147,7 @@ struct BuildSheet: View {
   private var header: some View {
     HStack(spacing: Space.lg) {
       VStack(alignment: .leading, spacing: Space.xxs) {
-        Text("Build").font(.stim(.title, weight: .semibold))
+        Text("Build").font(.stim(.title, weight: .bold))
         Text(app.names.title).foregroundStyle(Palette.secondary).lineLimit(1)
       }
       if let page {
@@ -303,6 +303,36 @@ private struct BuildRunDetail: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xxl) {
       title
+      if ["failed", "cancelled", "interrupted"].contains(run.result) {
+        section("Failure") {
+          if let code = run.errorCode {
+            if code == "STIM_OFFLOAD_REFUSED" { Text("Build destination refused").foregroundStyle(Palette.error) }
+            Text(code).font(.stim(.callout, mono: true)).foregroundStyle(Palette.error).textSelection(.enabled)
+          }
+          if run.isDesktop, let build = env.devices.first(where: { $0.platform == run.platform })?.desktopBuild,
+            build.startedAt == run.startedAt, let message = build.error
+          {
+            Text(message).foregroundStyle(Palette.error).textSelection(.enabled)
+          }
+          if !run.diagnostics.isEmpty {
+            BuildDiagnosticsView(diagnostics: run.diagnostics, workspace: env.path, color: Palette.error, initiallyExpanded: true)
+          }
+          if run.result == "interrupted" {
+            Text("The run ended without recording a result; the next run in this workspace recorded it.")
+              .foregroundStyle(Palette.secondary).textSelection(.enabled)
+          }
+          if query != nil {
+            Toggle("Show errors", isOn: Binding(get: { query?.errorsOnly ?? false }, set: { query?.errorsOnly = $0 }))
+              .toggleStyle(.checkbox)
+          }
+        }
+        .padding(Space.lg)
+        .background(Palette.error.opacity(0.065), in: RoundedRectangle(cornerRadius: Radius.control))
+      } else if !run.diagnostics.isEmpty {
+        section("Diagnostics") {
+          BuildDiagnosticsView(diagnostics: run.diagnostics, workspace: env.path, color: Palette.error, initiallyExpanded: true)
+        }
+      }
       section("Where it ran") {
         if let machine = run.last?.buildMachine {
           let selected =
@@ -366,34 +396,6 @@ private struct BuildRunDetail: View {
           if let note = run.running?.recheckNote { Text(note).foregroundStyle(Palette.tertiary) }
         }
       }
-      if ["failed", "cancelled", "interrupted"].contains(run.result) {
-        section("Failure") {
-          if let code = run.errorCode {
-            if code == "STIM_OFFLOAD_REFUSED" { Text("Build destination refused").foregroundStyle(Palette.error) }
-            Text(code).font(.stim(.callout, mono: true)).foregroundStyle(Palette.error).textSelection(.enabled)
-          }
-          if run.isDesktop, let build = env.devices.first(where: { $0.platform == run.platform })?.desktopBuild,
-            build.startedAt == run.startedAt, let message = build.error
-          {
-            Text(message).foregroundStyle(Palette.error).textSelection(.enabled)
-          }
-          if !run.diagnostics.isEmpty {
-            BuildDiagnosticsView(diagnostics: run.diagnostics, workspace: env.path, initiallyExpanded: true)
-          }
-          if run.result == "interrupted" {
-            Text("The run ended without recording a result; the next run in this workspace recorded it.")
-              .foregroundStyle(Palette.secondary).textSelection(.enabled)
-          }
-          if query != nil {
-            Toggle("Show errors", isOn: Binding(get: { query?.errorsOnly ?? false }, set: { query?.errorsOnly = $0 }))
-              .toggleStyle(.checkbox)
-          }
-        }
-      } else if !run.diagnostics.isEmpty {
-        section("Diagnostics") {
-          BuildDiagnosticsView(diagnostics: run.diagnostics, workspace: env.path, initiallyExpanded: true)
-        }
-      }
       if query != nil {
         section("Output") {
           if logsExpired {
@@ -444,7 +446,7 @@ private struct BuildRunDetail: View {
             .font(.stim(.headline)).foregroundStyle(Palette.primary)
         } else {
           Text(run.summary)
-            .font(.stim(.headline))
+            .font(.stim(.headline)).monospacedDigit()
         }
       }
       if let build = run.running {

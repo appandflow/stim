@@ -114,7 +114,7 @@ struct PhaseChecklist: View {
             Pill(outcome == "hit" ? "Hit" : "Miss", tone: outcome == "hit" ? .success : .warning, size: .small)
           }
           Spacer(minLength: Space.sm)
-          Text(timing(step)).font(.stim(.caption)).foregroundStyle(Palette.tertiary).monospacedDigit()
+          Text(timing(step)).font(.stim(.caption, mono: true)).foregroundStyle(Palette.secondary)
         }
         .iconFont(IconSize.small)
       }

@@ -91,7 +91,7 @@ private struct MachineChipLabel: View {
       if let tone = chip.tone {
         StatusDot(color: Color(tone))
           .padding(2)
-          .background(Circle().fill(selected ? Palette.onBrand : Color.clear))
+          .background(Circle().fill(selected ? Palette.groupedRow : Color.clear))
           .accessibilityHidden(true)
       } else {
         Image(systemName: "laptopcomputer").accessibilityHidden(true)
@@ -99,15 +99,17 @@ private struct MachineChipLabel: View {
       VStack(alignment: .leading, spacing: Space.xxs) {
         Text(verbatim: chip.title).font(.stim(.callout, weight: .semibold))
         Text(verbatim: chip.subtitle).font(.stim(.caption))
-          .foregroundStyle(selected ? Palette.onBrand.opacity(0.85) : Palette.secondary)
+          .foregroundStyle(Palette.secondary)
       }
     }
-    .foregroundStyle(selected ? Palette.onBrand : Palette.text)
+    .foregroundStyle(selected ? Palette.primary : Palette.text)
     .padding(.horizontal, Space.xl)
     .padding(.vertical, Space.lg)
     .frame(minWidth: 120, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Radius.control).fill(selected ? Palette.brand : Palette.surface))
-    .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(selected ? Color.clear : Palette.border))
+    .background(RoundedRectangle(cornerRadius: Radius.control).fill(selected ? Palette.selection : Palette.groupedRow))
+    .overlay(
+      RoundedRectangle(cornerRadius: Radius.control).strokeBorder(selected ? Palette.primary.opacity(0.5) : Palette.border)
+    )
     .contentShape(RoundedRectangle(cornerRadius: Radius.control))
   }
 }

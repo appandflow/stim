@@ -5,6 +5,7 @@ struct DiscoverView: View {
   var replayUnavailableReason: String?
   var perform: (TipTopic) -> Void
   @State private var contentWidth: CGFloat = 1100
+  @Environment(\.colorSchemeContrast) private var contrast
   @ObservedObject private var flags = FeatureFlagStore.shared
 
   private struct Group: Identifiable {
@@ -22,12 +23,8 @@ struct DiscoverView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: Space.xxl * 1.5) {
-        VStack(alignment: .leading, spacing: Space.sm) {
-          Text("Discover Stim").font(.stim(.title))
-          Text("Explore what Stim can do for your workflow.")
-            .foregroundStyle(Palette.secondary)
-        }
+      VStack(alignment: .leading, spacing: Space.xxxl) {
+        PageHeading(title: "Discover Stim")
         tutorialBanner
         VStack(alignment: .leading, spacing: Space.md) {
           Text("Everyday workflows").font(.stim(.headline)).accessibilityAddTraits(.isHeader)
@@ -74,7 +71,7 @@ struct DiscoverView: View {
   }
 
   private var tutorialBanner: some View {
-    Card {
+    Card(fill: Palette.selection, border: nil) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: Space.xl) {
           tutorialIntroduction
@@ -86,17 +83,17 @@ struct DiscoverView: View {
           tutorialButton
         }
       }
-      .padding(Space.xl)
+      .padding(Space.xxl)
     }
   }
 
   private var tutorialIntroduction: some View {
     HStack(alignment: .top, spacing: Space.lg) {
-      Image(systemName: "graduationcap")
-        .font(.system(size: 24))
-        .foregroundStyle(Palette.primary)
-        .frame(width: 44, height: 44)
-        .background(Palette.primary.opacity(Opacity.pressed), in: RoundedRectangle(cornerRadius: Radius.card))
+      Image(systemName: "graduationcap.fill")
+        .iconFont(27)
+        .foregroundStyle(Palette.onBrand)
+        .frame(width: 58, height: 58)
+        .background(Palette.brand.gradient, in: RoundedRectangle(cornerRadius: Radius.card))
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.sm) {
         Text(TipTopic.tutorial.title).font(.stim(.headline))
@@ -119,15 +116,18 @@ struct DiscoverView: View {
       VStack(alignment: .leading, spacing: Space.md) {
         HStack(spacing: Space.md) {
           Image(systemName: symbol(topic))
-            .font(.system(size: 22))
-            .foregroundStyle(Palette.primary)
-            .frame(width: 28, height: 28)
+            .iconFont(IconSize.medium, weight: .medium)
+            .foregroundStyle(Palette.secondary)
+            .frame(width: 30, height: 30)
+            .background(
+              Palette.text.opacity(contrast == .increased ? Opacity.tint : 0.055), in: RoundedRectangle(cornerRadius: Radius.chip)
+            )
             .accessibilityHidden(true)
-          Text(topic.title).font(.stim(.headline))
+          Text(topic.title).font(.stim(.body, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
         }
-        Text(topic.body).foregroundStyle(Palette.text.opacity(0.8))
-          .lineSpacing(3)
+        Text(topic.body).foregroundStyle(Palette.secondary)
+          .lineSpacing(2)
           .fixedSize(horizontal: false, vertical: true)
         if let unavailable {
           Text(unavailable).font(.stim(.footnote)).foregroundStyle(Palette.secondary)
@@ -135,12 +135,12 @@ struct DiscoverView: View {
         }
         if let prompt = TipPrompts.byTopic[topic.rawValue] {
           TutorialPromptBox(
-            prompt: prompt, onCopy: {}, fill: Palette.background,
-            contentPadding: Space.xl, contentSpacing: Space.lg, textLineSpacing: 3
+            prompt: prompt, onCopy: {}, fill: Palette.grouped,
+            contentPadding: Space.lg, contentSpacing: Space.md, textLineSpacing: 2
           )
         } else {
-          Button(topic.actionTitle) { perform(topic) }
-            .buttonStyle(.stim())
+          Button(topic.actionTitle, systemImage: "arrow.up.right") { perform(topic) }
+            .buttonStyle(.stim(.plain))
             .disabled(unavailable != nil)
         }
       }

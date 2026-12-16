@@ -59,6 +59,7 @@ struct WorkspaceCardView: View {
   @AppStorage(AppPreferences.Key.tileSize) private var tileSize = TileSize.medium
   @State private var pressed = false
   @State private var mediaWidth: CGFloat = 420
+  @Environment(\.colorSchemeContrast) private var contrast
 
   private var choiceKey: String { card.choiceKey }
 
@@ -100,7 +101,7 @@ struct WorkspaceCardView: View {
       } ?? false
     let otherBuilds =
       selected == nil ? [] : card.apps.map(\.workspace).filter { $0.path != env.path && $0.build?.isRunning == true }
-    Card(border: Palette.border) {
+    Card {
       VStack(alignment: .leading, spacing: 0) {
         VStack(alignment: .leading, spacing: Space.md) {
           if let machine = card.machine { MachineBadge(machine: machine) }
@@ -122,17 +123,18 @@ struct WorkspaceCardView: View {
           if options.count > 1 { switcher(options, selected: selected) }
         }
         .padding(CardMetrics.headerPadding)
-        Spacer(minLength: 0)
+        if selected != nil { Spacer(minLength: 0) }
         media(selected)
           .frame(maxWidth: .infinity)
-          .frame(height: CGFloat(tileSize.screenHeight))
-          .background(Media.screen)
-          .clipped()
+          .frame(height: selected == nil ? nil : CGFloat(tileSize.screenHeight))
+          .background(Palette.text.opacity(contrast == .increased ? Opacity.tint : 0.045))
+          .clipShape(RoundedRectangle(cornerRadius: Radius.control))
           .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { mediaWidth = $0 })
+          .padding([.horizontal, .bottom], Space.md)
       }
-      .frame(maxHeight: .infinity, alignment: .top)
+      .frame(maxHeight: selected == nil ? nil : .infinity, alignment: .top)
     }
-    .frame(maxHeight: .infinity, alignment: .top)
+    .frame(maxHeight: selected == nil ? nil : .infinity, alignment: .top)
     .contentShape(Rectangle())
     .onTapGesture(perform: open)
     .hoverHighlight(radius: Radius.card)
@@ -208,15 +210,26 @@ struct WorkspaceCardView: View {
       } else if let settingUp {
         SetupBadge(env: settingUp).frame(maxWidth: 360)
       } else {
-        Label(
-          card.apps.contains { $0.workspace.metro?.running == true } ? "Metro Running, No Device Yet" : "No Running Devices",
-          systemImage: "iphone.gen3"
-        )
-        .font(.stim(.callout))
-        .foregroundStyle(.white.opacity(0.7))
+        Image(systemName: "iphone.slash")
+          .iconFont(28, weight: .light).foregroundStyle(Palette.tertiary)
+          .accessibilityHidden(true)
+        Text("No running devices").font(.stim(.body, weight: .medium)).foregroundStyle(Palette.secondary)
+        if !card.isMultiApp, card.apps[0].workspace.metro?.running == true {
+          Text("Metro is running").font(.stim(.callout)).foregroundStyle(Palette.secondary)
+        }
+      }
+      if card.isMultiApp {
+        ForEach(card.apps) { app in
+          if let metro = app.workspace.metro, metro.running {
+            HStack(spacing: Space.sm) {
+              Text(app.label).lineLimit(1).truncationMode(.middle)
+              Text(verbatim: ":\(metro.port)").font(.stim(.caption, mono: true))
+            }.font(.stim(.callout)).foregroundStyle(Palette.secondary)
+          }
+        }
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .frame(maxWidth: .infinity, minHeight: 88)
     .padding(Space.xl)
   }
 }

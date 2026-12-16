@@ -48,7 +48,8 @@ struct RowTitleLine: View {
   }
 
   private func name(fitting: Bool) -> some View {
-    Text(title).foregroundStyle(titleColor).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: fitting, vertical: false)
+    Text(title).font(.stim(.callout, weight: .medium)).foregroundStyle(titleColor).lineLimit(1).truncationMode(.middle).fixedSize(
+      horizontal: fitting, vertical: false)
   }
 
   var body: some View {

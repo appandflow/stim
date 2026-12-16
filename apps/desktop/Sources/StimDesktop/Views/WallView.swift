@@ -76,6 +76,8 @@ struct WallView: View {
                 .accessibilityLabel("Showing all workspaces. Show only active workspaces")
               }
             }
+          } else {
+            WorkspaceSummary(title: "Active Workspaces", cards: cards)
           }
           WorkspaceCardGrid(
             cards: cards, store: store, metrics: metrics,
@@ -90,6 +92,48 @@ struct WallView: View {
         .padding(.horizontal, PageInset.horizontal).padding(.vertical, Space.xxxl)
       }
     }
+  }
+}
+
+struct WorkspaceSummary: View {
+  var title: String
+  var cards: [WallCard]
+
+  var body: some View {
+    let apps = cards.flatMap(\.apps)
+    let devices = apps.flatMap(\.devices).filter(\.isRunning)
+    let errors = Format.sum(cards.compactMap { $0.page.errors })
+    ViewThatFits(in: .horizontal) {
+      HStack {
+        PageHeading(title: title).fixedSize()
+        Spacer(minLength: Space.xl)
+        totals(devices: devices.count, errors: errors)
+      }.fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: Space.lg) {
+        PageHeading(title: title)
+        totals(devices: devices.count, errors: errors)
+      }
+    }
+  }
+
+  private func totals(devices: Int, errors: Int) -> some View {
+    HStack(spacing: Space.xl) {
+      metric("Active worktrees", value: Set(cards.map(\.choiceKey)).count, color: Palette.success)
+      Divider().frame(height: 30)
+      metric("Live devices", value: devices, color: Palette.text)
+      if errors > 0 {
+        Divider().frame(height: 30)
+        metric("Log errors", value: errors, color: Palette.error)
+          .help("Errors since each app's last log marker")
+      }
+    }.fixedSize()
+  }
+
+  private func metric(_ label: String, value: Int, color: Color) -> some View {
+    VStack(alignment: .leading, spacing: Space.xxs) {
+      Text(value.formatted()).font(.stim(.title)).monospacedDigit().foregroundStyle(color)
+      Text(label).font(.stim(.caption)).foregroundStyle(Palette.secondary)
+    }.accessibilityElement(children: .combine)
   }
 }
 
@@ -213,14 +257,13 @@ struct WorkspaceHeader: View {
   }
 
   private var titleGroup: some View {
-    HStack(spacing: Space.lg) {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      let context = [project.name == env.names.title ? nil : project.name, env.names.inCheckout].compactMap { $0 }
+      if !context.isEmpty {
+        Text(verbatim: context.joined(separator: " / ")).font(.stim(.caption, weight: .medium))
+          .foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
+      }
       Text(env.names.title).font(.stim(.headline)).lineLimit(1).truncationMode(.middle)
-      if project.name != env.names.title {
-        Text(project.name).font(.stim(.callout)).foregroundStyle(Palette.primary).lineLimit(1).fixedSize()
-      }
-      if let inCheckout = env.names.inCheckout {
-        Text(inCheckout).font(.stim(.callout)).foregroundStyle(Palette.tertiary).lineLimit(1).fixedSize()
-      }
     }
   }
 

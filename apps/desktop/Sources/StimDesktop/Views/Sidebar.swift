@@ -35,8 +35,9 @@ struct Sidebar: View {
     ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: Space.xxs) {
-          Text(options.grouping == .project ? "Projects" : "Workspaces")
-            .font(.stim(.caption, weight: .semibold))
+          Text(options.grouping == .project ? "PROJECTS" : "WORKSPACES")
+            .font(.stim(.caption, weight: .bold))
+            .tracking(0.6)
             .foregroundStyle(Palette.secondary)
             .padding(.horizontal, Space.md)
             .padding(.top, Space.md)
@@ -133,13 +134,11 @@ struct Sidebar: View {
         Button {
           selection = .discover
         } label: {
-          Label("Explore Stim's features", systemImage: "sparkles")
-            .font(.stim(.callout))
-            .foregroundStyle(Palette.primary)
+          SidebarLabel(title: "Discover", icon: "sparkles", selected: selection == .discover)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.hoverRow(outset: Space.sm))
+        .buttonStyle(.hoverRow(outset: Space.sm, selected: selection == .discover))
         .padding(Space.lg)
         .accessibilityAddTraits(selection == .discover ? .isSelected : [])
         HiddenWorkspacesFooter(
@@ -222,7 +221,7 @@ struct Sidebar: View {
   }
 
   private var pinned: some View {
-    VStack(spacing: Space.xs) {
+    VStack(spacing: Space.xxs) {
       PinnedRow(item: .overview, selection: $selection) {
         SidebarLabel(title: "Overview", icon: "square.grid.2x2", selected: selection == .overview)
       }
@@ -243,7 +242,8 @@ struct Sidebar: View {
       }
     }
     .padding(.horizontal, Space.md)
-    .padding(.bottom, Space.lg)
+    .padding(.bottom, Space.md)
+    .overlay(alignment: .bottom) { Divider().padding(.horizontal, Space.xl) }
   }
 
   private var brand: some View {
@@ -398,14 +398,16 @@ struct SidebarLabel: View {
   var body: some View {
     Label {
       Text(title)
-        .font(.stim(.callout, weight: selected ? .semibold : .regular))
+        .font(.stim(.callout, weight: selected ? .semibold : .medium))
         .foregroundStyle(selected ? Palette.primary : Palette.text)
         .lineLimit(1)
     } icon: {
       Image(systemName: icon)
-        .font(.system(size: 14, weight: selected ? .semibold : .regular))
-        .foregroundStyle(selected ? Palette.primary : Palette.secondary)
-        .frame(width: 20)
+        .symbolVariant(.fill)
+        .iconFont(IconSize.regular, weight: .medium)
+        .foregroundStyle(Palette.primary)
+        .frame(width: 24, height: 24)
+        .background(Palette.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.chip))
     }
   }
 }
@@ -435,18 +437,22 @@ struct ProjectRow: View {
 
   var body: some View {
     HStack(spacing: Space.md) {
-      Image(systemName: "folder")
-        .foregroundStyle(selected || summary.hasActive ? Palette.primary : Palette.tertiary)
+      Image(systemName: summary.hasActive ? "folder.fill" : "folder")
+        .foregroundStyle(selected ? Palette.primary : Palette.secondary)
         .accessibilityHidden(true)
       Text(store.title(of: summary.project))
-        .font(.stim(.callout, weight: .medium))
+        .font(.stim(.callout, weight: .semibold))
         .lineLimit(1)
         .truncationMode(.middle)
       Spacer()
-      if summary.live == 0, summary.settingUp > 0 {
+      if summary.live > 0 {
+        Text("\(summary.live) live")
+          .font(.stim(.caption, weight: .medium)).monospacedDigit()
+          .foregroundStyle(Palette.success).fixedSize()
+      } else if summary.settingUp > 0 {
         Text("\(summary.settingUp) new").font(.stim(.caption)).foregroundStyle(Palette.accent).fixedSize()
           .help("\(countLabel(summary.settingUp, "workspace")) warming or warmed, none active yet")
-      } else if summary.live == 0 {
+      } else {
         Text("\(summary.total)").font(.stim(.caption)).foregroundStyle(Palette.tertiary).fixedSize()
           .help("\(countLabel(summary.total, "workspace")), none active")
       }
@@ -639,7 +645,8 @@ struct WorkspaceRowContent: View {
         .padding(.top, Space.sm - 1)
       VStack(alignment: .leading, spacing: Space.xs) {
         RowTitleLine(
-          title: env.names.title, titleColor: live ? Palette.text : Palette.secondary, status: status.text,
+          title: env.names.title, titleColor: live ? Palette.text : Palette.secondary,
+          status: status.kind == .running ? nil : status.text,
           statusColor: Color(status.tone), isHidden: isHidden)
         if let archive {
           RowDetailLine(
@@ -855,7 +862,10 @@ private struct SidebarRowModifier: ViewModifier {
     }
     .buttonStyle(.plain)
     .background {
-      HoverFill(hovering: hovering, selected: selected)
+      HoverFill(radius: Radius.control, hovering: hovering, selected: selected)
+        .overlay(alignment: .leading) {
+          if selected { Capsule().fill(Palette.primary).frame(width: 3).padding(.vertical, Space.md) }
+        }
     }
     .contentShape(Rectangle())
     .onHover { hovering = $0 }

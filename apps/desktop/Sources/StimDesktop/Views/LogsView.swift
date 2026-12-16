@@ -44,7 +44,7 @@ struct LogsView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      filterBar
+      filterBar.background(Palette.grouped)
       Rectangle().fill(Palette.border).frame(height: 1)
       ZStack(alignment: .bottomTrailing) {
         LogTable(model: model, selection: $selection)
@@ -56,7 +56,7 @@ struct LogsView: View {
           .frame(height: 170)
       }
       Rectangle().fill(Palette.border).frame(height: 1)
-      footer
+      footer.background(Palette.grouped)
     }
     .background(Palette.background)
     .onAppear { search = query.search }
@@ -126,7 +126,12 @@ struct LogsView: View {
             query.sources.insert(source)
           }
         } label: {
-          ToggleChip(on: on, tone: .brand) { Text(Self.title(source)) }
+          HStack(spacing: Space.xs) {
+            Image(systemName: on ? "checkmark.square.fill" : "square")
+              .foregroundStyle(on ? Palette.primary : Palette.tertiary)
+            Text(Self.title(source))
+              .foregroundStyle(on ? Palette.text : Palette.secondary)
+          }.font(.stim(.caption, weight: .medium)).padding(.vertical, Space.xs)
         }
         .buttonStyle(.hoverRow())
         .accessibilityAddTraits(on ? .isSelected : [])

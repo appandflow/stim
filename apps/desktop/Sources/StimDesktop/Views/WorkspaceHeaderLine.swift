@@ -2,8 +2,6 @@ import StimKit
 import StimStores
 import SwiftUI
 
-/// The top of a workspace page, one line: the stage, the running build's progress, the git chip and the workspace
-/// actions. The inspector holds the details.
 struct WorkspaceHeaderLine: View {
   var environment: Task<[String: String], Never>
   var env: Workspace
@@ -28,19 +26,28 @@ struct WorkspaceHeaderLine: View {
     let buildingApp = apps.first { $0.build?.isRunning == true }
     let running = buildingApp?.build
     HStack(spacing: Space.md) {
-      TimelineView(
-        (page == nil ? env.build : running).flatMap { $0.isRunning ? .buildSeconds($0) : nil } ?? .periodic(from: .now, by: 15)
-      ) { context in
-        let now = fixtureDate ?? context.date
-        let lead = page?.lead(now: now) ?? env
-        StageLine(
-          environment: environment, env: lead, now: now,
-          inlineBuild: page == nil ? nil : (lead.build?.isRunning == true ? lead.build : running),
-          inlineWorkspace: page == nil ? nil : (lead.build?.isRunning == true ? lead.path : buildingApp?.path),
-          gitWorkspace: page?.apps[0].path,
-          openBuild: openBuild)
-      }
-      Spacer(minLength: Space.md)
+      VStack(alignment: .leading, spacing: Space.sm) {
+        HStack(spacing: Space.md) {
+          Text(verbatim: env.names.title)
+            .font(.stim(.headline)).lineLimit(1).truncationMode(.middle)
+            .accessibilityAddTraits(.isHeader)
+          if let page {
+            Text(countLabel(page.apps.count, "app")).font(.stim(.callout)).foregroundStyle(Palette.secondary)
+          }
+        }
+        TimelineView(
+          (page == nil ? env.build : running).flatMap { $0.isRunning ? .buildSeconds($0) : nil } ?? .periodic(from: .now, by: 15)
+        ) { context in
+          let now = fixtureDate ?? context.date
+          let lead = page?.lead(now: now) ?? env
+          StageLine(
+            environment: environment, env: lead, now: now,
+            inlineBuild: page == nil ? nil : (lead.build?.isRunning == true ? lead.build : running),
+            inlineWorkspace: page == nil ? nil : (lead.build?.isRunning == true ? lead.path : buildingApp?.path),
+            gitWorkspace: page?.apps[0].path,
+            openBuild: openBuild)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
       if apps.contains(where: \.replayOff) {
         Pill("Replay off")
           .help("recording.enabled is false for this workspace, so stim-server records none of its screens.")
@@ -190,7 +197,7 @@ struct StageLine: View {
       HStack(spacing: Space.sm) {
         StatusDot(color: Color(stage.tone))
         Text(stage.label.rawValue)
-          .font(.stim(.body, weight: .semibold))
+          .font(.stim(.callout, weight: .medium))
           .foregroundStyle(Color(stage.tone))
           .fixedSize()
         if let subtitle = stage.subtitle {

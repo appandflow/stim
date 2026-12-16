@@ -25,7 +25,7 @@ struct InboxView: View {
     let titles = inbox.inbox.displayTitles
     ScrollView {
       VStack(alignment: .leading, spacing: Space.xxl) {
-        header(empty: days.isEmpty)
+        header(entries: entries)
         if days.isEmpty {
           EmptyState(
             title: filter == InboxFilter() ? "No Notifications" : "Nothing Matches",
@@ -78,8 +78,12 @@ struct InboxView: View {
     }
   }
 
-  private func header(empty: Bool) -> some View {
-    ViewThatFits(in: .horizontal) {
+  private func header(entries: [InboxEntry]) -> some View {
+    let empty = entries.isEmpty
+    let title = PageHeading(
+      title: "Notifications",
+      detail: "\(entries.filter { !$0.read }.count) unread \u{00B7} \(countLabel(entries.count, "notification"))")
+    return ViewThatFits(in: .horizontal) {
       HStack(spacing: Space.md) {
         title
         Spacer()
@@ -90,10 +94,6 @@ struct InboxView: View {
         FlowLayout(spacing: Space.md) { filters(empty: empty) }
       }
     }
-  }
-
-  private var title: some View {
-    Text("Notifications").font(.stim(.title)).fixedSize()
   }
 
   @ViewBuilder private func filters(empty: Bool) -> some View {
@@ -160,12 +160,17 @@ private struct InboxRow: View {
 
   var body: some View {
     HStack(alignment: .center, spacing: Space.lg) {
-      Circle().fill(entry.read ? Color.clear : Palette.primary).frame(width: 8, height: 8)
-        .accessibilityHidden(true)
       Image(systemName: entry.category.symbol)
         .iconFont(IconSize.row, weight: .semibold)
         .foregroundStyle(Color(OversightNotifier.tone(entry.category)))
-        .frame(width: 20)
+        .frame(width: 34, height: 34)
+        .background(Color(OversightNotifier.tone(entry.category)).opacity(0.1), in: Circle())
+        .overlay(alignment: .topTrailing) {
+          if !entry.read {
+            Circle().fill(Palette.primary).frame(width: 8, height: 8)
+              .overlay(Circle().stroke(Palette.groupedRow, lineWidth: 1.5))
+          }
+        }
         .help(entry.category.label)
       ViewThatFits(in: .horizontal) {
         HStack(spacing: Space.lg) {
@@ -197,14 +202,17 @@ private struct InboxRow: View {
 
   private var message: some View {
     VStack(alignment: .leading, spacing: Space.xxs) {
-      Text(title).textStyle(.callout, weight: entry.read ? nil : .semibold).lineLimit(2)
+      HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+        Text(title).textStyle(.body, weight: entry.read ? nil : .semibold).lineLimit(2).layoutPriority(1)
+        Text(entry.category.label).font(.stim(.caption)).foregroundStyle(Palette.secondary).lineLimit(1)
+      }
       Text(entry.body).textStyle(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
       if entry.category == .attention { remedies }
     }
   }
 
   private var timestamp: some View {
-    Text(detail).textStyle(.caption).foregroundStyle(Palette.tertiary).lineLimit(1).fixedSize()
+    Text(detail).textStyle(.caption).monospacedDigit().foregroundStyle(Palette.tertiary).lineLimit(1).fixedSize()
   }
 
   private var command: StimCommand? { remedyCommand(entry.remedy, workspace: entry.target.path) }
@@ -270,7 +278,7 @@ private struct InboxRow: View {
         Text(title).textStyle(.footnote, weight: .semibold).padding(.horizontal, Space.md + Space.xxs)
           .frame(height: 24).hidden().accessibilityHidden(true)
       }
-      Button(entry.target.actionTitle, action: open).buttonStyle(.stim())
+      Button(entry.target.actionTitle, action: open).buttonStyle(.stim(.plain))
     }
   }
 }

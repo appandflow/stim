@@ -81,18 +81,18 @@ struct BuildSection: View {
     let entry = checks.entry(workspace: env.path, platform: platform)
     let building = running.flatMap { $0.platform == platform ? $0 : nil }
     return Card(
-      radius: Radius.control, fill: building == nil ? Palette.surface : Palette.primary.opacity(0.06),
+      radius: Radius.control, fill: building == nil ? Palette.groupedRow : Palette.primary.opacity(0.06),
       border: nil, clipsContent: false
     ) {
-      VStack(alignment: .leading, spacing: Space.lg) {
+      VStack(alignment: .leading, spacing: Space.md) {
         HStack(spacing: Space.sm) {
-          PlatformGlyph(platform: platform, size: 12, color: building == nil ? Palette.text : Palette.primary)
+          PlatformGlyph(platform: platform, size: 15, color: building == nil ? Palette.text : Palette.primary)
           Text(building == nil ? platformName(platform) : "Building \(platformName(platform))")
             .font(.stim(.callout, weight: .semibold))
             .lineLimit(1)
           Spacer()
           Button("Details") { openBuild(BuildSheetSelection(workspace: env.path, platform: platform)) }
-            .buttonStyle(.stim())
+            .buttonStyle(.stim(.plain))
             .fixedSize()
             .disabled(!access.isLocal)
             .help(access.unavailableReason ?? "Open build details")
@@ -107,13 +107,13 @@ struct BuildSection: View {
           RunningBuildDetail(env: env, build: building).disabled(!access.isLocal)
         } else {
           VStack(alignment: .leading, spacing: Space.sm) {
-            Text("Last Build").font(.stim(.footnote, weight: .semibold)).foregroundStyle(Palette.secondary)
+            Text("Last build").font(.stim(.caption, weight: .medium)).foregroundStyle(Palette.secondary)
             lastBuild(platform)
           }
           if !inert {
             Divider().overlay(Palette.border)
             VStack(alignment: .leading, spacing: Space.sm) {
-              Text("Next Build").font(.stim(.footnote, weight: .semibold)).foregroundStyle(Palette.secondary)
+              Text("Next build").font(.stim(.caption, weight: .medium)).foregroundStyle(Palette.secondary)
               if running != nil {
                 Text("Checked after the running build").foregroundStyle(Palette.tertiary)
               } else {
@@ -181,7 +181,8 @@ struct BuildSection: View {
       }
       OffloadFallbackLine(build: last)
       if let diagnostics = last.diagnostics, !diagnostics.isEmpty {
-        BuildDiagnosticsView(diagnostics: diagnostics, workspace: env.path).disabled(!access.isLocal)
+        BuildDiagnosticsView(diagnostics: diagnostics, workspace: env.path, color: Palette.error)
+          .disabled(!access.isLocal)
       }
     } else {
       InlineEmpty("No build recorded")
@@ -363,11 +364,13 @@ struct OffloadFallbackLine: View {
 struct BuildDiagnosticsView: View {
   var diagnostics: [BuildDiagnostic]
   var workspace: String
+  var color: Color
   @State private var expanded: Bool
 
-  init(diagnostics: [BuildDiagnostic], workspace: String, initiallyExpanded: Bool = false) {
+  init(diagnostics: [BuildDiagnostic], workspace: String, color: Color, initiallyExpanded: Bool = false) {
     self.diagnostics = diagnostics
     self.workspace = workspace
+    self.color = color
     _expanded = State(initialValue: initiallyExpanded)
   }
 
@@ -376,7 +379,8 @@ struct BuildDiagnosticsView: View {
       ForEach(Array((expanded ? diagnostics : Array(diagnostics.prefix(1))).enumerated()), id: \.offset) { _, diagnostic in
         Text(diagnostic.text(workspace: workspace))
           .font(.stim(.caption, mono: true))
-          .foregroundStyle(Palette.error)
+          .foregroundStyle(color)
+          .lineSpacing(2)
           .fixedSize(horizontal: false, vertical: true)
           .textSelection(.enabled)
       }

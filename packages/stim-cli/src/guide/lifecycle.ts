@@ -457,7 +457,7 @@ matching rustc unit dep-info"), so a new worktree's first build compiles in
 full. Exact itself seeds that build with the registry crates this machine has
 compiled (~/.cache/exact/apple-crates).
 
-stim ios --plan (and Stim Desktop's Next Build) predicts that build without
+stim ios --plan (and Stim Desktop's Next build) predicts that build without
 running it: fingerprint and cacheKey are null, cacheHit is false, missReason
 is cache-skipped, bundleId is app.json's app.id, placement is this machine,
 and buildPlacement names why a build that cannot offload stays here.
