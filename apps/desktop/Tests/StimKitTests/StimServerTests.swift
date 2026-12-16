@@ -12,6 +12,9 @@ import Testing
           .utf8))
     #expect(stopped.protocolVersion == 1 && stopped.stimHome == "/Users/me/.stim")
     #expect(!stopped.tailscale.isRunning)
+    #expect(stopped.tailscale.reportedRunning == false)
+    #expect(TailscaleState(state: "unavailable", reason: "the tailscale command was not found").reportedRunning == false)
+    #expect(TailscaleState(state: "unavailable", reason: "`tailscale status --json` failed: timeout").reportedRunning == nil)
     #expect(stopped.tailscale.summary == "Tailscale is not running (Stopped).")
     #expect(stopped.route == nil && stopped.nativeViewerOpened == nil)
     let opened = try StimServerCLI.decoder.decode(

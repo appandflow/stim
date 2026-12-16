@@ -78,7 +78,7 @@ final class PairPhoneModel {
           case .failed(let message): snapshot.server = .failed(message)
           case .running(let health, _):
             snapshot.server = .running(
-              tailscale: health.tailscale.isRunning, route: health.route?.state,
+              tailscale: health.tailscale.reportedRunning, route: health.route?.state,
               servesOtherHome: StimHome.isDefault(stimHome) && !health.servesDefaultHome())
             snapshot.route = health.route
             snapshot.dnsName = health.tailscale.dnsName

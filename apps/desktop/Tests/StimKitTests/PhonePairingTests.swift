@@ -111,6 +111,8 @@ final class PhonePairingTests: XCTestCase {
 
     var offTailnet = wizard(to: .tailscale)
     _ = offTailnet.apply(.next, now: now)
+    XCTAssertEqual(offTailnet.apply(.server(.running(tailscale: nil, route: nil, servesOtherHome: false)), now: now), [])
+    XCTAssertEqual(offTailnet.tailnetCheck, .working)
     XCTAssertEqual(
       offTailnet.apply(.server(.running(tailscale: false, route: "missing", servesOtherHome: false)), now: now), [])
     XCTAssertEqual(offTailnet.tailnetCheck, .problem)

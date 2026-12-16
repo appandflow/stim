@@ -604,8 +604,6 @@ final class ServerController: ObservableObject {
       case .notReady(let startup, _):
         state = .notReady(startup, owned: owned)
       case nil:
-        netPort = nil
-        netGeneration += 1
         state = .running(ServerHealth(record: found, stimHome: stimHome), owned: owned)
         permissions.updateServerHealth(nil, owned: owned, netPort: nil)
       }

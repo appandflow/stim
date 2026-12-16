@@ -35,6 +35,37 @@ import XCTest
     XCTAssertEqual(Action.decide(.unknownFormat("update"), alive: alive, deadlinePassed: false), .refuse("update"))
   }
 
+  func testRefreshRecoversAfterAMissedListenerProbeWithoutReconnecting() async throws {
+    let record = try JSONDecoder().decode(
+      StimdRecord.self,
+      from: Data(#"{"format":1,"pid":42,"socket":"/home/run/stimd.sock","build":"3f9a1c0d22e8","version":"1.43.0"}"#.utf8))
+    let health = try JSONDecoder().decode(
+      ServerHealth.self,
+      from: Data(
+        #"{"server":"stim-server","name":"Mac","version":"1","stim":"1","protocol":2,"stimHome":"/server/stim","tailscale":{"state":"running"},"route":{"state":"routed","port":443}}"#
+          .utf8))
+    actor Listener {
+      var missed = false
+
+      func probe(_ health: ServerHealth) -> ServerHealthProbe? {
+        if missed { return .ready(health) }
+        missed = true
+        return nil
+      }
+    }
+
+    let listener = Listener()
+    let controller = ServerController(
+      stimdReader: { _ in .found(record) }, stimdAlive: { $0 == record },
+      healthProbe: { _ in await listener.probe(health) }, reloadsDevices: false)
+    controller.adoptRunningForTesting(record, owned: false)
+    await controller.netListening(7787)?.value
+    guard case .running(let pending, _) = controller.state else { return XCTFail("stimd is still running") }
+    XCTAssertNil(pending.tailscale.reportedRunning)
+    await controller.refresh()?.value
+    XCTAssertEqual(controller.state, .running(health, owned: false))
+  }
+
   func testNetPortChangeInvalidatesPermissionsPollAndIgnoresSupersededHealthResponses() async throws {
     let record = try JSONDecoder().decode(
       StimdRecord.self,

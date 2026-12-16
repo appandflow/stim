@@ -8,7 +8,17 @@ public struct TailscaleState: Decodable, Equatable, Sendable {
   public var backendState: String?
   public var reason: String?
 
-  public var isRunning: Bool { state == "running" }
+  public var isRunning: Bool { reportedRunning == true }
+
+  /// Nil until the listener can tell whether Tailscale is running.
+  public var reportedRunning: Bool? {
+    switch state {
+    case "running": return true
+    case "not-running": return false
+    case "unavailable" where reason == "the tailscale command was not found": return false
+    default: return nil
+    }
+  }
 
   public var summary: String {
     switch state {

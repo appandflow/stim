@@ -185,7 +185,7 @@ struct IncomingConnectionsView: View {
   private var problem: ConnectionProblem? {
     guard allowsConnections else { return server.devices.isEmpty ? nil : .connectionsOff }
     guard case .running(let health, _) = server.state else { return nil }
-    if !health.tailscale.isRunning { return .tailscaleOff }
+    if health.tailscale.reportedRunning == false { return .tailscaleOff }
     switch health.route?.state {
     case "funneled": return .funneled
     case "missing", "unknown": return .noRoute

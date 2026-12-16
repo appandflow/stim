@@ -42,7 +42,7 @@ public enum MacTailscale: Equatable, Sendable {
 public enum PhoneServer: Equatable, Sendable {
   case off
   case starting
-  case running(tailscale: Bool, route: String?, servesOtherHome: Bool)
+  case running(tailscale: Bool?, route: String?, servesOtherHome: Bool)
   case degraded(String)
   case failed(String)
 
@@ -142,7 +142,8 @@ public struct PhonePairing: Sendable {
 
   public var tailnetCheck: Check {
     switch server {
-    case .running(let tailscale, _, _): return tailscale ? .ok : .problem
+    case .running(nil, _, _): return .working
+    case .running(let tailscale?, _, _): return tailscale ? .ok : .problem
     case .off, .starting: return .waiting
     case .degraded, .failed: return .waiting
     }
