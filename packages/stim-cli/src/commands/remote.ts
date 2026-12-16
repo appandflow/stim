@@ -244,13 +244,13 @@ export function remoteOp(io: TailnetMachineIo = doctorIo()): Op {
     name: 'update',
     arguments: '<machine>',
     description:
-      'Update an approved remote machine to the newest compatible Stim release on its channel, or to the release --to names. With --name, only rename it here.',
+      'Update an approved remote machine to the newest compatible Stim release on its channel, or to the release --to names.',
     options: {
       channel: { flags: '--channel <channel>', description: 'select versions from latest or next for this update' },
       to: { flags: '--to <version>', description: 'update to exactly this published Stim release' },
       name: {
         flags: '--name <name>',
-        description: 'show the machine under this name on this machine; an empty name shows the name it reports',
+        description: 'only rename the machine here, without updating it; an empty name shows the name it reports',
       },
     },
     run: ({ args: [machine], options: opts, version }) =>
