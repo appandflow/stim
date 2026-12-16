@@ -2020,7 +2020,7 @@ the device limit suggests one at most once, ever, across both. The X snoozes a s
 wait for completed setup and the second launch, never appear during a running
 build, and appear at most once per day.
 
-**Explore Stim's features** at the bottom of the sidebar opens **Discover Stim**.
+**Discover** at the bottom of the sidebar opens **Discover Stim**.
 You can also open it from **Help > Discover Stim** or **Settings > App > Features**.
 The page starts with a tutorial banner, followed by Everyday workflows,
 Use more devices, and Other workflows. Each card explains the benefit
