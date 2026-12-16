@@ -1631,9 +1631,7 @@ export function settingValueError(definition: SettingDefinition | string, value:
     return type.patternHelp ?? `a string matching ${type.pattern}`;
   }
   if (setting.key === 'remote.machineNames' && isJsonObject(value)) {
-    const bad = Object.entries(value).find(
-      ([, name]) => typeof name !== 'string' || machineNameError(name) !== null,
-    );
+    const bad = Object.entries(value).find(([, name]) => typeof name !== 'string' || machineNameError(name) !== null);
     if (bad)
       return `an object mapping remote.machines entries to names of ${MACHINE_NAME_RULE}, not ${JSON.stringify(bad[1])} for ${JSON.stringify(bad[0])}`;
   }
