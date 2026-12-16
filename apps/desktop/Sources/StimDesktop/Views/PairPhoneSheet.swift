@@ -163,11 +163,12 @@ struct PairPhoneSheet: View {
         }
       }
       checkRow(wizard.tailnetCheck) {
-        Text(
-          wizard.tailnetCheck == .ok
-            ? "Connected to your tailnet"
-            : wizard.tailnetCheck == .problem
-              ? "The Stim server is not on your tailnet. Turn on Tailscale on this Mac." : "Connect to your tailnet")
+        switch wizard.tailnetCheck {
+        case .ok: Text("Connected to your tailnet")
+        case .working: Text("Checking Tailscale on this Mac...")
+        case .problem: Text("The Stim server is not on your tailnet. Turn on Tailscale on this Mac.")
+        case .waiting: Text("Connect to your tailnet")
+        }
       }
       checkRow(wizard.routeCheck) {
         switch wizard.routeCheck {

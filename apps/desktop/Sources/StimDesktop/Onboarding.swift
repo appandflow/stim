@@ -62,7 +62,7 @@ final class Onboarding: ObservableObject {
       .sink { [weak self] state, devices, servesPhones in
         let health: ServerHealth? = if case .running(let health, _) = state { health } else { nil }
         self?.setup.phone = PhoneSetup(
-          servesPhones: servesPhones, tailscaleRunning: health?.tailscale.reportedRunning, routeState: health?.route?.state,
+          servesPhones: servesPhones, tailscaleRunning: health?.tailscaleRunning, routeState: health?.route?.state,
           hasPhone: devices.contains(where: \.isPhone))
       }
     Task { [weak self] in

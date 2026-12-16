@@ -44,6 +44,11 @@ public struct StimdRecord: Decodable, Equatable, Sendable {
   public var socket: String
   public var build: String
   public var version: String
+  public var netPort: Int?
+
+  public func sameProcess(as other: StimdRecord) -> Bool {
+    pid == other.pid && socket == other.socket && build == other.build && version == other.version
+  }
 }
 
 /// A read of an engine file Desktop parses itself.

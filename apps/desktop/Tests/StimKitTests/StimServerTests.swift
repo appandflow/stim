@@ -12,9 +12,12 @@ import Testing
           .utf8))
     #expect(stopped.protocolVersion == 1 && stopped.stimHome == "/Users/me/.stim")
     #expect(!stopped.tailscale.isRunning)
-    #expect(stopped.tailscale.reportedRunning == false)
-    #expect(TailscaleState(state: "unavailable", reason: "the tailscale command was not found").reportedRunning == false)
-    #expect(TailscaleState(state: "unavailable", reason: "`tailscale status --json` failed: timeout").reportedRunning == nil)
+    #expect(stopped.tailscaleRunning == false)
+    for reason in ["the tailscale command was not found", "`tailscale status --json` failed: timeout", "not JSON"] {
+      var unavailable = stopped
+      unavailable.tailscale = TailscaleState(state: "unavailable", reason: reason)
+      #expect(unavailable.tailscaleRunning == false)
+    }
     #expect(stopped.tailscale.summary == "Tailscale is not running (Stopped).")
     #expect(stopped.route == nil && stopped.nativeViewerOpened == nil)
     let opened = try StimServerCLI.decoder.decode(
@@ -23,6 +26,7 @@ import Testing
         #"{"server":"stim-server","name":"Mac","version":"1","stim":"1","protocol":1,"stimHome":"/Users/me/.stim","tailscale":{"state":"running"},"nativeViewerOpened":true}"#
           .utf8))
     #expect(opened.nativeViewerOpened == true)
+    #expect(opened.tailscaleRunning == true)
     let running = try StimServerCLI.decoder.decode(
       TailscaleState.self,
       from: Data(#"{"state":"running","dnsName":"mac.tail1.ts.net"}"#.utf8))

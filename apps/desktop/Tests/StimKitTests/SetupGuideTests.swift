@@ -54,6 +54,7 @@ private func node(_ output: String?) -> CLICompatibility {
 @Test func pairedPhoneIsDoneEvenWhenTailscaleIsDownAndOnlyReportedDowntimeBlocksPairing() {
   #expect(SetupChecks().state(of: .phone) == .pending)
   #expect(SetupChecks(phone: PhoneSetup(servesPhones: false, tailscaleRunning: nil)).state(of: .phone) == .pending)
+  #expect(SetupChecks(phone: PhoneSetup(servesPhones: true)).state(of: .phone) == .checking)
   let down = PhoneSetup(servesPhones: true, tailscaleRunning: false, routeState: "missing")
   #expect(SetupChecks(phone: down).state(of: .phone) == .blocked)
   #expect(

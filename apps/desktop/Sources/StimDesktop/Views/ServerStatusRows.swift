@@ -20,8 +20,10 @@ struct ServerStatusRows: View {
       Text("Degraded: \(abbreviatingHome(reason)). It retries every 30 seconds.")
         .foregroundStyle(Palette.warning).textSelection(.enabled)
     case .running(let health, let owned):
+      let listener =
+        health.isPlaceholder ? ", checking listener..." : server.netPort.map { ", listening on port \(String($0))" } ?? ""
       Text(
-        "stimd \(health.version)\(server.netPort.map { ", listening on port \(String($0))" } ?? "")\(owned ? "" : ", started outside Stim Desktop")"
+        "stimd \(health.version)\(listener)\(owned ? "" : ", started outside Stim Desktop")"
       )
       .font(.stim(.footnote)).foregroundStyle(Palette.secondary)
       if let notice = server.engineNotice {

@@ -38,7 +38,8 @@ import XCTest
   func testRefreshRecoversAfterAMissedListenerProbeWithoutReconnecting() async throws {
     let record = try JSONDecoder().decode(
       StimdRecord.self,
-      from: Data(#"{"format":1,"pid":42,"socket":"/home/run/stimd.sock","build":"3f9a1c0d22e8","version":"1.43.0"}"#.utf8))
+      from: Data(
+        #"{"format":1,"pid":42,"netPort":7787,"socket":"/home/run/stimd.sock","build":"3f9a1c0d22e8","version":"1.43.0"}"#.utf8))
     let health = try JSONDecoder().decode(
       ServerHealth.self,
       from: Data(
@@ -61,9 +62,32 @@ import XCTest
     controller.adoptRunningForTesting(record, owned: false)
     await controller.netListening(7787)?.value
     guard case .running(let pending, _) = controller.state else { return XCTFail("stimd is still running") }
-    XCTAssertNil(pending.tailscale.reportedRunning)
+    XCTAssertNil(pending.tailscaleRunning)
     await controller.refresh()?.value
     XCTAssertEqual(controller.state, .running(health, owned: false))
+  }
+
+  func testMissedProbeDoesNotRetryAPortTheHomeNoLongerUses() async throws {
+    let record = try JSONDecoder().decode(
+      StimdRecord.self,
+      from: Data(#"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1","netPort":7787}"#.utf8))
+    for port in [nil, 7788] {
+      var live = record
+      let probe = expectation(description: "Only the initial probe")
+      let controller = ServerController(
+        stimdReader: { _ in .found(live) }, stimdAlive: { _ in true },
+        healthProbe: { _ in
+          probe.fulfill()
+          return nil
+        }, reloadsDevices: false)
+      controller.adoptRunningForTesting(record, owned: false)
+      await controller.netListening(7787)?.value
+      live.netPort = port
+      await controller.refresh()?.value
+      await fulfillment(of: [probe], timeout: 1)
+      XCTAssertNil(controller.netPort)
+      XCTAssertTrue(controller.isRunning)
+    }
   }
 
   func testNetPortChangeInvalidatesPermissionsPollAndIgnoresSupersededHealthResponses() async throws {

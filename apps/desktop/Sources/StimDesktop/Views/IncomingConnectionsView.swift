@@ -135,7 +135,7 @@ struct IncomingConnectionsView: View {
 
   @ViewBuilder private var content: some View {
     IncomingConnectionsContent(
-      allowsConnections: $allowsConnections, problem: problem,
+      allowsConnections: $allowsConnections, problem: problem, checking: checking,
       stimHostPermissionProblem: stimHostPermissionMessage,
       fixStimHostPermissions: fixStimHostPermissions,
       phoneApp: flags.phoneApp,
@@ -182,10 +182,15 @@ struct IncomingConnectionsView: View {
     }
   }
 
+  private var checking: Bool {
+    guard allowsConnections, case .running(let health, _) = server.state else { return false }
+    return health.isPlaceholder
+  }
+
   private var problem: ConnectionProblem? {
     guard allowsConnections else { return server.devices.isEmpty ? nil : .connectionsOff }
     guard case .running(let health, _) = server.state else { return nil }
-    if health.tailscale.reportedRunning == false { return .tailscaleOff }
+    if health.tailscaleRunning == false { return .tailscaleOff }
     switch health.route?.state {
     case "funneled": return .funneled
     case "missing", "unknown": return .noRoute
@@ -232,6 +237,7 @@ enum AddExplanation: Identifiable {
 struct IncomingConnectionsContent<Server: View>: View {
   @Binding var allowsConnections: Bool
   var problem: ConnectionProblem?
+  var checking = false
   var stimHostPermissionProblem: String? = nil
   var fixStimHostPermissions: (() -> Void)? = nil
   var phoneApp: Bool
@@ -263,7 +269,11 @@ struct IncomingConnectionsContent<Server: View>: View {
     Form {
       Section {
         allowRow
-        if let problem { problemRow(problem) }
+        if checking {
+          Text("Checking Tailscale and the private route...").foregroundStyle(Palette.secondary)
+        } else if let problem {
+          problemRow(problem)
+        }
         if let stimHostPermissionProblem, let fixStimHostPermissions {
           stimHostPermissionRow(stimHostPermissionProblem, action: fixStimHostPermissions)
         }

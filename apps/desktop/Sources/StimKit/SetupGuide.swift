@@ -132,6 +132,7 @@ public struct SetupChecks: Equatable, Sendable {
       }
     case .phone:
       if phone.hasPhone { return .done }
+      if phone.servesPhones && phone.tailscaleRunning == nil { return .checking }
       return phone.tailscaleRunning == false ? .blocked : .pending
     case .check:
       let outcomes = [xcodeCheck, javaCheck, projectCheck]
