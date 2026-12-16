@@ -12,6 +12,7 @@ struct Pill<Content: View>: View {
   var tone: Tone = .neutral
   var size: Size = .regular
   var outlined = false
+  @Environment(\.colorSchemeContrast) private var contrast
   @ViewBuilder var content: Content
 
   var body: some View {
@@ -32,7 +33,8 @@ struct Pill<Content: View>: View {
 
   private var fill: Color {
     if outlined { return .clear }
-    return tone == .neutral ? Palette.surface : Color(tone).opacity(Opacity.tint)
+    return tone == .neutral
+      ? Palette.text.opacity(contrast == .increased ? Opacity.tint : 0.055) : Color(tone).opacity(Opacity.subtle)
   }
 }
 

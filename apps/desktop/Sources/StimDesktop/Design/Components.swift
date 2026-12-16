@@ -248,9 +248,9 @@ struct Sparkline: View {
             path.addLine(to: CGPoint(x: points[points.count - 1].x, y: geo.size.height))
             path.closeSubpath()
           }
-          .fill(color.opacity(0.18))
+          .fill(LinearGradient(colors: [color.opacity(0.24), color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
           Path { path in path.addLines(points) }
-            .stroke(color, style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+            .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
       }
     }

@@ -78,32 +78,38 @@ struct SectionLabel: View {
   var title: String
 
   var body: some View {
-    Text(title.uppercased())
-      .textStyle(.caption, weight: .bold)
-      .tracking(0.6)
-      .foregroundStyle(Palette.secondary)
+    Text(title)
+      .font(.stim(.headline))
+      .foregroundStyle(Palette.text)
+      .accessibilityAddTraits(.isHeader)
   }
 }
 
 struct Card<Content: View>: View {
   var radius: CGFloat = Radius.card
-  var fill: Color = Palette.surface
-  var border: Color? = Palette.border
+  var fill: Color = Palette.groupedRow
+  var border: Color? = Palette.text.opacity(0.10)
   var clipsContent = true
   @ViewBuilder var content: Content
+  @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: radius)
-    let surface = content.background(shape.fill(fill))
     Group {
       if clipsContent {
-        surface.clipShape(shape)
+        content.clipShape(shape)
       } else {
-        surface
+        content
       }
     }
+    .background {
+      shape.fill(fill)
+        .shadow(color: Palette.shadow.opacity(border == nil ? 0 : 0.06), radius: 3, y: 1)
+    }
     .overlay {
-      if let border { shape.strokeBorder(border) }
+      if let border {
+        shape.strokeBorder(contrast == .increased ? Palette.border : border, lineWidth: contrast == .increased ? 1 : 0.75)
+      }
     }
   }
 }
