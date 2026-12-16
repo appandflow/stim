@@ -172,11 +172,11 @@ public enum PairedServerWording {
     offlineLine: String?
   ) -> PairedSidebarLine? {
     if case .open = entry.connection {
+      if !canRead { return PairedSidebarLine(text: "No read access", tone: .warning) }
       if hasPayload {
         guard !delivering else { return nil }
         return PairedSidebarLine(text: offlineLine ?? "Not updating", tone: .tertiary)
       }
-      if !canRead { return PairedSidebarLine(text: "No read access", tone: .warning) }
       if hasError { return PairedSidebarLine(text: "Status unavailable", tone: .warning) }
       return PairedSidebarLine(text: "Loading workspaces\u{2026}", tone: .tertiary)
     }
@@ -186,9 +186,16 @@ public enum PairedServerWording {
   }
 
   /// Empty-state line under an expanded paired machine once its status has arrived and no row matches the filter.
-  public static func sidebarEmpty(environmentCount: Int, options: SidebarOptions) -> String {
-    guard environmentCount > 0 else { return "No workspaces" }
+  public static func sidebarEmpty(
+    environments: [Workspace], options: SidebarOptions, hidden: Set<String>
+  ) -> String {
+    guard !environments.isEmpty else { return "No workspaces" }
     if options.statuses.isEmpty { return "No status selected" }
+    if !options.statuses.contains(.hidden),
+      environments.contains(where: { hidden.contains($0.path) && options.statuses.contains($0.isActive ? .live : .idle) })
+    {
+      return "Hidden \u{00B7} select Hidden to show"
+    }
     if options.statuses.count == 1, let status = options.statuses.first {
       return "No \(status.title.lowercased()) workspaces"
     }

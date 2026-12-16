@@ -69,9 +69,11 @@ struct PairedSidebarSection: View {
             rows(tree.entries, subtitle: tree.summary.project.name, indent: SidebarLayout.topIndent)
           }
         }
-        if trees.isEmpty, status?.payload != nil {
+        let hasVisibleRows = options.grouping == .project ? !trees.isEmpty : trees.contains { !$0.entries.isEmpty }
+        if !hasVisibleRows, status?.payload != nil {
           InlineEmpty(
-            LocalizedStringKey(PairedServerWording.sidebarEmpty(environmentCount: environments.count, options: options))
+            LocalizedStringKey(
+              PairedServerWording.sidebarEmpty(environments: environments, options: options, hidden: hiddenPaths))
           )
           .font(.stim(.callout))
           .padding(.horizontal, Space.md)

@@ -400,6 +400,10 @@ private let code =
         == PairedSidebarLine(text: "No read access", tone: .warning))
     #expect(
       PairedServerWording.sidebarLine(
+        entry: open, hasPayload: true, delivering: false, hasError: false, canRead: false, offlineLine: nil)
+        == PairedSidebarLine(text: "No read access", tone: .warning))
+    #expect(
+      PairedServerWording.sidebarLine(
         entry: open, hasPayload: true, delivering: true, hasError: false, offlineLine: nil) == nil)
     #expect(
       PairedServerWording.sidebarLine(
@@ -413,14 +417,40 @@ private let code =
         == PairedSidebarLine(text: "Offline \u{00B7} retrying in 5 s \u{00B7} Offline since 11:40", tone: .warning))
   }
 
-  @Test func sidebarEmptyDistinguishesFilteredWorkspacesFromEmptyServers() {
+  @Test func sidebarEmptyDistinguishesEmptyHiddenAndFilteredPairedWorkspaces() throws {
+    let active = try JSONDecoder().decode(
+      Workspace.self, from: Data(#"{"path":"/remote/app/active","live":true,"warnings":[]}"#.utf8))
+    let idle = try JSONDecoder().decode(
+      Workspace.self, from: Data(#"{"path":"/remote/app/idle","live":false,"warnings":[]}"#.utf8))
+
     var activeOnly = SidebarOptions()
     activeOnly.statuses = [.live]
-    #expect(PairedServerWording.sidebarEmpty(environmentCount: 0, options: activeOnly) == "No workspaces")
-    #expect(PairedServerWording.sidebarEmpty(environmentCount: 2, options: activeOnly) == "No active workspaces")
+    #expect(PairedServerWording.sidebarEmpty(environments: [], options: activeOnly, hidden: []) == "No workspaces")
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [idle], options: activeOnly, hidden: []) == "No active workspaces")
+
+    let hiddenActive: Set<String> = [active.path]
+    #expect(pairedSidebarTrees(environments: [active, idle], options: activeOnly, hidden: hiddenActive).isEmpty)
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [active, idle], options: activeOnly, hidden: hiddenActive)
+        == "Hidden \u{00B7} select Hidden to show")
+
+    var ungroupedEmptyProjects = activeOnly
+    ungroupedEmptyProjects.grouping = .none
+    ungroupedEmptyProjects.showsEmptyProjects = true
+    let ungroupedTrees = pairedSidebarTrees(environments: [idle], options: ungroupedEmptyProjects, hidden: [])
+    #expect(!ungroupedTrees.isEmpty)
+    #expect(!ungroupedTrees.contains { !$0.entries.isEmpty })
+
     var noneSelected = SidebarOptions()
     noneSelected.statuses = []
-    #expect(PairedServerWording.sidebarEmpty(environmentCount: 2, options: noneSelected) == "No status selected")
-    #expect(PairedServerWording.sidebarEmpty(environmentCount: 2, options: SidebarOptions()) == "No matching workspaces")
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [active], options: noneSelected, hidden: hiddenActive)
+        == "No status selected")
+    var archivedAndNotSetUp = SidebarOptions()
+    archivedAndNotSetUp.statuses = [.archived, .notSetUp]
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [idle], options: archivedAndNotSetUp, hidden: [])
+        == "No matching workspaces")
   }
 }
