@@ -740,91 +740,14 @@ function enforceMacosAppScope(
   return { args: [...args] };
 }
 
-function macosBatchOpenRefusal(stepCommand: string): AgentDeviceRefusal {
+function hostedMacosBatchOpenRefusal(stepCommand: string, session: string | undefined): AgentDeviceRefusal {
+  const relaunch = stepCommand.trim().toLowerCase() === 'relaunch';
+  const open = `stim agent-device open${relaunch ? ' --relaunch' : ''} --platform macos${session ? ` --session ${session}` : ''}`;
   return {
     code: 'STIM_BAD_ARG',
-    message: `Refused batch step ${stepCommand.trim()}: a batch on this workspace's macOS app cannot open, launch or relaunch an app.`,
-    remedy: 'Run `stim agent-device open` first, then batch the remaining steps.',
+    message: `Refused batch step ${stepCommand.trim()}: a hosted macOS batch cannot open, launch or relaunch the app.`,
+    remedy: `Run \`${open}\` first, then batch the remaining steps.`,
   };
-}
-
-function enforceMacosBatchScope(
-  args: readonly string[],
-  command: string | null,
-  bundleId: string,
-): { refusal: AgentDeviceRefusal } | null {
-  if (command === 'replay' || command === 'test') {
-    return refusal(
-      'STIM_BAD_ARG',
-      `stim agent-device ${command} is not available on this workspace's macOS app: Stim cannot check a script for opens of another app.`,
-      "Run `stim agent-device open`, then pass the script's steps inline with `stim agent-device batch --steps '<json>'`.",
-    );
-  }
-  if (command !== 'batch') return null;
-  const inline = "Pass the steps once, inline, with `stim agent-device batch --steps '<json>'`.";
-  const values: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--steps-file' || arg?.startsWith('--steps-file=')) {
-      return refusal(
-        'STIM_BAD_ARG',
-        "Refused batch --steps-file on this workspace's macOS app: Stim cannot check a steps file for opens of another app.",
-        inline,
-      );
-    }
-    if (arg === '--steps') values.push(args[++i] ?? '');
-    else if (arg?.startsWith('--steps=')) values.push(arg.slice('--steps='.length));
-  }
-  let steps: unknown;
-  try {
-    steps = values.length === 1 ? JSON.parse(values[0] ?? '') : undefined;
-  } catch {
-    steps = undefined;
-  }
-  const malformed = refusal(
-    'STIM_BAD_ARG',
-    "Refused batch on this workspace's macOS app: --steps must be one JSON array of steps, each with a command name.",
-    inline,
-  );
-  if (!Array.isArray(steps)) return malformed;
-  for (const step of steps) {
-    if (!isJsonObject(step) || typeof step.command !== 'string') return malformed;
-    const raw = step.command;
-    const stepCommand = normalizeAgentDeviceCommand(raw);
-    if (stepCommand === 'open') return { refusal: macosBatchOpenRefusal(raw) };
-    if (stepCommand === 'batch' || stepCommand === 'replay' || stepCommand === 'test') {
-      return refusal(
-        'STIM_BAD_ARG',
-        `Refused batch step ${raw.trim()}: a batch on this workspace's macOS app cannot run batch, replay or test.`,
-        'Put the actions themselves in this batch as steps.',
-      );
-    }
-    const named: unknown[] = [];
-    for (const object of [step.input, step.flags]) {
-      if (!isJsonObject(object)) continue;
-      for (const [key, value] of Object.entries(object)) {
-        const normalized = normalizeStepKey(key);
-        if (normalized === 'app' || normalized === 'targetapp') named.push(value);
-        if (normalized === 'surface' && value !== 'app') {
-          return refusal(
-            'STIM_BAD_ARG',
-            `Refused batch step ${raw.trim()}: stim agent-device drives only this workspace's isolated macOS app, not surface ${String(value)}.`,
-            'Remove surface from the batch step.',
-          );
-        }
-      }
-    }
-    if (stepCommand === 'close' && Array.isArray(step.positionals)) named.push(...step.positionals);
-    const foreign = named.find((value) => value !== bundleId);
-    if (foreign !== undefined) {
-      return refusal(
-        'STIM_BAD_ARG',
-        `Refused batch step ${raw.trim()}: this workspace's macOS app targets only ${bundleId}, not ${String(foreign)}.`,
-        `Leave out the app or pass ${bundleId}.`,
-      );
-    }
-  }
-  return null;
 }
 
 /**
@@ -936,9 +859,12 @@ export function planAgentDevice(
     if ('refusal' in surfaced) return surfaced;
     const scoped = enforceMacosAppScope(surfaced.args, command, device.bundleId);
     if ('refusal' in scoped) return scoped;
-    if (device.bundleId) {
-      const batchScope = enforceMacosBatchScope(scoped.args, command, device.bundleId);
-      if (batchScope) return batchScope;
+    if (device.kind !== 'hosted' && (command === 'batch' || command === 'replay' || command === 'test')) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `stim agent-device does not run ${command} on this workspace's macOS app.`,
+        'Run each step as its own stim agent-device command.',
+      );
     }
     finalArgs = scoped.args;
   }
@@ -1444,7 +1370,11 @@ function validateHostedBatchInput(
   return null;
 }
 
-function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): AgentDeviceRefusal | null {
+function validateHostedBatch(
+  target: HostedAgentTarget,
+  rawSteps: string,
+  session: string | undefined,
+): AgentDeviceRefusal | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawSteps);
@@ -1495,7 +1425,9 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
         remedy: 'Remove the unsupported step from the batch.',
       };
     }
-    if (target.platform === 'macos' && stepCommand === 'open') return macosBatchOpenRefusal(step.command);
+    // @ref LLP 0010#mirror-hosted-agent-commands-over-rpc -- a hosted macOS batch cannot open the app
+    if (target.platform === 'macos' && stepCommand === 'open')
+      return hostedMacosBatchOpenRefusal(step.command, session);
     const topKeyError = checkStepObjectKeys(stepCommand, step, 'key');
     if (topKeyError) return topKeyError;
 
@@ -1897,7 +1829,7 @@ export function planHostedAgentDevice(
         'Pass inline JSON with --steps \'[{"command":"snapshot"}]\'.',
       );
     }
-    const batchError = validateHostedBatch(target, stepsValue);
+    const batchError = validateHostedBatch(target, stepsValue, requestedSession);
     if (batchError) return { refusal: batchError };
   }
 

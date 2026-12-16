@@ -86,6 +86,9 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
     const bareLaunch = unwrap(planAgentDevice([macosOwned], ['launch']));
     expect(bareLaunch.command).toBe('open');
     expect(bareLaunch.args).toEqual(['launch', 'dev.stim.fixture.abc123']);
+    expect(localAgentDeviceArgs(bareLaunch, 'ws-1', '/tmp/eas-remote.json')).toMatchObject({
+      args: ['launch', 'dev.stim.fixture.abc123', '--platform', 'macos', '--surface', 'app', '--session', 'ws-1'],
+    });
 
     expect(planAgentDevice([macosOwned], ['close', 'com.apple.Safari'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG' },
@@ -96,39 +99,19 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
     });
   });
 
-  test('refuses local macOS batch steps and scripts that could open or act on another app', () => {
+  test('refuses batch, replay and test on a local macOS app only', () => {
     for (const args of [
-      ['batch', '--steps', JSON.stringify([{ command: 'open', input: { app: 'com.apple.Finder' } }])],
-      ['batch', '--steps', JSON.stringify([{ command: 'open', input: { app: 'dev.stim.fixture.abc123' } }])],
-      [`--steps=${JSON.stringify([{ command: ' Relaunch ', positionals: ['com.apple.Finder'] }])}`, 'batch'],
-      ['batch', '--steps-file', '/tmp/steps.json'],
-      ['batch', '--steps', '[{"command":"snapshot"}', '--on-error', 'stop'],
-      ['batch', '--steps', JSON.stringify([{ command: 'close', input: { app: 'com.apple.Safari' } }])],
-      [
-        'batch',
-        '--steps',
-        JSON.stringify([{ command: 'click', positionals: ['@e1'], flags: { app: 'com.apple.Finder' } }]),
-      ],
-      ['batch', '--steps', JSON.stringify([{ command: 'snapshot', input: { surface: 'desktop' } }])],
-      ['batch', '--steps', JSON.stringify([{ command: 'replay', positionals: ['./flow.ad'] }])],
+      ['batch', '--steps', '[{"command":"snapshot"}]'],
+      ['--steps', '[{"command":"snapshot"}]', 'batch'],
       ['replay', './flow.ad'],
       ['test', './suite'],
     ]) {
       expect({ args, ...planAgentDevice([macosOwned], args) }).toMatchObject({
         args,
-        refusal: { code: 'STIM_BAD_ARG' },
+        refusal: { code: 'STIM_BAD_ARG', remedy: 'Run each step as its own stim agent-device command.' },
       });
     }
-    expect(planAgentDevice([macosHosted], ['batch', '--steps-file', '/tmp/steps.json'])).toMatchObject({
-      refusal: { code: 'STIM_BAD_ARG' },
-    });
-
-    const steps = JSON.stringify([{ command: 'snapshot', input: { interactiveOnly: true } }, { command: 'close' }]);
-    const batch = unwrap(planAgentDevice([macosOwned], ['batch', '--steps', steps]));
-    expect(localAgentDeviceArgs(batch, 'ws-1', '/tmp/eas-remote.json')).toEqual({
-      args: ['batch', '--steps', steps, '--platform', 'macos', '--session', 'ws-1'],
-      session: 'ws-1',
-    });
+    expect('refusal' in planAgentDevice([macosHosted], ['batch', '--steps', '[{"command":"snapshot"}]'])).toBe(false);
   });
 
   test('selects macOS via --platform macos alongside iOS and preserves EAS remote-config', () => {
@@ -465,7 +448,25 @@ describe('planHostedAgentDevice', () => {
         ['batch', '--steps', JSON.stringify([{ command: 'open', input: { app: 'dev.stim.fixture.hosted1' } }])],
         { artifactPath },
       ),
-    ).toMatchObject({ refusal: { code: 'STIM_BAD_ARG', remedy: expect.stringContaining('stim agent-device open') } });
+    ).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy: 'Run `stim agent-device open --platform macos` first, then batch the remaining steps.',
+      },
+    });
+    expect(
+      planHostedAgentDevice(
+        macosTarget,
+        ['batch', '--session', 'qa', '--steps', JSON.stringify([{ command: ' Relaunch ' }, { command: 'snapshot' }])],
+        { artifactPath },
+      ),
+    ).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy:
+          'Run `stim agent-device open --relaunch --platform macos --session qa` first, then batch the remaining steps.',
+      },
+    });
   });
 
   test('closes leading value-flag command hijacking on hosted iOS, Android, and macOS', () => {
@@ -522,7 +523,7 @@ describe('planHostedAgentDevice', () => {
 
     const macBareLaunch = unwrap(planHostedAgentDevice(macosTarget, ['launch'], { artifactPath }));
     expect(macBareLaunch.command).toBe('open');
-    expect(macBareLaunch.args).toContain('dev.stim.fixture.hosted1');
+    expect(macBareLaunch.args).toEqual(expect.arrayContaining(['dev.stim.fixture.hosted1', '--surface', 'app']));
 
     const tapPlan = unwrap(planHostedAgentDevice(macosTarget, ['tap', '@e1'], { artifactPath }));
     expect(tapPlan.command).toBe('press');

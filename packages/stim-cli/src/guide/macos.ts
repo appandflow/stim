@@ -210,8 +210,8 @@ and the workspace's isolated bundleId, and auto-reopens the session when needed:
   stim agent-device click <ref> --settle
   stim logs --source agent
 
-A batch takes inline --steps and cannot open an app; open first, then batch the
-actions. replay and test are refused on a macOS app.
+A local app refuses batch, replay and test: run each step as its own command.
+A hosted batch cannot open the app: open first, then batch the other steps.
 
 For a --remote launch, stim agent-device routes over stim-server RPC without
 requiring agent-device locally (see ON ANOTHER MAC below).

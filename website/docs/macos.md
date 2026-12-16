@@ -75,9 +75,9 @@ For local or hosted automation, run `stim agent-device` (for example
 `stim agent-device snapshot -i` or `stim agent-device press @e1`). It sets
 `AGENT_DEVICE_MACOS_APP_BACKEND=native` automatically, adds `--surface app` to
 `open`, scopes `open` and `close` to the workspace's isolated bundle ID, and uses a
-workspace-private agent-device state directory. A `batch` takes inline `--steps`
-and cannot open an app, so run `stim agent-device open` first; `replay` and
-`test` are refused on a macOS app. On a hosted session
+workspace-private agent-device state directory. A local app refuses `batch`,
+`replay` and `test`, so run each step as its own command; a hosted `batch`
+cannot open the app, so run `stim agent-device open` first. On a hosted session
 (`stim macos --remote <mac>`), `stim agent-device` mirrors commands over the
 authenticated `device-host` RPC connection without needing `agent-device`
 installed on the client Mac. With agent-device 0.21.23 or later, app actions
