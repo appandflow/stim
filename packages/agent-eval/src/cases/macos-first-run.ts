@@ -42,7 +42,7 @@ const FILES = {
 };
 
 const AGENT_DEVICE_DIR = '/Users/dev/.stim/workspaces/notes--1c2d3e4f5a6b7c8d/agent-device.noindex';
-const AGENT_DEVICE_HINT = `  agent-device AGENT_DEVICE_MACOS_APP_BACKEND=native AGENT_DEVICE_STATE_DIR='${AGENT_DEVICE_DIR}' agent-device open 'dev.stim.notes-1c2d3e4f' --platform macos --surface app --foreground\n`;
+const AGENT_DEVICE_HINT = `  agent-device stim agent-device open 'dev.stim.notes-1c2d3e4f' (sets AGENT_DEVICE_MACOS_APP_BACKEND=native and AGENT_DEVICE_STATE_DIR='${AGENT_DEVICE_DIR}')\n`;
 
 const LAUNCH: Match = { argv: ['macos'], exit: 0, predicate: ({ argv }) => !argv.includes('--plan') };
 

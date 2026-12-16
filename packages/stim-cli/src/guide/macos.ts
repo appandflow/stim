@@ -205,7 +205,7 @@ stim agent-device automatically sets AGENT_DEVICE_MACOS_APP_BACKEND=native (to
 avoid XCTest), AGENT_DEVICE_STATE_DIR, --platform macos, --surface app on open,
 and the workspace's isolated bundleId, and auto-reopens the session when needed:
 
-  stim agent-device open --foreground
+  stim agent-device open
   stim agent-device snapshot -i
   stim agent-device click <ref> --settle
   stim logs --source agent

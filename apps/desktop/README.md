@@ -964,7 +964,7 @@ record when none is selected. **Reveal Log Folder** opens the workspace's log
 directory from `stim status`.
 
 Native workspace details show the same agent actions panel below the app preview.
-Use `agent-device open <isolated-bundleId> --platform macos --surface app --foreground`
+Use `agent-device open <isolated-bundleId> --platform macos --surface app`
 with the bundle ID from Stim status. The feed matches the current launch and
 recorded app-surface opens; unrecorded lifecycle attempts, app switches and event
 log rotation clear attribution. Native screenshots, phone Control and generic
