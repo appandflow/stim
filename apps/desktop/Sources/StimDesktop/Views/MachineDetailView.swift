@@ -27,6 +27,8 @@ struct MachineDetailPage<Toggles: View>: View {
   var stopHosted: ([HostedOnMachine]) -> Void
   /// Nil when this stim cannot store a name.
   var rename: ((String) -> Void)? = nil
+  /// Why the last change to the machine settings failed.
+  var failure: String? = nil
   var remove: () -> Void
   var showsToggles: Bool
   var isActive = true
@@ -101,6 +103,9 @@ struct MachineDetailPage<Toggles: View>: View {
           if let pill = detail.pill {
             Pill(pill.title, tone: pill.tone, size: .small).help(status?.readiness.reasons ?? status?.detail ?? "")
           }
+        }
+        if let failure {
+          Text(verbatim: failure).font(.stim(.footnote)).foregroundStyle(Palette.error).textSelection(.enabled)
         }
         if let identity = status?.identityLine {
           Text(verbatim: identity).font(.stim(.footnote)).foregroundStyle(Palette.tertiary).textSelection(.enabled)
@@ -227,7 +232,7 @@ struct RenameMachineSheet: View {
   private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var valid: Bool {
     trimmed.unicodeScalars.count <= MachineNames.maxLength
-      && !trimmed.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+      && !trimmed.unicodeScalars.contains { $0.properties.generalCategory == .control }
   }
 
   var body: some View {

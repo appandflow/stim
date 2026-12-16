@@ -624,8 +624,8 @@ change where work goes or which key is trusted. `remote.machines` stays a list
 of strings because every reader, including older engines that share the
 config, parses it as one.
 
-Maintainer decision: "Also can we have option to rename machines", 2026-12-16
-Maintainer decision: "Shared Stim name (Recommended)", 2026-12-16, described as: stored with the machine entry in this Mac's Stim config, so Desktop, the phone app and stim remote list all show it; adds a rename field in Desktop and a stim remote update --name flag. Chosen over a Desktop-only label.
+Maintainer decision: "Also can we have option to rename machines", 2026-12-16, quoted on [#7372](https://github.com/appandflow/stim/issues/7372).
+Maintainer decision: "Shared Stim name (Recommended)", 2026-12-16, quoted on [#7372](https://github.com/appandflow/stim/issues/7372), described as: stored with the machine entry in this Mac's Stim config, so Desktop, the phone app and stim remote list all show it; adds a rename field in Desktop and a stim remote update --name flag. Chosen over a Desktop-only label.
 
 Chosen by the implementing agent, not the maintainer: the separate
 `remote.machineNames` setting, the 64-character limit, the name not acting as

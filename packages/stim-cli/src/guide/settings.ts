@@ -112,7 +112,8 @@ yourself: \`stim remote add\` refuses the same way until it is a list. Each mach
 serverKeyFingerprint (the pinned stim-server key, or null before the first
 answer), reachability (reachable, unreachable, key-changed or unknown, from
 this run's contact) and revoke, the \`stim pairings revoke <id>\` commands
-a person on that machine runs to withdraw its approvals.
+a person on that machine runs to withdraw its approvals, and name, its
+remote.machineNames name or null.
 
 \`stim remote update <machine>\` updates an approved machine to the newest
 release on its channel whose peer is at least this caller's. --channel next

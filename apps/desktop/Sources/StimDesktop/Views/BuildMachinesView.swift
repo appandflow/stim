@@ -111,6 +111,7 @@ struct BuildMachinesView: View {
       startUpdate: { Task { await model.update(entry, checkout: checkout) } },
       stopHosted: { stopHosted(entry, $0) },
       rename: model.canRename ? { name in Task { await model.rename(entry, to: name) } } : nil,
+      failure: model.writeFailure,
       remove: { removing = connection }, showsToggles: model.poolDisabled != nil,
       isActive: isActive,
       toggles: BuildMachinePoolToggles(

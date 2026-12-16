@@ -290,7 +290,7 @@ final class BuildMachinesModel {
   var canRename: Bool { settings.entry("remote.machineNames") != nil }
 
   func rename(_ entry: String, to name: String) async {
-    guard !isBusy, canRename else { return }
+    guard working == nil, canRename else { return }
     working = entry
     defer { working = nil }
     let value = MachineNames.renaming(entry, to: name, in: names)
