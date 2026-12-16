@@ -225,7 +225,9 @@ worktree's branch, else the verified checkout's folder, else its project.
 Apps sharing a reported checkout appear together, including primary checkouts;
 older servers retain linked-worktree grouping. Each app keeps its own commands,
 devices and log routes. Primary checkout groups have no Remove Worktree action.
-Resources shows each app's dependency disk breakdown separately. For a linked worktree, its Disk card counts only the private part of
+Resources shows one Disk card for the group: the shared checkout once, plus each app's build output on its own
+row, with a dash for an app that has no measurement. A single app's Disk card breaks down its dependencies. For a
+linked worktree, that card counts only the private part of
 `node_modules` (what removing it frees, from `stim status`) in the total and the bar, and lists the part that
 clones or hard links share with other folders on a last line, not counted. A primary checkout, and a workspace
 without a private size, count `node_modules` in full, so the shared bytes are counted once, under the source.

@@ -247,11 +247,8 @@ private struct DiskCard: View {
   var body: some View {
     Card(radius: Radius.control, border: nil, clipsContent: false) {
       VStack(alignment: .leading, spacing: Space.sm) {
-        HStack(alignment: .firstTextBaseline) {
-          Label("Disk", systemImage: "internaldrive").foregroundStyle(Palette.secondary)
-          Spacer()
-          Text(Format.fileSize(Int64(breakdown.total))).font(.stim(.headline)).monospacedDigit()
-        }
+        Label("Disk", systemImage: "internaldrive").foregroundStyle(Palette.secondary)
+        Text(Format.fileSize(Int64(breakdown.total))).font(.stim(.headline)).monospacedDigit()
         GeometryReader { geo in
           HStack(spacing: 1) {
             ForEach(breakdown.parts) { part in
@@ -274,7 +271,17 @@ private struct DiskCard: View {
             }
             .accessibilityElement(children: .combine)
           }
-          if apps.count > 1, breakdown.parts.contains(where: { $0.kind == .build }) {
+          if apps.count > 1 {
+            if !breakdown.parts.contains(where: { $0.kind == .build }) {
+              HStack(spacing: Space.sm) {
+                StatusDot(color: Palette.info, filled: false)
+                Text("Build output")
+                Spacer(minLength: Space.sm)
+                Text(apps.contains { $0.disk?.buildBytes != nil } ? Format.fileSize(0) : "\u{2014}")
+                  .monospacedDigit().foregroundStyle(Palette.secondary)
+              }
+              .accessibilityElement(children: .combine)
+            }
             ForEach(apps) { app in
               HStack(spacing: Space.sm) {
                 Text(verbatim: WorktreePage.project(app)).lineLimit(1).truncationMode(.middle)
@@ -304,7 +311,7 @@ private struct DiskCard: View {
         }
         .font(.stim(.footnote))
       }
-      .padding(Space.lg)
+      .padding(Space.md)
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .help(
