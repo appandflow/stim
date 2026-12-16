@@ -8,6 +8,7 @@ import SwiftUI
 /// the setting with `stim settings` and asks for access with `stim doctor --fix`; approving happens on the other
 /// machine.
 struct BuildMachinesView: View {
+  var isActive: Bool
   var model: BuildMachinesModel
   @ObservedObject var ledger: BuildLedgerModel
   @ObservedObject var store: StatusStore
@@ -109,14 +110,16 @@ struct BuildMachinesView: View {
       startUpdate: { Task { await model.update(entry, checkout: checkout) } },
       stopHosted: { stopHosted(entry, $0) },
       remove: { removing = connections.first { $0.entry == entry } }, showsToggles: model.poolDisabled != nil,
+      isActive: isActive,
       toggles: BuildMachinePoolToggles(
         machine: entry, poolDisabled: model.poolDisabled,
         hostsSimulators: !model.androidOnlyNames.contains(OffloadMachines.name(entry)), disabled: model.isBusy,
         setPool: { role, machine, enabled in Task { await model.setPool(role, machine: machine, enabled: enabled) } })
     )
+    .navigationBarBackButtonHidden(!isActive)
     .focusedSceneValue(
       \.historyNavigation,
-      HistoryNavigation(canGoBack: true, canGoForward: false, back: { opened = nil }, forward: {})
+      isActive ? HistoryNavigation(canGoBack: true, canGoForward: false, back: { opened = nil }, forward: {}) : nil
     )
     .task { await ledger.poll() }
     .task(id: DetailKey(entry: entry, checkout: checkout)) {

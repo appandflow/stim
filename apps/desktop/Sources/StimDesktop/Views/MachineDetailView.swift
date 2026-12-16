@@ -23,6 +23,7 @@ struct MachineDetailPage<Toggles: View>: View {
   var stopHosted: ([HostedOnMachine]) -> Void
   var remove: () -> Void
   var showsToggles: Bool
+  var isActive = true
   var toggles: Toggles
 
   private var name: String { machineName(entry, pairedName: pairing?.pairing?.name) }
@@ -68,7 +69,7 @@ struct MachineDetailPage<Toggles: View>: View {
       MachineBuildsSection(builds: builds, note: buildsNote)
       if showsToggles { Section("Use This Machine For") { toggles } }
     }
-    .navigationTitle(name)
+    .navigationTitle(isActive ? name : "Settings")
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
   }

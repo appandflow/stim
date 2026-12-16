@@ -235,9 +235,11 @@ onto a SwiftUI `NavigationStack`. This keeps Back in the window toolbar and
 leaves the machine card for status and actions. The direction picker stays
 outside the stack so changing direction returns to a list.
 
-The four Settings choices use a toolbar group. On macOS 27, `TabView` counts
-the stack's Back button as the first Settings tab, so Back opens App settings
-and the selected tab no longer matches the page.
+The implementing agent chose the native grouped `TabView` style on macOS 15
+and later. It keeps the Settings tabs in the content area so the stack owns
+the toolbar. On macOS 27, the default Settings toolbar counts Back as the
+first tab and opens App settings. macOS 14 uses the default style because
+grouped tabs require macOS 15.
 
 Maintainer decision: "Native NavigationStack (Recommended)", 2026-12-16, quoted on [#7371](https://github.com/appandflow/stim/issues/7371).
 

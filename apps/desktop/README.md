@@ -1626,7 +1626,7 @@ only for a row with no state yet.
 
 Use the toolbar's Back button or `Command-[` to return to **This machine uses**.
 Switching to **Using this machine** closes the detail. The machine's page
-combines the list's doctor report with one `--platform android` report and shows
+combines the list's doctor report with one `--platform android` report and shows:
 
 - the state that stops the machine, with doctor's diagnosis title, message and remedy,
   and a Copy button for each command the remedy names in backticks;
@@ -1852,7 +1852,11 @@ what it missed.
 ## Settings
 
 **Stim > Settings** (Command-comma) edits Stim settings and the app's own
-preferences.
+preferences. Switch between **App**, **Connections**, **Stim Settings** and
+**Advanced** using the Settings tabs. On macOS 15 and later the tabs sit below
+the toolbar. Opening a machine in **Connections** puts Back in the toolbar.
+Switching tabs preserves the open machine. **File > Add Remote Machine** opens
+the setup wizard in **Connections**.
 
 The **Stim Settings** tab holds a **Machine**, **Repository**, **Workspace** and
 **.stim.json** scope switch, with a line saying where the selected scope applies.
@@ -2399,8 +2403,8 @@ STIM_TOOLBAR_STATUS_SHOTS=/tmp/stim-toolbar-status swift test --filter ToolbarSt
 
 These opt-in exports skip without their environment variables. A toolbar draws a
 `Label` as its icon only, so inspect the captures for the message beside the icon.
-Native Settings tabs move into window chrome; a hosting-view bitmap does not
-faithfully capture that strip. Use an owned app window for that review.
+A hosting-view bitmap omits the Settings window toolbar. Use an owned app
+window to check the machine title and Back button alongside the Settings tabs.
 
 The workspace fixtures use failed iOS and successful Android build history with
 phase timings, a merged PR, ended agents, expired logs and two recording slots.
