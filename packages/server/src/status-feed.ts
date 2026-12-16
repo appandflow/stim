@@ -65,12 +65,16 @@ export class StatusFeed {
   }
 
   subscribe(listener: FeedListener): () => void {
+    if (this.unverified) {
+      listener.failed(this.unverified.message);
+      return () => {};
+    }
     this.listeners.add(listener);
     if (this.restart) {
       clearTimeout(this.restart);
       this.restart = null;
     }
-    this.start();
+    if (this.stopping.size === 0) this.start();
     if (this.latest) listener.item(this.latest.value, this.latest.text);
     return () => {
       if (this.listeners.delete(listener) && this.listeners.size === 0 && !this.held) this.stop();
@@ -88,7 +92,7 @@ export class StatusFeed {
   }
 
   private start(): void {
-    if (this.worker || this.restart) return;
+    if (this.worker || this.restart || this.unverified || this.stopping.size > 0) return;
     const { worker: entry, env, cwd, spawn } = this.options;
     if (spawn) {
       const { port1, port2 } = new MessageChannel();
@@ -122,11 +126,37 @@ export class StatusFeed {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       if (this.worker !== worker || this.latest !== null) return;
-      process.stderr.write('stim status: the status worker did not report in time; restarting\n');
-      this.ended(worker, 'the status worker did not report in time');
-      this.stopWorker(worker);
+      process.stderr.write(
+        `stim status: the status worker did not report in time; ${this.held ? 'restarting' : 'stopping'}\n`,
+      );
+      this.worker = null;
+      this.latest = null;
+      const stopped = this.stopWorker(worker);
+      this.afterStop(stopped, { backoffIfHeld: true });
+      const listeners = [...this.listeners];
+      this.listeners.clear();
+      for (const listener of listeners) listener.failed('the status worker did not report in time');
     }, timeoutMs);
     this.startupTimer.unref();
+  }
+
+  private afterStop(stopped: Promise<boolean>, { backoffIfHeld }: { backoffIfHeld: boolean }): void {
+    void stopped.then((verified) => {
+      if (!verified || this.unverified) {
+        const failure = this.unverified?.message ?? 'the status worker did not report in time';
+        const waiting = [...this.listeners];
+        this.listeners.clear();
+        for (const listener of waiting) listener.failed(failure);
+        return undefined;
+      }
+      if (this.stopping.size > 0) return undefined;
+      if (this.listeners.size > 0) this.start();
+      else if (this.held) {
+        if (backoffIfHeld) this.scheduleRestart();
+        else this.start();
+      }
+      return undefined;
+    });
   }
 
   private received(worker: Worker | MessagePort, message: unknown): void {
@@ -163,11 +193,11 @@ export class StatusFeed {
     if (!worker) return;
     this.worker = null;
     this.latest = null;
-    this.stopWorker(worker);
+    this.afterStop(this.stopWorker(worker), { backoffIfHeld: false });
   }
 
-  private stopWorker(worker: Worker | MessagePort): void {
-    const stopped = new Promise<void>((resolve) => {
+  private stopWorker(worker: Worker | MessagePort): Promise<boolean> {
+    const stopped = new Promise<boolean>((resolve) => {
       if (worker instanceof Worker) {
         const grace = setTimeout(() => void worker.terminate(), STOP_GRACE_MS);
         worker.on('message', (message: unknown) => {
@@ -175,7 +205,7 @@ export class StatusFeed {
         });
         worker.once('exit', () => {
           clearTimeout(grace);
-          resolve();
+          resolve(true);
         });
         worker.postMessage('stop');
       } else {
@@ -191,16 +221,28 @@ export class StatusFeed {
         });
         worker.once('close', () => {
           clearTimeout(grace);
-          if (!acknowledged && this.started.has(worker))
+          const verified = acknowledged || !this.started.has(worker);
+          if (!verified)
             this.unverified ??= new Error(
               'The status worker ended before confirming that its adb and simctl children exited.',
             );
-          resolve();
+          resolve(verified);
         });
         worker.postMessage('stop');
       }
     }).finally(() => this.stopping.delete(stopped));
     this.stopping.add(stopped);
+    return stopped;
+  }
+
+  private scheduleRestart(): void {
+    if (this.restart || this.worker || this.unverified || !this.held) return;
+    this.restart = setTimeout(() => {
+      this.restart = null;
+      if (this.held) this.start();
+    }, this.delay);
+    this.restart.unref();
+    this.delay = Math.min(this.delay * 2, RESTART_MAX_MS);
   }
 
   private ended(worker: Worker | MessagePort, message: string): void {
@@ -212,11 +254,6 @@ export class StatusFeed {
     this.listeners.clear();
     for (const listener of listeners) listener.failed(message);
     if (!this.held) return;
-    this.restart = setTimeout(() => {
-      this.restart = null;
-      if (this.held) this.start();
-    }, this.delay);
-    this.restart.unref();
-    this.delay = Math.min(this.delay * 2, RESTART_MAX_MS);
+    this.scheduleRestart();
   }
 }

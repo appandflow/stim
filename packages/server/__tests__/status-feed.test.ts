@@ -69,11 +69,13 @@ it('closes a wedged spawned MessagePort after portStopGraceMs instead of hanging
   expect(closed).toBe(true);
 });
 
-it('fails waiting subscribers and restarts a held worker that stalls before its first payload', async () => {
+it('fails waiting subscribers, stops the stalled worker, and restarts a held worker after verified stop', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
     const ports: MessagePort[] = [];
+    let firstStopReceived = false;
+    let firstClosed = false;
     const feed = new StatusFeed({
       worker: 'unused',
       env: {},
@@ -86,9 +88,13 @@ it('fails waiting subscribers and restarts a held worker that stalls before its 
         if (ports.length === 1) {
           port.on('message', (message) => {
             if (message === 'stop') {
+              firstStopReceived = true;
               port.postMessage({ stopped: true });
               port.close();
             }
+          });
+          port.on('close', () => {
+            firstClosed = true;
           });
         } else {
           port.postMessage({ line: JSON.stringify({ environments: [] }) });
@@ -111,16 +117,124 @@ it('fails waiting subscribers and restarts a held worker that stalls before its 
     expect(ports).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(1);
+    await new Promise((resolve) => setImmediate(resolve));
     expect(failed).toHaveBeenCalledWith('the status worker did not report in time');
     expect(item).not.toHaveBeenCalled();
+    expect(firstStopReceived).toBe(true);
+    expect(firstClosed).toBe(true);
+    expect(ports).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(1_000);
+    await new Promise((resolve) => setImmediate(resolve));
     expect(ports).toHaveLength(2);
     const recovered = vi.fn<(payload: JsonObject, text: string) => void>();
     feed.subscribe({ item: recovered, failed });
     expect(recovered).toHaveBeenCalledWith({ environments: [] }, '{"environments":[]}');
 
     await feed.close();
+  } finally {
+    stderr.mockRestore();
+  }
+});
+
+it('does not accumulate replacement workers when a startup-stalled spawned worker never acknowledges stop', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  try {
+    const ports: MessagePort[] = [];
+    let stopReceived = false;
+    const feed = new StatusFeed({
+      worker: 'unused',
+      env: {},
+      cwd: '/',
+      startupTimeoutMs: 30_000,
+      portStopGraceMs: 5_000,
+      spawn: ({ port }: { port: MessagePort }) => {
+        ports.push(port);
+        port.postMessage({ started: true });
+        port.on('message', (message) => {
+          if (message === 'stop') stopReceived = true;
+        });
+      },
+    });
+    const failed = vi.fn<(message: string) => void>();
+    const item = vi.fn<(payload: JsonObject, text: string) => void>();
+    feed.hold();
+    feed.subscribe({ item, failed });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(failed).toHaveBeenCalledWith('the status worker did not report in time');
+    expect(stopReceived).toBe(true);
+    expect(ports).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(ports).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ports).toHaveLength(1);
+
+    const laterFailed = vi.fn<(message: string) => void>();
+    feed.subscribe({ item, failed: laterFailed });
+    expect(laterFailed).toHaveBeenCalledWith(
+      'The status worker ended before confirming that its adb and simctl children exited.',
+    );
+    expect(ports).toHaveLength(1);
+
+    await expect(feed.close()).rejects.toThrow(
+      'The status worker ended before confirming that its adb and simctl children exited.',
+    );
+  } finally {
+    stderr.mockRestore();
+  }
+});
+
+it('waits for the timed-out worker stop when a failed listener calls close()', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  try {
+    const feed = new StatusFeed({
+      worker: 'unused',
+      env: {},
+      cwd: '/',
+      startupTimeoutMs: 30_000,
+      portStopGraceMs: 5_000,
+      spawn: ({ port }: { port: MessagePort }) => {
+        port.postMessage({ started: true });
+      },
+    });
+    let closeOutcome: Promise<string | null> | null = null;
+    feed.subscribe({
+      item: vi.fn<(payload: JsonObject, text: string) => void>(),
+      failed: () => {
+        closeOutcome = feed.close().then(
+          () => null,
+          (error: Error) => error.message,
+        );
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    if (!closeOutcome) throw new Error('expected failed listener to call close()');
+    const pendingClose: Promise<string | null> = closeOutcome;
+    let settled = false;
+    void pendingClose.then(() => {
+      settled = true;
+      return undefined;
+    });
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pendingClose).toBe(
+      'The status worker ended before confirming that its adb and simctl children exited.',
+    );
   } finally {
     stderr.mockRestore();
   }
@@ -150,6 +264,9 @@ it('clears the startup watchdog once the first valid payload arrives', async () 
   const item = vi.fn<(payload: JsonObject, text: string) => void>();
   feed.hold();
   feed.subscribe({ item, failed });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(item).toHaveBeenCalledTimes(1);
 
   await vi.advanceTimersByTimeAsync(60_000);
   expect(item).toHaveBeenCalledTimes(1);
