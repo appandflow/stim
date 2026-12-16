@@ -119,6 +119,9 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
         refusal: { code: 'STIM_BAD_ARG' },
       });
     }
+    expect(planAgentDevice([macosHosted], ['batch', '--steps-file', '/tmp/steps.json'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG' },
+    });
 
     const steps = JSON.stringify([{ command: 'snapshot', input: { interactiveOnly: true } }, { command: 'close' }]);
     const batch = unwrap(planAgentDevice([macosOwned], ['batch', '--steps', steps]));
