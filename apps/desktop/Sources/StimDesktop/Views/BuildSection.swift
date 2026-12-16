@@ -181,7 +181,8 @@ struct BuildSection: View {
       }
       OffloadFallbackLine(build: last)
       if let diagnostics = last.diagnostics, !diagnostics.isEmpty {
-        BuildDiagnosticsView(diagnostics: diagnostics, workspace: env.path).disabled(!access.isLocal)
+        BuildDiagnosticsView(diagnostics: diagnostics, workspace: env.path, color: Palette.error)
+          .disabled(!access.isLocal)
       }
     } else {
       InlineEmpty("No build recorded")
@@ -363,11 +364,13 @@ struct OffloadFallbackLine: View {
 struct BuildDiagnosticsView: View {
   var diagnostics: [BuildDiagnostic]
   var workspace: String
+  var color: Color
   @State private var expanded: Bool
 
-  init(diagnostics: [BuildDiagnostic], workspace: String, initiallyExpanded: Bool = false) {
+  init(diagnostics: [BuildDiagnostic], workspace: String, color: Color, initiallyExpanded: Bool = false) {
     self.diagnostics = diagnostics
     self.workspace = workspace
+    self.color = color
     _expanded = State(initialValue: initiallyExpanded)
   }
 
@@ -376,7 +379,8 @@ struct BuildDiagnosticsView: View {
       ForEach(Array((expanded ? diagnostics : Array(diagnostics.prefix(1))).enumerated()), id: \.offset) { _, diagnostic in
         Text(diagnostic.text(workspace: workspace))
           .font(.stim(.caption, mono: true))
-          .foregroundStyle(Palette.error)
+          .foregroundStyle(color)
+          .lineSpacing(2)
           .fixedSize(horizontal: false, vertical: true)
           .textSelection(.enabled)
       }

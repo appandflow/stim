@@ -18,7 +18,7 @@ struct BuildsView: View {
     let choices = BuildLedger.choices(history.items)
     ScrollView {
       VStack(alignment: .leading, spacing: Space.xxl) {
-        header(choices)
+        header(choices, days: days)
         if let status { RunningBuildsSection(store: status, open: openWorkspace) }
         if let error = history.error, history.items.isEmpty {
           VStack(alignment: .leading, spacing: Space.sm) {
@@ -53,15 +53,19 @@ struct BuildsView: View {
     .onChange(of: filter) { _, _ in visibleCount = 50 }
   }
 
-  private func header(_ choices: BuildLedger.Choices) -> some View {
-    ViewThatFits(in: .horizontal) {
+  private func header(_ choices: BuildLedger.Choices, days: [(day: Date, items: [LedgerBuild])]) -> some View {
+    let builds = days.flatMap(\.items)
+    let failures = builds.filter { $0.outcome == .failed }.count
+    let detail = history.loaded && history.error == nil ? "\(countLabel(builds.count, "build")) \u{00B7} \(failures) failed" : nil
+    let title = PageHeading(title: "Builds", detail: detail)
+    return ViewThatFits(in: .horizontal) {
       HStack(spacing: Space.md) {
-        Text("Builds").font(.stim(.title)).fixedSize()
+        title.fixedSize()
         Spacer()
         filters(choices)
       }
       VStack(alignment: .leading, spacing: Space.lg) {
-        Text("Builds").font(.stim(.title)).fixedSize()
+        title.fixedSize()
         FlowLayout(spacing: Space.md) { filters(choices) }
       }
     }
@@ -174,7 +178,8 @@ struct LedgerBuildRow: View {
           Image(systemName: symbol)
             .iconFont(IconSize.row, weight: .semibold)
             .foregroundStyle(tint)
-            .frame(width: 20)
+            .frame(width: 32, height: 32)
+            .background(tint.opacity(0.09), in: Circle())
             .help(item.outcome.title)
           VStack(alignment: .leading, spacing: Space.xxs) {
             Text("\(item.projectName) \u{00B7} \(item.platformTitle)").textStyle(.callout, weight: .semibold).lineLimit(1)
@@ -182,7 +187,7 @@ struct LedgerBuildRow: View {
           }
           Spacer(minLength: Space.md)
           VStack(alignment: .trailing, spacing: Space.xxs) {
-            Text(item.durationText).textStyle(.callout).monospacedDigit()
+            Text(item.durationText).textStyle(.body, weight: .medium).monospacedDigit()
             Text(item.date.formatted(date: .omitted, time: .shortened)).textStyle(.caption).foregroundStyle(Palette.tertiary)
           }
           .fixedSize()
@@ -232,8 +237,14 @@ struct LedgerBuildDetail: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xl) {
-      if let failure = item.failure { failureBlock(failure) }
+      if let failure = item.failure {
+        failureBlock(failure)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(Space.lg)
+          .background(Palette.error.opacity(0.065), in: RoundedRectangle(cornerRadius: Radius.control))
+      }
       timeline
+      Divider()
       facts
     }
     .frame(maxWidth: .infinity, alignment: .leading)

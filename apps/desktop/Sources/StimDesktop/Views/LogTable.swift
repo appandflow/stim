@@ -198,7 +198,7 @@ final class CopyingTableView: NSTableView {
 
 final class LogRowView: NSView {
   static let lineHeight: CGFloat = 15
-  static let inset: CGFloat = 2
+  static let inset: CGFloat = 3
 
   static func height(lines: Int) -> CGFloat { CGFloat(lines) * lineHeight + 2 * inset }
 
@@ -214,6 +214,13 @@ final class LogRowView: NSView {
   override func accessibilityLabel() -> String? { row.map(LogRowText.accessibilityLabel) }
 
   override func draw(_ dirtyRect: NSRect) {
+    if let level = row?.entry.lead.level, level >= .warn {
+      let color = NSColor(LogRowText.color(level))
+      color.withAlphaComponent(0.075).setFill()
+      bounds.fill()
+      color.setFill()
+      NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+    }
     for (i, column) in columns.enumerated() {
       let end = i + 1 < columns.count ? columns[i + 1].x : indent
       let rect = NSRect(x: column.x, y: Self.inset, width: max(0, end - column.x - 2), height: Self.lineHeight)
