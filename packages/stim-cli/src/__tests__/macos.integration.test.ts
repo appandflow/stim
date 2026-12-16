@@ -1121,7 +1121,8 @@ describe('macOS build placement and promotion', () => {
         const hint = stderr.find((line) => line.includes('stim agent-device open'));
         expect(hint).toContain('AGENT_DEVICE_MACOS_APP_BACKEND=native');
         expect(hint).toContain(`AGENT_DEVICE_STATE_DIR='${payload.agentDevice.stateDir}'`);
-        expect(hint).toContain(`stim agent-device open '${payload.bundleId}' (sets`);
+        expect(hint).toContain(`stim agent-device open '${payload.bundleId}'`);
+        expect(hint).not.toContain('--foreground');
         expect(stderr.join('\n')).toContain(
           'iOS and Android devices only; macOS apps use stim agent-device (stim guide macos)',
         );
