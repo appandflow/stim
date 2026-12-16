@@ -52,7 +52,7 @@ function unwrap<T extends object>(value: T | { refusal: { code: string; message:
 }
 
 describe('planAgentDevice + localAgentDeviceArgs', () => {
-  test('plans local macOS app commands with --platform macos --surface app and isolated bundleId scoping', () => {
+  test('plans local macOS commands with --platform macos, --surface app only on open, and isolated bundleId scoping', () => {
     const bareOpen = unwrap(planAgentDevice([macosOwned], ['open']));
     expect(bareOpen.device).toEqual(macosOwned);
     expect(bareOpen.command).toBe('open');
@@ -64,6 +64,12 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
 
     const matchingOpen = unwrap(planAgentDevice([macosOwned], ['open', 'dev.stim.fixture.abc123', '--surface', 'app']));
     expect(matchingOpen.args).toEqual(['open', 'dev.stim.fixture.abc123']);
+
+    const snapshot = unwrap(planAgentDevice([macosOwned], ['snapshot', '-i', '--surface', 'app']));
+    expect(localAgentDeviceArgs(snapshot, 'ws-1', '/tmp/eas-remote.json')).toEqual({
+      args: ['snapshot', '-i', '--platform', 'macos', '--session', 'ws-1'],
+      session: 'ws-1',
+    });
 
     expect(planAgentDevice([macosOwned], ['open', 'com.apple.Finder'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('dev.stim.fixture.abc123') },
@@ -279,6 +285,10 @@ describe('planHostedAgentDevice', () => {
       '--session',
       'stim-hosted',
     ]);
+
+    expect(
+      unwrap(planHostedAgentDevice(macosTarget, ['click', '@e3', '--surface', 'app'], { artifactPath })).args,
+    ).toEqual(['click', '@e3', '--platform', 'macos', '--session', 'stim-hosted']);
 
     expect(planHostedAgentDevice(macosTarget, ['open', 'com.apple.TextEdit'], { artifactPath })).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG' },

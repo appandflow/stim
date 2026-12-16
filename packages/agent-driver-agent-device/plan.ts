@@ -961,7 +961,13 @@ export function localAgentDeviceArgs(
       );
     }
     return {
-      args: [...plan.args, '--platform', 'macos', '--surface', 'app', ...(sessionless ? [] : ['--session', name])],
+      args: [
+        ...plan.args,
+        '--platform',
+        'macos',
+        ...(plan.command === 'open' ? ['--surface', 'app'] : []),
+        ...(sessionless ? [] : ['--session', name]),
+      ],
       session: sessionless ? null : name,
     };
   }
@@ -1840,7 +1846,13 @@ export function planHostedAgentDevice(
             target.serial,
             ...(sessionless ? [] : ['--session', sessionName]),
           ]
-        : [...execArgs, '--platform', 'macos', '--surface', 'app', ...(sessionless ? [] : ['--session', sessionName])];
+        : [
+            ...execArgs,
+            '--platform',
+            'macos',
+            ...(command === 'open' ? ['--surface', 'app'] : []),
+            ...(sessionless ? [] : ['--session', sessionName]),
+          ];
 
   const second = posArgs[0];
   return {
