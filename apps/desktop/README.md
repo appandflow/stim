@@ -445,7 +445,7 @@ It holds the workspace's details, in this order:
 - **Build**: one card per platform. While a build runs, its card shows the
   phase or build tool step with counts, elapsed time over the estimate, a phase
   bar, the remote host, the wait holder, compile output and the cache miss summary.
-  Otherwise it separates **Last Build**, with compiler errors, from **Next Build**,
+  Otherwise it separates **Last build**, with compiler errors, from **Next build**,
   predicted by stimd's next-build read. Plans check automatically while
   visible, reusing a completed build or check for 60 seconds and skipping running
   builds; there is no manual Check button. **Run** starts the app. The next-build prediction keeps **Cache miss details**.
@@ -476,7 +476,7 @@ It holds the workspace's details, in this order:
 - **Metro**: Metro's port with a health dot, the bundle line from `metro.bundle`
   ("Bundling · 62%", "Bundled in 1.8s · 12s ago", "Bundle failed") and
   **Show Logs**, preselected to Metro output.
-- **App / native logs**: **Show Logs** opens app runtime and device output.
+- **App logs**: **Show Logs** opens app runtime and device output.
   All log shortcuts use the same viewer; its filters remain editable.
 - **Agents**: the coding-agent sessions associated with the workspace, from
   `agents` and `endedAgents`, earliest started first and without times, so the

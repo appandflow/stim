@@ -49,7 +49,7 @@ struct Inspector: View {
         }
         VStack(alignment: .leading, spacing: Space.md) {
           HStack {
-            SectionLabel(title: archive == nil ? "App / native logs" : "Logs")
+            SectionLabel(title: archive == nil ? "App logs" : "Logs")
             Spacer(minLength: Space.sm)
             if archive?.logsExpired != true {
               Button("Show Logs") {
@@ -57,7 +57,7 @@ struct Inspector: View {
                 if archive == nil { query.sources = [.client, .device] }
                 openLogs(query)
               }
-              .buttonStyle(.stim()).fixedSize()
+              .buttonStyle(.stim(.plain)).fixedSize()
               .disabled(!access.isLocal)
               .help(access.unavailableReason ?? "")
             }
@@ -106,7 +106,7 @@ struct Inspector: View {
         }
       }
       .font(.stim(.callout))
-      .padding(Space.xxl)
+      .padding(Space.xl)
     }
   }
 
@@ -224,7 +224,10 @@ struct ResourcesSection: View {
       VStack(alignment: .leading, spacing: Space.xs) {
         Label(title, systemImage: icon).foregroundStyle(Palette.secondary)
         Text(value).font(.stim(.headline)).monospacedDigit()
-        Sparkline(values: values, minimumPeak: minimumPeak).frame(height: 24)
+          .lineLimit(1).minimumScaleFactor(0.8)
+        if values.count > 1 {
+          Sparkline(values: values, minimumPeak: minimumPeak).frame(height: 28)
+        }
       }
       .padding(Space.md)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -332,41 +335,41 @@ struct MetroLogsSection: View {
   @Environment(\.workspaceAccess) private var access
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.md) {
+    VStack(alignment: .leading, spacing: showsHeading ? Space.md : 0) {
       if showsHeading {
         HStack {
           SectionLabel(title: "Metro")
           Spacer(minLength: Space.sm)
           Button("Show Logs", action: openLogs)
-            .buttonStyle(.stim())
+            .buttonStyle(.stim(.plain))
             .fixedSize()
             .disabled(!access.isLocal)
             .help(access.unavailableReason ?? "Open Metro logs in the workspace log viewer")
         }
       }
       if let metro = env.metro, let health = env.metroHealth {
-        HStack(spacing: Space.sm) {
-          StatusDot(
-            color: health == .healthy ? Palette.success : health == .unhealthy ? Palette.error : Palette.tertiary,
-            filled: health != .stopped)
-          VStack(alignment: .leading, spacing: Space.xxs) {
+        HStack(spacing: Space.md) {
+          VStack(alignment: .leading, spacing: Space.xs) {
             if let appLabel {
               Text(appLabel).font(.stim(.callout, weight: .semibold))
-                .lineLimit(1).truncationMode(.middle).help(appLabel)
+                .lineLimit(2).truncationMode(.middle).help(appLabel)
             }
             HStack(spacing: Space.sm) {
-              if appLabel == nil { Text("Metro").font(.stim(.callout, weight: .semibold)) }
-              Text(":\(String(metro.port))").foregroundStyle(Palette.secondary).monospacedDigit()
-              Text(health.rawValue).foregroundStyle(Palette.tertiary)
-            }
-            .fixedSize()
+              StatusDot(
+                color: health == .healthy ? Palette.success : health == .unhealthy ? Palette.error : Palette.tertiary,
+                filled: health != .stopped)
+              Text(":\(String(metro.port))").font(.stim(.callout, mono: true)).fixedSize()
+              Text(health.rawValue).foregroundStyle(Palette.secondary)
+            }.fixedSize()
           }
+          Spacer(minLength: 0)
           if !showsHeading {
-            Spacer(minLength: Space.sm)
-            Button("Show Logs", action: openLogs).buttonStyle(.stim()).fixedSize()
+            Button("Show Logs", action: openLogs).buttonStyle(.stim(.plain)).fixedSize()
               .disabled(!access.isLocal).help(access.unavailableReason ?? "")
           }
         }
+        .padding(Space.lg)
+        .background(showsHeading ? Palette.groupedRow : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
         .help(env.supervisor.map { "\($0.mode ?? "supervisor") \u{00B7} \(health.rawValue)" } ?? "Metro \(health.rawValue)")
       } else {
         InlineEmpty("No dev server")
@@ -378,6 +381,7 @@ struct MetroLogsSection: View {
               bundle.tone == .error ? Palette.error : bundle.tone == .tertiary ? Palette.tertiary : Palette.secondary
             )
             .lineLimit(2)
+            .padding([.horizontal, .bottom], showsHeading ? 0 : Space.lg)
         }
       }
     }
@@ -426,27 +430,33 @@ struct WorktreeInspector: View {
             if metros.isEmpty {
               InlineEmpty("No dev server")
             } else {
-              ForEach(metros, id: \.0.path) { app, label in
-                MetroLogsSection(
-                  env: app, reportsBundles: reportsBundles, showsHeading: false, appLabel: label,
-                  openLogs: {
-                    var query = LogQuery()
-                    query.sources = [.metro]
-                    openLogs(app, query)
-                  })
+              Card(clipsContent: false) {
+                VStack(spacing: 0) {
+                  ForEach(Array(metros.enumerated()), id: \.element.0.path) { index, entry in
+                    if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) }
+                    let (app, label) = entry
+                    MetroLogsSection(
+                      env: app, reportsBundles: reportsBundles, showsHeading: false, appLabel: label,
+                      openLogs: {
+                        var query = LogQuery()
+                        query.sources = [.metro]
+                        openLogs(app, query)
+                      })
+                  }
+                }
               }
             }
           }
         }
         VStack(alignment: .leading, spacing: Space.md) {
           HStack {
-            SectionLabel(title: "App / native logs")
+            SectionLabel(title: "App logs")
             Spacer(minLength: Space.sm)
             Button("Show Logs") {
               var query = LogQuery()
               query.sources = [.client, .device]
               openLogs(nil, query)
-            }.buttonStyle(.stim()).fixedSize()
+            }.buttonStyle(.stim(.plain)).fixedSize()
           }
           Text("App runtime and device output").foregroundStyle(Palette.secondary)
         }
@@ -482,7 +492,7 @@ struct WorktreeInspector: View {
           }
         }
       }
-      .font(.stim(.callout)).padding(Space.xxl)
+      .font(.stim(.callout)).padding(Space.xl)
     }
   }
 
@@ -506,9 +516,13 @@ struct WorkspaceWorkSection: View {
       VStack(alignment: .leading, spacing: Space.md) {
         SectionLabel(title: "Work")
         if let worktree = env.worktree {
-          GitPopover(
-            worktree: worktree, reviewChanges: {}, readOnly: true,
-            branchFallback: archive?.workspace.names.title ?? "Detached HEAD")
+          Card(border: nil, clipsContent: false) {
+            GitPopover(
+              worktree: worktree, reviewChanges: {}, readOnly: true,
+              branchFallback: archive?.workspace.names.title ?? "Detached HEAD"
+            )
+            .padding(Space.lg).frame(maxWidth: .infinity, alignment: .leading)
+          }
           if merged ?? (worktree.git?.mergedInto != nil || worktree.merged == true), worktree.pullRequest?.state != "merged" {
             Pill("Merged", tone: .success)
           }

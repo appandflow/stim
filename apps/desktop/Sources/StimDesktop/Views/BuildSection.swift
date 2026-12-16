@@ -81,18 +81,18 @@ struct BuildSection: View {
     let entry = checks.entry(workspace: env.path, platform: platform)
     let building = running.flatMap { $0.platform == platform ? $0 : nil }
     return Card(
-      radius: Radius.control, fill: building == nil ? Palette.surface : Palette.primary.opacity(0.06),
+      radius: Radius.control, fill: building == nil ? Palette.groupedRow : Palette.primary.opacity(0.06),
       border: nil, clipsContent: false
     ) {
-      VStack(alignment: .leading, spacing: Space.lg) {
+      VStack(alignment: .leading, spacing: Space.md) {
         HStack(spacing: Space.sm) {
-          PlatformGlyph(platform: platform, size: 12, color: building == nil ? Palette.text : Palette.primary)
+          PlatformGlyph(platform: platform, size: 15, color: building == nil ? Palette.text : Palette.primary)
           Text(building == nil ? platformName(platform) : "Building \(platformName(platform))")
             .font(.stim(.callout, weight: .semibold))
             .lineLimit(1)
           Spacer()
           Button("Details") { openBuild(BuildSheetSelection(workspace: env.path, platform: platform)) }
-            .buttonStyle(.stim())
+            .buttonStyle(.stim(.plain))
             .fixedSize()
             .disabled(!access.isLocal)
             .help(access.unavailableReason ?? "Open build details")
@@ -107,13 +107,13 @@ struct BuildSection: View {
           RunningBuildDetail(env: env, build: building).disabled(!access.isLocal)
         } else {
           VStack(alignment: .leading, spacing: Space.sm) {
-            Text("Last Build").font(.stim(.footnote, weight: .semibold)).foregroundStyle(Palette.secondary)
+            Text("Last build").font(.stim(.caption, weight: .medium)).foregroundStyle(Palette.secondary)
             lastBuild(platform)
           }
           if !inert {
             Divider().overlay(Palette.border)
             VStack(alignment: .leading, spacing: Space.sm) {
-              Text("Next Build").font(.stim(.footnote, weight: .semibold)).foregroundStyle(Palette.secondary)
+              Text("Next build").font(.stim(.caption, weight: .medium)).foregroundStyle(Palette.secondary)
               if running != nil {
                 Text("Checked after the running build").foregroundStyle(Palette.tertiary)
               } else {
