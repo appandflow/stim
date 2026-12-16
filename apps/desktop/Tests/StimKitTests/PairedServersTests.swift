@@ -383,4 +383,74 @@ private let code =
     entry.kind = .pairing(pairing(10, capabilities: ["read"]))
     #expect(entry.status.title == "floco no longer knows this machine")
   }
+
+  @Test func sidebarLineExplainsMissingOrErroredInitialPayloadInsteadOfLeavingBlankSpace() {
+    let open = PairedServers.Entry(id: "x", kind: .pairing(pairing(11)), connection: .open)
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: false, delivering: false, hasError: false, offlineLine: nil)
+        == PairedSidebarLine(text: "Loading workspaces\u{2026}", tone: .tertiary))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: false, delivering: false, hasError: true, offlineLine: nil)
+        == PairedSidebarLine(text: "Status unavailable", tone: .warning))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: false, delivering: false, hasError: false, canRead: false, offlineLine: nil)
+        == PairedSidebarLine(text: "No read access", tone: .warning))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: true, delivering: false, hasError: false, canRead: false, offlineLine: nil)
+        == PairedSidebarLine(text: "No read access", tone: .warning))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: true, delivering: true, hasError: false, offlineLine: nil) == nil)
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: open, hasPayload: true, delivering: false, hasError: false, offlineLine: nil)
+        == PairedSidebarLine(text: "Not updating", tone: .tertiary))
+    let offline = PairedServers.Entry(
+      id: "x", kind: .pairing(pairing(11)), connection: .offline(reason: "timeout", retryIn: 5, hadOpened: true))
+    #expect(
+      PairedServerWording.sidebarLine(
+        entry: offline, hasPayload: true, delivering: false, hasError: false, offlineLine: "Offline since 11:40")
+        == PairedSidebarLine(text: "Offline \u{00B7} retrying in 5 s \u{00B7} Offline since 11:40", tone: .warning))
+  }
+
+  @Test func sidebarEmptyDistinguishesEmptyHiddenAndFilteredPairedWorkspaces() throws {
+    let active = try JSONDecoder().decode(
+      Workspace.self, from: Data(#"{"path":"/remote/app/active","live":true,"warnings":[]}"#.utf8))
+    let idle = try JSONDecoder().decode(
+      Workspace.self, from: Data(#"{"path":"/remote/app/idle","live":false,"warnings":[]}"#.utf8))
+
+    var activeOnly = SidebarOptions()
+    activeOnly.statuses = [.live]
+    #expect(PairedServerWording.sidebarEmpty(environments: [], options: activeOnly, hidden: []) == "No workspaces")
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [idle], options: activeOnly, hidden: []) == "No active workspaces")
+
+    let hiddenActive: Set<String> = [active.path]
+    #expect(pairedSidebarTrees(environments: [active, idle], options: activeOnly, hidden: hiddenActive).isEmpty)
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [active, idle], options: activeOnly, hidden: hiddenActive)
+        == "Hidden \u{00B7} select Hidden to show")
+
+    var ungroupedEmptyProjects = activeOnly
+    ungroupedEmptyProjects.grouping = .none
+    ungroupedEmptyProjects.showsEmptyProjects = true
+    let ungroupedTrees = pairedSidebarTrees(environments: [idle], options: ungroupedEmptyProjects, hidden: [])
+    #expect(!ungroupedTrees.isEmpty)
+    #expect(!ungroupedTrees.contains { !$0.entries.isEmpty })
+
+    var noneSelected = SidebarOptions()
+    noneSelected.statuses = []
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [active], options: noneSelected, hidden: hiddenActive)
+        == "No status selected")
+    var archivedAndNotSetUp = SidebarOptions()
+    archivedAndNotSetUp.statuses = [.archived, .notSetUp]
+    #expect(
+      PairedServerWording.sidebarEmpty(environments: [idle], options: archivedAndNotSetUp, hidden: [])
+        == "No matching workspaces")
+  }
 }
