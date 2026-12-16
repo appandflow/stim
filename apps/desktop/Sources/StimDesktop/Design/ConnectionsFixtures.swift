@@ -102,10 +102,11 @@
         connection: .refused(ServerError(code: "desktop-api-older", message: "")))
       let status = statuses.first { $0.machine == "mini" }
       return MachineDetailPage(
-        entry: "mini", detail: MachineDetail(MachineDetail.Input(entry: "mini", status: status)), status: status,
+        entry: "mini", name: machineName("mini", pairedName: "Office Mini"), stimName: "Office Mini",
+        detail: MachineDetail(MachineDetail.Input(entry: "mini", status: status)), status: status,
         pairing: refused, capabilities: ["iOS"], working: false, canAsk: true, hosted: [], builds: [],
         buildsNote: "No recorded build ran on this machine yet.", ask: {}, startUpdate: {},
-        stopHosted: { _ in }, remove: {}, showsToggles: false, toggles: EmptyView()
+        stopHosted: { _ in }, rename: { _ in }, remove: {}, showsToggles: false, toggles: EmptyView()
       )
       .frame(width: 780, height: height)
       .background(Palette.background)
@@ -152,7 +153,8 @@
       return BuildMachinesContent(
         entries: entries, statuses: statuses,
         connections: Connections.outgoing(
-          entries: entries, statuses: statuses, hosts: hosts, listing: listing, paired: paired),
+          entries: entries, statuses: statuses, hosts: hosts, listing: listing, paired: paired,
+          names: ["mini": "Office Mini"]),
         updates: [:], refreshing: false, tailscaleRunning: true, canAsk: true, addDisabled: false,
         updatesAutomatically: .constant(false), add: {}, ask: { _ in }, update: { _ in }, remove: { _ in },
         poolDisabled: ["build": [], "device": []], thisMachineName: "MacBook Pro", notices: EmptyView())

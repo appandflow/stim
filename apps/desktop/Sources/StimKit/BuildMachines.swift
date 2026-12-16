@@ -613,6 +613,26 @@ public func isSameMachine(_ entry: String, _ other: String) -> Bool {
   return name.split(separator: ".").first == otherName.split(separator: ".").first
 }
 
+/// `remote.machineNames`, the names a person gave `remote.machines` entries, and its edits as the JSON text
+/// `stim settings set` takes.
+public enum MachineNames {
+  /// The longest name the setting accepts, in characters.
+  public static let maxLength = 64
+
+  public static func read(_ value: JSONValue?) -> [String: String] {
+    guard case .object(let values)? = value else { return [:] }
+    return values.compactMapValues(\.string)
+  }
+
+  /// The setting with `entry` named `name`, trimmed, or unnamed when `name` is blank; nil unsets the setting.
+  public static func renaming(_ entry: String, to name: String, in names: [String: String]) -> String? {
+    var names = names
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    names[entry] = trimmed.isEmpty ? nil : trimmed
+    return names.isEmpty ? nil : JSONValue.object(names.mapValues(JSONValue.string)).json
+  }
+}
+
 /// `remote.machines` edits, as the JSON text `stim settings set` takes.
 public enum OffloadMachines {
   /// The name part of an entry, without its port.

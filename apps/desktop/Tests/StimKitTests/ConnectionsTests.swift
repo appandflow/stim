@@ -123,4 +123,22 @@ struct ConnectionsTests {
       #expect(rows.map(\.entry) == ["mini", nil])
     }
   }
+
+  @Test func aStimNameReplacesTheReportedNameAndClearingItRestoresIt() throws {
+    let mini = pairing(7, name: "janics-mac-mini-2", capabilities: ["read"], deviceID: nil)
+    let listing = try JSONDecoder().decode(
+      RemoteMachineListing.self,
+      from: Data(#"{"machines":[{"machine":"mini.tail1.ts.net","serverKeyFingerprint":"\#(mini.id)","revoke":[]}]}"#.utf8))
+    let name = { (names: [String: String]) in
+      Connections.outgoing(
+        entries: ["mini.tail1.ts.net"], statuses: nil, hosts: nil, listing: listing, paired: [mini], names: names
+      ).first?.name
+    }
+    #expect(name([:]) == "janics-mac-mini-2 (mini.tail1.ts.net)")
+    let named = try #require(MachineNames.renaming("mini.tail1.ts.net", to: "  Office Mini ", in: ["studio": "Studio"]))
+    let names = MachineNames.read(try JSONDecoder().decode(JSONValue.self, from: Data(named.utf8)))
+    #expect(names == ["mini.tail1.ts.net": "Office Mini", "studio": "Studio"])
+    #expect(name(names) == "Office Mini (mini.tail1.ts.net)")
+    #expect(MachineNames.renaming("studio", to: " ", in: ["studio": "Studio"]) == nil)
+  }
 }

@@ -283,6 +283,25 @@ final class BuildMachinesModel {
     return ["build": build, "device": device]
   }
 
+  /// The `remote.machineNames` names by entry.
+  var names: [String: String] { MachineNames.read(settings.entry("remote.machineNames")?.value) }
+
+  /// Whether this stim has `remote.machineNames`, so a machine can be renamed.
+  var canRename: Bool { settings.entry("remote.machineNames") != nil }
+
+  func rename(_ entry: String, to name: String) async {
+    guard !isBusy, canRename else { return }
+    working = entry
+    defer { working = nil }
+    let value = MachineNames.renaming(entry, to: name, in: names)
+    switch await settings.write("remote.machineNames", value: value, scope: .machine, cwd: NSHomeDirectory()) {
+    case .success(.written): writeFailure = nil
+    case .success(.refused(let refusal)):
+      writeFailure = [refusal.message, refusal.remedy].compactMap { $0 }.joined(separator: " ")
+    case .failure(let error): writeFailure = error.localizedDescription
+    }
+  }
+
   func setPool(_ role: String, machine: String, enabled: Bool) async {
     guard !isBusy, let disabled = poolDisabled?[role] else { return }
     working = machine

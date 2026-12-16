@@ -128,10 +128,11 @@ public enum Connections {
   }
 
   /// The `remote.machines` entries in placement order, each with the pairing that pinned the same server key, then
-  /// the pairings no entry shares. `statuses` and `hosts` are doctor's, which win over the listing's states.
+  /// the pairings no entry shares. `statuses` and `hosts` are doctor's, which win over the listing's states. An
+  /// entry's `remote.machineNames` name in `names` replaces the name its pairing reports.
   public static func outgoing(
     entries: [String], statuses: [BuildMachineStatus]?, hosts: [BuildMachineStatus]?,
-    listing: RemoteMachineListing?, paired: [PairedServers.Entry]
+    listing: RemoteMachineListing?, paired: [PairedServers.Entry], names: [String: String] = [:]
   ) -> [OutgoingConnection] {
     var unmatched = paired
     var rows: [OutgoingConnection] = entries.map { entry in
@@ -153,7 +154,7 @@ public enum Connections {
       }
       if let command = pairing.flatMap(revokeCommand), !commands.contains(command) { commands.append(command) }
       return OutgoingConnection(
-        name: machineName(entry, pairedName: pairing?.pairing?.name), entry: entry, pairing: pairing,
+        name: machineName(entry, pairedName: names[entry] ?? pairing?.pairing?.name), entry: entry, pairing: pairing,
         access: ConnectionAccess.ordered(access), revokeCommands: commands)
     }
     rows += unmatched.map { entry in

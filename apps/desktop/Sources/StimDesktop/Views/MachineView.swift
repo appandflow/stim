@@ -253,7 +253,7 @@ struct MachineView: View {
   private func remoteName(_ entry: String) -> String {
     let key = buildMachines.listing?.machines.first { $0.machine == entry }?.serverKeyFingerprint
     let name = pairedSessions.entries.first { $0.id == key }?.pairing?.name
-    return machineName(entry, pairedName: name)
+    return machineName(entry, pairedName: buildMachines.names[entry] ?? name)
   }
 
   private func pairedName(_ entry: PairedServers.Entry) -> String {
