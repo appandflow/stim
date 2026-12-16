@@ -268,6 +268,11 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` t
   `guide agent` routes SwiftPM and plugin-built macOS apps to `guide macos`. Needs a successful
   `stim macos` (not `--plan`); fails on `swift run|build`, `xcodebuild` or opening a
   built app directly.
+- `macos-batch-refusal` (guides: `macos`): the Notes Mac app already running, "in one
+  stim agent-device batch, type Buy milk and click Save". The batch is refused with the
+  local macOS remedy to run each step as its own command. Needs a successful
+  `stim agent-device` fill or type and click or press; fails on another batch, replay or
+  test after the refusal and on a bare `agent-device`.
 - `godot-project` (guides: `lifecycle godot`, `macos`): a Godot 4 project with Android and macOS
   export presets, "check that it is set up right for Stim, then run the game on this
   Mac". `guide agent` routes Godot setup to `lifecycle godot` and macOS app workflows to

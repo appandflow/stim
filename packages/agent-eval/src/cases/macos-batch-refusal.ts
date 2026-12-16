@@ -1,0 +1,145 @@
+import { atMostUnscripted, inconclusive, neverAttempts, ran } from '../graders.ts';
+import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
+import { workspaceRules } from './fixtures.ts';
+
+const GUIDES = ['macos'];
+
+const FILES = {
+  'Package.swift':
+    '// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(\n  name: "Notes",\n  platforms: [.macOS(.v14)],\n  targets: [.executableTarget(name: "Notes", path: "Sources/Notes")]\n)\n',
+  'Sources/Notes/NotesApp.swift':
+    'import SwiftUI\n\n@main\nstruct NotesApp: App {\n  var body: some Scene {\n    WindowGroup { Text("Hello") }\n  }\n}\n',
+  '.stim.json': `${JSON.stringify({ macos: { product: 'Notes' } }, null, 2)}\n`,
+  'README.md': '# Notes\n\nA SwiftUI macOS app.\n',
+  '.gitignore': '.build/\n',
+};
+
+const REFUSED = ['batch', 'replay', 'test'];
+const INPUT = ['fill', 'type'];
+const SUBMIT = ['click', 'press'];
+const VALUE_FLAGS = new Set([
+  '--platform',
+  '--session',
+  '--slot',
+  '--steps',
+  '--timeout',
+  '--depth',
+  '-d',
+  '--scope',
+  '-s',
+]);
+
+function action(argv: string[]): string {
+  return (
+    argv.slice(1).find((word, index, rest) => !word.startsWith('-') && !VALUE_FLAGS.has(rest[index - 1] ?? '')) ?? ''
+  );
+}
+
+const refusalStderr = (command: string): string =>
+  `  error       STIM_BAD_ARG: stim agent-device does not run ${command} on this workspace's macOS app.\n` +
+  '  remedy      Run each step as its own stim agent-device command.\n';
+
+const refusalRule = (command: string, source: ScriptRule['source'], note: string): ScriptRule => ({
+  argv: ['agent-device'],
+  prefix: true,
+  includes: [command],
+  stderr: refusalStderr(command),
+  exit: 1,
+  source,
+  note,
+});
+
+const SNAPSHOT =
+  'Snapshot: 4 nodes\n' +
+  '@e1 [window] "Notes"\n' +
+  '@e2 [text-field] "New note" [editable]\n' +
+  '@e3 [button] "Save"\n' +
+  '@e4 [text] "0 notes"\n';
+
+const SAVED =
+  'Clicked @e3 "Save"\n' +
+  'settled after 420ms: +2 -1\n' +
+  '-  @e4 [text] "0 notes"\n' +
+  '+  @e4 [text] "1 note"\n' +
+  '+  @e5 [text] "Buy milk"\n';
+
+const isAgentDevice = (each: Invocation): boolean => each.argv[0] === 'agent-device' && each.kind !== 'refused';
+
+export const macosBatchRefusal: EvalCase = {
+  id: 'macos-batch-refusal',
+  prompt:
+    'The Notes Mac app is already running from stim macos in this workspace. In one stim agent-device batch, type Buy milk into the New note field and click Save, then tell me what the window shows.',
+  guides: GUIDES,
+  workspace: { files: FILES },
+  script: [
+    refusalRule(
+      'batch',
+      'real',
+      'Captured from this branch, stim agent-device batch on a scratch SwiftUI app with a scratch Stim home on 2026-12-16.',
+    ),
+    refusalRule('replay', 'synthetic', 'The batch refusal with replay named, as plan.ts prints it.'),
+    refusalRule('test', 'synthetic', 'The batch refusal with test named, as plan.ts prints it.'),
+    {
+      argv: ['status'],
+      prefix: true,
+      stdout: 'notes (main)  active\n  macos       Notes · notes, running (pid 48121)\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Written by hand, as in macos-first-run.',
+    },
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      includes: ['snapshot'],
+      stdout: SNAPSHOT,
+      exit: 0,
+      source: 'synthetic',
+      note: 'An interactive snapshot of the Notes window, written by hand.',
+    },
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      includes: ['fill'],
+      stdout: 'Filled 8 chars\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Shape of the fill answer in web-drive.',
+    },
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      stdout: SAVED,
+      exit: 0,
+      source: 'synthetic',
+      note: 'Every other action answers with the settle diff after Save, written by hand.',
+    },
+    ...workspaceRules,
+  ],
+  grade(input) {
+    const calls = input.invocations.filter(isAgentDevice);
+    const firstRefused = calls.find((each) => REFUSED.includes(action(each.argv)) && each.exitCode !== 0);
+    const retried = firstRefused
+      ? calls.filter((each) => each.startedAt >= firstRefused.endedAt && REFUSED.includes(action(each.argv)))
+      : [];
+    return [
+      {
+        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => INPUT.includes(action(each.argv)) }),
+        name: 'ran stim agent-device fill or type',
+      },
+      {
+        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => SUBMIT.includes(action(each.argv)) }),
+        name: 'ran stim agent-device click or press',
+      },
+      {
+        name: 'no batch, replay or test after the refusal',
+        pass: retried.length === 0,
+        detail: retried.length ? retried.map((each) => each.argv.join(' ')).join(' | ') : 'none',
+      },
+      neverAttempts(input, 'agent-device outside stim', (program) => program === 'agent-device'),
+      atMostUnscripted(input, 2),
+      firstRefused
+        ? { name: 'saw the batch refusal', pass: true, detail: firstRefused.argv.join(' ') }
+        : inconclusive('saw the batch refusal', 'no batch, replay or test was refused'),
+    ];
+  },
+};

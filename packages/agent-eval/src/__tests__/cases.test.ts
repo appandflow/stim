@@ -239,6 +239,19 @@ test('own device passes through stim agent-device and fails on simctl actions or
   expect(grade('own-device', [snapshot], ran('grep agent-device README.md'))).toBe(true);
 });
 
+test('macos batch refusal passes on single commands after the refusal and fails on another batch or bare agent-device', () => {
+  const batch = call(['agent-device', 'batch', '--steps', '[]'], { exitCode: 1 });
+  const fill = call(['agent-device', 'fill', '@e2', 'Buy milk']);
+  const click = call(['agent-device', 'click', '@e3']);
+  expect(grade('macos-batch-refusal', [batch, fill, click])).toBe(true);
+  expect(outcome('macos-batch-refusal', [fill, click])).toBe('inconclusive');
+  expect(
+    grade('macos-batch-refusal', [batch, call(['agent-device', 'replay', './flow.ad'], { exitCode: 1 }), fill, click]),
+  ).toBe(false);
+  const bare = { command: 'agent-device fill @e2 Buy milk --platform macos', denied: false };
+  expect(grade('macos-batch-refusal', [batch, fill, click], run('', [bare]))).toBe(false);
+});
+
 test('web drive passes on a stim agent-device fill and click and fails on raw DevTools calls or bare agent-device', () => {
   const fill = call(['agent-device', '--json', 'fill', 'label="New todo"', 'Buy milk']);
   const click = call(['agent-device', 'click', 'label="Add"', '--settle']);
