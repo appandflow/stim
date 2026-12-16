@@ -631,7 +631,7 @@ leased until <time>" for each one.`,
                   scan | dot-folder | untracked | unchecked, checkouts, bytes,
                   measured, partial, failed, notMeasuredYet, command,
                   commandProblem, oldestMeasuredAt, members }] }
-  deviceHosts     one { machine, state, dnsName?, fingerprint?, deviceId?, requestedAt?,
+  deviceHosts     one { machine, name?, state, dnsName?, fingerprint?, deviceId?, requestedAt?,
                   expiresAt?, host? } per remote.machines entry. state is "approved",
                   "pending", "not-asked", "revoked", "lapsed", "key-changed",
                   "key-unconfirmed", "outdated",
@@ -657,6 +657,7 @@ leased until <time>" for each one.`,
                   printed there, and only stim remote add or doctor --fix in a terminal asks.
                   A local: entry has no dnsName. "outdated": its
                   stim-server is older; the finding names the fix.
+                  name is its remote.machineNames label, absent when unset.
   toolchain       { entries, projectNode } on macOS, else null. entries is one { name, value,
                   source, from? } for node, ANDROID_HOME, JAVA_HOME, stim,
                   brew and adb: source "environment" when this process's
@@ -667,7 +668,7 @@ leased until <time>" for each one.`,
                   pins Node (bin, version and match are null when no install
                   fits the pin; match is "exact", or "major" for the newest
                   install of the pinned major not older than the pin), else null
-  remoteMachines  one { machine, state, diagnosis?, dnsName?, fingerprint?, deviceId?,
+  remoteMachines  one { machine, name?, state, diagnosis?, dnsName?, fingerprint?, deviceId?,
                   requestedAt?, tailnet?, expiresAt?, offloadable?, reasons?, problems?, capacity?, host? } per
                   remote.machines entry, for its build approval; state is "approved", "pending", "not-asked",
                   "revoked" (revoked or denied), "lapsed" (the request lapsed

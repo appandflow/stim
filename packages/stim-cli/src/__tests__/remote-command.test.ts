@@ -213,6 +213,44 @@ test('list --json gives each machine its server key fingerprint, reachability an
   ]);
 });
 
+test('update --name names an entry here without contacting it, list shows the name, and removal drops it', async () => {
+  writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini', 'studio']);
+  expect(await remote(fakeIo([]), 'update', 'mini', '--name', '  Office Mini  ')).toBe(
+    'mini is now named Office Mini.',
+  );
+  expect(updating.construct).not.toHaveBeenCalled();
+  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
+  const unreachable: HelloReply = { failed: 'connection refused' };
+  expect(await remote(fakeIo([unreachable, unreachable, unreachable, unreachable]), 'list')).toMatch(
+    /^1 mini \(Office Mini\): .*\n2 studio: /,
+  );
+  vi.restoreAllMocks();
+  const machines = await listJson(fakeIo([unreachable, unreachable, unreachable, unreachable]));
+  expect(machines.map(({ machine, name }) => [machine, name])).toEqual([
+    ['mini', 'Office Mini'],
+    ['studio', null],
+  ]);
+  await remote(fakeIo([]), 'update', 'studio', '--name', 'Studio');
+  await remote(fakeIo([]), 'update', 'studio', '--name', '');
+  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
+  await remote(fakeIo([]), 'remove', 'mini');
+  expect(loadConfig()?.remote?.machineNames).toBeUndefined();
+});
+
+test.each([
+  ['an entry not in remote.machines', ['update', 'studio', '--name', 'Studio']],
+  ['a name over 64 characters', ['update', 'mini', '--name', 'x'.repeat(65)]],
+  ['a control character', ['update', 'mini', '--name', 'Office\tMini']],
+  ['--name with --to', ['update', 'mini', '--name', 'Office Mini', '--to', '2.0.0']],
+])('update --name refuses %s and writes nothing', async (_, args) => {
+  writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
+  await remote(fakeIo([]), ...args);
+  expect(process.exitCode).toBe(1);
+  expect(errors.join('\n')).toContain('STIM_BAD_ARG');
+  expect(loadConfig()?.remote?.machineNames).toBeUndefined();
+  expect(updating.construct).not.toHaveBeenCalled();
+});
+
 async function listJson(io: TailnetMachineIo): Promise<Record<string, unknown>[]> {
   const out = await remote(io, 'list', '--json');
   const { machines }: { machines: Record<string, unknown>[] } = JSON.parse(out);

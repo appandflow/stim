@@ -4,6 +4,7 @@ import type { StimContext } from '@stim-cli/core';
 import { keyFingerprint } from '@stim-cli/core/noise-session';
 import {
   deviceHostMachinesFile,
+  machineNameError,
   readBuildMachines,
   readDeviceHostMachines,
   readSettingsMachines,
@@ -13,6 +14,7 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import { processContext } from '../cli-operation.ts';
 import { phaseLine } from '../command-output.ts';
 import {
+  configuredMachineNames,
   configuredMachines,
   forgetDeviceHostMachine,
   INVALID_MACHINES,
@@ -27,7 +29,7 @@ import {
   type GeneratedTickets,
   type TailnetMachineIo,
 } from '../offload/tailnet.ts';
-import { updateRemoteMachinesAsync } from '../workspace/config.ts';
+import { updateRemoteMachineNameAsync, updateRemoteMachinesAsync } from '../workspace/config.ts';
 import { forgetSettingsMachine } from '../workspace/remote-settings.ts';
 import { confirmInTerminal } from './device-provision.ts';
 
@@ -101,6 +103,7 @@ type Reachability = 'key-changed' | 'reachable' | 'unreachable' | 'unknown';
 export interface RemoteListing {
   machines: {
     machine: string;
+    name: string | null;
     priority: number;
     build: BuildReport | null;
     deviceHost: HostReport | null;
@@ -153,6 +156,7 @@ export async function readRemoteList(
   const build = await inspectBuildMachines(options, io, entries);
   const host = await inspectDeviceHostMachines(options, io, entries);
   const credentials = readableCredentials();
+  const names = configuredMachineNames();
   const machines = entries.map((machine, at) => {
     const buildReport = build.machines.find((each) => each.machine === machine) ?? null;
     const hostReport = host.machines.find((each) => each.machine === machine) ?? null;
@@ -161,6 +165,7 @@ export async function readRemoteList(
       held.find((each) => each.state === 'approved' && each.serverKey) ?? held.find((each) => each.serverKey);
     return {
       machine,
+      name: names.get(machine) ?? null,
       priority: at + 1,
       build: buildReport,
       deviceHost: hostReport,
@@ -170,6 +175,28 @@ export async function readRemoteList(
     };
   });
   return { machines, findings: [...build.findings, ...host.findings] };
+}
+
+async function rename(machine: string, given: string, updating: boolean): Promise<void> {
+  if (updating)
+    throw refusal(
+      'STIM_BAD_ARG',
+      '--name renames the machine, so --channel and --to cannot also update it.',
+      `Run \`stim remote update ${machine} --name <name>\` and \`stim remote update ${machine}\` separately.`,
+    );
+  const name = given.trim() || null;
+  const invalid = name === null ? null : machineNameError(name);
+  if (invalid)
+    throw refusal('STIM_BAD_ARG', `--name must be ${invalid}.`, 'Pass a shorter name without control characters.');
+  const machines = await updateRemoteMachineNameAsync(machine, name);
+  if (machines === null) throw invalidSetting();
+  if (!machines.includes(machine))
+    throw refusal(
+      'STIM_BAD_ARG',
+      `${machine} is not in remote.machines.`,
+      `Run \`stim remote list\` for the entries, or \`stim remote add ${machine}\` first.`,
+    );
+  console.log(name === null ? `${machine} shows the name it reports again.` : `${machine} is now named ${name}.`);
 }
 
 export function remoteOp(io: TailnetMachineIo = doctorIo()): Op {
@@ -217,14 +244,22 @@ export function remoteOp(io: TailnetMachineIo = doctorIo()): Op {
     name: 'update',
     arguments: '<machine>',
     description:
-      'Update an approved remote machine to the newest compatible Stim release on its channel, or to the release --to names.',
+      'Update an approved remote machine to the newest compatible Stim release on its channel, or to the release --to names. With --name, only rename it here.',
     options: {
       channel: { flags: '--channel <channel>', description: 'select versions from latest or next for this update' },
       to: { flags: '--to <version>', description: 'update to exactly this published Stim release' },
+      name: {
+        flags: '--name <name>',
+        description: 'show the machine under this name on this machine; an empty name shows the name it reports',
+      },
     },
     run: ({ args: [machine], options: opts, version }) =>
       run(false, async () => {
         requireMachine(machine);
+        if (opts.name !== undefined) {
+          await rename(machine, opts.name, opts.channel !== undefined || opts.to !== undefined);
+          return;
+        }
         const channel = opts.channel === 'latest' || opts.channel === 'next' ? opts.channel : undefined;
         if (opts.channel && !channel)
           throw refusal('STIM_BAD_ARG', `--channel ${opts.channel} is unknown.`, 'Use latest or next.');
@@ -273,7 +308,9 @@ export function remoteOp(io: TailnetMachineIo = doctorIo()): Op {
           return;
         }
         for (const each of machines)
-          console.log(`${each.priority} ${each.machine}: ${stateLine(each.build, each.deviceHost)}`);
+          console.log(
+            `${each.priority} ${each.machine}${each.name === null ? '' : ` (${each.name})`}: ${stateLine(each.build, each.deviceHost)}`,
+          );
         printFindings(findings);
       }),
   });

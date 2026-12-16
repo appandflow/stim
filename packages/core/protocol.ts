@@ -2076,6 +2076,8 @@ export interface BuildMachineReport {
   state: string;
   /** 1-based position in `remote.machines`, added by `stim doctor --json`. */
   priority?: PositiveInteger;
+  /** The `remote.machineNames` name a person gave this entry, added by `stim doctor --json`; absent when unset. */
+  name?: string;
   /** Present for a state that stops at a layer below approval (`tailscale-off`, `not-on-tailnet`, `unreachable`, `outdated`). */
   diagnosis?: RemoteDiagnosis;
   dnsName?: string;

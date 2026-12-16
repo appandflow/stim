@@ -13,6 +13,7 @@ import {
   currentTailnet,
   isJsonObject,
   localEndpoint,
+  machineNameError,
   MACHINE_CREDENTIALS_VERSION,
   readBuildMachines,
   readDeviceHostMachines,
@@ -93,6 +94,18 @@ export function configuredMachines(): string[] | null {
   const machines = remote?.machines;
   if (machines === undefined) return [];
   return acceptsShape(settingDefinition('remote.machines')!, machines) ? (machines as string[]) : null;
+}
+
+/** The valid `remote.machineNames` values, by `remote.machines` entry. */
+export function configuredMachineNames(): Map<string, string> {
+  const remote = loadConfig()?.remote;
+  const names = isJsonObject(remote) ? remote.machineNames : undefined;
+  if (!isJsonObject(names)) return new Map();
+  return new Map(
+    Object.entries(names).flatMap(([entry, name]) =>
+      typeof name === 'string' && machineNameError(name) === null ? [[entry, name] as const] : [],
+    ),
+  );
 }
 
 /**
