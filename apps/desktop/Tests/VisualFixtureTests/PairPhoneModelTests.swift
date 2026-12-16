@@ -5,6 +5,16 @@ import XCTest
 @testable import StimDesktop
 
 final class PairPhoneModelTests: XCTestCase {
+  @MainActor func testListenerRefusalFailsPairingWhileHealthIsPending() throws {
+    let record = try JSONDecoder().decode(
+      StimdRecord.self, from: Data(#"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1"}"#.utf8))
+    let server = ServerController(reloadsDevices: false)
+    server.adoptRunningForTesting(record, owned: false)
+    server.connectionRefused("Port in use")
+    let model = PairPhoneModel(stimHome: "/home", server: server)
+    XCTAssertEqual(model.wizard.server, .failed("Port in use"))
+  }
+
   @MainActor private final class Harness {
     var now = Date(timeIntervalSince1970: 1_791_284_400)
     var snapshot = PairPhoneModel.Snapshot(server: .off)

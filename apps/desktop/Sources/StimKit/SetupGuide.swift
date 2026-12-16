@@ -59,14 +59,17 @@ public enum CheckOutcome: Equatable, Sendable {
 
 public struct PhoneSetup: Equatable, Sendable {
   public var servesPhones: Bool
+  public var checkingListener: Bool
   public var tailscaleRunning: Bool?
   public var routeState: String?
   public var hasPhone: Bool
 
   public init(
-    servesPhones: Bool = false, tailscaleRunning: Bool? = nil, routeState: String? = nil, hasPhone: Bool = false
+    servesPhones: Bool = false, checkingListener: Bool = false, tailscaleRunning: Bool? = nil, routeState: String? = nil,
+    hasPhone: Bool = false
   ) {
     self.servesPhones = servesPhones
+    self.checkingListener = checkingListener
     self.tailscaleRunning = tailscaleRunning
     self.routeState = routeState
     self.hasPhone = hasPhone
@@ -132,7 +135,7 @@ public struct SetupChecks: Equatable, Sendable {
       }
     case .phone:
       if phone.hasPhone { return .done }
-      if phone.servesPhones && phone.tailscaleRunning == nil { return .checking }
+      if phone.servesPhones && phone.checkingListener { return .checking }
       return phone.tailscaleRunning == false ? .blocked : .pending
     case .check:
       let outcomes = [xcodeCheck, javaCheck, projectCheck]

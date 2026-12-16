@@ -165,7 +165,7 @@ struct PairPhoneSheet: View {
       checkRow(wizard.tailnetCheck) {
         switch wizard.tailnetCheck {
         case .ok: Text("Connected to your tailnet")
-        case .working: Text("Checking Tailscale on this Mac...")
+        case .working: Text("Checking Tailscale on this Mac\u{2026}")
         case .problem: Text("The Stim server is not on your tailnet. Turn on Tailscale on this Mac.")
         case .waiting: Text("Connect to your tailnet")
         }

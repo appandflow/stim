@@ -21,7 +21,9 @@ struct ServerStatusRows: View {
         .foregroundStyle(Palette.warning).textSelection(.enabled)
     case .running(let health, let owned):
       let listener =
-        health.isPlaceholder ? ", checking listener..." : server.netPort.map { ", listening on port \(String($0))" } ?? ""
+        if server.connectionRefusal != nil { "" } else if health.isPlaceholder { ", checking listener\u{2026}" } else {
+          server.netPort.map { ", listening on port \(String($0))" } ?? ""
+        }
       Text(
         "stimd \(health.version)\(listener)\(owned ? "" : ", started outside Stim Desktop")"
       )

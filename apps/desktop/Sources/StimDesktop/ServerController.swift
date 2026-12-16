@@ -593,7 +593,7 @@ final class ServerController: ObservableObject {
         return
       }
       guard let port = currentPort, currentNet == netGeneration, netPort == port else { return }
-      if missedHealthProbe && found.netPort != port {
+      if missedHealthProbe && found.reportsNetPort && found.netPort != port {
         netPort = nil
         netGeneration += 1
         return

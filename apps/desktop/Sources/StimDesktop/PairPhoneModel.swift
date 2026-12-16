@@ -56,8 +56,8 @@ final class PairPhoneModel {
     connectionError = snapshot.connectionError
   }
 
-  convenience init(stimHome: String, fixing: Bool = false) {
-    let server = ServerController.shared
+  convenience init(stimHome: String, fixing: Bool = false, server: ServerController? = nil) {
+    let server = server ?? .shared
     self.init(
       servesPhones: UserDefaults.standard.bool(forKey: AppPreferences.Key.servesPhones),
       dependencies: Dependencies(
@@ -77,6 +77,10 @@ final class PairPhoneModel {
           case .notReady(.degraded(let reason), _): snapshot.server = .degraded(reason)
           case .failed(let message): snapshot.server = .failed(message)
           case .running(let health, _):
+            if health.isPlaceholder, let refusal = server.connectionRefusal {
+              snapshot.server = .failed(refusal)
+              break
+            }
             snapshot.server = .running(
               tailscale: health.tailscaleRunning, route: health.route?.state,
               servesOtherHome: StimHome.isDefault(stimHome) && !health.servesDefaultHome())
@@ -89,7 +93,7 @@ final class PairPhoneModel {
         refreshServer: { server.refresh() }, devices: { server.devices },
         startServing: {
           UserDefaults.standard.set(true, forKey: AppPreferences.Key.servesPhones)
-          server.start()
+          if server.isRunning && server.connectionRefusal != nil { server.retry() } else { server.start() }
         },
         stopServing: { UserDefaults.standard.set(false, forKey: AppPreferences.Key.servesPhones) },
         setUpRoute: { await server.setUpConnection() }, pair: { try await server.pairPhone(control: $0) }),

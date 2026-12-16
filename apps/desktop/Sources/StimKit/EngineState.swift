@@ -45,6 +45,19 @@ public struct StimdRecord: Decodable, Equatable, Sendable {
   public var build: String
   public var version: String
   public var netPort: Int?
+  public let reportsNetPort: Bool
+
+  private enum CodingKeys: CodingKey { case pid, socket, build, version, netPort }
+
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    pid = try values.decode(Int32.self, forKey: .pid)
+    socket = try values.decode(String.self, forKey: .socket)
+    build = try values.decode(String.self, forKey: .build)
+    version = try values.decode(String.self, forKey: .version)
+    reportsNetPort = values.contains(.netPort)
+    netPort = try values.decodeIfPresent(Int.self, forKey: .netPort)
+  }
 
   public func sameProcess(as other: StimdRecord) -> Bool {
     pid == other.pid && socket == other.socket && build == other.build && version == other.version

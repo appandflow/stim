@@ -184,7 +184,7 @@ struct IncomingConnectionsView: View {
 
   private var checking: Bool {
     guard allowsConnections, case .running(let health, _) = server.state else { return false }
-    return health.isPlaceholder
+    return health.isPlaceholder && server.connectionRefusal == nil
   }
 
   private var problem: ConnectionProblem? {
@@ -270,7 +270,7 @@ struct IncomingConnectionsContent<Server: View>: View {
       Section {
         allowRow
         if checking {
-          Text("Checking Tailscale and the private route...").foregroundStyle(Palette.secondary)
+          Text("Checking Tailscale and the private route\u{2026}").foregroundStyle(Palette.secondary)
         } else if let problem {
           problemRow(problem)
         }

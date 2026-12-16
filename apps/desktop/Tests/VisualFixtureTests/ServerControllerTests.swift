@@ -36,10 +36,10 @@ import XCTest
   }
 
   func testRefreshRecoversAfterAMissedListenerProbeWithoutReconnecting() async throws {
-    let record = try JSONDecoder().decode(
-      StimdRecord.self,
-      from: Data(
-        #"{"format":1,"pid":42,"netPort":7787,"socket":"/home/run/stimd.sock","build":"3f9a1c0d22e8","version":"1.43.0"}"#.utf8))
+    let records = [
+      #"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1","netPort":7787}"#,
+      #"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1"}"#,
+    ]
     let health = try JSONDecoder().decode(
       ServerHealth.self,
       from: Data(
@@ -55,16 +55,19 @@ import XCTest
       }
     }
 
-    let listener = Listener()
-    let controller = ServerController(
-      stimdReader: { _ in .found(record) }, stimdAlive: { $0 == record },
-      healthProbe: { _ in await listener.probe(health) }, reloadsDevices: false)
-    controller.adoptRunningForTesting(record, owned: false)
-    await controller.netListening(7787)?.value
-    guard case .running(let pending, _) = controller.state else { return XCTFail("stimd is still running") }
-    XCTAssertNil(pending.tailscaleRunning)
-    await controller.refresh()?.value
-    XCTAssertEqual(controller.state, .running(health, owned: false))
+    for json in records {
+      let record = try JSONDecoder().decode(StimdRecord.self, from: Data(json.utf8))
+      let listener = Listener()
+      let controller = ServerController(
+        stimdReader: { _ in .found(record) }, stimdAlive: { $0 == record },
+        healthProbe: { _ in await listener.probe(health) }, reloadsDevices: false)
+      controller.adoptRunningForTesting(record, owned: false)
+      await controller.netListening(7787)?.value
+      guard case .running(let pending, _) = controller.state else { return XCTFail("stimd is still running") }
+      XCTAssertNil(pending.tailscaleRunning)
+      await controller.refresh()?.value
+      XCTAssertEqual(controller.state, .running(health, owned: false))
+    }
   }
 
   func testMissedProbeDoesNotRetryAPortTheHomeNoLongerUses() async throws {
