@@ -18,9 +18,8 @@ struct ServicesSection: View {
         SectionLabel(title: "Services")
         let runningCount = services.filter(\.running).count
         if runningCount > 0 {
-          Pill(
-            runningCount == services.count ? "Running" : "\(runningCount) of \(services.count) running", tone: .success,
-            size: .small)
+          Text("\(runningCount) of \(services.count) running")
+            .font(.stim(.caption)).foregroundStyle(Palette.secondary).monospacedDigit()
         }
         Spacer(minLength: 0)
         if run != nil, services.count > 1 {
@@ -31,7 +30,7 @@ struct ServicesSection: View {
           }
         }
       }
-      Card(radius: Radius.card, border: Palette.border, clipsContent: false) {
+      Card(clipsContent: false) {
         VStack(spacing: 0) {
           ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
             if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) }
@@ -139,14 +138,14 @@ private struct ServiceRow: View {
 
   @ViewBuilder private func ports(compact: Bool) -> some View {
     ForEach(service.sortedPorts, id: \.label) { entry in
-      Pill(tone: .neutral, size: .small) {
+      HStack(spacing: Space.xs) {
         Text(verbatim: entry.label)
-          .font(.stim(.caption2, mono: true))
+          .font(.stim(.caption)).foregroundStyle(Palette.secondary)
           .lineLimit(1)
           .truncationMode(.tail)
           .frame(maxWidth: compact ? 140 : nil, alignment: .leading)
         Text(verbatim: ":\(entry.port)")
-          .font(.stim(.caption2, mono: true))
+          .font(.stim(.caption, mono: true))
           .fixedSize()
       }
       .help("Port \(entry.port), label \(entry.label)")

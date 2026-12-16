@@ -51,6 +51,7 @@ struct DeviceTile: View {
   @StateObject private var ownWindowChoice = MacosWindowChoice()
   @StateObject private var serverClipboard = ServerClipboard()
   @Environment(\.displayScale) private var displayScale
+  @Environment(\.colorSchemeContrast) private var contrast
   @State private var isOnscreen = false
   @State private var hovering = false
   @State private var pixelSizes: [UInt32: CGSize] = [:]
@@ -288,7 +289,7 @@ struct DeviceTile: View {
           .padding(CardMetrics.headerPadding)
           .background(highlightsHeaderOnHover ? (hovering ? Palette.raised : Palette.surface) : .clear)
           .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
-        Rectangle().fill(Palette.border).frame(height: 1)
+        Divider()
         cardMedia
       }
     }
@@ -323,7 +324,7 @@ struct DeviceTile: View {
       } else if interactive {
         RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.accent, lineWidth: 2)
       } else if focused {
-        RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.accent.opacity(0.45), lineWidth: 1.5)
+        RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.accent.opacity(0.32), lineWidth: 1)
       }
     }
     .frame(
@@ -391,7 +392,7 @@ struct DeviceTile: View {
         .help(identity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(identity)
-        .lineLimit(1)
+        .lineLimit(viewer ? 1 : 2)
         .layoutPriority(1)
         Spacer(minLength: 8)
         if !viewer, let action = status?.headerAction {
@@ -688,6 +689,9 @@ struct DeviceTile: View {
 
   private func stoppedBar(_ run: StimCommand?) -> some View {
     HStack(spacing: Space.md) {
+      if !viewer {
+        Image(systemName: "power").foregroundStyle(Palette.secondary).accessibilityHidden(true)
+      }
       Text(
         device.platform == "windows" || device.platform == "linux"
           ? "\(platformName(device.platform)) app: \(device.state)"
@@ -717,6 +721,7 @@ struct DeviceTile: View {
     .frame(minHeight: viewer ? nil : 24)
     .padding(.horizontal, CardMetrics.headerPadding)
     .padding(.vertical, Space.lg)
+    .background(viewer ? Color.clear : Palette.text.opacity(contrast == .increased ? Opacity.tint : 0.025))
   }
 
   @ViewBuilder private func activityChip(_ badge: ActivityBadge) -> some View {

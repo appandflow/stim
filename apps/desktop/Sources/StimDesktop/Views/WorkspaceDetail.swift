@@ -30,6 +30,7 @@ struct WorkspaceDetail: View {
   @ObservedObject private var server = ServerSession.shared
   @Environment(\.workspaceAccess) private var access
   @Environment(\.windowSize) private var windowSize
+  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.tutorialHint) private var tutorialHint
   @Environment(\.tutorialLogsHighlight) private var tutorialLogsHighlight
   @State private var logsResizeStart: CGFloat?
@@ -254,7 +255,7 @@ struct WorkspaceDetail: View {
         }
       }
       .padding(.horizontal, PageInset.horizontal)
-      .padding(.vertical, Space.md)
+      .padding(.vertical, Space.lg)
       if !access.isLocal {
         PairedOwnerLine(env: workspace)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,6 +286,7 @@ struct WorkspaceDetail: View {
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.text.opacity(contrast == .increased ? Opacity.tint : 0.025))
         if showsLogs {
           Rectangle().fill(Palette.border).frame(height: 1).overlay { logsResizeHandle }
           Group {
@@ -481,12 +483,15 @@ struct WorkspaceDetail: View {
                   building: workspace.runningBuild(for: $0) != nil)
               }.count
               let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, stoppedCount: stoppedCount)
-              let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
-              FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
-                ForEach(devices) { device in
-                  tile(
-                    device, focused: device.id == focused?.id, cardWidth: cardWidth, stoppedWidth: stoppedWidth,
-                    cardHeight: cardHeight)
+              let cardHeight = max(0, geo.size.height - Space.xxxl * 2 - Space.huge)
+              VStack(alignment: .leading, spacing: Space.md) {
+                SectionLabel(title: "Devices")
+                FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
+                  ForEach(devices) { device in
+                    tile(
+                      device, focused: device.id == focused?.id, cardWidth: cardWidth, stoppedWidth: stoppedWidth,
+                      cardHeight: cardHeight)
+                  }
                 }
               }
             }
@@ -532,13 +537,16 @@ struct WorkspaceDetail: View {
                     building: $0.workspace.runningBuild(for: $0.device) != nil)
                 }.count
                 let stoppedWidth = Self.stoppedCardWidth(availableWidth: availableWidth, stoppedCount: stoppedCount)
-                let cardHeight = max(0, geo.size.height - Space.xxxl * 2)
-                FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
-                  ForEach(devices) { entry in
-                    tile(
-                      entry.device, focused: entry.device.id == focusedID, cardWidth: cardWidth, stoppedWidth: stoppedWidth,
-                      cardHeight: cardHeight, owner: entry.workspace, project: page.subtitle(for: entry.entry, among: entries)
-                    ).id(entry.id)
+                let cardHeight = max(0, geo.size.height - Space.xxxl * 2 - Space.huge)
+                VStack(alignment: .leading, spacing: Space.md) {
+                  SectionLabel(title: "Devices")
+                  FlowLayout(spacing: Space.xl, lineSpacing: Space.xl, topAligned: true) {
+                    ForEach(devices) { entry in
+                      tile(
+                        entry.device, focused: entry.device.id == focusedID, cardWidth: cardWidth, stoppedWidth: stoppedWidth,
+                        cardHeight: cardHeight, owner: entry.workspace, project: page.subtitle(for: entry.entry, among: entries)
+                      ).id(entry.id)
+                    }
                   }
                 }
               }

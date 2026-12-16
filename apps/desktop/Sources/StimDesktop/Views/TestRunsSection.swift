@@ -24,7 +24,7 @@ struct TestRunsSection: View {
           }
           Spacer(minLength: 0)
         }
-        Card(radius: Radius.card, border: Palette.border, clipsContent: false) {
+        Card(clipsContent: false) {
           VStack(spacing: 0) {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
               if index > 0 {
@@ -74,6 +74,7 @@ private struct TestRunRow: View {
       if let command = run.trimmedCommand {
         Text(verbatim: command)
           .font(.stim(.caption, mono: true))
+          .padding(.leading, Space.lg + Space.sm)
           .foregroundStyle(Palette.secondary)
           .lineLimit(2)
           .truncationMode(.middle)
@@ -94,6 +95,7 @@ private struct TestRunRow: View {
         }
       }
       .font(.stim(.caption))
+      .padding(.leading, Space.lg + Space.sm)
       if let errorTail = run.trimmedErrorTail {
         AnimatedDisclosure(isExpanded: expanded) {
           Button {
