@@ -137,60 +137,74 @@ it('fails waiting subscribers, stops the stalled worker, and restarts a held wor
   }
 });
 
-it('does not accumulate replacement workers when a startup-stalled spawned worker never acknowledges stop', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-  try {
-    const ports: MessagePort[] = [];
-    let stopReceived = false;
-    const feed = new StatusFeed({
-      worker: 'unused',
-      env: {},
-      cwd: '/',
-      startupTimeoutMs: 30_000,
-      portStopGraceMs: 5_000,
-      spawn: ({ port }: { port: MessagePort }) => {
-        ports.push(port);
-        port.postMessage({ started: true });
-        port.on('message', (message) => {
-          if (message === 'stop') stopReceived = true;
-        });
-      },
-    });
-    const failed = vi.fn<(message: string) => void>();
-    const item = vi.fn<(payload: JsonObject, text: string) => void>();
-    feed.hold();
-    feed.subscribe({ item, failed });
-    await new Promise((resolve) => setImmediate(resolve));
+it.each([
+  { label: 'after posting started', postsStarted: true },
+  { label: 'before posting started (delayed worker startup)', postsStarted: false },
+])(
+  'does not accumulate replacement workers when a startup-stalled spawned worker never acknowledges stop $label',
+  async ({ postsStarted }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const ports: MessagePort[] = [];
+      let stopReceived = false;
+      const feed = new StatusFeed({
+        worker: 'unused',
+        env: {},
+        cwd: '/',
+        startupTimeoutMs: 30_000,
+        portStopGraceMs: 5_000,
+        spawn: ({ port }: { port: MessagePort }) => {
+          ports.push(port);
+          if (postsStarted) port.postMessage({ started: true });
+          port.on('message', (message) => {
+            if (message === 'stop') stopReceived = true;
+          });
+        },
+      });
+      const failed = vi.fn<(message: string) => void>();
+      const item = vi.fn<(payload: JsonObject, text: string) => void>();
+      feed.hold();
+      feed.subscribe({ item, failed });
+      await new Promise((resolve) => setImmediate(resolve));
 
-    await vi.advanceTimersByTimeAsync(30_000);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(failed).toHaveBeenCalledWith('the status worker did not report in time');
-    expect(stopReceived).toBe(true);
-    expect(ports).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(failed).toHaveBeenCalledWith('the status worker did not report in time');
+      expect(stopReceived).toBe(true);
+      expect(ports).toHaveLength(1);
 
-    await vi.advanceTimersByTimeAsync(4_999);
-    expect(ports).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(ports).toHaveLength(1);
 
-    await vi.advanceTimersByTimeAsync(1);
-    await new Promise((resolve) => setImmediate(resolve));
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(ports).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(ports).toHaveLength(1);
 
-    const laterFailed = vi.fn<(message: string) => void>();
-    feed.subscribe({ item, failed: laterFailed });
-    expect(laterFailed).toHaveBeenCalledWith(
-      'The status worker ended before confirming that its adb and simctl children exited.',
-    );
-    expect(ports).toHaveLength(1);
+      const laterFailed = vi.fn<(message: string) => void>();
+      feed.subscribe({ item, failed: laterFailed });
+      expect(laterFailed).not.toHaveBeenCalled();
 
-    await expect(feed.close()).rejects.toThrow(
-      'The status worker ended before confirming that its adb and simctl children exited.',
-    );
-  } finally {
-    stderr.mockRestore();
-  }
-});
+      const cancelledFailed = vi.fn<(message: string) => void>();
+      const cancelLater = feed.subscribe({ item, failed: cancelledFailed });
+      cancelLater();
+
+      await Promise.resolve();
+      expect(laterFailed).toHaveBeenCalledWith(
+        'The status worker ended before confirming that its adb and simctl children exited.',
+      );
+      expect(cancelledFailed).not.toHaveBeenCalled();
+      expect(ports).toHaveLength(1);
+
+      await expect(feed.close()).rejects.toThrow(
+        'The status worker ended before confirming that its adb and simctl children exited.',
+      );
+    } finally {
+      stderr.mockRestore();
+    }
+  },
+);
 
 it('waits for the timed-out worker stop when a failed listener calls close()', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

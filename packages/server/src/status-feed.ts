@@ -66,8 +66,14 @@ export class StatusFeed {
 
   subscribe(listener: FeedListener): () => void {
     if (this.unverified) {
-      listener.failed(this.unverified.message);
-      return () => {};
+      const { message } = this.unverified;
+      let active = true;
+      queueMicrotask(() => {
+        if (active) listener.failed(message);
+      });
+      return () => {
+        active = false;
+      };
     }
     this.listeners.add(listener);
     if (this.restart) {
@@ -210,7 +216,9 @@ export class StatusFeed {
         worker.postMessage('stop');
       } else {
         let acknowledged = false;
+        let timedOut = false;
         const grace = setTimeout(() => {
+          timedOut = true;
           worker.close();
         }, this.options.portStopGraceMs ?? PORT_STOP_GRACE_MS);
         worker.on('message', (message: unknown) => {
@@ -221,7 +229,7 @@ export class StatusFeed {
         });
         worker.once('close', () => {
           clearTimeout(grace);
-          const verified = acknowledged || !this.started.has(worker);
+          const verified = !timedOut && (acknowledged || !this.started.has(worker));
           if (!verified)
             this.unverified ??= new Error(
               'The status worker ended before confirming that its adb and simctl children exited.',
