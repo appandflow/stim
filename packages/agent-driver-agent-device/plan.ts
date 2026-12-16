@@ -740,6 +740,93 @@ function enforceMacosAppScope(
   return { args: [...args] };
 }
 
+function macosBatchOpenRefusal(stepCommand: string): AgentDeviceRefusal {
+  return {
+    code: 'STIM_BAD_ARG',
+    message: `Refused batch step ${stepCommand.trim()}: a batch on this workspace's macOS app cannot open, launch or relaunch an app.`,
+    remedy: 'Run `stim agent-device open` first, then batch the remaining steps.',
+  };
+}
+
+function enforceMacosBatchScope(
+  args: readonly string[],
+  command: string | null,
+  bundleId: string,
+): { refusal: AgentDeviceRefusal } | null {
+  if (command === 'replay' || command === 'test') {
+    return refusal(
+      'STIM_BAD_ARG',
+      `stim agent-device ${command} is not available on this workspace's macOS app: Stim cannot check a script for opens of another app.`,
+      "Run `stim agent-device open`, then pass the script's steps inline with `stim agent-device batch --steps '<json>'`.",
+    );
+  }
+  if (command !== 'batch') return null;
+  const inline = "Pass the steps once, inline, with `stim agent-device batch --steps '<json>'`.";
+  const values: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--steps-file' || arg?.startsWith('--steps-file=')) {
+      return refusal(
+        'STIM_BAD_ARG',
+        "Refused batch --steps-file on this workspace's macOS app: Stim cannot check a steps file for opens of another app.",
+        inline,
+      );
+    }
+    if (arg === '--steps') values.push(args[++i] ?? '');
+    else if (arg?.startsWith('--steps=')) values.push(arg.slice('--steps='.length));
+  }
+  let steps: unknown;
+  try {
+    steps = values.length === 1 ? JSON.parse(values[0] ?? '') : undefined;
+  } catch {
+    steps = undefined;
+  }
+  const malformed = refusal(
+    'STIM_BAD_ARG',
+    "Refused batch on this workspace's macOS app: --steps must be one JSON array of steps, each with a command name.",
+    inline,
+  );
+  if (!Array.isArray(steps)) return malformed;
+  for (const step of steps) {
+    if (!isJsonObject(step) || typeof step.command !== 'string') return malformed;
+    const raw = step.command;
+    const stepCommand = normalizeAgentDeviceCommand(raw);
+    if (stepCommand === 'open') return { refusal: macosBatchOpenRefusal(raw) };
+    if (stepCommand === 'batch' || stepCommand === 'replay' || stepCommand === 'test') {
+      return refusal(
+        'STIM_BAD_ARG',
+        `Refused batch step ${raw.trim()}: a batch on this workspace's macOS app cannot run batch, replay or test.`,
+        'Put the actions themselves in this batch as steps.',
+      );
+    }
+    const named: unknown[] = [];
+    for (const object of [step.input, step.flags]) {
+      if (!isJsonObject(object)) continue;
+      for (const [key, value] of Object.entries(object)) {
+        const normalized = normalizeStepKey(key);
+        if (normalized === 'app' || normalized === 'targetapp') named.push(value);
+        if (normalized === 'surface' && value !== 'app') {
+          return refusal(
+            'STIM_BAD_ARG',
+            `Refused batch step ${raw.trim()}: stim agent-device drives only this workspace's isolated macOS app, not surface ${String(value)}.`,
+            'Remove surface from the batch step.',
+          );
+        }
+      }
+    }
+    if (stepCommand === 'close' && Array.isArray(step.positionals)) named.push(...step.positionals);
+    const foreign = named.find((value) => value !== bundleId);
+    if (foreign !== undefined) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `Refused batch step ${raw.trim()}: this workspace's macOS app targets only ${bundleId}, not ${String(foreign)}.`,
+        `Leave out the app or pass ${bundleId}.`,
+      );
+    }
+  }
+  return null;
+}
+
 /**
  * Picks this workspace's device for an agent-device command. `--slot` picks the slot, `--platform` the platform
  * when the slot has several; a phone the workspace leases is preferred to its hosted or owned device. A named UDID,
@@ -849,6 +936,10 @@ export function planAgentDevice(
     if ('refusal' in surfaced) return surfaced;
     const scoped = enforceMacosAppScope(surfaced.args, command, device.bundleId);
     if ('refusal' in scoped) return scoped;
+    if (device.bundleId) {
+      const batchScope = enforceMacosBatchScope(scoped.args, command, device.bundleId);
+      if (batchScope) return batchScope;
+    }
     finalArgs = scoped.args;
   }
   const second = rest[next];
@@ -1249,13 +1340,6 @@ function validateHostedBatchInput(
         remedy: 'Pass only an installed app bundle identifier.',
       };
     }
-    if (target.platform === 'macos' && stepCommand === 'open' && input.app !== target.bundleId) {
-      return {
-        code: 'STIM_BAD_ARG',
-        message: `Refused batch step open: hosted macOS batch open must name only ${target.bundleId}.`,
-        remedy: `Set input.app to ${target.bundleId} or run \`stim agent-device open\` directly.`,
-      };
-    }
     return null;
   }
 
@@ -1411,6 +1495,7 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
         remedy: 'Remove the unsupported step from the batch.',
       };
     }
+    if (target.platform === 'macos' && stepCommand === 'open') return macosBatchOpenRefusal(step.command);
     const topKeyError = checkStepObjectKeys(stepCommand, step, 'key');
     if (topKeyError) return topKeyError;
 
@@ -1459,13 +1544,6 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
     if (!hasInput || stepPositionals.length > 0 || stepAppFlags.length > 0) {
       const posError = validateHostedPositionals(target, stepCommand, stepPositionals, stepAppFlags);
       if (posError) return posError;
-      if (target.platform === 'macos' && stepCommand === 'open' && !hasInput && stepPositionals.length === 0) {
-        return {
-          code: 'STIM_BAD_ARG',
-          message: `Refused batch step open: hosted macOS batch open must name only ${target.bundleId}.`,
-          remedy: `Set input.app to ${target.bundleId} or run \`stim agent-device open\` directly.`,
-        };
-      }
     }
   }
   return null;

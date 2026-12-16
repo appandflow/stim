@@ -275,7 +275,7 @@ workspace's device, so your agent never passes device ids. Stim revives an idle
 workspace first and shows each action to Stim Desktop and phone viewers. The
 arguments are agent-device's own. It drives local and hosted iOS simulators,
 Android emulators, macOS apps (`stim macos`, setting
-`AGENT_DEVICE_MACOS_APP_BACKEND=native`, `--surface app`, and isolated bundle ID
+`AGENT_DEVICE_MACOS_APP_BACKEND=native`, `--surface app` on `open`, and isolated bundle ID
 scoping automatically), and the page in the owned Chrome of `stim web` (with
 `--platform web`, or without it when the workspace has no iOS, Android or macOS
 device; see [Web in an owned Chrome](./web.md#drive-the-page)). On Stim-hosted
