@@ -140,6 +140,7 @@ struct BuildSheet: View {
         NextBuildView(entry: entry, inlineDetails: true, recentBuildAt: finishedAt)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .padding([.horizontal, .bottom], Space.xxl)
   }
 

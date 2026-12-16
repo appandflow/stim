@@ -186,19 +186,22 @@ struct AddMachineSheet: View {
         "Install Tailscale on the Mac, Linux or Windows machine you want to use and sign in with the same account. A Linux or Windows machine takes Android builds only."
       )
       .foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-      HStack(spacing: Space.md) {
-        Button("Download Tailscale", systemImage: "arrow.down.circle") {
+      FlowLayout(spacing: Space.md) {
+        Button("Download for Mac", systemImage: "arrow.down.circle") {
           NSWorkspace.shared.open(URL(string: "https://tailscale.com/download/mac")!)
         }
         .buttonStyle(.stim(.primary, .regular))
-        Button("Tailscale for Linux", systemImage: "terminal") {
+        .accessibilityLabel("Download Tailscale for Mac")
+        Button("For Linux", systemImage: "terminal") {
           NSWorkspace.shared.open(URL(string: "https://tailscale.com/download/linux")!)
         }
         .buttonStyle(.stim(.secondary, .regular))
-        Button("Tailscale for Windows", systemImage: "pc") {
+        .accessibilityLabel("Download Tailscale for Linux")
+        Button("For Windows", systemImage: "pc") {
           NSWorkspace.shared.open(URL(string: "https://tailscale.com/download/windows")!)
         }
         .buttonStyle(.stim(.secondary, .regular))
+        .accessibilityLabel("Download Tailscale for Windows")
       }
     } else {
       VStack(spacing: Space.xs) {
@@ -551,13 +554,15 @@ struct AddMachineSheet: View {
   private var footer: some View {
     HStack(spacing: Space.md) {
       if showsBack {
-        Button("Back") { model.goBack() }.buttonStyle(.bordered).tint(Palette.text).disabled(!model.canGoBack)
+        Button("Back") { model.goBack() }.buttonStyle(.stim()).disabled(!model.canGoBack)
       }
       if model.busy { ProgressView().controlSize(.small) }
       Spacer()
       if wizard.phase == .cancelled {
         if model.error != nil {
-          Button("Retry Undo") { Task { await model.send(.cancel) } }.disabled(model.busy || model.cancelling)
+          Button("Retry Undo") { Task { await model.send(.cancel) } }
+            .buttonStyle(.stim())
+            .disabled(model.busy || model.cancelling)
         }
         forward("Close", disabled: model.busy || model.error != nil) {
           model.stop()
@@ -572,7 +577,7 @@ struct AddMachineSheet: View {
             dismiss()
           }
         }
-        .buttonStyle(.bordered).tint(Palette.text)
+        .buttonStyle(.stim())
         .keyboardShortcut(.cancelAction)
         .disabled((model.busy && !model.preparingSample) || model.cancelling)
         if step == 3 {
@@ -608,8 +613,7 @@ struct AddMachineSheet: View {
 
   private func forward(_ title: String, disabled: Bool, action: @escaping () -> Void) -> some View {
     Button(title, action: action)
-      .buttonStyle(.borderedProminent)
-      .tint(Palette.brand)
+      .buttonStyle(.stim(.primary))
       .keyboardShortcut(.defaultAction)
       .disabled(disabled)
   }

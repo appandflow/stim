@@ -48,7 +48,8 @@ struct DiscoverView: View {
           VStack(alignment: .leading, spacing: Space.md) {
             Text(group.title).font(.stim(.headline)).accessibilityAddTraits(.isHeader)
             LazyVGrid(
-              columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: contentWidth >= 640 ? 2 : 1),
+              columns: Array(
+                repeating: GridItem(.flexible(), spacing: Space.lg, alignment: .top), count: contentWidth >= 640 ? 2 : 1),
               spacing: Space.lg
             ) {
               ForEach(group.topics, id: \.rawValue) { topic in
@@ -64,7 +65,7 @@ struct DiscoverView: View {
       } action: {
         contentWidth = $0
       }
-      .padding(Space.xxl)
+      .padding(.horizontal, PageInset.horizontal).padding(.vertical, Space.xxxl)
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .font(.stim(.callout))
@@ -134,10 +135,9 @@ struct DiscoverView: View {
         }
         if let prompt = TipPrompts.byTopic[topic.rawValue] {
           TutorialPromptBox(
-            prompt: prompt, onCopy: {}, fill: .white,
+            prompt: prompt, onCopy: {}, fill: Palette.background,
             contentPadding: Space.xl, contentSpacing: Space.lg, textLineSpacing: 3
           )
-          .environment(\.colorScheme, .light)
         } else {
           Button(topic.actionTitle) { perform(topic) }
             .buttonStyle(.stim())

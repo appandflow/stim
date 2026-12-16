@@ -14,11 +14,11 @@ struct ClipboardOptionsView: View {
       Toggle("Sync clipboard", isOn: $syncs)
         .help(unavailableReason ?? "Copy text between this Mac and the device while this window is focused")
       HStack(spacing: Space.sm) {
-        Button("Paste Mac Clipboard", action: paste)
+        Button("Paste from Mac", action: paste)
           .buttonStyle(.stim(.secondary))
           .help(unavailableReason ?? "Paste the Mac clipboard's text into the focused device field")
         CopyButton(
-          variant: .secondary, title: "Copy Device Clipboard",
+          variant: .secondary, title: "Copy from Device",
           help: unavailableReason ?? "Replace the Mac clipboard with the device clipboard's text",
           copy: copy)
       }

@@ -30,7 +30,7 @@ struct InboxView: View {
           EmptyState(
             title: filter == InboxFilter() ? "No Notifications" : "Nothing Matches",
             message: filter == InboxFilter()
-              ? "What Stim notifies about in the last 7 days appears here, including Silent and Off categories."
+              ? "Notifications from the last 7 days appear here, including those set to Silent or Off."
               : "No notification matches these filters."
           )
           .frame(maxWidth: .infinity)
@@ -87,7 +87,7 @@ struct InboxView: View {
       }
       VStack(alignment: .leading, spacing: Space.lg) {
         title
-        HStack(spacing: Space.md) { filters(empty: empty) }
+        FlowLayout(spacing: Space.md) { filters(empty: empty) }
       }
     }
   }
@@ -117,14 +117,16 @@ struct InboxView: View {
       isActive: filter.workspace != nil
     )
     .help("Show one workspace")
-    Button("Mark All Read") { inbox.markAllRead(filter) }
-      .buttonStyle(.stim())
-      .fixedSize()
-      .disabled(!inbox.inbox.entries.contains { !$0.read && filter.matches($0) })
-    Button("Clear") { confirmsClear = true }
-      .buttonStyle(.stim(.destructive))
-      .fixedSize()
-      .disabled(empty)
+    HStack(spacing: Space.md) {
+      Button("Mark All Read") { inbox.markAllRead(filter) }
+        .buttonStyle(.stim())
+        .fixedSize()
+        .disabled(!inbox.inbox.entries.contains { !$0.read && filter.matches($0) })
+      Button("Clear") { confirmsClear = true }
+        .buttonStyle(.stim(.destructive))
+        .fixedSize()
+        .disabled(empty)
+    }
   }
 
   private var workspaceChoices: [(path: String, title: String)] {
@@ -165,14 +167,21 @@ private struct InboxRow: View {
         .foregroundStyle(Color(OversightNotifier.tone(entry.category)))
         .frame(width: 20)
         .help(entry.category.label)
-      VStack(alignment: .leading, spacing: Space.xxs) {
-        Text(title).textStyle(.callout, weight: entry.read ? nil : .semibold).lineLimit(1)
-        Text(entry.body).textStyle(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
-        if entry.category == .attention { remedies }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: Space.lg) {
+          message.frame(idealWidth: 200, maxWidth: .infinity, alignment: .leading)
+          timestamp
+          actionColumn.fixedSize()
+        }
+        VStack(alignment: .leading, spacing: Space.sm) {
+          message
+          HStack {
+            timestamp
+            Spacer()
+            actionColumn
+          }
+        }
       }
-      Spacer(minLength: Space.md)
-      Text(detail).textStyle(.caption).foregroundStyle(Palette.tertiary).lineLimit(1).fixedSize()
-      actionColumn
     }
     .padding(.horizontal, Space.xl)
     .padding(.vertical, Space.lg)
@@ -184,6 +193,18 @@ private struct InboxRow: View {
     )
     .accessibilityAddTraits(.isButton)
     .accessibilityAction(named: entry.target.actionTitle, open)
+  }
+
+  private var message: some View {
+    VStack(alignment: .leading, spacing: Space.xxs) {
+      Text(title).textStyle(.callout, weight: entry.read ? nil : .semibold).lineLimit(2)
+      Text(entry.body).textStyle(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
+      if entry.category == .attention { remedies }
+    }
+  }
+
+  private var timestamp: some View {
+    Text(detail).textStyle(.caption).foregroundStyle(Palette.tertiary).lineLimit(1).fixedSize()
   }
 
   private var command: StimCommand? { remedyCommand(entry.remedy, workspace: entry.target.path) }

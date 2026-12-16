@@ -283,10 +283,14 @@ struct SetupGuideView: View {
       .foregroundStyle(Palette.secondary)
       VStack(spacing: Space.sm) {
         ForEach(OversightCategory.desktop.filter(\.needsAttention), id: \.self) { category in
-          OversightLevelPicker(category: category)
+          HStack {
+            Label(category.label, systemImage: category.symbol)
+            Spacer()
+            OversightLevelPicker(category: category).labelsHidden().fixedSize()
+          }
         }
       }
-      .frame(maxWidth: 420)
+      .frame(maxWidth: 420, alignment: .leading)
       Text("More in Settings \u{203A} App \u{203A} Notify when.")
         .font(.stim(.footnote)).foregroundStyle(Palette.tertiary)
       switch setup.notifications {

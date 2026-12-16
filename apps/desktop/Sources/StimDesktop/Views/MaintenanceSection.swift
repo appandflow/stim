@@ -72,12 +72,25 @@ struct MaintenanceSection: View {
     } header: {
       Text("Automatic Maintenance")
     } footer: {
-      Text(
-        "With daemon.mode on, the stim-daemon stops a workspace with no activity for that long: its dev server and its owned simulators and emulators, which stim revive brings back. Its build outputs stay unless disk is short on their volume or the outputs of all workspaces together pass maintenance.workspaceOutputsMaxGb. After idle.dormantDays it deletes the workspace's build outputs and owned devices. Under disk or memory pressure it reclaims idle workspaces, parked devices and shared caches first, and never touches a workspace in use. Once a day it clears the build outputs and cache entries unused for the cleanup age and deletes devices parked that long. Removing idle worktrees whose branch is not merged is off by default and also needs worktree removal on and a cleanup age other than Never: it takes their git-ignored files, such as .env.local. These are machine settings, written with stim settings set, which a project's own setting overrides. Every setting is under Stim Settings."
-      )
+      VStack(alignment: .leading, spacing: Space.md) {
+        Text(
+          "With daemon.mode on, stim-daemon stops each idle workspace's dev server and owned simulators and emulators after the selected interval. Run stim revive to bring them back."
+        )
+        Text(
+          "Build outputs stay until idle.dormantDays unless their volume runs low on space or total outputs exceed maintenance.workspaceOutputsMaxGb. At idle.dormantDays, Stim deletes the workspace's build outputs and owned devices."
+        )
+        Text(
+          "Under disk or memory pressure, Stim reclaims idle workspaces, parked devices and shared caches first. It never touches a workspace in use. Daily cleanup removes build outputs and cache entries unused for the selected age and devices parked that long."
+        )
+        Text(
+          "Removing a worktree also deletes git-ignored files such as .env.local. Removal of idle worktrees with unmerged branches is off by default and requires worktree removal to be on with a cleanup age other than Never."
+        )
+        .foregroundStyle(Palette.text)
+        Text("These machine settings use stim settings set. Project settings take precedence. See Stim Settings for all options.")
+      }
       .multilineTextAlignment(.leading)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .foregroundStyle(Palette.tertiary)
+      .foregroundStyle(Palette.secondary)
     }
     .task { await settings.refresh() }
   }
