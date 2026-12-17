@@ -82,8 +82,9 @@ export function formatGcSummary(
   const taken = run.actions.filter((action) => action.outcome === (act ? 'done' : 'would'));
   const failed = run.actions.filter((action) => action.outcome === 'failed');
   const kept = run.actions.filter((action) => action.outcome === 'kept');
-  const bytes = taken.reduce((sum, action) => sum + action.bytes, 0);
-  const estimate = `${taken.some((action) => action.partial) ? 'at least' : 'about'} ${formatBytes(bytes)}`;
+  const counted = [...taken, ...failed];
+  const bytes = counted.reduce((sum, action) => sum + action.bytes, 0);
+  const estimate = `${counted.some((action) => action.partial) ? 'at least' : 'about'} ${formatBytes(bytes)}`;
   lines.push(
     act
       ? `Removed ${estimate} in ${plural(taken.length, 'action')}; kept ${kept.length}; ${failed.length} failed.`

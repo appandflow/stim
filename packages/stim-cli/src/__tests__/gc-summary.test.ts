@@ -31,6 +31,34 @@ test.each([0, 1024 * 1024])('plain GC reports keep a partial %i-byte measurement
   expect(gcDetailLines(run)[1]).toContain(`\tat least ${size}\t`);
 });
 
+test('the removed total counts what a failed action freed before it failed', () => {
+  const run: LevelRun = {
+    pressure: { level: 'critical', disk: 'critical', memory: 'normal', reasons: [], memoryWarningSince: null },
+    level: 'critical',
+    actions: [
+      {
+        rung: 3,
+        kind: 'empty-cache',
+        target: '/cache',
+        outcome: 'failed',
+        bytes: 3 * 1024 * 1024,
+        partial: true,
+        reason: 'critical',
+        detail: '1 entry could not be removed',
+      },
+    ],
+    blocked: [],
+    discovered: [],
+    outside: [],
+    usage: [],
+    cachePaths: [],
+    sweptCachePaths: [],
+  };
+  expect(formatGcSummary(run, { act: true, chosen: false, detail: '/report' })).toContain(
+    'Removed at least 3M in 0 actions; kept 0; 1 failed.',
+  );
+});
+
 test('a dry run lists the idle stage of the next daemon tick apart from what stim gc would take', () => {
   const run: LevelRun = {
     pressure: { level: 'normal', disk: 'normal', memory: 'normal', reasons: [], memoryWarningSince: null },

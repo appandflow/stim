@@ -305,6 +305,7 @@ async function run(
       ...(plan.workspace ? { workspace: plan.workspace } : {}),
       outcome: outcome.status,
       bytes: outcome.bytes,
+      ...(outcome.status === 'failed' && outcome.partial ? { partial: true } : {}),
       detail: outcome.detail,
       ...(restored ? { restore: restored } : {}),
     },

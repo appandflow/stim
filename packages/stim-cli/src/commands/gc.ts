@@ -456,7 +456,12 @@ export async function runGcPass(
 function passSummary(actions: readonly LevelRunAction[], elapsedMs: number): string {
   const done = actions.filter((action) => action.outcome === 'done');
   const failed = actions.filter((action) => action.outcome === 'failed').length;
-  const freed = formatBytes(done.reduce((sum, action) => sum + action.bytes, 0));
+  const freed = formatBytes(
+    actions.reduce(
+      (sum, action) => sum + (action.outcome === 'done' || action.outcome === 'failed' ? action.bytes : 0),
+      0,
+    ),
+  );
   return `finished: ${plural(done.length, 'action')} taken, ${freed} freed${failed ? `, ${failed} failed` : ''} in ${formatElapsed(elapsedMs)}`;
 }
 

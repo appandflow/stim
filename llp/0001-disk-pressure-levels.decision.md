@@ -362,7 +362,10 @@ bytes. An action that freed no bytes, such as a Gradle stop, a parked simulator
 shut down for memory, or a Cargo trim whose volume gained nothing because other
 writers filled it meanwhile, does not count, and it does not drop the git reads
 the rungs share. A cache emptied at critical counts only when its volume
-reports a gain in free space.
+reports a gain in free space. An action that failed after removing part of its
+target counts the bytes it freed: a critical cache empty that removed some
+entries records its volume's gain on the failed action, marked partial, and
+`stim gc` adds those bytes to the total it removed (#7210).
 
 After a daemon ladder pass that freed nothing, the next pass waits four times
 that pass's duration, at most 15 minutes, or at most one minute at critical. A

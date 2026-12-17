@@ -8,6 +8,7 @@ import * as cargoLocks from '../workspace/cargo-lock.ts';
 import { ladderRun } from '../stimd/passes/ladder-run.ts';
 import {
   existsSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -2864,6 +2865,44 @@ describe('the pressure ladder', () => {
         'pressure_action',
         expect.stringContaining(`(${freed ? `${freed}M` : '0K'} freed)`),
         expect.objectContaining(fields),
+      );
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'rung 3 at critical reports the volume gain of a compilation cache empty that removed only some entries',
+    async () => {
+      const target = sharedCompilationCache();
+      const removable = join(target, 'removable');
+      const locked = join(target, 'stuck', 'locked');
+      mkdirSync(removable, { recursive: true });
+      writeFileSync(join(removable, 'blob'), 'data');
+      mkdirSync(locked, { recursive: true });
+      writeFileSync(join(locked, 'blob'), 'data');
+      chmodSync(locked, 0o555);
+      register({ dir: target, name: 'compilation cache', prune: 'atomic' });
+      vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths) =>
+        paths[0] === target
+          ? [{ volume: home, device: statSync(home).dev, freeMb: existsSync(removable) ? 10 : 13 }]
+          : [],
+      );
+
+      const { actions } = await runLadder(
+        { ...input(true, async () => pressure('critical')), fromRung: 3, lastRung: 3 },
+        pressure('critical'),
+      ).finally(() => chmodSync(locked, 0o755));
+
+      expect(existsSync(removable)).toBe(false);
+      expect(existsSync(locked)).toBe(true);
+      expect(actions).toContainEqual(
+        expect.objectContaining({
+          rung: 3,
+          kind: 'empty-cache',
+          target,
+          outcome: 'failed',
+          bytes: 3 * 1024 ** 2,
+          partial: true,
+        }),
       );
     },
   );
