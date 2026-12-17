@@ -101,7 +101,8 @@ and Cargo passes, the level run). This is the coordinator's choice under #6025, 
 the maintainer's.
 
 In the finished-worktree check a linked worktree counts as discovered only when
-discovery lists the worktree root itself; a discovered checkout nested inside it, such
+discovery lists the worktree root itself, and not as reduce only (see "A linked
+worktree inside a known checkout is its own"); a discovered checkout nested inside it, such
 as a `maintenance.managedFolders` folder inside a tool-folder worktree, does not make
 the worktree a removal candidate. A linked worktree that is neither registered nor
 discovered is reported `not-registered` before any git, device or pull
@@ -161,17 +162,29 @@ Everything else in this section was chosen by the coordinator and the review of
 
 ## Dependencies of auto-found checkouts stay unless turned on
 
-A checkout that only automatic discovery found, one no `stim` command ran in
-that `maintenance.managedFolders` does not reach (as a direct child of a root, or
-a linked worktree inside one whose main checkout is such a child), keeps its
-node_modules and Pods while it stays,
+A main (source) checkout that only automatic discovery found, one no `stim`
+command ran in that `maintenance.managedFolders` does not reach as a direct child
+of a root, keeps its node_modules and Pods while it stays,
 unless the machine setting `maintenance.cleanAutoDiscoveredDependencies`
 (default false) is on.
 Build outputs and the removal of finished worktrees, which takes their
 dependencies with them, do not wait for the setting.
 
+A discovered linked worktree never keeps them for this rule: its node_modules
+and Pods follow `idle.dormantDays` and the size threshold as a registered linked
+worktree's do, whichever route found it and whatever the setting says.
+
 Reason: dependencies are deleted without a check for hand edits (LLP 0002), so a
 checkout Stim was never run in or pointed at should not lose them by surprise.
+A linked worktree is a copy of a repository Stim already knows; its
+dependencies come back with `stim worktree warm` or the project's install, and
+on 2026-12-17 two such worktrees on the maintainer's Mac held about 9 GB that
+cleanup never touched (#7429).
+
+The linked-worktree exception comes from #7429 (2026-12-17), which states the
+cleanup rule as "protect source and unpushed work; the worst case for
+regenerable files is a rebuild". That line is the issue's text, posted from the
+maintainer's account; it is not quoted from a separate maintainer comment.
 
 Maintainer decision: "Check goes but auto discovery checkout never delete their regeneratanle folders unless a new setting is on, discover roots since it is an explicit can be deleted too
 Lets just try to avoid surprises", 2026-11-28
@@ -634,6 +647,26 @@ The 15 second figure was chosen by the agent that implemented #5997, and the
 one-hour reuse of a timed-out verdict was already in force for the entry count;
 neither is the maintainer's.
 
+## A linked worktree inside a known checkout is its own
+
+A linked worktree that git lists inside the folder of a registered or recorded
+checkout, such as `<repository>/.worktrees/<name>`, is discovered like any
+other in-scope worktree, marked reduce only (`reduceOnly` in the gc payload):
+its build outputs and dependencies follow the discovered-checkout rules, and the
+finished-worktree check never removes it. It is reported `not-registered` with
+a reason saying cleanup reduces it and never removes it. `stim worktree remove`
+removes it on request, as before.
+
+Reason: the coverage rule left any path inside a registered or recorded root to
+that root's workspace, but a workspace's cleanup never reaches into another git
+worktree, so such a worktree was managed by nothing while Stim Desktop listed
+it under its project. Removal stays as it was because #7429 lists "No change to
+when a checkout is removed" as a non-goal; before, the same worktree was
+`not-registered` and kept.
+
+Marking it reduce only, and the keep reason, were chosen by the implementing
+pull request for #7429, not by the maintainer.
+
 ## Removing a discovered worktree
 
 A discovered linked worktree follows the registered-workspace rules for build
@@ -946,7 +979,7 @@ that published NitroUI.
 
 ## Links
 
-- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683, #6684, #6912. Pull request: #5519.
+- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683, #6684, #6912, #7429. Pull request: #5519.
 - Code: `packages/stim-cli/src/workspace/discovery.ts`,
   `packages/stim-cli/src/workspace/discovery-scan.ts`,
   `packages/stim-cli/src/workspace/discovery-census.ts`,

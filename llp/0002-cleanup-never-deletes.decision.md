@@ -14,7 +14,9 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
 - source: tracked files, and untracked files git does not ignore;
 - uncommitted or unpushed work. A finished registered worktree with
   uncommitted files is archived under `$STIM_HOME/archive` before removal; a
-  discovered one is kept instead (LLP 0004);
+  discovered one is kept instead (LLP 0004). Such work keeps the checkout, not
+  its regenerable folders: the dependencies and build outputs of a dirty or
+  unpushed worktree follow the dormant rules like any other (#7429);
 - anything building, driven, leased, hosted, or pinned with `maintenance.keep`;
 - simulators and emulators a person created (`AGENTS.md`, invariant 2);
 - the dependencies (`node_modules` and Pods) of a source (main) checkout,

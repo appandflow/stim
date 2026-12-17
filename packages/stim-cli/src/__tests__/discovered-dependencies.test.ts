@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { clearDependency } from '../daemon/dependencies.ts';
 import { testContext } from './_context.ts';
 import { artifactWorktreesAsync, clearArtifact, collectArtifactsAsync } from '../stimd/passes/artifacts.ts';
+import { collectWorktreeSweep } from '../commands/gc/worktrees.ts';
 import { saveConfig } from '../workspace/config.ts';
 
 vi.mock('../workspace/protected-locations.ts', async (original) => {
@@ -113,28 +114,45 @@ describe('dependencies of a linked worktree only automatic discovery found', () 
 
     beforeEach(() => autoConfig({ cleanAutoDiscoveredDependencies: true }));
 
-    it('keeps node_modules of a checkout only auto discovery found while the setting is off', async () => {
+    it('keeps node_modules of a source checkout only auto discovery found while the setting is off', async () => {
       autoConfig({});
-      const { modules } = siblingWorktree();
-      const found = await candidates();
-      expect(found.candidates).toEqual([]);
-      expect(found.skips).toEqual([
-        { target: modules, reason: expect.stringContaining('maintenance.cleanAutoDiscoveredDependencies') },
-      ]);
-      expect(await clear(modules)).toMatchObject({ status: 'kept' });
-      expect(existsSync(modules)).toBe(true);
+      const other = join(base, 'dev', 'other');
+      mkdirSync(join(other, 'node_modules', '.bin'), { recursive: true });
+      writeFileSync(join(other, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+      writeFileSync(join(other, '.gitignore'), 'node_modules/\n');
+      git(other, 'init', '-q', '-b', 'main');
+      git(other, 'add', '-A');
+      git(other, 'commit', '-q', '-m', 'init');
+      age(other);
+      const modules = join(other, 'node_modules');
+      const found = await collectArtifactsAsync(
+        'dependencies',
+        { ...collectOptions, source: true },
+        signal,
+        operation(),
+      );
+      expect(found.skips).toContainEqual({
+        target: modules,
+        reason: expect.stringContaining('maintenance.cleanAutoDiscoveredDependencies'),
+      });
     });
 
-    it('takes node_modules under a maintenance.managedFolders folder while the setting is off', async () => {
-      autoConfig({ managedFolders: [join(base, 'dev')] });
-      const { modules } = siblingWorktree();
+    it('takes node_modules of a dirty linked worktree inside its registered checkout while the setting is off', async () => {
+      autoConfig({});
+      const { found, modules } = siblingWorktree(join('main', '.worktrees', 'feature-wt'));
+      writeFileSync(join(found, 'draft.ts'), 'uncommitted\n');
+      age(found);
       expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
     });
 
-    it('keeps node_modules of a worktree inside a managed folder that does not reach its repository', async () => {
-      autoConfig({ managedFolders: [join(base, 'dev', 'org')] });
-      const { modules } = siblingWorktree(join('org', 'team', 'feature-wt'));
-      expect((await candidates()).skips.map((skip) => skip.target)).toEqual([modules]);
+    it('never removes a finished linked worktree inside its registered checkout', async () => {
+      autoConfig({});
+      const { found } = siblingWorktree(join('main', '.worktrees', 'done'));
+      const sweep = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
+      expect(sweep.worktrees.find((entry) => entry.path === found)).toMatchObject({
+        skipCode: 'not-registered',
+        skipped: expect.stringContaining('never removes it'),
+      });
     });
 
     it('collects and clears node_modules', async () => {

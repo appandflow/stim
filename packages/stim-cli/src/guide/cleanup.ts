@@ -1259,11 +1259,11 @@ still scans and measures, and stim doctor --discovered reports a note
 hold at least 10 GiB of measured build output, with both commands: turn it on,
 or add their folders to maintenance.managedFolders. Rules below for siblings
 and worktrees outside roots apply only with it on. The
-node_modules and Pods of a checkout only automatic discovery found stay while
-the checkout does unless
+node_modules and Pods of a main checkout only automatic discovery found stay
+while the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
-finished worktree removal do not wait for it. The setting never affects
-registered workspaces or maintenance.managedFolders checkouts. A child counts only when Stim's project detection recognises it as
+finished worktree removal do not wait for it. It never affects registered
+workspaces, maintenance.managedFolders checkouts or linked worktrees. A child counts only when Stim's project detection recognises it as
 a project it handles, or it matches the godot, exact or nitro-ui plugin
 (installed or not), itself or through a direct child of its apps, examples or
 packages folder; a folder only a plugin manifest recognises gets no build
@@ -1348,9 +1348,10 @@ maintenance.keep, a source scan that does not finish within 15 seconds, or
 evidence that cannot be read keeps it. Its regenerable build outputs go when it is idle, and its
 node_modules and Pods go too: a linked worktree's after idle.dormantDays (default
 1 day), a main (source) checkout's after idle.sourceDormantDays (default 7 days; 0
-never), by the same evidence, even where no stim command ever ran. For a
+never), by the same evidence, even where no stim command ever ran. For a main
 checkout maintenance.managedFolders does not reach, their going needs
-maintenance.cleanAutoDiscoveredDependencies. A
+maintenance.cleanAutoDiscoveredDependencies. A linked worktree inside a
+registered checkout is reduced the same way but never removed (not-registered). A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
