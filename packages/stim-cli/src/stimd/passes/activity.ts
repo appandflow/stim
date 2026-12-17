@@ -1,4 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
+import { lastTestRunFrom } from '@stim-cli/core/state';
 import { DEVICE_LIST_TIMEOUT_MS } from '../../commands/gc/devices.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import {
@@ -13,7 +14,7 @@ import { projectDeviceSlots } from '../../devices/device-slots.ts';
 import { listAllIosSims, listAllIosSimsAsync, type IosSimRecord } from '../../devices/ios.ts';
 import { leaseIsExpired, listLeaseFiles } from '../../engine/device-lease.ts';
 import { loadConfig } from '../../workspace/config.ts';
-import { workspaceLastUsed } from '../../workspace/workspace-state.ts';
+import { readWorkspaceState, workspaceLastUsed } from '../../workspace/workspace-state.ts';
 
 /** The activity of every owned device, read with or without a simulator listing; it throws when that listing fails. */
 type DeviceActivityReader = (withSims: boolean) => OwnedDeviceActivity[];
@@ -87,7 +88,11 @@ function* workspaceActiveChecks(
   }
   const activity = workspaceActivity(root, now);
   if (activity.state !== 'idle') return `its activity is ${activity.state}`;
-  const known = [Date.parse(activity.lastActivityAt ?? ''), workspaceLastUsed(root)].filter(Number.isFinite);
+  const known = [
+    Date.parse(activity.lastActivityAt ?? ''),
+    workspaceLastUsed(root),
+    lastTestRunFrom(readWorkspaceState(root)),
+  ].filter(Number.isFinite);
   if (!known.length) return 'its last activity is unknown';
   const last = Math.max(...known);
   return now - last < windowMs ? usedWithin(windowMs) : null;

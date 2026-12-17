@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as fc from 'fast-check';
+import { workspaceMetadataFile, workspaceStateFile } from '@stim-cli/core/state';
 import {
   decideIdleStop,
   idleKeep,
@@ -7,6 +11,9 @@ import {
   type IdleKeepFacts,
   type IdleStopEvidence,
 } from '../policy/idle.ts';
+import { workspaceActiveReason } from '../stimd/passes/activity.ts';
+import { idleStopEvidence } from '../stimd/passes/idle-stop.ts';
+import { ensureWorkspaceStorage } from '../workspace/paths.ts';
 
 const NOW = Date.parse('2026-11-06T12:00:00.000Z');
 const MINUTE_MS = 60_000;
@@ -51,6 +58,64 @@ describe('the idle stop decision', () => {
         });
       }),
     );
+  });
+});
+
+describe('a workspace known only through stim test runs', () => {
+  let base: string;
+  let root: string;
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'stim-ws-'));
+    root = join(base, 'project');
+    vi.stubEnv('STIM_HOME', join(base, 'home'));
+    ensureWorkspaceStorage(root);
+    const created = new Date(NOW - 24 * 60 * MINUTE_MS);
+    utimesSync(workspaceMetadataFile(root), created, created);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  const run = (startedMinutesAgo: number, finishedMinutesAgo: number | null) => ({
+    id: `run-${startedMinutesAgo}`,
+    command: 'cargo test',
+    status: finishedMinutesAgo === null ? 'running' : 'passed',
+    placement: 'local',
+    startedAt: new Date(NOW - startedMinutesAgo * MINUTE_MS).toISOString(),
+    finishedAt: finishedMinutesAgo === null ? null : new Date(NOW - finishedMinutesAgo * MINUTE_MS).toISOString(),
+  });
+
+  test.each([
+    {
+      name: 'a run finished 3 hours ago',
+      tests: [run(181, 180)],
+      decision: { stop: true, idleMs: 180 * MINUTE_MS },
+      active: false,
+    },
+    { name: 'a run finished 1 minute ago', tests: [run(5, 1)], decision: { stop: false, active: true }, active: true },
+    {
+      name: 'a run started 1 minute ago without a finish time',
+      tests: [run(1, null)],
+      decision: { stop: false, active: true },
+      active: true,
+    },
+  ])('$name is its last activity', async ({ tests, decision, active }) => {
+    writeFileSync(workspaceStateFile(root), JSON.stringify({ tests }));
+    const evidence = await idleStopEvidence(root, [], { now: NOW, idleMs: PRESSURE_IDLE_MS });
+    expect(decideIdleStop(evidence, { idleMs: PRESSURE_IDLE_MS, now: NOW, setting: SETTING })).toMatchObject(decision);
+    expect(workspaceActiveReason(root, NOW, PRESSURE_IDLE_MS, () => []) !== null).toBe(active);
+  });
+
+  test('without test runs or other activity its last activity stays unknown', async () => {
+    writeFileSync(workspaceStateFile(root), JSON.stringify({ tests: [] }));
+    const evidence = await idleStopEvidence(root, [], { now: NOW, idleMs: PRESSURE_IDLE_MS });
+    expect(decideIdleStop(evidence, { idleMs: PRESSURE_IDLE_MS, now: NOW, setting: SETTING })).toEqual({
+      stop: false,
+      reason: 'its last activity is unknown',
+    });
   });
 });
 

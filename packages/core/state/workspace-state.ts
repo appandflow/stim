@@ -774,6 +774,17 @@ export function lastNativeUseFrom(state: WorkspaceState | null): number {
   return times.length ? Math.max(...times) : NaN;
 }
 
+/**
+ * When a `stim test` run in the workspace last finished, or started for a run without a finish time, in epoch
+ * milliseconds; NaN when it records none.
+ */
+export function lastTestRunFrom(state: WorkspaceState | null | undefined): number {
+  const times = readWorkspaceTestRecords(state)
+    .map((run) => Date.parse(run.finishedAt ?? run.startedAt))
+    .filter(Number.isFinite);
+  return times.length ? Math.max(...times) : NaN;
+}
+
 export const MAINTENANCE_LOG_NAME = 'maintenance.ndjson';
 
 /**
