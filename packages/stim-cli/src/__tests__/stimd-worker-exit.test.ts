@@ -25,7 +25,7 @@ test('a stimd whose worker thread cannot exit after its shutdown ends itself wit
   await once(blocked, 'online');
   const { terminate } = blocked;
   blocked.terminate = () => new Promise<number>(() => {});
-  onTestFinished(() => void terminate.call(blocked));
+  onTestFinished(() => terminate.call(blocked).then(() => undefined));
 
   const ended = endStimdWorkers();
   await vi.advanceTimersByTimeAsync(25_000);
