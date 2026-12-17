@@ -2,6 +2,7 @@ import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.
 import { dormantAction } from '../policy/pressure.ts';
 import { shellQuoted } from '../workspace/git.ts';
 import * as runningFrom from '../workspace/running-from.ts';
+import * as worktreeReads from '../workspace/worktree.ts';
 import * as inventory from '../commands/gc/inventory.ts';
 import * as cargoLocks from '../workspace/cargo-lock.ts';
 import { ladderRun } from '../stimd/passes/ladder-run.ts';
@@ -4232,6 +4233,57 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(modules)).toBe(false);
     expect(readGcMark(root)?.dependencies?.candidates[0]?.keep).toBeUndefined();
   });
+
+  test('yields its disk turn between the checkout reads of its inventory and before acting', async () => {
+    const trees = ['yield-a', 'yield-b', 'yield-c'].map((name) => tree(name, 2 * GIB));
+    await mark();
+    const resolve = worktreeReads.resolveSourceCheckoutAsync;
+    let reads = 0;
+    let most = 0;
+    vi.spyOn(worktreeReads, 'resolveSourceCheckoutAsync').mockImplementation((...args) => {
+      most = Math.max(most, ++reads);
+      return resolve(...args);
+    });
+
+    await run('critical', {
+      between: async () => {
+        reads = 0;
+      },
+    });
+
+    expect(trees.some(existsSync)).toBe(false);
+    expect(most).toBe(1);
+  });
+
+  test.each([
+    { hours: 7, refreshed: true },
+    { hours: 25, refreshed: false },
+  ])(
+    'refreshes a stale keep reason only while its tree size measured $hours hours ago can still qualify: $refreshed',
+    async ({ hours, refreshed }) => {
+      const modules = tree('was-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+      const root = join(projects, 'was-busy');
+      const claim = tryAcquireClaim({
+        root: workspaceNativeRunClaim(root),
+        mode: 'exclusive',
+        label: 'stale run',
+      }).acquired;
+      if (!claim) throw new Error('live claim not acquired');
+      try {
+        await mark();
+      } finally {
+        releaseClaim(claim);
+      }
+      await ageMeasurement(modules, hours);
+      const before = readGcMark(root)?.dependencies?.markedAt;
+      vi.setSystemTime(Date.now() + MINUTE_MS);
+
+      await run('critical');
+
+      expect(readGcMark(root)?.dependencies?.markedAt !== before).toBe(refreshed);
+      expect(existsSync(modules)).toBe(!refreshed);
+    },
+  );
 
   test('keeps a still-busy worktree and rewrites its dependency mark with the fresh keep reason', async () => {
     const modules = tree('still-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);

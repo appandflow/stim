@@ -30,6 +30,7 @@ import {
   dependencyCloneGroup,
   freshDependencyPrivateBytes,
   freshMeasure,
+  admissiblePrivateBytes,
   knownPrivateBytes,
   refreshMeasure,
   trustedMeasure,
@@ -282,10 +283,10 @@ export async function planCriticalDependencies(
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
-  const worthRefreshing = (path: string) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes;
+  const qualifies = (path: string) => onShort(path) && (admissiblePrivateBytes(path) ?? 0) > minBytes;
   const saved = normalDependencySelection(operation, between, dormantMs, {
     safeOnly: true,
-    ...(refresh ? { refreshable: worthRefreshing } : {}),
+    ...(refresh ? { refreshable: qualifies } : {}),
   });
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
@@ -297,18 +298,17 @@ export async function planCriticalDependencies(
       protectedRoot,
       pinned: maintenancePinnedReader(operation),
       discovered,
+      between,
       ...(refresh ? { onInventory: dependencyMarkObserver(config, input, between, { force: true }) } : {}),
       dependencyPaths: async (worktree) => {
         const paths = await saved.paths(worktree);
-        return paths?.filter((path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes);
+        return paths?.filter(qualifies);
       },
     },
     signal,
     operation,
   );
-  const candidates = inventory.candidates.filter(
-    (candidate) => onShort(candidate.path) && (knownPrivateBytes(candidate.path) ?? 0) > minBytes,
-  );
+  const candidates = inventory.candidates.filter((candidate) => qualifies(candidate.path));
   const holders = new Set(candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
   if (!holders.size) return { take: [], problem: saved.problem };
   const idle = await idleStageCandidates(config, input, idleMs, {

@@ -393,7 +393,10 @@ async function readIdleWorkspaces(
   }
   const idle = longestIdleFirst(readings);
   const candidates: StageCandidate[] = [];
-  for (const entry of idle) candidates.push(Object.assign(entry, await checkoutOwnerOf(entry.path, reading.operation)));
+  for (const entry of idle) {
+    await between?.();
+    candidates.push(Object.assign(entry, await checkoutOwnerOf(entry.path, reading.operation)));
+  }
   return linkedFirst(candidates);
 }
 

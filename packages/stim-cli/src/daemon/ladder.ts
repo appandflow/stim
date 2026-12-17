@@ -1214,7 +1214,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
       Number(!dormantTrees.has(a.candidate.path)) - Number(!dormantTrees.has(b.candidate.path)) ||
       b.privateBytes - a.privateBytes,
   );
-  const worktrees = act && ordered.length ? await artifactWorktreesFor(operation) : [];
+  const worktrees = act && ordered.length ? await artifactWorktreesFor(operation, between) : [];
   for (const { candidate, workspace, privateBytes, idleMs } of ordered) {
     await between();
     if (!(await stillCritical())) return;
