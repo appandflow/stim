@@ -372,11 +372,16 @@ struct MachineView: View {
     }
   }
 
+  private static let untrackedColor = Palette.tertiary.opacity(0.3)
+
   private func headline(_ report: StorageReport) -> some View {
     let lowest = lowestVolume
     let disk = pressure.daemon?.pressure?.disk
     let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { ($0, report.total($0)) }
-    let total = max(1, categories.map { $0.1.bytes }.reduce(0, +))
+    let tracked = categories.map { $0.1.bytes }.reduce(0, +)
+    let used = lowest.map { $0.totalBytes - $0.freeBytes }
+    let untracked = used.map { max(0, $0 - tracked) }
+    let total = max(1, lowest.map { max($0.totalBytes, tracked + $0.freeBytes) } ?? tracked)
     let under = disk == "high" || disk == "critical"
     return Card(clipsContent: false) {
       VStack(alignment: .leading, spacing: Space.lg) {
@@ -387,6 +392,10 @@ struct MachineView: View {
           VStack(alignment: .leading, spacing: Space.xxs) {
             Text(lowest.map { "free on \($0.name) of \(Format.fileSize($0.totalBytes))" } ?? "free")
               .foregroundStyle(Palette.secondary)
+            if let used {
+              Text("Stim tracks \(Format.fileSize(tracked)) of \(Format.fileSize(used)) used")
+                .foregroundStyle(Palette.secondary)
+            }
             Text(disk.map { "Disk pressure \($0)" } ?? "Disk pressure unknown until the stim-daemon ticks")
               .font(.stim(.footnote))
               .foregroundStyle(under ? Palette.warning : Palette.tertiary)
@@ -403,10 +412,17 @@ struct MachineView: View {
                   .help("\(category.title): \(Format.fileSize(value.bytes))")
               }
             }
+            if let untracked, untracked > 0 {
+              Rectangle()
+                .fill(Self.untrackedColor)
+                .frame(width: max(2, (proxy.size.width - 12) * CGFloat(untracked) / CGFloat(total)))
+                .help("Untracked: \(Format.fileSize(untracked)) used outside what Stim measures")
+            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 9)
+        .background(lowest == nil ? Color.clear : Palette.border)
         .clipShape(Capsule())
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: Space.xxl)], alignment: .leading, spacing: Space.md) {
           ForEach(categories, id: \.0) { category, value in
@@ -422,6 +438,15 @@ struct MachineView: View {
               .foregroundStyle(value.complete ? Palette.text : Palette.tertiary)
               .help(value.complete ? "" : "Some of it is still being measured or could not be sized")
             }
+          }
+          if let untracked {
+            HStack(spacing: Space.sm) {
+              RoundedRectangle(cornerRadius: 2).fill(Self.untrackedColor).frame(width: 9, height: 9)
+              Text("Untracked").foregroundStyle(Palette.secondary)
+              Spacer(minLength: Space.sm)
+              Text(Format.fileSize(untracked)).font(.stim(.footnote, mono: true))
+            }
+            .help("Used space outside the categories Stim measures")
           }
         }
         .finiteAccessibilityFrame()
