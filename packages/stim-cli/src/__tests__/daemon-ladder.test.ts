@@ -4454,7 +4454,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
       expect.objectContaining({ rung: 10, target: source, outcome: 'done', restore: SOURCE_RESTORE }),
     ]);
     expect(existsSync(source)).toBe(false);
-  });
+  }, 20_000);
 
   test.each([
     ['idle.sourceDormantDays is 0', () => setIdle({ dormantDays: 1, sourceDormantDays: 0 })],

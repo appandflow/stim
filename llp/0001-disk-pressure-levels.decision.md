@@ -589,18 +589,18 @@ threshold or is copying from it now, the same-path link check, and the warm
 claim held exclusively during deletion. `idle.sourceDormantDays` 0 turns this
 tier off, and `idle.dormantDays` 0 turns off the whole rung.
 `maintenance.cleanAutoDiscoveredDependencies` still keeps the trees of
-auto-found checkouts (LLP 0004). The tier inventories only main checkout trees
-whose cached private size already exceeds the minimum, so a pass where none
-does reads none of them.
+auto-found checkouts (LLP 0004). Its dependency inventory reads only main
+checkout trees whose cached private size already exceeds the minimum, after
+listing the worktrees and discovered checkouts as the linked tiers do.
 
 Chosen by the coordinator of #7458, not the maintainer, after the maintainer
 asked on 2026-12-17: "Also I wonder if we should clean regenerable stuff from
 the main checkouts on critital / long idle period like 7+ days". The long idle
 part was already in force through `idle.sourceDormantDays`. This tier brings
 back the 2026-11-12 decision quoted in The main checkout goes last. #6025 and
-#6962 had removed it because the rungs that took main checkout dependencies
-walked every checkout for little gain; this tier reads only trees whose cached
-size already qualifies, and runs last.
+#6962 had removed the rungs that took main checkout dependencies because their
+evidence walk over every checkout cost much and freed little; this tier reads
+only the trees whose cached size already qualifies, and runs last.
 
 ## One task runs every gc deletion
 
