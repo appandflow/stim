@@ -2662,10 +2662,12 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        and pnpm caches are found by path (npm_config_cache or ~/.npm,
        YARN_CACHE_FOLDER, PNPM_HOME/store, else the platform default), so no
        package manager runs on a dry run, and the clean commands run with
-       COREPACK_ENABLE_NETWORK=0. Android NDKs, Android system images no AVD
-       uses, ~/.cache/exact, Bun's cache while its global store is used,
+       COREPACK_ENABLE_NETWORK=0. Android system images no AVD uses,
+       ~/.cache/exact, Bun's cache while its global store is used,
        and a .pnpm-store beside known projects are only reported, with the command that
-       removes them, and never deleted. Only the stim-daemon and \`stim gc\`
+       removes them, and never deleted. From high, before the caches, it removes Node
+       versions, rustup toolchains and Android NDKs no known project uses
+       (stim guide cleanup gc). Only the stim-daemon and \`stim gc\`
        run this rung. The daemon runs it at most hourly, while the disk is
        still short. \`stim gc\` with no --pressure that measures critical
        measures free disk again after the earlier rungs and runs it only if

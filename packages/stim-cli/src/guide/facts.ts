@@ -959,9 +959,9 @@ RULES
                   delete-runtime (an unused iOS simulator runtime),
                   delete-unavailable-sim (an owned simulator whose runtime
                   is gone), clean-tool-cache (rung 9: another tool's cache,
-                  through its own command, or an unused system image),
-                  wipe-device-data (rung 4: an idle owned AVD's user data),
-                  report-tool-cache (rung 9: a
+                  through its own command, an unused system image or an
+                  unused toolchain), wipe-device-data (rung 4: an idle
+                  owned AVD's user data), report-tool-cache (rung 9: a
                   cache Stim only reports, with its command in detail) and
                   the maintenance plan's own kinds. restore says how to
                   rebuild what a delete removed, where that applies

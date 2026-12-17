@@ -61,6 +61,7 @@ import * as cargoTargetPasses from '../stimd/passes/cargo-target.ts';
 import * as cargoTargets from '../workspace/cargo-target.ts';
 import * as sweep from '../stimd/passes/sweep.ts';
 import * as unowned from '../stimd/passes/unowned.ts';
+import * as toolchains from '../stimd/passes/toolchains.ts';
 import { runDiskPass, runForcedLadder, runHomePasses, runLadderToFree, type LadderPass } from '../daemon/passes.ts';
 import { runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
 import * as ladderModule from '../daemon/ladder.ts';
@@ -3630,6 +3631,20 @@ describe('the ladder stim gc forces', () => {
     },
   );
 
+  test('rung 9 removes the toolchains no known project uses from high, never from a build or a scoped home', async () => {
+    const cache = { tool: 'node', label: 'Node v20.1.0 (nvm)', paths: [projects], command: null, running: /x/ };
+    vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([{ cache, bytes: 1024, kept: null }]);
+    const unscoped = testContext({ env: { ...process.env, STIM_HOME: undefined } });
+    const planned = async (operation = unscoped, options: { lastRung?: number } = {}) =>
+      (await forced('high', 9, operation, options)).actions.filter((action) => action.kind === 'clean-tool-cache');
+
+    expect(await planned()).toEqual([
+      expect.objectContaining({ rung: 9, target: `Node v20.1.0 (nvm) (${projects})`, outcome: 'would' }),
+    ]);
+    expect(await planned(unscoped, { lastRung: 8 })).toEqual([]);
+    expect(await planned(testContext())).toEqual([]);
+  });
+
   test.skipIf(process.platform === 'win32')(
     "the stim-daemon's rung 9 runs at most hourly by the clock its disk passes share, whichever thread runs them",
     async () => {
@@ -3668,6 +3683,27 @@ describe('the ladder stim gc forces', () => {
       expect(await cleaned(neverRan)).toEqual([]);
     },
   );
+
+  test("the stim-daemon's toolchain survey at high runs at most hourly on its own clock", async () => {
+    const survey = vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
+      { volume: '/', freeMb: 30 * 1024, device: statSync(projects).dev },
+    ]);
+    const operation = testContext({ env: { ...process.env, STIM_HOME: undefined } });
+    const clocks = new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length);
+    const pass = () =>
+      runDiskPass(
+        { act: false, pressure: pressure('high'), devices: [], sims: [], requested: false },
+        log,
+        operation,
+        clocks,
+      );
+
+    await pass();
+    await pass();
+    expect(survey).toHaveBeenCalledTimes(1);
+    expect(clocks[LADDER_CLOCK_SLOTS.unowned]).toBe(0n);
+  });
 });
 
 describe('the ladder a build runs for its headroom', () => {

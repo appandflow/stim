@@ -5,7 +5,6 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import { androidHome } from '../../devices/android.ts';
 import { getExecutor, runsRealCommands } from '../../exec.ts';
 import { listBuildLocks } from '../../engine/build-lock.ts';
 import { listBuildSlots } from '../../engine/build-slots.ts';
@@ -17,7 +16,7 @@ import { formatBytes, measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { projectOutputs } from '../../integrations/project-outputs.ts';
 import { spawnEntry } from '../../spawn-entry.ts';
 import { shellQuoted } from '../../workspace/git.ts';
-import { readRunningProcessesAsync } from '../../workspace/running-from.ts';
+import { readOpenExecutablesAsync, readRunningProcessesAsync } from '../../workspace/running-from.ts';
 
 const SIZE_TIMEOUT_MS = 300_000;
 const PS_TIMEOUT_MS = 10_000;
@@ -39,6 +38,8 @@ export interface ToolCache {
   holds?: () => Promise<string | null>;
   /** What a person runs once it is cleared. */
   note?: string;
+  /** Whether `running` is also tested against the executables and libraries running processes have open. */
+  opened?: true;
 }
 
 /** A cache or tool component rung 9 only reports, with the command a person runs. */
@@ -527,9 +528,12 @@ export async function cleanToolCache(
     if (building) return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: building };
   }
   const running = await readRunningProcessesAsync(signal);
+  const opened = cache.opened ? await readOpenExecutablesAsync(signal) : [];
   const again = planToolCaches(
     [cache],
-    running ? running.commands.filter(({ pid }) => pid !== process.pid).map(({ line }) => line) : null,
+    running && opened
+      ? [...running.commands.filter(({ pid }) => pid !== process.pid).map(({ line }) => line), ...opened]
+      : null,
     new Map([[cache, plan.bytes]]),
   )[0];
   if (again?.kept)
@@ -581,22 +585,11 @@ export async function cleanToolCache(
 }
 
 /**
- * What rung 9 only reports: Android NDKs, the caches project types declare, Bun's cache while its global store is used,
- * and a `.pnpm-store` beside the known `projects`, each with the command to run.
+ * What rung 9 only reports: the caches project types declare, Bun's cache while its global store is used, and a
+ * `.pnpm-store` beside the known `projects`, each with the command to run.
  */
 export function reportedCaches(env: NodeJS.ProcessEnv, projects: readonly string[]): ReportedCache[] {
   const reported: ReportedCache[] = [];
-  const ndkRoot = join(androidHome(env), 'ndk');
-  let versions: string[] = [];
-  try {
-    versions = readdirSync(ndkRoot);
-  } catch {}
-  for (const version of versions.filter((name) => /^\d+(\.\d+)+$/.test(name)))
-    reported.push({
-      label: `Android NDK ${version}`,
-      path: join(ndkRoot, version),
-      command: `sdkmanager --uninstall "ndk;${version}"`,
-    });
   for (const cache of projectOutputs().flatMap(({ caches }) => caches)) {
     const path = join(homedir(), ...cache.inHome);
     if (existsSync(path) && !reported.some((each) => each.path === path))
