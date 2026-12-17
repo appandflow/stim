@@ -14,7 +14,7 @@ import { readVolumeSpaceAsync, type VolumeSpace } from '../../stimd/passes/budge
 import type { LevelRun } from '../../stimd/passes/level-run.ts';
 import { loadConfig } from '../../workspace/config.ts';
 import { answered, hungRead, Unanswered } from '../../workspace/bounded-read.ts';
-import { SWIFTPM_PATTERN, TRACE_PATTERN } from './temp-leftovers.ts';
+import { contentKind, SWIFTPM_PATTERN, TRACE_PATTERN } from './temp-leftovers.ts';
 
 const BUDGET_MS = 15_000;
 const ENTRY_TIMEOUT_MS = 5_000;
@@ -340,6 +340,7 @@ async function listRoot(
     if (managed.some((dir) => inside(path, dir))) continue;
     const entry = await scan.read(path, () => lstat(path));
     if (!entry || entry.isSymbolicLink() || entry.dev !== info.dev) continue;
+    if (kind === 'temp' && entry.isDirectory() && (await contentKind(path, name))) continue;
     if (entry.isDirectory())
       listing.folders.push({ path, holdsStim: managed.some((dir) => inside(dir, path)), swept: swept.includes(path) });
     else if (entry.blocks)

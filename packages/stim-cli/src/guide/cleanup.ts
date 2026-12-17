@@ -1384,9 +1384,13 @@ TMPDIR LEFTOVERS
   directories (stim-claim-*, stim-host-*, stim-fakehome-*,
   stim-hosted-macos-*, stim-server-*, stim-ws-*, stim-parity-*), xctrace recordings
   (instruments*.ktrace), SwiftPM temp directories (TemporaryDirectory.* with a
-  six-character suffix, left by swift and xcodebuild). \`gc\` at high or critical checks them again and deletes a
-  Stim temp directory, recording or SwiftPM temp directory only when nothing in
-  it changed for 24 hours. It keeps a Stim temp directory that contains or
+  six-character suffix, left by swift and xcodebuild, and any directory whose
+  CACHEDIR.TAG names Swift Package Manager, as swift build --scratch-path
+  leaves), and Metro's default cache (metro-cache holding only two-hex-digit
+  buckets). \`gc\` at high or critical checks them again and deletes a
+  Stim temp directory, recording, SwiftPM temp directory or Metro cache only
+  when nothing in it changed for 24 hours. Metro recreates a deleted bucket,
+  so a running Metro does not keep its cache. It keeps a Stim temp directory that contains or
   sits inside a registered project, holds a live or unverifiable ownership
   claim or a .lock directory that is not a claim set, or cannot be listed. It
   removes a stim-parity-* directory, with its git worktree registration, only

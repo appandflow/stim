@@ -1995,7 +1995,7 @@
 [*] type StimStartResult = StartFacts;
 [*] type StimStats = StatsReport;
 [*] type StimStopResult = StopResult;
-[*] type TempLeftoverKind = "stim" | "xctrace" | "swiftpm" | "jest";
+[*] type TempLeftoverKind = "stim" | "xctrace" | "swiftpm" | "metro" | "jest";
 [*] type ToolPlatform = "ios" | "android";
 [*] type ToolRequest = {
 [*] type ToolRequest = { @@1 latitude: number;

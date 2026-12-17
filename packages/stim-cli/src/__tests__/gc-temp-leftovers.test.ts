@@ -114,7 +114,7 @@ test('only recognized Stim temp directories and xctrace recordings idle for a da
   writeFileSync(trace, 'trace');
   age(trace, 2 * DAY_MS);
   const unrelated = oldDir('stim-s3-test-abc123');
-  const other = oldDir('metro-cache');
+  const other = oldDir('metro-cache', { 'notes.txt': 'x' });
 
   expect((await collectTempLeftovers())?.root).toBe(realpathSync.native(fakeTmp));
   expect((await leftovers()).map((entry) => [entry.path, entry.willDelete])).toEqual([
@@ -158,6 +158,36 @@ test("a parity directory without Stim's record is kept however old it is", async
   expect(await kept(unmarked)).toMatch(/no Stim record/);
   expect(await deleteTempLeftovers()).toEqual({ count: 0, bytes: 0, failures: 0 });
   expect(existsSync(unmarked)).toBe(true);
+});
+
+test("SwiftPM scratch paths and Metro's default cache are deleted once idle, recognized by their content", async () => {
+  const signature = 'Signature: 8a477f597d28d172789f06886806bc55\n';
+  const swiftpmTag = `${signature}# This file is a cache directory tag created by (Swift Package Manager).\n`;
+  const scratch = oldDir('tmp.Ab12Cd', { 'CACHEDIR.TAG': swiftpmTag, 'manifest.pif': '{}' });
+  const recent = oldDir('tmp.Ef34Gh', { 'CACHEDIR.TAG': swiftpmTag });
+  writeFileSync(join(recent, 'manifest.pif'), '{}');
+  const untagged = oldDir('tmp.Xy', { 'manifest.pif': '{}' });
+  const gradle = oldDir('tmp.Gr56Ij', {
+    'CACHEDIR.TAG': `${signature}# This file is a cache directory tag created by Gradle.\n`,
+  });
+  const metro = join(fakeTmp, 'metro-cache');
+  mkdirSync(join(metro, '0a'), { recursive: true });
+  writeFileSync(join(metro, '0a', 'b1c2.mp'), 'x');
+  age(metro, 2 * DAY_MS);
+
+  expect((await leftovers()).map((entry) => [entry.kind, entry.path, entry.willDelete])).toEqual([
+    ['metro', metro, true],
+    ['swiftpm', scratch, true],
+    ['swiftpm', recent, false],
+  ]);
+  expect(await deleteTempLeftovers()).toEqual({ count: 2, bytes: expect.any(Number), failures: 0 });
+  expect([metro, scratch, recent, untagged, gradle].map((path) => existsSync(path))).toEqual([
+    false,
+    false,
+    true,
+    true,
+    true,
+  ]);
 });
 
 test('SwiftPM TemporaryDirectory.* directories are listed and deleted once idle and no swift process runs', async () => {

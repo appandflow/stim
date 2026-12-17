@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync, type Stats } from 'node:fs';
-import { lstat, readdir, realpath, rename, rmdir } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, rename, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import chalk from 'chalk';
@@ -35,6 +35,9 @@ const LAUNCH_ID = /^[0-9a-f]{16}$/;
 export const TRACE_PATTERN: RegExp = /^instruments.*\.ktrace$/;
 const TRACE_PROCESSES = new Set(['xctrace', 'Instruments']);
 export const SWIFTPM_PATTERN: RegExp = /^TemporaryDirectory\.[A-Za-z0-9]{6}$/;
+const CACHEDIR_SIGNATURE = 'Signature: 8a477f597d28d172789f06886806bc55';
+const METRO_CACHE = 'metro-cache';
+const METRO_BUCKET = /^[0-9a-f]{2}$/;
 const SWIFTPM_PROCESSES = new Set([
   'swift',
   'swift-build',
@@ -45,7 +48,7 @@ const SWIFTPM_PROCESSES = new Set([
   'xcodebuild',
 ]);
 
-type TempLeftoverKind = 'stim' | 'xctrace' | 'swiftpm' | 'jest';
+type TempLeftoverKind = 'stim' | 'xctrace' | 'swiftpm' | 'metro' | 'jest';
 type DeletableKind = Exclude<TempLeftoverKind, 'jest'>;
 
 interface TempLeftover {
@@ -69,6 +72,7 @@ const REMEDIES: Record<DeletableKind, string> = {
     'stim gc --pressure high removes them once they are idle for 24 hours and no xctrace or Instruments process runs; export a recording you need first',
   swiftpm:
     'stim gc --pressure high removes them once they are idle for 24 hours and no swift or xcodebuild process runs',
+  metro: 'stim gc --pressure high removes it once it is idle for 24 hours; Metro fills it again as it transforms files',
 };
 
 function kindOf(name: string, stat: Stats): DeletableKind | null {
@@ -77,6 +81,23 @@ function kindOf(name: string, stat: Stats): DeletableKind | null {
   if ((stat.isFile() || stat.isDirectory()) && TRACE_PATTERN.test(name)) return 'xctrace';
   if (stat.isDirectory() && SWIFTPM_PATTERN.test(name)) return 'swiftpm';
   return null;
+}
+
+/**
+ * A directory recognized by its content: Metro's default cache (metro-config's `cacheStores`, `$TMPDIR/metro-cache`,
+ * which holds only two-hex-digit buckets) or a SwiftPM scratch path (`swift build --scratch-path`), which SwiftPM marks
+ * with a CACHEDIR.TAG naming it.
+ */
+export async function contentKind(path: string, name: string): Promise<'metro' | 'swiftpm' | null> {
+  if (name === METRO_CACHE) {
+    const buckets = await readdir(path).catch(() => null);
+    return buckets?.every((bucket) => METRO_BUCKET.test(bucket)) ? 'metro' : null;
+  }
+  const tag = join(path, 'CACHEDIR.TAG');
+  const stat = await lstatOrError(tag);
+  if (!stat || 'error' in stat || !stat.isFile()) return null;
+  const text = await readFile(tag, 'utf8').catch(() => '');
+  return text.startsWith(CACHEDIR_SIGNATURE) && text.includes('Swift Package Manager') ? 'swiftpm' : null;
 }
 
 function errorCode(error: unknown): string {
@@ -289,7 +310,7 @@ function temporaryRoot(env: NodeJS.ProcessEnv): string {
 
 /**
  * Recognized leftovers directly inside the user's TMPDIR, never following a symlink: Stim's own temp directories,
- * xctrace recordings and SwiftPM's `TemporaryDirectory.*`, plus, each on its own, the hosted agent-device launches and
+ * xctrace recordings, SwiftPM's `TemporaryDirectory.*` and scratch paths, and Metro's default cache, plus, each on its own, the hosted agent-device launches and
  * the 2.0.0-rc.3 daemon state in a `stim-server-agent-device-*` directory. They are deleted only once nothing in them
  * changed for 24 hours, and agent-device state only once agent-device also reports its daemon stopped. Null with
  * STIM_HOME set, because TMPDIR is shared by every Stim home, and for the real TMPDIR a test process recorded in
@@ -336,7 +357,9 @@ export async function collectTempLeftovers({
         ? `modified within the last ${TEMP_LEFTOVER_MIN_AGE_HOURS}h`
         : kind === 'stim'
           ? stimKept(identity, scan, projects)
-          : (scan.unreadable ?? (await busy(kind === 'xctrace' ? TRACE_PROCESSES : SWIFTPM_PROCESSES)));
+          : kind === 'metro'
+            ? scan.unreadable
+            : (scan.unreadable ?? (await busy(kind === 'xctrace' ? TRACE_PROCESSES : SWIFTPM_PROCESSES)));
     return { bytes: scan.bytes, kept };
   };
   const recheck = async (staged: string, original: string, kind: DeletableKind) => {
@@ -351,7 +374,7 @@ export async function collectTempLeftovers({
     const path = join(root, name);
     const stat = await lstatOrError(path);
     if (!stat || 'error' in stat || stat.isSymbolicLink() || (uid !== undefined && stat.uid !== uid)) continue;
-    const kind = kindOf(name, stat);
+    const kind = kindOf(name, stat) ?? (stat.isDirectory() ? await contentKind(path, name) : null);
     if (!kind) continue;
     const launches = kind === 'stim' && name.startsWith(AGENT_DEVICE_LAUNCHES) ? await launchDirs(path) : [];
     // compat C34 until 2.1.0
@@ -389,7 +412,7 @@ export interface TempLeftoverGroup {
 }
 
 function summarize(report: TempLeftoverReport): TempLeftoverGroup[] {
-  return (['stim', 'xctrace', 'swiftpm'] as const).flatMap((kind) => {
+  return (['stim', 'xctrace', 'swiftpm', 'metro'] as const).flatMap((kind) => {
     const entries = report.entries.filter((entry) => entry.kind === kind);
     if (!entries.length) return [];
     const deleting = entries.filter((entry) => entry.willDelete);
