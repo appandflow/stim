@@ -33,6 +33,7 @@ import {
 } from '../../commands/gc/memory.ts';
 import { collectTempLeftovers } from '../../commands/gc/temp-leftovers.ts';
 import { collectTempFolders, tempFolderBytes } from '../../commands/gc/temp-folders.ts';
+import { collectDerivedData, collectTestClones, type XcodeLeftovers } from '../../commands/gc/xcode-leftovers.ts';
 import { collectTrash } from '../../commands/gc/trash.ts';
 import { listBuildLocks } from '../../engine/build-lock.ts';
 import { listBuildSlots } from '../../engine/build-slots.ts';
@@ -217,8 +218,10 @@ async function planGradleDaemonStop(
  * unused watchman whose footprint is over its threshold (a lower one with `memory` pressure), and with `disk`
  * delete the unpinned Gradle versions unmodified for `maintenance.gradleVersionIdleDays`, the recognized TMPDIR
  * leftovers unmodified for 24 hours, the user's temp folder entries untouched for `maintenance.olderThanDays` (at most
- * one day at critical), and the worktree trash. Gradle and TMPDIR are machine-global, so a scoped Stim home leaves them
- * alone.
+ * one day at critical), the worktree trash, Xcode's test clones unused for `maintenance.olderThanDays`, and the
+ * DerivedData of gone workspaces unused that long, or under disk pressure (`pressureIdleDays`, the ladder's
+ * `idle.dormantDays`) any DerivedData unused that long. Gradle, TMPDIR and Xcode's data are machine-global, so a scoped
+ * Stim home leaves them alone.
  */
 export async function planRung6(
   settings: Pick<MaintenanceSettings, 'gradleVersionIdleDays' | 'olderThanDays'>,
@@ -227,6 +230,7 @@ export async function planRung6(
     memory = false,
     everyGradleVersion = false,
     critical = false,
+    pressureIdleDays = null,
     now = Date.now(),
     operation,
   }: {
@@ -234,6 +238,7 @@ export async function planRung6(
     memory?: boolean;
     everyGradleVersion?: boolean;
     critical?: boolean;
+    pressureIdleDays?: number | null;
     now?: number;
     operation?: StimContext;
   } = {},
@@ -354,6 +359,32 @@ export async function planRung6(
       bytes: trashed.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0),
       reason: 'worktree removals finished moving these entries out of their worktrees',
     });
+  const level: 2 | undefined = pressureIdleDays === null ? undefined : 2;
+  const xcode = async (
+    kind: 'would-delete-derived-data' | 'would-delete-test-clones',
+    found: XcodeLeftovers | null,
+  ) => {
+    if (!found?.entries.length) return;
+    if (found.kept) {
+      skips.push({ target: found.root, reason: found.kept });
+      return;
+    }
+    actions.push({
+      kind,
+      target: found.root,
+      bytes: found.entries.reduce((sum, entry) => sum + entry.bytes, 0),
+      reason: found.reason,
+      ...(level ? { level } : {}),
+    });
+  };
+  await xcode(
+    'would-delete-derived-data',
+    await collectDerivedData({ now, olderThanDays: settings.olderThanDays, pressureIdleDays, operation }),
+  );
+  await xcode(
+    'would-delete-test-clones',
+    await collectTestClones({ now, olderThanDays: settings.olderThanDays, operation }),
+  );
   return { actions, blocked: [], skips };
 }
 

@@ -143,9 +143,10 @@ whether this includes discovered checkouts
 
 ## Machine-wide deletion refuses in a scoped home
 
-Deleting an unused iOS simulator runtime and rung 9 (LLP 0003) act on the whole
-machine, not on one Stim home. Both do nothing in a home that `STIM_HOME`
-scopes, and under the test runner while the real process executor is active.
+Deleting an unused iOS simulator runtime, Xcode's DerivedData and test clones
+(LLP 0003, LLP 0013) and rung 9 (LLP 0003) act on the whole machine, not on one
+Stim home. They do nothing in a home that `STIM_HOME` scopes, and under the
+test runner while the real process executor is active.
 
 Reason: a scoped home is a test or scratch home, and its runs must not delete
 the real machine's runtimes or tool caches.

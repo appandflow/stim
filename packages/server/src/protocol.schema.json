@@ -12891,7 +12891,7 @@
             2,
             3
           ],
-          "description": "The disk level that planned a Cargo target trim, 2 for high and 3 for critical, which selects how much it removes."
+          "description": "The disk level that planned a Cargo target trim, a runtime or a DerivedData deletion, 2 for high and 3 for critical, which selects what it removes."
         },
         "held": {
           "type": "string",
@@ -12926,6 +12926,8 @@
         "would-delete-gradle-version",
         "would-delete-temp-leftovers",
         "would-delete-temp-folders",
+        "would-delete-derived-data",
+        "would-delete-test-clones",
         "would-delete-trash",
         "would-delete-status-caches",
         "would-delete-process-locks",

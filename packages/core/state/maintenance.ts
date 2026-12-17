@@ -23,6 +23,8 @@ export type MaintenanceActionKind =
   | 'would-delete-gradle-version'
   | 'would-delete-temp-leftovers'
   | 'would-delete-temp-folders'
+  | 'would-delete-derived-data'
+  | 'would-delete-test-clones'
   | 'would-delete-trash'
   | 'would-delete-status-caches'
   | 'would-delete-process-locks'
@@ -54,7 +56,7 @@ export interface MaintenanceAction {
   /** For a Cargo target trim: the bytes the target is over its cap, which the trim still covers after its first steps. */
   overBytes?: number;
   check?: 'worktree' | 'sweep' | 'disk' | 'idle';
-  /** The disk level that planned a Cargo target trim or a runtime deletion, 2 for high and 3 for critical, which selects what it removes. */
+  /** The disk level that planned a Cargo target trim, a runtime or a DerivedData deletion, 2 for high and 3 for critical, which selects what it removes. */
   level?: 2 | 3;
   /** Why the last acting pass that ran this action kept its target. */
   held?: string;
@@ -200,6 +202,8 @@ const KINDS: readonly string[] = [
   'would-delete-gradle-version',
   'would-delete-temp-leftovers',
   'would-delete-temp-folders',
+  'would-delete-derived-data',
+  'would-delete-test-clones',
   'would-delete-trash',
   'would-delete-status-caches',
   'would-delete-process-locks',

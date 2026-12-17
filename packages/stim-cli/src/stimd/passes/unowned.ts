@@ -272,6 +272,10 @@ function presentOrStaged(path: string): string[] {
   return [...(existsSync(path) ? [path] : []), ...stagedLeftovers(dirname(path), [basename(path)])];
 }
 
+/** A process of Xcode's build system, an Xcode test run, or the Xcode app. */
+export const XCODE_RUNNING: RegExp =
+  /xcodebuild|XCBBuildService|SWBBuildService|swift-frontend|Contents\/MacOS\/Xcode(\s|$)/;
+
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
 function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): ToolCache[] {
   const exec = getExecutor();
@@ -376,7 +380,7 @@ function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): Tool
       label: "Xcode's compilation cache",
       paths: xcodePaths,
       command: null,
-      running: /xcodebuild|XCBBuildService|SWBBuildService|swift-frontend|Contents\/MacOS\/Xcode(\s|$)/,
+      running: XCODE_RUNNING,
     });
   const gradle = gradleSharedCaches(env);
   if (gradle.length)

@@ -77,6 +77,8 @@ const EXECUTION_ORDER: Partial<Record<MaintenanceAction['kind'], number>> = {
   'would-delete-parked-device': 2,
   'would-delete-temp-leftovers': 2,
   'would-delete-temp-folders': 2,
+  'would-delete-derived-data': 2,
+  'would-delete-test-clones': 2,
   'would-delete-trash': 2,
   'would-delete-status-caches': 2,
   'would-delete-process-locks': 2,
@@ -140,6 +142,10 @@ function describeDone(action: MaintenanceAction): string {
       return `Deleted the recognized leftovers in ${action.target}`;
     case 'would-delete-temp-folders':
       return `Deleted the old temporary entries in ${action.target}`;
+    case 'would-delete-derived-data':
+      return `Deleted unused Xcode DerivedData in ${action.target}`;
+    case 'would-delete-test-clones':
+      return `Deleted unused Xcode test clones in ${action.target}`;
     case 'would-delete-trash':
       return `Deleted the worktree trash in ${action.target}`;
     case 'would-delete-status-caches':

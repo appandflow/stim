@@ -304,6 +304,7 @@ const RESULT_KINDS: Record<string, GcResult['kind']> = {
   'delete-gradle-version': 'gradleVersion',
   'delete-temp-leftovers': 'tempLeftover',
   'delete-temp-folders': 'tempFolder',
+  'delete-test-clones': 'device',
   'delete-trash': 'trash',
   'delete-runtime': 'runtime',
   'delete-unavailable-sim': 'device',

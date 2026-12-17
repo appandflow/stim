@@ -221,7 +221,13 @@ In on mode a pass runs, cheapest to rebuild first:
   8. the age sweep also runs pressure ladder rung 6: idle Gradle and Kotlin
      daemons, an unused watchman over 2 GiB (\`guide cleanup memory\`), unpinned Gradle versions unmodified for
      maintenance.gradleVersionIdleDays, Stim TMPDIR leftovers unmodified for 24
-     hours, old temp folder entries (TEMP FOLDERS), and the worktree trash.
+     hours, old temp folder entries (TEMP FOLDERS), the worktree trash, Xcode's
+     parallel-testing simulator clones (xcrun simctl --set testing delete
+     <udid>) shut down and unused for maintenance.olderThanDays, and Xcode
+     DerivedData project folders whose workspace is gone, unused that long;
+     under disk pressure, every DerivedData project folder unused for
+     idle.dormantDays. Neither while an xcodebuild, Xcode build service or
+     Xcode app process runs.
   9. the age sweep also prunes what outlived the thing it describes, by the
      rules gc applies: status cache files (disk-usage, pull-request,
      git-merge) of folders and worktrees that are provably gone, process lock
@@ -687,9 +693,9 @@ After updating Stim Host, unregister and register the helper again.`,
     maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
   all unpinned), TMPDIR leftovers, old temp folder entries (C: 1 day), worktree
-  trash
+  trash, Xcode test clones and DerivedData (H: any unused for idle.dormantDays)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
-    hours.
+    hours, an Xcode process runs.
   Every device recording and archived logs, recordings and agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
@@ -941,7 +947,8 @@ other entry here is report only:
   info.plist WorkspacePath is gone from a mounted volume, with the size, the
   recorded path and the remedy rm -rf <dir>; Xcode builds the project again if
   it returns. A directory without a readable WorkspacePath, with a relative
-  path, or whose path is on a volume that is not mounted is not listed.
+  path, or whose path is on a volume that is not mounted is not listed. The
+  age sweep (rung 6) deletes a listed one unused for maintenance.olderThanDays.
 - agent-device runner builds grouped by agent-device and Xcode build version,
   compared with the installed agent-device and Xcode. agent-device has no
   prune command; remove an entry not in use by hand.
@@ -1244,7 +1251,8 @@ THE PRESSURE LADDER
        workspaces idle 10 minutes (high) or 2 minutes (critical)
     6  idle Gradle and Kotlin daemons, an unused watchman, unpinned Gradle
        versions (critical: all unpinned), TMPDIR leftovers, old temp folder
-       entries (critical: 1 day), the worktree trash
+       entries (critical: 1 day), the worktree trash, Xcode test clones and
+       DerivedData, unused simulator runtimes
     8  critical only: device recordings not being written, and archived logs,
        recordings and agent actions
     9  toolchains no known project uses; critical only: caches Stim does not

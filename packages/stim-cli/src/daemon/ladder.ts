@@ -1093,6 +1093,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
         memory: causes.includes('memory'),
         everyGradleVersion: context.level === 'critical',
         critical: context.level === 'critical',
+        pressureIdleDays: dormantAfterMs(context.config, context.operation?.env) / 86_400_000,
         operation: context.operation,
       }),
     { signal: context.operation?.signal, items: (planned) => planned?.actions.length },

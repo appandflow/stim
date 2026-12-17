@@ -51,6 +51,32 @@ delete.
 
 Chosen by the implementer of #6461, not the maintainer.
 
+## Xcode DerivedData goes by age
+
+A project folder in Xcode's DerivedData (`<Name>-<28 letters>`) is regenerable
+build data, and Stim's own builds never write there. Ladder rung 6 deletes one
+whose `info.plist` names a workspace gone from a mounted volume, the folders
+the Storage report already lists, once unused for `maintenance.olderThanDays`.
+Under disk pressure it deletes any project folder unused for
+`idle.dormantDays`, the same idle time after which a workspace loses its own
+build outputs. Use is the newest change to the folder, its `info.plist`, which
+Xcode rewrites when it opens or builds the project, and `Logs/Build`. Nothing
+goes while an `xcodebuild`, Xcode build service or Xcode app process runs.
+Each folder is renamed aside on its volume and then removed, so Xcode never
+sees a half-deleted folder; a folder left aside by an interrupted removal goes
+on the next run. Shared folders such as `ModuleCache.noindex` keep their rung 9
+rules.
+
+Reason: on the audited Mac DerivedData held 941 project folders, 11.6 GB
+private, mostly of agent worktrees long removed (#7401, #7437). An aged folder
+of a project that still exists is not clearly stale, so it waits for disk
+pressure rather than going in the daily sweep.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17, on #7401 and #7437. It
+approves the work; the two thresholds, the high level for live projects and
+the running-process check were chosen by the implementer of #7401.
+
 ## npx packages
 
 npx keeps each package it runs in `<npm cache>/_npx/<hash>`, which

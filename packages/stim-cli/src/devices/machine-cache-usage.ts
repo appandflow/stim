@@ -274,7 +274,7 @@ function decodeXml(text: string): string {
 }
 
 /** The directories of Xcode's DerivedData whose `info.plist` names a workspace that is gone from a mounted volume. */
-async function orphanedDerivedData(
+export async function orphanedDerivedData(
   env: NodeJS.ProcessEnv | undefined,
   notices: string[],
   operation?: StimContext,

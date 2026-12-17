@@ -139,9 +139,9 @@ describe('deleting a runtime', () => {
     expect(calls).toContainEqual(['xcrun', 'simctl', 'runtime', 'delete', 'IMG-26.2']);
   });
 
-  test.each([
-    { name: 'keeps it outside disk pressure', level: undefined, status: 'kept' },
-    { name: 'deletes it when disk pressure planned the deletion', level: 2 as const, status: 'done' },
+  test.each<{ name: string; level?: 2; status: string }>([
+    { name: 'keeps it outside disk pressure', status: 'kept' },
+    { name: 'deletes it when disk pressure planned the deletion', level: 2, status: 'done' },
   ])('for an image simctl records no use of, $name', async ({ level, status }) => {
     runtimesJson = JSON.stringify({
       'IMG-26.2': { ...image('26.2'), lastUsedAt: undefined },
