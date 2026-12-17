@@ -15,7 +15,7 @@ import { defineOp, type Op } from '../cli/define-op.ts';
 import { runProcessOperation } from '../cli-operation.ts';
 import { freshMeasure, refreshMeasure, trustedMeasure, unchangedSince } from '../disk-usage.ts';
 import { daemonMode } from '../daemon/mode.ts';
-import { formatLongDuration, plural } from '../command-output.ts';
+import { formatLongDuration, phaseLine, plural } from '../command-output.ts';
 import { formatSize } from '../fs-util.ts';
 import {
   insideGitCheckout,
@@ -34,6 +34,7 @@ const LARGE_BYTES = 1024 ** 3;
 const BUDGET_MS = 120_000;
 const WALK_TIMEOUT_MS = 30_000;
 const MEASURE_OPTIONS = { private: true, maxAgeMs: 60 * 60_000 };
+const REFRESH_HINT = '; run with --refresh to measure them now';
 
 interface ListingEntry {
   path: string;
@@ -44,6 +45,8 @@ interface ListingEntry {
   /** Set when a walk left part of the worktree out, so `realBytes` and `apparentBytes` are lower bounds. */
   partial?: true;
   measuredAt: string | null;
+  /** Set when the saved size is past its freshness rule, so it may no longer match the disk. */
+  stale?: true;
   /** Set when this call started measuring the worktree's missing or stale sizes after it returns. */
   measuring?: true;
   willRemove: boolean | null;
@@ -59,6 +62,8 @@ interface Summary {
   realBytes: number;
   realPartial?: true;
   unmeasured: number;
+  stale: number;
+  oldestStaleMeasuredAt: string | null;
   unchecked: number;
   removeBytes: number;
   removePartial?: true;
@@ -107,6 +112,11 @@ function summarize(entries: ListingEntry[]): Summary {
     realBytes: sum(() => true),
     ...(bound(() => true) ? { realPartial: true as const } : {}),
     unmeasured: entries.filter((entry) => entry.realBytes === null).length,
+    stale: entries.filter((entry) => entry.stale).length,
+    oldestStaleMeasuredAt:
+      entries
+        .flatMap((entry) => (entry.stale && entry.measuredAt ? [entry.measuredAt] : []))
+        .toSorted((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null,
     unchecked: entries.filter((entry) => entry.willRemove === null).length,
     removeBytes: sum((entry) => entry.willRemove === true),
     ...(bound((entry) => entry.willRemove === true) ? { removePartial: true as const } : {}),
@@ -263,13 +273,17 @@ async function listedWorktrees(
  * The order is random, so a few trees whose walks always time out cannot use every run's budget before the others.
  * `stim worktree list` starts it detached.
  */
-export async function measureWorktreeSizes(repositories: readonly string[], operation?: StimContext): Promise<void> {
+export async function measureWorktreeSizes(
+  repositories: readonly string[],
+  operation?: StimContext,
+  onDue?: (worktrees: number) => void,
+): Promise<void> {
   const listed = await listedWorktrees(repositories, operation);
   const roots = listed.flatMap(({ entries }) => entries.map((entry) => canonicalPath(entry.path)));
   const deadline = Date.now() + BUDGET_MS;
-  const due = dueSizeJobs(roots)
-    .map((job) => ({ job, order: Math.random() }))
-    .toSorted((a, b) => a.order - b.order);
+  const jobs = dueSizeJobs(roots);
+  onDue?.(new Set(jobs.map((job) => job.root)).size);
+  const due = jobs.map((job) => ({ job, order: Math.random() })).toSorted((a, b) => a.order - b.order);
   for (const {
     job: { path, options },
   } of due) {
@@ -286,7 +300,7 @@ export async function measureWorktreeSizes(repositories: readonly string[], oper
   }
 }
 
-/** Builds a listing from saved observations and the saved sizes, at any age; it walks nothing. */
+/** Builds a listing from saved observations and the saved sizes, at any age, marking those past freshness; it walks nothing. */
 export async function worktreeListPayload(
   repositories: readonly string[],
   { operation, scope = 'repository' }: { operation?: StimContext; scope?: 'repository' | 'machine' } = {},
@@ -305,6 +319,12 @@ export async function worktreeListPayload(
   const settings = resolveMaintenanceSettings(undefined, operation?.env ?? process.env);
   const listed = await listedWorktrees(repositories, operation);
   const now = Date.now();
+  const due = new Set(
+    dueSizeJobs(
+      listed.flatMap(({ entries }) => entries.map((entry) => canonicalPath(entry.path))),
+      { assumeCloneGroups: true },
+    ).map(({ root }) => root),
+  );
   const result = listed.map(({ repository, entries }) => {
     const worktrees: ListingEntry[] = entries.map((entry) => {
       const path = canonicalPath(entry.path);
@@ -322,6 +342,7 @@ export async function worktreeListPayload(
         branch: entry.branch ?? null,
         idleDays: idle,
         ...disk,
+        ...(due.has(path) && disk.measuredAt !== null ? { stale: true as const } : {}),
         willRemove: observation ? !observation.keep : null,
         reason: observation?.keep?.code ?? null,
         detail: observation
@@ -370,8 +391,14 @@ function sortEntries(entries: ListingEntry[]): void {
   entries.sort((a, b) => (b.realBytes ?? -1) - (a.realBytes ?? -1) || a.path.localeCompare(b.path));
 }
 
+function staleClause(summary: Summary): string {
+  if (!summary.stale) return '';
+  const age = formatLongDuration(Math.max(0, Date.now() - Date.parse(summary.oldestStaleMeasuredAt ?? '')));
+  return `; ${plural(summary.stale, 'size')} out of date, oldest measured ${age} ago`;
+}
+
 export function summaryLine(summary: Summary): string {
-  return `${plural(summary.count, 'worktree')}; ${formatSize({ bytes: summary.realBytes, partial: summary.realPartial })} real; ${summary.unmeasured} without a known real size; cleanup removes ${formatSize({ bytes: summary.removeBytes, partial: summary.removePartial })}; reclaimable kept ${formatSize({ bytes: summary.keptBytes, partial: summary.keptPartial })}${summary.kept.length ? ` (${summary.kept.map((group) => `${group.reason}: ${group.count}, ${formatSize({ bytes: group.realBytes, partial: group.partial })}`).join('; ')})` : ''}${summary.unchecked ? `; ${summary.unchecked} not checked` : ''}`;
+  return `${plural(summary.count, 'worktree')}; ${formatSize({ bytes: summary.realBytes, partial: summary.realPartial })} real; ${summary.unmeasured} without a known real size${staleClause(summary)}; cleanup removes ${formatSize({ bytes: summary.removeBytes, partial: summary.removePartial })}; reclaimable kept ${formatSize({ bytes: summary.keptBytes, partial: summary.keptPartial })}${summary.kept.length ? ` (${summary.kept.map((group) => `${group.reason}: ${group.count}, ${formatSize({ bytes: group.realBytes, partial: group.partial })}`).join('; ')})` : ''}${summary.unchecked ? `; ${summary.unchecked} not checked` : ''}`;
 }
 
 export const listOp: Op = defineOp({
@@ -385,6 +412,11 @@ export const listOp: Op = defineOp({
         'list the linked worktrees of every repository the maintenance worktree check has observed on this machine, from its saved verdicts',
     },
     json: { flags: '--json', description: 'print the listing as one JSON payload' },
+    refresh: {
+      flags: '--refresh',
+      description:
+        'measure the sizes that are missing or out of date before printing, within the usual walk budget, instead of after it returns',
+    },
   },
   run: async ({ options }) => {
     const { value, interrupted } = await runProcessOperation(process.cwd(), async (operation) => {
@@ -423,15 +455,18 @@ export const listOp: Op = defineOp({
       if (options.all)
         for (const mark of readGcMarks())
           if (mark.worktree?.source && existsSync(mark.worktree.source)) repositories.add(mark.worktree.source);
+      if (options.refresh)
+        await measureWorktreeSizes([...repositories], operation, (count) => {
+          if (count) console.error(phaseLine('sizes', `measuring ${plural(count, 'worktree')}`));
+        });
       const payload = await worktreeListPayload([...repositories], {
         operation,
         scope: options.all ? 'machine' : 'repository',
       });
       const due = new Set(
-        dueSizeJobs(
-          payload.repositories.flatMap((repo) => repo.worktrees.map((entry) => entry.path)),
-          { assumeCloneGroups: true },
-        ).map(({ root }) => root),
+        payload.repositories.flatMap((repo) =>
+          repo.worktrees.flatMap((entry) => (entry.stale || entry.apparentBytes === null ? [entry.path] : [])),
+        ),
       );
       if (
         due.size &&
@@ -501,7 +536,7 @@ export const listOp: Op = defineOp({
                 ? entry.measuring
                   ? 'measuring'
                   : 'not measured'
-                : `${entry.realBytes === null ? 'real unknown' : `${formatSize({ bytes: entry.realBytes, partial: entry.partial })} real`}, ${formatSize({ bytes: entry.apparentBytes, partial: entry.partial })} apparent${entry.measuring && entry.measuredAt ? `, measured ${formatLongDuration(Math.max(0, Date.now() - Date.parse(entry.measuredAt)))} ago` : ''}`;
+                : `${entry.realBytes === null ? 'real unknown' : `${formatSize({ bytes: entry.realBytes, partial: entry.partial })} real`}, ${formatSize({ bytes: entry.apparentBytes, partial: entry.partial })} apparent${entry.stale && entry.measuredAt ? `, measured ${formatLongDuration(Math.max(0, Date.now() - Date.parse(entry.measuredAt)))} ago` : ''}`;
             const state =
               entry.willRemove === null
                 ? 'not checked'
@@ -510,9 +545,12 @@ export const listOp: Op = defineOp({
               `${path} | ${entry.branch ?? 'detached'} | idle ${entry.idleDays === null ? '?' : `${entry.idleDays}d`} | ${size} | ${state}${entry.old ? ' | old' : ''}${entry.large ? ' | large' : ''}`,
             );
           }
-          console.log(summaryLine(repo.summary));
+          console.log(`${summaryLine(repo.summary)}${!options.all && repo.summary.stale ? REFRESH_HINT : ''}`);
         }
-        if (options.all) console.log(`${payload.repositories.length} repositories; ${summaryLine(payload.total)}`);
+        if (options.all)
+          console.log(
+            `${payload.repositories.length} repositories; ${summaryLine(payload.total)}${payload.total.stale ? REFRESH_HINT : ''}`,
+          );
       }
       return 0;
     }

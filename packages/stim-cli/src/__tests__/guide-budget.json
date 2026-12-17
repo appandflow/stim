@@ -14,7 +14,7 @@
     "metro": 28130,
     "logs": 52481,
     "lifecycle": 20906,
-    "cleanup": 30407,
+    "cleanup": 30492,
     "settings": 8572,
     "share": 4470,
     "macos": 22343
@@ -26,7 +26,7 @@
     "agent report": 1408,
     "agent logs": 1024,
     "agent phone": 987,
-    "facts payloads": 40220,
+    "facts payloads": 40327,
     "facts gc": 26714,
     "facts status": 55323,
     "facts stats": 10368,

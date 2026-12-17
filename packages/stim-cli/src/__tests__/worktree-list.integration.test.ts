@@ -141,6 +141,7 @@ test('JSON is one payload and splits kept totals by gc reason', async () => {
       'old',
       'large',
       'measuring',
+      'stale',
     ].toSorted(),
   );
   await measureWorktreeSizes([repository]);

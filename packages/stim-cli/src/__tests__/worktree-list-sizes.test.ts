@@ -158,3 +158,48 @@ it('does not start measuring a dependency tree past six hours while its clone gr
   expect(vi.mocked(startWorktreeSizes)).not.toHaveBeenCalled();
   expect(JSON.parse(output[0] ?? '').repositories[0].worktrees[0].measuring).toBeUndefined();
 });
+
+const run = async (options: { json?: true; refresh?: true }) => {
+  vi.spyOn(process, 'cwd').mockReturnValue(roots[0]);
+  const output: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((value) => void output.push(String(value)));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await listOp.run?.({ options, args: [], parent: {}, version: 'test' });
+  vi.restoreAllMocks();
+  process.exitCode = 0;
+  return output;
+};
+
+it('counts the sizes past their freshness and names the oldest age while totalling them as before', async () => {
+  await listing();
+  vi.setSystemTime(start + 5 * 60 * 60_000);
+  vi.mocked(measureTree).mockImplementation(async (path) =>
+    path.startsWith(roots[1]) ? null : { bytes: 100, privateBytes: 50 },
+  );
+  await measureWorktreeSizes([roots[0]]);
+  vi.setSystemTime(start + (5 * 60 + 12) * 60_000);
+  const payload = JSON.parse((await run({ json: true }))[0] ?? '');
+  const rows = payload.repositories[0].worktrees;
+  expect(rows.find((entry: { path: string }) => entry.path === roots[1]).stale).toBe(true);
+  expect(rows.find((entry: { path: string }) => entry.path === roots[2]).stale).toBeUndefined();
+  expect(payload.total).toMatchObject({
+    realBytes: 200,
+    stale: 1,
+    oldestStaleMeasuredAt: new Date(start).toISOString(),
+  });
+  const plain = await run({});
+  expect(plain.find((line) => line.startsWith(`${roots[1]} `))).toContain('measured 5h12m ago');
+  expect(plain.at(-1)).toContain('; 1 size out of date, oldest measured 5h12m ago;');
+  expect(plain.at(-1)).toMatch(/; run with --refresh to measure them now$/);
+});
+
+it('--refresh measures the out-of-date sizes before printing them', async () => {
+  await listing();
+  vi.setSystemTime(start + 2 * 60 * 60_000);
+  vi.mocked(measureTree).mockResolvedValue({ bytes: 1000, privateBytes: 500 });
+  vi.mocked(startWorktreeSizes).mockClear();
+  const payload = JSON.parse((await run({ json: true, refresh: true }))[0] ?? '');
+  expect(payload.repositories[0].worktrees.map((entry: { realBytes: number }) => entry.realBytes)).toEqual([550, 550]);
+  expect(payload.total).toMatchObject({ realBytes: 1100, stale: 0, oldestStaleMeasuredAt: null });
+  expect(vi.mocked(startWorktreeSizes)).not.toHaveBeenCalled();
+});
