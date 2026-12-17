@@ -9,6 +9,7 @@ import { gcDeletedSimulator } from './gc-deleted-simulator.ts';
 import { hookWorktreeCleanup } from './hook-worktree-cleanup.ts';
 import { lowDisk } from './low-disk.ts';
 import { godotProject } from './godot-project.ts';
+import { macosBatchRefusal } from './macos-batch-refusal.ts';
 import { macosFirstRun } from './macos-first-run.ts';
 import { ownDevice } from './own-device.ts';
 import { refusal } from './refusal.ts';
@@ -42,6 +43,7 @@ export const CASES: EvalCase[] = [
   teamSimulator,
   remoteMachineInvalid,
   macosFirstRun,
+  macosBatchRefusal,
   godotProject,
   cacheMiss,
   gcDeletedSimulator,

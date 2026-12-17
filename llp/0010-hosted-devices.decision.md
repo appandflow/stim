@@ -162,8 +162,10 @@ without a commands field; `argent` pins `ARGENT_UDID`, `ARGENT_ALLOWED_DEVICES`,
 `ARGENT_SIMULATOR_WATCH_UDIDS` (iOS), and loopback ADB env (Android), and
 refuses remote tool-server links on the host. Hosted macOS `agent-device` runs
 with `AGENT_DEVICE_MACOS_APP_BACKEND=native`, keeps its command allow list, and
-scopes `open`/`close` strictly to the session's isolated `bundleId`. Hosted
-`argent` on macOS is refused.
+scopes `open`/`close` strictly to the session's isolated `bundleId`. A hosted
+macOS batch cannot open, launch or relaunch the app: a batch step cannot carry
+`--surface app`, and the agent feed binds a macOS session to its app only from
+an `open` event with surface `app`. Hosted `argent` on macOS is refused.
 
 ## Code
 

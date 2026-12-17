@@ -191,7 +191,7 @@ test.skipIf(process.platform === 'win32')(
     const probe = run(['--platform', 'macos', 'press', '@e1']);
     expect(probe.status).toBe(3);
     expect(JSON.parse(probe.stdout)).toMatchObject({
-      argv: ['press', '@e1', '--platform', 'macos', '--surface', 'app', '--session', 'stim-default-macos'],
+      argv: ['press', '@e1', '--platform', 'macos', '--session', 'stim-default-macos'],
       stateDir: workspaceAgentDeviceDir(app),
       macosBackend: 'native',
     });

@@ -52,7 +52,7 @@ function unwrap<T extends object>(value: T | { refusal: { code: string; message:
 }
 
 describe('planAgentDevice + localAgentDeviceArgs', () => {
-  test('plans local macOS app commands with --platform macos --surface app and isolated bundleId scoping', () => {
+  test('plans local macOS commands with --platform macos, --surface app only on open, and isolated bundleId scoping', () => {
     const bareOpen = unwrap(planAgentDevice([macosOwned], ['open']));
     expect(bareOpen.device).toEqual(macosOwned);
     expect(bareOpen.command).toBe('open');
@@ -64,6 +64,12 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
 
     const matchingOpen = unwrap(planAgentDevice([macosOwned], ['open', 'dev.stim.fixture.abc123', '--surface', 'app']));
     expect(matchingOpen.args).toEqual(['open', 'dev.stim.fixture.abc123']);
+
+    const snapshot = unwrap(planAgentDevice([macosOwned], ['snapshot', '-i', '--surface', 'app']));
+    expect(localAgentDeviceArgs(snapshot, 'ws-1', '/tmp/eas-remote.json')).toEqual({
+      args: ['snapshot', '-i', '--platform', 'macos', '--session', 'ws-1'],
+      session: 'ws-1',
+    });
 
     expect(planAgentDevice([macosOwned], ['open', 'com.apple.Finder'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('dev.stim.fixture.abc123') },
@@ -80,6 +86,9 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
     const bareLaunch = unwrap(planAgentDevice([macosOwned], ['launch']));
     expect(bareLaunch.command).toBe('open');
     expect(bareLaunch.args).toEqual(['launch', 'dev.stim.fixture.abc123']);
+    expect(localAgentDeviceArgs(bareLaunch, 'ws-1', '/tmp/eas-remote.json')).toMatchObject({
+      args: ['launch', 'dev.stim.fixture.abc123', '--platform', 'macos', '--surface', 'app', '--session', 'ws-1'],
+    });
 
     expect(planAgentDevice([macosOwned], ['close', 'com.apple.Safari'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG' },
@@ -88,6 +97,21 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
     expect(planAgentDevice([macosOwned], ['snapshot', '--surface', 'desktop'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('--surface desktop') },
     });
+  });
+
+  test('refuses batch, replay and test on a local macOS app only', () => {
+    for (const args of [
+      ['batch', '--steps', '[{"command":"snapshot"}]'],
+      ['--steps', '[{"command":"snapshot"}]', 'batch'],
+      ['replay', './flow.ad'],
+      ['test', './suite'],
+    ]) {
+      expect({ args, ...planAgentDevice([macosOwned], args) }).toMatchObject({
+        args,
+        refusal: { code: 'STIM_BAD_ARG', remedy: 'Run each step as its own stim agent-device command.' },
+      });
+    }
+    expect('refusal' in planAgentDevice([macosHosted], ['batch', '--steps', '[{"command":"snapshot"}]'])).toBe(false);
   });
 
   test('selects macOS via --platform macos alongside iOS and preserves EAS remote-config', () => {
@@ -280,6 +304,10 @@ describe('planHostedAgentDevice', () => {
       'stim-hosted',
     ]);
 
+    expect(
+      unwrap(planHostedAgentDevice(macosTarget, ['click', '@e3', '--surface', 'app'], { artifactPath })).args,
+    ).toEqual(['click', '@e3', '--platform', 'macos', '--session', 'stim-hosted']);
+
     expect(planHostedAgentDevice(macosTarget, ['open', 'com.apple.TextEdit'], { artifactPath })).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG' },
     });
@@ -415,13 +443,30 @@ describe('planHostedAgentDevice', () => {
     }
 
     expect(
-      'refusal' in
-        planHostedAgentDevice(
-          macosTarget,
-          ['batch', '--steps', JSON.stringify([{ command: 'open', input: { app: 'dev.stim.fixture.hosted1' } }])],
-          { artifactPath },
-        ),
-    ).toBe(false);
+      planHostedAgentDevice(
+        macosTarget,
+        ['batch', '--steps', JSON.stringify([{ command: 'open', input: { app: 'dev.stim.fixture.hosted1' } }])],
+        { artifactPath },
+      ),
+    ).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy: 'Run `stim agent-device open --platform macos` first, then batch the remaining steps.',
+      },
+    });
+    expect(
+      planHostedAgentDevice(
+        macosTarget,
+        ['batch', '--session', 'qa', '--steps', JSON.stringify([{ command: ' Relaunch ' }, { command: 'snapshot' }])],
+        { artifactPath },
+      ),
+    ).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy:
+          'Run `stim agent-device open --relaunch --platform macos --session qa` first, then batch the remaining steps.',
+      },
+    });
   });
 
   test('closes leading value-flag command hijacking on hosted iOS, Android, and macOS', () => {
@@ -478,7 +523,7 @@ describe('planHostedAgentDevice', () => {
 
     const macBareLaunch = unwrap(planHostedAgentDevice(macosTarget, ['launch'], { artifactPath }));
     expect(macBareLaunch.command).toBe('open');
-    expect(macBareLaunch.args).toContain('dev.stim.fixture.hosted1');
+    expect(macBareLaunch.args).toEqual(expect.arrayContaining(['dev.stim.fixture.hosted1', '--surface', 'app']));
 
     const tapPlan = unwrap(planHostedAgentDevice(macosTarget, ['tap', '@e1'], { artifactPath }));
     expect(tapPlan.command).toBe('press');

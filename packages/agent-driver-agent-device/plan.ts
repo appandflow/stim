@@ -740,6 +740,16 @@ function enforceMacosAppScope(
   return { args: [...args] };
 }
 
+function hostedMacosBatchOpenRefusal(stepCommand: string, session: string | undefined): AgentDeviceRefusal {
+  const relaunch = stepCommand.trim().toLowerCase() === 'relaunch';
+  const open = `stim agent-device open${relaunch ? ' --relaunch' : ''} --platform macos${session ? ` --session ${session}` : ''}`;
+  return {
+    code: 'STIM_BAD_ARG',
+    message: `Refused batch step ${stepCommand.trim()}: a hosted macOS batch cannot open, launch or relaunch the app.`,
+    remedy: `Run \`${open}\` first, then batch the remaining steps.`,
+  };
+}
+
 /**
  * Picks this workspace's device for an agent-device command. `--slot` picks the slot, `--platform` the platform
  * when the slot has several; a phone the workspace leases is preferred to its hosted or owned device. A named UDID,
@@ -849,6 +859,13 @@ export function planAgentDevice(
     if ('refusal' in surfaced) return surfaced;
     const scoped = enforceMacosAppScope(surfaced.args, command, device.bundleId);
     if ('refusal' in scoped) return scoped;
+    if (device.kind !== 'hosted' && (command === 'batch' || command === 'replay' || command === 'test')) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `stim agent-device does not run ${command} on this workspace's macOS app.`,
+        'Run each step as its own stim agent-device command.',
+      );
+    }
     finalArgs = scoped.args;
   }
   const second = rest[next];
@@ -961,7 +978,13 @@ export function localAgentDeviceArgs(
       );
     }
     return {
-      args: [...plan.args, '--platform', 'macos', '--surface', 'app', ...(sessionless ? [] : ['--session', name])],
+      args: [
+        ...plan.args,
+        '--platform',
+        'macos',
+        ...(plan.command === 'open' ? ['--surface', 'app'] : []),
+        ...(sessionless ? [] : ['--session', name]),
+      ],
       session: sessionless ? null : name,
     };
   }
@@ -1243,13 +1266,6 @@ function validateHostedBatchInput(
         remedy: 'Pass only an installed app bundle identifier.',
       };
     }
-    if (target.platform === 'macos' && stepCommand === 'open' && input.app !== target.bundleId) {
-      return {
-        code: 'STIM_BAD_ARG',
-        message: `Refused batch step open: hosted macOS batch open must name only ${target.bundleId}.`,
-        remedy: `Set input.app to ${target.bundleId} or run \`stim agent-device open\` directly.`,
-      };
-    }
     return null;
   }
 
@@ -1354,7 +1370,11 @@ function validateHostedBatchInput(
   return null;
 }
 
-function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): AgentDeviceRefusal | null {
+function validateHostedBatch(
+  target: HostedAgentTarget,
+  rawSteps: string,
+  session: string | undefined,
+): AgentDeviceRefusal | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawSteps);
@@ -1405,6 +1425,9 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
         remedy: 'Remove the unsupported step from the batch.',
       };
     }
+    // @ref LLP 0010#mirror-hosted-agent-commands-over-rpc -- a hosted macOS batch cannot open the app
+    if (target.platform === 'macos' && stepCommand === 'open')
+      return hostedMacosBatchOpenRefusal(step.command, session);
     const topKeyError = checkStepObjectKeys(stepCommand, step, 'key');
     if (topKeyError) return topKeyError;
 
@@ -1453,13 +1476,6 @@ function validateHostedBatch(target: HostedAgentTarget, rawSteps: string): Agent
     if (!hasInput || stepPositionals.length > 0 || stepAppFlags.length > 0) {
       const posError = validateHostedPositionals(target, stepCommand, stepPositionals, stepAppFlags);
       if (posError) return posError;
-      if (target.platform === 'macos' && stepCommand === 'open' && !hasInput && stepPositionals.length === 0) {
-        return {
-          code: 'STIM_BAD_ARG',
-          message: `Refused batch step open: hosted macOS batch open must name only ${target.bundleId}.`,
-          remedy: `Set input.app to ${target.bundleId} or run \`stim agent-device open\` directly.`,
-        };
-      }
     }
   }
   return null;
@@ -1813,7 +1829,7 @@ export function planHostedAgentDevice(
         'Pass inline JSON with --steps \'[{"command":"snapshot"}]\'.',
       );
     }
-    const batchError = validateHostedBatch(target, stepsValue);
+    const batchError = validateHostedBatch(target, stepsValue, requestedSession);
     if (batchError) return { refusal: batchError };
   }
 
@@ -1840,7 +1856,13 @@ export function planHostedAgentDevice(
             target.serial,
             ...(sessionless ? [] : ['--session', sessionName]),
           ]
-        : [...execArgs, '--platform', 'macos', '--surface', 'app', ...(sessionless ? [] : ['--session', sessionName])];
+        : [
+            ...execArgs,
+            '--platform',
+            'macos',
+            ...(command === 'open' ? ['--surface', 'app'] : []),
+            ...(sessionless ? [] : ['--session', sessionName]),
+          ];
 
   const second = posArgs[0];
   return {

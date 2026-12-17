@@ -202,13 +202,16 @@ After a local or --remote stim macos launch, drive the app with stim agent-devic
 If LaunchServices has not listed a local app yet, wait before opening it.
 
 stim agent-device automatically sets AGENT_DEVICE_MACOS_APP_BACKEND=native (to
-avoid XCTest), AGENT_DEVICE_STATE_DIR, --platform macos, --surface app, and the
-workspace's isolated bundleId, and auto-reopens the session when needed:
+avoid XCTest), AGENT_DEVICE_STATE_DIR, --platform macos, --surface app on open,
+and the workspace's isolated bundleId, and auto-reopens the session when needed:
 
   stim agent-device open --foreground
   stim agent-device snapshot -i
   stim agent-device click <ref> --settle
   stim logs --source agent
+
+A local app refuses batch, replay and test: run each step as its own command.
+A hosted batch cannot open the app: open first, then batch the other steps.
 
 For a --remote launch, stim agent-device routes over stim-server RPC without
 requiring agent-device locally (see ON ANOTHER MAC below).
