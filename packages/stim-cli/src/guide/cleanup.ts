@@ -574,7 +574,8 @@ After updating Stim Host, unregister and register the helper again.`,
   Plain output is short, in this order:
     - the level the run used, and one summary line: what it freed, or what it
       would free
-    - totals per category, each with its 3 largest items
+    - totals per category, each with its 3 largest items; actions under
+      1 MB that remove no worktree fold into one housekeeping line
     - "Needs a person:" lists every failure, every reason the run could not
       decide, and every cache Stim only reports, with its command
     - "Where the disk goes:" lists the largest things Stim measured and can

@@ -381,7 +381,7 @@ stim-server's `desktop.gc.item.subscribe` (the item `{ kind: "archive", id, part
 The header menu's **Delete Archive** names the archive in a confirmation and permanently removes its
 logs, recordings, agent actions and record through the same item method (`{ kind: "archive", id }`). The page
 returns to the previous selection once status stops reporting the archive. Machines
-shows archive count, total size, per-kind sizes and retention setting names separately;
+shows the archive count and total size;
 archives are never selected as safe space to free. The Build card falls back to the archive's
 last build summary when `archive.detail` has no history for that platform or is unavailable. Without detail, replay probes the default slots.
 Archives never fetch resource stats or build plans, and offer no run, reload, stop or live device controls.
@@ -777,7 +777,12 @@ header with a disclosure chevron and a count. A collapsed section shows only
 its header. An expanded one shows its first 10 rows in their usual order, then
 **Show All** or **Show Fewer**. For **Repositories and Worktrees** the 10 are repositories; an
 expanded repository lists all of its worktrees. An expanded **Free Disk Space**
-always lists every row, so none of the rows **Free** acts on are hidden.
+lists every row, so none of the rows **Free** acts on are cut off. Rows under
+1 MB that remove no worktree, and worktrees whose total is measured and under
+1 MB, fold into one row at the end of their list, such as **12 housekeeping
+items** or **8 small worktrees**, which expands in place. The threshold lives in
+`packages/core/cleanup.ts`, shared with the `stim gc` summary and the phone, and
+`scripts/generate-tokens.mjs` writes it into `CleanupRule.swift`.
 Free still previews or confirms its commands first, collapsed or not. The app
 remembers each section's choices in its own preferences.
 
@@ -786,8 +791,11 @@ remembers each section's choices in its own preferences.
   workspace, parked or orphaned), Stim caches and outputs (shared caches,
   workspace build outputs, logs and orphaned workspace directories),
   `node_modules`, other simulators and AVDs, runtimes and system images, and
-  other tools. A category that is not fully measured shows its total as a lower
-  bound (≥).
+  other tools, then **Untracked**: the fullest volume's used space that none of
+  those categories accounts for. The bar spans the volume, so the free part is
+  empty track, and a line under the free space reads **Stim tracks X of Y used**.
+  A category that is not fully measured shows its total as a lower bound (≥) and
+  counts at its measured value.
 - **Safe to free now**: one list, largest first, built from `stim gc --dry-run --json`:
   parked, orphaned and stale owned devices, orphaned workspace directories,
   records of deleted folders, logs over the cap, build outputs of idle
@@ -894,8 +902,9 @@ overrides the machine value the picker writes. A `stim` whose status has no
 and the app does not clean up in its place. **Cleanup History** (below) lists
 what each cleanup removed.
 
-The Machine page shows the daemon's level and its last three actions. While the
-level is high or critical it shows the reasons, the sidebar marks Machine, and
+The Machine page shows the daemon's level and its last three actions that freed
+space, named by their workspace. Its close button hides it until the level
+changes. While the level is high or critical it shows the reasons, the sidebar marks Machine, and
 **Free Disk Space** runs `stim gc`, which runs the pressure ladder to
 its end at the measured level. When the level is critical, or high while no daemon acts on it
 (`daemon.mode` is not `on`, or none runs), the app posts one notification per
