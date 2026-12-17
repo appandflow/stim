@@ -162,6 +162,29 @@ describe('removing a cache directory Stim deletes itself', () => {
     }
   });
 
+  test("removes each Gradle version's transforms and nothing else of the version", async () => {
+    const caches = join(root, 'caches');
+    const transforms = join(caches, '9.4.1', 'transforms');
+    mkdirSync(join(transforms, '0a1b2c'), { recursive: true });
+    mkdirSync(join(caches, '9.4.1', 'kotlin-dsl'));
+    const leftover = join(caches, '8.13', '.stim-delete-transforms-0f0e0d0c-0b0a-4908-8706-050403020100');
+    mkdirSync(join(leftover, '0a1b2c'), { recursive: true });
+    mkdirSync(join(caches, '8.13', 'kotlin-dsl'));
+    vi.stubEnv('GRADLE_USER_HOME', root);
+    try {
+      const plan = (await surveyToolCaches()).find((entry) => entry.cache.tool === 'gradle');
+      expect(plan?.cache.paths.toSorted()).toEqual([leftover, transforms]);
+      assert(plan);
+      expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+      expect([readdirSync(join(caches, '8.13')), readdirSync(join(caches, '9.4.1'))]).toEqual([
+        ['kotlin-dsl'],
+        ['kotlin-dsl'],
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("removes Xcode's compilation cache only while no Xcode build runs", async () => {
     const cache = join(root, 'Library', 'Developer', 'Xcode', 'DerivedData', 'CompilationCache.noindex');
     mkdirSync(join(cache, 'aa'), { recursive: true });

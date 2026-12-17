@@ -11,6 +11,7 @@ import { listBuildLocks } from '../../engine/build-lock.ts';
 import { listBuildSlots } from '../../engine/build-slots.ts';
 import { MACHINE_CLEANUP_TEST_GUARD_ENV } from './machine-cleanup-guard-env.ts';
 import { STAGING as STAGED } from '../../commands/gc/gradle-versions.ts';
+import { GRADLE_VERSION } from '../../devices/machine-cache-usage.ts';
 import { runOperationFile } from '../../engine/operation-exec.ts';
 import { formatBytes, measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { projectOutputs } from '../../integrations/project-outputs.ts';
@@ -95,7 +96,10 @@ function gradleHome(env: NodeJS.ProcessEnv): string {
 const sharedGradleCache = (name: string): boolean =>
   name === 'modules-2' || /^transforms-\d+$/.test(name) || /^build-cache-\d+$/.test(name);
 
-/** Gradle's version-independent caches: downloaded dependencies, artifact transforms and the local build cache. */
+/**
+ * Gradle's shared caches: downloaded dependencies, artifact transforms and the local build cache. Gradle 8.13 and later
+ * keep the transforms per Gradle version, in `caches/<version>/transforms`.
+ */
 function gradleSharedCaches(env: NodeJS.ProcessEnv): string[] {
   const caches = join(gradleHome(env), 'caches');
   let names: string[];
@@ -104,11 +108,14 @@ function gradleSharedCaches(env: NodeJS.ProcessEnv): string[] {
   } catch {
     return [];
   }
+  const versions = names.filter((name) => GRADLE_VERSION.test(name)).map((name) => join(caches, name));
   return [
     ...names.filter(sharedGradleCache).map((name) => join(caches, name)),
     ...names
       .filter((name) => STAGED.test(name) && sharedGradleCache(name.slice('.stim-delete-'.length, -37)))
       .map((name) => join(caches, name)),
+    ...versions.map((version) => join(version, 'transforms')).filter((transforms) => existsSync(transforms)),
+    ...versions.flatMap((version) => stagedLeftovers(version, ['transforms'])),
   ];
 }
 

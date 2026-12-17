@@ -12,8 +12,9 @@
 Rung 9 empties caches Stim does not own, each through the tool's own command
 and only while no process of that tool runs: `npm cache clean --force`,
 `yarn cache clean`, `pnpm store prune`, `pod cache clean --all`. Gradle's
-`modules-2`, `transforms-N` and `build-cache-N`, the SwiftPM cache and Xcode's
-`DerivedData/CompilationCache.noindex` have no clean command, so Stim renames
+`modules-2`, `transforms-N`, `<version>/transforms` and `build-cache-N`, the
+SwiftPM cache and Xcode's `DerivedData/CompilationCache.noindex` have no clean
+command, so Stim renames
 each aside on the same volume and deletes it, only while no Stim build lock or
 build slot is live or unresolved. Android
 NDKs, system images no AVD uses and `~/.cache/exact` are reported with the
