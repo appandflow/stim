@@ -11,6 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as gcDevices from '../commands/gc/devices.ts';
@@ -24,6 +25,21 @@ import { processContext } from '../cli-operation.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const POSIX = process.platform !== 'win32';
+
+const hooks: { lstat: ((path: string) => Promise<Partial<Stats> | void>) | null } = vi.hoisted(() => ({
+  lstat: null,
+}));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    lstat: async (path: string) => {
+      const stats = await actual.lstat(path);
+      return Object.assign(stats, (await hooks.lstat?.(path)) ?? {});
+    },
+  };
+});
 
 let home: string;
 let root: string;
@@ -41,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  hooks.lstat = null;
   child?.kill('SIGKILL');
   child = null;
   vi.restoreAllMocks();
@@ -88,6 +105,7 @@ function checkout(name: string, remote: boolean): string {
 }
 
 const later = (days: number) => vi.setSystemTime(Date.now() + days * DAY_MS);
+const UNPUSHED = 'is a git repository with commits on no remote';
 
 test.skipIf(!POSIX)('old entries are deleted unless a process, git work or the skip list keeps them', async () => {
   const old = entry('tmp.Ab12Cd', { 'a/b/c.bin': 'bytes' });
@@ -112,8 +130,8 @@ test.skipIf(!POSIX)('old entries are deleted unless a process, git work or the s
   const real = realpathSync.native(root);
   expect(report?.entries.map((each) => [each.path, each.kept])).toEqual([
     [join(real, 'held-by-process'), 'a running process has it open or uses it as its working directory'],
-    [join(real, 'review-dirty'), 'it is a git checkout with uncommitted changes'],
-    [join(real, 'review-local'), 'it is a git checkout with 1 unpushed commit'],
+    [join(real, 'review-dirty'), `${join(real, 'review-dirty')} is a git checkout with uncommitted changes`],
+    [join(real, 'review-local'), `${join(real, 'review-local')} ${UNPUSHED}`],
     [join(real, 'review-pushed'), null],
     [join(real, 'tmp.Ab12Cd'), null],
   ]);
@@ -154,4 +172,75 @@ test.skipIf(!POSIX)('rung 6 takes entries idle for one day only at critical', as
   const outcome = await executeAction(action, { settings, protectedRoot: '', operation });
   expect(outcome).toEqual(expect.objectContaining({ status: 'done', detail: '1 deleted' }));
   expect(existsSync(idle)).toBe(false);
+});
+
+test.skipIf(!POSIX)('work on any branch, in the stash or in a nested checkout keeps the entry', async () => {
+  const branch = checkout('clone-feature', true);
+  git(branch, 'switch', '-q', '-c', 'feature');
+  writeFileSync(join(branch, 'feature.txt'), 'local');
+  git(branch, 'add', '.');
+  git(branch, 'commit', '-q', '-m', 'feature');
+  git(branch, 'switch', '-q', 'main');
+  const stashed = checkout('clone-stash', true);
+  writeFileSync(join(stashed, 'file.txt'), 'edited');
+  git(stashed, 'stash', '-q');
+  const shared = checkout('clone-shared', true);
+  writeFileSync(join(shared, 'file.txt'), 'edited');
+  git(shared, 'commit', '-q', '-am', 'unpushed');
+  git(shared, 'branch', 'copy');
+  const nested = entry('scratch-work');
+  git(home, 'clone', '-q', join(home, 'clone-feature.git'), join(nested, 'work', 'repo'));
+  writeFileSync(join(nested, 'work', 'repo', 'file.txt'), 'edited');
+  const packages = entry('derived-data');
+  const pinned = join(packages, 'SourcePackages', 'checkouts', 'Pkg');
+  git(home, 'clone', '-q', join(home, 'clone-feature.git'), pinned);
+  git(pinned, 'switch', '-q', '--detach', 'HEAD');
+
+  later(4);
+  const index = statSync(join(nested, 'work', 'repo', '.git', 'index')).mtimeMs;
+  const report = await collectTempFolders({ olderThanDays: 3, env });
+  const real = realpathSync.native(root);
+  expect(report?.entries.map((each) => [each.path, each.kept])).toEqual([
+    [join(real, 'clone-feature'), `${join(real, 'clone-feature')} ${UNPUSHED}`],
+    [join(real, 'clone-shared'), `${join(real, 'clone-shared')} ${UNPUSHED}`],
+    [join(real, 'clone-stash'), `${join(real, 'clone-stash')} ${UNPUSHED}`],
+    [join(real, 'derived-data'), null],
+    [
+      join(real, 'scratch-work'),
+      `${join(real, 'scratch-work', 'work', 'repo')} is a git checkout with uncommitted changes`,
+    ],
+  ]);
+  expect(statSync(join(nested, 'work', 'repo', '.git', 'index')).mtimeMs).toBe(index);
+});
+
+test.skipIf(!POSIX)('an entry on another filesystem than its root is kept', async () => {
+  const mount = entry('mnt', { 'volume/file.txt': 'bytes' });
+  const real = realpathSync.native(mount);
+  const dev = statSync(root).dev + 1;
+  hooks.lstat = async (path) => (path === real || path.startsWith(`${real}/`) ? { dev } : undefined);
+
+  later(4);
+  const report = await collectTempFolders({ olderThanDays: 3, env });
+  expect(report?.entries.map((each) => each.kept)).toEqual([`${real} is on another filesystem`]);
+  expect((await deleteTempFolders({ olderThanDays: 3, env })).count).toBe(0);
+  expect(existsSync(join(mount, 'volume', 'file.txt'))).toBe(true);
+});
+
+test.skipIf(!POSIX)('an entry a process starts using after the scan began is kept', async () => {
+  const early = entry('a-early');
+  const late = realpathSync.native(entry('z-late'));
+  hooks.lstat = async (path) => {
+    if (path !== late || child) return;
+    child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: early, stdio: 'ignore' });
+    await new Promise((resolve) => child?.once('spawn', resolve));
+  };
+
+  later(4);
+  expect((await deleteTempFolders({ olderThanDays: 3, env })).count).toBe(1);
+  expect([existsSync(early), existsSync(late)]).toEqual([true, false]);
+  expect(takeGcResults()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'tempFolder', status: 'kept', label: realpathSync.native(early) }),
+    ]),
+  );
 });

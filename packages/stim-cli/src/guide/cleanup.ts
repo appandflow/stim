@@ -1445,9 +1445,11 @@ TEMP FOLDERS
   ctime, is untouched for maintenance.olderThanDays (3; 1 at critical; 0
   turns it off), as macOS does at a restart. gc keeps an entry a running
   process has open or uses as its working directory (one lsof, or /proc on
-  Linux), one holding a socket or pipe, one on another filesystem, one it
-  cannot read, one that holds or sits in a folder Stim manages, and a
-  top-level git checkout with uncommitted changes or unpushed commits. It
+  Linux, read again just before deleting), one holding a socket or pipe, one
+  on another filesystem than its root, one it cannot read, one that holds or
+  sits in a folder Stim manages, and one holding, at any depth, a git
+  checkout with uncommitted changes or a commit on HEAD, a branch or the
+  stash that no remote-tracking ref has (or more than 50 checkouts). It
   never lists symlinks, other users' entries, com.apple.*, TemporaryItems,
   names with "lock" or ending in .pid, Metro file maps, Jest's cache or the
   TMPDIR leftovers above. \`gc --dry-run --json\` reports them under

@@ -1,5 +1,5 @@
 import type { Stats } from 'node:fs';
-import { lstat, readdir, readlink, realpath } from 'node:fs/promises';
+import { lstat, readdir, readlink, realpath, stat as followedStat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import chalk from 'chalk';
 import type { StimContext } from '@stim-cli/core';
@@ -11,7 +11,7 @@ import { measureTree } from '../../private-size.ts';
 import { removeTemporaryEntryAsync } from '../../temporary.ts';
 import { jestCacheDir } from '../../cache/caches.ts';
 import { loadConfig } from '../../workspace/config.ts';
-import { branchStatusAsync, unpushedCommitsAsync } from '../../workspace/worktree.ts';
+import { branchStatusAsync, repositoryHasUnpushedWorkAsync, unpushedCommitsAsync } from '../../workspace/worktree.ts';
 import { runOperationFileQuiet } from '../../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { deviceSweepIsScoped } from './devices.ts';
@@ -25,6 +25,9 @@ const KEPT_NAME = /^com\.apple\.|^TemporaryItems$|lock|\.pid$/i;
 const METRO_FILE_MAP_PREFIX = 'metro-file-map-';
 const SIZE_CHUNK = 500;
 const SIZE_TIMEOUT_MS = 120_000;
+const MAX_CHECKOUTS = 50;
+const OPEN_UNLISTED = 'the open files of running processes could not be listed';
+const IN_USE = 'a running process has it open or uses it as its working directory';
 
 interface TempFolder {
   root: string;
@@ -48,10 +51,17 @@ export interface TempFolderReport {
   privateBytes: Record<string, number | null>;
 }
 
+interface Kept {
+  at: string | null;
+  reason: string;
+}
+
 interface Walk {
   bytes: number;
   fresh: boolean;
-  kept: { at: string; reason: string } | null;
+  kept: Kept | null;
+  /** Each directory with a `.git` child; `repository` when that child is a directory rather than a linked worktree's file. */
+  checkouts: { dir: string; repository: boolean }[];
 }
 
 function errorCode(error: unknown): string {
@@ -63,8 +73,8 @@ function isCleanupError(error: unknown): boolean {
 }
 
 /**
- * Walks `path` without following a symlink or leaving its filesystem, and stops at the first entry modified or changed
- * after `cutoff` (fresh). The first socket or FIFO, other filesystem or unreadable entry keeps the tree.
+ * Walks `path` without following a symlink or leaving the root's filesystem `dev`, and stops at the first entry modified
+ * or changed after `cutoff` (fresh). The first socket or FIFO, other filesystem or unreadable entry keeps the tree.
  */
 async function walk(
   path: string,
@@ -105,6 +115,7 @@ async function walk(
       if (errorCode(error) !== 'ENOENT') state.kept ??= { at: child, reason: `cannot be read: ${errorCode(error)}` };
       continue;
     }
+    if (name === '.git') state.checkouts.push({ dir: path, repository: childStat.isDirectory() });
     await walk(child, childStat, cutoff, dev, signal, state);
     if (state.fresh) return;
   }
@@ -156,6 +167,16 @@ function topLevelOf(path: string, roots: readonly string[]): string | null {
   return null;
 }
 
+/** The top-level entries of `roots` that hold a path from `openPaths`, or null when it fails. */
+async function openEntries(
+  roots: readonly string[],
+  operation: StimContext | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Set<string> | null> {
+  const paths = await openPaths(operation, signal);
+  return paths && new Set(paths.flatMap((held) => topLevelOf(held, roots) ?? []));
+}
+
 async function canonical(path: string): Promise<string> {
   return realpath(path).catch(() => path);
 }
@@ -164,22 +185,44 @@ function inside(parent: string, path: string): boolean {
   return path === parent || path.startsWith(parent + sep);
 }
 
-async function gitKept(path: string, env: NodeJS.ProcessEnv, signal: AbortSignal | undefined): Promise<string | null> {
-  const dotGit = await lstat(join(path, '.git')).catch(() => null);
-  if (!dotGit) return null;
+async function checkoutKept(
+  { dir, repository }: Walk['checkouts'][number],
+  env: NodeJS.ProcessEnv,
+  signal: AbortSignal | undefined,
+): Promise<string | null> {
   const options = { env, signal };
   try {
-    const status = await branchStatusAsync(path, options);
-    if (!status) return 'it is a git checkout git cannot read';
-    if (status.dirty) return 'it is a git checkout with uncommitted changes';
-    const unpushed = await unpushedCommitsAsync(path, options, status);
-    if (unpushed === null) return 'it is a git checkout whose unpushed commits could not be checked';
-    return unpushed.length ? `it is a git checkout with ${plural(unpushed.length, 'unpushed commit')}` : null;
+    const status = await branchStatusAsync(dir, options);
+    if (!status) return 'is a git checkout git cannot read';
+    if (status.dirty) return 'is a git checkout with uncommitted changes';
+    if (repository) {
+      const unpushed = await repositoryHasUnpushedWorkAsync(dir, options);
+      if (unpushed === null) return 'is a git repository whose unpushed work could not be checked';
+      return unpushed ? 'is a git repository with commits on no remote' : null;
+    }
+    const unpushed = await unpushedCommitsAsync(dir, options, status);
+    if (unpushed === null) return 'is a git checkout whose unpushed commits could not be checked';
+    return unpushed.length ? `is a git checkout with ${plural(unpushed.length, 'unpushed commit')}` : null;
   } catch (error) {
     if (isCleanupError(error)) throw error;
     signal?.throwIfAborted();
-    return `it is a git checkout git did not answer for: ${errorCode(error)}`;
+    return `is a git checkout git did not answer for: ${errorCode(error)}`;
   }
+}
+
+/** The first git checkout anywhere in the entry with uncommitted or unpushed work; past `MAX_CHECKOUTS`, the entry. */
+async function gitKept(
+  path: string,
+  checkouts: Walk['checkouts'],
+  env: NodeJS.ProcessEnv,
+  signal: AbortSignal | undefined,
+): Promise<Kept | null> {
+  if (checkouts.length > MAX_CHECKOUTS) return { at: path, reason: `holds more than ${MAX_CHECKOUTS} git checkouts` };
+  for (const checkout of checkouts) {
+    const reason = await checkoutKept(checkout, env, signal);
+    if (reason) return { at: checkout.dir, reason };
+  }
+  return null;
 }
 
 async function measurePrivate(root: string, paths: readonly string[], operation?: StimContext): Promise<number | null> {
@@ -253,7 +296,9 @@ export async function collectTempFolders({
   const report: TempFolderReport = { roots: swept, olderThanDays, entries: [], privateBytes: {} };
   for (const root of swept) {
     let names: string[];
+    let dev: number;
     try {
+      dev = (await followedStat(root)).dev;
       names = await readdir(root);
     } catch {
       signal?.throwIfAborted();
@@ -266,31 +311,23 @@ export async function collectTempFolders({
       if ((uid !== undefined && stat.uid !== uid) || KEPT_NAME.test(name) || name.startsWith(METRO_FILE_MAP_PREFIX))
         continue;
       if (await recognizedTempLeftover(path, name, stat)) continue;
-      const scan: Walk = { bytes: 0, fresh: false, kept: null };
-      await walk(path, stat, cutoff, stat.dev, signal, scan);
+      const scan: Walk = { bytes: 0, fresh: false, kept: null, checkouts: [] };
+      await walk(path, stat, cutoff, dev, signal, scan);
       if (scan.fresh) continue;
-      if (open === undefined) {
-        const paths = await openPaths(operation, signal);
-        open = paths && new Set(paths.flatMap((held) => topLevelOf(held, swept) ?? []));
-      }
+      if (open === undefined) open = await openEntries(swept, operation, signal);
       const project = managed.find((dir) => inside(path, dir) || inside(dir, path));
-      const reason =
-        scan.kept?.reason ??
-        (project ? 'it holds or is inside a folder Stim manages' : null) ??
-        (open === null
-          ? 'the open files of running processes could not be listed'
-          : open.has(path)
-            ? 'a running process has it open or uses it as its working directory'
-            : null) ??
-        (stat.isDirectory() ? await gitKept(path, env, signal) : null);
-      const at = scan.kept?.at ?? project;
+      const kept =
+        scan.kept ??
+        (project ? { at: project, reason: 'it holds or is inside a folder Stim manages' } : null) ??
+        (open === null ? { at: null, reason: OPEN_UNLISTED } : open.has(path) ? { at: null, reason: IN_USE } : null) ??
+        (await gitKept(path, scan.checkouts, env, signal));
       report.entries.push({
         root,
         path,
         bytes: scan.bytes,
-        willDelete: reason === null,
-        kept: reason && at ? `${at} ${reason}` : reason,
-        reason,
+        willDelete: kept === null,
+        kept: kept?.at ? `${kept.at} ${kept.reason}` : (kept?.reason ?? null),
+        reason: kept?.reason ?? null,
         stamp: `${stat.mtimeMs}:${stat.ctimeMs}`,
       });
     }
@@ -345,9 +382,18 @@ export async function deleteTempFolders(
 ): Promise<{ count: number; bytes: number; failures: number }> {
   const report = await collectTempFolders({ ...options, measure: false });
   const done = { count: 0, bytes: 0, failures: 0 };
-  if (!report) return done;
-  for (const entry of report.entries) {
-    if (!entry.willDelete) continue;
+  const deleting = report?.entries.filter((entry) => entry.willDelete) ?? [];
+  if (!report || !deleting.length) return done;
+  const open = await openEntries(report.roots, options.operation, options.signal);
+  if (!open) {
+    output.record('tempFolder', 'kept', report.roots.join(', '), { detail: OPEN_UNLISTED });
+    return done;
+  }
+  for (const entry of deleting) {
+    if (open.has(entry.path)) {
+      output.record('tempFolder', 'kept', entry.path, { bytes: entry.bytes, detail: IN_USE });
+      continue;
+    }
     try {
       const stat = await lstat(entry.path);
       if (stat.isSymbolicLink() || `${stat.mtimeMs}:${stat.ctimeMs}` !== entry.stamp) {

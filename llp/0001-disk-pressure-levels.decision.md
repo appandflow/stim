@@ -244,11 +244,15 @@ The daily age sweep and rung 6 delete the user's own top-level entries in
 `$TMPDIR` and `/tmp` (`/private/tmp` on macOS) whose whole tree, by mtime and
 ctime, is untouched for `maintenance.olderThanDays` (3), and for one day at
 critical. An entry stays when a running process has something in it open or
-uses it as its working directory (one `lsof`, or one `/proc` read on Linux),
-when it holds a socket or pipe, crosses onto another filesystem or cannot be
-read, when it holds or sits inside a folder Stim manages, and when it is a
-top-level git checkout with uncommitted changes or unpushed commits, by the
-checks the worktree sweep uses. Symlinks, other users' entries,
+uses it as its working directory (one `lsof`, or one `/proc` read on Linux,
+taken again just before the deletions start), when it holds a socket or pipe,
+is on or crosses onto another filesystem than its root, or cannot be read,
+when it holds or sits inside a folder Stim manages, and when any git checkout
+in its tree has uncommitted changes or unpushed work. For a repository, whose
+`.git` goes with the entry, unpushed work is a commit on any ref but a tag
+(HEAD, a branch, the stash) that no remote-tracking ref contains; a linked
+worktree gets the worktree sweep's check. An entry with more than 50
+checkouts is kept whole. Symlinks, other users' entries,
 `com.apple.*`, `TemporaryItems`, lock and pid files, and what other rules
 manage there (TMPDIR leftovers, Metro file maps, Jest's cache) are never
 listed. A scoped Stim home and Windows skip it.

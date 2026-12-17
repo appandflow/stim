@@ -14,7 +14,7 @@
     "metro": 28130,
     "logs": 52481,
     "lifecycle": 20906,
-    "cleanup": 30522,
+    "cleanup": 30532,
     "settings": 8572,
     "share": 4470,
     "macos": 22343
@@ -27,7 +27,7 @@
     "agent logs": 1024,
     "agent phone": 987,
     "facts payloads": 40327,
-    "facts gc": 26978,
+    "facts gc": 27271,
     "facts status": 55323,
     "facts stats": 10368,
     "lifecycle hosted-android": 11896,
@@ -36,11 +36,11 @@
     "lifecycle builds": 21200,
     "lifecycle build-setup": 11668,
     "lifecycle concurrency": 16103,
-    "lifecycle budget": 18390,
+    "lifecycle budget": 18252,
     "lifecycle options": 11032,
     "lifecycle worktrees": 15259,
     "lifecycle devices": 10932,
-    "cleanup gc": 73104,
+    "cleanup gc": 73329,
     "cleanup disk": 15740
   }
 }
