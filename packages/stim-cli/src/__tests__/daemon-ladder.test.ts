@@ -1040,6 +1040,44 @@ describe('the pressure ladder', () => {
     expect(deleted).toEqual([]);
   });
 
+  test('a pass that rises from high to critical after rung 1 runs rungs 2, 3 and 1 again at critical before rung 4', async () => {
+    caches('kept-key');
+    const rungs = () =>
+      log.mock.calls
+        .filter(([, event, , fields]) => event === 'daemon_step' && fields?.step === 'rung')
+        .map(([, , , fields]) => [fields?.rung, fields?.pressureLevel]);
+    const remeasure = async () => pressure(rungs().some(([rung]) => rung === 1) ? 'critical' : 'high');
+
+    const { actions } = await runLadder({ ...input(true, remeasure), lastRung: 4 }, pressure('high'));
+
+    expect(rungs()).toEqual([
+      [2, 'high'],
+      [3, 'high'],
+      [1, 'high'],
+      [2, 'critical'],
+      [3, 'critical'],
+      [1, 'critical'],
+      [4, 'critical'],
+    ]);
+    expect(actions).toContainEqual(expect.objectContaining({ rung: 3, kind: 'empty-cache', outcome: 'done' }));
+  });
+
+  test("the tick's memory pass does not restart when the disk rises to critical", async () => {
+    let measured = 0;
+    const remeasure = async (): Promise<DaemonPressure> => {
+      const disk = measured++ ? 'critical' : 'high';
+      return { ...pressure('high', 'memory'), level: disk, disk };
+    };
+
+    await runLadder({ ...input(true, remeasure), only: 'memory' }, pressure('high', 'memory'));
+
+    expect(
+      log.mock.calls
+        .filter(([, event, , fields]) => event === 'daemon_step' && fields?.step === 'rung')
+        .map(([, , , fields]) => fields?.rung),
+    ).toEqual([0, 6]);
+  });
+
   test.each([
     ['keeps', true],
     ['deletes', false],
