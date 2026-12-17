@@ -1049,7 +1049,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 3,
     env: 'STIM_MAINTENANCE_OLDER_THAN_DAYS',
     description:
-      'Days unused before the age sweep removes it: workspace build outputs, shared cache entries, parked simulators and emulators, and, with maintenance.removeIdleWorktrees, clean pushed linked worktrees; under high disk pressure, the user data of owned emulators not booted for that long; 0 turns those age removals off',
+      'Days unused before the age sweep removes it: workspace build outputs, shared cache entries, parked simulators and emulators, your own TMPDIR and /tmp entries no process uses (at most 1 at critical disk pressure), and, with maintenance.removeIdleWorktrees, clean pushed linked worktrees; under high disk pressure, the user data of owned emulators not booted for that long; 0 turns those age removals off',
   },
   {
     key: 'maintenance.protectRecentHours',

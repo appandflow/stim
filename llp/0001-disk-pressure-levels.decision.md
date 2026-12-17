@@ -238,6 +238,39 @@ Maintainer decision: "make sure all things we can delete are actually deleted
 at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, and #7189
 restores only the critical dependency case below.
 
+## The user's temp folders are disposable
+
+The daily age sweep and rung 6 delete the user's own top-level entries in
+`$TMPDIR` and `/tmp` (`/private/tmp` on macOS) whose whole tree, by mtime and
+ctime, is untouched for `maintenance.olderThanDays` (3), and for one day at
+critical. An entry stays when a running process has something in it open or
+uses it as its working directory (one `lsof`, or one `/proc` read on Linux),
+when it holds a socket or pipe, crosses onto another filesystem or cannot be
+read, when it holds or sits inside a folder Stim manages, and when it is a
+top-level git checkout with uncommitted changes or unpushed commits, by the
+checks the worktree sweep uses. Symlinks, other users' entries,
+`com.apple.*`, `TemporaryItems`, lock and pid files, and what other rules
+manage there (TMPDIR leftovers, Metro file maps, Jest's cache) are never
+listed. A scoped Stim home and Windows skip it.
+
+Reason: macOS removes old temp items only at a restart, so a Mac that is
+rarely restarted keeps everything tools and agents leave there. On 2026-12-17
+a Mac held about 20 GB of such entries untouched for three days, beside the
+208 KB Stim's named TMPDIR leftovers covered (#7437, #7466). The whole tree's
+newest time keeps a folder in use whole; a container such as an agent's
+scratchpad root, written by some session every minute, is never taken.
+
+Maintainer decision: "Start work on all those, as well as any bugs that
+causes disk space that should be reclaimable", 2026-12-17, on #7437.
+
+The maintainer asked, on #7437: "what is the plan to handle these? Should we
+just wathc the tmp folder by default? Assuming what is there is disposable",
+2026-12-17.
+
+Chosen by the coordinator in answer, not yet approved by the maintainer: the
+rule above, its three days through `maintenance.olderThanDays` and one day at
+critical with no new setting, and the git checkout guard.
+
 ## The ladder runs by yield
 
 The ladder runs its rungs in this order: rung 0 (memory), rung 2 (parked

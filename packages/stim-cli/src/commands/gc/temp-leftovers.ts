@@ -100,6 +100,11 @@ export async function contentKind(path: string, name: string): Promise<'metro' |
   return text.startsWith(CACHEDIR_SIGNATURE) && text.includes('Swift Package Manager') ? 'swiftpm' : null;
 }
 
+/** Whether a TMPDIR entry is one of the leftovers this sweep judges by its own rules. */
+export async function recognizedTempLeftover(path: string, name: string, stat: Stats): Promise<boolean> {
+  return kindOf(name, stat) !== null || (stat.isDirectory() && (await contentKind(path, name)) !== null);
+}
+
 function errorCode(error: unknown): string {
   return error instanceof Error && 'code' in error ? String(error.code) : String(error);
 }
@@ -298,7 +303,7 @@ async function agentDeviceDaemonState(
 }
 
 /** The temporary root `env` selects, with Node's `os.tmpdir()` precedence. */
-function temporaryRoot(env: NodeJS.ProcessEnv): string {
+export function temporaryRoot(env: NodeJS.ProcessEnv): string {
   if (env === process.env) return tmpdir();
   const chosen =
     process.platform === 'win32'

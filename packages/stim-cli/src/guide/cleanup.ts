@@ -221,7 +221,7 @@ In on mode a pass runs, cheapest to rebuild first:
   8. the age sweep also runs pressure ladder rung 6: idle Gradle and Kotlin
      daemons, an unused watchman over 2 GiB (\`guide cleanup memory\`), unpinned Gradle versions unmodified for
      maintenance.gradleVersionIdleDays, Stim TMPDIR leftovers unmodified for 24
-     hours, and the worktree trash.
+     hours, old temp folder entries (TEMP FOLDERS), and the worktree trash.
   9. the age sweep also prunes what outlived the thing it describes, by the
      rules gc applies: status cache files (disk-usage, pull-request,
      git-merge) of folders and worktrees that are provably gone, process lock
@@ -681,7 +681,8 @@ After updating Stim Host, unregister and register the helper again.`,
     Kept: its emulator runs, the workspace is in use or pinned with
     maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
-  all unpinned), TMPDIR leftovers, worktree trash
+  all unpinned), TMPDIR leftovers, old temp folder entries (C: 1 day), worktree
+  trash
     rung 6, H. Kept: a build running, a project pins it, modified within 24
     hours.
   Every device recording and archived logs, recordings and agent actions
@@ -1230,7 +1231,8 @@ THE PRESSURE LADDER
     4  the dormant stage: owned devices deleted and logs archived for
        workspaces idle 10 minutes (high) or 2 minutes (critical)
     6  idle Gradle and Kotlin daemons, an unused watchman, unpinned Gradle
-       versions (critical: all unpinned), TMPDIR leftovers, the worktree trash
+       versions (critical: all unpinned), TMPDIR leftovers, old temp folder
+       entries (critical: 1 day), the worktree trash
     8  critical only: device recordings not being written, and archived logs,
        recordings and agent actions
     9  toolchains no known project uses; critical only: caches Stim does not
@@ -1436,6 +1438,20 @@ TMPDIR LEFTOVERS
   With STIM_HOME set it neither reports nor deletes them, because TMPDIR is
   shared by every Stim home. Pressure ladder rung 6 runs the same deletion
   daily in the age sweep, and at once under disk pressure.
+
+TEMP FOLDERS
+  The daily age sweep and rung 6 delete your own top-level entries in
+  TMPDIR and /tmp (/private/tmp on macOS) whose whole tree, by mtime and
+  ctime, is untouched for maintenance.olderThanDays (3; 1 at critical; 0
+  turns it off), as macOS does at a restart. gc keeps an entry a running
+  process has open or uses as its working directory (one lsof, or /proc on
+  Linux), one holding a socket or pipe, one on another filesystem, one it
+  cannot read, one that holds or sits in a folder Stim manages, and a
+  top-level git checkout with uncommitted changes or unpushed commits. It
+  never lists symlinks, other users' entries, com.apple.*, TemporaryItems,
+  names with "lock" or ending in .pid, Metro file maps, Jest's cache or the
+  TMPDIR leftovers above. \`gc --dry-run --json\` reports them under
+  tempFolders. Not on Windows, and not with STIM_HOME set.
 
 STALE STATUS CACHE ENTRIES
   \`stim status\` caches each folder's size under $STIM_HOME/disk-usage and

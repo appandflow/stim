@@ -50,6 +50,8 @@ import { classifyStatusCachesAsync } from './gc/status-caches.ts';
 import { collectWorkspaceLogs } from './gc/logs.ts';
 import { collectRecordings } from './gc/recordings.ts';
 import { collectTempLeftovers } from './gc/temp-leftovers.ts';
+import { collectTempFolders } from './gc/temp-folders.ts';
+import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { collectTrash } from './gc/trash.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { collectInventory, type GcInventory } from './gc/inventory.ts';
@@ -165,6 +167,13 @@ async function collectGcReport(
   const swiftpmCacheUsage = await getSwiftpmCacheUsage({ operation });
   const machineCaches = await getMachineCacheReport(agentDeviceUsage, { operation });
   const tempLeftovers = await collectTempLeftovers({ now, env, signal: operation?.signal, operation });
+  const tempFolders = await collectTempFolders({
+    olderThanDays: resolveMaintenanceSettings(loadConfig(), env).olderThanDays,
+    now,
+    env,
+    signal: operation?.signal,
+    operation,
+  });
   const trash = await collectTrash({ signal: operation?.signal, operation });
   const mountedVolumes = listMountedVolumes();
   const cfg = loadConfig();
@@ -236,6 +245,7 @@ async function collectGcReport(
     swiftpmCacheUsage,
     machineCaches,
     tempLeftovers,
+    tempFolders,
     trash,
   };
 }
@@ -288,6 +298,7 @@ const RESULT_KINDS: Record<string, GcResult['kind']> = {
   'stop-watchman': 'watchman',
   'delete-gradle-version': 'gradleVersion',
   'delete-temp-leftovers': 'tempLeftover',
+  'delete-temp-folders': 'tempFolder',
   'delete-trash': 'trash',
   'delete-runtime': 'runtime',
   'delete-unavailable-sim': 'device',

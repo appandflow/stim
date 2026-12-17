@@ -76,6 +76,7 @@ const EXECUTION_ORDER: Partial<Record<MaintenanceAction['kind'], number>> = {
   'would-clear-outputs': 1,
   'would-delete-parked-device': 2,
   'would-delete-temp-leftovers': 2,
+  'would-delete-temp-folders': 2,
   'would-delete-trash': 2,
   'would-delete-status-caches': 2,
   'would-delete-process-locks': 2,
@@ -137,6 +138,8 @@ function describeDone(action: MaintenanceAction): string {
       return `Deleted the parked device ${action.target}`;
     case 'would-delete-temp-leftovers':
       return `Deleted the recognized leftovers in ${action.target}`;
+    case 'would-delete-temp-folders':
+      return `Deleted the old temporary entries in ${action.target}`;
     case 'would-delete-trash':
       return `Deleted the worktree trash in ${action.target}`;
     case 'would-delete-status-caches':

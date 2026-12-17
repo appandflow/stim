@@ -18,6 +18,7 @@ type GcResultKind =
   | 'cache'
   | 'statusCache'
   | 'tempLeftover'
+  | 'tempFolder'
   | 'trash'
   | 'watchmanRoot'
   | 'watchman'

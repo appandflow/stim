@@ -11,6 +11,7 @@ import { canonicalPath } from '../../commands/gc/paths.ts';
 import { deleteGradleVersion, waitForGradleExit } from '../../commands/gc/gradle-versions.ts';
 import { stopIdleGradleDaemons, stopUnusedWatchman } from '../../commands/gc/memory.ts';
 import { deleteTempLeftovers } from '../../commands/gc/temp-leftovers.ts';
+import { deleteTempFolders } from '../../commands/gc/temp-folders.ts';
 import { deleteTrash } from '../../commands/gc/trash.ts';
 import { collectStaleStatusCachesAsync, deleteStaleStatusCaches } from '../../commands/gc/status-caches.ts';
 import { archivesPastRetention, enforceArchiveRetention } from '../../archive.ts';
@@ -533,6 +534,22 @@ async function deleteTempLeftoversAction(context: ActContext): Promise<ActionOut
   return done.count ? { status: 'done', bytes: done.bytes, detail: `${done.count} deleted` } : kept('none is idle now');
 }
 
+async function deleteTempFoldersAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  const { value: done } = await quietly(() =>
+    deleteTempFolders({
+      olderThanDays: action.olderThanDays ?? 0,
+      roots: [action.target],
+      env: context.operation?.env,
+      signal: context.operation?.signal,
+      operation: context.operation,
+    }),
+  );
+  if (done.failures) return { status: 'failed', bytes: done.bytes, detail: `${done.failures} could not be deleted` };
+  return done.count
+    ? { status: 'done', bytes: done.bytes, detail: `${done.count} deleted` }
+    : kept('none is untouched and unused now');
+}
+
 async function deleteStatusCachesAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   const signal = context.operation?.signal;
   const { stale } = await collectStaleStatusCachesAsync(listMountedVolumes(), signal);
@@ -636,6 +653,8 @@ export async function executeAction(action: MaintenanceAction, context: ActConte
       return deleteGradleVersionAction(action, context);
     case 'would-delete-temp-leftovers':
       return deleteTempLeftoversAction(context);
+    case 'would-delete-temp-folders':
+      return deleteTempFoldersAction(action, context);
     case 'would-delete-trash':
       return deleteTrashAction(context);
     case 'would-delete-status-caches':
