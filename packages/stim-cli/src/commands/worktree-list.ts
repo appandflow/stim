@@ -26,7 +26,7 @@ import {
 import { canonicalPath } from './gc/paths.ts';
 import { openGitReads } from '../workspace/git-reads.ts';
 import { startWorktreeSizes } from './worktree-list-job.ts';
-import { ARTIFACT_DIRS, discoveredBuildDirs } from '../workspace/regenerable-dirs.ts';
+import { ARTIFACT_DIRS } from '../workspace/regenerable-dirs.ts';
 
 const DAY = 86_400_000;
 const OLD_DAYS = 30;
@@ -191,17 +191,15 @@ function idleDays(times: (number | null | undefined)[], now: number): number | n
 }
 
 /**
- * Whether the worktree root and its build output folders gained or lost no entry since `measure`, so a build that
- * creates or empties `target/` or `.build` makes the worktree's measurement stale. Growth inside an existing profile
- * moves none of their mtimes and waits for the hour.
+ * Whether the worktree root, its root `target/` and the fixed build output folders gained or lost no entry since
+ * `measure`, so a build that creates or empties one of them makes the worktree's measurement stale. Growth inside an
+ * existing profile and output elsewhere move none of their mtimes and wait for the hour.
  */
 function buildOutputsUnchanged(root: string): (measure: DiskMeasure) => boolean {
   return (measure) =>
-    [
-      root,
-      ...ARTIFACT_DIRS.build.map((dir) => join(root, dir)).filter((dir) => existsSync(dir)),
-      ...discoveredBuildDirs(root),
-    ].every((dir) => unchangedSince(dir, measure));
+    [root, ...[...ARTIFACT_DIRS.build, 'target'].map((dir) => join(root, dir)).filter((dir) => existsSync(dir))].every(
+      (dir) => unchangedSince(dir, measure),
+    );
 }
 
 interface SizeJob {

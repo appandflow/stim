@@ -1351,8 +1351,8 @@ profile), are measured fresh. Growth inside an existing profile moves no mtime
 and makes these sizes stale low, delaying a trim safely; fresh over-cap totals avoid
 stale high sizes trimming more after removals. The mtime check keeps
 "Where the disk goes" and the rung 3 order from showing a target Stim already
-emptied at its old size, while the same report's cleanup actions, which apply
-the same check (`unchangedSince`), measure it at a few kilobytes. The mtime
+emptied at its old size (#7444); the gc worktree report's build-state sizes
+already applied the same check (`unchangedSince`). The mtime
 check was chosen by the implementer of #7444, not by the maintainer. The folders a Cargo trim will
 remove still get fresh walks, since stale low there could delete more. Other
 Stim homes and private machine-cache report folders reuse sizes for 1 hour;
@@ -1415,16 +1415,17 @@ old 6 hour expiry did.
 
 `stim worktree list` sizes a linked worktree as its `node_modules` and
 `ios/Pods` under this rule plus a walk of the rest of the worktree when that is
-over an hour old, or sooner once the worktree root, a fixed build output folder
-(`ARTIFACT_DIRS.build`) or a discovered one (a Cargo `target/`, `.cxx`, `.dd`)
-directly under the root has an mtime newer than the walk. Reason: ignored build
-output in the rest changes by gigabytes without moving git or any install
-signature, so no cheap signal holds it longer than the hour, and a build that
-creates or empties a build output folder moves one of those mtimes (#7444).
-Growth inside an existing profile and build output in a nested app (such as
-`apps/<name>/.build`) move none of them and wait for the hour, which keeps the
-check to a few stats per worktree. The mtime check was chosen by the implementer
-of #7444, not by the maintainer. A worktree with a project-local `.pnpm-store` is walked whole hourly,
+over an hour old, or sooner once the worktree root, its root `target/` or a
+fixed build output folder (`ARTIFACT_DIRS.build`) has an mtime newer than the
+walk. Reason: ignored build output in the rest changes by gigabytes without
+moving git or any install signature, so no cheap signal holds it longer than
+the hour, and a build that creates or empties one of those folders moves an
+mtime (#7444). Growth inside an existing profile and build output elsewhere (a
+nested app's `.build`, `android/app/.cxx`) move none of them and wait for the
+hour, which keeps the check to a few stats per worktree in the listing's
+foreground. The root's mtime also moves when a top-level entry is added,
+removed or replaced, so an active worktree is walked again more often. The
+mtime check was chosen by the implementer of #7444, not by the maintainer. A worktree with a project-local `.pnpm-store` is walked whole hourly,
 because real-size counts a file shared between two measured paths as private in
 neither, and the store shares its files with `node_modules`. So is one whose
 `node_modules`, `ios` or `ios/Pods` is anything but an absent path or a plain
