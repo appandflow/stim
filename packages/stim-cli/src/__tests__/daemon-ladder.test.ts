@@ -4434,6 +4434,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     setIdle({ dormantDays: 1, sourceDormantDays: 7 });
     const linked = tree('linked', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
     const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    await ageMeasurement(source, 0);
     await mark();
 
     const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
@@ -4461,7 +4462,18 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     ['a worktree warm copied from it a minute ago', () => recordWarmedFrom(main, new Date(Date.now() - MINUTE_MS))],
   ])('keeps a main checkout tree at critical when %s', async (_, setup) => {
     const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    await ageMeasurement(source, 0);
     setup();
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(source)).toBe(true);
+  });
+
+  test('keeps a main checkout tree at critical when a worktree was cloned from it after its measurement', async () => {
+    setIdle({ dormantDays: 1, sourceDormantDays: 7 });
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    await ageMeasurement(source, 1);
+    tree('clone', 4 * GIB, 'ios/Pods', 0, 10 * MINUTE_MS);
 
     expect((await run('critical')).actions).toEqual([]);
     expect(existsSync(source)).toBe(true);

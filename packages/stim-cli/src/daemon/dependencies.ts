@@ -27,6 +27,7 @@ import {
 } from '../stimd/passes/artifacts.ts';
 import { maintenancePinnedReader } from '../stimd/passes/protect.ts';
 import {
+  cloneCheckedPrivateBytes,
   dependencyCloneGroup,
   freshDependencyPrivateBytes,
   freshMeasure,
@@ -357,7 +358,7 @@ export async function planCriticalDependencies(
 // @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- the main checkout's trees are the last tier
 /**
  * The node_modules and Pods of source checkouts idle `idleMs` by the source rule's checks, on a short volume with
- * measured private bytes above `minBytes`, largest first.
+ * measured private bytes above `minBytes` under an unchanged clone group, largest first.
  */
 export async function planCriticalSourceDependencies(
   input: DeviceReading & { config: Config },
@@ -416,7 +417,7 @@ export async function planCriticalSourceDependencies(
   const take: { dependency: RankedDependency; privateBytes: number }[] = [];
   for (const dependency of ranked) {
     await between();
-    const privateBytes = await freshDependencyPrivateBytes(dependency.candidate.path, signal);
+    const privateBytes = await cloneCheckedPrivateBytes(dependency.candidate.path, signal);
     if (privateBytes && privateBytes > minBytes) take.push({ dependency, privateBytes });
   }
   return take.toSorted((a, b) => b.privateBytes - a.privateBytes);
