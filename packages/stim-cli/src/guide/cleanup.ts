@@ -683,8 +683,8 @@ After updating Stim Host, unregister and register the helper again.`,
     native-run claim); worktree archives and archive records.
   Caches Stim does not own: npm (npm cache clean --force), Yarn (yarn cache
   clean), pnpm (pnpm store prune), CocoaPods (pod cache clean --all), Gradle
-  caches/modules-2, caches/transforms-N and caches/build-cache-N under
-  GRADLE_USER_HOME, Xcode's CompilationCache.noindex
+  caches/modules-2, caches/transforms-N, caches/<version>/transforms and
+  caches/build-cache-N under GRADLE_USER_HOME, Xcode's CompilationCache.noindex
     rung 9, C only, never in a STIM_HOME-scoped home or in the in-process
     ladder a build runs at disk.hardFloorGb; only the stim-daemon (at most
     hourly, while the disk is still short) and stim gc run it. stim gc with
@@ -693,7 +693,8 @@ After updating Stim Host, unregister and register the helper again.`,
     level; stim gc --pressure critical always runs it. Each through the
     tool's own command, listed with its size before and after. Kept: the tool
     is not installed, a process of that tool runs, processes cannot be
-    listed. Gradle (modules-2, transforms-N, build-cache-N), SwiftPM and
+    listed. Gradle (modules-2, transforms-N, <version>/transforms,
+    build-cache-N), SwiftPM and
     Xcode's compilation cache have no command, so Stim renames each
     directory aside to a .stim-delete-* sibling on the same volume and deletes it, only while
     no Stim build lock or build slot is live or unresolved and no matching
@@ -854,11 +855,13 @@ removal, even while the versions are blocked (not while the home is outside
 a scoped STIM_HOME or its layout is unsafe), since nothing uses those
 directories, and reports it again when that fails; automatic maintenance
 never touches them. Rung 9 uses the same convention for modules-2,
-transforms-N and build-cache-N in caches/, the SwiftPM cache and Xcode's
+transforms-N, <version>/transforms and build-cache-N in caches/, the SwiftPM
+cache and Xcode's
 CompilationCache.noindex: a later gc finds and finishes a leftover beside each
 and measures it, and a removal that fails after the rename is reported as failed
 with the bytes still left aside. jdks and the other shared Gradle caches are never
-deleted; modules-2, transforms-N and build-cache-N go only in rung 9 (THE
+deleted; modules-2, transforms-N, <version>/transforms and build-cache-N go
+only in rung 9 (THE
 PRESSURE LADDER).
 With STIM_HOME set, gc deletes nothing in a Gradle home outside it. Pressure
 ladder rung 6 (daily in the age sweep, at once under disk pressure, and in
@@ -886,8 +889,8 @@ other entry here is report only:
   section incomplete.
   Gradle removes version caches and modules-2 entries unused for 30 days on
   its own. The remedy for a version is stim gc --pressure high
-  (see GRADLE VERSIONS); modules-2, transforms-N and build-cache-N go only in
-  rung 9. A listed
+  (see GRADLE VERSIONS); modules-2, transforms-N, <version>/transforms and
+  build-cache-N go only in rung 9. A listed
   version's caches/<version>/transforms directory is shown on its own with its
   size, the part deleting it frees ("its own" on APFS) and the manual remedy
   rm -rf <dir>; Gradle extracts the transforms again on the next build. The

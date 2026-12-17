@@ -30,7 +30,7 @@ const MAX_AGE_MS = 10 * 60_000;
 const TOOL_TIMEOUT_MS = DEVICE_LIST_TIMEOUT_MS;
 const SIZE_TIMEOUT_MS = 20_000;
 const WORKSPACE_PATH = /<key>WorkspacePath<\/key>\s*<string>([^<]*)<\/string>/;
-const GRADLE_VERSION = /^\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?$/;
+export const GRADLE_VERSION: RegExp = /^\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?$/;
 const GRADLE_DIST = /^gradle-(\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?)-(?:bin|all)$/;
 
 interface SizedDir {

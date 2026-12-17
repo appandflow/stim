@@ -2646,9 +2646,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        through the tool's own command and only when that tool is installed and
        no process of that tool runs, each listed with its size before and
        after: \`npm cache clean --force\`, \`yarn cache clean\`, \`pnpm store
-       prune\`, \`pod cache clean --all\`, and Gradle's version-independent
-       caches (caches/modules-2, caches/transforms-N and caches/build-cache-N
-       under GRADLE_USER_HOME, which Stim removes itself because Gradle has no
+       prune\`, \`pod cache clean --all\`, and Gradle's shared
+       caches (caches/modules-2, caches/transforms-N,
+       caches/<version>/transforms and caches/build-cache-N under
+       GRADLE_USER_HOME, which Stim removes itself because Gradle has no
        command) and SwiftPM's cache, those two only while no Stim build lock
        or build slot is live or unresolved and no matching tool process runs,
        by renaming the directory aside to a .stim-delete-* sibling on the same
