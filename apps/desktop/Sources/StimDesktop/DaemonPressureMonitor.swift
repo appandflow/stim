@@ -11,6 +11,8 @@ final class DaemonPressureMonitor: ObservableObject {
   /// The CLI's automatic maintenance as the last status reported it; nil from a `stim` without it.
   @Published private(set) var cliMaintenance: MaintenanceStatus?
   @Published private(set) var statusLoaded = false
+  /// The level the Machine page's pressure banner was dismissed at; another level shows it again.
+  @Published private(set) var dismissedLevel: String?
 
   private let actions: ActionCenter
   private var subscription: AnyCancellable?
@@ -39,6 +41,8 @@ final class DaemonPressureMonitor: ObservableObject {
     freeDiskSpace()
   }
 
+  func dismissBanner() { dismissedLevel = daemon?.level }
+
   func freeDiskSpace() {
     actions.run(
       "Reclaim disk space", steps: [StimCommand(["gc", "--json"], cwd: NSHomeDirectory())],
@@ -48,6 +52,7 @@ final class DaemonPressureMonitor: ObservableObject {
   private func update(_ payload: StatusPayload?) {
     statusLoaded = payload != nil
     if cliMaintenance != payload?.maintenance { cliMaintenance = payload?.maintenance }
+    if let dismissedLevel, let level = payload?.daemon?.level, level != dismissedLevel { self.dismissedLevel = nil }
     guard daemon != payload?.daemon else { return }
     daemon = payload?.daemon
     react(to: daemon)

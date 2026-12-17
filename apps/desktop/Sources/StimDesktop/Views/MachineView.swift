@@ -94,7 +94,7 @@ struct MachineView: View {
             }
             tabs
           }
-          if let daemon = pressure.daemon { pressureBanner(daemon) }
+          if let daemon = pressure.daemon, pressure.dismissedLevel != daemon.level { pressureBanner(daemon) }
           switch selectedTab {
           case .overview:
             MachineResourceSummary(
@@ -323,12 +323,13 @@ struct MachineView: View {
   private func pressureBanner(_ daemon: DaemonStatus) -> some View {
     Banner(
       tone: daemon.level == "critical" ? .error : daemon.isRaised ? .warning : .neutral,
-      icon: daemon.isRaised ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.33percent"
+      icon: daemon.isRaised ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.33percent",
+      onDismiss: pressure.dismissBanner
     ) {
       Text(daemon.headline).font(.stim(.body, weight: .semibold))
       Text(
         daemon.mode == "off"
-          ? "daemon.mode is off: nothing reclaims on its own. stim gc runs one maintenance pass now."
+          ? "Automatic cleanup is off: nothing reclaims on its own. stim gc runs one maintenance pass now."
           : daemon.running == nil
             ? "No stim-daemon runs in this Stim home now; the next stim start, ios or android starts one."
             : daemon.mode == "report"
@@ -338,7 +339,7 @@ struct MachineView: View {
                 : "The stim-daemon measures the machine each minute. Recent disk use can start cleanup early, before measured pressure rises."
       )
       .foregroundStyle(Palette.secondary)
-      ForEach(daemon.lastActions(3)) { action in
+      ForEach(daemon.lastActions(.max).filter { $0.bytes > 0 }.prefix(3)) { action in
         HStack(spacing: Space.sm) {
           Text(action.title).lineLimit(1).truncationMode(.middle)
           if action.bytes > 0 { Text(Format.fileSize(action.bytes)).foregroundStyle(Palette.secondary) }
