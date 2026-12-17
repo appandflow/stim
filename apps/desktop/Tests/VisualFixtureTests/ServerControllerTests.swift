@@ -35,6 +35,64 @@ import XCTest
     XCTAssertEqual(Action.decide(.unknownFormat("update"), alive: alive, deadlinePassed: false), .refuse("update"))
   }
 
+  func testRefreshRecoversAfterAMissedListenerProbeWithoutReconnecting() async throws {
+    let records = [
+      #"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1","netPort":7787}"#,
+      #"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1"}"#,
+    ]
+    let health = try JSONDecoder().decode(
+      ServerHealth.self,
+      from: Data(
+        #"{"server":"stim-server","name":"Mac","version":"1","stim":"1","protocol":2,"stimHome":"/server/stim","tailscale":{"state":"running"},"route":{"state":"routed","port":443}}"#
+          .utf8))
+    actor Listener {
+      var missed = false
+
+      func probe(_ health: ServerHealth) -> ServerHealthProbe? {
+        if missed { return .ready(health) }
+        missed = true
+        return nil
+      }
+    }
+
+    for json in records {
+      let record = try JSONDecoder().decode(StimdRecord.self, from: Data(json.utf8))
+      let listener = Listener()
+      let controller = ServerController(
+        stimdReader: { _ in .found(record) }, stimdAlive: { $0 == record },
+        healthProbe: { _ in await listener.probe(health) }, reloadsDevices: false)
+      controller.adoptRunningForTesting(record, owned: false)
+      await controller.netListening(7787)?.value
+      guard case .running(let pending, _) = controller.state else { return XCTFail("stimd is still running") }
+      XCTAssertNil(pending.tailscaleRunning)
+      await controller.refresh()?.value
+      XCTAssertEqual(controller.state, .running(health, owned: false))
+    }
+  }
+
+  func testMissedProbeDoesNotRetryAPortTheHomeNoLongerUses() async throws {
+    let record = try JSONDecoder().decode(
+      StimdRecord.self,
+      from: Data(#"{"pid":42,"socket":"/home/run/stimd.sock","build":"abc","version":"1","netPort":7787}"#.utf8))
+    for port in [nil, 7788] {
+      var live = record
+      let probe = expectation(description: "Only the initial probe")
+      let controller = ServerController(
+        stimdReader: { _ in .found(live) }, stimdAlive: { _ in true },
+        healthProbe: { _ in
+          probe.fulfill()
+          return nil
+        }, reloadsDevices: false)
+      controller.adoptRunningForTesting(record, owned: false)
+      await controller.netListening(7787)?.value
+      live.netPort = port
+      await controller.refresh()?.value
+      await fulfillment(of: [probe], timeout: 1)
+      XCTAssertNil(controller.netPort)
+      XCTAssertTrue(controller.isRunning)
+    }
+  }
+
   func testNetPortChangeInvalidatesPermissionsPollAndIgnoresSupersededHealthResponses() async throws {
     let record = try JSONDecoder().decode(
       StimdRecord.self,

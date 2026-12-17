@@ -1383,8 +1383,9 @@ list header. A request to open one of the old tabs (`settingsTab` set to `phones
 
 **Using this machine** starts with **Allow connections**, the `servesPhones` preference that decides whether Desktop's
 server listens on the tailnet, with a one-line warning when Tailscale is off, the route is Funneled or missing, or
-connections are off while records exist. **Fix...** opens the phone wizard at its Tailscale step when the Phone app flag
-is on; without it, a missing route offers **Set Up**, which sends `route.setup`. **Keep this machine awake** shows only
+connections are off while records exist. Desktop shows a checking message while it waits for the listener to report
+Tailscale and route status. **Fix...** opens the phone wizard at its Tailscale step when the Phone app flag is on.
+Without it, a missing route offers **Set Up**, which sends `route.setup`. **Keep this machine awake** shows only
 when `stim settings` lists `server.keepAwake`, and writes it at machine scope. `Connections.incoming` (StimKit) groups
 the records of `stim pairings --json` by `keyFingerprint`, so a machine approved for builds and hosting is one row
 with **Build** and **Run devices**. A row shows the name, **Device** for a `stim pair` pairing (a phone or another

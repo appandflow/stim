@@ -57,12 +57,14 @@ final class Onboarding: ObservableObject {
       .map { _ in UserDefaults.standard.bool(forKey: AppPreferences.Key.servesPhones) }
       .prepend(UserDefaults.standard.bool(forKey: AppPreferences.Key.servesPhones))
       .removeDuplicates()
-    phoneSubscription = ServerController.shared.$state.combineLatest(ServerController.shared.$devices, servesPhones)
+    let server = ServerController.shared
+    phoneSubscription = server.$state.combineLatest(server.$devices, servesPhones, server.$connectionRefusal)
       .receive(on: DispatchQueue.main)
-      .sink { [weak self] state, devices, servesPhones in
+      .sink { [weak self] state, devices, servesPhones, refusal in
         let health: ServerHealth? = if case .running(let health, _) = state { health } else { nil }
         self?.setup.phone = PhoneSetup(
-          servesPhones: servesPhones, tailscaleRunning: health?.tailscale.isRunning, routeState: health?.route?.state,
+          servesPhones: servesPhones, checkingListener: health?.isPlaceholder == true && refusal == nil,
+          tailscaleRunning: health?.tailscaleRunning, routeState: health?.route?.state,
           hasPhone: devices.contains(where: \.isPhone))
       }
     Task { [weak self] in

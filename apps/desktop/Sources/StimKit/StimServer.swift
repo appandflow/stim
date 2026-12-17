@@ -59,6 +59,8 @@ public struct ServerHealth: Decodable, Equatable, Sendable {
   public var protocolVersion: Int
   /// The `STIM_HOME` the server keeps its pairing state and Unix socket under.
   public var stimHome: String
+  public private(set) var isPlaceholder = false
+  public var tailscaleRunning: Bool? { isPlaceholder ? nil : tailscale.isRunning }
   public var tailscale: TailscaleState
   /// The `tailscale serve` route read on this request, present while Tailscale runs.
   public var route: ServeRoute?
@@ -75,6 +77,7 @@ public struct ServerHealth: Decodable, Equatable, Sendable {
 
   /// What Desktop knows of the home's stimd before its network listener answers `/health`.
   public init(record: StimdRecord, stimHome: String) {
+    isPlaceholder = true
     server = "stimd"
     name = Host.current().localizedName ?? ""
     version = record.version

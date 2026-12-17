@@ -109,6 +109,7 @@ final class ServerController: ObservableObject {
   private var process: Process?
   private var generation = 0
   private var netGeneration = 0
+  private var missedHealthProbe = false
   private var devicesEpoch = 0
   private var failedAt: Date?
   private var failureKind: ServerFailureKind?
@@ -496,6 +497,7 @@ final class ServerController: ObservableObject {
   /// and route state.
   @discardableResult func netListening(_ port: Int) -> Task<Void, Never>? {
     guard netPort != port else { return nil }
+    missedHealthProbe = false
     netPort = port
     netGeneration += 1
     permissions.updateServerNetPort(port)
@@ -580,7 +582,7 @@ final class ServerController: ObservableObject {
     let currentNet = netGeneration
     let currentPort = netPort
     return Task {
-      guard case .found(let found) = stimdReader(stimHome), stimdAlive(found), found == record else {
+      guard case .found(let found) = stimdReader(stimHome), stimdAlive(found), let record, found.sameProcess(as: record) else {
         guard current == generation else { return }
         DebugLog.info(.server, "stimd exited; starting again")
         generation += 1
@@ -591,8 +593,14 @@ final class ServerController: ObservableObject {
         return
       }
       guard let port = currentPort, currentNet == netGeneration, netPort == port else { return }
+      if missedHealthProbe && found.reportsNetPort && found.netPort != port {
+        netPort = nil
+        netGeneration += 1
+        return
+      }
       let probe = await healthProbe(port)
       guard current == generation, currentNet == netGeneration, netPort == port, isResponding else { return }
+      missedHealthProbe = probe == nil
       switch probe {
       case .ready(let health):
         state = .running(health, owned: owned)
@@ -604,8 +612,6 @@ final class ServerController: ObservableObject {
       case .notReady(let startup, _):
         state = .notReady(startup, owned: owned)
       case nil:
-        netPort = nil
-        netGeneration += 1
         state = .running(ServerHealth(record: found, stimHome: stimHome), owned: owned)
         permissions.updateServerHealth(nil, owned: owned, netPort: nil)
       }
