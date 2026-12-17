@@ -293,7 +293,7 @@ failures and the persisted sizes followed the first review of #6029.
 Chosen by the implementer of #7393, not the maintainer: the restart on a rise
 to critical, at most once per pass. On 2026-12-16 the disk reached critical
 after rung 1 of a pass that started at high; rungs 9 and 10 then ran for 528 s
-and freed nothing, and the disk filled before the next pass trimmed 11 GB of
+and freed nothing, and the disk filled before the next pass trimmed about 12 GB of
 Cargo data at critical.
 
 A summary table lives in `website/docs/maintenance.md` and the full one in

@@ -1062,6 +1062,22 @@ describe('the pressure ladder', () => {
     expect(actions).toContainEqual(expect.objectContaining({ rung: 3, kind: 'empty-cache', outcome: 'done' }));
   });
 
+  test("the tick's memory pass does not restart when the disk rises to critical", async () => {
+    let measured = 0;
+    const remeasure = async (): Promise<DaemonPressure> => {
+      const disk = measured++ ? 'critical' : 'high';
+      return { ...pressure('high', 'memory'), level: disk, disk };
+    };
+
+    await runLadder({ ...input(true, remeasure), only: 'memory' }, pressure('high', 'memory'));
+
+    expect(
+      log.mock.calls
+        .filter(([, event, , fields]) => event === 'daemon_step' && fields?.step === 'rung')
+        .map(([, , , fields]) => fields?.rung),
+    ).toEqual([0, 6]);
+  });
+
   test.each([
     ['keeps', true],
     ['deletes', false],

@@ -1377,13 +1377,14 @@ export async function runLadder(
       : rungDecision(current, relieves);
     if (decision === 'stop') break;
     // @ref LLP 0001#the-ladder-runs-by-yield -- a rise to critical mid-pass restarts the pass once
-    if (!input.target && !restarted && ranBelowCritical && current.disk === 'critical') {
+    const relievesDisk = relieves.includes('disk');
+    if (!input.target && !restarted && ranBelowCritical && relievesDisk && current.disk === 'critical') {
       restarted = true;
       index = -1;
       continue;
     }
     if (decision === 'skip') continue;
-    if (current.disk !== 'critical') ranBelowCritical = true;
+    if (relievesDisk && current.disk !== 'critical') ranBelowCritical = true;
     const stillShort = async () => {
       current = await input.remeasure();
       if (input.target) {
