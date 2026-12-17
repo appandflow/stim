@@ -279,11 +279,11 @@ import Testing
   @Test func abbreviatesOnlyPathsThatStartAtHome() {
     #expect(abbreviatingHome("/Users/jan", home: "/Users/jan") == "~")
     #expect(abbreviatingHome("/Users/jan/app/.worktrees/x", home: "/Users/jan") == "~/app/.worktrees/x")
-    #expect(abbreviatingHome("/Users/me/x", home: "/Users/jan") == "/Users/me/x")
+    #expect(abbreviatingHome("/Users/jane/x", home: "/Users/jan") == "/Users/jane/x")
     #expect(abbreviatingHome("/private/Users/jan/x", home: "/Users/jan") == "/private/Users/jan/x")
     #expect(
-      abbreviatingHome("kept: '/Users/jan/a' and /Users/me/b, /Users/jan/c", home: "/Users/jan")
-        == "kept: '~/a' and /Users/me/b, ~/c")
+      abbreviatingHome("kept: '/Users/jan/a' and /Users/jane/b, /Users/jan/c", home: "/Users/jan")
+        == "kept: '~/a' and /Users/jane/b, ~/c")
   }
 
   @Test func namesTheFolderInsideItsCheckout() {
@@ -719,7 +719,7 @@ import Testing
       StimCommand(["worktree", "remove", "/Users/jan/app/.worktrees/x"], cwd: "/Users/jan/it's here").displayLine(
         home: "/Users/jan") == "cd ~/'it'\\''s here' && stim worktree remove ~/app/.worktrees/x")
     #expect(StimCommand(["gc"], cwd: "/Users/jan").displayLine(home: "/Users/jan") == "cd ~ && stim gc")
-    #expect(StimCommand(["gc"], cwd: "/Users/me").displayLine(home: "/Users/jan") == "cd '/Users/me' && stim gc")
+    #expect(StimCommand(["gc"], cwd: "/Users/jane").displayLine(home: "/Users/jan") == "cd '/Users/jane' && stim gc")
   }
 
   @Test func stopsOneDeviceByItsSlot() {
