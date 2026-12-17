@@ -18,6 +18,7 @@ import {
   type MaintenanceAction,
   type GcMark,
   type GcMarkCandidate,
+  type PressureLevel,
 } from '@stim-cli/core/state';
 import { archiveWorkspace } from '../archive.ts';
 import { canonicalPath, realpathAsync } from '../commands/gc/paths.ts';
@@ -65,12 +66,20 @@ import {
   resolveProjectSettingsAsync,
 } from '../workspace/settings.ts';
 import { readWorkspaceState, updateWorkspaceStateAsync } from '../workspace/workspace-state.ts';
-import { deleteOutputs, idleOutputs, revivable, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
+import {
+  deleteOutputs,
+  idleOutputs,
+  PRESSURE_IDLE_MS,
+  revivable,
+  writeWorkspaceEvent,
+  type IdlePassInput,
+} from './idle.ts';
 import { timedStep, type DaemonLog, type StepTally } from './step-timing.ts';
 import { forgetGitReads } from '../workspace/git-reads.ts';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
+const HIGH_RECENT_WRITE_MS = 10 * MINUTE_MS;
 const SIM_LIST_TIMEOUT_MS = 30_000;
 const PREVIEW_SIZE_TIMEOUT_MS = 120_000;
 
@@ -483,6 +492,7 @@ export async function stoppedOutputs(
   operation?: StimContext,
   deletable?: (path: string) => boolean,
   keptByPath?: Map<string, string>,
+  recentMs?: number,
 ): Promise<{ paths: string[]; targets: string[]; kept: string[] } | { locked: string }> {
   const lock = await worktreeLockAsync(candidate.path, {
     env: operation?.env,
@@ -490,7 +500,7 @@ export async function stoppedOutputs(
     declareFor: operation,
   });
   if (lock) return { locked: lockReason(lock) };
-  const outputs = await idleOutputs(candidate.path, config, deletable, { keptByPath });
+  const outputs = await idleOutputs(candidate.path, config, deletable, { keptByPath, recentMs });
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, candidate.path)) return outputs;
   return {
@@ -506,7 +516,8 @@ export async function stoppedOutputs(
 async function criticalLinkedOutputs(
   root: string,
   candidate: GcMarkCandidate,
-  operation?: StimContext,
+  operation: StimContext | undefined,
+  recentMs: number | undefined,
 ): Promise<{ paths: string[]; targets: string[]; kept: string[] } | { locked: string }> {
   const { path, kind } = candidate;
   const signal = operation?.signal;
@@ -526,7 +537,7 @@ async function criticalLinkedOutputs(
     )
       return { locked: 'no longer a Swift package in this worktree' };
   }
-  const problem = await regenerableDirProblem(root, path, signal);
+  const problem = await regenerableDirProblem(root, path, signal, { recentMs });
   if (problem) return { locked: problem };
   return { paths: [path], targets: cargo ? [path] : [], kept: [] };
 }
@@ -567,7 +578,9 @@ async function withOutputClaims(
 
 /**
  * Deletes a stopped workspace's regenerable outputs under its native-run and metro-start locks. A selected marked
- * refusal returns kept; an absent selection or an unmarked all-kept workspace returns null.
+ * refusal returns kept; an absent selection or an unmarked all-kept workspace returns null. With the ladder's pressure
+ * `level` in `reading`, a SwiftPM `.build` written within 10 minutes at high, or within `PRESSURE_IDLE_MS` at
+ * critical, stays: a build run outside Stim records no Stim activity.
  */
 export async function clearStoppedOutputs(
   candidate: Pick<StageCandidate, 'path'> & { criticalBuild?: GcMarkCandidate },
@@ -576,10 +589,12 @@ export async function clearStoppedOutputs(
   operation?: StimContext,
   deletable?: (path: string) => boolean,
   mark?: GcMark,
-  reading?: DeviceReading & { act?: boolean; measure?: boolean },
+  reading?: DeviceReading & { act?: boolean; measure?: boolean; level?: PressureLevel },
   throttleIo = true,
 ): Promise<StageResult | null> {
   const { path } = candidate;
+  const recentMs =
+    reading?.level === undefined ? undefined : reading.level === 'critical' ? PRESSURE_IDLE_MS : HIGH_RECENT_WRITE_MS;
   const safetyFailure = (error: unknown): StageResult => {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     operation?.signal.throwIfAborted();
@@ -626,8 +641,8 @@ export async function clearStoppedOutputs(
       }
       const keptByPath = new Map<string, string>();
       outputs = candidate.criticalBuild
-        ? await criticalLinkedOutputs(path, candidate.criticalBuild, operation)
-        : await stoppedOutputs(candidate, config, operation, deletable, keptByPath);
+        ? await criticalLinkedOutputs(path, candidate.criticalBuild, operation, recentMs)
+        : await stoppedOutputs(candidate, config, operation, deletable, keptByPath, recentMs);
       if ('locked' in outputs) return { outcome: 'kept', bytes: 0, detail: outputs.locked };
       paths = mark
         ? outputs.paths.filter((output) => mark.candidates.some((entry) => entry.path === output))

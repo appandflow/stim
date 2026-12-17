@@ -377,17 +377,44 @@ export function isBuildDirPathAsync(path: string, signal: AbortSignal): Promise<
   return readAsync(buildDirPathReads(path), signal);
 }
 
+/** Why `paths` show a write within `idleMs` of `now`: the first whose modification time is that recent or cannot be read. */
+export function recentWrite(paths: readonly string[], now: number, idleMs: number): string | null {
+  for (const path of paths) {
+    let written: number;
+    try {
+      written = lstatSync(path).mtimeMs;
+    } catch {
+      return `${path} cannot be read`;
+    }
+    if (now - written <= idleMs) return `${path} was written in that time`;
+  }
+  return null;
+}
+
+function recentTopWrite(path: string, recentMs: number): string | null {
+  let names: string[];
+  try {
+    names = readdirSync(path);
+  } catch {
+    return `${path} cannot be listed`;
+  }
+  const written = recentWrite([path, ...names.map((name) => join(path, name))], Date.now(), recentMs);
+  return written && `${written} (the last ${Math.round(recentMs / 60_000)} minutes)`;
+}
+
 /**
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
  * directory inside `root` whose every file git ignores and, for a Cargo `target/` or SwiftPM `.build` deleted whole
  * (`processes`), no other process runs from or works in that app: the project's own commands build into the same
- * directory without Stim seeing them. Where the processes cannot be listed (Windows), that directory is kept.
+ * directory without Stim seeing them. Where the processes cannot be listed (Windows), that directory is kept. With
+ * `recentMs`, a SwiftPM `.build` is also kept when it or a top-level entry in it was written within that time, which
+ * covers the gaps between builds no process outlives.
  */
 export async function regenerableDirProblem(
   root: string,
   path: string,
   signal: AbortSignal | undefined,
-  { processes = true }: { processes?: boolean } = {},
+  { processes = true, recentMs }: { processes?: boolean; recentMs?: number } = {},
 ): Promise<string | null> {
   const rel = relative(root, path);
   try {
@@ -413,6 +440,10 @@ export async function regenerableDirProblem(
     const wholeAppBuildDir =
       base === '.build' || (cargoName(base) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path));
     if (wholeAppBuildDir) {
+      if (base === '.build' && recentMs !== undefined) {
+        const written = recentTopWrite(path, recentMs);
+        if (written) return `a build may still use it: ${written}`;
+      }
       const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
       const running = runningFromReason(dirname(path), others);
       if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;

@@ -248,7 +248,8 @@ async function decide(
  * The regenerable outputs the idle stage deletes, and why each other one stays. `targets` names the Cargo `target/`
  * among `paths`, recognised by the same reads that listed it. `inUse: false` skips the in-use reads (the process table
  * for a Cargo `target/`, the running sharer of the Metro store), so it lists candidates a delete must check again.
- * `metroCache` is the Metro cache root a caller resolved once for many checkouts.
+ * `metroCache` is the Metro cache root a caller resolved once for many checkouts. `recentMs` also keeps a SwiftPM
+ * `.build` written within that time (`regenerableDirProblem`).
  */
 export async function idleOutputs(
   path: string,
@@ -259,14 +260,21 @@ export async function idleOutputs(
     inUse,
     metroCache,
     keptByPath,
-  }: { signal?: AbortSignal; inUse?: false; metroCache?: string; keptByPath?: Map<string, string> } = {},
+    recentMs,
+  }: {
+    signal?: AbortSignal;
+    inUse?: false;
+    metroCache?: string;
+    keptByPath?: Map<string, string>;
+    recentMs?: number;
+  } = {},
 ): Promise<{ paths: string[]; targets: string[]; kept: string[] }> {
   const paths = workspaceOutputPaths(workspaceDir(path));
   const targets: string[] = [];
   const kept: string[] = [];
   const { dirs, cargo } = await existingBuildDirKindsAsync(path, inUse === false ? signal : undefined);
   for (const dir of dirs) {
-    const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false });
+    const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false, recentMs });
     if (problem) {
       const reason = `kept ${dir}: ${problem}`;
       kept.push(reason);
