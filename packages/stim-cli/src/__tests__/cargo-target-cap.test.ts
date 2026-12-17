@@ -153,6 +153,7 @@ describe('the Cargo target cap over a root target/', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     delete afterProblem.run;
     protectedRoots.home = '/nonexistent-home';
