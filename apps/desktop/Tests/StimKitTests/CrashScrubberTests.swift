@@ -86,7 +86,7 @@ final class CrashScrubberTests: XCTestCase {
     ]
     for leak in leaks {
       let scrubbed = scrubber.scrub("hang in \(leak) (thread main)")
-      for secret in ["janic", "acme-app", "Janics-MacBook-Pro", "tail1a2b3", "100.101", "abc.def", "s3cr3t"] {
+      for secret in ["/Users/me", "acme-app", "Janics-MacBook-Pro", "tail1a2b3", "100.101", "abc.def", "s3cr3t"] {
         XCTAssertFalse(scrubbed.contains(secret), "\(secret) survived in \(scrubbed)")
       }
     }
