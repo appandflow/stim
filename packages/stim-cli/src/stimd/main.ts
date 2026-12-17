@@ -209,6 +209,7 @@ const SIGNALS = ['SIGTERM', 'SIGINT'] as const;
 const DETACHED_SIGNALS = [...SIGNALS, 'SIGHUP'] as const;
 const SECOND_SIGNAL_GRACE_MS = 5000;
 const SHUTDOWN_DEADLINE_MS = 10 * 60_000;
+const WORKER_EXIT_MS = 30_000;
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 type Resource = 'build' | 'boot' | 'test';
@@ -3165,19 +3166,19 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
 
 /**
  * Ends the worker threads a stimd run in this process started, for a process that is about to exit after `runStimd`
- * returned: `__stimd` and an owning `stim serve`. One that has not exited after 10 awake minutes is logged, and the
+ * returned: `__stimd` and an owning `stim serve`. One that has not exited after 30 awake seconds is logged, and the
  * process sends itself SIGKILL.
  */
 export async function endStimdWorkers(): Promise<void> {
   // @ref LLP 0021#a-shutdown-has-a-deadline -- a worker that does not exit cannot hold the process alive
-  await endWorkers(SHUTDOWN_DEADLINE_MS, (count) => {
+  await endWorkers(WORKER_EXIT_MS, (count) => {
     try {
       const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',
         event: 'daemon_shutdown_timeout',
-        msg: `${count} worker threads did not exit within ${SHUTDOWN_DEADLINE_MS / 1000} s of stimd's end`,
+        msg: `${count} worker threads did not exit within ${WORKER_EXIT_MS / 1000} s of stimd's end`,
         waiting: ['the worker threads'],
       });
       writer.close();
