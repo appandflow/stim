@@ -136,6 +136,34 @@ An owned simulator whose runtime is gone and that no registered workspace
 records is deleted through centralized teardown. Stim leaves user-created
 unavailable simulators alone and never runs `simctl delete unavailable`.
 
+## Wipe owned emulators unused for days
+
+At high or critical disk pressure, rung 4 of the pressure ladder, after the
+dormant stage, wipes the user data of each owned workspace AVD whose emulator
+has not booted for `maintenance.olderThanDays` (3 by default), oldest boot
+first, on a volume under pressure. The last boot is the modification time of
+the AVD's `hardware-qemu.ini`, which the emulator rewrites on every boot. The
+wipe goes through centralized teardown under the workspace's native-run claim
+and removes `userdata-qemu.img*`, `encryptionkey.img*`, `cache.img*` and
+`snapshots/`; the AVD stays registered and assigned, so the next `stim android`
+cold boots it and installs the app again. An AVD whose emulator runs, one booted
+in the tick's device reading, one of a workspace pinned by `maintenance.keep` or
+whose settings cannot be read, parked devices, and user AVDs are left alone.
+`maintenance.olderThanDays` 0 and `idle.dormantDays` 0 turn it off, and a
+predictive pass never runs it, as with the rest of rung 4.
+
+Reason: the dormant stage reads the workspace's activity, and keeps a
+workspace whose activity is unknown or recent, so an AVD of a workspace used
+only for iOS, or of one with no recorded activity, kept gigabytes of emulator
+data indefinitely. The AVD's own last boot says when that data was last used. A wipe frees
+almost all of an AVD and keeps its definition, so nothing about the
+workspace's device assignment changes.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes disk space that should be reclaimable", 2026-12-17, quoted on [#7468](https://github.com/appandflow/stim/issues/7468).
+The decision approves reclaiming this data; reusing `maintenance.olderThanDays`
+as the threshold, wiping instead of deleting, and running it in rung 4 at
+high were chosen by the implementer of #7468, not the maintainer.
+
 ## Booted grace and deferred shutdown
 
 Park keeps a simulator that is booted when it parks it booted for

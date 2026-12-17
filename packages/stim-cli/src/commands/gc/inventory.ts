@@ -16,6 +16,7 @@ import {
 } from '../../devices/android.ts';
 import { readParked } from '../../devices/sim-pool.ts';
 import { DEVICE_LIST_TIMEOUT_MS } from './devices.ts';
+import { measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { describeError } from './eas-sessions.ts';
 import type { StimContext } from '@stim-cli/core';
 import { runOperationFile } from '../../engine/operation-exec.ts';
@@ -74,6 +75,7 @@ interface AvdRecord {
   systemImage: string | null;
   deviceProfile: string | null;
   lastUsedAt: string | null;
+  bytes: number | null;
 }
 
 export interface SimRuntimeRecord {
@@ -225,7 +227,7 @@ function buildInventory({
       runtime: avd.systemImage,
       state: null,
       lastUsedAt: avd.lastUsedAt,
-      bytes: null,
+      bytes: avd.bytes,
       directory: avd.directory,
       ...owner(`android:${avd.name}`, avd.name, () => isStimOwnedAvd(avd.name)),
     })),
@@ -320,6 +322,7 @@ function listAvdRecords(notices: string[], env: NodeJS.ProcessEnv): AvdRecord[] 
         deviceProfile: parseAvdDeviceProfile(config),
         // The Android Emulator rewrites hardware-qemu.ini each time it boots the AVD.
         lastUsedAt: directory ? modifiedAt(join(directory, 'hardware-qemu.ini')) : null,
+        bytes: null,
       });
     }
   }
@@ -388,10 +391,19 @@ export async function collectInventory(
     } catch {}
     return { pkg: image.pkg, directory, stimInstalled: installedByStim.has(canonical) };
   });
+  const avds = listAvdRecords(notices, env);
+  for (const avd of avds) {
+    operation?.signal.throwIfAborted();
+    if (avd.directory)
+      avd.bytes = await measuredDirectorySizeAsync(avd.directory, {
+        timeoutMs: DEVICE_LIST_TIMEOUT_MS,
+        signal: operation?.signal,
+      });
+  }
   return {
     ...buildInventory({
       sims,
-      avds: listAvdRecords(notices, env),
+      avds,
       runtimes,
       systemImages: images,
       config,

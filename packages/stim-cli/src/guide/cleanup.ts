@@ -676,6 +676,10 @@ After updating Stim Host, unregister and register the helper again.`,
     builds and locks still protect it. Unmarked outputs wait.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
+  User data of an owned workspace AVD not booted for maintenance.olderThanDays
+    rung 4 after the dormant stage, H; the next stim android cold boots it.
+    Kept: its emulator runs, the workspace is in use or pinned with
+    maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
   all unpinned), TMPDIR leftovers, worktree trash
     rung 6, H. Kept: a build running, a project pins it, modified within 24
@@ -712,9 +716,12 @@ After updating Stim Host, unregister and register the helper again.`,
     YARN_CACHE_FOLDER or the platform default; pnpm by PNPM_HOME/store or the
     platform default, so no package manager runs on a dry run; only an acting
     run executes the clean commands, with COREPACK_ENABLE_NETWORK=0.
-  Android NDKs (sdkmanager --uninstall "ndk;<version>"), Android system images
-  no AVD uses (the sdkmanager command), ~/.cache/exact, Bun's cache while its
-  global store is used, a .pnpm-store beside known projects
+  Android system images no AVD uses
+    rung 9, C only, with sdkmanager --uninstall (else the directory is
+    deleted). Kept: an emulator or SDK tool runs, an AVD cannot be read.
+  Android NDKs (sdkmanager --uninstall "ndk;<version>"), ~/.cache/exact,
+  Bun's cache while its global store is used, a .pnpm-store beside known
+  projects
     rung 9, reported only, with the command, never deleted.
   Idle linked worktrees' node_modules and ios/Pods
     rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)

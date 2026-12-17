@@ -53,6 +53,7 @@ function slowInventoryExecutor(): void {
   setExecutor({
     ...executor,
     runFileAsync(file, args, options) {
+      if (file === 'du') return executor.runFileAsync(file, args, options);
       expect(file).toBe('xcrun');
       expect(options.timeoutMs).toBeGreaterThan(0);
       expect(options.timeoutMs).toBeLessThanOrEqual(30_000);
@@ -162,6 +163,7 @@ test('concurrent GC inventories keep device ownership and Android paths in each 
     mkdirSync(avd, { recursive: true });
     writeFileSync(join(avds, `stim-${operation.runId}.ini`), `path=${avd}\n`);
     writeFileSync(join(avd, 'config.ini'), `image.sysdir.1=system-images/android-${api}/google_apis/arm64-v8a/\n`);
+    writeFileSync(join(avd, 'userdata-qemu.img.qcow2'), Buffer.alloc(256 * 1024, 1));
     mkdirSync(operation.home, { recursive: true });
     writeFileSync(
       join(operation.home, 'created-devices.json'),
@@ -188,6 +190,7 @@ test('concurrent GC inventories keep device ownership and Android paths in each 
       [operation.runId, 'orphaned'],
       [`stim-${operation.runId}`, 'orphaned'],
     ]);
+    expect(result.devices.find((device) => device.kind === 'android')?.bytes).toBeGreaterThanOrEqual(256 * 1024);
     expect(result.systemImages).toEqual([
       expect.objectContaining({
         package: `system-images;android-${api};google_apis;arm64-v8a`,

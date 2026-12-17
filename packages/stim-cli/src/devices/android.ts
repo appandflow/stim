@@ -1002,6 +1002,11 @@ const AVD_USER_DATA = [
   'snapshots',
 ];
 
+/** The user data a wipe of the AVD in `directory` removes, as far as it exists. */
+export function avdUserDataPaths(directory: string): string[] {
+  return AVD_USER_DATA.map((name) => join(directory, name)).filter((path) => existsSync(path));
+}
+
 export async function wipeAvdUserData(directory: string, signal?: AbortSignal): Promise<void> {
   for (const name of AVD_USER_DATA) {
     signal?.throwIfAborted();

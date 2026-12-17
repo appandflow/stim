@@ -48,17 +48,20 @@ import { causesOf, dormantAction, rungDecision, rungsFrom, type Cause, type Rung
 import { getProject, loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
 import { runBootedParkedPass } from './booted-parked.ts';
+import { idleOwnedAvds, wipeIdleAvd } from './idle-avds.ts';
 import { LADDER_CLOCK_SLOTS } from './disk-owner.ts';
 import { measureDisk } from './measure.ts';
 import { outputMark, outputMarks, refreshOutputMarks, refreshCargoHolderMarks, keepMarkCandidate } from './marks.ts';
 import { diskThresholds, shortVolumeDevices } from './pressure.ts';
 import { collectInventory } from '../commands/gc/inventory.ts';
+import { surveySystemImages } from '../stimd/passes/system-images.ts';
 import {
   cleanToolCache,
   onShortVolume,
   reportedBytes,
   reportedCaches,
   surveyToolCaches,
+  type ToolCachePlan,
 } from '../stimd/passes/unowned.ts';
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { planCriticalDependencies } from './dependencies.ts';
@@ -78,6 +81,7 @@ import {
 } from './stages.ts';
 
 const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const GIB = 1024 ** 3;
 const LAST_RUNG = 10;
 const SIZE_TIMEOUT_MS = 120_000;
@@ -1020,6 +1024,49 @@ async function dormantRung(context: RungContext): Promise<void> {
     );
   }
   await actionBoundary(context);
+  await idleAvdDataStep(context);
+}
+
+/** Rung 4's last step: the user data of owned emulators not booted for `maintenance.olderThanDays`, oldest first. */
+async function idleAvdDataStep(context: RungContext): Promise<void> {
+  // @ref LLP 0013#wipe-owned-emulators-unused-for-days -- the AVD's own last boot, whatever its workspace records
+  if (context.settings.olderThanDays <= 0) return;
+  const booted = new Set(context.devices.filter((device) => device.kind === 'android').map((device) => device.id));
+  const config = loadConfig() ?? context.config;
+  for (const avd of idleOwnedAvds(config, context.settings.olderThanDays * DAY_MS, booted)) {
+    await actionBoundary(context);
+    if (!onShort(context, [avd.directory])) continue;
+    if (!(await context.stillShort())) return;
+    if (await maintenancePinnedReader(context.operation)(avd.project)) continue;
+    const action = {
+      rung: 4,
+      kind: 'wipe-device-data',
+      target: avd.avdName,
+      workspace: avd.project,
+    };
+    const why = `${context.why}; not booted for ${Math.floor((Date.now() - avd.lastBootAt) / DAY_MS)} days`;
+    if (!context.act) {
+      recordAction(
+        context,
+        {
+          ...action,
+          outcome: 'would',
+          bytes: context.measure ? await pathsBytes(avd.paths) : 0,
+          detail: wouldDetail(context),
+        },
+        why,
+      );
+      continue;
+    }
+    const before = await pathsBytes(avd.paths);
+    const result = await wipeIdleAvd(avd, context.operation);
+    const after = result.status === 'kept' ? before : await pathsBytes(avd.paths);
+    recordAction(
+      context,
+      { ...action, outcome: result.status, bytes: Math.max(0, before - after), detail: result.detail },
+      why,
+    );
+  }
 }
 
 function canonicalOrNull(path: string): string | null {
@@ -1073,10 +1120,49 @@ async function historyRung(context: RungContext): Promise<void> {
   }
 }
 
+/** Runs one rung 9 plan when its volume is among `short`, and records the outcome with its size before and after. */
+async function cleanOnShortVolume(
+  context: RungContext,
+  plan: ToolCachePlan,
+  short: ReadonlySet<number> | null,
+  level: 'high' | 'critical',
+): Promise<void> {
+  // @ref LLP 0003#only-on-the-short-volume -- a full external disk must not empty another volume
+  const result = onShortVolume(plan.cache.paths, short)
+    ? await cleanToolCache(plan, context.act, context.operation)
+    : {
+        outcome: 'kept' as const,
+        before: plan.bytes,
+        after: plan.bytes,
+        detail: `its volume is not under the ${level} level`,
+      };
+  const freed =
+    result.before !== null && result.after !== null
+      ? Math.max(0, result.before - result.after)
+      : result.outcome === 'would'
+        ? (result.before ?? 0)
+        : 0;
+  recordAction(
+    context,
+    {
+      rung: 9,
+      kind: 'clean-tool-cache',
+      target: `${plan.cache.label} (${plan.cache.folder ?? plan.cache.paths.join(', ')})`,
+      outcome: result.outcome,
+      bytes: result.outcome === 'kept' ? 0 : freed,
+      detail:
+        result.outcome === 'kept' && result.before !== null
+          ? `${formatBytes(result.before)} kept: ${result.detail}`
+          : result.detail,
+    },
+    context.why,
+  );
+}
+
 /**
  * Rung 9: the caches of tools Stim does not own, each emptied through the tool's own command while no
- * process of that tool runs, with its size before and after; Android NDKs, unused system images and Exact's cache are
- * only reported with the command a person runs. Only at critical, after the rungs above, and never from a home STIM_HOME
+ * process of that tool runs, with its size before and after, then the Android system images no AVD uses; Android NDKs
+ * and Exact's cache are only reported with the command a person runs. Only at critical, after the rungs above, and never from a home STIM_HOME
  * scopes, since those caches are machine-wide. It acts only on a cache whose volume is under the critical level when
  * measured again after the rungs above: the stim-daemon's ladder at most hourly, a `stim gc` at the measured level each
  * time. `stim gc --pressure critical` treats every volume as short.
@@ -1091,48 +1177,17 @@ async function unownedRung(context: RungContext): Promise<void> {
   if (!context.force) ranAt(context, 'unowned', Date.now());
   for (const plan of await surveyToolCaches(context.operation)) {
     await actionBoundary(context, 'critical');
-    const currentCritical = context.act && context.between ? context.short : critical;
-    // @ref LLP 0003#only-on-the-short-volume -- a full external disk must not empty another volume
-    const result = onShortVolume(plan.cache.paths, currentCritical)
-      ? await cleanToolCache(plan, context.act, context.operation)
-      : {
-          outcome: 'kept' as const,
-          before: plan.bytes,
-          after: plan.bytes,
-          detail: 'its volume is not under the critical level',
-        };
-    const freed =
-      result.before !== null && result.after !== null
-        ? Math.max(0, result.before - result.after)
-        : result.outcome === 'would'
-          ? (result.before ?? 0)
-          : 0;
-    recordAction(
-      context,
-      {
-        rung: 9,
-        kind: 'clean-tool-cache',
-        target: `${plan.cache.label} (${plan.cache.folder ?? plan.cache.paths.join(', ')})`,
-        outcome: result.outcome,
-        bytes: result.outcome === 'kept' ? 0 : freed,
-        detail:
-          result.outcome === 'kept' && result.before !== null
-            ? `${formatBytes(result.before)} kept: ${result.detail}`
-            : result.detail,
-      },
-      context.why,
-    );
+    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : critical, 'critical');
   }
   await actionBoundary(context, 'critical');
   const env = context.operation?.env ?? process.env;
-  const reported = reportedCaches(env, Object.keys(context.config.projects));
   const inventory = await collectInventory(context.config, [], env, context.operation).catch(() => null);
-  for (const image of inventory?.systemImages.filter((entry) => entry.avdCount === 0) ?? [])
-    reported.push({
-      label: `Android system image ${image.package}, used by no AVD`,
-      path: image.directory,
-      command: image.command,
-    });
+  for (const plan of inventory ? await surveySystemImages(inventory, context.operation) : []) {
+    await actionBoundary(context, 'critical');
+    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : critical, 'critical');
+  }
+  await actionBoundary(context, 'critical');
+  const reported = reportedCaches(env, Object.keys(context.config.projects));
   for (const entry of reported) {
     const bytes = await reportedBytes(entry.path, context.operation?.signal);
     recordAction(

@@ -959,7 +959,9 @@ RULES
                   delete-runtime (an unused iOS simulator runtime),
                   delete-unavailable-sim (an owned simulator whose runtime
                   is gone), clean-tool-cache (rung 9: another tool's cache,
-                  through its own command), report-tool-cache (rung 9: a
+                  through its own command, or an unused system image),
+                  wipe-device-data (rung 4: an idle owned AVD's user data),
+                  report-tool-cache (rung 9: a
                   cache Stim only reports, with its command in detail) and
                   the maintenance plan's own kinds. restore says how to
                   rebuild what a delete removed, where that applies
@@ -987,7 +989,7 @@ RULES
                   when the reading started; parts gives plan, sections
                   and inventory times for a shared report
   inventory       present on a dry run only. Report only, except the
-                  unused simulator runtimes gc deletes.
+                  unused simulator runtimes and system images gc deletes.
                   { devices, runtimes, systemImages, notices }
     devices       { kind, id, name, model, runtime, state, lastUsedAt, bytes,
                     directory, owner, project, slot }  every available iOS
@@ -995,7 +997,8 @@ RULES
                     runtime identifier or the AVD's system image package.
                     lastUsedAt is simctl's last use, or when the emulator
                     last wrote the AVD's hardware-qemu.ini. bytes is the
-                    simulator's data size from simctl; null for AVDs.
+                    simulator's data size from simctl, or the AVD
+                    directory's size; null when unmeasured.
                     owner is workspace (project and slot say which),
                     parked, orphaned (this Stim home created it and no
                     workspace holds it), otherStimHome (a stim-* device this
@@ -1014,7 +1017,8 @@ RULES
                     is the AVDs whose image.sysdir.1 names it;
                     stimInstalled is true when this Stim home installed it
                     (android.installImages); command is the
-                    \`sdkmanager --uninstall\` line. Stim never runs it
+                    \`sdkmanager --uninstall\` line. gc runs it at critical
+                    for an image no AVD uses
     notices       why a listing is missing or partial, such as simctl
                     timing out or an AVD or system image folder Stim
                     cannot read. A macOS privacy denial (EPERM) names the
