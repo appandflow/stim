@@ -138,25 +138,9 @@ public struct ArchivedUsage: Decodable, Equatable, Sendable {
     public var record: Int64
   }
 
-  public struct Row: Equatable, Sendable {
-    public var title: String
-    public var bytes: Int64
-    public var settings: String
-  }
-
   public var count: Int
   public var bytes: Int64
   public var byKind: ByKind
-
-  public var storageRows: [Row] {
-    guard count > 0 else { return [] }
-    return [
-      Row(title: "Logs", bytes: byKind.logs, settings: "archive.logs.maxMbPerWorkspace"),
-      Row(title: "Recordings", bytes: byKind.recordings, settings: "archive.recordings.maxTotalGb"),
-      Row(title: "Agent actions", bytes: byKind.agentActions, settings: "archive.agentActions.maxAgeDays"),
-      Row(title: "Records", bytes: byKind.record, settings: "archive.maxCount / archive.maxAgeDays"),
-    ]
-  }
 }
 
 public func archivedReadError(_ error: Error, content: String) -> String {

@@ -94,7 +94,7 @@ struct MachineView: View {
             }
             tabs
           }
-          if let daemon = pressure.daemon { pressureBanner(daemon) }
+          if let daemon = pressure.daemon, pressure.dismissedLevel != daemon.level { pressureBanner(daemon) }
           switch selectedTab {
           case .overview:
             MachineResourceSummary(
@@ -323,12 +323,13 @@ struct MachineView: View {
   private func pressureBanner(_ daemon: DaemonStatus) -> some View {
     Banner(
       tone: daemon.level == "critical" ? .error : daemon.isRaised ? .warning : .neutral,
-      icon: daemon.isRaised ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.33percent"
+      icon: daemon.isRaised ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.33percent",
+      onDismiss: pressure.dismissBanner
     ) {
       Text(daemon.headline).font(.stim(.body, weight: .semibold))
       Text(
         daemon.mode == "off"
-          ? "daemon.mode is off: nothing reclaims on its own. stim gc runs one maintenance pass now."
+          ? "Automatic cleanup is off: nothing reclaims on its own. stim gc runs one maintenance pass now."
           : daemon.running == nil
             ? "No stim-daemon runs in this Stim home now; the next stim start, ios or android starts one."
             : daemon.mode == "report"
@@ -338,9 +339,9 @@ struct MachineView: View {
                 : "The stim-daemon measures the machine each minute. Recent disk use can start cleanup early, before measured pressure rises."
       )
       .foregroundStyle(Palette.secondary)
-      ForEach(daemon.lastActions(3)) { action in
+      ForEach(daemon.lastActions(.max).filter { $0.bytes > 0 }.prefix(3)) { action in
         HStack(spacing: Space.sm) {
-          Text(action.title).lineLimit(1).truncationMode(.middle)
+          Text(action.title { status.names(ofPath: $0).title }).lineLimit(1).truncationMode(.middle)
           if action.bytes > 0 { Text(Format.fileSize(action.bytes)).foregroundStyle(Palette.secondary) }
           Spacer()
           if let date = action.date {
@@ -372,11 +373,18 @@ struct MachineView: View {
     }
   }
 
+  private static let untrackedColor = Palette.tertiary.opacity(0.3)
+
   private func headline(_ report: StorageReport) -> some View {
     let lowest = lowestVolume
     let disk = pressure.daemon?.pressure?.disk
-    let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { ($0, report.total($0)) }
-    let total = max(1, categories.map { $0.1.bytes }.reduce(0, +))
+    let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { category in
+      (category, lowest.map { report.total(category, on: $0, among: metrics.volumes) } ?? report.total(category))
+    }
+    let tracked = categories.map { $0.1.bytes }.reduce(0, +)
+    let used = lowest.map { $0.totalBytes - $0.freeBytes }
+    let untracked = used.map { max(0, $0 - tracked) }
+    let total = max(1, lowest.map { max($0.totalBytes, tracked + $0.freeBytes) } ?? tracked)
     let under = disk == "high" || disk == "critical"
     return Card(clipsContent: false) {
       VStack(alignment: .leading, spacing: Space.lg) {
@@ -387,6 +395,10 @@ struct MachineView: View {
           VStack(alignment: .leading, spacing: Space.xxs) {
             Text(lowest.map { "free on \($0.name) of \(Format.fileSize($0.totalBytes))" } ?? "free")
               .foregroundStyle(Palette.secondary)
+            if let used {
+              Text("Stim tracks \(Format.fileSize(tracked)) of \(Format.fileSize(used)) used")
+                .foregroundStyle(Palette.secondary)
+            }
             Text(disk.map { "Disk pressure \($0)" } ?? "Disk pressure unknown until the stim-daemon ticks")
               .font(.stim(.footnote))
               .foregroundStyle(under ? Palette.warning : Palette.tertiary)
@@ -403,10 +415,17 @@ struct MachineView: View {
                   .help("\(category.title): \(Format.fileSize(value.bytes))")
               }
             }
+            if let untracked, untracked > 0 {
+              Rectangle()
+                .fill(Self.untrackedColor)
+                .frame(width: max(2, (proxy.size.width - 12) * CGFloat(untracked) / CGFloat(total)))
+                .help("Untracked: \(Format.fileSize(untracked)) used outside what Stim measures")
+            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 9)
+        .background(lowest == nil ? Color.clear : Palette.border)
         .clipShape(Capsule())
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: Space.xxl)], alignment: .leading, spacing: Space.md) {
           ForEach(categories, id: \.0) { category, value in
@@ -422,6 +441,15 @@ struct MachineView: View {
               .foregroundStyle(value.complete ? Palette.text : Palette.tertiary)
               .help(value.complete ? "" : "Some of it is still being measured or could not be sized")
             }
+          }
+          if let untracked {
+            HStack(spacing: Space.sm) {
+              RoundedRectangle(cornerRadius: 2).fill(Self.untrackedColor).frame(width: 9, height: 9)
+              Text("Untracked").foregroundStyle(Palette.secondary)
+              Spacer(minLength: Space.sm)
+              Text(Format.fileSize(untracked)).font(.stim(.footnote, mono: true))
+            }
+            .help("Used space outside the categories Stim measures")
           }
         }
         .finiteAccessibilityFrame()
@@ -502,7 +530,7 @@ struct MachineView: View {
         )
         .font(.stim(.footnote))
         .foregroundStyle(Palette.tertiary)
-        ListSection(shown) { item in freeRow(item, selected: selected) }
+        freeRows(Array(shown), selected: selected)
       }
       cleanup
     }
@@ -527,6 +555,40 @@ struct MachineView: View {
       .padding(.horizontal, Space.xl)
       .padding(.vertical, Space.lg)
     }
+  }
+
+  private func freeRows(_ items: [FreeItem], selected: Set<FreeAction>) -> some View {
+    let listed = items.filter { !$0.isHousekeeping }
+    let small = items.filter(\.isHousekeeping)
+    return Card {
+      VStack(spacing: 0) {
+        ForEach(Array(listed.enumerated()), id: \.element.id) { index, item in
+          if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) }
+          freeRow(item, selected: selected)
+        }
+        if !small.isEmpty {
+          if !listed.isEmpty { Rectangle().fill(Palette.separator).frame(height: 1) }
+          SmallItemsFold(
+            title: countLabel(small.count, "housekeeping item"), bytes: small.compactMap(\.bytes).reduce(0, +),
+            expanded: isExpanded(Self.smallFree)
+          ) {
+            ForEach(small) { item in
+              Rectangle().fill(Palette.separator).frame(height: 1)
+              freeRow(item, selected: selected)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static let smallFree = "small:free"
+  private static let smallRepositories = "small:repositories"
+
+  private func isExpanded(_ id: String) -> Binding<Bool> {
+    Binding(
+      get: { expanded.contains(id) },
+      set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
   }
 
   private func freeRow(_ item: FreeItem, selected: Set<FreeAction>) -> some View {
@@ -588,7 +650,10 @@ struct MachineView: View {
   // MARK: Projects
 
   private func projects(_ report: StorageReport) -> some View {
-    CollapsibleSection("machine.projects", title: "Repositories and Worktrees", items: report.repositories) {
+    let small = report.repositories.filter(\.isSmall)
+    return CollapsibleSection(
+      "machine.projects", title: "Repositories and Worktrees", items: report.repositories.filter { !$0.isSmall }
+    ) {
       Image(systemName: "folder")
         .iconFont(IconSize.small)
         .foregroundStyle(Palette.tertiary)
@@ -603,20 +668,51 @@ struct MachineView: View {
             if !compact { columnHeader }
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, repository in
               if index > 0 || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
-              if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
-                workspaceRow(workspace, nested: false)
-              } else {
-                repositoryRow(repository)
-                if expanded.contains(repository.id) {
-                  ForEach(repository.worktrees) { workspace in
-                    Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-                    workspaceRow(workspace, nested: true)
-                  }
+              repositoryRows(repository)
+            }
+            if !small.isEmpty {
+              if !shown.isEmpty || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
+              SmallItemsFold(
+                title: countLabel(small.map(\.worktrees.count).reduce(0, +), "small worktree"),
+                bytes: small.compactMap(\.total).reduce(0, +), expanded: isExpanded(Self.smallRepositories),
+                menuColumn: true
+              ) {
+                ForEach(small) { repository in
+                  Rectangle().fill(Palette.border).frame(height: 1)
+                  repositoryRows(repository)
                 }
               }
             }
           }
           .finiteAccessibilityFrame()
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func repositoryRows(_ repository: RepositoryStorage) -> some View {
+    if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
+      workspaceRow(workspace, nested: false)
+    } else {
+      repositoryRow(repository)
+      if expanded.contains(repository.id) {
+        let small = repository.worktrees.filter(\.isSmall)
+        ForEach(repository.worktrees.filter { !$0.isSmall }) { workspace in
+          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+          workspaceRow(workspace, nested: true)
+        }
+        if !small.isEmpty {
+          let id = "small:\(repository.id)"
+          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+          SmallItemsFold(
+            title: countLabel(small.count, "small worktree"), bytes: small.compactMap(\.total).reduce(0, +),
+            expanded: isExpanded(id), menuColumn: true, indent: Space.xxxl
+          ) {
+            ForEach(small) { workspace in
+              Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+              workspaceRow(workspace, nested: true)
+            }
+          }
         }
       }
     }

@@ -40,6 +40,7 @@ function higherLevel(a: PressureLevel, b: PressureLevel): PressureLevel {
 }
 
 const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
+const wholeGb = (mb: number) => `${Number((mb / 1024).toFixed(1))} GB`;
 
 /** The disk level: critical under the critical threshold on any volume, high under `disk.minFreeGb`. */
 export function diskPressure(
@@ -56,7 +57,7 @@ export function diskPressure(
       );
     } else if (thresholds.highMb > 0 && volume.freeMb < thresholds.highMb) {
       level = higherLevel(level, 'high');
-      reasons.push(`${gb(volume.freeMb)} free on ${volume.volume}, under disk.minFreeGb (${gb(thresholds.highMb)})`);
+      reasons.push(`${gb(volume.freeMb)} free on ${volume.volume}, below the ${wholeGb(thresholds.highMb)} target`);
     }
   }
   return { level, reasons };

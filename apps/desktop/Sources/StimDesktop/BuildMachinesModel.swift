@@ -353,7 +353,7 @@ final class BuildMachinesModel {
   var settingsFailure: String? {
     if let error = settings.error { return error }
     guard let payload = settings.payload, payload.entry("remote.machines") == nil else { return nil }
-    return "This stim has no remote.machines setting; update it."
+    return "This stim is too old to list build machines; update it."
   }
 
   func refresh(checkout: String?) async {

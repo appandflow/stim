@@ -111,6 +111,37 @@ import Testing
     #expect(unmanaged["Xcode DerivedData"] == nil)
   }
 
+  /// Catches the disk bar of one volume counting what Stim measured on another, so tracked could exceed used.
+  @Test func splitsTrackedBytesByTheVolumeThatHoldsThem() throws {
+    let report = StorageReport.make(
+      environments: [try workspace()], gc: try inventoryGc(),
+      disk: DiskMeasurements(sizes: ["/r/.worktrees/a/node_modules": 4096]), paths: paths)
+    let startup = DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Stim home"])
+    let projects = DiskVolume(id: "/r", name: "Projects", availableBytes: 1, totalBytes: 2, holds: ["Repositories"])
+    let volumes = [startup, projects]
+    for category in DiskCategory.allCases {
+      let onStartup = report.total(category, on: startup, among: volumes).bytes
+      let onProjects = report.total(category, on: projects, among: volumes).bytes
+      #expect(onStartup + onProjects == report.total(category).bytes)
+    }
+    #expect(report.total(.nodeModules, on: projects, among: volumes).bytes == 4096)
+    #expect(report.total(.nodeModules, on: startup, among: volumes).bytes == 0)
+    #expect(report.total(.stimCaches, on: projects, among: volumes).bytes == 0)
+    #expect(DiskVolume.id(holding: "/Volumes/x/Pixel.avd", among: volumes) == nil)
+  }
+
+  /// Catches a Stim home that is a symlink to another volume counting its caches on the startup volume.
+  @Test func countsPathsUnderASymlinkedStimHomeOnTheVolumeItWasProbedOn() {
+    let startup = DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Simulators"])
+    let external = DiskVolume(
+      id: "/Volumes/External", name: "External", availableBytes: 1, totalBytes: 2, holds: ["Stim home"],
+      paths: ["/Users/me/.stim"])
+    let volumes = [startup, external]
+    #expect(DiskVolume.id(holding: "/Users/me/.stim/cache/actions", among: volumes) == external.id)
+    #expect(DiskVolume.id(holding: "/Users/me/.stimx", among: volumes) == startup.id)
+    #expect(DiskVolume.id(holding: "/Users/me/Library/Caches", among: volumes) == startup.id)
+  }
+
   @Test func swiftpmCacheIsReportedWithoutDoubleCountingLibraryCaches() throws {
     let dir = "/Users/me/Library/Caches/org.swift.swiftpm"
     let json = """
@@ -340,6 +371,16 @@ import Testing
     #expect(report.free.map(\.title) == ["Metro transform cache: tlon-mobile", "Build cache", "Record of a deleted folder"])
     #expect(report.free.first?.action == .cache("/s/metro-cache/tlon-mobile"))
     #expect(report.workspaces.first?.missing == true)
+    #expect(report.free.map(\.isHousekeeping) == [true, true, true])
+  }
+
+  /// Catches a merged worktree or an unsized device folded away as housekeeping because no size was measured.
+  @Test func keepsWorktreeRemovalsAndUnsizedRowsOutOfHousekeeping() {
+    let worktree = FreeItem(
+      id: "w", title: "Worktree", path: "/r/.w/a", detail: "", bytes: 0,
+      action: .removeWorktree(path: "/r/.w/a", repository: "/r"))
+    let device = FreeItem(id: "d", title: "stim-parked", path: nil, detail: "", bytes: nil, action: .gc)
+    #expect(!worktree.isHousekeeping && !device.isHousekeeping)
   }
 }
 

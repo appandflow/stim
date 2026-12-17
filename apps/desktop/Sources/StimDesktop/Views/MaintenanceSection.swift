@@ -74,10 +74,10 @@ struct MaintenanceSection: View {
     } footer: {
       VStack(alignment: .leading, spacing: Space.md) {
         Text(
-          "With daemon.mode on, stim-daemon stops each idle workspace's dev server and owned simulators and emulators after the selected interval. Run stim revive to bring them back."
+          "With automatic cleanup on, stim-daemon stops each idle workspace's dev server and owned simulators and emulators after the selected interval. Run stim revive to bring them back."
         )
         Text(
-          "Build outputs stay until idle.dormantDays unless their volume runs low on space or total outputs exceed maintenance.workspaceOutputsMaxGb. At idle.dormantDays, Stim deletes the workspace's build outputs and owned devices."
+          "Build outputs stay until their workspace goes dormant, unless their volume runs low on space or all build outputs together pass their size cap. When a workspace goes dormant, Stim deletes its build outputs and owned devices."
         )
         Text(
           "Under disk or memory pressure, Stim reclaims idle workspaces, parked devices and shared caches first. It never touches a workspace in use. Daily cleanup removes build outputs and cache entries unused for the selected age and devices parked that long."

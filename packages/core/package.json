@@ -48,6 +48,11 @@
       "module-sync": "./dist/state.mjs",
       "default": "./dist/state.mjs"
     },
+    "./cleanup": {
+      "types": "./dist/cleanup.d.mts",
+      "module-sync": "./dist/cleanup.mjs",
+      "default": "./dist/cleanup.mjs"
+    },
     "./oversight": {
       "types": "./dist/oversight.d.mts",
       "module-sync": "./dist/oversight.mjs",

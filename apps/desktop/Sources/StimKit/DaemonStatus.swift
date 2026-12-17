@@ -83,18 +83,22 @@ public struct DaemonStatus: Decodable, Equatable, Sendable {
     public var id: String { "\(at) \(kind) \(target)" }
     public var date: Date? { parseTimestamp(at) }
 
-    /// The action in words, such as `Idle stage of app`.
-    public var title: String {
+    /// The action in words, such as `Idle stage of app`. Folders inside a workspace are named by their project.
+    public var title: String { title { URL(fileURLWithPath: $0).lastPathComponent } }
+
+    /// `title`, with `naming` giving the name of the workspace at a path.
+    public func title(naming: (String) -> String) -> String {
       let name = URL(fileURLWithPath: target).lastPathComponent
+      let project = naming(workspace ?? target)
       let what: String
       switch kind {
-      case "idle-stage": what = "Idle stage of \(name)"
-      case "dormant-stage": what = "Dormant stage of \(name)"
-      case "delete-build-outputs": what = "Deleted the build outputs of \(name)"
+      case "idle-stage": what = "Idle stage of \(project)"
+      case "dormant-stage": what = "Dormant stage of \(project)"
+      case "delete-build-outputs": what = "Deleted build outputs of \(project)"
       case "delete-parked-device": what = "Deleted a parked device"
       case "trim-cache": what = "Trimmed \(name)"
       case "empty-cache": what = "Emptied \(name)"
-      case "delete-dependencies": what = "Deleted \(name)"
+      case "delete-dependencies": what = workspace == nil ? "Deleted \(name)" : "Deleted \(name) of \(project)"
       case "stop-gradle-daemons": what = "Stopped idle Gradle daemons"
       case "delete-gradle-version": what = "Deleted Gradle \(name)"
       case "delete-temp-leftovers": what = "Deleted TMPDIR leftovers"
@@ -161,9 +165,10 @@ public struct DaemonStatus: Decodable, Equatable, Sendable {
   /// The newest actions first, at most `limit`.
   public func lastActions(_ limit: Int = 5) -> [Action] { Array((recent ?? []).reversed().prefix(limit)) }
 
-  /// `Pressure high: 14.2 GB free on /, under disk.minFreeGb (40 GB)`.
+  /// `Disk pressure high: 14.2 GB free on /, below the 40 GB target`.
   public var headline: String {
     let reasons = pressure?.reasons ?? []
-    return "Pressure \(level)" + (reasons.isEmpty ? "" : ": \(reasons.joined(separator: "; "))")
+    let what = pressure?.disk == level ? "Disk pressure" : pressure?.memory == level ? "Memory pressure" : "Pressure"
+    return "\(what) \(level)" + (reasons.isEmpty ? "" : ": \(reasons.joined(separator: "; "))")
   }
 }

@@ -50,7 +50,7 @@ struct WorkspaceHeaderLine: View {
       }.frame(maxWidth: .infinity, alignment: .leading)
       if apps.contains(where: \.replayOff) {
         Pill("Replay off")
-          .help("recording.enabled is false for this workspace, so stim-server records none of its screens.")
+          .help("Screen recording is off for this workspace, so stim-server records none of its screens.")
       }
       if let active {
         ProgressView().controlSize(.small)

@@ -4,6 +4,7 @@ import { useIsFocused } from 'expo-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { SIGNIFICANT_CLEANUP_BYTES } from '@stim-cli/core/cleanup';
 
 import { Banner } from '@/components/banner';
 import { CopyButton } from '@/components/copy-button';
@@ -52,9 +53,11 @@ import {
   type CategoryKey,
   type DeviceRow,
   type FreeRow,
+  type MachineReport,
   type RepositoryRow,
   type RuntimeRow,
   type SizedRow,
+  type Total,
   type WorktreeRow,
 } from '@/lib/machine-report';
 import { tildeHome } from '@/lib/paths';
@@ -208,9 +211,16 @@ export function MacStatus({ id }: { id: string }) {
         <CollapsibleSection
           id="machine.free"
           title={t`Safe to Free Now`}
-          rows={report.free}
-          rowKey={(row) => row.id}
-          renderRow={(row) => <FreeItemRow row={row} home={home} />}
+          rows={freeEntries(report)}
+          count={report.free.length}
+          rowKey={(entry) => ('housekeeping' in entry ? 'housekeeping' : entry.id)}
+          renderRow={(entry) =>
+            'housekeeping' in entry ? (
+              <HousekeepingRows rows={entry.housekeeping.rows} total={entry.housekeeping.total} home={home} />
+            ) : (
+              <FreeItemRow row={entry} home={home} />
+            )
+          }
           trailing={<SizeText size={report.freeTotal} strong />}
           empty={t`stim gc found nothing to free.`}
           footer={
@@ -849,6 +859,49 @@ function OwnerRow({ owner, status }: { owner: MachineOwner; status: StatusPayloa
         </View>
       }
     />
+  );
+}
+
+function freeEntries(report: MachineReport): (FreeRow | Pick<MachineReport, 'housekeeping'>)[] {
+  const folded = new Set(report.housekeeping.rows);
+  const listed = report.free.filter((row) => !folded.has(row));
+  return folded.size ? [...listed, { housekeeping: report.housekeeping }] : listed;
+}
+
+function HousekeepingRows({ rows, total, home }: { rows: FreeRow[]; total: Total; home: string | null | undefined }) {
+  const [expanded, setExpanded] = useState(false);
+  const items = plural(rows.length, { one: '# housekeeping item', other: '# housekeeping items' });
+  const limit = formatSize(SIGNIFICANT_CLEANUP_BYTES);
+  return (
+    <View>
+      <Touch
+        feedback="row"
+        onPress={() => setExpanded(!expanded)}
+        accessibilityLabel={items}
+        accessibilityState={{ expanded }}
+        style={styles.row}
+      >
+        <View style={styles.chevron}>
+          <DisclosureChevron open={expanded} size={11} />
+        </View>
+        <View style={styles.grow}>
+          <Text variant="callout" weight="semibold" numberOfLines={1}>
+            {items}
+          </Text>
+          <Text variant="footnote" tone="secondary" numberOfLines={1}>
+            {t`Each frees under ${limit}`}
+          </Text>
+        </View>
+        <SizeText size={total} strong />
+      </Touch>
+      <Collapsible open={expanded}>
+        {rows.map((row) => (
+          <View key={row.id} style={styles.separated}>
+            <FreeItemRow row={row} home={home} />
+          </View>
+        ))}
+      </Collapsible>
+    </View>
   );
 }
 

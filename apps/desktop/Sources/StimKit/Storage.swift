@@ -129,6 +129,9 @@ public struct WorkspaceStorage: Identifiable, Hashable, Sendable {
   /// Whether every category has a size, so `total` is not a lower bound.
   public var totalComplete: Bool { [buildOutputs, nodeModules, logs, devices].allSatisfy { $0.bytes != nil } }
 
+  /// Measured in full and under `CleanupRule.significantBytes`, so the Storage view folds it into one row.
+  public var isSmall: Bool { totalComplete && !CleanupRule.isSignificant(total) }
+
 }
 
 extension Workspace {
@@ -183,6 +186,9 @@ public struct RuntimeStorage: Identifiable, Hashable, Sendable {
   public var detail: String?
   public var size: DiskSize
   public var deviceCount: Int
+  /// Where its bytes sit. An iOS runtime mounts as a volume of its own, but its disk image is stored under
+  /// /Library/Developer/CoreSimulator on the startup volume.
+  var directory: String
   /// The vendor command that deletes it, for the user to run. Stim never runs it.
   public var command: String?
 
@@ -206,6 +212,8 @@ public struct RepositoryStorage: Identifiable, Hashable, Sendable {
     return known.isEmpty ? nil : known.reduce(0, +)
   }
   public var totalComplete: Bool { worktrees.allSatisfy(\.totalComplete) }
+  /// Measured in full and under `CleanupRule.significantBytes`, so the Storage view folds it into one row.
+  public var isSmall: Bool { totalComplete && !CleanupRule.isSignificant(total) }
 }
 
 /// The CLI command that frees a "Safe to free now" item.
@@ -237,6 +245,12 @@ public struct FreeItem: Identifiable, Hashable, Sendable {
   public var detail: String
   public var bytes: Int64?
   public var action: FreeAction
+
+  /// Too small to list on its own: the Storage view folds it into one housekeeping row.
+  public var isHousekeeping: Bool {
+    if case .removeWorktree = action { return false }
+    return !CleanupRule.isSignificant(bytes)
+  }
 }
 
 /// Which items a set of selected actions frees, and the commands that free them.
@@ -318,6 +332,13 @@ public struct CategoryTotal: Hashable, Sendable {
   public var complete: Bool
 }
 
+/// A location a `DiskCategory` counts; a nil `path` lies in the Stim home.
+struct TrackedSize: Sendable {
+  var category: DiskCategory
+  var path: String?
+  var size: DiskSize
+}
+
 public struct StorageReport: Sendable {
   /// Largest first; rows with no size yet last.
   public var workspaces: [WorkspaceStorage]
@@ -337,10 +358,19 @@ public struct StorageReport: Sendable {
   public var inventoryNotices: [String]
   /// Largest first.
   public var unmanaged: [StorageLocation]
-  public var categories: [DiskCategory: CategoryTotal]
+  var tracked: [TrackedSize]
 
   public func total(_ category: DiskCategory) -> CategoryTotal {
-    categories[category] ?? CategoryTotal(bytes: 0, complete: false)
+    let sizes = tracked.filter { $0.category == category }.map(\.size)
+    return CategoryTotal(bytes: sizes.compactMap(\.bytes).reduce(0, +), complete: sizes.allSatisfy { $0.bytes != nil })
+  }
+
+  /// The bytes of `category` that lie on `volume`, each location placed on the volume of `volumes` that holds it.
+  /// `complete` is the whole category's, so a location still unsized on any volume marks it.
+  public func total(_ category: DiskCategory, on volume: DiskVolume, among volumes: [DiskVolume]) -> CategoryTotal {
+    let bytes = tracked.filter { $0.category == category && DiskVolume.id(holding: $0.path, among: volumes) == volume.id }
+      .compactMap(\.size.bytes).reduce(0, +)
+    return CategoryTotal(bytes: bytes, complete: total(category).complete)
   }
 
   static func parseDate(_ text: String) -> Date? {
@@ -452,14 +482,14 @@ public struct StorageReport: Sendable {
         id: runtime.identifier,
         title: runtime.version.map { "iOS \($0)" } ?? runtime.runtimeIdentifier.map(iosRuntimeTitle) ?? runtime.identifier,
         detail: runtime.build, size: runtime.bytes.map(DiskSize.size) ?? .notMeasured,
-        deviceCount: runtime.deviceCount, command: runtime.command)
+        deviceCount: runtime.deviceCount, directory: "/Library/Developer/CoreSimulator", command: runtime.command)
     }
     runtimes += (inventory?.systemImages ?? []).map { image in
       RuntimeStorage(
         id: image.package, title: systemImageTitle(image.package),
         detail: image.package.split(separator: ";").last.map(String.init),
         size: disk.measure(image.directory, in: paths.systemImages), deviceCount: image.avdCount,
-        command: image.command)
+        directory: image.directory, command: image.command)
     }
     runtimes.sort { a, b in
       if a.unused != b.unused { return a.unused }
@@ -511,28 +541,37 @@ public struct StorageReport: Sendable {
     }
     unmanaged.sort { ($0.size.bytes ?? -1) > ($1.size.bytes ?? -1) }
 
-    func total(_ sizes: [DiskSize]) -> CategoryTotal {
-      CategoryTotal(bytes: sizes.compactMap(\.bytes).reduce(0, +), complete: sizes.allSatisfy { $0.bytes != nil })
+    typealias Located = (path: String?, size: DiskSize)
+    func entries(_ category: DiskCategory, _ located: [Located]) -> [TrackedSize] {
+      located.map { TrackedSize(category: category, path: $0.path, size: $0.size) }
     }
-    let stimOutputs =
-      allCaches.map { $0.bytes.map(DiskSize.size) ?? .failed } + workspaces.flatMap { [$0.buildOutputs, $0.logs] }
-      + (gc?.sections.orphanedWorkspaces ?? []).map { $0.bytes.map(DiskSize.size) ?? .failed }
-    let inventoried: ([DiskSize]) -> [DiskSize] = { inventory == nil ? [.notMeasured] : $0 }
+    let stimOutputs: [Located] =
+      allCaches.map { ($0.dir, $0.bytes.map(DiskSize.size) ?? .failed) }
+      // A workspace's in-tree build directories count on the volume of its Stim home directory, even when the project
+      // sits on another volume.
+      + workspaces.flatMap { [(outputs[$0.path]?.dir, $0.buildOutputs), (outputs[$0.path]?.dir, $0.logs)] }
+      + (gc?.sections.orphanedWorkspaces ?? []).map { ($0.dir, $0.bytes.map(DiskSize.size) ?? .failed) }
+    let inventoried: ([Located]) -> [Located] = { inventory == nil ? [(nil, .notMeasured)] : $0 }
+    let deviceSizes: (Bool) -> [Located] = { stim in
+      devices.filter { $0.isStim == stim }.map { device in
+        (device.device.directory ?? (device.device.kind == "ios" ? paths.simulatorDevices : paths.avds), device.size)
+      }
+    }
     var seenModules = Set<String>()
-    let modules = workspaces.filter { seenModules.insert($0.worktreePath).inserted }.map(\.nodeModules)
-    let categories: [DiskCategory: CategoryTotal] = [
-      .stimDevices: total(inventoried(devices.filter(\.isStim).map(\.size))),
-      .stimCaches: total(gc == nil ? [.notMeasured] : stimOutputs),
-      .nodeModules: total(modules),
-      .otherDevices: total(inventoried(devices.filter { !$0.isStim }.map(\.size))),
-      .runtimes: total(inventoried(runtimes.map(\.size))),
-      .otherTools: total(unmanaged.map(\.size)),
-    ]
+    let modules: [Located] = workspaces.filter { seenModules.insert($0.worktreePath).inserted }
+      .map { ("\($0.worktreePath)/node_modules", $0.nodeModules) }
+    let tracked =
+      entries(.stimDevices, inventoried(deviceSizes(true)))
+      + entries(.stimCaches, gc == nil ? [(nil, .notMeasured)] : stimOutputs)
+      + entries(.nodeModules, modules)
+      + entries(.otherDevices, inventoried(deviceSizes(false)))
+      + entries(.runtimes, inventoried(runtimes.map { ($0.directory, $0.size) }))
+      + entries(.otherTools, unmanaged.map { ($0.path, $0.size) })
 
     return StorageReport(
       workspaces: workspaces, repositories: repositories, allCaches: allCaches, free: free, devices: devices,
       runtimes: runtimes, hasInventory: inventory != nil, inventoryNotices: inventory?.notices ?? [], unmanaged: unmanaged,
-      categories: categories)
+      tracked: tracked)
   }
 
   private static func largestFirst<T>(_ size: KeyPath<T, Int64?>, _ name: KeyPath<T, String>) -> (T, T) -> Bool {
@@ -571,7 +610,7 @@ public struct StorageReport: Sendable {
       items.append(
         FreeItem(
           id: "project:\(project.path)", title: "Record of a deleted folder", path: nil,
-          detail: "\(project.path) is gone; stim gc drops its record and the devices it owned", bytes: nil, action: .gc))
+          detail: "\(project.path) is gone; stim gc drops its record and the devices it owned", bytes: 0, action: .gc))
     }
     for log in gc.trimmableLogs {
       items.append(

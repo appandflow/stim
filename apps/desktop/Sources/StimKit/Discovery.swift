@@ -200,8 +200,8 @@ public enum Discovery {
       type: .capHit,
       title: "Device limit reached. Run on \(hosts.count == 1 ? machineName(hosts[0]) : "a hosting Mac")?",
       detail: runOnAutoPlatforms(source.platform).count == 1
-        ? "Project setting: \(runOnAutoPlatforms(source.platform)[0]).remote = auto"
-        : "Project: ios/android.remote = auto",
+        ? "Runs this project's \(runOnAutoPlatforms(source.platform)[0] == "ios" ? "iOS simulators" : "Android emulators") on any Mac with room"
+        : "Runs this project's simulators and emulators on any Mac with room",
       actionTitle: "Use Auto",
       action: .runOnAuto(workspaceID: workspaceID, platform: source.platform), surface: .banner)
   }

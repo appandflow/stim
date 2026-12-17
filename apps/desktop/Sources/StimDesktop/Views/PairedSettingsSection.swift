@@ -47,7 +47,7 @@ struct PairedSettingsSection: View {
     ) { pending in
       Button("Turn Off and Delete Recordings", role: .destructive) { send(pending.field, pending.value) }
     } message: { _ in
-      Text("Turning recording.enabled off on \(name) deletes the recordings of every workspace it turns off there.")
+      Text("Turning screen recording off on \(name) deletes the recordings of every workspace it turns off there.")
     }
   }
 

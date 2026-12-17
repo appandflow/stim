@@ -29,7 +29,7 @@ const action = {
   kind: 'clear-outputs',
   target: '/cached/project',
   outcome: 'would',
-  bytes: 4096,
+  bytes: 4_000_000,
   reason: 'idle',
   detail: '',
 } as const;

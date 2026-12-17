@@ -17,6 +17,7 @@ export function CollapsibleSection<T>({
   id,
   title,
   rows,
+  count: shownCount,
   rowKey,
   renderRow,
   trailing,
@@ -27,6 +28,8 @@ export function CollapsibleSection<T>({
   id: string;
   title: string;
   rows: readonly T[];
+  /** The number the header shows, when a row stands for several. */
+  count?: number;
   rowKey: (row: T) => string;
   renderRow: (row: T) => ReactNode;
   trailing?: ReactNode;
@@ -37,13 +40,13 @@ export function CollapsibleSection<T>({
   const [state, update] = useSectionState(id);
   const { shown, toggle } = sectionRows(rows, state.showAll);
   const open = !state.collapsed;
-  const count = rows.length;
+  const count = shownCount ?? rows.length;
   return (
     <View>
       <Touch
         feedback="opacity"
         onPress={() => update({ collapsed: open })}
-        accessibilityLabel={`${title}, ${rows.length}`}
+        accessibilityLabel={`${title}, ${count}`}
         accessibilityHint={open ? t`Collapses the section` : t`Expands the section`}
         accessibilityState={{ expanded: open }}
         style={styles.header}
@@ -53,7 +56,7 @@ export function CollapsibleSection<T>({
           {title}
         </Text>
         <Text variant="callout" tone="tertiary" style={styles.count}>
-          {rows.length}
+          {count}
         </Text>
         <View style={styles.trailing}>{trailing}</View>
       </Touch>

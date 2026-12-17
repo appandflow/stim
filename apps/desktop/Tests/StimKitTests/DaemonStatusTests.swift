@@ -23,7 +23,7 @@ import Testing
     #expect(try daemon(block(level: "critical"))?.asksAboutPressure == true)
     #expect(try daemon(block(running: false, level: "high"))?.asksAboutPressure == true)
     #expect(try daemon(block(mode: "report", level: "high"))?.asksAboutPressure == true)
-    #expect(try daemon(block(level: "high"))?.headline == "Pressure high: 14 GB free on /")
+    #expect(try daemon(block(level: "high"))?.headline == "Disk pressure high: 14 GB free on /")
   }
 
   @Test func theLastActionsComeNewestFirst() throws {
@@ -34,6 +34,15 @@ import Testing
     #expect(status.level == "normal")
     #expect(status.lastActions().map(\.title) == ["Would: Dormant stage of old", "Idle stage of app"])
     #expect(status.lastActions(1).count == 1)
+  }
+
+  /// Catches a build-output delete named by the folder it removed, such as `.godot`, instead of its project.
+  @Test func namesAFolderInsideAWorkspaceByItsProject() throws {
+    let status = try #require(
+      try daemon(
+        #"{"mode":"on","recent":[{"rung":1,"kind":"delete-build-outputs","target":"/w/lanefall/.godot","workspace":"/w/lanefall","outcome":"done","bytes":2048,"detail":"","at":"2026-11-02T10:00:00.000Z"}]}"#
+      ))
+    #expect(status.lastActions().map(\.title) == ["Deleted build outputs of lanefall"])
   }
 
   @Test func savedInventoryKeepsSubtypeAgesAndUnknownWorktreeSizes() throws {
