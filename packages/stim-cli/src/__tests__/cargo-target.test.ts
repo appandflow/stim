@@ -722,6 +722,7 @@ describe.skipIf(process.platform === 'win32')(
     let dir: string;
     let checkout: string;
     let calls: string[][];
+    let processReads: string[];
     let report: (args: string[]) => { stdout: string; status: number };
     beforeEach(() => {
       dir = join(target, 'target');
@@ -735,6 +736,7 @@ describe.skipIf(process.platform === 'win32')(
       mkdirSync(checkout);
       writeFileSync(join(checkout, 'package.json'), JSON.stringify({ packageManager: 'bun@1.4.3' }));
       calls = [];
+      processReads = [];
       const real = realpathSync(dir);
       report = (args) => {
         const dryRun = args.includes('--dry-run');
@@ -754,10 +756,15 @@ describe.skipIf(process.platform === 'win32')(
       const executor = getExecutor();
       setExecutor({
         ...executor,
-        runFileQuietAsync: async (file, args, options) =>
-          processTable(file, args) ?? executor.runFileQuietAsync(file, args, options),
+        runFileQuietAsync: async (file, args, options) => {
+          if (file === 'lsof' || file === 'ps') processReads.push(file);
+          return processTable(file, args) ?? executor.runFileQuietAsync(file, args, options);
+        },
         runFileAsync: async (file, args, options) => {
-          if (file === 'lsof' || file === 'ps') return '';
+          if (file === 'lsof' || file === 'ps') {
+            processReads.push(file);
+            return '';
+          }
           if (!file.endsWith('/bin/bun')) return executor.runFileAsync(file, args, options);
           calls.push([file, ...args]);
           if (args[1] === 'help') return `verbs\n\nExact checkout: ${checkout} at 064bf18d3`;
@@ -988,17 +995,19 @@ describe.skipIf(process.platform === 'win32')(
       await expect(remove()).rejects.toThrow('refused');
     });
 
-    test('a target Exact kept is not asked about again within a day, and is asked once a day has passed', async () => {
+    test('a target Exact kept is not asked about or checked again within a day, and is asked once a day has passed', async () => {
       report = () => ({
         status: 1,
         stdout: JSON.stringify({ version: 1, status: 'busy', remove: [], kept: [], held: ['/t/debug/.cargo-lock'] }),
       });
       await remove();
       const asked = calls.length;
+      processReads = [];
 
       const result = await remove();
 
       expect(calls).toHaveLength(asked);
+      expect(processReads).toEqual([]);
       expect(result.kept).toEqual([expect.stringContaining('Stim asks again after a day')]);
 
       vi.setSystemTime(Date.now() + DAY);

@@ -25,6 +25,7 @@ import {
   INTERACTIONS_KEY,
   readDeferredShutdowns,
   readDeviceIdleShutdowns,
+  readGcMark,
   readIdleStage,
   type DaemonPressure,
 } from '@stim-cli/core/state';
@@ -46,7 +47,9 @@ import { readWorkspaceState, recordWorkspaceUse, writeWorkspaceState } from '../
 import { liveClaimOwner, writeDerivedData } from './_factories.ts';
 import { serveShareList, shareRow, type ShareListAnswer } from './_share-list-server.ts';
 import { installKnownPlugin } from './_plugin-fixture.ts';
+import * as regenerableDirs from '../workspace/regenerable-dirs.ts';
 
+const cleaner = vi.hoisted((): { status: 'ok' | 'busy'; calls: number } => ({ status: 'ok', calls: 0 }));
 vi.mock('../integrations/plugin-module.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../integrations/plugin-module.ts')>();
   const fs = await import('node:fs');
@@ -56,6 +59,9 @@ vi.mock('../integrations/plugin-module.ts', async (importOriginal) => {
     pluginOutputMembers: (...args: Parameters<typeof real.pluginOutputMembers>) => ({
       ...real.pluginOutputMembers(...args),
       cleanOutput: async (dir: string, { dryRun = false }: { dryRun?: boolean }) => {
+        cleaner.calls += 1;
+        if (cleaner.status === 'busy')
+          return { status: 'busy' as const, remove: [], kept: [], held: [path.join(dir, 'debug', '.cargo-lock')] };
         const remove = [path.join(dir, 'debug')];
         if (!dryRun) for (const entry of remove) fs.rmSync(entry, { recursive: true, force: true });
         return { status: 'ok' as const, remove, kept: [], held: [] };
@@ -108,6 +114,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   volume.short = null;
+  cleaner.status = 'ok';
+  cleaner.calls = 0;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   resetExecutor();
@@ -559,6 +567,72 @@ test.skipIf(process.platform === 'win32')(
     writtenAgo(join(root, '.build'), 11 * MINUTE_MS);
     await rungOneAtHigh();
     expect(existsSync(join(root, '.build'))).toBe(false);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  "at high, rung 1 records an Exact cleaner's keep of a stopped workspace's Cargo target/ instead of a 0K delete, and skips it within the day",
+  async () => {
+    const { root, derivedData } = bootedWorkspace('exact-busy', 70 * MINUTE_MS);
+    rmSync(derivedData, { recursive: true });
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/target/\n');
+    for (const name of ['exact.mjs', 'Cargo.toml']) writeFileSync(join(root, name), '');
+    mkdirSync(join(root, 'target', 'debug'), { recursive: true });
+    writeFileSync(join(root, 'target', 'debug', 'app'), 'binary');
+    expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    cleaner.status = 'busy';
+    const target = join(root, 'target');
+    const rungOne = async () => (await rungOneAtHigh()).actions.filter((action) => action.target === target);
+
+    const first = await rungOne();
+    expect(first[0]).toMatchObject({
+      rung: 1,
+      outcome: 'kept',
+      bytes: 0,
+      detail: expect.stringContaining('Exact reports it in use'),
+    });
+    expect(first.every((action) => action.outcome === 'kept')).toBe(true);
+    expect(readGcMark(root)?.candidates.find((entry) => entry.path === target)?.keep).toBeDefined();
+    expect(existsSync(join(target, 'debug', 'app'))).toBe(true);
+
+    const asked = cleaner.calls;
+    const checked = vi.spyOn(regenerableDirs, 'regenerableDirProblem');
+    const later = await rungOne();
+    expect(later).not.toEqual([]);
+    for (const action of later)
+      expect(action).toMatchObject({ outcome: 'kept', detail: expect.stringContaining('Stim asks again after a day') });
+    expect(cleaner.calls).toBe(asked);
+    expect(checked.mock.calls.filter(([, path]) => path === target)).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'at high, rung 1 reports a deletion it could not measure as done, though it kept a recent .build beside it',
+  async () => {
+    const { root, derivedData } = bootedWorkspace('unmeasured', 70 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/.build/\n');
+    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
+    mkdirSync(join(root, '.build', 'debug'), { recursive: true });
+    expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    writtenAgo(join(root, '.build'), 3 * MINUTE_MS);
+    const executor = getExecutor();
+    setExecutor({
+      ...executor,
+      runFileAsync: async (file, args, options) => {
+        if (file === 'du' || args.includes('du')) throw new Error('du failed');
+        return executor.runFileAsync(file, args, options);
+      },
+    });
+
+    const { actions } = await rungOneAtHigh();
+
+    expect(existsSync(derivedData)).toBe(false);
+    expect(existsSync(join(root, '.build'))).toBe(true);
+    expect(actions.filter((action) => action.target === derivedData)).toEqual([
+      expect.objectContaining({ rung: 1, outcome: 'done' }),
+    ]);
   },
 );
 

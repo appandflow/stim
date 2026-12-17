@@ -847,6 +847,8 @@ export async function deleteCargoTarget(
   const rules = outputRules();
   const owner = outputCleaner(app, basename(target), rules, members);
   const cleaner = 'cleaner' in owner ? owner.cleaner : undefined;
+  const backoff = cleaner && cleanerBackoff(target);
+  if (backoff) return keep(backoff);
   const blocked =
     idleMs === undefined
       ? await recordedUse(target, members, Date.now(), cleaner, signal)
@@ -903,7 +905,14 @@ export async function deleteCargoTarget(
 }
 
 /** When a project type's cleaner last kept each target without removing anything, so a pass within a day asks no more. */
-const cleanerKeptAt = new Map<string, number>();
+const cleanerKeptAt = new Map<string, { at: number; project: string }>();
+
+/** Why the canonical `target` stays without any check: its project type's cleaner kept it less than a day ago. */
+export function cleanerBackoff(target: string): string | null {
+  const last = cleanerKeptAt.get(target);
+  if (!last || Date.now() - last.at >= CARGO_PROFILE_IDLE_MS) return null;
+  return `${last.project}'s cleaner kept it ${Math.round((Date.now() - last.at) / 60_000)} minutes ago; Stim asks again after a day`;
+}
 
 // @ref LLP 0005#exact-apps-clean-through-exact -- Stim checks the app is idle, Exact decides what goes
 /**
@@ -921,13 +930,8 @@ async function cleanThrough(
   signal?: AbortSignal,
 ): Promise<CargoTrimResult> {
   const keep = (why: string): CargoTrimResult => ({ ...result, kept: [...result.kept, why] });
-  const asked = cleanerKeptAt.get(target);
-  if (asked !== undefined && Date.now() - asked < CARGO_PROFILE_IDLE_MS)
-    return keep(
-      `${project.name}'s cleaner kept it ${Math.round((Date.now() - asked) / 60_000)} minutes ago; Stim asks again after a day`,
-    );
   const keptByCleaner = (why: string): CargoTrimResult => {
-    cleanerKeptAt.set(target, Date.now());
+    cleanerKeptAt.set(target, { at: Date.now(), project: project.name });
     return keep(why);
   };
   const running = runningFromReason(app, await othersRunningAsync(await readRunningProcessesAsync(signal), signal));
