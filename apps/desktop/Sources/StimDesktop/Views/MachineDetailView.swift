@@ -69,7 +69,7 @@ struct MachineDetailPage<Toggles: View>: View {
       MachineBuildsSection(builds: builds, note: buildsNote)
       if showsToggles { Section("Use This Machine For") { toggles } }
     }
-    .navigationTitle(isActive ? name : "Settings")
+    .navigationTitle(isActive ? name : "\(StimDesktopApp.windowTitle) Settings")
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
   }

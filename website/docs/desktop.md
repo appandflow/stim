@@ -81,6 +81,9 @@ logs and recordings stay under **Archived**.
   check its exposure with `stim service status`. Stop web shares separately
   under **Share links**.
 - **Remove access:** **Revoke Access…** on a phone or machine's row.
+- **Machine details:** **Details** on a row under **This machine uses** opens
+  that machine's page. Back, in the toolbar on macOS 15 and later, or
+  `Command-[` returns to the list.
 
 ### Pair with another machine
 

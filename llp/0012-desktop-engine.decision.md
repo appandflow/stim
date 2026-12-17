@@ -239,7 +239,8 @@ The implementing agent chose the native grouped `TabView` style on macOS 15
 and later. It keeps the Settings tabs in the content area so the stack owns
 the toolbar. On macOS 27, the default Settings toolbar counts Back as the
 first tab and opens App settings. macOS 14 uses the default style because
-grouped tabs require macOS 15.
+grouped tabs require macOS 15, so there the machine page hides the toolbar Back
+and shows its own Back above the page.
 
 Maintainer decision: "Native NavigationStack (Recommended)", 2026-12-16, quoted on [#7371](https://github.com/appandflow/stim/issues/7371).
 

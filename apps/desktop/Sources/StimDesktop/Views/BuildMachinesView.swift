@@ -116,7 +116,21 @@ struct BuildMachinesView: View {
         hostsSimulators: !model.androidOnlyNames.contains(OffloadMachines.name(entry)), disabled: model.isBusy,
         setPool: { role, machine, enabled in Task { await model.setPool(role, machine: machine, enabled: enabled) } })
     )
-    .navigationBarBackButtonHidden(!isActive)
+    .navigationBarBackButtonHidden(!isActive || Self.toolbarTabs)
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if Self.toolbarTabs {
+        Button {
+          opened = nil
+        } label: {
+          Label("Back", systemImage: "chevron.left").font(.stim(.callout))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.accent)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Space.xl)
+        .padding(.top, Space.lg)
+      }
+    }
     .focusedSceneValue(
       \.historyNavigation,
       isActive ? HistoryNavigation(canGoBack: true, canGoForward: false, back: { opened = nil }, forward: {}) : nil
@@ -128,6 +142,12 @@ struct BuildMachinesView: View {
         try? await Task.sleep(for: .seconds(loaded ? 60 : 3))
       }
     }
+  }
+
+  // @ref LLP 0012#machine-details-use-the-settings-windows-navigation -- macOS 14 keeps Back out of the tab toolbar
+  private static var toolbarTabs: Bool {
+    if #available(macOS 15, *) { return false }
+    return true
   }
 
   private func buildsNote(_ ledger: BuildLedgerModel) -> String {

@@ -1624,7 +1624,8 @@ title, and **Details** opens the machine's page. While a check runs, the row kee
 the last state and shows a small spinner next to the pill; **Checking...** appears
 only for a row with no state yet.
 
-Use the toolbar's Back button or `Command-[` to return to **This machine uses**.
+Back or `Command-[` returns to **This machine uses**. On macOS 15 and later
+Back sits in the toolbar; on macOS 14 it sits above the machine's page.
 Switching to **Using this machine** closes the detail. The machine's page
 combines the list's doctor report with one `--platform android` report and shows:
 
@@ -1853,9 +1854,10 @@ what it missed.
 
 **Stim > Settings** (Command-comma) edits Stim settings and the app's own
 preferences. Switch between **App**, **Connections**, **Stim Settings** and
-**Advanced** using the Settings tabs. On macOS 15 and later the tabs sit below
-the toolbar. Opening a machine in **Connections** puts Back in the toolbar.
-Switching tabs preserves the open machine. **File > Add Remote Machine** opens
+**Advanced** using the Settings tabs. On macOS 15 and later the tabs are a
+segmented control below the toolbar, and opening a machine in **Connections**
+puts Back in the toolbar. On macOS 14 the tabs stay in the toolbar and Back
+sits above the machine's page. Switching tabs preserves the open machine. **File > Add Remote Machine** opens
 the setup wizard in **Connections**.
 
 The **Stim Settings** tab holds a **Machine**, **Repository**, **Workspace** and
