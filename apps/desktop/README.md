@@ -1856,9 +1856,9 @@ what it missed.
 preferences. Switch between **App**, **Connections**, **Stim Settings** and
 **Advanced** using the Settings tabs. On macOS 15 and later the tabs are a
 segmented control below the toolbar, and opening a machine in **Connections**
-puts Back in the toolbar. On macOS 14 the tabs stay in the toolbar and Back
-sits above the machine's page. Switching tabs preserves the open machine. **File > Add Remote Machine** opens
-the setup wizard in **Connections**.
+puts Back in the toolbar; switching tabs keeps the open machine. On macOS 14
+the tabs stay in the toolbar and Back sits above the machine's page. **File >
+Add Remote Machine** opens the setup wizard in **Connections**.
 
 The **Stim Settings** tab holds a **Machine**, **Repository**, **Workspace** and
 **.stim.json** scope switch, with a line saying where the selected scope applies.
