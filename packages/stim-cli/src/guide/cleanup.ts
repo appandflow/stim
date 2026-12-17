@@ -683,8 +683,10 @@ After updating Stim Host, unregister and register the helper again.`,
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
     native-run claim); worktree archives and archive records.
-  Caches Stim does not own: npm (npm cache clean --force), Yarn (yarn cache
-  clean), pnpm (pnpm store prune), CocoaPods (pod cache clean --all), Gradle
+  Caches Stim does not own: npm (npm cache clean --force), npx folders no
+  running process names, Yarn 2+'s global cache, Yarn (yarn cache clean),
+  pnpm (pnpm store prune), Bun (bun pm cache rm), CocoaPods (pod cache clean
+  --all), Gradle
   caches/modules-2, caches/transforms-N, caches/<version>/transforms and
   caches/build-cache-N under GRADLE_USER_HOME, Xcode's CompilationCache.noindex
     rung 9, C only, never in a STIM_HOME-scoped home or in the in-process
@@ -695,8 +697,11 @@ After updating Stim Host, unregister and register the helper again.`,
     level; stim gc --pressure critical always runs it. Each through the
     tool's own command, listed with its size before and after. Kept: the tool
     is not installed, a process of that tool runs, processes cannot be
-    listed. Gradle (modules-2, transforms-N, <version>/transforms,
-    build-cache-N), SwiftPM and
+    listed. npx folders also stay while their Stim runs from them or an npm
+    exec runs that no process under it ties to a folder. Plug'n'Play projects
+    need yarn install after Yarn 2+'s global cache goes. npx folders, Yarn 2+'s
+    global cache, Gradle (modules-2,
+    transforms-N, <version>/transforms, build-cache-N), SwiftPM and
     Xcode's compilation cache have no command, so Stim renames each
     directory aside to a .stim-delete-* sibling on the same volume and deletes it, only while
     no Stim build lock or build slot is live or unresolved and no matching
@@ -707,7 +712,8 @@ After updating Stim Host, unregister and register the helper again.`,
     platform default, so no package manager runs on a dry run; only an acting
     run executes the clean commands, with COREPACK_ENABLE_NETWORK=0.
   Android NDKs (sdkmanager --uninstall "ndk;<version>"), Android system images
-  no AVD uses (the sdkmanager command), ~/.cache/exact
+  no AVD uses (the sdkmanager command), ~/.cache/exact, Bun's cache while its
+  global store is used, a .pnpm-store beside known projects
     rung 9, reported only, with the command, never deleted.
   Idle linked worktrees' node_modules and ios/Pods
     rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)

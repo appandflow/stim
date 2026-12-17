@@ -11,13 +11,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import * as buildLocks from '../engine/build-lock.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import {
   cleanToolCache,
   onShortVolume,
   planToolCaches,
+  reportedCaches,
   surveyToolCaches,
   type ToolCache,
 } from '../stimd/passes/unowned.ts';
@@ -53,17 +54,24 @@ describe('cleaning a tool cache', () => {
   let root = '';
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-tool-caches-')));
-    mkdirSync(join(root, '.npm'));
+    mkdirSync(join(root, '.npm', '_cacache'), { recursive: true });
     vi.stubEnv('npm_config_cache', join(root, '.npm'));
     calls.length = 0;
-    ps = `${process.pid} node vitest\n`;
+    ps = `${process.pid} 1 node vitest\n`;
     setExecutor({
       ...getExecutor(),
       runFileAsync: async (file, args) => {
         calls.push([file, ...args]);
         return '';
       },
-      runFileQuietAsync: async (file) => (file === 'ps' ? ps : file === 'lsof' ? `p${process.pid}\nn/\n` : null),
+      runFileQuietAsync: async (file, args) =>
+        file === 'ps'
+          ? args.includes('pid=,ppid=,args=')
+            ? ps
+            : ps.replace(/^(\d+) \d+ /gm, '$1 ')
+          : file === 'lsof'
+            ? `p${process.pid}\nn/\n`
+            : null,
       findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
     });
   });
@@ -74,9 +82,9 @@ describe('cleaning a tool cache', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test('runs npm cache clean --force only when acting, on the cache npm_config_cache names', async () => {
+  test('runs npm cache clean --force only when acting, on the _cacache it empties in the cache npm_config_cache names', async () => {
     const [plan] = await surveyToolCaches();
-    expect(plan?.cache.paths).toEqual([join(root, '.npm')]);
+    expect(plan?.cache.paths).toEqual([join(root, '.npm', '_cacache')]);
     if (!plan) return;
     expect((await cleanToolCache(plan, false)).outcome).toBe('would');
     expect(calls.filter(([file]) => file === 'npm')).toEqual([]);
@@ -84,8 +92,62 @@ describe('cleaning a tool cache', () => {
     expect(calls.filter(([file]) => file === 'npm')).toEqual([['npm', 'cache', 'clean', '--force']]);
   });
 
+  test('removes the npx folders no process runs from while npm exec keeps the npm cache', async () => {
+    const npx = join(root, '.npm', '_npx');
+    mkdirSync(join(npx, 'a1', 'node_modules', '.bin'), { recursive: true });
+    mkdirSync(join(npx, 'b2', 'node_modules'), { recursive: true });
+    ps += `4242 1 npm exec @scope/mcp@latest\n4243 4242 sh -c mcp\n4244 4243 node ${join(npx, 'a1', 'node_modules', '.bin', 'mcp')}\n`;
+    const plans = await surveyToolCaches();
+    expect(plans.find(({ cache }) => cache.tool === 'npm')?.kept).toContain('npm exec');
+    const plan = plans.find(({ cache }) => cache.tool === 'npx');
+    assert(plan);
+    expect(plan).toMatchObject({ kept: null, cache: { paths: [join(npx, 'b2')] } });
+    expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+    expect(readdirSync(npx)).toEqual(['a1']);
+  });
+
+  test('keeps the npx folders when a process starts from one of them after the plan', async () => {
+    const folder = join(root, '.npm', '_npx', 'b2');
+    mkdirSync(join(folder, 'node_modules'), { recursive: true });
+    const plan = (await surveyToolCaches()).find(({ cache }) => cache.tool === 'npx');
+    assert(plan);
+    ps += `4243 1 node ${join(folder, 'node_modules', '.bin', 'tool')}\n`;
+    expect((await cleanToolCache(plan, true)).outcome).toBe('kept');
+    expect(existsSync(folder)).toBe(true);
+  });
+
+  test('never removes the npx folder the running Stim was started from, though its title hides the path', async () => {
+    const npx = join(root, '.npm', '_npx');
+    const entry = join(npx, 'self', 'node_modules', 'stim', 'dist', 'cli.mjs');
+    mkdirSync(dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    mkdirSync(join(npx, 'b2', 'node_modules'), { recursive: true });
+    const argv = process.argv;
+    process.argv = [argv[0] ?? 'node', entry];
+    onTestFinished(() => {
+      process.argv = argv;
+    });
+    ps = `${process.pid} 1 stimd\n`;
+    const plan = (await surveyToolCaches()).find(({ cache }) => cache.tool === 'npx');
+    assert(plan);
+    expect(plan).toMatchObject({ kept: null, cache: { paths: [join(npx, 'b2')] } });
+    expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+    expect(readdirSync(npx)).toEqual(['self']);
+  });
+
+  test('keeps every npx folder while an npm exec runs that no process under it ties to a folder', async () => {
+    const folder = join(root, '.npm', '_npx', 'b2');
+    mkdirSync(join(folder, 'node_modules'), { recursive: true });
+    ps += '4242 1 npm exec @scope/new-tool\n';
+    const plan = (await surveyToolCaches()).find(({ cache }) => cache.tool === 'npx');
+    expect(plan?.kept).toContain('npm exec @scope/new-tool');
+    assert(plan);
+    expect((await cleanToolCache({ ...plan, kept: null }, true)).outcome).toBe('kept');
+    expect(existsSync(folder)).toBe(true);
+  });
+
   test('keeps the cache when an install started after the plan', async () => {
-    ps += '4242 npm install\n';
+    ps += '4242 1 npm install\n';
     const result = await cleanToolCache({ cache: npm, bytes: 1024, kept: null }, true);
     expect(result.outcome).toBe('kept');
     expect(calls).toEqual([]);
@@ -242,13 +304,80 @@ describe('removing a cache directory Stim deletes itself', () => {
   });
 });
 
+describe('Bun, Yarn 2+ and pnpm stores', () => {
+  let root = '';
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-js-caches-')));
+    vi.stubEnv('BUN_INSTALL_CACHE_DIR', join(root, 'bun-cache'));
+    vi.stubEnv('YARN_GLOBAL_FOLDER', join(root, 'berry'));
+    vi.stubEnv('YARN_CACHE_FOLDER', join(root, 'yarn-classic'));
+    vi.stubEnv('PNPM_HOME', join(root, 'pnpm'));
+    setExecutor({
+      ...getExecutor(),
+      findExecutable: (name) => join('/usr/local/bin', name),
+      runFileAsync: async () => '',
+      runFileQuietAsync: async (file) =>
+        file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
+    });
+  });
+  afterEach(() => {
+    resetExecutor();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test.each([
+    { name: 'runs bun pm cache rm when its global store is empty', links: false },
+    { name: 'only reports the Bun cache while its global store holds a link', links: true },
+  ])('$name', async ({ links }) => {
+    const cache = join(root, 'bun-cache');
+    mkdirSync(join(cache, 'pkg@1.0.0@@@1'), { recursive: true });
+    if (links) mkdirSync(join(cache, 'links', 'pkg@1.0.0-0a57719f75d98280'), { recursive: true });
+    const plan = (await surveyToolCaches()).find(({ cache: each }) => each.tool === 'bun');
+    expect(plan?.cache.command ?? null).toEqual(links ? null : ['bun', 'pm', 'cache', 'rm']);
+    expect(reportedCaches(process.env, []).some(({ path }) => path === cache)).toBe(links);
+  });
+
+  test('keeps the Bun cache when its global store gains a link after the plan', async () => {
+    const cache = join(root, 'bun-cache');
+    mkdirSync(join(cache, 'pkg@1.0.0@@@1'), { recursive: true });
+    const plan = (await surveyToolCaches()).find(({ cache: each }) => each.tool === 'bun');
+    assert(plan);
+    mkdirSync(join(cache, 'links', 'pkg@1.0.0-0a57719f75d98280'), { recursive: true });
+    expect((await cleanToolCache(plan, true)).outcome).toBe('kept');
+  });
+
+  test("removes Yarn 2+'s global cache before yarn cache clean, keeping the rest of the global folder", async () => {
+    mkdirSync(join(root, 'berry', 'cache'), { recursive: true });
+    mkdirSync(join(root, 'berry', 'metadata'));
+    mkdirSync(join(root, 'yarn-classic'));
+    const yarn = (await surveyToolCaches()).filter(({ cache }) => cache.tool === 'yarn');
+    expect(yarn.map(({ cache }) => cache.paths)).toEqual([
+      [join(root, 'berry', 'cache')],
+      [join(root, 'yarn-classic')],
+    ]);
+    assert(yarn[0]);
+    expect((await cleanToolCache(yarn[0], true)).outcome).toBe('done');
+    expect(readdirSync(join(root, 'berry'))).toEqual(['metadata']);
+  });
+
+  test('reports a .pnpm-store beside known projects once', () => {
+    const stray = join(root, 'dev', '.pnpm-store');
+    mkdirSync(stray, { recursive: true });
+    const projects = [join(root, 'dev', 'app-a'), join(root, 'dev', 'app-b'), join(root, 'other', 'app-c')];
+    expect(reportedCaches(process.env, projects).filter(({ path }) => path.startsWith(root))).toEqual([
+      expect.objectContaining({ path: stray, command: expect.stringContaining('rm -rf') }),
+    ]);
+  });
+});
+
 test("the survey never lists Exact's shared cache, with every tool present", async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-tool-survey-')));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const exact = join(home, '.cache', 'exact');
   mkdirSync(exact, { recursive: true });
   writeFileSync(join(exact, 'toolchain'), 'x');
-  mkdirSync(join(home, '.npm'));
+  mkdirSync(join(home, '.npm', '_cacache'), { recursive: true });
   for (const [name, value] of Object.entries({
     HOME: home,
     USERPROFILE: home,

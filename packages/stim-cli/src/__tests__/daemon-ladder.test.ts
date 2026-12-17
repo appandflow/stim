@@ -3387,7 +3387,7 @@ describe('the ladder stim gc forces', () => {
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
       });
-      mkdirSync(join(projects, '.npm'), { recursive: true });
+      mkdirSync(join(projects, '.npm', '_cacache'), { recursive: true });
       const unscoped = testContext({
         env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects, npm_config_cache: join(projects, '.npm') },
       });
@@ -3434,7 +3434,7 @@ describe('the ladder stim gc forces', () => {
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
       });
-      mkdirSync(join(projects, '.npm'), { recursive: true });
+      mkdirSync(join(projects, '.npm', '_cacache'), { recursive: true });
       vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
         { volume: '/', freeMb: 1024, device: statSync(join(projects, '.npm')).dev },
       ]);
