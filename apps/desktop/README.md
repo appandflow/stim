@@ -1625,9 +1625,10 @@ title, and **Details** opens the machine's page. While a check runs, the row kee
 the last state and shows a small spinner next to the pill; **Checking...** appears
 only for a row with no state yet.
 
-**Details** (or **Remote Machines** at the top of the page, to go back) swaps the
-list for the page of one machine. It shows, from the list's doctor report and one
-`--platform android` report:
+Back or `Command-[` returns to **This machine uses**. On macOS 15 and later
+Back sits in the toolbar; on macOS 14 it sits above the machine's page.
+Switching to **Using this machine** closes the detail. The machine's page
+combines the list's doctor report with one `--platform android` report and shows:
 
 - the state that stops the machine, with doctor's diagnosis title, message and remedy,
   and a Copy button for each command the remedy names in backticks;
@@ -1853,7 +1854,12 @@ what it missed.
 ## Settings
 
 **Stim > Settings** (Command-comma) edits Stim settings and the app's own
-preferences.
+preferences. Switch between **App**, **Connections**, **Stim Settings** and
+**Advanced** using the Settings tabs. On macOS 15 and later the tabs are a
+segmented control below the toolbar, and opening a machine in **Connections**
+puts Back in the toolbar; switching tabs keeps the open machine. On macOS 14
+the tabs stay in the toolbar and Back sits above the machine's page. **File >
+Add Remote Machine** opens the setup wizard in **Connections**.
 
 The **Stim Settings** tab holds a **Machine**, **Repository**, **Workspace** and
 **.stim.json** scope switch, with a line saying where the selected scope applies.
@@ -2400,8 +2406,8 @@ STIM_TOOLBAR_STATUS_SHOTS=/tmp/stim-toolbar-status swift test --filter ToolbarSt
 
 These opt-in exports skip without their environment variables. A toolbar draws a
 `Label` as its icon only, so inspect the captures for the message beside the icon.
-Native Settings tabs move into window chrome; a hosting-view bitmap does not
-faithfully capture that strip. Use an owned app window for that review.
+A hosting-view bitmap omits the Settings window toolbar. Use an owned app
+window to check the machine title and Back button alongside the Settings tabs.
 
 The workspace fixtures use failed iOS and successful Android build history with
 phase timings, a merged PR, ended agents, expired logs and two recording slots.

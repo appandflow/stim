@@ -294,7 +294,7 @@ struct StimDesktopApp: App {
     }
   }
 
-  private static let windowTitle =
+  static let windowTitle =
     (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Stim"
 
   var body: some Scene {

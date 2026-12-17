@@ -33,37 +33,30 @@ struct SettingsView: View {
   }
 
   var body: some View {
-    TabView(selection: $tab) {
-      AppPreferencesView(stimHome: store.stimHome, settings: machine, history: history)
-        .tabItem { Label("App", systemImage: "macwindow") }
-        .tag("app")
-      ConnectionsView(
-        segment: $segment, store: store, machine: machine, buildMachines: buildMachines, ledger: builds,
-        workspace: workspace, actions: actions
-      )
-      .tabItem { Label("Connections", systemImage: "point.3.connected.trianglepath.dotted") }
-      .tag("connections")
-      stimSettings
-        .tabItem { Label("Stim Settings", systemImage: "slider.horizontal.3") }
-        .tag("stim-settings")
-      AdvancedSettingsView(server: ServerController.shared, settings: machine, stimHome: store.stimHome)
-        .tabItem { Label("Advanced", systemImage: "gearshape.2") }
-        .tag("advanced")
+    Group {
+      if #available(macOS 15, *) {
+        tabs.tabViewStyle(.grouped)
+      } else {
+        tabs
+      }
     }
     .frame(width: 780, height: 640)
     .font(.stim(.body))
     .foregroundStyle(Palette.text)
     .tint(Palette.primary)
     .onAppear {
-      openConnections(tab)
-      if SettingScope(rawValue: tab) != nil {
-        scope = tab
-        tab = "stim-settings"
-      }
       workspace = openRequests.selectedWorkspace ?? workspace ?? (lastWorkspace.isEmpty ? nil : lastWorkspace)
       model.load(directory: workspace)
     }
-    .onChange(of: tab) { _, new in openConnections(new) }
+    .onChange(of: tab, initial: true) { _, new in
+      if let opened = ConnectionsSegment(legacyTab: new) {
+        segment = opened
+        tab = "connections"
+      } else if SettingScope(rawValue: new) != nil {
+        scope = new
+        tab = "stim-settings"
+      }
+    }
     .onReceive(openRequests.$selectedWorkspace) { path in
       if let path { workspace = path }
     }
@@ -79,10 +72,31 @@ struct SettingsView: View {
     }
   }
 
-  private func openConnections(_ legacyTab: String) {
-    guard let opened = ConnectionsSegment(legacyTab: legacyTab) else { return }
-    segment = opened
-    tab = "connections"
+  private var tabs: some View {
+    TabView(selection: Binding(get: { selectedTab }, set: { tab = $0 })) {
+      AppPreferencesView(stimHome: store.stimHome, settings: machine, history: history)
+        .tabItem { Label("App", systemImage: "macwindow") }
+        .tag("app")
+      ConnectionsView(
+        segment: $segment, isActive: selectedTab == "connections", store: store, machine: machine, buildMachines: buildMachines,
+        ledger: builds,
+        workspace: workspace, actions: actions
+      )
+      .tabItem { Label("Connections", systemImage: "point.3.connected.trianglepath.dotted") }
+      .tag("connections")
+      stimSettings
+        .tabItem { Label("Stim Settings", systemImage: "slider.horizontal.3") }
+        .tag("stim-settings")
+      AdvancedSettingsView(server: ServerController.shared, settings: machine, stimHome: store.stimHome)
+        .tabItem { Label("Advanced", systemImage: "gearshape.2") }
+        .tag("advanced")
+    }
+  }
+
+  private var selectedTab: String {
+    if ConnectionsSegment(legacyTab: tab) != nil { return "connections" }
+    if SettingScope(rawValue: tab) != nil { return "stim-settings" }
+    return tab
   }
 
   private var stimSettings: some View {

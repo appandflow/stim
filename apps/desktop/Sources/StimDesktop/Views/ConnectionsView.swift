@@ -5,6 +5,7 @@ import SwiftUI
 /// Settings > Connections: who uses this machine and what this machine uses, one segment each.
 struct ConnectionsView: View {
   @Binding var segment: ConnectionsSegment
+  var isActive: Bool
   @ObservedObject var store: StatusStore
   var machine: MachineSettingsStore
   var buildMachines: BuildMachinesModel
@@ -27,7 +28,8 @@ struct ConnectionsView: View {
       case .incoming:
         IncomingConnectionsView(server: .shared, store: store, stimHome: store.stimHome, machine: machine)
       case .outgoing:
-        BuildMachinesView(model: buildMachines, ledger: ledger, store: store, workspace: workspace, actions: actions)
+        BuildMachinesView(
+          isActive: isActive, model: buildMachines, ledger: ledger, store: store, workspace: workspace, actions: actions)
       }
     }
     .background(Palette.background)

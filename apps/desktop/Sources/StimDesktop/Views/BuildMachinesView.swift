@@ -8,6 +8,7 @@ import SwiftUI
 /// the setting with `stim settings` and asks for access with `stim doctor --fix`; approving happens on the other
 /// machine.
 struct BuildMachinesView: View {
+  var isActive: Bool
   var model: BuildMachinesModel
   @ObservedObject var ledger: BuildLedgerModel
   @ObservedObject var store: StatusStore
@@ -32,12 +33,9 @@ struct BuildMachinesView: View {
   }
 
   var body: some View {
-    Group {
-      if let opened, model.entries?.contains(opened) == true {
-        detailPage(opened)
-      } else {
-        list
-      }
+    NavigationStack {
+      list
+        .navigationDestination(item: $opened, destination: detailPage)
     }
     .background(Palette.background)
     .onChange(of: model.entries) {
@@ -107,15 +105,37 @@ struct BuildMachinesView: View {
       working: model.working == entry, progress: model.working == entry ? model.progress : nil, canAsk: checkout != nil,
       hosted: hostedDevices(on: entry, in: store.payload?.environments ?? []),
       builds: BuildLedger.items(on: entry, in: ledger.items), buildsNote: buildsNote(ledger), update: update,
-      install: status.flatMap { model.install(for: $0) }, back: { opened = nil },
+      install: status.flatMap { model.install(for: $0) },
       ask: { Task { await model.ask(entry, checkout: checkout) } },
       startUpdate: { Task { await model.update(entry, checkout: checkout) } },
       stopHosted: { stopHosted(entry, $0) },
       remove: { removing = connections.first { $0.entry == entry } }, showsToggles: model.poolDisabled != nil,
+      isActive: isActive,
       toggles: BuildMachinePoolToggles(
         machine: entry, poolDisabled: model.poolDisabled,
         hostsSimulators: !model.androidOnlyNames.contains(OffloadMachines.name(entry)), disabled: model.isBusy,
         setPool: { role, machine, enabled in Task { await model.setPool(role, machine: machine, enabled: enabled) } })
+    )
+    .navigationBarBackButtonHidden(!isActive || Self.toolbarTabs)
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if Self.toolbarTabs {
+        Button {
+          opened = nil
+        } label: {
+          Label("Back", systemImage: "chevron.left").font(.stim(.callout))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.accent)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Space.xl)
+        .padding(.top, Space.lg)
+        .padding(.bottom, Space.sm)
+        .background(Palette.background)
+      }
+    }
+    .focusedSceneValue(
+      \.historyNavigation,
+      isActive ? HistoryNavigation(canGoBack: true, canGoForward: false, back: { opened = nil }, forward: {}) : nil
     )
     .task { await ledger.poll() }
     .task(id: DetailKey(entry: entry, checkout: checkout)) {
@@ -124,6 +144,12 @@ struct BuildMachinesView: View {
         try? await Task.sleep(for: .seconds(loaded ? 60 : 3))
       }
     }
+  }
+
+  // @ref LLP 0012#machine-details-use-the-settings-windows-navigation -- macOS 14 keeps Back out of the tab toolbar
+  private static var toolbarTabs: Bool {
+    if #available(macOS 15, *) { return false }
+    return true
   }
 
   private func buildsNote(_ ledger: BuildLedgerModel) -> String {
