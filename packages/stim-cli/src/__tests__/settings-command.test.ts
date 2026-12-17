@@ -707,7 +707,9 @@ test.each(['build', 'device'] as const)(
 
 test('remote.machineNames keeps only the names of entries remote.machines lists', async () => {
   await settings(['set', 'remote.machines', '["mini"]']);
-  expect((await settings(['set', 'remote.machineNames', '{"mini":"Office Mini","ghost":"Ghost"}'])).exitCode).toBe(0);
+  const result = await settings(['set', 'remote.machineNames', '{"mini":"Office Mini","ghost":"Ghost"}']);
+  expect(result.exitCode).toBe(0);
+  expect(result.note.join('\n')).toContain('ghost is not in remote.machines');
   expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
 });
 

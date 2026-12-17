@@ -18,6 +18,7 @@ import {
   validateAutomaticPool,
   cannotHost,
   isJsonObject,
+  machineNameError,
   type Config,
   type DeviceRecord,
   type ProjectRecord,
@@ -347,7 +348,11 @@ export async function updateRemoteMachineNameAsync(machine: string, name: string
     if (!Array.isArray(machines) || !machines.every((each) => typeof each === 'string')) return null;
     if (!machines.includes(machine)) return machines;
     const current = isJsonObject(remote) ? remote.machineNames : undefined;
-    const names = { ...(isJsonObject(current) ? current : {}) };
+    const names = Object.fromEntries(
+      Object.entries(isJsonObject(current) ? current : {}).filter(
+        ([, each]) => typeof each === 'string' && machineNameError(each) === null,
+      ),
+    );
     if (name === null) delete names[machine];
     else names[machine] = name;
     applyConfigSetting(

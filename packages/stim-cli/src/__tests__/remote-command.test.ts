@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keyFingerprint } from '@stim-cli/core/noise-session';
-import { readBuildMachines, readDeviceHostMachines } from '@stim-cli/core/state';
+import { getConfigPath, readBuildMachines, readDeviceHostMachines } from '@stim-cli/core/state';
 import { remoteOp } from '../commands/remote.ts';
 import { runCli } from '../cli/define-op.ts';
 import { inspectDeviceHostMachines } from '../device-host/machines.ts';
@@ -236,6 +236,15 @@ test('update --name names an entry here without contacting it, list shows the na
   await remote(fakeIo([]), 'update', 'mini', '--name', 'Office Mini');
   await remote(fakeIo([]), 'remove', 'mini');
   expect(loadConfig()?.remote?.machineNames).toEqual({ studio: 'Studio' });
+});
+
+test('update --name drops a hand-edited invalid name of another entry instead of refusing', async () => {
+  writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini', 'studio']);
+  const config = JSON.parse(readFileSync(getConfigPath(), 'utf8'));
+  config.remote.machineNames = { studio: ' Studio ' };
+  writeFileSync(getConfigPath(), JSON.stringify(config));
+  expect(await remote(fakeIo([]), 'update', 'mini', '--name', 'Office Mini')).toBe('mini is now named Office Mini.');
+  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
 });
 
 test.each([
