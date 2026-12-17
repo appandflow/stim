@@ -327,7 +327,8 @@ export async function idleStageOutputs(
 
 /**
  * Deletes `paths` one at a time, each measured first; the bytes measured, `partial` when a walk timed out. A Cargo `target/` among `targets` goes through
- * the Cargo delete (`deleteCargoTarget`), which says in `kept` what it left. An abort stops it before the next removal.
+ * the Cargo delete (`deleteCargoTarget`), which says in `kept` what it left. `removed` collects each path it removed
+ * from, whatever the measured size. An abort stops it before the next removal.
  */
 export async function deleteOutputs(
   paths: readonly string[],
@@ -335,11 +336,13 @@ export async function deleteOutputs(
   {
     targets = [],
     kept = [],
+    removed = [],
     operation,
     throttleIo = true,
   }: {
     targets?: readonly string[];
     kept?: string[];
+    removed?: string[];
     operation?: StimContext;
     throttleIo?: boolean;
   } = {},
@@ -349,12 +352,14 @@ export async function deleteOutputs(
     if (targets.includes(path)) {
       const result = await deleteCargoTarget(path, { signal });
       addSize(freed, result);
+      if (result.removed.length) removed.push(path);
       if (result.kept.length) kept.push(`kept in ${path}: ${result.kept.join('; ')}`);
       continue;
     }
     addSize(freed, await measureDirectoryAsync(path, { timeoutMs: SIZE_TIMEOUT_MS, signal }));
     signal?.throwIfAborted();
     await removeTree(path, operation, signal, throttleIo);
+    removed.push(path);
   }
   return freed;
 }

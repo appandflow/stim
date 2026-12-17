@@ -607,6 +607,35 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+test.skipIf(process.platform === 'win32')(
+  'at high, rung 1 reports a deletion it could not measure as done, though it kept a recent .build beside it',
+  async () => {
+    const { root, derivedData } = bootedWorkspace('unmeasured', 70 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/.build/\n');
+    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
+    mkdirSync(join(root, '.build', 'debug'), { recursive: true });
+    expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    writtenAgo(join(root, '.build'), 3 * MINUTE_MS);
+    const executor = getExecutor();
+    setExecutor({
+      ...executor,
+      runFileAsync: async (file, args, options) => {
+        if (file === 'du' || args.includes('du')) throw new Error('du failed');
+        return executor.runFileAsync(file, args, options);
+      },
+    });
+
+    const { actions } = await rungOneAtHigh();
+
+    expect(existsSync(derivedData)).toBe(false);
+    expect(existsSync(join(root, '.build'))).toBe(true);
+    expect(actions.filter((action) => action.target === derivedData)).toEqual([
+      expect.objectContaining({ rung: 1, outcome: 'done' }),
+    ]);
+  },
+);
+
 test('under disk pressure the idle stage keeps a .dd that git does not ignore', async () => {
   const { root } = bootedWorkspace('unignored', 70 * MINUTE_MS);
   execSync('git init -q', { cwd: root });

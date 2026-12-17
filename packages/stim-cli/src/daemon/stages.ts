@@ -578,9 +578,9 @@ async function withOutputClaims(
 
 /**
  * Deletes a stopped workspace's regenerable outputs under its native-run and metro-start locks. A selected marked
- * refusal, or a delete that freed nothing and kept something, returns kept; an absent selection or an unmarked all-kept
- * workspace returns null. A marked Cargo `target/` its project's cleaner kept within a day returns kept before any
- * check (`cleanerBackoff`). With the ladder's pressure `level` in `reading`, a SwiftPM `.build` written within 10
+ * refusal, or a delete that removed nothing and kept something, returns kept; an absent selection or an unmarked
+ * all-kept workspace returns null. A marked Cargo `target/` its project's cleaner kept within a day returns kept before
+ * any check (`cleanerBackoff`). With the ladder's pressure `level` in `reading`, a SwiftPM `.build` written within 10
  * minutes at high, or within `PRESSURE_IDLE_MS` at critical, stays: a build run outside Stim records no Stim activity.
  */
 export async function clearStoppedOutputs(
@@ -711,13 +711,16 @@ export async function clearStoppedOutputs(
       }
       return { outcome: 'would', bytes, detail: 'daemon.mode report acts on nothing' };
     }
+    const removed: string[] = [];
     const freed = await deleteOutputs(paths, operation?.signal, {
       operation,
       throttleIo,
       targets: outputs.targets,
       kept: outputs.kept,
+      removed,
     });
-    if (freed.bytes === 0 && outputs.kept.length) return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
+    if (!removed.length && !freed.partial && outputs.kept.length)
+      return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
     return {
       outcome: 'done',
       ...freed,
