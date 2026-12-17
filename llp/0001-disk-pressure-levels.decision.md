@@ -341,10 +341,19 @@ Maintainer decision: "Lets make sure that if disk space is low we do any needed
 measurement right away since disk space is prio over cpu use", 2026-11-14.
 
 Chosen by the coordinator, not the maintainer: the Cargo trim runs as the last
-step of ladder rung 3, after the shared caches (The ladder runs by yield), at most every 10 minutes per level in the long-lived daemon (a build command's
+step of ladder rung 3, after the shared caches (The ladder runs by yield), at most every 10 minutes at high in the long-lived daemon (a build command's
 ladder runs it once, and leaves its own workspace's `target/` alone), so a
 checkout in use does not lose its `incremental/` data every tick; walks above
 normal are not niced.
+
+Chosen by the implementer of #7394, not the maintainer: at critical the Cargo
+trim runs on every pass, with no 10-minute wait. On 2026-12-16 free space fell
+from 38.4 GB to 18.5 GB within 10 minutes of a trim at high while the wait held
+the next one. The wait stays at high, where a rebuild of a checkout in use
+rewrites its `incremental/` data with no net fill, so a waiver keyed on lost
+free space would trim that checkout on nearly every pass. A rise to critical
+restarts the pass into rung 3 (The ladder runs by yield), so the trim follows
+at once.
 
 ## A ladder pass that frees nothing waits
 

@@ -138,7 +138,7 @@ export interface LadderInput {
   only?: Cause;
   /**
    * When each limited step last ran unforced, in epoch ms, by `LADDER_CLOCK_SLOTS`: the stim-daemon's clocks, which
-   * outlive the thread that runs its ladder. Rung 9 hourly, each level's Cargo trims every 10 minutes.
+   * outlive the thread that runs its ladder. Rung 9 hourly, the Cargo trims at high every 10 minutes.
    */
   clocks?: BigInt64Array;
 }
@@ -697,9 +697,16 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
   const deadlineStopped = (error: unknown) =>
     !isClaimUnavailable(error) && context.stop?.aborted && !context.operation?.signal.aborted;
   const now = Date.now();
-  const key = context.level === 'critical' ? 'cargo critical' : 'cargo high';
-  const last = lastRanAt(context, key);
-  if (!context.force && last !== undefined && last <= now && now - last < CARGO_TRIM_RETRY_MS) return;
+  const last = lastRanAt(context, 'cargo high');
+  // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- only high waits 10 minutes between trims
+  if (
+    !context.force &&
+    context.level === 'high' &&
+    last !== undefined &&
+    last <= now &&
+    now - last < CARGO_TRIM_RETRY_MS
+  )
+    return;
   if (!(await context.stillShort())) return;
   const protectedRoot = context.protectedRoot ? (canonicalOrNull(context.protectedRoot) ?? '') : '';
   const isProtected = (target: string, workspace: string | null) =>
@@ -779,7 +786,7 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
     }
     if (!context.stop?.aborted) await sweep();
   }
-  ranAt(context, key, now);
+  if (context.level === 'high') ranAt(context, 'cargo high', now);
 }
 
 /**

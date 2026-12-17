@@ -1358,6 +1358,22 @@ describe('the pressure ladder', () => {
     },
   );
 
+  test.skipIf(process.platform === 'win32').each([
+    { level: 'critical' as const, trimmed: true },
+    { level: 'high' as const, trimmed: false },
+  ])('at $level rung 3 trims a Cargo target it trimmed under 10 minutes ago: $trimmed', async ({ level, trimmed }) => {
+    const { incremental, fill } = await cargoApp();
+    const clocks = new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length);
+    const pass = () =>
+      runLadder({ ...input(true, async () => pressure(level)), clocks, fromRung: 3, lastRung: 3 }, pressure(level));
+
+    await pass();
+    expect(existsSync(incremental)).toBe(false);
+    fill();
+    await pass();
+    expect(existsSync(incremental)).toBe(!trimmed);
+  });
+
   test.skipIf(process.platform === 'win32')(
     "the stim-daemon's Cargo trims wait 10 minutes per level by the clocks its disk passes share, whichever thread runs them",
     async () => {
@@ -1375,7 +1391,6 @@ describe('the pressure ladder', () => {
       await runLadder({ ...input(true, remeasure), clocks: neverTrimmed }, pressure('high'));
       expect(existsSync(incremental)).toBe(false);
       expect(Number(neverTrimmed[LADDER_CLOCK_SLOTS['cargo high']])).toBeGreaterThanOrEqual(before);
-      expect(neverTrimmed[LADDER_CLOCK_SLOTS['cargo critical']]).toBe(0n);
     },
   );
 
