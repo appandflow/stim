@@ -1111,7 +1111,7 @@ async function unownedRung(context: RungContext): Promise<void> {
       {
         rung: 9,
         kind: 'clean-tool-cache',
-        target: `${plan.cache.label} (${plan.cache.paths.join(', ')})`,
+        target: `${plan.cache.label} (${plan.cache.folder ?? plan.cache.paths.join(', ')})`,
         outcome: result.outcome,
         bytes: result.outcome === 'kept' ? 0 : freed,
         detail:
@@ -1124,7 +1124,7 @@ async function unownedRung(context: RungContext): Promise<void> {
   }
   await actionBoundary(context, 'critical');
   const env = context.operation?.env ?? process.env;
-  const reported = reportedCaches(env);
+  const reported = reportedCaches(env, Object.keys(context.config.projects));
   const inventory = await collectInventory(context.config, [], env, context.operation).catch(() => null);
   for (const image of inventory?.systemImages.filter((entry) => entry.avdCount === 0) ?? [])
     reported.push({

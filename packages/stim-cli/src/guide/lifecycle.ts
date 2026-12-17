@@ -2650,11 +2650,12 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        through the tool's own command and only when that tool is installed and
        no process of that tool runs, each listed with its size before and
        after: \`npm cache clean --force\`, \`yarn cache clean\`, \`pnpm store
-       prune\`, \`pod cache clean --all\`, and Gradle's shared
+       prune\`, \`bun pm cache rm\`, \`pod cache clean --all\`, and npx
+       folders no running process names, Yarn 2+'s global cache, Gradle's shared
        caches (caches/modules-2, caches/transforms-N,
        caches/<version>/transforms and caches/build-cache-N under
-       GRADLE_USER_HOME, which Stim removes itself because Gradle has no
-       command) and SwiftPM's cache, those two only while no Stim build lock
+       GRADLE_USER_HOME), which Stim removes itself because those have no
+       command Stim can run, and SwiftPM's cache, those only while no Stim build lock
        or build slot is live or unresolved and no matching tool process runs,
        by renaming the directory aside to a .stim-delete-* sibling on the same
        volume and deleting it; rung 6 stops the idle daemons first). npm, Yarn
@@ -2662,7 +2663,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        YARN_CACHE_FOLDER, PNPM_HOME/store, else the platform default), so no
        package manager runs on a dry run, and the clean commands run with
        COREPACK_ENABLE_NETWORK=0. Android NDKs, Android system images no AVD
-       uses and ~/.cache/exact are only reported, with the command that
+       uses, ~/.cache/exact, Bun's cache while its global store is used,
+       and a .pnpm-store beside known projects are only reported, with the command that
        removes them, and never deleted. Only the stim-daemon and \`stim gc\`
        run this rung. The daemon runs it at most hourly, while the disk is
        still short. \`stim gc\` with no --pressure that measures critical

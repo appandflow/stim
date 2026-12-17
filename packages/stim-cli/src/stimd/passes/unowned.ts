@@ -27,6 +27,8 @@ export interface ToolCache {
   tool: string;
   label: string;
   paths: string[];
+  /** The folder a report shows in place of `paths` when they are entries inside it. */
+  folder?: string;
   /** The argv that empties it, or null when Stim removes `paths` itself because the tool has no command for it. */
   command: readonly string[] | null;
   /** Matches a command line of a running process of the tool. */
@@ -89,6 +91,46 @@ function pnpmStoreDir(env: NodeJS.ProcessEnv): string {
     : join(env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'pnpm', 'store');
 }
 
+/** Yarn 2 and later's global folder, whose `cache` holds every project's archives unless a project opts out. */
+function yarnBerryFolder(env: NodeJS.ProcessEnv): string {
+  if (env.YARN_GLOBAL_FOLDER) return env.YARN_GLOBAL_FOLDER;
+  if (process.platform === 'win32')
+    return join(env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Yarn', 'Berry');
+  return env.XDG_DATA_HOME ? join(env.XDG_DATA_HOME, 'yarn', 'berry') : join(homedir(), '.yarn', 'berry');
+}
+
+function bunCacheDir(env: NodeJS.ProcessEnv): string {
+  return env.BUN_INSTALL_CACHE_DIR || join(env.BUN_INSTALL || join(homedir(), '.bun'), 'install', 'cache');
+}
+
+/** Whether Bun's global store, which installed checkouts symlink into, holds anything. */
+function bunGlobalStoreUsed(cache: string): boolean {
+  try {
+    return readdirSync(join(cache, 'links')).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * npx's package folders that no command line in `commandLines` names. A running npx package shows its own folder in
+ * its command line, as `node <cache>/_npx/<hash>/node_modules/.bin/<bin>`.
+ */
+function unusedNpxFolders(npmCache: string, commandLines: readonly string[] | null): string[] {
+  const npx = join(npmCache, '_npx');
+  let names: string[];
+  try {
+    names = readdirSync(npx);
+  } catch {
+    return [];
+  }
+  return names
+    .map((name) => join(npx, name))
+    .filter((path) => !commandLines?.some((line) => line.includes(`${path}${sep}`)));
+}
+
 function gradleHome(env: NodeJS.ProcessEnv): string {
   return env.GRADLE_USER_HOME || join(homedir(), '.gradle');
 }
@@ -122,22 +164,59 @@ function gradleSharedCaches(env: NodeJS.ProcessEnv): string[] {
 const XCODE_COMPILATION_CACHE = 'CompilationCache.noindex';
 
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
-function discoverToolCaches(env: NodeJS.ProcessEnv): ToolCache[] {
+function discoverToolCaches(env: NodeJS.ProcessEnv, commandLines: readonly string[] | null): ToolCache[] {
   const exec = getExecutor();
   const present = (tool: string) => exec.findExecutable(tool, { env }) !== null;
   const found: ToolCache[] = [];
   if (present('npm')) {
     const dir = env.npm_config_cache || env.NPM_CONFIG_CACHE || join(homedir(), '.npm');
-    if (existsSync(dir))
+    // @ref LLP 0003#npx-packages -- npm cache clean empties only _cacache
+    if (existsSync(join(dir, '_cacache')))
       found.push({
         tool: 'npm',
         label: 'npm cache',
-        paths: [dir],
+        paths: [join(dir, '_cacache')],
         command: ['npm', 'cache', 'clean', '--force'],
         running: /(^|[\s/])(npm|npx)(\s|$)|npm-cli\.js/,
       });
+    const npx = unusedNpxFolders(dir, commandLines);
+    if (npx.length)
+      found.push({
+        tool: 'npx',
+        label: 'npx packages no process runs',
+        paths: npx,
+        folder: join(dir, '_npx'),
+        command: null,
+        running: new RegExp(npx.map((path) => escapeRegExp(`${path}${sep}`)).join('|')),
+      });
+  }
+  if (present('bun')) {
+    const dir = bunCacheDir(env);
+    // @ref LLP 0003#buns-install-cache -- bun pm cache rm also removes the global store checkouts link to
+    if (existsSync(dir) && !bunGlobalStoreUsed(dir))
+      found.push({
+        tool: 'bun',
+        label: "Bun's install cache",
+        paths: [dir],
+        command: ['bun', 'pm', 'cache', 'rm'],
+        running: /(^|[\s/])bunx?(\s|$)/,
+      });
   }
   if (present('yarn')) {
+    const berry = yarnBerryFolder(env);
+    // @ref LLP 0003#yarn-berrys-global-cache -- yarn in the home folder is often Yarn 1, which never clears it
+    const berryPaths = [
+      ...(existsSync(join(berry, 'cache')) ? [join(berry, 'cache')] : []),
+      ...stagedLeftovers(berry, ['cache']),
+    ];
+    if (berryPaths.length)
+      found.push({
+        tool: 'yarn',
+        label: "Yarn's global cache",
+        paths: berryPaths,
+        command: null,
+        running: /(^|[\s/])yarn(\.c?js)?(\s|$)/,
+      });
     const dirs = yarnCacheDirs(env).filter((dir) => existsSync(dir));
     if (dirs.length)
       found.push({
@@ -247,15 +326,14 @@ export function planToolCaches(
 export async function surveyToolCaches(operation?: StimContext): Promise<ToolCachePlan[]> {
   const env = operation?.env ?? process.env;
   const signal = operation?.signal;
-  const caches = discoverToolCaches(env);
+  const running = await readRunningProcessesAsync(signal);
+  const commandLines = running
+    ? running.commands.filter(({ pid }) => pid !== process.pid).map(({ line }) => line)
+    : null;
+  const caches = discoverToolCaches(env, commandLines);
   const sizes = new Map<ToolCache, number | null>();
   for (const cache of caches) sizes.set(cache, await pathsBytes(cache.paths, signal));
-  const running = await readRunningProcessesAsync(signal);
-  return planToolCaches(
-    caches,
-    running ? running.commands.filter(({ pid }) => pid !== process.pid).map(({ line }) => line) : null,
-    sizes,
-  );
+  return planToolCaches(caches, commandLines, sizes);
 }
 
 // @ref LLP 0002#machine-wide-deletion-refuses-in-a-scoped-home -- tests must not clean the real machine
@@ -334,7 +412,11 @@ export async function cleanToolCache(
   operation?: StimContext,
 ): Promise<ToolCacheResult> {
   const { cache } = plan;
-  const how = cache.command ? commandText(cache.command) : `remove ${cache.paths.join(', ')}`;
+  const how = cache.command
+    ? commandText(cache.command)
+    : cache.folder
+      ? `remove ${cache.paths.length} folders in ${cache.folder}`
+      : `remove ${cache.paths.join(', ')}`;
   if (plan.kept)
     return {
       outcome: 'kept',
@@ -416,8 +498,11 @@ export async function cleanToolCache(
   };
 }
 
-/** What rung 9 only reports: Android NDKs and the caches project types declare, each with the command to run. */
-export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
+/**
+ * What rung 9 only reports: Android NDKs, the caches project types declare, Bun's cache while its global store is used,
+ * and a `.pnpm-store` beside the known `projects`, each with the command to run.
+ */
+export function reportedCaches(env: NodeJS.ProcessEnv, projects: readonly string[]): ReportedCache[] {
   const reported: ReportedCache[] = [];
   const ndkRoot = join(androidHome(env), 'ndk');
   let versions: string[] = [];
@@ -435,6 +520,23 @@ export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
     if (existsSync(path) && !reported.some((each) => each.path === path))
       reported.push({ label: cache.label, path, command: `rm -rf ${shellQuoted(path)}`, note: cache.note });
   }
+  const bun = bunCacheDir(env);
+  if (getExecutor().findExecutable('bun', { env }) !== null && bunGlobalStoreUsed(bun))
+    reported.push({
+      label: "Bun's install cache, with a global store checkouts link to",
+      path: bun,
+      command: 'bun pm cache rm',
+      note: '(then run bun install in each project that uses its global store)',
+    });
+  // @ref LLP 0003#a-second-pnpm-store -- only reported: checkouts Stim does not know may use it
+  for (const store of new Set(projects.map((project) => join(dirname(project), '.pnpm-store'))))
+    if (existsSync(store))
+      reported.push({
+        label: 'pnpm store beside known checkouts',
+        path: store,
+        command: `rm -rf ${shellQuoted(store)}`,
+        note: '(once no install uses it)',
+      });
   return reported;
 }
 

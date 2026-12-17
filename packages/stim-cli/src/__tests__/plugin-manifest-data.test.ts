@@ -172,7 +172,7 @@ test('a plugin directory declares its data only while plugins names it', () => {
       },
     }),
   );
-  const labels = () => reportedCaches({}).map(({ label }) => label);
+  const labels = () => reportedCaches({}, []).map(({ label }) => label);
 
   expect(labels()).not.toContain("Engine's cache");
   setPlugins(plugin);
