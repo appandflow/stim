@@ -6,13 +6,14 @@ import {
   readGcMark,
   readGcMarks,
   type DaemonMode,
+  type DiskMeasure,
 } from '@stim-cli/core/state';
 import { resolveMaintenanceSettings, type MaintenanceSettings } from '../stimd/passes/settings.ts';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { runProcessOperation } from '../cli-operation.ts';
-import { freshMeasure, refreshMeasure, trustedMeasure } from '../disk-usage.ts';
+import { freshMeasure, refreshMeasure, trustedMeasure, unchangedSince } from '../disk-usage.ts';
 import { daemonMode } from '../daemon/mode.ts';
 import { formatLongDuration, plural } from '../command-output.ts';
 import { formatSize } from '../fs-util.ts';
@@ -25,7 +26,7 @@ import {
 import { canonicalPath } from './gc/paths.ts';
 import { openGitReads } from '../workspace/git-reads.ts';
 import { startWorktreeSizes } from './worktree-list-job.ts';
-import { ARTIFACT_DIRS } from '../workspace/regenerable-dirs.ts';
+import { ARTIFACT_DIRS, discoveredBuildDirs } from '../workspace/regenerable-dirs.ts';
 
 const DAY = 86_400_000;
 const OLD_DAYS = 30;
@@ -189,26 +190,49 @@ function idleDays(times: (number | null | undefined)[], now: number): number | n
   return known.length ? Math.max(0, Math.floor((now - Math.max(...known)) / DAY)) : null;
 }
 
+/**
+ * Whether the worktree root and its build output folders gained or lost no entry since `measure`, so a build that
+ * creates or empties `target/` or `.build` makes the worktree's measurement stale. Growth inside an existing profile
+ * moves none of their mtimes and waits for the hour.
+ */
+function buildOutputsUnchanged(root: string): (measure: DiskMeasure) => boolean {
+  return (measure) =>
+    [
+      root,
+      ...ARTIFACT_DIRS.build.map((dir) => join(root, dir)).filter((dir) => existsSync(dir)),
+      ...discoveredBuildDirs(root),
+    ].every((dir) => unchangedSince(dir, measure));
+}
+
 interface SizeJob {
   path: string;
   root: string;
-  options: { private?: boolean; maxAgeMs?: number; targets?: () => string[] };
+  options: {
+    private?: boolean;
+    maxAgeMs?: number;
+    valid?: (measure: DiskMeasure) => boolean;
+    targets?: () => string[];
+  };
 }
 
 /**
  * The size-cache entries of `roots` that are missing or stale: dependency trees follow their install and clone-group
  * validity rule, or with `assumeCloneGroups` take every recorded clone group as unchanged, which reads no sibling
- * worktree; the rest is stale after an hour. A worktree with a project-local .pnpm-store or a linked ios is one
+ * worktree; the rest is stale after an hour, or once the worktree root or a build output folder changed after its walk. A worktree with a project-local .pnpm-store or a linked ios is one
  * whole entry.
  */
 function dueSizeJobs(roots: readonly string[], { assumeCloneGroups = false } = {}): SizeJob[] {
   return roots
     .flatMap((root) =>
       wholeWalk(root)
-        ? [{ path: root, root, options: MEASURE_OPTIONS }]
+        ? [{ path: root, root, options: { ...MEASURE_OPTIONS, valid: buildOutputsUnchanged(root) } }]
         : [
             ...dependencies(root).map((path) => ({ path, root, options: {} })),
-            { path: restKey(root), root, options: { ...MEASURE_OPTIONS, targets: () => restTargets(root) } },
+            {
+              path: restKey(root),
+              root,
+              options: { ...MEASURE_OPTIONS, valid: buildOutputsUnchanged(root), targets: () => restTargets(root) },
+            },
           ],
     )
     .filter(

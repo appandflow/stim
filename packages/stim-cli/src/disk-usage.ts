@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -166,6 +166,18 @@ export function trustedMeasure(path: string, signature?: string): DiskMeasure | 
 /** What deleting the dependency tree at `path` would free: its private bytes, or null when they are not known. */
 export function knownPrivateBytes(path: string): number | null {
   return trustedMeasure(path)?.privateBytes ?? null;
+}
+
+/**
+ * Whether nothing was added to or removed from the directory `dir` since `measure` was taken: its mtime is not newer.
+ * A directory that cannot be read counts as changed.
+ */
+export function unchangedSince(dir: string, measure: DiskMeasure): boolean {
+  try {
+    return statSync(dir).mtimeMs <= Date.parse(measure.measuredAt);
+  } catch {
+    return false;
+  }
 }
 
 /** A fresh trusted measurement, requiring a supplied matching clone-group stamp for dependencies past six hours. */

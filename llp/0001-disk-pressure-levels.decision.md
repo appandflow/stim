@@ -1344,9 +1344,16 @@ requires a complete cached measurement under 6 hours old for every existing
 entry and a total at or under the nonzero cap, decided once before the scan's
 walks; otherwise the whole category is measured fresh. Uncapped
 categories and a cap of zero use the age limit alone. Cargo targets reuse sizes
-at or under their cap for 6 hours; over-cap targets are measured fresh. Growth
-makes these sizes stale low, delaying a trim safely; fresh over-cap totals avoid
-stale high sizes trimming more after removals. The folders a Cargo trim will
+at or under their cap for 6 hours while the `target/` directory's mtime is not
+newer than the measurement; over-cap targets, and a target that gained or lost
+a direct entry since (a trim that emptied it, a build that recreated a
+profile), are measured fresh. Growth inside an existing profile moves no mtime
+and makes these sizes stale low, delaying a trim safely; fresh over-cap totals avoid
+stale high sizes trimming more after removals. The mtime check keeps
+"Where the disk goes" and the rung 3 order from showing a target Stim already
+emptied at its old size, while the same report's cleanup actions, which apply
+the same check (`unchangedSince`), measure it at a few kilobytes. The mtime
+check was chosen by the implementer of #7444, not by the maintainer. The folders a Cargo trim will
 remove still get fresh walks, since stale low there could delete more. Other
 Stim homes and private machine-cache report folders reuse sizes for 1 hour;
 either stale direction affects display only. An acting `stim gc` plans its
@@ -1408,9 +1415,16 @@ old 6 hour expiry did.
 
 `stim worktree list` sizes a linked worktree as its `node_modules` and
 `ios/Pods` under this rule plus a walk of the rest of the worktree when that is
-over an hour old. Reason: ignored build output in the rest changes by gigabytes
-without moving git or any install signature, so no cheap signal holds it
-longer. A worktree with a project-local `.pnpm-store` is walked whole hourly,
+over an hour old, or sooner once the worktree root, a fixed build output folder
+(`ARTIFACT_DIRS.build`) or a discovered one (a Cargo `target/`, `.cxx`, `.dd`)
+directly under the root has an mtime newer than the walk. Reason: ignored build
+output in the rest changes by gigabytes without moving git or any install
+signature, so no cheap signal holds it longer than the hour, and a build that
+creates or empties a build output folder moves one of those mtimes (#7444).
+Growth inside an existing profile and build output in a nested app (such as
+`apps/<name>/.build`) move none of them and wait for the hour, which keeps the
+check to a few stats per worktree. The mtime check was chosen by the implementer
+of #7444, not by the maintainer. A worktree with a project-local `.pnpm-store` is walked whole hourly,
 because real-size counts a file shared between two measured paths as private in
 neither, and the store shares its files with `node_modules`. So is one whose
 `node_modules`, `ios` or `ios/Pods` is anything but an absent path or a plain

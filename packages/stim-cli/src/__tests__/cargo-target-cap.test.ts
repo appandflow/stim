@@ -176,7 +176,8 @@ describe('the Cargo target cap over a root target/', () => {
     { label: 'over cap', bytes: 1024 ** 3 + 1, hours: 1, fresh: true },
     { label: 'expired', bytes: 100, hours: 6, fresh: true },
     { label: 'partial under cap', bytes: 100, hours: 1, fresh: true, partial: true },
-  ])('Cargo reuse: $label', async ({ bytes, hours, fresh, partial }) => {
+    { label: 'under cap, emptied or rebuilt since', bytes: 100, hours: 1, fresh: true, changed: true },
+  ])('Cargo reuse: $label', async ({ bytes, hours, fresh, partial, changed }) => {
     vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
     const dir = monorepoTarget(main);
     upsertProject(main, {});
@@ -184,6 +185,8 @@ describe('the Cargo target cap over a root target/', () => {
     const file = diskUsageCacheFile(dir);
     mkdirSync(join(file, '..'), { recursive: true });
     const at = Date.now() - hours * 3_600_000;
+    const written = new Date(at + (changed ? 60_000 : -60_000));
+    utimesSync(dir, written, written);
     writeFileSync(
       file,
       JSON.stringify({

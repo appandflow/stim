@@ -14,7 +14,7 @@ import {
   type MaintenanceSize,
   type PressureLevel,
 } from '@stim-cli/core/state';
-import { refreshMeasure } from '../../disk-usage.ts';
+import { refreshMeasure, unchangedSince } from '../../disk-usage.ts';
 import { projectOutputMembers } from '../../integrations/project-outputs.ts';
 import { RESERVE_RELEASED } from '../../disk-reserve.ts';
 import { diskPressure, diskThresholds } from '../../daemon/pressure.ts';
@@ -180,7 +180,7 @@ export async function measureCargoTargets(
       timeoutMs: SIZE_TIMEOUT_MS,
       operation,
       maxAgeMs: 6 * 60 * 60_000,
-      valid: (cached) => cached.bytes <= cap && !readDiskUsagePartial(dir),
+      valid: (cached) => cached.bytes <= cap && !readDiskUsagePartial(dir) && unchangedSince(dir, cached),
       lowPriority,
       knownToExist: true,
     });
