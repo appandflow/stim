@@ -272,9 +272,12 @@ function presentOrStaged(path: string): string[] {
   return [...(existsSync(path) ? [path] : []), ...stagedLeftovers(dirname(path), [basename(path)])];
 }
 
-/** A process of Xcode's build system, an Xcode test run, or the Xcode app. */
+/**
+ * A process of Xcode's build system, an Xcode test run, or the Xcode app. Xcode's `git` and `xcrun` shims run
+ * `xcodebuild -license check` on every call, which `ps` lists as `(xcodebuild)` while it exits; neither counts.
+ */
 export const XCODE_RUNNING: RegExp =
-  /xcodebuild|XCBBuildService|SWBBuildService|swift-frontend|Contents\/MacOS\/Xcode(\s|$)/;
+  /(?<!\()xcodebuild(?! -license check)|XCBBuildService|SWBBuildService|swift-frontend|Contents\/MacOS\/Xcode(\s|$)/;
 
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
 function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): ToolCache[] {

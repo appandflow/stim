@@ -135,7 +135,7 @@ describe('Xcode DerivedData', () => {
 });
 
 describe('Xcode test clones', () => {
-  test('deletes only shut-down clones unused for olderThanDays, through simctl, while no Xcode process runs', async () => {
+  test('deletes only shut-down clones unused for olderThanDays, through simctl, while no Xcode build or test runs', async () => {
     clones = JSON.stringify({
       devices: {
         'com.apple.CoreSimulator.SimRuntime.iOS-27-0': [
@@ -148,7 +148,7 @@ describe('Xcode test clones', () => {
     processes = '42 /usr/bin/xcodebuild test -parallel-testing-enabled YES\n';
     expect((await deleteTestClones({ now: NOW, olderThanDays: 3, operation: operation() })).status).toBe('kept');
 
-    processes = '1 /sbin/launchd\n';
+    processes = '43 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -license check\n44 (xcodebuild)\n';
     expect(await deleteTestClones({ now: NOW, olderThanDays: 3, operation: operation() })).toMatchObject({
       status: 'done',
       bytes: 1000,
