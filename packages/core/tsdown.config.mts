@@ -13,6 +13,7 @@ export default defineConfig({
     'phone-protocol': 'phone-protocol.ts',
     'receive-protocol': 'receive-protocol.ts',
     oversight: 'oversight.ts',
+    cleanup: 'cleanup.ts',
     toolchain: 'toolchain.ts',
     'workspace-link': 'workspace-link.ts',
   },

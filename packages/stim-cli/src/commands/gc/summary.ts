@@ -1,3 +1,4 @@
+import { isSignificantCleanup } from '@stim-cli/core/cleanup';
 import { formatBytes, formatSize } from '../../fs-util.ts';
 import type { LevelRun, LevelRunAction } from '../../stimd/passes/level-run.ts';
 import type { UnmanagedUsage } from './unmanaged.ts';
@@ -66,7 +67,7 @@ export function gcDetailLines(run: LevelRun): string[] {
 
 /**
  * The plain summary: the level, one line of what was or would be removed, per-category totals with the largest items,
- * then every failure and every reason the run could not decide, which a person has to look at.
+ * one line for the housekeeping actions too small to list, then every failure and every reason the run could not decide, which a person has to look at.
  */
 export function formatGcSummary(
   run: LevelRun,
@@ -88,8 +89,11 @@ export function formatGcSummary(
       ? `Removed ${estimate} in ${plural(taken.length, 'action')}; kept ${kept.length}; ${failed.length} failed.`
       : `Dry run: would take ${plural(taken.length, 'action')}, ${estimate} where measured; ${kept.length} kept. Nothing was deleted.`,
   );
+  const significant = taken.filter((action) =>
+    isSignificantCleanup(action.partial ? null : action.bytes, action.kind === 'remove-worktree'),
+  );
   const groups = new Map<string, LevelRunAction[]>();
-  for (const action of taken) groups.set(categoryOf(action), [...(groups.get(categoryOf(action)) ?? []), action]);
+  for (const action of significant) groups.set(categoryOf(action), [...(groups.get(categoryOf(action)) ?? []), action]);
   for (const [category, actions] of [...groups].toSorted(
     (a, b) => b[1].reduce((s, x) => s + x.bytes, 0) - a[1].reduce((s, x) => s + x.bytes, 0),
   )) {
@@ -103,6 +107,11 @@ export function formatGcSummary(
       lines.push(`    ${action.bytes || action.partial ? `${formatSize(action)}  ` : ''}${action.target}`);
     if (actions.length > largest.length) lines.push(`    and ${actions.length - largest.length} more`);
   }
+  const housekeeping = taken.length - significant.length;
+  if (housekeeping)
+    lines.push(
+      `  ${plural(housekeeping, 'housekeeping item')}, ${formatBytes(bytes - significant.reduce((sum, action) => sum + action.bytes, 0))}, listed in the full detail`,
+    );
   if (run.discovered.length) {
     lines.push(`Discovered checkouts no stim command ran in (${run.discovered.length}), treated as workspaces:`);
     for (const checkout of run.discovered.slice(0, LARGEST_SHOWN * 4)) {

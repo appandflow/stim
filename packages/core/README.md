@@ -35,6 +35,11 @@ Build core before typechecking, testing or bundling the phone app.
 Its `wakeAt` includes physical-device lease expiry and unattended EAS-session age;
 callers retain their clock and quiet-hours reevaluation.
 
+`@stim-cli/core/cleanup` holds the rule the `stim gc` summary, Stim Desktop and
+the phone share for which cleanup rows and worktrees are listed on their own and
+which fold into one housekeeping row. Desktop's `CleanupRule.swift` is generated
+from it.
+
 The npm scope remains `@stim-cli` until the `@stim` scope is available.
 
 `@stim-cli/core/protocol` defines the server's wire contracts. The

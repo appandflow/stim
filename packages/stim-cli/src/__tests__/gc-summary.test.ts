@@ -58,3 +58,36 @@ test('a dry run lists the idle stage of the next daemon tick apart from what sti
   expect(lines).toContain('The next daemon tick, not stim gc, stops 1 idle workspace:');
   expect(lines).toContain('  /project');
 });
+
+test('the summary lists worktree removals and actions of 1 MB or more, and folds the rest into one housekeeping line', () => {
+  const action = (kind: string, target: string, bytes: number) => ({
+    rung: null,
+    kind,
+    target,
+    outcome: 'would' as const,
+    bytes,
+    reason: '',
+    detail: '',
+  });
+  const run: LevelRun = {
+    pressure: { level: 'normal', disk: 'normal', memory: 'normal', reasons: [], memoryWarningSince: null },
+    level: 'normal',
+    actions: [
+      action('clear-outputs', '/big', 1_000_000),
+      action('remove-worktree', '/merged', 0),
+      action('clear-outputs', '/tiny', 999_999),
+      action('forget-stale-records', '/gone', 0),
+    ],
+    blocked: [],
+    discovered: [],
+    outside: [],
+    usage: [],
+    cachePaths: [],
+    sweptCachePaths: [],
+  };
+  const lines = formatGcSummary(run, { act: false, chosen: false, detail: '/report' });
+  expect(lines).toContainEqual(expect.stringMatching(/^Dry run: would take 4 actions, about 2M/));
+  expect(lines.filter((line) => line.startsWith('    '))).toEqual(['    977K  /big', '    /merged']);
+  expect(lines).toContain('  2 housekeeping items, 977K, listed in the full detail');
+  expect(gcDetailLines(run).filter((line) => line.startsWith('would'))).toHaveLength(4);
+});
