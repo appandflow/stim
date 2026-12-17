@@ -481,7 +481,9 @@ async function homePasses(
       memory: before.memory,
       volumes,
       // @ref LLP 0001#a-ladder-pass-that-frees-nothing-waits -- an action that freed no bytes is no progress
-      freed: ladderActions.some((action) => action.outcome === 'done' && action.bytes > 0),
+      freed: ladderActions.some(
+        (action) => (action.outcome === 'done' || action.outcome === 'failed') && action.bytes > 0,
+      ),
       durationMs: endedAt - started,
       endedAt,
     };

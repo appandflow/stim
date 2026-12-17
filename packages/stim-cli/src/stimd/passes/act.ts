@@ -246,7 +246,10 @@ async function emptyCache(action: MaintenanceAction, context: ActContext): Promi
     return sample;
   });
   const outcome = outcomeOf(results, action.bytes);
-  if (context.critical && outcome.status === 'done') outcome.bytes = await cacheBytesFreed(dir, before, signal);
+  if (context.critical && outcome.status !== 'kept') {
+    outcome.bytes = await cacheBytesFreed(dir, before, signal);
+    if (outcome.status === 'failed' && outcome.bytes > 0) outcome.partial = true;
+  }
   return outcome;
 }
 

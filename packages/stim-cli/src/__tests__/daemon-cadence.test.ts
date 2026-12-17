@@ -668,6 +668,34 @@ describe('the disk owner', () => {
     expect(events).toContain('pressure_ladder_failed');
     expect(passes.ladder).toMatchObject({ freed: false });
   });
+
+  test('a disk pass whose only action failed after freeing bytes counts as freeing them', async () => {
+    saveConfig({ version: 2, projects: {}, repos: {} });
+    freeMb = 10 * 1024;
+    vi.spyOn(idlePass, 'runIdlePass').mockResolvedValue([]);
+    vi.spyOn(stages, 'runDormantPass').mockResolvedValue([]);
+
+    const passes = await runHomePasses({
+      act: true,
+      log: () => {},
+      diskPass: async ({ pressure }) => ({
+        pressure,
+        actions: [
+          {
+            rung: 3,
+            kind: 'empty-cache',
+            target: '/cache',
+            outcome: 'failed',
+            bytes: 3 * 1024 ** 2,
+            partial: true,
+            detail: '1 entry could not be removed',
+          },
+        ],
+      }),
+    });
+
+    expect(passes.ladder).toMatchObject({ freed: true });
+  });
 });
 
 describe.skipIf(process.platform === 'win32')(
