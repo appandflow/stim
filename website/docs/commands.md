@@ -679,8 +679,9 @@ Stim does not look into subdirectories. It runs `swift build --build-tests
 --jobs <n>` under a build slot, then `swift test --skip-build` under a test
 slot, adding `--parallel --num-workers <n>` unless a test imports Swift
 Testing, which runs in parallel on its own. Arguments after `--` go to `swift
-test`. To pin the project's own flags, set `test.macos.command`, which runs as
-one command under a test slot:
+test`; build flags such as `-Xswiftc` or `-c` are refused there, because
+`--skip-build` would ignore them. To pin the project's own flags, set
+`test.macos.command`, which runs as one command under a test slot:
 
 ```bash
 stim settings set --scope committed test.macos.command '["swift","test","-Xswiftc","-warnings-as-errors","--no-parallel"]'

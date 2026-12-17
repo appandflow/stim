@@ -190,7 +190,8 @@ while it waits for the other. The build gets `--jobs` from the slot formula;
 the tests get `--parallel --num-workers` only when no file under the package's
 `Tests` directory imports Swift Testing, which runs in parallel on its own, and
 the command sets no XCTest parallelism. Arguments after `--` go to
-`swift test`. `test.macos.command` (workspace and committed scopes, item 5 of
+`swift test`, and build flags among them are refused, because `--skip-build`
+ignores them. `test.macos.command` (workspace and committed scopes, item 5 of
 the decision above) replaces both steps with one argv run from the package
 directory under a test slot; Stim adds the same flags to a `swift test`
 override unless it already sets them, and runs any other program unchanged.

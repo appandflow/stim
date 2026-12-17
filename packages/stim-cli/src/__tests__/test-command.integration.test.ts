@@ -668,6 +668,18 @@ process.exit(process.argv[2] === 'build' ? Number(process.env.SWIFT_BUILD_EXIT ?
     expect(swiftCalls()).toEqual([expect.objectContaining({ argv: expect.arrayContaining(['build']) })]);
     expect(liveSlots()).toEqual([]);
 
+    const buildFlag = await start(['macos', '--', '-Xswiftc', '-warnings-as-errors'], {}, pkg).done;
+    expect(buildFlag.code).not.toBe(0);
+    expect(buildFlag.stderr).toContain('STIM_BAD_ARG');
+    expect(buildFlag.stderr).toContain('test.macos.command');
+    expect(swiftCalls()).toEqual([]);
+
+    writeFileSync(join(pkg, '.stim.json'), JSON.stringify({ test: { macos: { command: [] } } }));
+    const empty = await start(['--list', '--json'], {}, pkg).done;
+    expect(JSON.parse(empty.stdout).kinds).toContainEqual(
+      expect.objectContaining({ kind: 'macos', origin: 'detected' }),
+    );
+
     const command = ['swift', 'test', '-Xswiftc', '-warnings-as-errors', '--no-parallel'];
     writeFileSync(join(pkg, '.stim.json'), JSON.stringify({ test: { macos: { command } } }));
     const pinned = await start(['macos'], { STIM_TEST_WORKERS: '2' }, pkg).done;

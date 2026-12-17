@@ -488,7 +488,8 @@ function planCargoRun(
   };
 }
 
-const SWIFT_TESTING_IMPORT = /^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*import[ \t]+(?:\w+[ \t]+)?Testing\b/m;
+const SWIFT_TESTING_IMPORT =
+  /^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:\w+[ \t]+)?Testing\b/m;
 
 /**
  * Why Stim leaves XCTest serial in the Swift package at `dir`: a `.swift` file under its `Tests` directory imports

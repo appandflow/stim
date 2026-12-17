@@ -172,6 +172,7 @@ async function runCommand(
   cwd: string,
   env: NodeJS.ProcessEnv,
   group: boolean,
+  slotName = 'test slot',
 ): Promise<{ code: number | null; signal: NodeJS.Signals | null; survivors: boolean }> {
   const state = operationState(context);
   state.handled = true;
@@ -258,7 +259,7 @@ async function runCommand(
     if (!gone)
       note(
         context,
-        `processes the test command started still run in its process group ${pid}; the test slot stays held until they exit`,
+        `processes the test command started still run in its process group ${pid}; the ${slotName} stays held until they exit`,
       );
     settleGroup(gone);
     return { ...exit, survivors: !gone };
@@ -316,13 +317,13 @@ async function macosCommandSetting(context: StimContext): Promise<string[] | nul
     signal: context.signal,
   });
   const value = settingValueAt(settings, 'test.macos.command');
-  if (value === undefined) return null;
+  if (value === undefined || (Array.isArray(value) && value.length === 0)) return null;
   if (Array.isArray(value) && value.every((arg) => typeof arg === 'string') && value[0]?.trim()) return value;
   return {
     refused: refusal(
       context,
       'STIM_BAD_ARG',
-      'test.macos.command must be a non-empty array of strings whose first entry is the program to run.',
+      'test.macos.command must be an array of strings whose first entry is the program to run.',
       'stim settings unset test.macos.command',
     ),
   };
@@ -342,6 +343,8 @@ function localUnavailability(context: StimContext, run: TestRun): string | null 
 }
 
 type PlannedRun = TestRun | { kind: TestKind; missing: true };
+
+const SWIFT_BUILD_FLAG = /^(?:-X|-c$|--configuration(?:=|$)|--enable-code-coverage$|--sanitize(?:=|$))/;
 
 /**
  * The run that `stim test` asked for: the operands before `--` name kinds, and with no kind named, the words after `--`
@@ -397,6 +400,12 @@ function resolveRuns(
       runs.push({ kind, missing: true });
       continue;
     }
+    const buildFlag = entry.build ? after.find((arg) => SWIFT_BUILD_FLAG.test(arg)) : undefined;
+    if (buildFlag)
+      return refuse(
+        `${buildFlag} after -- reaches only swift test --skip-build, which ignores build flags; stim test ${kind} builds the tests first with ${entry.build?.join(' ')}.`,
+        `Put build flags in test.macos.command, which replaces both steps: stim settings set --scope workspace test.macos.command '${JSON.stringify(['swift', 'test', ...after])}'`,
+      );
     runs.push({
       kind,
       argv: entry.argv,
@@ -685,7 +694,9 @@ async function runResolvedTest(
           context,
           'STIM_BAD_ARG',
           `Cannot run the ${kind} test kind on this host: ${unavailable}.`,
-          'Install the missing toolchain or run on a paired worker with --remote.',
+          kind === 'macos'
+            ? 'Install the missing toolchain.'
+            : 'Install the missing toolchain or run on a paired worker with --remote.',
         ),
       };
     }
@@ -713,7 +724,7 @@ async function runResolvedTest(
         return { status: 'ran', exit: 1 };
       }
       note(context, `building the tests under the build slot: ${buildArgv.join(' ')}`);
-      const built = await runCommand(context, buildArgv, dir, effectiveEnv(context), !nested);
+      const built = await runCommand(context, buildArgv, dir, effectiveEnv(context), !nested, 'build slot');
       retainBuild = built.survivors;
       releaseBuildSlot(buildSlot, retainBuild);
       buildSlot = undefined;

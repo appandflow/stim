@@ -232,6 +232,12 @@ test.each([
     expected: ['swift', 'test', '--jobs', '3'],
   },
   {
+    name: 'an import with an access level counts as a Swift Testing import',
+    imports: 'internal import Testing',
+    argv: ['swift', 'test', '--skip-build'],
+    expected: ['swift', 'test', '--skip-build'],
+  },
+  {
     name: 'a command that sets jobs and parallelism runs unchanged',
     imports: 'import XCTest',
     argv: ['swift', 'test', '-Xswiftc', '-warnings-as-errors', '-j', '2', '--no-parallel'],
