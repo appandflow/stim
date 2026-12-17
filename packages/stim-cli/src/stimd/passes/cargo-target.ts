@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { lstat, realpath, stat } from 'node:fs/promises';
+import { lstat, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { StimContext } from '@stim-cli/core';
 import {
+  diskUsageCacheFile,
   loadConfig,
   readGcMark,
   readDiskUsage,
@@ -545,6 +546,7 @@ export async function trimCargoTargetAction(
     if (result.removed.length && freed > 0 && after && firstFree?.pending(after.device))
       firstFree.observed(after.device, Date.now());
   }
+  if (result.removed.length) await rm(diskUsageCacheFile(action.target), { force: true }).catch(() => {});
   const detail = `${result.removed.length ? `removed ${result.removed.join(', ')}` : 'removed nothing'}${result.kept.length ? `; kept ${result.kept.join('; ')}` : ''}${result.reserveReleased ? `; ${RESERVE_RELEASED}` : ''}`;
   return result.removed.length
     ? { status: 'done', bytes: result.bytes, ...(result.partial ? { partial: result.partial } : {}), detail }

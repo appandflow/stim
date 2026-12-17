@@ -1346,8 +1346,9 @@ walks; otherwise the whole category is measured fresh. Uncapped
 categories and a cap of zero use the age limit alone. Cargo targets reuse sizes
 at or under their cap for 6 hours while the `target/` directory's mtime is not
 newer than the measurement; over-cap targets, and a target that gained or lost
-a direct entry since (a trim that emptied it, a build that recreated a
-profile), are measured fresh. Growth inside an existing profile moves no mtime
+a direct entry since (a build that recreated a profile), and a target Stim
+trimmed since are measured fresh. A Stim trim forgets the target's saved size
+because its profile trims keep `.cargo-lock` and move no `target/` mtime. Growth inside an existing profile moves no mtime
 and makes these sizes stale low, delaying a trim safely; fresh over-cap totals avoid
 stale high sizes trimming more after removals. The mtime check keeps
 "Where the disk goes" and the rung 3 order from showing a target Stim already

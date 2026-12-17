@@ -278,6 +278,29 @@ describe('the Cargo target cap over a root target/', () => {
     expect(['release', 'bake/out.bin', 'clients'].filter((path) => !existsSync(join(target, path)))).toEqual([]);
   });
 
+  it('re-measures a Cargo target on the next scan after Stim trims it', async () => {
+    const wt = linked('trimmed', join(base, 'roots'));
+    const target = monorepoTarget(wt);
+    noProcesses();
+    const [action] = (
+      await planCargoTargets({
+        sizes: await measureCargoTargets(Date.now()),
+        settings,
+        pinned: () => false,
+        now: Date.now(),
+      })
+    ).actions;
+    if (!action) throw new Error('no trim was planned');
+    expect(existsSync(diskUsageCacheFile(target))).toBe(true);
+
+    expect(await trimCargoTargetAction(action)).toMatchObject({ status: 'done' });
+
+    const walk = vi.spyOn(privateSize, 'measureTree').mockResolvedValue({ bytes: 50, privateBytes: null });
+    const sizes = await measureCargoTargets(Date.now());
+    expect(sizes.find((size) => size.dir === target)).toMatchObject({ bytes: 50 });
+    expect(walk.mock.calls.filter(([path]) => path === target)).toHaveLength(1);
+  });
+
   it('measures the root target of a registered checkout, and not a discovered worktree outside the managed folders', async () => {
     upsertProject(main, { metroPort: null });
     monorepoTarget(main);
