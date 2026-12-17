@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import { projectPluginAt } from '../integrations/projects.ts';
@@ -35,10 +35,14 @@ vi.mock('../integrations/known-plugins.ts', async (actual) =>
   (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
 
-vi.mock('../workspace/protected-locations.ts', () => ({
-  isProtectedLocation: () => false,
-  isTemporaryLocation: (path: string) => path.split(sep).includes('tmp-scratch'),
-}));
+const locationRoots = vi.hoisted((): { home: string; temps: string[] } => ({ home: '', temps: [] }));
+vi.mock('../workspace/protected-locations.ts', async (original) => {
+  const real = await original<typeof import('../workspace/protected-locations.ts')>();
+  return {
+    isProtectedLocation: () => false,
+    isHomeLocation: (path: string) => real.isHomeLocation(path, locationRoots),
+  };
+});
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -366,8 +370,11 @@ describe('discoverCheckouts', () => {
     expect((await discoverCheckouts(config, [])).map(({ path }) => path)).toEqual([join(roots, 'app')]);
   });
 
-  it('finds nothing a known repository leads to by default, and its linked worktrees, reduce only outside the managed folders, and recognised neighbours with maintenance.autoDiscover on', async () => {
+  it('finds nothing a known repository leads to by default, and its linked worktrees, reduce only outside the managed folders but inside the home directory, and recognised neighbours with maintenance.autoDiscover on', async () => {
     vi.stubEnv('STIM_HOME', '');
+    const away = realpathSync(mkdtempSync(join(tmpdir(), 'stim-discovery-away-')));
+    onTestFinished(() => rmSync(away, { recursive: true, force: true }));
+    Object.assign(locationRoots, { home: base, temps: [join(base, 'tmp-scratch')] });
     const repo = join(base, 'dev', 'repo');
     app(repo);
     git(repo, 'init', '-q', '-b', 'main');
@@ -380,6 +387,8 @@ describe('discoverCheckouts', () => {
     git(repo, 'worktree', 'add', '-q', '-b', 'feature', linked);
     git(repo, 'worktree', 'add', '-q', '--detach', elsewhere);
     git(repo, 'worktree', 'add', '-q', '--detach', scratch);
+    const shared = join(away, 'pin');
+    git(repo, 'worktree', 'add', '-q', '--detach', shared);
     app(join(base, 'dev', 'neighbour'));
     mkdirSync(join(base, 'dev', 'notes'));
     const off: Config = { projects: { [repo]: {} }, repos: {} };
@@ -393,7 +402,12 @@ describe('discoverCheckouts', () => {
       [join(base, 'dev', 'neighbour'), 'sibling', undefined],
       [elsewhere, 'worktree', true],
     ]);
-    expect((await discoveredOutside(config, [repo])).map(({ path }) => path)).toEqual([scratch]);
+    expect((await discoveredOutside(config, [repo])).map(({ path }) => path).toSorted()).toEqual(
+      [scratch, shared].toSorted(),
+    );
+    expect(
+      (await targetedCheckouts(config, [repo], [elsewhere, shared])).map(({ path, reduceOnly }) => [path, reduceOnly]),
+    ).toEqual([[elsewhere, true]]);
   });
 
   it('authorizes only requested automatic siblings and real nested worktrees without listing their parent folders', async () => {

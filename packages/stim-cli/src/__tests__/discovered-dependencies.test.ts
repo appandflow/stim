@@ -22,7 +22,7 @@ vi.mock('../workspace/protected-locations.ts', async (original) => {
   return {
     ...real,
     isProtectedLocation: (path: string) => real.isProtectedLocation(path, { home: homedir(), temps: [] }),
-    isTemporaryLocation: (path: string) => real.isTemporaryLocation(path, { home: homedir(), temps: [] }),
+    isHomeLocation: (path: string) => real.isHomeLocation(path, { home: homedir(), temps: [] }),
   };
 });
 

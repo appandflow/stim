@@ -10,7 +10,7 @@ import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { holdsMarkers } from '../project-plugin.ts';
 import { answered } from './bounded-read.ts';
 import { inPrivacyProtectedFolder } from './git-summary.ts';
-import { isProtectedLocation, isTemporaryLocation } from './protected-locations.ts';
+import { isHomeLocation, isProtectedLocation } from './protected-locations.ts';
 import { absent, scanEntryValid, scanSkipper } from './scan-rules.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from './worktree.ts';
 
@@ -729,8 +729,8 @@ async function computeDiscovered(
       const path = await canonicalOf(entry.path);
       if (path === canonicalMain) continue;
       if (inScope(path)) worktrees.push({ path, from: main, ...kind });
-      // @ref LLP 0004#a-linked-worktree-in-another-tools-folder-is-reduced -- reduce only, never under the temporary directory
-      else if (!node && automatic && !isTemporaryLocation(path)) worktrees.push({ path, from: main, reduceOnly: true });
+      // @ref LLP 0004#a-linked-worktree-in-another-tools-folder-is-reduced -- reduce only, inside the home directory only
+      else if (!node && automatic && isHomeLocation(path)) worktrees.push({ path, from: main, reduceOnly: true });
       else if (!node) outside.push({ path, from: main });
     }
   }
@@ -818,7 +818,13 @@ export async function unmanagedScanFinds(
     : untrackedBefore
       ? untrackedBefore.filter((path) => !managed.has(path) && !knownRoots.some((root) => touches(path, root)))
       : (await computeDiscovered(config, known, operation, true)).found
-          .filter((checkout) => !checkout.node && !managed.has(checkout.path))
+          // @ref LLP 0004#a-linked-worktree-in-another-tools-folder-is-reduced -- never offered to maintenance.managedFolders
+          .filter(
+            (checkout) =>
+              !checkout.node &&
+              !managed.has(checkout.path) &&
+              !(checkout.reduceOnly && !knownRoots.some((root) => touches(checkout.path, root))),
+          )
           .map(({ path }) => path);
   const home = canonicalPath(homedir());
   const roots = canonicalDiscoverRoots(config, operation.env);

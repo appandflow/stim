@@ -1281,12 +1281,13 @@ rebuilds (export_credentials.cfg, the keystore secrets, and editor state stay), 
 usual rules; of a plain Node checkout (git, a root package.json) only its
 finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree gets the full
 rules only inside its repository's main checkout folder, a folder holding a
-known project, or a maintenance.managedFolders folder; any other (such as one
-in ~/.codex/worktrees) is reduce only: cleaned, never removed. Nothing under the
-system temporary directory, and nothing else in a dot-folder directly inside the
-home directory, is ever touched, except inside a maintenance.managedFolders
-folder, which is always considered; stim gc --dry-run lists a worktree under the
-temporary directory as outside the folders Stim manages.
+known project, or a maintenance.managedFolders folder; another one in the home
+directory and volume (~/.codex/worktrees) is cleaned, never removed, unless its
+repository is plain Node. Nothing under the system temporary directory, and
+nothing else in a dot-folder directly inside the home directory, is ever
+touched, except inside a maintenance.managedFolders folder, which is always
+considered; stim gc --dry-run lists the rest as outside the folders Stim
+manages.
 A worktree nested in a registered root is left to that workspace. The home
 directory and / are never a folder that holds known projects. A scoped
 STIM_HOME discovers only from its own maintenance.managedFolders, whatever
