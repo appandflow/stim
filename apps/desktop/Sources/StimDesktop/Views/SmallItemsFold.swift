@@ -1,16 +1,15 @@
 import StimKit
 import SwiftUI
 
-/// One row that stands for the rows under `CleanupRule.significantBytes`, such as "12 housekeeping items", and
-/// lists them below itself when expanded.
-struct SmallItemsFold<Content: View>: View {
+/// One row that stands for the rows under `CleanupRule.significantBytes`, such as "12 housekeeping items". The
+/// list shows those rows after it when expanded.
+struct SmallItemsFold: View {
   var title: String
   var bytes: Int64
   @Binding var expanded: Bool
   /// Leaves room for the row menu column of the worktree table.
   var menuColumn = false
   var indent: CGFloat = 0
-  @ViewBuilder var content: Content
 
   var body: some View {
     Button {
@@ -39,6 +38,5 @@ struct SmallItemsFold<Content: View>: View {
     }
     .buttonStyle(.hoverRow(radius: 0))
     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-    if expanded { content }
   }
 }
