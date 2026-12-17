@@ -1262,9 +1262,8 @@ and worktrees outside roots apply only with it on. The
 node_modules and Pods of a main checkout only automatic discovery found stay
 while the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
-finished worktree removal do not wait for it. The setting never affects
-registered workspaces, maintenance.managedFolders checkouts or linked
-worktrees, whose dependencies follow idle.dormantDays. A child counts only when Stim's project detection recognises it as
+finished worktree removal do not wait for it. It never affects registered
+workspaces, maintenance.managedFolders checkouts or linked worktrees. A child counts only when Stim's project detection recognises it as
 a project it handles, or it matches the godot, exact or nitro-ui plugin
 (installed or not), itself or through a direct child of its apps, examples or
 packages folder; a folder only a plugin manifest recognises gets no build
@@ -1352,8 +1351,7 @@ node_modules and Pods go too: a linked worktree's after idle.dormantDays (defaul
 never), by the same evidence, even where no stim command ever ran. For a main
 checkout maintenance.managedFolders does not reach, their going needs
 maintenance.cleanAutoDiscoveredDependencies. A linked worktree inside a
-registered checkout's folder (such as .worktrees/<name>) is reduced the same
-way but never removed by gc (kept as not-registered). A
+registered checkout is reduced the same way but never removed (not-registered). A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
