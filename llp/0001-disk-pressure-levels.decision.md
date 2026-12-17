@@ -244,7 +244,9 @@ devices), rung 3 (Stim's shared caches, then the Cargo trims), rung 1 (the
 build outputs of stopped workspaces), then rungs 4, 6, 8, 9 and 10. The rung
 numbers name the steps and do not change. Rungs 5 and 7 are retired and not
 reused. Each rung measures again before it starts and the ladder
-stops once no volume is under pressure.
+stops once no volume is under pressure. When that measurement finds the disk
+critical after a rung ran below critical, the pass starts again once from its
+first rung, so rungs 2, 3 and 1 run at critical before rungs 4 to 10.
 
 Rung 3 runs its Cargo trims even when its shared caches failed (a lock that did
 not answer, a full disk), recording that failure as a failed action. It trims
@@ -287,6 +289,12 @@ or already tried target goes after the sized ones, and the sizes persist in the
 disk-usage cache rather than in the scan's list, so stale sizes never drive a
 cap trim. The per-target volume check, the Cargo step's isolation from cache
 failures and the persisted sizes followed the first review of #6029.
+
+Chosen by the implementer of #7393, not the maintainer: the restart on a rise
+to critical, at most once per pass. On 2026-12-16 the disk reached critical
+after rung 1 of a pass that started at high; rungs 9 and 10 then ran for 528 s
+and freed nothing, and the disk filled before the next pass trimmed 11 GB of
+Cargo data at critical.
 
 A summary table lives in `website/docs/maintenance.md` and the full one in
 `stim guide cleanup`; this document records why the levels are shaped this

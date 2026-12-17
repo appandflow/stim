@@ -1353,12 +1353,18 @@ export async function runLadder(
   if (pressure.level === 'normal' && !input.target) return { actions, pressure };
   let current = pressure;
   let freedSinceMeasured = false;
-  for (const { rung, relieves: rungRelieves } of rungsFrom(input.fromRung).filter(
+  let ranBelowCritical = false;
+  let restarted = false;
+  const rungs = rungsFrom(input.fromRung).filter(
     (entry) =>
       entry.rung <= (input.lastRung ?? LAST_RUNG) &&
       // @ref LLP 0001#predictive-disk-cleanup -- a forecast runs no dormant stage
       !(input.target && entry.rung === 4),
-  )) {
+  );
+  for (let index = 0; index < rungs.length; index++) {
+    const entry = rungs[index];
+    if (!entry) break;
+    const { rung, relieves: rungRelieves } = entry;
     const relieves = input.only ? rungRelieves.filter((cause) => cause === input.only) : rungRelieves;
     if (!relieves.length) continue;
     current = await input.remeasure();
@@ -1370,7 +1376,14 @@ export async function runLadder(
       ? { level: 'high' as const, causes: ['disk' as const] }
       : rungDecision(current, relieves);
     if (decision === 'stop') break;
+    // @ref LLP 0001#the-ladder-runs-by-yield -- a rise to critical mid-pass restarts the pass once
+    if (!input.target && !restarted && ranBelowCritical && current.disk === 'critical') {
+      restarted = true;
+      index = -1;
+      continue;
+    }
     if (decision === 'skip') continue;
+    if (current.disk !== 'critical') ranBelowCritical = true;
     const stillShort = async () => {
       current = await input.remeasure();
       if (input.target) {
