@@ -4,7 +4,7 @@ import StimStores
 import SwiftUI
 
 struct MachineView: View {
-  private enum MachineTab: String, CaseIterable {
+  enum MachineTab: String, CaseIterable {
     case overview = "Overview"
     case builds = "Builds"
     case storage = "Storage"
@@ -21,14 +21,14 @@ struct MachineView: View {
   @Environment(\.openSettings) private var openSettings
   @AppStorage("settingsTab") private var settingsTab = "app"
   @State private var selectedMachine: String?
-  @State private var selectedTab: MachineTab = .overview
+  @State var selectedTab: MachineTab = .overview
   @State private var selectedPairing: String?
   @State private var hosted = HostedSessionsModel()
   @ObservedObject private var pairedSessions = PairedServerSessions.shared
   @State private var selection: Set<FreeAction>?
   @State private var confirming: (commands: [StimCommand], items: [String])?
   @State private var removing: WorkspaceStorage?
-  @State private var expanded: Set<String> = []
+  @State var expanded: Set<String> = []
   @State private var width: CGFloat = 1000
   @State private var reportCache = StorageReportCache()
 
