@@ -1448,6 +1448,26 @@ than an unknown size. The JSON field names (`partial` on a worktree and a kept
 group, `realPartial`, `removePartial` and `keptPartial` on a summary) were
 chosen by the implementer of #6415, after `freedPartial`.
 
+The listing totals a saved size past those rules as it totals a fresh one. The
+row prints the size's age, and the summary line counts such sizes and gives the
+oldest one's age, with a pointer to `--refresh`. `--refresh` walks them in the
+foreground before printing, through the detached job's code, walk claim and
+two-minute budget. A size it cannot finish, because the budget ran out or
+another process holds the claim, keeps its age as without the flag. Reason: a
+total that mixes old sizes reads as current; naming the old ones keeps the
+total and the cost of the listing unchanged, and the flag lets a caller who
+needs current numbers wait for them ([#7464](https://github.com/appandflow/stim/issues/7464)).
+
+Maintainer decision: "Ya maybe can just mention the age of old ones", 2026-12-17 (#7464).
+
+Maintainer decision: "maybe a flag to refresh sizes?", 2026-12-17 (#7464).
+
+A size counts as old when its worktree has a part these rules would walk again,
+not when its oldest part is over an hour old: a `node_modules` size can stay
+valid for a day, so that age alone would count rows `--refresh` cannot change.
+That reading and the JSON field names (`stale` on a worktree, `stale` and
+`oldestStaleMeasuredAt` on a summary) were chosen by the implementer of #7464.
+
 ## No step samples a tree for hard links
 
 No step samples a `node_modules` or Pods tree whose private size is unknown

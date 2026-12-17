@@ -9,7 +9,8 @@ stim worktree list shows linked worktrees, real and apparent sizes, idle age,
 old/large marks and cleanup verdicts. --all uses saved maintenance observations
 across repositories. Both only report and never delete. --json prints one payload
 (guide facts payloads). It prints saved sizes, then measures missing or stale
-ones. node_modules and Pods sizes last until
+ones; --refresh measures them first. The summary counts stale sizes and the
+oldest one's age. node_modules and Pods sizes last until
 their install or clone group changes (a day at most); the rest is walked
 hourly or once target/ or .build changes, a worktree with a local .pnpm-store
 or linked ios whole.
