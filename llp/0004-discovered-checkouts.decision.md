@@ -187,7 +187,11 @@ cleanup never touched (#7429).
 The linked-worktree exception comes from #7429 (2026-12-17), which states the
 cleanup rule as "protect source and unpushed work; the worst case for
 regenerable files is a rebuild". That line is the issue's text, posted from the
-maintainer's account; it is not quoted from a separate maintainer comment.
+maintainer's account. The maintainer approved the work in a comment on the
+issue:
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes disk space that should be reclaimable", 2026-12-17
+([comment](https://github.com/appandflow/stim/issues/7429#issuecomment-7820554145)).
 
 Maintainer decision: "Check goes but auto discovery checkout never delete their regeneratanle folders unless a new setting is on, discover roots since it is an explicit can be deleted too
 Lets just try to avoid surprises", 2026-11-28
@@ -362,8 +366,9 @@ normal), since a retry would hit the same limit.
 
 Every source (main) checkout, registered or discovered (siblings and
 `maintenance.managedFolders` children), follows the existing dormant rule and
-loses `node_modules` and Pods after `idle.sourceDormantDays` (7), a linked
-worktree's after `idle.dormantDays` (1) (`daemon/dependencies.ts`
+loses `node_modules` and Pods after `idle.sourceDormantDays` (7), or sooner
+at critical pressure when a tree is large (LLP 0001, Only critical takes linked
+worktree dependencies), a linked worktree's after `idle.dormantDays` (1) (`daemon/dependencies.ts`
 `takeIdleDependencies`, over `idleStageCandidates`' discovered list), as
 "Dependencies of auto-found checkouts stay unless turned on" allows.
 

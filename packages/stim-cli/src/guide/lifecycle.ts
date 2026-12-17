@@ -2682,8 +2682,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        (dormant for idle.dormantDays first, then idle for 2 minutes), when a
        safe dependency mark, refreshed by the rung when it runs, and measured
        private size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
-       in each tier, only while the volume is still critical. High and the
-       main checkout are excluded. Freed bytes are the gain on that volume.
+       in each tier, only while the volume is still critical. Then, last,
+       the same trees of main checkouts idle 2 minutes, unless
+       idle.sourceDormantDays is 0. High never runs it. Freed bytes are the
+       gain on that volume.
 
   A level raised only by memory runs only what frees memory: rung 0, the
   idle stage of rung 1, which shuts devices down, and the Gradle daemons and watchman of

@@ -53,7 +53,8 @@ import * as gcDevices from '../commands/gc/devices.ts';
 import { recordGcResult } from '../commands/gc/results.ts';
 import { collectOwnedDeviceActivityAsync, type OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import * as gcIdle from '../commands/gc/idle.ts';
-import { REAL_BYTES_THRESHOLD, runDormantDependencies } from '../daemon/dependencies.ts';
+import { REAL_BYTES_THRESHOLD, runDormantDependencies, SOURCE_RESTORE } from '../daemon/dependencies.ts';
+import { recordWarmedFrom } from '../workspace/source-dependencies.ts';
 import { normalDependencySelection } from '../daemon/normal-dependency-marks.ts';
 import { runIdlePass } from '../daemon/idle.ts';
 import { runLadder } from '../daemon/ladder.ts';
@@ -4064,6 +4065,12 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     });
   }
 
+  function setIdle(idle: { dormantDays: number; sourceDormantDays: number }) {
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    saveConfig({ ...config, idle });
+  }
+
   const mark = () =>
     runDormantDependencies({
       config: loadConfig(),
@@ -4355,8 +4362,9 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     await mark();
 
     const collect = vi.spyOn(artifactPasses, 'collectArtifactsAsync');
+    const linkedInventories = () => collect.mock.calls.filter(([, options]) => !options.source).length;
     const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
-    expect(collect).toHaveBeenCalledTimes(1);
+    expect(linkedInventories()).toBe(1);
     expect(dry.actions).toEqual([
       expect.objectContaining({ rung: 10, target: dormantLarge, outcome: 'would', bytes: 3 * GIB }),
       expect.objectContaining({ rung: 10, target: dormantSmall, outcome: 'would', bytes: 2 * GIB }),
@@ -4367,7 +4375,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     log.mockClear();
     collect.mockClear();
     const { actions } = await run('critical');
-    expect(collect).toHaveBeenCalledTimes(1);
+    expect(linkedInventories()).toBe(1);
     expect(actions).toEqual([
       expect.objectContaining({
         rung: 10,
@@ -4422,6 +4430,43 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(idle)).toBe(true);
   });
 
+  test('takes an idle main checkout tree last, before idle.sourceDormantDays, and only once linked trees did not clear critical', async () => {
+    setIdle({ dormantDays: 1, sourceDormantDays: 7 });
+    const linked = tree('linked', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    await mark();
+
+    const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
+    expect(dry.actions).toEqual([
+      expect.objectContaining({ rung: 10, target: linked, outcome: 'would' }),
+      expect.objectContaining({ rung: 10, target: source, outcome: 'would', bytes: 4 * GIB }),
+    ]);
+
+    const disk = vi.mocked(daemonMeasure.measureDisk);
+    disk.mockImplementation(async () => [
+      { volume: '/', device: statSync(projects).dev, freeMb: existsSync(linked) ? 1024 : 25 * 1024 },
+    ]);
+    expect((await run('critical')).actions).toEqual([expect.objectContaining({ target: linked, outcome: 'done' })]);
+    expect(existsSync(source)).toBe(true);
+
+    disk.mockResolvedValue([{ volume: '/', device: statSync(projects).dev, freeMb: 1024 }]);
+    expect((await run('critical')).actions).toEqual([
+      expect.objectContaining({ rung: 10, target: source, outcome: 'done', restore: SOURCE_RESTORE }),
+    ]);
+    expect(existsSync(source)).toBe(false);
+  });
+
+  test.each([
+    ['idle.sourceDormantDays is 0', () => setIdle({ dormantDays: 1, sourceDormantDays: 0 })],
+    ['a worktree warm copied from it a minute ago', () => recordWarmedFrom(main, new Date(Date.now() - MINUTE_MS))],
+  ])('keeps a main checkout tree at critical when %s', async (_, setup) => {
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    setup();
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(source)).toBe(true);
+  });
+
   test('when the claim recheck keeps a dormant tree, it is not retried and an idle tree is still taken', async () => {
     const dormant = tree('dormant', 3 * GIB, 'node_modules', 3 * GIB, 2 * DAY_MS);
     const dormantRoot = join(projects, 'dormant');
@@ -4457,12 +4502,13 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(idle)).toBe(false);
   });
 
-  test('keeps idle worktrees that are in use, under the pressure idle threshold, or the main checkout', async () => {
+  test('keeps idle worktrees that are in use or under the pressure idle threshold', async () => {
     const idleOk = tree('idle-ok', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const tooRecent = tree('too-recent', 2 * GIB, 'node_modules', 2 * GIB, MINUTE_MS);
     const claimed = tree('claimed', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const running = tree('running', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const mainModules = tree('main', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    setIdle({ dormantDays: 1, sourceDormantDays: 0 });
     await mark();
     const claim = tryAcquireClaim({
       root: workspaceNativeRunClaim(join(projects, 'claimed')),
@@ -4722,6 +4768,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
   });
 
   test('keeps old private measurements only while the clone group is unchanged and the measurement is under a day old', async () => {
+    setIdle({ dormantDays: 1, sourceDormantDays: 0 });
     const modules = tree('old', 2 * GIB);
     const sibling = tree('main', 2 * GIB);
     await mark();

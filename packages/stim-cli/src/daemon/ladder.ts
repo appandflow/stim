@@ -66,7 +66,12 @@ import {
 } from '../stimd/passes/unowned.ts';
 import { surveyToolchains } from '../stimd/passes/toolchains.ts';
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
-import { planCriticalDependencies } from './dependencies.ts';
+import {
+  clearSourceDependencies,
+  planCriticalDependencies,
+  planCriticalSourceDependencies,
+  SOURCE_RESTORE,
+} from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
 import { checkoutOwnerOf } from '../workspace/checkout-role.ts';
@@ -78,6 +83,7 @@ import {
   dormantCandidates,
   notIdleReason,
   sourceCheckoutIdle,
+  sourceDormantAfterMs,
   stoppedOutputCandidates,
   stoppedOutputs,
 } from './stages.ts';
@@ -1376,6 +1382,63 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
       },
       reason,
     );
+  }
+  await criticalSourceDependencies(context, minBytes, onShortPath, between, stillCritical);
+}
+
+/** Rung 10's last tier: the trees of idle source checkouts, one checkout at a time, largest first. */
+async function criticalSourceDependencies(
+  context: RungContext,
+  minBytes: number,
+  onShortPath: (path: string) => boolean,
+  between: () => Promise<void>,
+  stillCritical: () => Promise<boolean>,
+): Promise<void> {
+  const { act, config, operation, protectedRoot = '' } = context;
+  const sourceMs = sourceDormantAfterMs(config, operation?.env);
+  if (sourceMs <= 0 || !(await stillCritical())) return;
+  const idleMs = Math.min(PRESSURE_IDLE_MS, sourceMs);
+  const groups = new Map<string, Awaited<ReturnType<typeof planCriticalSourceDependencies>>>();
+  for (const entry of await planCriticalSourceDependencies(context, idleMs, minBytes, onShortPath, between)) {
+    const checkout = entry.dependency.candidate.worktree;
+    groups.set(checkout, [...(groups.get(checkout) ?? []), entry]);
+  }
+  const worktrees = act && groups.size ? await artifactWorktreesFor(operation) : [];
+  for (const group of groups.values()) {
+    await between();
+    if (!(await stillCritical())) return;
+    const trees = group.filter(({ dependency }) => onShortPath(dependency.candidate.path));
+    if (!trees.length) continue;
+    const results = act
+      ? await clearSourceDependencies(
+          trees.map(({ dependency }) => dependency),
+          idleMs,
+          protectedRoot,
+          worktrees,
+          operation,
+        )
+      : trees.map(({ privateBytes }) => ({
+          status: 'would' as const,
+          bytes: privateBytes,
+          detail: 'estimated from measured private bytes',
+        }));
+    trees.forEach(({ dependency, privateBytes }, index) => {
+      const result = results[index] ?? { status: 'kept' as const, bytes: 0, detail: 'it was not processed' };
+      recordAction(
+        context,
+        {
+          rung: 10,
+          kind: 'delete-dependencies',
+          target: dependency.candidate.path,
+          workspace: dependency.workspace,
+          outcome: result.status,
+          bytes: result.bytes,
+          detail: result.detail,
+          ...(result.status === 'done' ? { restore: SOURCE_RESTORE } : {}),
+        },
+        `${context.why}; main checkout idle ${Math.floor(idleMs / MINUTE_MS)} minutes; ${formatBytes(privateBytes)} private`,
+      );
+    });
   }
 }
 

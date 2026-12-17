@@ -354,6 +354,74 @@ export async function planCriticalDependencies(
   return { take: take.toSorted((a, b) => b.privateBytes - a.privateBytes), problem: saved.problem };
 }
 
+// @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- the main checkout's trees are the last tier
+/**
+ * The node_modules and Pods of source checkouts idle `idleMs` by the source rule's checks, on a short volume with
+ * measured private bytes above `minBytes`, largest first.
+ */
+export async function planCriticalSourceDependencies(
+  input: DeviceReading & { config: Config },
+  idleMs: number,
+  minBytes: number,
+  onShort: (path: string) => boolean,
+  between: () => Promise<void>,
+): Promise<{ dependency: RankedDependency; privateBytes: number }[]> {
+  const { config, operation } = input;
+  const protectedRoot = input.protectedRoot ?? '';
+  const discovered = await discoverCheckouts(config, listedRoots(), operation);
+  const qualifies = (path: string) => (knownPrivateBytes(path) ?? 0) > minBytes && onShort(path);
+  const signal = operation?.signal ?? new AbortController().signal;
+  const inventory = await collectArtifactsAsync(
+    'dependencies',
+    {
+      now: Date.now(),
+      windowMs: 0,
+      protectedRoot,
+      pinned: maintenancePinnedReader(operation),
+      source: true,
+      discovered,
+      dependencyPaths: async ({ path, keys }) =>
+        [...new Set([path, ...keys])]
+          .flatMap((base) => ARTIFACT_DIRS.dependencies.map((dir) => join(base, dir)))
+          .filter(qualifies),
+    },
+    signal,
+    operation,
+  );
+  inventory.candidates = inventory.candidates.filter((candidate) => qualifies(candidate.path));
+  inventory.skips = [];
+  const holders = new Set(
+    inventory.candidates.flatMap(({ keys, worktree }) => [worktree, ...keys].map(canonicalOrNull)),
+  );
+  if (!holders.size) return [];
+  const keeps = new Map<string, string>();
+  const idle = await idleStageCandidates(config, input, idleMs, {
+    full: true,
+    discovered,
+    between,
+    onKept: (path, reason) => keeps.set(canonicalOrNull(path) ?? path, reason),
+    reclaimable: (path) => holders.has(canonicalOrNull(path)),
+    skipRegistered: async (path) => !holders.has(canonicalOrNull(path)),
+  });
+  await between();
+  const { ranked } = await rankSourceDependencies(
+    idle,
+    keeps,
+    protectedRoot,
+    { dormantMs: idleMs, thresholdMs: idleMs, setting: 'idle.sourceDormantDays' },
+    operation,
+    undefined,
+    inventory,
+  );
+  const take: { dependency: RankedDependency; privateBytes: number }[] = [];
+  for (const dependency of ranked) {
+    await between();
+    const privateBytes = await freshDependencyPrivateBytes(dependency.candidate.path, signal);
+    if (privateBytes && privateBytes > minBytes) take.push({ dependency, privateBytes });
+  }
+  return take.toSorted((a, b) => b.privateBytes - a.privateBytes);
+}
+
 export interface SourceRule {
   /** `idle.sourceDormantDays` in milliseconds; 0 never. */
   dormantMs: number;
