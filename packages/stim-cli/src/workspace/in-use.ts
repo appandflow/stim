@@ -28,6 +28,7 @@ import {
 import { describeNativeRunHolder } from '../engine/native-run.ts';
 import { listBuildLocks } from '../engine/build-lock.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
+import { listTestSlots } from '../engine/test-slots.ts';
 import { managedLockHolders } from '../engine/tunnel.ts';
 import {
   withWorkspaceProcessLock,
@@ -36,6 +37,7 @@ import {
   workspaceProcessLockPath,
 } from '../engine/workspace-process-lock.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
+import { isInsideProject } from '../metro.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import { getProject } from './config.ts';
 import { workspaceDir } from './paths.ts';
@@ -160,6 +162,15 @@ export function workspaceInUse(
       if (entry.projectRoot !== null && canonicalPath(entry.projectRoot) === self) {
         reasons.push(`a ${entry.alive ? 'live' : 'unresolvable'} ${kind} at ${entry.path} names it`);
       }
+    }
+  }
+  for (const slot of listTestSlots()) {
+    if (!slot.alive && !slot.unresolved) continue;
+    if (
+      slot.projectRoot !== null &&
+      (isInsideProject(slot.projectRoot, self) || isInsideProject(self, slot.projectRoot))
+    ) {
+      reasons.push(`a ${slot.alive ? 'live' : 'unresolvable'} test slot at ${slot.path} runs from ${slot.projectRoot}`);
     }
   }
   if (managedLocks) reasons.push(...managedLockHolders(root));

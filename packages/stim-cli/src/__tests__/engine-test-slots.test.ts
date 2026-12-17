@@ -9,6 +9,7 @@ import { listBuildSlots } from '../engine/build-slots.ts';
 import { acquireTestSlot, releaseTestSlot, testSlotUsage, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting, liveWaiters } from '../engine/wait-queue.ts';
 import { slotUsageLines } from '../status.ts';
+import { workspaceInUse } from '../workspace/in-use.ts';
 
 let tmpHome: string;
 
@@ -155,4 +156,28 @@ test('status names an unresolved test slot with its claim, owner and the command
   expect(lines[1]).toMatch(/^test slot 0 is unresolved: .*its owner pid 4242.*\. If nothing is using it, run: /);
   expect(lines[1]?.endsWith(removeCommand)).toBe(true);
   expect(lines[1]).toContain(path);
+});
+
+test('a live test slot keeps the workspace it runs in, above or below it, until released', () => {
+  const repo = join(tmpHome, 'repo');
+  const apple = join(repo, 'apps', 'apple');
+  const sibling = join(tmpHome, 'repo-2');
+  mkdirSync(apple, { recursive: true });
+  mkdirSync(sibling);
+  const inUse = (root: string) => workspaceInUse(root, { supervisor: false, managedLocks: false, nativeRun: false });
+
+  const fromRepo = tryAcquireTestSlot({ max: 2, root: repo });
+  const fromApple = tryAcquireTestSlot({ max: 2, root: apple });
+  assert(fromRepo && fromApple);
+  releaseTestSlot(fromApple);
+  expect(inUse(apple).join('\n')).toMatch(/live test slot .* runs from .*repo$/);
+  expect(inUse(sibling)).toEqual([]);
+  releaseTestSlot(fromRepo);
+  expect(inUse(apple)).toEqual([]);
+
+  const again = tryAcquireTestSlot({ max: 1, root: apple });
+  assert(again);
+  expect(inUse(repo).join('\n')).toMatch(/live test slot .* runs from .*apple$/);
+  releaseTestSlot(again);
+  expect(inUse(repo)).toEqual([]);
 });
