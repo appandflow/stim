@@ -387,7 +387,7 @@ export function stuckShimReport(
   app: string,
   restart: string,
 ): { cause: string; fix: string } {
-  const stuck = `Its process ${pid} still runs the engine shim, so node never started`;
+  const stuck = `The service's process ${pid} still runs the engine shim, so node never started`;
   if (!resolved.startsWith('/Volumes/'))
     return {
       cause: `${stuck}: its read of ${resolved} has not returned.`,
