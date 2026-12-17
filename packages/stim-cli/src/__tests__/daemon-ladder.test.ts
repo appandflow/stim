@@ -1403,8 +1403,10 @@ describe('the pressure ladder', () => {
     async () => {
       const { target, incremental, fill } = await cargoApp();
       const device = statSync(target).dev;
-      let freeMb = 4096;
-      vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [{ volume: '/', device, freeMb }]);
+      let filledMb = 0;
+      vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [
+        { volume: '/', device, freeMb: 4096 + (existsSync(incremental) ? 0 : 2048) - filledMb },
+      ]);
       const clocks = new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length);
       const pass = () =>
         runLadder({ ...input(true, async () => pressure('high')), clocks, fromRung: 3, lastRung: 3 }, pressure('high'));
@@ -1412,13 +1414,12 @@ describe('the pressure ladder', () => {
       await pass();
       expect(existsSync(incremental)).toBe(false);
 
-      freeMb += 2048;
       fill();
-      freeMb -= 2048 + 255;
+      filledMb = 255;
       await pass();
       expect(existsSync(incremental)).toBe(true);
 
-      freeMb -= 1;
+      filledMb = 256;
       await pass();
       expect(existsSync(incremental)).toBe(false);
     },
