@@ -16,7 +16,7 @@ import { pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { bundledProjectIds } from '../integrations/projects.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { isKeypairName } from './rescue.ts';
-import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
+import { cargoTargetDirsAsync, recentWrite } from './regenerable-dirs.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
 
 const CARGO_PROFILE_IDLE_MS: number = 24 * 3_600_000;
@@ -751,19 +751,6 @@ async function recordedUse(
     const use = await code.outputUse(target, { signal });
     if ('unknown' in use) return use.unknown;
     if ([...use.lastUse.values()].some((at) => now - at <= CARGO_PROFILE_IDLE_MS)) return use.recent;
-  }
-  return null;
-}
-
-function recentWrite(paths: readonly string[], now: number, idleMs: number): string | null {
-  for (const path of paths) {
-    let written: number;
-    try {
-      written = lstatSync(path).mtimeMs;
-    } catch {
-      return `${path} cannot be read`;
-    }
-    if (now - written <= idleMs) return `${path} was written in that time`;
   }
   return null;
 }

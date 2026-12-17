@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -8,6 +9,7 @@ import {
   existingBuildDirsAsync,
   isBuildDirPath,
   isDerivedDataLayout,
+  regenerableDirProblem,
   xcodebuildOutputDirs,
 } from '../workspace/regenerable-dirs.ts';
 import { writeDerivedData } from './_factories.ts';
@@ -188,3 +190,24 @@ test('isBuildDirPath re-recognizes build output at the moment of deletion', () =
   rmSync(join(dd, 'Build'), { recursive: true });
   expect(isBuildDirPath(dd)).toBe(false);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'with recentMs, a SwiftPM .build whose top-level entry a build wrote within that time stays, and one written before it goes',
+  async () => {
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/.build/\n');
+    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
+    const build = dir('.build');
+    const debug = dir('.build', 'debug');
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    utimesSync(build, minutesAgo(20), minutesAgo(20));
+    utimesSync(debug, minutesAgo(1), minutesAgo(1));
+
+    expect(await regenerableDirProblem(root, build, undefined, { recentMs: 10 * 60_000 })).toBe(
+      `a build may still use it: ${debug} was written in that time (the last 10 minutes)`,
+    );
+
+    utimesSync(debug, minutesAgo(20), minutesAgo(20));
+    expect(await regenerableDirProblem(root, build, undefined, { recentMs: 10 * 60_000 })).toBeNull();
+  },
+);

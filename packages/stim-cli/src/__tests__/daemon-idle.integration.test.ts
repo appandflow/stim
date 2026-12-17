@@ -7,7 +7,17 @@ import { testContext } from './_context.ts';
 import * as iosApi from '../devices/ios.ts';
 import { parkSim, readParked, dropParked, keepParkedAfter } from '../devices/sim-pool.ts';
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import {
@@ -154,6 +164,42 @@ async function pass(
 }
 
 const underDiskPressure = () => pass(true, undefined, undefined, {});
+
+function writtenAgo(path: string, ms: number) {
+  const at = new Date(Date.now() - ms);
+  for (const entry of readdirSync(path, { withFileTypes: true }))
+    if (entry.isDirectory()) writtenAgo(join(path, entry.name), ms);
+    else utimesSync(join(path, entry.name), at, at);
+  utimesSync(path, at, at);
+}
+
+const HIGH: DaemonPressure = {
+  level: 'high',
+  disk: 'high',
+  memory: 'normal',
+  reasons: ['fixture disk high'],
+  memoryWarningSince: null,
+};
+
+async function rungOneAtHigh() {
+  const config = loadConfig();
+  if (!config) throw new Error('no config');
+  return runLadder(
+    {
+      config,
+      sims,
+      devices: [],
+      simsFailed: false,
+      act: true,
+      log: () => {},
+      operation: testContext(),
+      force: { level: 'high', why: 'disk high' },
+      lastRung: 1,
+      remeasure: async () => HIGH,
+    },
+    HIGH,
+  );
+}
 
 test('a device booted again after idle shutdown gets one activity window without repeated logs', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -483,6 +529,36 @@ test.skipIf(process.platform === 'win32')(
       high,
     );
     expect(existsSync(join(root, 'target', 'debug'))).toBe(false);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'at high, rung 1 keeps the SwiftPM .build of a stopped workspace that a build outside Stim wrote 3 minutes ago, and takes it once 10 minutes pass',
+  async () => {
+    const { root } = bootedWorkspace('swiftpm-between-builds', 70 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/.build/\n');
+    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
+    mkdirSync(join(root, '.build', 'debug'), { recursive: true });
+    writeFileSync(join(root, '.build', 'build.db'), 'sqlite');
+    expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+
+    writtenAgo(join(root, '.build'), 3 * MINUTE_MS);
+    const { actions } = await rungOneAtHigh();
+
+    expect(existsSync(join(root, '.build', 'build.db'))).toBe(true);
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        rung: 1,
+        target: join(root, '.build'),
+        outcome: 'kept',
+        detail: expect.stringContaining('a build may still use it'),
+      }),
+    );
+
+    writtenAgo(join(root, '.build'), 11 * MINUTE_MS);
+    await rungOneAtHigh();
+    expect(existsSync(join(root, '.build'))).toBe(false);
   },
 );
 
