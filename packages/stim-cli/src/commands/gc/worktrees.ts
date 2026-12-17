@@ -103,6 +103,8 @@ export interface WorktreeFacts {
   pinned?: boolean;
   /** No project in the registry, no workspace record and no discovery source of this Stim home names the worktree. */
   unregistered?: boolean;
+  /** Discovery names it only as a linked worktree inside a registered or recorded checkout, which it never removes. */
+  reduceOnly?: boolean;
   /** Discovery found it: no stim command ran in it, so dirty work is kept, never archived, and processes are checked. */
   discovered?: boolean;
   nested?: string[];
@@ -326,7 +328,9 @@ function removalBlocker(
   if (facts.unregistered) {
     return skip(
       'not-registered',
-      'not known to this Stim home: no project, workspace record or discovery source names it; stim worktree warm makes it one Stim manages when it finds an app there, and a checkout warm finds no app in stays unmanaged',
+      facts.reduceOnly
+        ? 'no stim command ran in it and it lies inside the checkout of a Stim workspace, so cleanup reduces its regenerable files and never removes it'
+        : 'not known to this Stim home: no project, workspace record or discovery source names it; stim worktree warm makes it one Stim manages when it finds an app there, and a checkout warm finds no app in stays unmanaged',
     );
   }
   if (facts.locked) return skip('locked', LOCKED_REASON);
@@ -888,7 +892,9 @@ export async function collectWorktreeSweep({
   const scope = within?.map(canonicalPath);
   const inside = (path: string) => !scope || scope.some((root) => path === root || path.startsWith(root + sep));
   const discovered = await discoverCheckouts(loadConfig(), listedRoots(), operation, { nodeWorktrees: true });
-  const discoveredPaths = new Set(discovered.map(({ path }) => path));
+  // @ref LLP 0004#a-linked-worktree-inside-a-known-checkout-is-its-own -- reduce only, never removed
+  const discoveredPaths = new Set(discovered.flatMap(({ path, reduceOnly }) => (reduceOnly ? [] : [path])));
+  const reduceOnlyPaths = new Set(discovered.flatMap(({ path, reduceOnly }) => (reduceOnly ? [path] : [])));
   const candidates = scope
     ? [...new Set([...listedRoots(), ...discovered.map(({ path }) => path), ...scope].map(canonicalPath))]
         .filter((root) => inside(root) && existsSync(root))
@@ -954,6 +960,7 @@ export async function collectWorktreeSweep({
           bare: false,
           locked: entry.locked === true,
           unregistered: true,
+          ...(reduceOnlyPaths.has(canonicalPath(path)) ? { reduceOnly: true } : {}),
           porcelain: null,
           unpushed: null,
           submodules: null,

@@ -23,23 +23,20 @@ export function autoDiscoverEnabled(config: Config | null, env: NodeJS.ProcessEn
   return machineSettingValue(AUTO_DISCOVER_SETTING, { config, env }).value === true;
 }
 
-// @ref LLP 0004#dependencies-of-auto-found-checkouts-stay-unless-turned-on -- explicit means a root reaches it
+// @ref LLP 0004#dependencies-of-auto-found-checkouts-stay-unless-turned-on -- a linked worktree never keeps them
 /**
- * Whether a discovered checkout's dependencies stay: the setting is off and `maintenance.managedFolders` does not reach
- * it, as a direct child of a root, or a linked worktree inside one whose main checkout is such a child.
+ * Whether a discovered checkout's dependencies stay: it is not a linked worktree, the setting is off and
+ * `maintenance.managedFolders` does not reach it as a direct child of a root.
  */
 export function keepsDiscoveredDependencies(
-  { path, origin, from }: DiscoveredCheckout,
+  { path, origin }: DiscoveredCheckout,
   config: Config | null,
   env: NodeJS.ProcessEnv,
 ): boolean {
+  if (origin === 'worktree') return false;
   if (machineSettingValue('maintenance.cleanAutoDiscoveredDependencies', { config, env }).value === true) return false;
   const found = canonicalPath(path);
-  return !canonicalDiscoverRoots(config, env).some(
-    (root) =>
-      dirname(found) === root ||
-      (origin === 'worktree' && inside(found, root) && dirname(canonicalPath(from)) === root),
-  );
+  return !canonicalDiscoverRoots(config, env).some((root) => dirname(found) === root);
 }
 
 /** `scan` is never produced: it stays in the public gc payload type until the next `STIM_API_VERSION` (LLP 0023). */
@@ -51,7 +48,7 @@ export interface DiscoveredCheckout {
   origin: DiscoveryOrigin;
   /** The repository, folder or `maintenance.managedFolders` entry that led to it. */
   from: string;
-  /** Never set: it stays in the public gc payload type until the next `STIM_API_VERSION` (LLP 0023). */
+  /** A linked worktree inside a registered or recorded checkout: Stim reduces its outputs and never removes it. */
   reduceOnly?: boolean;
   /** A plain Node checkout, a source checkout or a linked worktree: only finished worktree removal applies, to a linked one. */
   node?: NodeCheckout;
@@ -69,10 +66,11 @@ export interface DiscoveryChild {
   node?: NodeCheckout;
 }
 
+// @ref LLP 0004#a-linked-worktree-inside-a-known-checkout-is-its-own -- it is discovered, reduce only
 /**
  * The checkouts to manage without a registered workspace: linked worktrees of known repositories as they are, and
  * children of a folder only when recognised as a project. A path a registered workspace or recorded root covers, or one
- * inside such a path, is left to that workspace.
+ * inside such a path, is left to that workspace, except a linked worktree inside one, which is reduce only.
  */
 export function selectDiscovered({
   known,
@@ -84,12 +82,24 @@ export function selectDiscovered({
   children: readonly DiscoveryChild[];
 }): DiscoveredCheckout[] {
   const found = new Map<string, DiscoveredCheckout>();
-  const covered = (path: string) =>
-    known.some((root) => path === root || path.startsWith(`${root}${sep}`) || root.startsWith(`${path}${sep}`));
+  const holds = (path: string) => known.some((root) => path === root || root.startsWith(`${path}${sep}`));
+  const nested = (path: string) => known.some((root) => path.startsWith(`${root}${sep}`));
   for (const { path, from, node } of worktrees)
-    if (!covered(path)) found.set(path, { path, origin: 'worktree', from, ...(node ? { node } : {}) });
+    if (!holds(path))
+      found.set(path, {
+        path,
+        origin: 'worktree',
+        from,
+        ...(node ? { node } : {}),
+        ...(nested(path) ? { reduceOnly: true } : {}),
+      });
   for (const { path, origin, from, recognised, node } of children)
-    if ((recognised || node) && (!found.has(path) || (recognised && found.get(path)?.node)) && !covered(path))
+    if (
+      (recognised || node) &&
+      (!found.has(path) || (recognised && found.get(path)?.node)) &&
+      !holds(path) &&
+      !nested(path)
+    )
       found.set(path, { path, origin, from, ...(node ? { node } : {}) });
   return [...found.values()].toSorted((a, b) => a.path.localeCompare(b.path));
 }

@@ -80,6 +80,7 @@ describe('selectDiscovered', () => {
       worktrees: [
         { path: '/dev/wt-a', from: '/dev/main' },
         { path: '/dev/app', from: '/dev/main' },
+        { path: '/dev/app/.worktrees/feat', from: '/dev/app' },
       ],
       children: [
         child('/dev/wt-a'),
@@ -89,9 +90,10 @@ describe('selectDiscovered', () => {
         child('/dev/app/inner'),
       ],
     });
-    expect(found.map(({ path, origin }) => [path, origin])).toEqual([
-      ['/dev/app-two', 'sibling'],
-      ['/dev/wt-a', 'worktree'],
+    expect(found.map(({ path, origin, reduceOnly }) => [path, origin, reduceOnly])).toEqual([
+      ['/dev/app-two', 'sibling', undefined],
+      ['/dev/app/.worktrees/feat', 'worktree', true],
+      ['/dev/wt-a', 'worktree', undefined],
     ]);
   });
 });

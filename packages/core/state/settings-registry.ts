@@ -1104,7 +1104,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
     gate: true,
     description:
-      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.managedFolders reaches (a direct child of one of those folders, or a linked worktree inside one whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
+      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of main checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran, those maintenance.managedFolders reaches as a direct child of one of those folders, or linked worktrees, whose dependencies are cleaned either way. Off, the auto-found main checkouts keep them while the checkout stays; their build outputs and finished worktrees are cleaned either way',
   },
   {
     key: 'maintenance.managedFolders',
