@@ -1399,6 +1399,32 @@ describe('the pressure ladder', () => {
   });
 
   test.skipIf(process.platform === 'win32')(
+    'at high rung 3 trims a Cargo target again within 10 minutes only once its volume fell 256 MB below its free space before the last trim',
+    async () => {
+      const { target, incremental, fill } = await cargoApp();
+      const device = statSync(target).dev;
+      let freeMb = 4096;
+      vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [{ volume: '/', device, freeMb }]);
+      const clocks = new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length);
+      const pass = () =>
+        runLadder({ ...input(true, async () => pressure('high')), clocks, fromRung: 3, lastRung: 3 }, pressure('high'));
+
+      await pass();
+      expect(existsSync(incremental)).toBe(false);
+
+      freeMb += 2048;
+      fill();
+      freeMb -= 2048 + 255;
+      await pass();
+      expect(existsSync(incremental)).toBe(true);
+
+      freeMb -= 1;
+      await pass();
+      expect(existsSync(incremental)).toBe(false);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
     "the stim-daemon's Cargo trims at high wait 10 minutes by the clocks its disk passes share, whichever thread runs them",
     async () => {
       const { incremental } = await cargoApp();
