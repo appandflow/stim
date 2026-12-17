@@ -1375,7 +1375,7 @@ describe('the pressure ladder', () => {
   });
 
   test.skipIf(process.platform === 'win32')(
-    "the stim-daemon's Cargo trims wait 10 minutes per level by the clocks its disk passes share, whichever thread runs them",
+    "the stim-daemon's Cargo trims at high wait 10 minutes by the clocks its disk passes share, whichever thread runs them",
     async () => {
       const { incremental } = await cargoApp();
       const remeasure = async () => pressure('high');
