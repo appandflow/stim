@@ -490,12 +490,23 @@ since. In an acting run it first runs a complete dependency inventory of those
 worktrees (a due mark whose saved trees include one on a short volume above the
 minimum, or a current mark with a keep reason on such a tree), which recomputes
 each tree's keep reason from live evidence, and rewrites only the dependency
-section of the mark whether or not it was due. A worktree with no mark is not
+section of the mark whether or not it was due. A tree counts toward that
+refresh, and toward the rung's candidates, only while its cached private size
+could still pass the freshness check before deletion (under 6 hours old, or
+under a day with a recorded clone group); an older size cannot qualify the tree
+until a walk measures it again, so it no longer forces a full inventory on every
+acting critical pass (#7262). A worktree with no mark is not
 refreshed, since writing one would also publish output marks, and a dry run
 reads saved marks only and writes none. The checks under the deletion claim are
 unchanged. Ranking reads one shared process and agent-session scope, checks
 each workspace once, and checks the Git worktree root as well as its registered
 workspaces.
+
+Chosen by the implementer of #7222, not the maintainer: the rung's planning and
+the worktree list it reads before acting take the disk-turn boundary before each
+checkout's Git read, so a hard-floor or other higher-ranked request waits for at
+most one checkout read instead of a whole inventory. Discovery itself does not
+yield yet.
 
 Chosen by the implementer of #6962, not the maintainer: the remaining rungs
 keep their numbers, and 5 and 7 are not reused.

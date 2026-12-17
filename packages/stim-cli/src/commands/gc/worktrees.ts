@@ -673,6 +673,7 @@ export function candidateRoots(): string[] {
 export async function candidateRootsAsync(
   operation?: StimContext,
   discovered?: readonly { path: string }[],
+  between?: () => Promise<void>,
 ): Promise<string[]> {
   operation?.signal.throwIfAborted();
   const options = { env: operation?.env, signal: operation?.signal, declareFor: operation };
@@ -698,6 +699,7 @@ export async function candidateRootsAsync(
   };
   const linked = new Set<string>();
   for (const root of registered) {
+    await between?.();
     operation?.signal.throwIfAborted();
     if (!(await present(root))) continue;
     const { entries, ...source } = await resolveSourceCheckoutAsync(root, options);

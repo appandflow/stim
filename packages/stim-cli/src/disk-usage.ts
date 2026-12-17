@@ -168,6 +168,11 @@ export function knownPrivateBytes(path: string): number | null {
   return trustedMeasure(path)?.privateBytes ?? null;
 }
 
+/** Private bytes that `freshDependencyPrivateBytes` can still admit once its clone group matches, read without one. */
+export function admissiblePrivateBytes(path: string): number | null {
+  return freshMeasure(path, { cloneGroup: readDiskUsageCloneGroup(path) ?? undefined })?.privateBytes ?? null;
+}
+
 /**
  * Whether nothing was added to or removed from the directory `dir` since `measure` was taken: its mtime is not newer.
  * A directory that cannot be read counts as changed.
