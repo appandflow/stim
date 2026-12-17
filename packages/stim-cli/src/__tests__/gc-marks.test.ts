@@ -86,7 +86,7 @@ describe('gc marks written by the lane', () => {
   let roots: string;
   let config: Config;
 
-  const checkout = (name: string, agedMs: number) => {
+  const checkout = (name: string, agedMs: number, outputs?: (path: string) => void) => {
     const path = join(roots, name);
     mkdirSync(join(path, 'android'), { recursive: true });
     writeFileSync(join(path, 'android', 'build.gradle'), '');
@@ -117,6 +117,7 @@ describe('gc marks written by the lane', () => {
     git('commit', '-q', '-m', 'init');
     mkdirSync(join(path, 'android', 'app', 'build'), { recursive: true });
     writeFileSync(join(path, 'android', 'app', 'build', 'out.bin'), 'x');
+    outputs?.(path);
     const at = new Date(Date.now() - agedMs);
     const age = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -257,6 +258,49 @@ describe('gc marks written by the lane', () => {
     expect(refreshed).toHaveLength(1);
     expect(Date.parse(readGcMark(path)?.lastActivityAt ?? '')).toBeGreaterThanOrEqual(Date.now() - 60_000);
     expect(markDue(readGcMark(path), Date.now(), 7 * day)).toBe(false);
+  });
+
+  it("rung 1 deletes every marked xcodebuild entry of an Xcode project's build folder, one candidate at a time", async () => {
+    const entries = ['Build', 'Index.noindex', 'ModuleCache.noindex', 'CompilationCache.noindex'];
+    const path = checkout('xcode-build', 3 * day, (root) => {
+      mkdirSync(join(root, 'ios', 'App.xcworkspace'), { recursive: true });
+      mkdirSync(join(root, 'ios', 'build', 'Build', 'Products'), { recursive: true });
+      for (const name of [...entries, 'generated']) {
+        mkdirSync(join(root, 'ios', 'build', name), { recursive: true });
+        writeFileSync(join(root, 'ios', 'build', name, 'file'), 'x');
+      }
+    });
+    config.projects[path] = {};
+    saveConfig(config);
+    recordWorkspaceUse(path, new Date(Date.now() - 3 * day));
+    await markWriter(config)({ path, at: Date.now(), lastActivityAt: Date.now() - 3 * day, kept: null });
+    expect(readGcMark(path)?.candidates.map((entry) => entry.path)).toEqual(
+      expect.arrayContaining(entries.map((name) => join(path, 'ios', 'build', name))),
+    );
+    const pressure = {
+      level: 'critical' as const,
+      disk: 'critical' as const,
+      memory: 'normal' as const,
+      reasons: [],
+      memoryWarningSince: null,
+    };
+
+    await runLadder(
+      {
+        config,
+        act: true,
+        log: () => {},
+        ...reading,
+        fromRung: 1,
+        lastRung: 1,
+        force: { level: 'critical', why: 'test' },
+        remeasure: async () => pressure,
+        operation: testContext(),
+      },
+      pressure,
+    );
+
+    expect(readdirSync(join(path, 'ios', 'build'))).toEqual(['generated']);
   });
 
   it('reclaims marked workspace output on a different device from its checkout', async () => {

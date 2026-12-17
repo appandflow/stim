@@ -50,12 +50,13 @@ other build outputs:
   in its `android/` that holds `build.gradle` or `build.gradle.kts`, such as
   React Native's `ReactAndroid`;
 - in the `build` folder beside an `.xcodeproj` or `.xcworkspace`, at the root or
-  in `ios/`: a folder laid out as DerivedData, and, when `build` itself is laid
-  out as DerivedData, only the entries xcodebuild writes there (`Build`,
+  in `ios/`: a folder laid out as DerivedData, and the entries xcodebuild writes
+  there (`Build` when it holds `Products` or `Intermediates.noindex`,
   `Index.noindex`, `ModuleCache.noindex`, `CompilationCache.noindex`,
-  `SDKExplicitPrecompiledModules`). The `build` folder itself stays: `pod
-install` writes React Native's codegen output and podspec facades there, and
-  only `pod install` recreates them (#4440);
+  `SDKExplicitPrecompiledModules`). Each entry is recognised by itself, not by
+  its siblings, so deleting one leaves the others recognised. The `build`
+  folder itself stays: `pod install` writes React Native's codegen output and
+  podspec facades there, and only `pod install` recreates them (#4440);
 - a Next.js `.next`, whole, beside a `next.config.*` or a `package.json` that
   declares `next`, at the root or in a folder directly in it. Like a SwiftPM
   `.build` and a Cargo `target/`, it stays while a process runs from or works

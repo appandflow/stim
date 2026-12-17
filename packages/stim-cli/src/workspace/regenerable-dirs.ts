@@ -222,15 +222,21 @@ function* xcodeProjectDir(dir: string): DirReads<boolean> {
   return false;
 }
 
+function* xcodebuildEntry(path: string): DirReads<boolean> {
+  if (!(yield* realDirectory(path))) return false;
+  if (basename(path) !== 'Build') return true;
+  const names = yield* namesIn(path);
+  return names.includes('Products') || names.includes('Intermediates.noindex');
+}
+
 // @ref LLP 0002#build-outputs-outside-the-fixed-names -- only xcodebuild's own entries, never what pod install writes there
 function* xcodeBuildOutputs(dir: string): DirReads<string[]> {
   const build = join(dir, XCODE_BUILD);
   if (!(yield* realDirectory(build)) || !(yield* xcodeProjectDir(dir))) return [];
   const names = yield* namesIn(build);
   const found: string[] = [];
-  if (yield* derivedDataLayout(build))
-    for (const name of XCODEBUILD_ENTRIES)
-      if (names.includes(name) && (yield* realDirectory(join(build, name)))) found.push(join(build, name));
+  for (const name of XCODEBUILD_ENTRIES)
+    if (names.includes(name) && (yield* xcodebuildEntry(join(build, name)))) found.push(join(build, name));
   for (const name of names) {
     if (XCODEBUILD_ENTRIES.includes(name) || name === 'Logs') continue;
     const path = join(build, name);
@@ -388,7 +394,8 @@ function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
  * cannot list: the Android CMake directories `android/.cxx` and `android/<module>/.cxx`; the `build` and `.cxx` of a
  * Gradle module (a directory holding `build.gradle` or `build.gradle.kts`) directly under `root` or `android/`; a `.dd`
  * directory laid out as DerivedData; in the `build` folder beside an Xcode project at `root` or in `ios/`, a directory
- * laid out as DerivedData and, when `build` itself is, the entries xcodebuild writes there; a Next.js `.next` (beside a
+ * laid out as DerivedData and each entry xcodebuild writes there (`Build` only when it holds `Products` or
+ * `Intermediates.noindex`), each recognised without its siblings; a Next.js `.next` (beside a
  * `next.config.*` or a `package.json` declaring `next`) at `root` or in a directory directly under it; and a Cargo
  * `target/` directly under `root`: a project type's declared output or one that carries Cargo's `CACHEDIR.TAG` with
  * its signature line. A `.dd` that is not laid out as DerivedData is not one, nor is a `target/` anywhere else.
