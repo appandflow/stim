@@ -622,6 +622,61 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     60_000,
   );
 
+  test('macos builds the tests under a build slot, then runs them with --skip-build, and test.macos.command replaces both', async () => {
+    const calls = join(home, 'swift-calls');
+    writeFileSync(
+      join(bin, 'swift'),
+      `#!/usr/bin/env node
+require('node:fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2) }) + '\\n');
+process.exit(process.argv[2] === 'build' ? Number(process.env.SWIFT_BUILD_EXIT ?? 0) : 0);
+`,
+      { mode: 0o755 },
+    );
+    const swiftCalls = () => {
+      const lines = existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [];
+      rmSync(calls, { force: true });
+      return lines.map((line) => JSON.parse(line));
+    };
+    const pkg = join(app, 'apple');
+    mkdirSync(join(pkg, 'Tests', 'KitTests'), { recursive: true });
+    writeFileSync(join(pkg, 'Package.swift'), 'let package = Package(targets: [.testTarget(name: "KitTests")])\n');
+    writeFileSync(join(pkg, 'Tests', 'KitTests', 'KitTests.swift'), 'import XCTest\n');
+
+    const fromRoot = await start(['--list', '--json']).done;
+    expect(JSON.parse(fromRoot.stdout).kinds.map((each: { kind: string }) => each.kind)).toEqual(['js']);
+    const listed = await start(['--list', '--json'], {}, pkg).done;
+    expect(JSON.parse(listed.stdout).kinds).toContainEqual(
+      expect.objectContaining({
+        kind: 'macos',
+        command: ['swift', 'test', '--skip-build'],
+        build: ['swift', 'build', '--build-tests'],
+        cwd: pkg,
+        needs: ['build-slot', 'test-slot'],
+        runnable: true,
+      }),
+    );
+
+    const run = await start(['macos', '--', '--filter', 'KitTests'], { STIM_TEST_WORKERS: '2' }, pkg).done;
+    expect(run.code).toBe(0);
+    expect(swiftCalls()).toEqual([
+      { cwd: pkg, argv: ['build', '--build-tests', '--jobs', '2'] },
+      { cwd: pkg, argv: ['test', '--parallel', '--num-workers', '2', '--skip-build', '--filter', 'KitTests'] },
+    ]);
+
+    const failed = await start(['macos'], { SWIFT_BUILD_EXIT: '3' }, pkg).done;
+    expect(failed.code).toBe(3);
+    expect(swiftCalls()).toEqual([expect.objectContaining({ argv: expect.arrayContaining(['build']) })]);
+    expect(liveSlots()).toEqual([]);
+
+    const command = ['swift', 'test', '-Xswiftc', '-warnings-as-errors', '--no-parallel'];
+    writeFileSync(join(pkg, '.stim.json'), JSON.stringify({ test: { macos: { command } } }));
+    const pinned = await start(['macos'], { STIM_TEST_WORKERS: '2' }, pkg).done;
+    expect(pinned.code).toBe(0);
+    expect(swiftCalls()).toEqual([
+      { cwd: pkg, argv: ['test', '--jobs', '2', '-Xswiftc', '-warnings-as-errors', '--no-parallel'] },
+    ]);
+  }, 60_000);
+
   test('--list --json prints the detected kinds and runs nothing', async () => {
     writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'jest && detox test' } }));
     const { code, stdout } = await start(['--list', '--json']).done;
@@ -635,8 +690,10 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
           cwd: app,
           script: 'jest && detox test',
           runner: null,
+          build: null,
           needs: ['test-slot'],
           runnable: true,
+          missing: null,
           scriptRuns: ['e2e-ios', 'e2e-android'],
         },
       ],

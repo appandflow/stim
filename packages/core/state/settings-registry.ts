@@ -905,6 +905,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Where stim test runs a command: local here; auto here unless every concurrency.maxTests slot is taken or the load per core is at or above server.maxLoadPerCore, then a remote.machines entry that approved test runs; remote on a remote.machines entry in order, here only when none takes it; remote-only the same but never here; a machine name exactly that machine. The --remote flag overrides it',
   },
   {
+    key: 'test.macos.command',
+    type: { kind: 'strings' },
+    scopes: ['workspace', 'committed'],
+    description:
+      "Command stim test macos runs instead of swift build --build-tests then swift test --skip-build, as an argv array run from the Swift package's directory (the project root without one) under one test slot. To a swift test command Stim adds --jobs unless it sets -j or --jobs, and --parallel --num-workers unless it sets --parallel, --no-parallel or --num-workers or a test imports Swift Testing",
+  },
+  {
     key: 'concurrency.maxDevices',
     type: CAPACITY,
     scopes: MACHINE,

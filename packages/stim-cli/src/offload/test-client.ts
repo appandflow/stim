@@ -39,6 +39,7 @@ export function testPlacement({
   services,
   bun,
   saturation,
+  localOnly = null,
 }: {
   selected: string;
   source: string;
@@ -46,6 +47,8 @@ export function testPlacement({
   services: boolean;
   bun: () => boolean;
   saturation: string | null;
+  /** Why this run can only run here, such as a kind workers do not run. */
+  localOnly?: string | null;
 }):
   | { where: 'local'; note: string | null }
   | { where: 'remote'; fallback: boolean; note: string | null }
@@ -53,13 +56,15 @@ export function testPlacement({
   const word = placementWord(selected);
   if (word === 'local' || (word === 'auto' && !saturation)) return { where: 'local', note: null };
   const forced = word === null || word === 'remote-only';
-  const here = nested
-    ? 'it runs inside another stim test run'
-    : services
-      ? "this workspace's services give it env only this machine has"
-      : bun()
-        ? "a worker installs npm, pnpm and Yarn dependencies, not Bun's"
-        : null;
+  const here =
+    localOnly ??
+    (nested
+      ? 'it runs inside another stim test run'
+      : services
+        ? "this workspace's services give it env only this machine has"
+        : bun()
+          ? "a worker installs npm, pnpm and Yarn dependencies, not Bun's"
+          : null);
   if (here)
     return forced
       ? { where: 'refused', message: `${source} ${selected} cannot run this test elsewhere: ${here}` }

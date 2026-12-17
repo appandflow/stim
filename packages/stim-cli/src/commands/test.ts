@@ -37,6 +37,7 @@ import {
   vitestVersionFor,
   type PackageManager,
 } from '../engine/test-run.ts';
+import { acquireBuildSlot, releaseBuildSlot, type BuildSlotHandle } from '../engine/build-slots.ts';
 import {
   acquireTestSlot,
   listTestSlots,
@@ -288,6 +289,8 @@ interface TestRun {
   script: string | null;
   manager: PackageManager;
   extra: string[];
+  /** A build to run under a build slot before `argv` takes the test slot. */
+  build?: string[];
 }
 
 function effectiveEnv(context: StimContext): NodeJS.ProcessEnv {
@@ -297,21 +300,45 @@ function effectiveEnv(context: StimContext): NodeJS.ProcessEnv {
   return { ...context.env, ...services };
 }
 
-function detectProjectKinds(context: StimContext) {
+function detectProjectKinds(context: StimContext, macosCommand: string[] | null) {
   const env = effectiveEnv(context);
   return detectKinds(context.cwd, {
     findExecutable: (file, dir) => getExecutor().findExecutable(file, { cwd: dir, env }),
+    macosCommand,
+    projectRoot: findProjectRoot(context.cwd) ?? context.cwd,
   });
 }
 
+/** `test.macos.command`, null when unset, or a refusal when it names no program. */
+async function macosCommandSetting(context: StimContext): Promise<string[] | null | { refused: number }> {
+  const { settings } = await resolveProjectSettingsAsync(findProjectRoot(context.cwd) ?? context.cwd, {
+    env: context.env,
+    signal: context.signal,
+  });
+  const value = settingValueAt(settings, 'test.macos.command');
+  if (value === undefined) return null;
+  if (Array.isArray(value) && value.every((arg) => typeof arg === 'string') && value[0]?.trim()) return value;
+  return {
+    refused: refusal(
+      context,
+      'STIM_BAD_ARG',
+      'test.macos.command must be a non-empty array of strings whose first entry is the program to run.',
+      'stim settings unset test.macos.command',
+    ),
+  };
+}
+
+/** The program a kind needs on this host, when it is not on PATH. */
+function missingProgram(context: StimContext, kind: TestKind | null, argv: readonly string[], dir: string) {
+  const program = kind === 'rust' ? 'cargo' : kind === 'macos' ? (argv[0] ?? '') : null;
+  if (program === null) return null;
+  return getExecutor().findExecutable(program, { cwd: dir, env: effectiveEnv(context) }) === null
+    ? `${basename(program)} not on PATH`
+    : null;
+}
+
 function localUnavailability(context: StimContext, run: TestRun): string | null {
-  if (
-    run.kind === 'rust' &&
-    getExecutor().findExecutable('cargo', { cwd: run.dir, env: effectiveEnv(context) }) === null
-  ) {
-    return 'cargo not on PATH';
-  }
-  return null;
+  return missingProgram(context, run.kind, run.argv, run.dir);
 }
 
 type PlannedRun = TestRun | { kind: TestKind; missing: true };
@@ -324,6 +351,7 @@ function resolveRuns(
   context: StimContext,
   kindWords: string[],
   after: string[],
+  macosCommand: string[] | null,
 ): { runs: PlannedRun[]; explicitKinds: boolean } | { refused: number } {
   const { cwd } = context;
   const refuse = (message: string, remedy: string) => ({ refused: refusal(context, 'STIM_BAD_ARG', message, remedy) });
@@ -352,12 +380,12 @@ function resolveRuns(
       explicitKinds: false,
     };
   }
-  const detected = detectProjectKinds(context);
+  const detected = detectProjectKinds(context, macosCommand);
   const { run, skipped } = named.kinds.length ? { run: detected, skipped: [] } : skipScriptKinds(detected);
   const selected = named.kinds.length ? named.kinds : run.map((each) => each.kind);
   if (!selected.length)
     return refuse(
-      `No test kinds found from ${cwd}: looked for a package.json with a test script or a Cargo.toml.`,
+      `No test kinds found from ${cwd}: looked for a package.json with a test script, a Cargo.toml, or a Package.swift with a test target.`,
       'Pass the test command after --, for example: stim test -- npx jest',
     );
   const runs: PlannedRun[] = [];
@@ -369,27 +397,39 @@ function resolveRuns(
       runs.push({ kind, missing: true });
       continue;
     }
-    runs.push({ kind, argv: entry.argv, dir: entry.cwd, script: entry.script, manager: entry.manager, extra: after });
+    runs.push({
+      kind,
+      argv: entry.argv,
+      dir: entry.cwd,
+      script: entry.script,
+      manager: entry.manager,
+      extra: after,
+      ...(entry.build ? { build: entry.build } : {}),
+    });
   }
   for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
   return { runs, explicitKinds: named.kinds.length > 0 };
 }
 
 /** `stim test --list`: the kinds the project has, with the command each runs, on stdout. */
-function listKinds(context: StimContext, json: boolean): number {
-  const env = effectiveEnv(context);
-  const { run, skipped } = skipScriptKinds(detectProjectKinds(context));
-  const kinds = run.map((each) => ({
-    kind: each.kind,
-    origin: 'detected' as const,
-    command: each.argv,
-    cwd: each.cwd,
-    script: each.script,
-    runner: each.runner,
-    needs: ['test-slot'],
-    runnable: each.kind !== 'rust' || getExecutor().findExecutable('cargo', { cwd: each.cwd, env }) !== null,
-    scriptRuns: [...scriptRunsKinds(each.script ?? '').keys()],
-  }));
+function listKinds(context: StimContext, json: boolean, macosCommand: string[] | null): number {
+  const { run, skipped } = skipScriptKinds(detectProjectKinds(context, macosCommand));
+  const kinds = run.map((each) => {
+    const missing = missingProgram(context, each.kind, each.argv, each.cwd);
+    return {
+      kind: each.kind,
+      origin: each.origin ?? ('detected' as const),
+      command: each.argv,
+      build: each.build ?? null,
+      cwd: each.cwd,
+      script: each.script,
+      runner: each.runner,
+      needs: each.build ? ['build-slot', 'test-slot'] : ['test-slot'],
+      runnable: missing === null,
+      missing,
+      scriptRuns: [...scriptRunsKinds(each.script ?? '').keys()],
+    };
+  });
   if (json) {
     context.output('stdout', `${JSON.stringify({ kinds, skipped }, null, 2)}\n`);
     return 0;
@@ -397,9 +437,12 @@ function listKinds(context: StimContext, json: boolean): number {
   if (!kinds.length && !skipped.length) context.output('stdout', `No test kinds found from ${context.cwd}.\n`);
   for (const each of kinds) {
     const runner = each.runner ? `${each.runner}, sized` : 'not sized';
+    const command = each.build ? `${each.build.join(' ')}, then ${each.command.join(' ')}` : each.command.join(' ');
+    const slots = each.build ? 'takes a build slot, then a test slot' : 'takes a test slot';
+    const origin = each.origin === 'setting' ? `; from test.${each.kind}.command` : '';
     context.output(
       'stdout',
-      `${each.kind}  ${each.command.join(' ')}  (${runner}; in ${each.cwd}; takes a test slot${each.runnable ? '' : '; cargo not on PATH'})\n`,
+      `${each.kind}  ${command}  (${runner}; in ${each.cwd}; ${slots}${origin}${each.missing ? `; ${each.missing}` : ''})\n`,
     );
     if (each.scriptRuns.length)
       context.output('stdout', `    the test script also runs ${each.scriptRuns.join(', ')}\n`);
@@ -418,11 +461,11 @@ async function runTest(
 ): Promise<number> {
   const kindWords = operands.slice(0, beforeDash);
   const after = operands.slice(beforeDash);
-  if (list) {
-    if (operands.length)
-      return refusal(context, 'STIM_BAD_ARG', 'stim test --list takes no kind or command.', 'stim test --list');
-    return listKinds(context, list.json);
-  }
+  if (list && operands.length)
+    return refusal(context, 'STIM_BAD_ARG', 'stim test --list takes no kind or command.', 'stim test --list');
+  const macosCommand = await macosCommandSetting(context);
+  if (macosCommand && 'refused' in macosCommand) return macosCommand.refused;
+  if (list) return listKinds(context, list.json, macosCommand);
   if (kindWords.length > 1 && after.length)
     return refusal(
       context,
@@ -430,7 +473,7 @@ async function runTest(
       'Arguments after -- go to one kind; several kinds were named.',
       `stim test ${kindWords[0] ?? 'js'} -- ${after.join(' ')}`,
     );
-  const resolved = resolveRuns(context, kindWords, after);
+  const resolved = resolveRuns(context, kindWords, after, macosCommand);
   if ('refused' in resolved) return resolved.refused;
   const where = await remotePlacement(context, remoteFlag);
   if ('refused' in where) return where.refused;
@@ -475,6 +518,12 @@ async function runTest(
 
 type RunOutcome = { status: 'ran'; exit: number } | { status: 'skipped'; reason: string };
 
+const exitStatus = ({ code, signal }: { code: number | null; signal: NodeJS.Signals | null }) =>
+  signal ? 128 + (constants.signals[signal] ?? 0) : (code ?? 1);
+
+const cancelledBy = (context: StimContext, signal: NodeJS.Signals | null) =>
+  context.signal.aborted || signal === 'SIGINT' || signal === 'SIGTERM' || signal === 'SIGHUP';
+
 async function runResolvedTest(
   context: StimContext,
   run: TestRun,
@@ -508,6 +557,8 @@ async function runResolvedTest(
       placementWord(selected) === 'auto'
         ? (testSaturation() ?? (unavailable && kind ? `${kind} (${unavailable})` : null))
         : null,
+    // @ref LLP 0020#what-the-first-version-leaves-out -- the macos kind never runs on a worker
+    localOnly: kind === 'macos' ? 'Stim does not offload the macos kind' : null,
   });
   if (placement.where === 'refused')
     return {
@@ -641,8 +692,41 @@ async function runResolvedTest(
     note(context, `${kind}: skipped, ${unavailable}`);
     return { status: 'skipped', reason: unavailable };
   }
+  let buildSlot: BuildSlotHandle | undefined;
+  let retainBuild = false;
   try {
     const fixed = testWorkersSetting({ env });
+    const cores = availableParallelism();
+    const slots = testSlotLimit({ env }).max;
+    if (run.build) {
+      buildSlot = await acquireBuildSlot({
+        root: dir,
+        signal: context.signal,
+        out: (line) => context.output('stderr', `  ${line}\n`),
+        ceilingMs,
+      });
+      const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
+      const buildArgv = [...run.build, '--jobs', String(testWorkerCount({ cores, slots, load1, fixed }))];
+      await markRunning('local', null);
+      if (context.signal.aborted) {
+        markFinished('cancelled', 1);
+        return { status: 'ran', exit: 1 };
+      }
+      note(context, `building the tests under the build slot: ${buildArgv.join(' ')}`);
+      const built = await runCommand(context, buildArgv, dir, effectiveEnv(context), !nested);
+      retainBuild = built.survivors;
+      releaseBuildSlot(buildSlot, retainBuild);
+      buildSlot = undefined;
+      const buildExit = exitStatus(built);
+      if (buildExit !== 0) {
+        markFinished(cancelledBy(context, built.signal) ? 'cancelled' : 'failed', buildExit);
+        note(
+          context,
+          `${basename(run.build[0] ?? '')} build exited ${built.signal ?? buildExit} after ${formatElapsed(Date.now() - started)}`,
+        );
+        return { status: 'ran', exit: buildExit };
+      }
+    }
     if (parent && nested) {
       note(context, 'inside another stim test run, which holds the test slot; running without one');
       marker = parent;
@@ -656,8 +740,6 @@ async function runResolvedTest(
       debugLog.log('test_slot', { index: slot.index ?? null, waitedMs: slot.slotWaitMs ?? 0 });
       marker = slot.path && slot.claim ? `${slot.path}#${slot.claim.claimId}` : '1';
     }
-    const cores = availableParallelism();
-    const slots = testSlotLimit({ env }).max;
     const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
     const workers = testWorkerCount({ cores, slots, load1, fixed });
     const runnerEnv = { ...effectiveEnv(context), STIM_TEST_RUN: marker };
@@ -690,8 +772,11 @@ async function runResolvedTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
-    if (context.signal.aborted) return { status: 'ran', exit: 1 };
-    await markRunning('local', null);
+    if (context.signal.aborted) {
+      markFinished('cancelled', 1);
+      return { status: 'ran', exit: 1 };
+    }
+    if (!recorded) await markRunning('local', null);
     if (context.signal.aborted) {
       markFinished('cancelled', 1);
       return { status: 'ran', exit: 1 };
@@ -704,9 +789,8 @@ async function runResolvedTest(
       : await runCargoOrTest(buildEnv);
     retain = result.survivors;
     signal = result.signal;
-    exit = signal ? 128 + (constants.signals[signal] ?? 0) : (result.code ?? 1);
-    const cancelled = context.signal.aborted || signal === 'SIGINT' || signal === 'SIGTERM' || signal === 'SIGHUP';
-    markFinished(cancelled ? 'cancelled' : exit === 0 ? 'passed' : 'failed', exit);
+    exit = exitStatus(result);
+    markFinished(cancelledBy(context, signal) ? 'cancelled' : exit === 0 ? 'passed' : 'failed', exit);
   } catch (error) {
     if (recorded && !finalized) {
       if (context.signal.aborted) markFinished('cancelled', 1);
@@ -720,6 +804,7 @@ async function runResolvedTest(
     return { status: 'ran', exit: refusal(context, error.code, error.message, remedy) };
   } finally {
     if (recorded && !finalized) markFinished('cancelled', null);
+    releaseBuildSlot(buildSlot, retainBuild);
     releaseTestSlot(slot, retain);
   }
   debugLog.log('test_exit', { exit, signal, ms: Date.now() - started });
@@ -734,7 +819,7 @@ const test: Op = defineOp({
     'kind...': `the test kinds to run (${TEST_KINDS.join(', ')}, or e2e); without one, every kind the project has. A command to run instead goes after --.`,
   },
   description:
-    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo and nextest. The js kind runs the project's test script; rust runs cargo test. Runner output is unchanged; the first failure sets the exit status.",
+    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo, nextest and swift test. The js kind runs the project's test script; rust runs cargo test; macos runs swift build --build-tests under a build slot, then swift test --skip-build, or test.macos.command. Runner output is unchanged; the first failure sets the exit status.",
   options: {
     wait: {
       flags: '--wait <seconds>',

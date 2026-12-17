@@ -657,6 +657,7 @@ model.
 stim test
 stim test js -- src/cart.test.ts
 stim test rust -- -p my-crate
+stim test macos -- --filter KitTests
 stim test -- cargo nextest run
 stim test --list
 stim test --remote local
@@ -671,6 +672,22 @@ is missing locally while another detected kind can run; on a Rust-only project
 or when `rust` is named explicitly, missing local `cargo` fails with
 `STIM_BAD_ARG`. Named kinds run in the order given. A failure
 does not stop later kinds, and the first failure determines the exit status.
+
+`macos` runs when the nearest `Package.swift`, in the current directory or
+above, declares a `.testTarget(`; run it from the package directory, since
+Stim does not look into subdirectories. It runs `swift build --build-tests
+--jobs <n>` under a build slot, then `swift test --skip-build` under a test
+slot, adding `--parallel --num-workers <n>` unless a test imports Swift
+Testing, which runs in parallel on its own. Arguments after `--` go to `swift
+test`. To pin the project's own flags, set `test.macos.command`, which runs as
+one command under a test slot:
+
+```bash
+stim settings set --scope committed test.macos.command '["swift","test","-Xswiftc","-warnings-as-errors","--no-parallel"]'
+```
+
+To a `swift test` command Stim still adds `--jobs <n>` and workers unless the
+command sets them. The `macos` kind always runs on this machine.
 
 Stim sizes Cargo compilation and test threads for `cargo test` (via
 `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`, leaving arguments intact for custom

@@ -126,12 +126,12 @@
     },
     "test": {
       "as": 253,
-      "nonNull": 379
+      "nonNull": 378
     }
   },
   "packages/stim-cli": {
     "src": {
-      "as": 821,
+      "as": 820,
       "nonNull": 332,
       "refusalRemedy": 16,
       "commander": 0

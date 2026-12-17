@@ -218,6 +218,36 @@ test('cargo test uses environment variables so custom test harnesses keep their 
   expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3', RUST_TEST_THREADS: '3' });
 });
 
+test.each([
+  {
+    name: 'the test phase gets XCTest workers and no build jobs',
+    imports: 'import XCTest',
+    argv: ['swift', 'test', '--skip-build', '--filter', 'A'],
+    expected: ['swift', 'test', '--parallel', '--num-workers', '3', '--skip-build', '--filter', 'A'],
+  },
+  {
+    name: 'a Swift Testing import keeps XCTest serial, and a build gets jobs',
+    imports: '@testable import Kit\nimport Testing',
+    argv: ['swift', 'test'],
+    expected: ['swift', 'test', '--jobs', '3'],
+  },
+  {
+    name: 'a command that sets jobs and parallelism runs unchanged',
+    imports: 'import XCTest',
+    argv: ['swift', 'test', '-Xswiftc', '-warnings-as-errors', '-j', '2', '--no-parallel'],
+    expected: ['swift', 'test', '-Xswiftc', '-warnings-as-errors', '-j', '2', '--no-parallel'],
+  },
+])('swift test: $name', ({ imports, argv, expected }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'stim-swift-plan-'));
+  try {
+    mkdirSync(join(dir, 'Tests', 'KitTests'), { recursive: true });
+    writeFileSync(join(dir, 'Tests', 'KitTests', 'KitTests.swift'), `${imports}\n`);
+    expect(planTestRun({ argv, workers: 3, cwd: dir }).argv).toEqual(expected);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('nextest receives its thread limit before the test arguments', () => {
   const plan = planTestRun({ argv: ['cargo', 'nextest', 'run', '--', 'my_test'], workers: 3 });
   expect(plan.argv).toEqual(['cargo', 'nextest', 'run', '--test-threads', '3', '--', 'my_test']);
