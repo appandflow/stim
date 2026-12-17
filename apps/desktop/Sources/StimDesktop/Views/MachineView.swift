@@ -31,6 +31,10 @@ struct MachineView: View {
   @State var expanded: Set<String> = []
   @State private var width: CGFloat = 1000
   @State private var reportCache = StorageReportCache()
+  @AppStorage(AppPreferences.Key.sectionCollapsed("machine.free")) private var freeCollapsed = false
+  @AppStorage(AppPreferences.Key.sectionCollapsed("machine.projects")) private var projectsCollapsed = false
+  @AppStorage(AppPreferences.Key.sectionShowsAll("machine.projects")) private var projectsShowAll = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private static let sizeWidth: CGFloat = 84
   private var compact: Bool { width < 860 }
@@ -54,77 +58,81 @@ struct MachineView: View {
         unprovisioned: status.payload?.unprovisionedWorktrees ?? [], gc: gc.report, disk: storage.disk,
         paths: storage.paths, projectRoots: status.projects.mapValues(\.root)))
     ScrollView {
-      VStack(alignment: .leading, spacing: Space.xxl) {
-        header
-        machineChoices
-        if pairing == nil, selectedTab == .overview,
-          let variant = Tips.emptyState(
-            gate: tips.established, machines: buildMachines.entries, settingsError: buildMachines.settings.error,
-            selectedMachine: machine, peers: buildMachines.peers)
-        {
-          BuildMachinesEmptyState(
-            add: {
-              OpenRequests.shared.addMachine = AddMachineRequest(
-                machineID: Tips.preselected(buildMachines.peers, hostedSimulators: false)?.id, hostedSimulators: false)
-            }, compact: true, needsTailscale: variant == .tailscale)
-        }
-        if let failure = buildMachines.settingsFailure {
-          Text(failure).font(.stim(.footnote)).foregroundStyle(Palette.secondary).textSelection(.enabled)
-        }
-        if let error = buildMachines.stats.error {
-          Text("Could not load build history: \(error)")
-            .font(.stim(.footnote)).foregroundStyle(Palette.secondary).textSelection(.enabled)
-        }
-        if let pairing {
-          PairedMachineSection(
-            entry: pairing, session: pairedSessions.sessions[pairing.id], status: status.paired[pairing.id],
-            work: ForeignWork.list(status.ownedEnvironments, server: pairing.id))
-        } else if let machine {
-          MachineBuildMachines(
-            model: buildMachines, checkout: checkout, selectedMachine: machine, displayName: remoteName(machine),
-            placed: PlacedWork.list(status.ownedEnvironments).filter { $0.isOn(machine) })
-        } else {
-          let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.lg)) : AnyLayout(HStackLayout())
-          layout {
-            MachineHeading(
-              icon: "laptopcomputer", title: Host.current().localizedName ?? MachineChoices.thisMachineName,
-              subtitle: MachineChoices.thisMachineName
-            ) {
-              EmptyView()
-            }
-            tabs
+      LazyVStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Space.xxl) {
+          header
+          machineChoices
+          if pairing == nil, selectedTab == .overview,
+            let variant = Tips.emptyState(
+              gate: tips.established, machines: buildMachines.entries, settingsError: buildMachines.settings.error,
+              selectedMachine: machine, peers: buildMachines.peers)
+          {
+            BuildMachinesEmptyState(
+              add: {
+                OpenRequests.shared.addMachine = AddMachineRequest(
+                  machineID: Tips.preselected(buildMachines.peers, hostedSimulators: false)?.id, hostedSimulators: false)
+              }, compact: true, needsTailscale: variant == .tailscale)
           }
-          if let daemon = pressure.daemon, pressure.dismissedLevel != daemon.level { pressureBanner(daemon) }
-          switch selectedTab {
-          case .overview:
-            MachineResourceSummary(
-              metrics: metrics, volume: lowestVolume, pressure: pressure.daemon?.pressure, compact: width < 620)
-            if width >= 820 {
-              HStack(alignment: .top, spacing: Space.xl) {
-                NowBand(status: status, metrics: metrics, gc: gc).frame(maxWidth: .infinity)
-                cleanupSummary(report).frame(width: 240)
+          if let failure = buildMachines.settingsFailure {
+            Text(failure).font(.stim(.footnote)).foregroundStyle(Palette.secondary).textSelection(.enabled)
+          }
+          if let error = buildMachines.stats.error {
+            Text("Could not load build history: \(error)")
+              .font(.stim(.footnote)).foregroundStyle(Palette.secondary).textSelection(.enabled)
+          }
+          if let pairing {
+            PairedMachineSection(
+              entry: pairing, session: pairedSessions.sessions[pairing.id], status: status.paired[pairing.id],
+              work: ForeignWork.list(status.ownedEnvironments, server: pairing.id))
+          } else if let machine {
+            MachineBuildMachines(
+              model: buildMachines, checkout: checkout, selectedMachine: machine, displayName: remoteName(machine),
+              placed: PlacedWork.list(status.ownedEnvironments).filter { $0.isOn(machine) })
+          } else {
+            let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.lg)) : AnyLayout(HStackLayout())
+            layout {
+              MachineHeading(
+                icon: "laptopcomputer", title: Host.current().localizedName ?? MachineChoices.thisMachineName,
+                subtitle: MachineChoices.thisMachineName
+              ) {
+                EmptyView()
               }
-            } else {
-              NowBand(status: status, metrics: metrics, gc: gc)
-              cleanupSummary(report)
+              tabs
             }
-            CapacitySection(status: status)
-            HostingSection(sessions: hosted.sessions ?? [], stopping: hosted.stopping) { session in
-              Task { await hosted.stop(session) }
+            if let daemon = pressure.daemon, pressure.dismissedLevel != daemon.level { pressureBanner(daemon) }
+            switch selectedTab {
+            case .overview:
+              MachineResourceSummary(
+                metrics: metrics, volume: lowestVolume, pressure: pressure.daemon?.pressure, compact: width < 620)
+              if width >= 820 {
+                HStack(alignment: .top, spacing: Space.xl) {
+                  NowBand(status: status, metrics: metrics, gc: gc).frame(maxWidth: .infinity)
+                  cleanupSummary(report).frame(width: 240)
+                }
+              } else {
+                NowBand(status: status, metrics: metrics, gc: gc)
+                cleanupSummary(report)
+              }
+              CapacitySection(status: status)
+              HostingSection(sessions: hosted.sessions ?? [], stopping: hosted.stopping) { session in
+                Task { await hosted.stop(session) }
+              }
+              ThisMacPlacements(model: buildMachines, limit: 3)
+            case .builds:
+              ThisMacPlacements(model: buildMachines, showsEmpty: true)
+            case .storage:
+              storageHeader
+              headline(report)
+              if let usage = status.payload?.archivedUsage { ArchivedStorageSection(usage: usage) }
             }
-            ThisMacPlacements(model: buildMachines, limit: 3)
-          case .builds:
-            ThisMacPlacements(model: buildMachines, showsEmpty: true)
-          case .storage:
-            storageHeader
-            headline(report)
-            if let usage = status.payload?.archivedUsage { ArchivedStorageSection(usage: usage) }
-            safeToFree(report)
-            projects(report)
-            devices(report)
-            runtimes(report)
-            otherTools(report)
           }
+        }
+        if pairing == nil, machine == nil, selectedTab == .storage {
+          safeToFree(report)
+          projects(report)
+          devices(report).padding(.top, Space.xxl)
+          runtimes(report).padding(.top, Space.xxl)
+          otherTools(report).padding(.top, Space.xxl)
         }
       }
       .padding(.horizontal, PageInset.horizontal).padding(.vertical, compact ? Space.xxl : Space.xxxl)
@@ -477,12 +485,13 @@ struct MachineView: View {
 
   // MARK: Safe to free now
 
-  private func safeToFree(_ report: StorageReport) -> some View {
+  @ViewBuilder private func safeToFree(_ report: StorageReport) -> some View {
     let selected = FreePlan.effective(selection ?? FreePlan.defaultSelection(report.free), items: report.free)
     let commands = FreePlan.commands(selected, home: NSHomeDirectory())
     let bytes = FreePlan.bytes(report.free, selected: selected)
     let items = report.free.filter { FreePlan.frees($0.action, selected: selected) }
-    return CollapsibleSection("machine.free", title: "Free Disk Space", items: report.free, capped: false) {
+    let rows = gc.report == nil ? [] : FreeListRow.rows(report.free, expanded: expanded)
+    CollapsibleSectionHeader(title: "Free Disk Space", count: report.free.count, collapsed: animated($freeCollapsed)) {
       Image(systemName: "trash")
         .iconFont(IconSize.small)
         .foregroundStyle(Palette.tertiary)
@@ -512,28 +521,52 @@ struct MachineView: View {
             ? "Select items to free space."
             : commands.map { "stim " + $0.arguments.joined(separator: " ") }.joined(separator: "\n"))
       }
-    } content: { shown in
-      if gc.report == nil {
-        gcMissing
-      } else if report.free.isEmpty {
-        if let error = gc.error, !gc.running { gcFailed(error) }
-        Text("stim gc found nothing to free.").foregroundStyle(Palette.tertiary)
-      } else {
-        if let error = gc.error, !gc.running { gcFailed(error) }
-        if commands.isEmpty, actions.active(for: ActionCenter.machineKey) == nil {
-          Text("Select items to free space.")
-            .font(.stim(.footnote, weight: .medium))
-            .foregroundStyle(Palette.secondary)
-        }
-        Text(
-          "Rows marked stim gc are freed together by one stim gc, which also frees the worktree and build outputs rows. Free previews or confirms its commands first."
-        )
-        .font(.stim(.footnote))
-        .foregroundStyle(Palette.tertiary)
-        freeRows(Array(shown), selected: selected)
-      }
-      cleanup
     }
+    .padding(.top, Space.xxl)
+    if !freeCollapsed {
+      VStack(alignment: .leading, spacing: Space.md) {
+        if gc.report == nil {
+          gcMissing
+        } else if report.free.isEmpty {
+          if let error = gc.error, !gc.running { gcFailed(error) }
+          Text("stim gc found nothing to free.").foregroundStyle(Palette.tertiary)
+        } else {
+          if let error = gc.error, !gc.running { gcFailed(error) }
+          if commands.isEmpty, actions.active(for: ActionCenter.machineKey) == nil {
+            Text("Select items to free space.")
+              .font(.stim(.footnote, weight: .medium))
+              .foregroundStyle(Palette.secondary)
+          }
+          Text(
+            "Rows marked stim gc are freed together by one stim gc, which also frees the worktree and build outputs rows. Free previews or confirms its commands first."
+          )
+          .font(.stim(.footnote))
+          .foregroundStyle(Palette.tertiary)
+        }
+      }
+      .padding(.top, Space.md)
+      ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+        Card(segment: CardSegment(index: index, count: rows.count)) {
+          VStack(spacing: 0) {
+            if row.separated { Rectangle().fill(Palette.separator).frame(height: 1) }
+            switch row {
+            case .item(let item, _):
+              freeRow(item, selected: selected)
+            case .fold(let count, let bytes, _):
+              SmallItemsFold(
+                title: countLabel(count, "housekeeping item"), bytes: bytes, expanded: isExpanded(FreeListRow.foldID))
+            }
+          }
+        }
+        .padding(.top, index == 0 ? Space.md : 0)
+      }
+      cleanup.padding(.top, Space.md)
+    }
+  }
+
+  /// Folds a section with the fade `AnimatedDisclosure` gives a `CollapsibleSection`.
+  private func animated(_ collapsed: Binding<Bool>) -> Binding<Bool> {
+    collapsed.animation(reduceMotion ? nil : .easeInOut(duration: 0.2))
   }
 
   private var cleanup: some View {
@@ -556,34 +589,6 @@ struct MachineView: View {
       .padding(.vertical, Space.lg)
     }
   }
-
-  private func freeRows(_ items: [FreeItem], selected: Set<FreeAction>) -> some View {
-    let listed = items.filter { !$0.isHousekeeping }
-    let small = items.filter(\.isHousekeeping)
-    return Card {
-      VStack(spacing: 0) {
-        ForEach(Array(listed.enumerated()), id: \.element.id) { index, item in
-          if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) }
-          freeRow(item, selected: selected)
-        }
-        if !small.isEmpty {
-          if !listed.isEmpty { Rectangle().fill(Palette.separator).frame(height: 1) }
-          SmallItemsFold(
-            title: countLabel(small.count, "housekeeping item"), bytes: small.compactMap(\.bytes).reduce(0, +),
-            expanded: isExpanded(Self.smallFree)
-          ) {
-            ForEach(small) { item in
-              Rectangle().fill(Palette.separator).frame(height: 1)
-              freeRow(item, selected: selected)
-            }
-          }
-        }
-      }
-    }
-  }
-
-  private static let smallFree = "small:free"
-  private static let smallRepositories = "small:repositories"
 
   private func isExpanded(_ id: String) -> Binding<Bool> {
     Binding(
@@ -649,71 +654,71 @@ struct MachineView: View {
 
   // MARK: Projects
 
-  private func projects(_ report: StorageReport) -> some View {
-    let small = report.repositories.filter(\.isSmall)
-    return CollapsibleSection(
-      "machine.projects", title: "Repositories and Worktrees", items: report.repositories.filter { !$0.isSmall }
+  @ViewBuilder private func projects(_ report: StorageReport) -> some View {
+    let listed = report.repositories.filter { !$0.isSmall }
+    let shown = projectsShowAll ? listed[...] : listed.prefix(SectionShowAllButton.limit)
+    let rows: [RepositoryListRow] =
+      report.repositories.isEmpty
+      ? []
+      : (compact ? [] : [.columns])
+        + RepositoryListRow.rows(
+          shown, small: report.repositories.filter(\.isSmall), expanded: expanded, separatesFirst: !compact)
+    CollapsibleSectionHeader(
+      title: "Repositories and Worktrees", count: listed.count, collapsed: animated($projectsCollapsed)
     ) {
       Image(systemName: "folder")
         .iconFont(IconSize.small)
         .foregroundStyle(Palette.tertiary)
         .accessibilityHidden(true)
       Spacer()
-    } content: { shown in
+    }
+    .padding(.top, Space.xxl)
+    if !projectsCollapsed {
       if report.repositories.isEmpty {
-        Text("stim status reports no workspaces.").foregroundStyle(Palette.tertiary)
-      } else {
-        Card {
-          LazyVStack(spacing: 0) {
-            if !compact { columnHeader }
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, repository in
-              if index > 0 || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
-              repositoryRows(repository)
-            }
-            if !small.isEmpty {
-              if !shown.isEmpty || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
-              SmallItemsFold(
-                title: countLabel(small.map(\.worktrees.count).reduce(0, +), "small worktree"),
-                bytes: small.compactMap(\.total).reduce(0, +), expanded: isExpanded(Self.smallRepositories),
-                menuColumn: true
-              ) {
-                ForEach(small) { repository in
-                  Rectangle().fill(Palette.border).frame(height: 1)
-                  repositoryRows(repository)
-                }
-              }
-            }
-          }
-          .finiteAccessibilityFrame()
-        }
+        Text("stim status reports no workspaces.").foregroundStyle(Palette.tertiary).padding(.top, Space.md)
+      }
+      ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+        Card(segment: CardSegment(index: index, count: rows.count)) { repositoryListRow(row) }
+          .padding(.top, index == 0 ? Space.md : 0)
+      }
+      if listed.count > SectionShowAllButton.limit {
+        SectionShowAllButton(title: "Repositories and Worktrees", count: listed.count, showsAll: $projectsShowAll)
+          .padding(.top, Space.md)
       }
     }
   }
 
-  @ViewBuilder private func repositoryRows(_ repository: RepositoryStorage) -> some View {
-    if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
-      workspaceRow(workspace, nested: false)
-    } else {
-      repositoryRow(repository)
-      if expanded.contains(repository.id) {
-        let small = repository.worktrees.filter(\.isSmall)
-        ForEach(repository.worktrees.filter { !$0.isSmall }) { workspace in
-          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-          workspaceRow(workspace, nested: true)
-        }
-        if !small.isEmpty {
-          let id = "small:\(repository.id)"
-          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-          SmallItemsFold(
-            title: countLabel(small.count, "small worktree"), bytes: small.compactMap(\.total).reduce(0, +),
-            expanded: isExpanded(id), menuColumn: true, indent: Space.xxxl
-          ) {
-            ForEach(small) { workspace in
-              Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-              workspaceRow(workspace, nested: true)
-            }
-          }
-        }
+  @ViewBuilder private func repositoryListRow(_ row: RepositoryListRow) -> some View {
+    switch row {
+    case .columns:
+      columnHeader
+    case .repository(let repository, let separated):
+      VStack(spacing: 0) {
+        if separated { Rectangle().fill(Palette.border).frame(height: 1) }
+        repositoryRow(repository)
+      }
+    case .workspace(let workspace, let separated):
+      VStack(spacing: 0) {
+        if separated { Rectangle().fill(Palette.border).frame(height: 1) }
+        workspaceRow(workspace, nested: false)
+      }
+    case .nested(let workspace):
+      VStack(spacing: 0) {
+        Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+        workspaceRow(workspace, nested: true)
+      }
+    case .fold(let id, let worktrees, let bytes, let separated):
+      VStack(spacing: 0) {
+        if separated { Rectangle().fill(Palette.border).frame(height: 1) }
+        SmallItemsFold(
+          title: countLabel(worktrees, "small worktree"), bytes: bytes, expanded: isExpanded(id), menuColumn: true)
+      }
+    case .nestedFold(let id, let worktrees, let bytes):
+      VStack(spacing: 0) {
+        Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+        SmallItemsFold(
+          title: countLabel(worktrees, "small worktree"), bytes: bytes, expanded: isExpanded(id), menuColumn: true,
+          indent: Space.xxxl)
       }
     }
   }
@@ -1152,5 +1157,95 @@ private final class StorageReportCache {
     self.inputs = inputs
     self.report = report
     return report
+  }
+}
+
+/// One row of the Free Disk Space card. The page's `LazyVStack` builds every view one `ForEach` element
+/// produces, such as a separator, a row and a nested `ForEach`, so each row is its own element
+/// (https://github.com/appandflow/stim/issues/7430).
+private enum FreeListRow: Identifiable {
+  case item(FreeItem, separated: Bool)
+  case fold(count: Int, bytes: Int64, separated: Bool)
+
+  static let foldID = "small:free"
+
+  var id: String {
+    switch self {
+    case .item(let item, _): return "item:\(item.id)"
+    case .fold: return Self.foldID
+    }
+  }
+
+  var separated: Bool {
+    switch self {
+    case .item(_, let separated), .fold(_, _, let separated): return separated
+    }
+  }
+
+  static func rows(_ items: [FreeItem], expanded: Set<String>) -> [FreeListRow] {
+    let small = items.filter(\.isHousekeeping)
+    var rows = items.filter { !$0.isHousekeeping }.enumerated().map { FreeListRow.item($1, separated: $0 > 0) }
+    guard !small.isEmpty else { return rows }
+    rows.append(.fold(count: small.count, bytes: small.compactMap(\.bytes).reduce(0, +), separated: !rows.isEmpty))
+    if expanded.contains(foldID) { rows += small.map { .item($0, separated: true) } }
+    return rows
+  }
+}
+
+/// One row of the Repositories and Worktrees card, kept to one view per `ForEach` element like `FreeListRow`.
+private enum RepositoryListRow: Identifiable {
+  case columns
+  case repository(RepositoryStorage, separated: Bool)
+  case workspace(WorkspaceStorage, separated: Bool)
+  case nested(WorkspaceStorage)
+  /// The small repositories after the listed ones.
+  case fold(id: String, worktrees: Int, bytes: Int64, separated: Bool)
+  /// The small worktrees of an expanded repository.
+  case nestedFold(id: String, worktrees: Int, bytes: Int64)
+
+  static let foldID = "small:repositories"
+
+  var id: String {
+    switch self {
+    case .columns: return "columns"
+    case .repository(let repository, _): return "repository:\(repository.id)"
+    case .workspace(let workspace, _), .nested(let workspace): return workspace.id
+    case .fold(let id, _, _, _), .nestedFold(let id, _, _): return id
+    }
+  }
+
+  static func rows(
+    _ shown: ArraySlice<RepositoryStorage>, small: [RepositoryStorage], expanded: Set<String>, separatesFirst: Bool
+  ) -> [RepositoryListRow] {
+    var rows: [RepositoryListRow] = []
+    for (index, repository) in shown.enumerated() {
+      append(repository, separated: index > 0 || separatesFirst, expanded: expanded, to: &rows)
+    }
+    guard !small.isEmpty else { return rows }
+    rows.append(
+      .fold(
+        id: foldID, worktrees: small.map(\.worktrees.count).reduce(0, +), bytes: small.compactMap(\.total).reduce(0, +),
+        separated: !shown.isEmpty || separatesFirst))
+    if expanded.contains(foldID) {
+      for repository in small { append(repository, separated: true, expanded: expanded, to: &rows) }
+    }
+    return rows
+  }
+
+  private static func append(
+    _ repository: RepositoryStorage, separated: Bool, expanded: Set<String>, to rows: inout [RepositoryListRow]
+  ) {
+    if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
+      rows.append(.workspace(workspace, separated: separated))
+      return
+    }
+    rows.append(.repository(repository, separated: separated))
+    guard expanded.contains(repository.id) else { return }
+    rows += repository.worktrees.filter { !$0.isSmall }.map(RepositoryListRow.nested)
+    let small = repository.worktrees.filter(\.isSmall)
+    guard !small.isEmpty else { return }
+    let id = "small:\(repository.id)"
+    rows.append(.nestedFold(id: id, worktrees: small.count, bytes: small.compactMap(\.total).reduce(0, +)))
+    if expanded.contains(id) { rows += small.map(RepositoryListRow.nested) }
   }
 }

@@ -90,11 +90,13 @@ struct Card<Content: View>: View {
   var fill: Color = Palette.groupedRow
   var border: Color? = Palette.text.opacity(0.10)
   var clipsContent = true
+  /// The part of the card this view draws, for a card whose rows a lazy stack builds one at a time.
+  var segment: CardSegment = .whole
   @ViewBuilder var content: Content
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: radius)
+    let shape = CardSegmentShape(radius: radius, segment: segment)
     Group {
       if clipsContent {
         content.clipShape(shape)
@@ -103,13 +105,73 @@ struct Card<Content: View>: View {
       }
     }
     .background {
-      shape.fill(fill)
-        .shadow(color: Palette.shadow.opacity(border == nil ? 0 : 0.06), radius: 3, y: 1)
+      cut(shape.fill(fill).shadow(color: Palette.shadow.opacity(border == nil ? 0 : 0.06), radius: 3, y: 1))
     }
     .overlay {
       if let border {
-        shape.strokeBorder(contrast == .increased ? Palette.border : border, lineWidth: contrast == .increased ? 1 : 0.75)
+        cut(
+          shape.strokeBorder(contrast == .increased ? Palette.border : border, lineWidth: contrast == .increased ? 1 : 0.75))
       }
     }
+  }
+
+  @ViewBuilder private func cut(_ chrome: some View) -> some View {
+    if segment == .whole {
+      chrome
+    } else {
+      chrome.mask { segment.chromeMask }
+    }
+  }
+}
+
+enum CardSegment {
+  case whole
+  case top
+  case middle
+  case bottom
+
+  init(index: Int, count: Int) {
+    if count == 1 {
+      self = .whole
+    } else {
+      self = index == 0 ? .top : index == count - 1 ? .bottom : .middle
+    }
+  }
+
+  var opensTop: Bool { self == .middle || self == .bottom }
+  var opensBottom: Bool { self == .top || self == .middle }
+
+  /// Keeps the shadow outside the card's closed edges and cuts the shape at its open ones.
+  fileprivate var chromeMask: some View {
+    let bleed: CGFloat = 16
+    return Rectangle()
+      .padding(.horizontal, -bleed)
+      .padding(.top, opensTop ? 0 : -bleed)
+      .padding(.bottom, opensBottom ? 0 : -bleed)
+  }
+}
+
+/// The card's rounded rectangle, run on past the open edges of a segment so that only its closed edges are
+/// rounded.
+struct CardSegmentShape: InsettableShape {
+  var radius: CGFloat
+  var segment: CardSegment
+  var inset: CGFloat = 0
+
+  func path(in rect: CGRect) -> Path {
+    let overlap = radius + 16
+    var frame = rect
+    if segment.opensTop {
+      frame.origin.y -= overlap
+      frame.size.height += overlap
+    }
+    if segment.opensBottom { frame.size.height += overlap }
+    return RoundedRectangle(cornerRadius: radius).inset(by: inset).path(in: frame)
+  }
+
+  func inset(by amount: CGFloat) -> CardSegmentShape {
+    var shape = self
+    shape.inset += amount
+    return shape
   }
 }
