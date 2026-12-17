@@ -282,6 +282,35 @@ describe('serverSetupFindings', () => {
       expect(serverSetupFindings(setup({ services: [shim] }))).toEqual([]);
     });
 
+    it('names a launcher stuck before node starts instead of a crash, with the action for an external volume', () => {
+      const stuck = (script: string) =>
+        serverSetupFindings(
+          setup({
+            services: [
+              service({
+                job: { state: 'running', pid: 100, runs: 13, lastExitCode: '137' },
+                installed: {
+                  ...service().installed,
+                  host: '/Users/me/Applications/Stim Host.app/Contents/MacOS/stim-host',
+                  script: '/Users/me/.stim/engine/bin/stimd',
+                },
+                stuckShim: { pid: 101, script },
+              }),
+            ],
+            servers: [],
+          }),
+        );
+      const [volume] = stuck('/Volumes/SSD/stim/engine/bin/stimd');
+      expect(volume).toMatchObject({ code: 'server-service-crash', level: 'cost' });
+      expect(volume?.title).toContain('stuck before its server starts');
+      expect(volume?.detail).toContain('101');
+      expect(volume?.fix).toContain('Give Stim Host Full Disk Access');
+      expect(volume?.fix).toContain('launchctl kickstart -k');
+      const [internal] = stuck('/Users/me/.stim/engine/bin/stimd');
+      expect(internal?.detail).toContain('/Users/me/.stim/engine/bin/stimd has not returned');
+      expect(internal?.fix).not.toContain('Full Disk Access');
+    });
+
     it('reports an installed service with no job', () => {
       const [finding] = down(null);
       expect(finding?.title).toContain('installed but not running');

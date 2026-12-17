@@ -11,6 +11,7 @@ import {
   renderPlist,
   argumentsWithScript,
   signatureProblem,
+  stuckShimPid,
   validateServeEnvironment,
   type ServiceSpec,
 } from '../src/service-plist.ts';
@@ -193,6 +194,25 @@ describe('service install checks', () => {
   });
 });
 
+describe('a service job blocked before node starts', () => {
+  const shim = '/Users/me/.stim/engine/bin/stimd';
+  const ps = (...rows: string[]) => rows.join('\n');
+
+  it.each([
+    [
+      'Stim Host still waits on its shim child',
+      ps(`  100     1 /Apps/stim-host run ${shim} --service`, `  101   100 /bin/sh ${shim} --service --port 7787`),
+      101,
+    ],
+    ['the systemd job is the shim itself', ps(`  100     1 /bin/sh ${shim} --service --port 7787`), 100],
+    ["the shim already exec'd node", ps(`  101   100 /usr/bin/node /x/dist/cli.mjs __stimd --service`), null],
+    ['the shim belongs to another job', ps(`  201   200 /bin/sh ${shim} --service`), null],
+    ['a different script shares the prefix', ps(`  101   100 /bin/sh ${shim}2 --service`), null],
+  ])('%s', (_name, output, expected) => {
+    expect(stuckShimPid(output, 100, shim)).toBe(expected);
+  });
+});
+
 describe('service status permissions', () => {
   const status: ServiceStatus = {
     label: SPEC.label,
@@ -225,6 +245,7 @@ describe('service status permissions', () => {
     followsEngine: null,
     stale: null,
     linger: null,
+    stuckShim: null,
   };
 
   const line = (lines: string[], prefix: string) => lines.find((each) => each.startsWith(`  ${prefix}`)) ?? '';

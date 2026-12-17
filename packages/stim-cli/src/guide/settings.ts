@@ -1980,7 +1980,10 @@ list, a \`note\` finding only the doctor report:
   server-service-crash   cost: the service is installed but not running, or keeps
                          exiting (run count and last exit code, the log path and
                          \`stim engine rollback\` when the engine has a
-                         previous build); note: it restarted but runs now
+                         previous build), or is stuck before its server starts
+                         (the engine shim never reached node: its pid, and for
+                         a shim on an external volume the Full Disk Access
+                         step); note: it restarted but runs now
   server-service-override   note: a systemd drop-in sets ExecStart=, so the unit
                          does not run the engine, or KillMode=, so stimd
                          keeps the successor handover; it names the drop-in

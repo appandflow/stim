@@ -32,6 +32,8 @@ import {
   serviceInstallCommand,
   staleLaunchAgent,
   staleSystemdUnit,
+  stuckShimPid,
+  stuckShimReport,
   ServiceError,
   type InstalledService,
   type ServeRecord,
@@ -719,6 +721,8 @@ export interface ServiceStatus {
   stale: { reason: string; remedy: string } | null;
   /** Whether systemd keeps this user's services running without a login; null under launchd. */
   linger: boolean | null;
+  /** The job's process that still runs the engine shim while nothing answers the port (`stuckShimPid`), or null. */
+  stuckShim: { pid: number; cause: string; fix: string } | null;
 }
 
 function stimOnPath(): string | null {
@@ -832,7 +836,25 @@ export async function serviceStatus(label: string): Promise<ServiceStatus> {
     followsEngine: installed?.script ? followsEngine(installed.script) : null,
     stale: installed ? ((await launchdStale(installed, job)) ?? systemdStale(installed)) : null,
     linger: await manager.linger(),
+    stuckShim:
+      job?.pid && installed?.script && installed.port && !health
+        ? await stuckShim(label, job.pid, installed.script, installed.host)
+        : null,
   };
+}
+
+async function stuckShim(
+  label: string,
+  jobPid: number,
+  script: string,
+  host: string | null | undefined,
+): Promise<ServiceStatus['stuckShim']> {
+  if (process.platform === 'win32') return null;
+  const listed = await run('ps', ['-axo', 'pid=,ppid=,command=']);
+  const pid = listed.ok ? stuckShimPid(listed.stdout, jobPid, script) : null;
+  if (pid === null) return null;
+  const app = host ? basename(dirname(dirname(dirname(host))), '.app') : 'node';
+  return { pid, ...stuckShimReport(pid, canonical(script), app, serviceManager().restartRemedy(label)) };
 }
 
 const stringOrNull = (value: unknown) => (typeof value === 'string' ? value : null);
@@ -906,7 +928,7 @@ export function statusLines(status: ServiceStatus, panes: { screen: string; cont
     : null;
   lines.push(
     !status.health
-      ? `  health: no answer on 127.0.0.1:${status.port}`
+      ? `  health: no answer on 127.0.0.1:${status.port}${status.stuckShim ? `. ${status.stuckShim.cause} ${status.stuckShim.fix}` : ''}`
       : status.health.startup.state === 'degraded'
         ? `  health: degraded, listening but not serving clients: ${status.health.startup.reason} (${detail})`
         : status.health.startup.state === 'pending'

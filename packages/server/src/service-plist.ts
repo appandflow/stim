@@ -361,3 +361,40 @@ export function signatureProblem(output: string, stderr = ''): string | null {
   if (report.missing.length) return `npm found packages without registry signatures: ${packageNames(report.missing)}`;
   return null;
 }
+
+/**
+ * The pid of a service job's process that still runs the engine shim under `/bin/sh`, from `ps -axo pid=,ppid=,command=`
+ * output: the job's own process (systemd) or its child (Stim Host under launchd). The shim execs node at once, so one
+ * that is still there while nothing answers the job's port is blocked before node starts.
+ */
+export function stuckShimPid(ps: string, jobPid: number, script: string): number | null {
+  const shim = `/bin/sh ${script}`;
+  for (const line of ps.split('\n')) {
+    const [, pid, ppid, command] = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line) ?? [];
+    if (!pid || !ppid || !command || (Number(pid) !== jobPid && Number(ppid) !== jobPid)) continue;
+    if (command === shim || command.startsWith(`${shim} `)) return Number(pid);
+  }
+  return null;
+}
+
+/**
+ * Why a stuck shim (`stuckShimPid`) blocks and how to clear it. `resolved` is the shim's real path, `app` the app macOS
+ * attributes the job's file access to, and `restart` the service manager's restart remedy.
+ */
+export function stuckShimReport(
+  pid: number,
+  resolved: string,
+  app: string,
+  restart: string,
+): { cause: string; fix: string } {
+  const stuck = `The service's process ${pid} still runs the engine shim, so node never started`;
+  if (!resolved.startsWith('/Volumes/'))
+    return {
+      cause: `${stuck}: its read of ${resolved} has not returned.`,
+      fix: `Fix what blocks that path, then ${restart}.`,
+    };
+  return {
+    cause: `${stuck}. The shim is on an external volume (${resolved}), and macOS holds a process's first read there until a Removable Volumes approval answers, which can stay pending with no dialog and no timeout; a restart waits the same way.`,
+    fix: `Give ${app} Full Disk Access in System Settings > Privacy & Security > Full Disk Access, answer any permission dialog on this Mac's screen, then ${restart}.`,
+  };
+}
