@@ -84,9 +84,12 @@ public struct DaemonStatus: Decodable, Equatable, Sendable {
     public var date: Date? { parseTimestamp(at) }
 
     /// The action in words, such as `Idle stage of app`. Folders inside a workspace are named by their project.
-    public var title: String {
+    public var title: String { title { URL(fileURLWithPath: $0).lastPathComponent } }
+
+    /// `title`, with `naming` giving the name of the workspace at a path.
+    public func title(naming: (String) -> String) -> String {
       let name = URL(fileURLWithPath: target).lastPathComponent
-      let project = workspace.map { URL(fileURLWithPath: $0).lastPathComponent } ?? name
+      let project = naming(workspace ?? target)
       let what: String
       switch kind {
       case "idle-stage": what = "Idle stage of \(project)"

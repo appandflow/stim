@@ -341,7 +341,7 @@ struct MachineView: View {
       .foregroundStyle(Palette.secondary)
       ForEach(daemon.lastActions(.max).filter { $0.bytes > 0 }.prefix(3)) { action in
         HStack(spacing: Space.sm) {
-          Text(action.title).lineLimit(1).truncationMode(.middle)
+          Text(action.title { status.names(ofPath: $0).title }).lineLimit(1).truncationMode(.middle)
           if action.bytes > 0 { Text(Format.fileSize(action.bytes)).foregroundStyle(Palette.secondary) }
           Spacer()
           if let date = action.date {
