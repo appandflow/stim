@@ -494,7 +494,7 @@ const SWIFT_TESTING_IMPORT = /^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*import[ \t]+
  * Why Stim leaves XCTest serial in the Swift package at `dir`: a `.swift` file under its `Tests` directory imports
  * Swift Testing, which runs in parallel on its own, or that directory cannot be read; null when none does.
  */
-export function swiftTestingImport(dir: string): string | null {
+function swiftTestingImport(dir: string): string | null {
   let files: string[];
   try {
     files = readdirSync(join(dir, 'Tests'), { recursive: true, encoding: 'utf8' });
