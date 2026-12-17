@@ -314,7 +314,7 @@ export async function planRung6(
       target: leftovers.root,
       bytes: deletable.reduce((sum, entry) => sum + entry.bytes, 0),
       reason:
-        'Stim temp directories, stopped hosted agent-device launches, xctrace recordings and SwiftPM temp directories unmodified for 24 hours',
+        "Stim temp directories, stopped hosted agent-device launches, xctrace recordings, SwiftPM temp and scratch directories and Metro's default cache unmodified for 24 hours",
     });
   const trash = await collectTrash({ signal: operation?.signal, operation });
   const trashed = trash?.entries.filter((entry) => entry.willDelete) ?? [];
