@@ -81,6 +81,11 @@ msgstr "{0, plural, one {# active workspace} other {# active workspaces}}"
 msgid "{0, plural, one {# fallback} other {# fallbacks}}"
 msgstr "{0, plural, one {# fallback} other {# fallbacks}}"
 
+#. placeholder {0}: rows.length
+#: src/screens/mac-status.tsx
+msgid "{0, plural, one {# housekeeping item} other {# housekeeping items}}"
+msgstr "{0, plural, one {# housekeeping item} other {# housekeeping items}}"
+
 #. placeholder {0}: owner.processes
 #: src/screens/mac-status.tsx
 msgid "{0, plural, one {# process} other {# processes}}"
@@ -1803,6 +1808,10 @@ msgstr "Driven by an agent for {spoken}"
 #: src/screens/agent-actions.tsx
 msgid "driving {driving}"
 msgstr "driving {driving}"
+
+#: src/screens/mac-status.tsx
+msgid "Each frees under {limit}"
+msgstr "Each frees under {limit}"
 
 #: src/screens/mac-status.tsx
 msgid "Each process counts in one row. Memory is each process's footprint, as Activity Monitor shows it."

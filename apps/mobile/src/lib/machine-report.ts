@@ -1,4 +1,5 @@
 import { plural, t } from '@lingui/core/macro';
+import { isSignificantCleanup } from '@stim-cli/core/cleanup';
 
 import type { PillTone } from '@/components/pill';
 import { formatSize } from '@/intl/format';
@@ -203,6 +204,8 @@ export interface MachineReport {
   categories: Category[];
   free: FreeRow[];
   freeTotal: Total;
+  /** The rows of `free` too small to list on their own, which the screen folds into one row. */
+  housekeeping: { rows: FreeRow[]; total: Total };
   repositories: RepositoryRow[];
   devices: DeviceRow[];
   /** Whether `devices` is gc's full inventory rather than the status's Stim-owned devices only. */
@@ -514,7 +517,7 @@ export function machineReport(status: StatusPayload | null, gc: GcReport | null,
       id: `project:${path}`,
       title: t`Record of a deleted folder`,
       detail: t`${path} is gone`,
-      bytes: null,
+      bytes: 0,
       command: 'stim gc',
     });
   }
@@ -655,10 +658,13 @@ export function machineReport(status: StatusPayload | null, gc: GcReport | null,
     { key: 'runtimes', title: t`Runtimes and System Images`, total: inventoried(runtimes.map((r) => r.bytes)) },
   ];
 
+  const housekeeping = free.filter((row) => !isSignificantCleanup(row.bytes, row.id.startsWith('worktree:')));
+
   return {
     categories,
     free,
     freeTotal: total(free.map((row) => row.bytes)),
+    housekeeping: { rows: housekeeping, total: total(housekeeping.map((row) => row.bytes)) },
     repositories,
     devices,
     inventory: inventory !== null,

@@ -207,6 +207,36 @@ describe('machineReport', () => {
     ]);
   });
 
+  it('folds rows under 1 MB and records into housekeeping, keeping unsized devices and worktrees listed', () => {
+    const small = machineReport(
+      status([]),
+      {
+        sections: {
+          deadProjects: [{ path: '/Users/dev/deleted' }],
+          orphanedWorkspaces: [
+            { dir: '/s/tiny', bytes: 8192 },
+            { dir: '/s/big', bytes: 1_000_000 },
+          ],
+          parkedSimulators: [{ udid: 'UNSIZED', name: 'stim-unsized', bytes: null }],
+          linkedWorktrees: [
+            {
+              path: '/r/merged',
+              idleDays: 9,
+              mergedInto: 'origin/main',
+              pullRequest: null,
+              willRemove: true,
+              detail: null,
+            },
+          ],
+        },
+      },
+      NOW,
+    );
+    expect(small.free).toHaveLength(5);
+    expect(small.housekeeping.rows.map((row) => row.id)).toEqual(['workspace:/s/tiny', 'project:/Users/dev/deleted']);
+    expect(small.housekeeping.total).toEqual({ bytes: 8192, complete: true });
+  });
+
   it('puts unused runtimes first and names caches that share a name by their folder', () => {
     expect(report.runtimes.map((row) => [row.title, row.unused])).toEqual([
       ['iOS 26.4', true],
