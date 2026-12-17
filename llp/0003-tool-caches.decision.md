@@ -284,7 +284,7 @@ Chosen in the review of #5514, not by the maintainer.
 
 ## Links
 
-- Issues: #5492, #5512, #6461, #7400, #7441, #7442, #7443, #7447, #7448, #7449, #7450, #7453, #7454, #7455, #7456, #7468. Pull request: #5514.
+- Issues: #5492, #5512, #6461, #7400, #7441, #7442, #7443, #7447, #7448, #7449, #7450, #7453, #7454, #7455, #7456, #7468. Pull requests: #5514, #7462.
 - Code: `packages/stim-cli/src/daemon/ladder.ts` (`unownedRung`),
   `packages/stim-cli/src/stimd/passes/unowned.ts`,
   `packages/stim-cli/src/stimd/passes/system-images.ts`,
