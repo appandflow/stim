@@ -1279,14 +1279,14 @@ output except what that manifest declares, so a Godot project's android/build
 stays and only the installed godot plugin empties .godot/ of what Godot
 rebuilds (export_credentials.cfg, the keystore secrets, and editor state stay), while its dependency folders and finished linked worktrees follow the
 usual rules; of a plain Node checkout (git, a root package.json) only its
-finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree is acted on only
-inside its repository's main checkout folder, a folder holding a known project,
-or a maintenance.managedFolders folder; every other worktree (another tool's
-home, a pin checkout) is listed by stim gc --dry-run as outside the folders Stim
-manages and gets no action of any kind. Nothing under the system temporary
-directory or a dot-folder directly inside the home directory is ever touched,
-except inside a maintenance.managedFolders folder, which is always considered;
-a worktree in ~/.codex/worktrees is acted on only through such a folder.
+finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree gets the full
+rules only inside its repository's main checkout folder, a folder holding a
+known project, or a maintenance.managedFolders folder; any other (such as one
+in ~/.codex/worktrees) is reduce only: cleaned, never removed. Nothing under the
+system temporary directory, and nothing else in a dot-folder directly inside the
+home directory, is ever touched, except inside a maintenance.managedFolders
+folder, which is always considered; stim gc --dry-run lists a worktree under the
+temporary directory as outside the folders Stim manages.
 A worktree nested in a registered root is left to that workspace. The home
 directory and / are never a folder that holds known projects. A scoped
 STIM_HOME discovers only from its own maintenance.managedFolders, whatever

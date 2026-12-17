@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import { projectPluginAt } from '../integrations/projects.ts';
@@ -37,6 +37,7 @@ vi.mock('../integrations/known-plugins.ts', async (actual) =>
 
 vi.mock('../workspace/protected-locations.ts', () => ({
   isProtectedLocation: () => false,
+  isTemporaryLocation: (path: string) => path.split(sep).includes('tmp-scratch'),
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -365,7 +366,7 @@ describe('discoverCheckouts', () => {
     expect((await discoverCheckouts(config, [])).map(({ path }) => path)).toEqual([join(roots, 'app')]);
   });
 
-  it('finds nothing a known repository leads to by default, and its linked worktrees and recognised neighbours with maintenance.autoDiscover on', async () => {
+  it('finds nothing a known repository leads to by default, and its linked worktrees, reduce only outside the managed folders, and recognised neighbours with maintenance.autoDiscover on', async () => {
     vi.stubEnv('STIM_HOME', '');
     const repo = join(base, 'dev', 'repo');
     app(repo);
@@ -373,9 +374,12 @@ describe('discoverCheckouts', () => {
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
     const linked = join(base, 'dev', 'feature');
     const elsewhere = join(base, 'wt', 'pin');
+    const scratch = join(base, 'tmp-scratch', 'agent');
     mkdirSync(join(base, 'wt'));
+    mkdirSync(join(base, 'tmp-scratch'));
     git(repo, 'worktree', 'add', '-q', '-b', 'feature', linked);
     git(repo, 'worktree', 'add', '-q', '--detach', elsewhere);
+    git(repo, 'worktree', 'add', '-q', '--detach', scratch);
     app(join(base, 'dev', 'neighbour'));
     mkdirSync(join(base, 'dev', 'notes'));
     const off: Config = { projects: { [repo]: {} }, repos: {} };
@@ -384,11 +388,12 @@ describe('discoverCheckouts', () => {
 
     const config: Config = { ...off, maintenance: { autoDiscover: true } };
     const found = await discoverCheckouts(config, [repo]);
-    expect(found.map(({ path, origin }) => [path, origin])).toEqual([
-      [linked, 'worktree'],
-      [join(base, 'dev', 'neighbour'), 'sibling'],
+    expect(found.map(({ path, origin, reduceOnly }) => [path, origin, reduceOnly])).toEqual([
+      [linked, 'worktree', undefined],
+      [join(base, 'dev', 'neighbour'), 'sibling', undefined],
+      [elsewhere, 'worktree', true],
     ]);
-    expect((await discoveredOutside(config, [repo])).map(({ path }) => path)).toEqual([elsewhere]);
+    expect((await discoveredOutside(config, [repo])).map(({ path }) => path)).toEqual([scratch]);
   });
 
   it('authorizes only requested automatic siblings and real nested worktrees without listing their parent folders', async () => {

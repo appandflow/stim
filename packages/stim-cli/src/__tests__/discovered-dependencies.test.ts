@@ -22,6 +22,7 @@ vi.mock('../workspace/protected-locations.ts', async (original) => {
   return {
     ...real,
     isProtectedLocation: (path: string) => real.isProtectedLocation(path, { home: homedir(), temps: [] }),
+    isTemporaryLocation: (path: string) => real.isTemporaryLocation(path, { home: homedir(), temps: [] }),
   };
 });
 
@@ -148,6 +149,20 @@ describe('dependencies of a linked worktree only automatic discovery found', () 
     it('never removes a finished linked worktree inside its registered checkout', async () => {
       autoConfig({});
       const { found } = siblingWorktree(join('main', '.worktrees', 'done'));
+      const sweep = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
+      expect(sweep.worktrees.find((entry) => entry.path === found)).toMatchObject({
+        skipCode: 'not-registered',
+        skipped: expect.stringContaining('never removes it'),
+      });
+    });
+
+    it('takes node_modules of a finished linked worktree in a home dot-folder and never removes the worktree', async () => {
+      autoConfig({});
+      const found = worktree(join(base, 'home', '.tool', 'worktrees', 'feature'), 'tool-feature');
+      const modules = join(found, 'node_modules');
+      mkdirSync(join(modules, '.bin'), { recursive: true });
+      age(found);
+      expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
       const sweep = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
       expect(sweep.worktrees.find((entry) => entry.path === found)).toMatchObject({
         skipCode: 'not-registered',

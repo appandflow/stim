@@ -329,7 +329,7 @@ function removalBlocker(
     return skip(
       'not-registered',
       facts.reduceOnly
-        ? 'no stim command ran in it and it lies inside the checkout of a Stim workspace, so cleanup reduces its regenerable files and never removes it'
+        ? 'no stim command ran in it and it lies inside the checkout of a Stim workspace or outside the folders Stim manages, so cleanup reduces its regenerable files and never removes it'
         : 'not known to this Stim home: no project, workspace record or discovery source names it; stim worktree warm makes it one Stim manages when it finds an app there, and a checkout warm finds no app in stays unmanaged',
     );
   }
