@@ -42,7 +42,7 @@ import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import { linkedFirst, type CheckoutRole } from '../policy/checkout-order.ts';
 import { dormantAction, dormantThresholdMs, longestIdleFirst } from '../policy/pressure.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
-import { ownerKeep, removablePaths } from '../workspace/cargo-target.ts';
+import { cleanerBackoff, ownerKeep, removablePaths } from '../workspace/cargo-target.ts';
 import { getProject, loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { checkoutOwnerOf, type Checkout } from '../workspace/checkout-role.ts';
 import { discoverCheckouts, type DiscoveredCheckout } from '../workspace/discovery.ts';
@@ -578,9 +578,10 @@ async function withOutputClaims(
 
 /**
  * Deletes a stopped workspace's regenerable outputs under its native-run and metro-start locks. A selected marked
- * refusal returns kept; an absent selection or an unmarked all-kept workspace returns null. With the ladder's pressure
- * `level` in `reading`, a SwiftPM `.build` written within 10 minutes at high, or within `PRESSURE_IDLE_MS` at
- * critical, stays: a build run outside Stim records no Stim activity.
+ * refusal, or a delete that freed nothing and kept something, returns kept; an absent selection or an unmarked all-kept
+ * workspace returns null. A marked Cargo `target/` its project's cleaner kept within a day returns kept before any
+ * check (`cleanerBackoff`). With the ladder's pressure `level` in `reading`, a SwiftPM `.build` written within 10
+ * minutes at high, or within `PRESSURE_IDLE_MS` at critical, stays: a build run outside Stim records no Stim activity.
  */
 export async function clearStoppedOutputs(
   candidate: Pick<StageCandidate, 'path'> & { criticalBuild?: GcMarkCandidate },
@@ -593,6 +594,11 @@ export async function clearStoppedOutputs(
   throttleIo = true,
 ): Promise<StageResult | null> {
   const { path } = candidate;
+  const backedOff = (mark?.candidates ?? []).map((entry) => {
+    const why = cleanerBackoff(entry.path);
+    return why && `kept in ${entry.path}: ${why}`;
+  });
+  if (backedOff.length && backedOff.every(Boolean)) return { outcome: 'kept', bytes: 0, detail: backedOff.join('; ') };
   const recentMs =
     reading?.level === undefined ? undefined : reading.level === 'critical' ? PRESSURE_IDLE_MS : HIGH_RECENT_WRITE_MS;
   const safetyFailure = (error: unknown): StageResult => {
@@ -711,6 +717,7 @@ export async function clearStoppedOutputs(
       targets: outputs.targets,
       kept: outputs.kept,
     });
+    if (freed.bytes === 0 && outputs.kept.length) return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
     return {
       outcome: 'done',
       ...freed,
