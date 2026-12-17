@@ -9,7 +9,7 @@ import { listBuildSlots } from '../engine/build-slots.ts';
 import { acquireTestSlot, releaseTestSlot, testSlotUsage, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting, liveWaiters } from '../engine/wait-queue.ts';
 import { slotUsageLines } from '../status.ts';
-import { workspaceInUse } from '../workspace/in-use.ts';
+import { withIdleWorkspace, workspaceInUse } from '../workspace/in-use.ts';
 
 let tmpHome: string;
 
@@ -158,10 +158,11 @@ test('status names an unresolved test slot with its claim, owner and the command
   expect(lines[1]).toContain(path);
 });
 
-test('a live test slot keeps the workspace it runs in, above or below it, until released', () => {
+test('a live test slot keeps the workspace it runs in, above or below it in the same checkout, until released', () => {
   const repo = join(tmpHome, 'repo');
   const apple = join(repo, 'apps', 'apple');
   const sibling = join(tmpHome, 'repo-2');
+  mkdirSync(join(repo, '.git'), { recursive: true });
   mkdirSync(apple, { recursive: true });
   mkdirSync(sibling);
   const inUse = (root: string) => workspaceInUse(root, { supervisor: false, managedLocks: false, nativeRun: false });
@@ -180,4 +181,24 @@ test('a live test slot keeps the workspace it runs in, above or below it, until 
   expect(inUse(repo).join('\n')).toMatch(/live test slot .* runs from .*apple$/);
   releaseTestSlot(again);
   expect(inUse(repo)).toEqual([]);
+});
+
+test('a test run in the main checkout does not keep a linked worktree nested in it from removal', async () => {
+  const repo = join(tmpHome, 'repo');
+  const feature = join(repo, '.worktrees', 'feature');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  mkdirSync(join(feature, 'apps', 'apple'), { recursive: true });
+  writeFileSync(join(feature, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'feature')}\n`);
+  const removal = { purpose: 'workspace removal', hosted: false, supervisor: false, managedLocks: false };
+
+  const inMain = tryAcquireTestSlot({ max: 1, root: repo });
+  assert(inMain);
+  await expect(withIdleWorkspace(feature, () => 'removed', removal)).resolves.toEqual({ ran: true, value: 'removed' });
+  releaseTestSlot(inMain);
+
+  const inFeature = tryAcquireTestSlot({ max: 1, root: join(feature, 'apps', 'apple') });
+  assert(inFeature);
+  await expect(withIdleWorkspace(feature, () => 'removed', removal)).resolves.toMatchObject({ ran: false });
+  await expect(withIdleWorkspace(repo, () => 'removed', removal)).resolves.toEqual({ ran: true, value: 'removed' });
+  releaseTestSlot(inFeature);
 });

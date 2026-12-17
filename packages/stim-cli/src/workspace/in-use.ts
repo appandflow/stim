@@ -14,9 +14,9 @@ import { macosRuntimeClaim } from '../macos/state.ts';
 import { windowsRuntimeClaim } from '../windows/state.ts';
 import { linuxRuntimeClaim } from '../linux/state.ts';
 import { bundleInstancePids, bundleInstancePidsAsync } from '../macos/instances.ts';
-import { lstatSync, rmdirSync } from 'node:fs';
+import { existsSync, lstatSync, rmdirSync } from 'node:fs';
 import { lstat, readdir, rm, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   claimFilesRemoveCommand,
   describeClaimProblem,
@@ -104,6 +104,20 @@ function desktopAppInUseReasons(
   return reasons;
 }
 
+function checkoutRootOf(dir: string): string | null {
+  for (let current = dir; ; current = dirname(current)) {
+    if (existsSync(join(current, '.git'))) return current;
+    if (dirname(current) === current) return null;
+  }
+}
+
+function sameCheckoutNesting(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (!isInsideProject(a, b) && !isInsideProject(b, a)) return false;
+  const checkout = checkoutRootOf(a);
+  return checkout !== null && checkout === checkoutRootOf(b);
+}
+
 export function workspaceInUse(
   root: string,
   {
@@ -166,10 +180,7 @@ export function workspaceInUse(
   }
   for (const slot of listTestSlots()) {
     if (!slot.alive && !slot.unresolved) continue;
-    if (
-      slot.projectRoot !== null &&
-      (isInsideProject(slot.projectRoot, self) || isInsideProject(self, slot.projectRoot))
-    ) {
+    if (slot.projectRoot !== null && sameCheckoutNesting(canonicalPath(slot.projectRoot), self)) {
       reasons.push(`a ${slot.alive ? 'live' : 'unresolvable'} test slot at ${slot.path} runs from ${slot.projectRoot}`);
     }
   }
