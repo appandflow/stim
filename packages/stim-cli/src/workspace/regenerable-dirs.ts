@@ -171,8 +171,7 @@ function* cxxDirs(root: string): DirReads<string[]> {
 const GRADLE_BUILD = ['build.gradle', 'build.gradle.kts'];
 const GRADLE_OUTPUTS = ['build', CXX_NAME];
 
-function* gradleModuleOutputs(module: string): DirReads<string[]> {
-  const names = yield* namesIn(module);
+function* gradleOutputs(module: string, names: string[]): DirReads<string[]> {
   if (!names.some((name) => GRADLE_BUILD.includes(name))) return [];
   const found: string[] = [];
   for (const name of GRADLE_OUTPUTS)
@@ -180,35 +179,31 @@ function* gradleModuleOutputs(module: string): DirReads<string[]> {
   return found;
 }
 
-function* gradleModuleDirs(root: string): DirReads<string[]> {
-  const android = join(root, 'android');
-  const modules = [
-    ...(yield* namesIn(root)).filter((name) => !NOT_SCANNED.has(name)).map((name) => join(root, name)),
-    ...(yield* namesIn(android))
-      .filter((name) => !ANDROID_OUTPUT.has(name) && name !== CXX_NAME)
-      .map((name) => join(android, name)),
-  ];
-  const found: string[] = [];
-  for (const module of modules) if (yield* realDirectory(module)) found.push(...(yield* gradleModuleOutputs(module)));
-  return found;
-}
-
 const NEXT_NAME = '.next';
 const NEXT_CONFIG = /^next\.config\.[cm]?[jt]s$/;
 
-function* nextOutput(app: string): DirReads<string[]> {
-  const names = yield* namesIn(app);
+function* nextOutput(app: string, names: string[]): DirReads<string[]> {
   if (!names.includes(NEXT_NAME) || !(yield* realDirectory(join(app, NEXT_NAME)))) return [];
   if (names.some((name) => NEXT_CONFIG.test(name))) return [join(app, NEXT_NAME)];
   if (!names.includes('package.json')) return [];
   return (yield* declaredPackages(join(app, 'package.json')))?.includes('next') ? [join(app, NEXT_NAME)] : [];
 }
 
-function* nextDirs(root: string): DirReads<string[]> {
-  const found = yield* nextOutput(root);
-  for (const name of yield* namesIn(root))
-    if (!NOT_SCANNED.has(name) && (yield* realDirectory(join(root, name))))
-      found.push(...(yield* nextOutput(join(root, name))));
+function* moduleOutputDirs(root: string): DirReads<string[]> {
+  const names = yield* namesIn(root);
+  const found = yield* nextOutput(root, names);
+  for (const name of names) {
+    const child = join(root, name);
+    if (NOT_SCANNED.has(name) || !(yield* realDirectory(child))) continue;
+    const childNames = yield* namesIn(child);
+    found.push(...(yield* gradleOutputs(child, childNames)), ...(yield* nextOutput(child, childNames)));
+  }
+  const android = join(root, 'android');
+  for (const name of yield* namesIn(android)) {
+    const module = join(android, name);
+    if (ANDROID_OUTPUT.has(name) || name === CXX_NAME || !(yield* realDirectory(module))) continue;
+    found.push(...(yield* gradleOutputs(module, yield* namesIn(module))));
+  }
   return found;
 }
 
@@ -376,13 +371,12 @@ function* discoveredBuildDirKindsReads(root: string): DirReads<{ dirs: string[];
   }
   const fixed = ARTIFACT_DIRS.build.map((dir) => join(root, dir));
   const cxx = yield* cxxDirs(root);
-  const gradle = (yield* gradleModuleDirs(root)).filter((path) => !fixed.includes(path));
+  const modules = (yield* moduleOutputDirs(root)).filter((path) => !fixed.includes(path));
   const derived = yield* derivedDataDirs(root);
   const xcode = yield* xcodeBuildDirs(root);
-  const next = yield* nextDirs(root);
   const cargo = yield* wholeCargoTargetDirsReads(root);
   const dd = derived.filter(({ named }) => named).map(({ path }) => path);
-  return { dirs: [...new Set([...cxx, ...gradle, ...dd, ...xcode, ...next, ...cargo])], cargo };
+  return { dirs: [...new Set([...cxx, ...modules, ...dd, ...xcode, ...cargo])], cargo };
 }
 
 function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
