@@ -29,7 +29,7 @@ struct SmallItemsFold<Content: View>: View {
             .font(.stim(.footnote)).foregroundStyle(Palette.tertiary)
         }
         Spacer()
-        Text(Format.fileSize(bytes)).monospacedDigit().foregroundStyle(Palette.secondary)
+        Text(Format.fileSize(bytes)).font(.stim(.footnote, mono: true)).foregroundStyle(Palette.secondary)
         if menuColumn { Color.clear.frame(width: 28) }
       }
       .padding(.leading, indent)
