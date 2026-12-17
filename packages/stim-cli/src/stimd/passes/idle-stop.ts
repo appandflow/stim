@@ -8,6 +8,7 @@ import {
   parseHostedNativePlacement,
   readMacosRecord,
   unreadableHostedNative,
+  lastTestRunFrom,
   readInteractions,
   readJsonObject,
   parseNdjsonText,
@@ -298,6 +299,7 @@ export async function idleStopEvidence(
     Date.parse(String(build?.startedAt ?? '')) + (typeof build?.durationMs === 'number' ? build.durationMs : 0);
   const activity: IdleStopEvidence['activity'] = [
     { basis: 'stim command' as const, at: Date.parse(String(state?.lastUsedAt ?? '')) },
+    { basis: 'stim command' as const, at: lastTestRunFrom(state) },
     { basis: 'native run' as const, at: builtAt },
     { basis: 'agent-device command' as const, at: typeof sessions === 'number' ? sessions : NaN },
     ...devices.flatMap(({ activity: device }) => [
