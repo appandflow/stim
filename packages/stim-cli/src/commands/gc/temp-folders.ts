@@ -12,6 +12,7 @@ import { removeTemporaryEntryAsync } from '../../temporary.ts';
 import { jestCacheDir } from '../../cache/caches.ts';
 import { loadConfig } from '../../workspace/config.ts';
 import { branchStatusAsync, repositoryHasUnpushedWorkAsync, unpushedCommitsAsync } from '../../workspace/worktree.ts';
+import { gitPath } from '../../workspace/git-read.ts';
 import { runOperationFileQuiet } from '../../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { deviceSweepIsScoped } from './devices.ts';
@@ -186,6 +187,7 @@ function inside(parent: string, path: string): boolean {
 }
 
 async function checkoutKept(
+  entry: string,
   { dir, repository }: Walk['checkouts'][number],
   env: NodeJS.ProcessEnv,
   signal: AbortSignal | undefined,
@@ -195,7 +197,9 @@ async function checkoutKept(
     const status = await branchStatusAsync(dir, options);
     if (!status) return 'is a git checkout git cannot read';
     if (status.dirty) return 'is a git checkout with uncommitted changes';
-    if (repository) {
+    const common = repository || (await gitPath(dir, ['--path-format=absolute', '--git-common-dir'], env, signal));
+    if (!common) return 'is a git checkout whose repository could not be found';
+    if (common === true || inside(entry, await canonical(common))) {
       const unpushed = await repositoryHasUnpushedWorkAsync(dir, options);
       if (unpushed === null) return 'is a git repository whose unpushed work could not be checked';
       return unpushed ? 'is a git repository with commits on no remote' : null;
@@ -218,8 +222,9 @@ async function gitKept(
   signal: AbortSignal | undefined,
 ): Promise<Kept | null> {
   if (checkouts.length > MAX_CHECKOUTS) return { at: path, reason: `holds more than ${MAX_CHECKOUTS} git checkouts` };
+  const entry = await canonical(path);
   for (const checkout of checkouts) {
-    const reason = await checkoutKept(checkout, env, signal);
+    const reason = await checkoutKept(entry, checkout, env, signal);
     if (reason) return { at: checkout.dir, reason };
   }
   return null;

@@ -244,3 +244,33 @@ test.skipIf(!POSIX)('an entry a process starts using after the scan began is kep
     ]),
   );
 });
+
+test.skipIf(!POSIX)('a stash in a submodule keeps the entry the submodule repository lives in', async () => {
+  const seed = (name: string, setup?: (dir: string) => void): string => {
+    const dir = join(home, `${name}-seed`);
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'file.txt'), 'bytes');
+    git(dir, 'init', '-q', '-b', 'main');
+    setup?.(dir);
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'pushed');
+    git(home, 'clone', '-q', '--bare', dir, join(home, `${name}.git`));
+    return join(home, `${name}.git`);
+  };
+  const library = seed('library');
+  const app = seed('app', (dir) =>
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'lib'),
+  );
+  for (const name of ['app-clean', 'app-stash'])
+    git(home, '-c', 'protocol.file.allow=always', 'clone', '-q', '--recurse-submodules', app, join(root, name));
+  writeFileSync(join(root, 'app-stash', 'lib', 'file.txt'), 'edited');
+  git(join(root, 'app-stash', 'lib'), 'stash', '-q');
+
+  later(4);
+  const report = await collectTempFolders({ olderThanDays: 3, env });
+  const real = realpathSync.native(root);
+  expect(report?.entries.map((each) => [each.path, each.kept])).toEqual([
+    [join(real, 'app-clean'), null],
+    [join(real, 'app-stash'), `${join(real, 'app-stash', 'lib')} ${UNPUSHED}`],
+  ]);
+});
