@@ -2422,7 +2422,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   stim test <kind>... runs named kinds in order and returns the first failure.
   js uses the nearest package.json test script; rust uses cargo nextest run
   when .config/nextest.toml and cargo-nextest exist, else cargo test, from
-  the nearest Cargo.toml. After --, pass args to one kind or a whole command
+  the nearest Cargo.toml; macos, for a Package.swift with .testTarget( here or
+  above, swift build --build-tests under a build slot, then swift test,
+  never on a worker; test.macos.command replaces both.
+  After --, pass args to one kind (macos: swift test) or a whole command
   (no shell or stdin). stim test --list [--json] lists kinds. A run takes a slot
   (--wait <seconds> bounds the wait, else at most 90 minutes; --no-wait
   refuses a full cap with STIM_AT_CAPACITY), then picks a worker count:
@@ -2448,7 +2451,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   gets --test-concurrency=<n> right after --test, or appended to a test script
   that is node --test with no test file, unless the command or NODE_OPTIONS
   sets it. cargo test gets CARGO_BUILD_JOBS and RUST_TEST_THREADS (no arg
-  changes); cargo nextest run gets CARGO_BUILD_JOBS and --test-threads. Explicit
+  changes); cargo nextest run gets CARGO_BUILD_JOBS and --test-threads; swift
+  test gets --jobs, and --parallel --num-workers unless a test imports Testing. Explicit
   flags, env, build.jobs or nextest test-threads leave it unchanged, as do
   unknown commands. Cargo uses sccache unless wrapped, incremental, or
   no matching daemon is available.

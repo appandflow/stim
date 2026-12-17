@@ -1,6 +1,6 @@
 import { nearestCargoDir } from './cargo-config.ts';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import {
   cargoWorkspaceRoot,
   nearestPackageDir,
@@ -26,7 +26,7 @@ export const TEST_KINDS = [
 export type TestKind = (typeof TEST_KINDS)[number];
 
 /** The kinds this version of Stim can run. */
-export const AVAILABLE_KINDS: readonly TestKind[] = ['js', 'rust'];
+export const AVAILABLE_KINDS: readonly TestKind[] = ['js', 'rust', 'macos'];
 
 const isKind = (word: string): word is TestKind => TEST_KINDS.some((kind) => kind === word);
 
@@ -398,6 +398,10 @@ export interface DetectedKind {
   script: string | null;
   /** The runner Stim can size, or null when it runs the command unchanged. */
   runner: Runner | null;
+  /** The build that runs first under a build slot, before `argv` runs under the test slot. */
+  build?: string[];
+  /** Set when `argv` comes from the kind's `test.<kind>.command` setting. */
+  origin?: 'setting';
 }
 
 function hasNextestConfig(manifestDir: string, topDir?: string): boolean {
@@ -423,6 +427,47 @@ export function rustCommandFor(
 export interface DetectKindsOptions {
   /** PATH lookup used to check whether `cargo-nextest` is available when `.config/nextest.toml` exists. */
   findExecutable?: (file: string, cwd: string) => string | null;
+  /** `test.macos.command`, which replaces the detected command and gives the project the kind. */
+  macosCommand?: string[] | null;
+  /** Where an override runs when no Swift package is found. */
+  projectRoot?: string;
+}
+
+function nearestSwiftPackageDir(cwd: string): string | null {
+  for (let at = cwd; ; at = dirname(at)) {
+    if (existsSync(join(at, 'Package.swift'))) return at;
+    if (dirname(at) === at || existsSync(join(at, '.git'))) return null;
+  }
+}
+
+function declaresTestTarget(dir: string): boolean {
+  try {
+    return readFileSync(join(dir, 'Package.swift'), 'utf8').includes('.testTarget(');
+  } catch {
+    return false;
+  }
+}
+
+function macosKind(cwd: string, options: DetectKindsOptions): DetectedKind | null {
+  const dir = nearestSwiftPackageDir(cwd);
+  const base = { kind: 'macos' as const, manager: packageManagerFor(cwd), script: null };
+  const command = options.macosCommand;
+  if (command)
+    return {
+      ...base,
+      argv: command,
+      cwd: dir ?? options.projectRoot ?? cwd,
+      runner: basename(command[0] ?? '') === 'swift' && command[1] === 'test' ? 'swift' : null,
+      origin: 'setting',
+    };
+  if (dir === null || !declaresTestTarget(dir)) return null;
+  return {
+    ...base,
+    argv: ['swift', 'test'],
+    cwd: dir,
+    runner: 'swift',
+    build: ['swift', 'build', '--build-tests'],
+  };
 }
 
 /**
@@ -447,6 +492,8 @@ export function detectKinds(cwd: string, options: DetectKindsOptions = {}): Dete
       runner: 'cargo',
     });
   }
+  const macos = macosKind(cwd, options);
+  if (macos) kinds.push(macos);
   return kinds;
 }
 

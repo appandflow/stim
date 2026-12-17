@@ -688,6 +688,8 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         core is at or above server.maxLoadPerCore, then a
                         remote.machines entry that approved test runs. The
                         --remote flag overrides it. See stim guide lifecycle.
+  test.macos.command    argv stim test macos runs in place of its build and
+                        swift test. See stim guide lifecycle.
   services              the workspace services, keyed by name: { "start":
                         command, "stop"?, "teardown"?, "orphanTeardown"?,
                         "ready"?, "ports"?, "idEnv"?, "env"?, "envFile"?,

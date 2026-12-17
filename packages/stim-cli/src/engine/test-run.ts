@@ -303,10 +303,10 @@ export interface TestPlan {
   skipped: string | null;
 }
 
-export type Runner = 'jest' | 'vitest' | 'node' | 'cargo';
+export type Runner = 'jest' | 'vitest' | 'node' | 'cargo' | 'swift';
 
 /** The runner the project's `test` script runs, when it is a plain command Stim can pass a worker count to. */
-export function scriptRunner(script: string): Exclude<Runner, 'cargo'> | null {
+export function scriptRunner(script: string): Exclude<Runner, 'cargo' | 'swift'> | null {
   const plain = PLAIN_SCRIPT.exec(script.trim());
   if (plain?.[1] === 'jest' || plain?.[1] === 'vitest') return plain[1];
   return NODE_SCRIPT.test(script.trim()) && nodeTestAt(script.trim().split(/\s+/), true) !== null ? 'node' : null;
@@ -488,6 +488,59 @@ function planCargoRun(
   };
 }
 
+const SWIFT_TESTING_IMPORT =
+  /^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:\w+[ \t]+)?Testing\b/m;
+
+/**
+ * Why Stim leaves XCTest serial in the Swift package at `dir`: a `.swift` file under its `Tests` directory imports
+ * Swift Testing, which runs in parallel on its own, or that directory cannot be read; null when none does.
+ */
+function swiftTestingImport(dir: string): string | null {
+  let files: string[];
+  try {
+    files = readdirSync(join(dir, 'Tests'), { recursive: true, encoding: 'utf8' });
+  } catch {
+    return "Stim cannot read the package's Tests directory to check for Swift Testing";
+  }
+  for (const file of files) {
+    if (!file.endsWith('.swift')) continue;
+    try {
+      if (SWIFT_TESTING_IMPORT.test(readFileSync(join(dir, 'Tests', file), 'utf8')))
+        return 'a test imports Swift Testing, which runs its tests in parallel itself';
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Sizes a direct `swift test`: `--jobs` for the build it runs, unless it skips the build or sets `-j`/`--jobs`, and
+ * `--parallel --num-workers` unless it sets `--parallel`, `--no-parallel` or `--num-workers`, or a test imports Swift
+ * Testing. The flags go right after `test`.
+ */
+function planSwiftRun(argv: string[], workers: number, cwd: string | undefined): TestPlan | null {
+  if (!/(?:^|[/\\])swift$/.test(argv[0] ?? '') || argv[1] !== 'test') return null;
+  const options = argv.slice(2);
+  const flags: string[] = [];
+  const skipped: string[] = [];
+  if (!options.includes('--skip-build')) {
+    if (options.some((word) => /^(?:-j|--jobs)(?:=|$)|^-j\d/.test(word)))
+      skipped.push('the command already sets build jobs');
+    else flags.push('--jobs', String(workers));
+  }
+  const parallel = options.some((word) => /^--(?:no-)?parallel$|^--num-workers(?:=|$)/.test(word))
+    ? 'the command already sets XCTest parallelism'
+    : cwd
+      ? swiftTestingImport(cwd)
+      : 'Stim does not know the package directory';
+  if (parallel) skipped.push(parallel);
+  else flags.push('--parallel', '--num-workers', String(workers));
+  return {
+    argv: [...argv.slice(0, 2), ...flags, ...options],
+    applied: flags.length ? flags.join(' ') : null,
+    skipped: skipped.length ? skipped.join('; ') : null,
+  };
+}
+
 /**
  * How a run of `argv` gets `workers`. Jest and Vitest take a `--maxWorkers` flag, and node's test runner
  * `--test-concurrency`, which Stim passes only where it can see the whole command: the runner run directly, where the
@@ -530,6 +583,8 @@ export function planTestRun({
   if (!script) {
     const cargo = planCargoRun([...argv, ...extra], workers, cwd, env);
     if (cargo) return cargo;
+    const swift = planSwiftRun([...argv, ...extra], workers, cwd);
+    if (swift) return swift;
   }
   const withScript = (flags: string[]) =>
     flags.length + extra.length && manager === 'npm'
@@ -543,7 +598,7 @@ export function planTestRun({
     return unchanged(
       script
         ? 'the test script is not a plain jest, vitest or node --test command, so Stim cannot pass it a worker count'
-        : 'Stim recognises no direct Jest, Vitest, node --test, Cargo or nextest run in it',
+        : 'Stim recognises no direct Jest, Vitest, node --test, Cargo, nextest or swift test run in it',
     );
   const name = runner === 'jest' ? 'Jest' : runner === 'vitest' ? 'Vitest' : 'node --test';
   if (runner !== 'node' && configured[runner])
