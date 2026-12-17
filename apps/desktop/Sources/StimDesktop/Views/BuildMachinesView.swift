@@ -129,6 +129,8 @@ struct BuildMachinesView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.xl)
         .padding(.top, Space.lg)
+        .padding(.bottom, Space.sm)
+        .background(Palette.background)
       }
     }
     .focusedSceneValue(
