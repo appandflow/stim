@@ -416,6 +416,7 @@
 [*] interface DoctorReport { @@1 stim: StimVersionReport;
 [*] interface DoctorReport { @@1 toolchain: ToolchainReport | null;
 [*] interface DoctorReport { @@2 logPath: string;
+[*] interface DoctorReport { @@2 name?: string;
 [*] interface DoctorReport { @@2 priority?: number;
 [*] interface Endpoint {
 [*] interface Endpoint { @@1 host: string;
@@ -1211,6 +1212,7 @@
 [*] interface RemoteListing { @@2 build: BuildReport | null;
 [*] interface RemoteListing { @@2 deviceHost: HostReport | null;
 [*] interface RemoteListing { @@2 machine: string;
+[*] interface RemoteListing { @@2 name: string | null;
 [*] interface RemoteListing { @@2 priority: number;
 [*] interface RemoteListing { @@2 reachability: Reachability;
 [*] interface RemoteListing { @@2 revoke: string[];
