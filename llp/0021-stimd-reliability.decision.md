@@ -114,18 +114,28 @@ the slow parts of a normal shutdown: the net thread's 15 s stop, a report's 35 s
 cleanup, a cancelled child's exit, and a cache trim, which checks for the cancel
 between entries but sizes and removes one entry at a time.
 
-Two waits outlast it on purpose:
+One wait outlasts it on purpose: while this stimd's engine switch runs, the
+forced exit waits for it, then gives the shutdown 10 more minutes. The selector
+child holds the store's `.lock.sock` and `.flip.sock` through this process, and
+killing the process would free both while the selector still migrates a home or
+collects the store. The selector has its own 10-minute timeout.
 
-- While this stimd's engine switch runs, the forced exit waits for it, then
-  gives the shutdown 10 more minutes. The selector child holds the store's
-  `.lock.sock` and `.flip.sock` through this process, and killing the process
-  would free both while the selector still migrates a home or collects the
-  store. The selector has its own 10-minute timeout.
-- Before the process exits, stimd terminates each worker thread it started and
-  waits up to 10 minutes for them to exit, then logs `daemon_shutdown_timeout`
-  and sends itself SIGKILL. `process.exit` joins worker threads, so a worker
-  stuck in a filesystem request would otherwise keep a stimd that kept its
-  claims alive.
+After the shutdown has settled, before the process exits, stimd terminates each
+worker thread it started and waits up to 30 seconds for them to exit, then logs
+`daemon_shutdown_timeout` and sends itself SIGKILL. `process.exit` joins worker
+threads, and a worker blocked in a system call that does not return, such as a
+hung `open()`, or whose teardown waits on such a request in the libuv pool,
+never exits, so without the bound it would keep the process alive. By this point
+the claims are released or kept, every worker was told to stop, and the net
+thread had its 15 s stop, so the wait only lets workers close their handles.
+A service stimd's job starts the next stimd only once this process exits, so
+this wait is time the machine has no server. Reason: from 2026-12-14 two
+build Macs paid the full 10 minutes this wait used to allow at every engine
+switch (#7431), while switches whose workers exited took under a second. The
+bound is not a watchdog: it never ends a stimd that has not finished shutting
+down. A worker killed with the process leaves its child processes running; the
+status worker ends its adb and simctl children before it confirms its stop, so
+only a worker that never confirmed leaves one.
 
 Each of these limits counts awake time: libuv's timers on macOS read
 `mach_continuous_time`, which advances during sleep, so a plain timer armed
@@ -150,7 +160,8 @@ stall (#5995). Reason: in #5981 the ticks stopped without a record for 3.5
 hours while the net thread went on serving, and the log did not say where.
 
 The deadline, the waits past it and the 10-minute records were chosen by the
-implementing lane of #5981 and its coordinating session, not the maintainer.
+implementing lane of #5981 and its coordinating session, not the maintainer;
+the 30-second worker bound by the implementing lane of #7431.
 The forced exit ends on SIGKILL, not code 75, for the reason under "Every exit
 leaves a record".
 
