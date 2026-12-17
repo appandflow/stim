@@ -240,7 +240,11 @@ In on mode a pass runs, cheapest to rebuild first:
      (xcrun --sdk iphonesimulator --show-sdk-version), and every runtime
      whose simctl lastUsedAt is within the larger of maintenance.olderThanDays
      and 7 days or that
-     simctl records no use of (Stim keeps no record of its own). When the SDK
+     simctl records no use of (Stim keeps no record of its own); at high and
+     critical, ladder rung 6 deletes one with no recorded use too. A runtime
+     \`xcrun simctl list runtimes\` shows that is not a registered image, and
+     the root-owned dyld caches of runtimes no longer installed, are only
+     reported. When the SDK
      version cannot be read, a registered project's path cannot be reached or
      its .stim.json cannot be parsed, no runtime is deleted and the run
      reports why under "Needs a person". Owned simulators whose runtime is
@@ -626,7 +630,8 @@ After updating Stim Host, unregister and register the helper again.`,
     does not mark it deletable, it is the only installed runtime, it is the
     newest when none is used, a project's ios.runtime pins it, it has the
     major version of the active Xcode's simulator SDK, simctl's lastUsedAt
-    for it is within the larger of maintenance.olderThanDays and 7 days or absent; an unreadable SDK
+    for it is within the larger of maintenance.olderThanDays and 7 days or
+    absent (at N only; H takes it); an unreadable SDK
     version, an unreachable project path or an unparsable .stim.json (reported
     under "Needs a person"); a scoped STIM_HOME; a failed listing.
   Owned simulators whose runtime is gone
@@ -927,7 +932,9 @@ other entry here is report only:
   transforms of a version a registered project pins are not listed.
 - iOS simulator runtimes with their simulator count. Only a deletable
   runtime no simulator uses gets xcrun simctl runtime delete <id>, which gc
-  runs at every level; the only installed runtime stays.
+  runs at every level; the only installed runtime stays. A runtime simctl
+  lists without a registered image is sized from its MobileAsset and has no
+  remedy, since simctl cannot delete it.
 - Xcode device support entries under ~/Library/Developer/Xcode/*DeviceSupport.
   Xcode copies an entry again when that device next connects.
 - Xcode DerivedData directories (~/Library/Developer/Xcode/DerivedData) whose

@@ -1,12 +1,13 @@
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { MaintenanceAction } from '@stim-cli/core/state';
-import { parseSimRuntimeList, type SimRuntimeRecord } from '../../commands/gc/inventory.ts';
+import { parseSimRuntimeList, unlistedRuntimes, type SimRuntimeRecord } from '../../commands/gc/inventory.ts';
+import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isStimOwnedSim } from '../../devices/device-ownership.ts';
 import { projectDeviceSlots } from '../../devices/device-slots.ts';
-import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { formatBytes, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import { rootPresenceAsync } from '../../commands/gc/workspaces.ts';
 import { listAllIosSimsAsync, type IosSimRecord } from '../../devices/ios.ts';
 import { teardownUnavailableOwnedIosSim } from '../../devices/teardown.ts';
@@ -165,12 +166,13 @@ function newer(a: SimRuntimeRecord, b: SimRuntimeRecord): number {
  * Which installed iOS simulator runtime images to delete: those simctl marks deletable, no simulator on the machine
  * uses, owned or not, available or not, and no registered project pins with `ios.runtime`. The only installed runtime
  * is never deleted, and when no remaining runtime would be used the newest stays, so the machine always keeps one.
+ * Under disk pressure (`recent.pressure`) a runtime simctl records no use of is no longer kept for that alone.
  */
 export function selectUnusedRuntimes(
   runtimes: readonly SimRuntimeRecord[],
   sims: readonly Pick<IosSimRecord, 'runtime'>[],
   pinned: readonly string[] = [],
-  recent?: { sdk: string; since: number },
+  recent?: { sdk: string; since: number; pressure?: boolean },
 ): {
   take: SimRuntimeRecord[];
   kept: { runtime: SimRuntimeRecord; reason: string }[];
@@ -201,13 +203,11 @@ export function selectUnusedRuntimes(
       kept.push({ runtime, reason: 'a registered project pins it with ios.runtime' });
     else if (recent && majorOf(runtime.version) === majorOf(recent.sdk))
       kept.push({ runtime, reason: `it matches the active Xcode's iOS ${recent.sdk} simulator SDK` });
-    else if (recent && !(Date.parse(runtime.lastUsedAt ?? '') < recent.since))
-      kept.push({
-        runtime,
-        reason: runtime.lastUsedAt
-          ? `simctl records a use at ${runtime.lastUsedAt}, within maintenance.olderThanDays`
-          : 'simctl records no use of it, so its age is unknown',
-      });
+    else if (runtime.lastUsedAt && recent && !(Date.parse(runtime.lastUsedAt) < recent.since))
+      kept.push({ runtime, reason: `simctl records a use at ${runtime.lastUsedAt}, within maintenance.olderThanDays` });
+    // @ref LLP 0002#runtimes-the-one-exception-to-ownership -- an unknown age keeps a runtime only at normal
+    else if (!runtime.lastUsedAt && recent && !recent.pressure)
+      kept.push({ runtime, reason: 'simctl records no use of it, so its age is unknown' });
     else if (!runtime.deletable) kept.push({ runtime, reason: 'simctl does not mark it deletable' });
     else take.push(runtime);
   }
@@ -224,14 +224,61 @@ export function selectUnusedRuntimes(
   return { take, kept };
 }
 
+const simctlJson = (args: string[], operation?: StimContext) =>
+  runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', ...args, '-j'], {
+    timeoutMs: SIMCTL_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    cwd: operation?.cwd,
+  });
+
 async function listRuntimes(operation?: StimContext): Promise<SimRuntimeRecord[]> {
-  return parseSimRuntimeList(
-    await runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', 'runtime', 'list', '-j'], {
-      timeoutMs: SIMCTL_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-      cwd: operation?.cwd,
-    }),
+  return parseSimRuntimeList(await simctlJson(['runtime', 'list'], operation));
+}
+
+const RUNTIME_VOLUME = '/Library/Developer/CoreSimulator';
+const DYLD_CACHES = join(RUNTIME_VOLUME, 'Caches', 'dyld');
+
+function listDir(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+/** The simulator dyld shared caches, `<host build>/<runtime identifier>.<runtime build>`, of runtimes no longer installed. */
+export function goneRuntimeDyldCaches(runtimes: readonly SimRuntimeRecord[], root: string = DYLD_CACHES): string[] {
+  const installed = new Set(runtimes.map((runtime) => `${runtime.runtimeIdentifier}.${runtime.build}`));
+  return listDir(root).flatMap((host) =>
+    listDir(join(root, host))
+      .filter((name) => name.startsWith('com.apple.CoreSimulator.SimRuntime.') && !installed.has(name))
+      .map((name) => join(root, host, name)),
   );
+}
+
+/** The runtimes simctl lists but cannot delete, and the dyld caches of gone runtimes, which only root can remove. */
+async function reportOnlyRuntimes(
+  images: readonly SimRuntimeRecord[],
+  operation?: StimContext,
+): Promise<MaintenancePlan['skips']> {
+  let unregistered: SimRuntimeRecord[];
+  try {
+    unregistered = unlistedRuntimes(await simctlJson(['list', 'runtimes'], operation), images);
+  } catch (error) {
+    if (isClaimUnavailable(error)) throw error;
+    operation?.signal.throwIfAborted();
+    return [];
+  }
+  return [
+    ...unregistered.map((runtime) => ({
+      target: label(runtime),
+      reason: `${runtime.sizeBytes === null ? 'size unknown' : formatBytes(runtime.sizeBytes)}; simctl runtime delete cannot name it, since it is not a registered runtime image, so Stim only reports it`,
+    })),
+    ...goneRuntimeDyldCaches([...images, ...unregistered]).map((path) => ({
+      target: path,
+      reason: `the dyld cache of a simulator runtime that is no longer installed; root owns it, so Stim only reports it: sudo rm -rf ${path}`,
+    })),
+  ];
 }
 
 /** A runtime simctl records as used this recently stays whatever `maintenance.olderThanDays` is: a re-download is network-bound. */
@@ -248,9 +295,13 @@ const label = (runtime: SimRuntimeRecord) => `iOS ${runtime.version ?? '?'} simu
 /**
  * Unused simulator runtimes, and this home's owned simulators whose runtime is gone. Runtimes are not Stim-owned:
  * deleting one no simulator uses is the one exception to device ownership, and nothing is planned in a scoped home,
- * off macOS, or when either listing fails.
+ * off macOS, or when either listing fails. `pressure` plans for the disk-pressure ladder, which also takes runtimes
+ * simctl records no use of; their actions carry its `level` so the deletion checks them the same way.
  */
-export async function planRuntimes(operation?: StimContext): Promise<MaintenancePlan> {
+export async function planRuntimes(
+  operation?: StimContext,
+  { pressure }: { pressure?: 2 | 3 } = {},
+): Promise<MaintenancePlan> {
   const env = operation?.env ?? process.env;
   const actions: MaintenanceAction[] = [];
   const skips: MaintenancePlan['skips'] = [];
@@ -284,15 +335,18 @@ export async function planRuntimes(operation?: StimContext): Promise<Maintenance
   const { take, kept } =
     unresolved.length || !sdk || since === null
       ? { take: [], kept: [] }
-      : selectUnusedRuntimes(runtimes, sims, pins, { sdk, since });
+      : selectUnusedRuntimes(runtimes, sims, pins, { sdk, since, pressure: pressure !== undefined });
   for (const runtime of take)
     actions.push({
       kind: 'would-delete-runtime',
       target: runtime.identifier,
+      dir: RUNTIME_VOLUME,
       bytes: runtime.sizeBytes ?? 0,
-      reason: `${label(runtime)}: no simulator uses it`,
+      reason: `${label(runtime)}: no simulator uses it${runtime.lastUsedAt ? '' : ', and simctl records no use of it'}`,
+      ...(pressure ? { level: pressure } : {}),
     });
   for (const { runtime, reason } of kept) skips.push({ target: label(runtime), reason });
+  if (!pressure) skips.push(...(await reportOnlyRuntimes(runtimes, operation)));
   for (const sim of unavailableSimsToDelete(sims.filter(isStimOwnedSim), workspaceSimulators()))
     actions.push({
       kind: 'would-delete-unavailable-sim',
@@ -321,7 +375,11 @@ export async function deleteRuntimeAction(action: MaintenanceAction, operation?:
     if (!sdk) return { status: 'kept', bytes: 0, detail: "the active Xcode's simulator SDK version cannot be read" };
     const since = recentSince(operation);
     if (since === null) return { status: 'kept', bytes: 0, detail: 'maintenance.olderThanDays is 0' };
-    const { take, kept } = selectUnusedRuntimes(runtimes, sims, pins, { sdk, since });
+    const { take, kept } = selectUnusedRuntimes(runtimes, sims, pins, {
+      sdk,
+      since,
+      pressure: action.level !== undefined,
+    });
     const runtime = take.find((entry) => entry.identifier === action.target);
     if (!runtime)
       return {

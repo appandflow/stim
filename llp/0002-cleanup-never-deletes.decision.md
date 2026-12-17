@@ -167,6 +167,28 @@ leaves a runtime available for new simulators. [Runtime safeguards](https://gith
 
 Maintainer decision: "Yes delete old runtimes", 2026-11-11.
 
+Under disk pressure an unknown last use no longer keeps a runtime. At high and
+critical, ladder rung 6 also deletes a runtime that simctl records no use of,
+when every other keep above still holds: no simulator uses it, no pin, a
+different major version from the active SDK, deletable, and not the last one.
+simctl records no `lastUsedAt` for images added before it began recording
+use, so without this rule such a runtime stays forever. The deletion carries
+its level, so the recheck before `simctl runtime delete` applies the same rule.
+
+A runtime that `xcrun simctl list runtimes` shows but `xcrun simctl runtime
+list` does not is not a registered image, and `simctl runtime delete` cannot
+name it by build, runtime identifier or bundle. Stim reports it, sized from the
+MobileAsset whose `Info.plist` names its build, and never deletes it. The dyld
+shared caches under `/Library/Developer/CoreSimulator/Caches/dyld` of runtimes
+no longer installed are owned by root, so Stim reports them with the command a
+person runs.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17, on #7437, which proposed
+the pressure rule. The quote approves the work, not the rule: the high level
+as its threshold and the report-only handling were chosen by the implementer
+of #7445.
+
 ## Fail closed
 
 When Stim cannot establish a fact a deletion depends on, it keeps the item and

@@ -2323,7 +2323,7 @@ test('gc --json lists every device with its owner and every runtime and system i
         return JSON.stringify({
           runtimes: [
             { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-17-4', version: '17.4', buildversion: '21E213' },
-            { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-6', version: '18.6', buildversion: '22G86' },
+            { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-6', version: '18.6', buildversion: '99Z999' },
             { identifier: 'com.apple.CoreSimulator.SimRuntime.watchOS-10-4', version: '10.4' },
           ],
         });

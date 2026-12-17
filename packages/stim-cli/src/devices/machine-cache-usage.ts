@@ -21,7 +21,7 @@ import { canonical, measureDu, writeUsageCache } from './report-only-usage.ts';
 import { parseSimctlList } from './ios.ts';
 import { envDir } from './activity.ts';
 import { describeError } from '../commands/gc/eas-sessions.ts';
-import { parseSimRuntimeList } from '../commands/gc/inventory.ts';
+import { parseSimRuntimeList, unlistedRuntimes } from '../commands/gc/inventory.ts';
 import { DEVICE_LIST_TIMEOUT_MS, deviceSweepIsScoped } from '../commands/gc/devices.ts';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
@@ -314,15 +314,32 @@ async function orphanedDerivedData(
   return orphans;
 }
 
-function parseSimRuntimes(runtimeList: string, deviceList: string): SimRuntimeUsage[] | null {
+function parseSimRuntimes(
+  runtimeList: string,
+  deviceList: string,
+  listedRuntimes: string | null,
+): SimRuntimeUsage[] | null {
   try {
     const counts = new Map<string, number>();
     for (const sim of parseSimctlList(deviceList, { includeUnavailable: true }))
       counts.set(sim.runtime, (counts.get(sim.runtime) ?? 0) + 1);
-    return parseSimRuntimeList(runtimeList).flatMap(({ sizeBytes, runtimeIdentifier, ...runtime }) =>
-      runtimeIdentifier
-        ? [{ ...runtime, runtimeIdentifier, bytes: sizeBytes, devices: counts.get(runtimeIdentifier) ?? 0 }]
-        : [],
+    const images = parseSimRuntimeList(runtimeList);
+    return [...images, ...(listedRuntimes ? unlistedRuntimes(listedRuntimes, images) : [])].flatMap(
+      ({ identifier, runtimeIdentifier, version, build, sizeBytes, deletable, lastUsedAt }) =>
+        runtimeIdentifier
+          ? [
+              {
+                identifier,
+                runtimeIdentifier,
+                version,
+                build,
+                bytes: sizeBytes,
+                deletable,
+                lastUsedAt,
+                devices: counts.get(runtimeIdentifier) ?? 0,
+              },
+            ]
+          : [],
     );
   } catch {
     return null;
@@ -376,17 +393,22 @@ async function measure(
   };
   const runtimes = () => (darwin ? quiet('xcrun', ['simctl', 'runtime', 'list', '-j'], operation) : null);
   const devices = () => (darwin ? quiet('xcrun', ['simctl', 'list', 'devices', '--json'], operation) : null);
+  const listed = () => (darwin ? quiet('xcrun', ['simctl', 'list', 'runtimes', '-j'], operation) : null);
   const agent = () => quiet('agent-device', ['--version'], operation);
   const version = () => (darwin ? quiet('xcodebuild', ['-version'], operation) : null);
-  const [sizes, runtimeList, deviceList, agentDevice, xcode] = operation
-    ? [await measureSizes(), await runtimes(), await devices(), await agent(), await version()]
-    : await Promise.all([measureSizes(), runtimes(), devices(), agent(), version()]);
+  const [sizes, runtimeList, deviceList, listedRuntimes, agentDevice, xcode] = operation
+    ? [await measureSizes(), await runtimes(), await devices(), await listed(), await agent(), await version()]
+    : await Promise.all([measureSizes(), runtimes(), devices(), listed(), agent(), version()]);
   return {
     version: 1,
     measuredAt: new Date().toISOString(),
     roots: dirs,
     sizes,
-    runtimes: !darwin ? [] : runtimeList && deviceList ? parseSimRuntimes(runtimeList, deviceList) : null,
+    runtimes: !darwin
+      ? []
+      : runtimeList && deviceList
+        ? parseSimRuntimes(runtimeList, deviceList, listedRuntimes)
+        : null,
     agentDeviceVersion: agentDevice?.trim().split('\n').pop()?.trim() || null,
     xcodeBuildVersion: parseXcodeBuildVersion(xcode),
   };

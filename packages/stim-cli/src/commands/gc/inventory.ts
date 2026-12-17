@@ -86,6 +86,8 @@ export interface SimRuntimeRecord {
   sizeBytes: number | null;
   deletable: boolean;
   lastUsedAt: string | null;
+  /** A runtime `simctl list runtimes` shows that is not a registered image, so `simctl runtime delete` cannot name it. */
+  unregistered?: true;
 }
 
 const IOS_SIMULATOR_PLATFORM = 'com.apple.platform.iphonesimulator';
@@ -117,7 +119,41 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
   return runtimes;
 }
 
-function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntimeRecord[]): SimRuntimeRecord[] {
+const RUNTIME_ASSETS = '/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime';
+const ASSET_BUILD = /<key>Build<\/key>\s*<string>([^<]+)<\/string>/;
+
+/** The disk the MobileAsset holding the runtime of `build` uses, or null when no readable asset names that build. */
+export function runtimeAssetBytes(build: string | null, root: string = RUNTIME_ASSETS): number | null {
+  if (!build) return null;
+  let names: string[];
+  try {
+    names = readdirSync(root).filter((name) => name.endsWith('.asset'));
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    let plist: string;
+    try {
+      plist = readFileSync(join(root, name, 'Info.plist'), 'utf8');
+    } catch {
+      continue;
+    }
+    if (ASSET_BUILD.exec(plist)?.[1] !== build) continue;
+    const data = join(root, name, 'AssetData');
+    try {
+      return readdirSync(data).reduce((total, file) => {
+        const stat = statSync(join(data, file));
+        return total + (stat.isFile() ? stat.blocks * 512 : 0);
+      }, 0);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The iOS runtimes `simctl list runtimes` shows that are not among the registered `images`, sized from their MobileAsset. */
+export function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntimeRecord[]): SimRuntimeRecord[] {
   const known = new Set(images.map((image) => image.runtimeIdentifier));
   const parsed = JSON.parse(jsonOutput) as { runtimes?: unknown };
   if (!Array.isArray(parsed.runtimes)) throw new Error('Expected simctl list runtimes to return a runtimes array.');
@@ -126,15 +162,17 @@ function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntimeRecord[
     const entry = value as Record<string, unknown>;
     const identifier = text(entry.identifier);
     if (!identifier || !/\.iOS-/.test(identifier) || known.has(identifier)) return [];
+    const build = text(entry.buildversion);
     return [
       {
         identifier,
         runtimeIdentifier: identifier,
         version: text(entry.version),
-        build: text(entry.buildversion),
-        sizeBytes: null,
+        build,
+        sizeBytes: runtimeAssetBytes(build),
         deletable: false,
         lastUsedAt: null,
+        unregistered: true,
       },
     ];
   });
