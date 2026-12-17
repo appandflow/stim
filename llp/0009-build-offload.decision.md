@@ -615,8 +615,11 @@ keyed by the exact entry, under the config lock; an empty name removes it.
 place of the name the machine reports and writes the setting through
 `settings.write`. The setting validates every name, so a write from Desktop or
 `stim settings set` cannot store a blank, padded, over-64-character or control
-character name. Writing `remote.machines` drops the names of entries it no
-longer has.
+character name. Under the config lock, writing `remote.machines` drops the
+names of entries it no longer has, and writing `remote.machineNames` keeps only
+the keys `remote.machines` lists, so neither `stim settings set` nor a full map
+Desktop wrote after a concurrent `stim remote remove` can store a name for an
+entry that is not there.
 
 The name never selects a machine. `--remote`, `--remote-build`, the placement
 settings, credentials and approvals keep using the entry, so a rename cannot

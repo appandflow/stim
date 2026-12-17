@@ -231,10 +231,11 @@ test('update --name names an entry here without contacting it, list shows the na
     ['studio', null],
   ]);
   await remote(fakeIo([]), 'update', 'studio', '--name', 'Studio');
-  await remote(fakeIo([]), 'update', 'studio', '--name', '');
-  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
+  await remote(fakeIo([]), 'update', 'mini', '--name', '');
+  expect(loadConfig()?.remote?.machineNames).toEqual({ studio: 'Studio' });
+  await remote(fakeIo([]), 'update', 'mini', '--name', 'Office Mini');
   await remote(fakeIo([]), 'remove', 'mini');
-  expect(loadConfig()?.remote?.machineNames).toBeUndefined();
+  expect(loadConfig()?.remote?.machineNames).toEqual({ studio: 'Studio' });
 });
 
 test.each([
@@ -242,6 +243,7 @@ test.each([
   ['a name over 64 characters', ['update', 'mini', '--name', 'x'.repeat(65)]],
   ['a control character', ['update', 'mini', '--name', 'Office\tMini']],
   ['--name with --to', ['update', 'mini', '--name', 'Office Mini', '--to', '2.0.0']],
+  ['--name with --channel', ['update', 'mini', '--name', 'Office Mini', '--channel', 'next']],
 ])('update --name refuses %s and writes nothing', async (_, args) => {
   writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
   await remote(fakeIo([]), ...args);

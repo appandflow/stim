@@ -705,6 +705,12 @@ test.each(['build', 'device'] as const)(
   },
 );
 
+test('remote.machineNames keeps only the names of entries remote.machines lists', async () => {
+  await settings(['set', 'remote.machines', '["mini"]']);
+  expect((await settings(['set', 'remote.machineNames', '{"mini":"Office Mini","ghost":"Ghost"}'])).exitCode).toBe(0);
+  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
+});
+
 test('only a supported device host can replace local in the device pool', async () => {
   await settings(['set', 'remote.machines', '["box"]']);
   writeFileSync(

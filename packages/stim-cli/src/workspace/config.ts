@@ -378,17 +378,26 @@ export async function updateMachinePluginsAsync(change: (entries: unknown[]) => 
   });
 }
 
-function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, value: unknown, status: unknown): boolean {
-  const cfg = value === undefined ? loadConfig() : ensureConfig();
-  const settings = cfg ? targetSettings(cfg, target, value !== undefined) : null;
+function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, given: unknown, status: unknown): boolean {
+  const cfg = given === undefined ? loadConfig() : ensureConfig();
+  const settings = cfg ? targetSettings(cfg, target, given !== undefined) : null;
   if (!cfg || !settings) return false;
+  const value =
+    target.scope === 'machine' && dottedKey === 'remote.machineNames'
+      ? listedMachineNames(given, settingValueAt(settings, 'remote.machines'))
+      : given;
   // compat C35 permanent
   const former = target.scope === 'machine' ? settingDefinition(dottedKey)?.formerly : undefined;
   const clearedFormer = former !== undefined && setSettingValueAt(settings, former, undefined);
   if (!setSettingValueAt(settings, dottedKey, value) && !clearedFormer) return false;
   // compat end
   if (target.scope === 'machine') {
-    if (dottedKey === 'remote.machines') keepMachineNames(settings, value);
+    if (dottedKey === 'remote.machines')
+      setSettingValueAt(
+        settings,
+        'remote.machineNames',
+        listedMachineNames(settingValueAt(settings, 'remote.machineNames'), value),
+      );
     if (dottedKey === 'remote.buildPoolDisabled' || dottedKey === 'remote.machines')
       validateAutomaticPool('build', cfg);
     if (dottedKey === 'remote.devicePoolDisabled' || dottedKey === 'remote.machines')
@@ -398,12 +407,10 @@ function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, val
   return true;
 }
 
-function keepMachineNames(settings: Record<string, unknown>, machines: unknown): void {
-  const names = settingValueAt(settings, 'remote.machineNames');
-  if (!isJsonObject(names)) return;
+function listedMachineNames(names: unknown, machines: unknown): unknown {
+  if (!isJsonObject(names)) return names;
   const kept = Object.entries(names).filter(([entry]) => Array.isArray(machines) && machines.includes(entry));
-  if (kept.length < Object.keys(names).length)
-    setSettingValueAt(settings, 'remote.machineNames', kept.length ? Object.fromEntries(kept) : undefined);
+  return kept.length ? Object.fromEntries(kept) : undefined;
 }
 
 export function allConsolePortsAndSerials({
