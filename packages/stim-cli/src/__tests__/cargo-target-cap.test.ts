@@ -153,7 +153,6 @@ describe('the Cargo target cap over a root target/', () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
     delete afterProblem.run;
     protectedRoots.home = '/nonexistent-home';
@@ -283,6 +282,7 @@ describe('the Cargo target cap over a root target/', () => {
     const wt = linked('trimmed', join(base, 'roots'));
     const target = monorepoTarget(wt);
     noProcesses();
+    vi.setSystemTime(vi.getRealSystemTime() + 60_000);
     const [action] = (
       await planCargoTargets({
         sizes: await measureCargoTargets(Date.now()),
