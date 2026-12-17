@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import * as buildLocks from '../engine/build-lock.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import {
@@ -57,14 +57,21 @@ describe('cleaning a tool cache', () => {
     mkdirSync(join(root, '.npm', '_cacache'), { recursive: true });
     vi.stubEnv('npm_config_cache', join(root, '.npm'));
     calls.length = 0;
-    ps = `${process.pid} node vitest\n`;
+    ps = `${process.pid} 1 node vitest\n`;
     setExecutor({
       ...getExecutor(),
       runFileAsync: async (file, args) => {
         calls.push([file, ...args]);
         return '';
       },
-      runFileQuietAsync: async (file) => (file === 'ps' ? ps : file === 'lsof' ? `p${process.pid}\nn/\n` : null),
+      runFileQuietAsync: async (file, args) =>
+        file === 'ps'
+          ? args.includes('pid=,ppid=,args=')
+            ? ps
+            : ps.replace(/^(\d+) \d+ /gm, '$1 ')
+          : file === 'lsof'
+            ? `p${process.pid}\nn/\n`
+            : null,
       findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
     });
   });
@@ -89,7 +96,7 @@ describe('cleaning a tool cache', () => {
     const npx = join(root, '.npm', '_npx');
     mkdirSync(join(npx, 'a1', 'node_modules', '.bin'), { recursive: true });
     mkdirSync(join(npx, 'b2', 'node_modules'), { recursive: true });
-    ps += `4242 npm exec @scope/mcp@latest\n4243 node ${join(npx, 'a1', 'node_modules', '.bin', 'mcp')}\n`;
+    ps += `4242 1 npm exec @scope/mcp@latest\n4243 4242 sh -c mcp\n4244 4243 node ${join(npx, 'a1', 'node_modules', '.bin', 'mcp')}\n`;
     const plans = await surveyToolCaches();
     expect(plans.find(({ cache }) => cache.tool === 'npm')?.kept).toContain('npm exec');
     const plan = plans.find(({ cache }) => cache.tool === 'npx');
@@ -104,13 +111,43 @@ describe('cleaning a tool cache', () => {
     mkdirSync(join(folder, 'node_modules'), { recursive: true });
     const plan = (await surveyToolCaches()).find(({ cache }) => cache.tool === 'npx');
     assert(plan);
-    ps += `4243 node ${join(folder, 'node_modules', '.bin', 'tool')}\n`;
+    ps += `4243 1 node ${join(folder, 'node_modules', '.bin', 'tool')}\n`;
     expect((await cleanToolCache(plan, true)).outcome).toBe('kept');
     expect(existsSync(folder)).toBe(true);
   });
 
+  test('never removes the npx folder the running Stim was started from, though its title hides the path', async () => {
+    const npx = join(root, '.npm', '_npx');
+    const entry = join(npx, 'self', 'node_modules', 'stim', 'dist', 'cli.mjs');
+    mkdirSync(dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    mkdirSync(join(npx, 'b2', 'node_modules'), { recursive: true });
+    const argv = process.argv;
+    process.argv = [argv[0] ?? 'node', entry];
+    onTestFinished(() => {
+      process.argv = argv;
+    });
+    ps = `${process.pid} 1 stimd\n`;
+    const plan = (await surveyToolCaches()).find(({ cache }) => cache.tool === 'npx');
+    assert(plan);
+    expect(plan).toMatchObject({ kept: null, cache: { paths: [join(npx, 'b2')] } });
+    expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+    expect(readdirSync(npx)).toEqual(['self']);
+  });
+
+  test('keeps every npx folder while an npm exec runs that no process under it ties to a folder', async () => {
+    const folder = join(root, '.npm', '_npx', 'b2');
+    mkdirSync(join(folder, 'node_modules'), { recursive: true });
+    ps += '4242 1 npm exec @scope/new-tool\n';
+    const plan = (await surveyToolCaches()).find(({ cache }) => cache.tool === 'npx');
+    expect(plan?.kept).toContain('npm exec @scope/new-tool');
+    assert(plan);
+    expect((await cleanToolCache({ ...plan, kept: null }, true)).outcome).toBe('kept');
+    expect(existsSync(folder)).toBe(true);
+  });
+
   test('keeps the cache when an install started after the plan', async () => {
-    ps += '4242 npm install\n';
+    ps += '4242 1 npm install\n';
     const result = await cleanToolCache({ cache: npm, bytes: 1024, kept: null }, true);
     expect(result.outcome).toBe('kept');
     expect(calls).toEqual([]);
@@ -299,6 +336,15 @@ describe('Bun, Yarn 2+ and pnpm stores', () => {
     const plan = (await surveyToolCaches()).find(({ cache: each }) => each.tool === 'bun');
     expect(plan?.cache.command ?? null).toEqual(links ? null : ['bun', 'pm', 'cache', 'rm']);
     expect(reportedCaches(process.env, []).some(({ path }) => path === cache)).toBe(links);
+  });
+
+  test('keeps the Bun cache when its global store gains a link after the plan', async () => {
+    const cache = join(root, 'bun-cache');
+    mkdirSync(join(cache, 'pkg@1.0.0@@@1'), { recursive: true });
+    const plan = (await surveyToolCaches()).find(({ cache: each }) => each.tool === 'bun');
+    assert(plan);
+    mkdirSync(join(cache, 'links', 'pkg@1.0.0-0a57719f75d98280'), { recursive: true });
+    expect((await cleanToolCache(plan, true)).outcome).toBe('kept');
   });
 
   test("removes Yarn 2+'s global cache before yarn cache clean, keeping the rest of the global folder", async () => {

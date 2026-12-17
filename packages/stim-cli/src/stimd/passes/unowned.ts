@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
@@ -15,10 +15,12 @@ import { GRADLE_VERSION } from '../../devices/machine-cache-usage.ts';
 import { runOperationFile } from '../../engine/operation-exec.ts';
 import { formatBytes, measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { projectOutputs } from '../../integrations/project-outputs.ts';
+import { spawnEntry } from '../../spawn-entry.ts';
 import { shellQuoted } from '../../workspace/git.ts';
 import { readRunningProcessesAsync } from '../../workspace/running-from.ts';
 
 const SIZE_TIMEOUT_MS = 300_000;
+const PS_TIMEOUT_MS = 10_000;
 const CLEAN_TIMEOUT_MS = 15 * 60_000;
 
 /** A cache another tool owns, which rung 9 empties through that tool's own command. */
@@ -33,6 +35,10 @@ export interface ToolCache {
   command: readonly string[] | null;
   /** Matches a command line of a running process of the tool. */
   running: RegExp;
+  /** Why the rung keeps it beyond `running`, asked when it plans and again just before it acts. */
+  holds?: () => Promise<string | null>;
+  /** What a person runs once it is cleared. */
+  note?: string;
 }
 
 /** A cache or tool component rung 9 only reports, with the command a person runs. */
@@ -114,21 +120,98 @@ function bunGlobalStoreUsed(cache: string): boolean {
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/**
- * npx's package folders that no command line in `commandLines` names. A running npx package shows its own folder in
- * its command line, as `node <cache>/_npx/<hash>/node_modules/.bin/<bin>`.
- */
-function unusedNpxFolders(npmCache: string, commandLines: readonly string[] | null): string[] {
-  const npx = join(npmCache, '_npx');
-  let names: string[];
+const npmCacheDir = (env: NodeJS.ProcessEnv): string =>
+  env.npm_config_cache || env.NPM_CONFIG_CACHE || join(homedir(), '.npm');
+
+const NPM_EXEC = /(^|[\s/])(npx(-cli\.js)?|npm(-cli\.js)?\s+(exec|x))(\s|$)/;
+
+interface ProcessRow {
+  pid: number;
+  ppid: number;
+  line: string;
+}
+
+/** Every process with its parent, this one included, or null when they cannot be listed. */
+async function readProcessTree(signal?: AbortSignal): Promise<ProcessRow[] | null> {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return null;
+  const ps = await getExecutor().runFileQuietAsync('ps', ['-axww', '-o', 'pid=,ppid=,args='], {
+    timeoutMs: PS_TIMEOUT_MS,
+    signal,
+  });
+  const rows = (ps ?? '').split('\n').flatMap((row) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(row);
+    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), line: match[3] ?? '' }] : [];
+  });
+  return rows.some(({ pid }) => pid === process.pid) ? rows : null;
+}
+
+const canonical = (path: string): string => {
   try {
-    names = readdirSync(npx);
+    return realpathSync(path);
   } catch {
-    return [];
+    return path;
   }
-  return names
-    .map((name) => join(npx, name))
-    .filter((path) => !commandLines?.some((line) => line.includes(`${path}${sep}`)));
+};
+
+/** Where the running Stim's code lives: this process's entry and the module, which is stimd's code when stimd acts. */
+function ownCode(): string[] {
+  return [process.argv[1], spawnEntry('cli')].flatMap((path) => (path ? [canonical(path)] : []));
+}
+
+/**
+ * Of npx's package folders `folders`, those the rung may remove, and why it keeps them all, if it does. A folder stays
+ * when a command line names it, as `node <cache>/_npx/<hash>/node_modules/.bin/<bin>`, or when `own`, the running
+ * Stim's code, is inside it: a process that sets its title hides its path. Every folder stays while an `npm exec` runs
+ * with no process under it naming one, since its package cannot be told.
+ */
+function unusedNpxFolders(
+  folders: readonly string[],
+  rows: readonly ProcessRow[] | null,
+  own: readonly string[],
+): { paths: string[]; kept: string | null } {
+  const spellings = new Map(
+    folders.map((folder) => [folder, [folder, canonical(folder)].map((each) => `${each}${sep}`)]),
+  );
+  const names = (line: string, folder: string) => spellings.get(folder)?.some((each) => line.includes(each)) ?? false;
+  const paths = folders.filter(
+    (folder) =>
+      !rows?.some(({ line }) => names(line, folder)) &&
+      !own.some((path) => path.startsWith(`${canonical(folder)}${sep}`)),
+  );
+  if (rows === null) return { paths, kept: 'the running processes cannot be listed' };
+  const children = new Map<number, ProcessRow[]>();
+  for (const row of rows) if (row.pid !== row.ppid) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row]);
+  const namesFolder = (row: ProcessRow): boolean =>
+    row.line.includes(`${sep}_npx${sep}`) || (children.get(row.pid) ?? []).some(namesFolder);
+  const unclear = rows.find((row) => NPM_EXEC.test(row.line) && !namesFolder(row));
+  return {
+    paths,
+    kept: unclear ? `an npm exec process runs whose npx folder cannot be told: ${unclear.line.slice(0, 120)}` : null,
+  };
+}
+
+/** The npx row: the folders in `<npm cache>/_npx` no running process uses. */
+async function npxCache(env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<ToolCache | null> {
+  const npx = join(npmCacheDir(env), '_npx');
+  let folders: string[];
+  try {
+    folders = readdirSync(npx).map((name) => join(npx, name));
+  } catch {
+    return null;
+  }
+  if (!folders.length) return null;
+  const survey = async () => unusedNpxFolders(folders, await readProcessTree(signal), ownCode());
+  const { paths } = await survey();
+  if (!paths.length) return null;
+  return {
+    tool: 'npx',
+    label: 'npx packages no process runs',
+    paths,
+    folder: npx,
+    command: null,
+    running: new RegExp(paths.map((path) => escapeRegExp(`${path}${sep}`)).join('|')),
+    holds: async () => (await survey()).kept,
+  };
 }
 
 function gradleHome(env: NodeJS.ProcessEnv): string {
@@ -164,12 +247,12 @@ function gradleSharedCaches(env: NodeJS.ProcessEnv): string[] {
 const XCODE_COMPILATION_CACHE = 'CompilationCache.noindex';
 
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
-function discoverToolCaches(env: NodeJS.ProcessEnv, commandLines: readonly string[] | null): ToolCache[] {
+function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): ToolCache[] {
   const exec = getExecutor();
   const present = (tool: string) => exec.findExecutable(tool, { env }) !== null;
   const found: ToolCache[] = [];
   if (present('npm')) {
-    const dir = env.npm_config_cache || env.NPM_CONFIG_CACHE || join(homedir(), '.npm');
+    const dir = npmCacheDir(env);
     // @ref LLP 0003#npx-packages -- npm cache clean empties only _cacache
     if (existsSync(join(dir, '_cacache')))
       found.push({
@@ -179,16 +262,7 @@ function discoverToolCaches(env: NodeJS.ProcessEnv, commandLines: readonly strin
         command: ['npm', 'cache', 'clean', '--force'],
         running: /(^|[\s/])(npm|npx)(\s|$)|npm-cli\.js/,
       });
-    const npx = unusedNpxFolders(dir, commandLines);
-    if (npx.length)
-      found.push({
-        tool: 'npx',
-        label: 'npx packages no process runs',
-        paths: npx,
-        folder: join(dir, '_npx'),
-        command: null,
-        running: new RegExp(npx.map((path) => escapeRegExp(`${path}${sep}`)).join('|')),
-      });
+    if (npx) found.push(npx);
   }
   if (present('bun')) {
     const dir = bunCacheDir(env);
@@ -200,6 +274,8 @@ function discoverToolCaches(env: NodeJS.ProcessEnv, commandLines: readonly strin
         paths: [dir],
         command: ['bun', 'pm', 'cache', 'rm'],
         running: /(^|[\s/])bunx?(\s|$)/,
+        holds: async () =>
+          bunGlobalStoreUsed(dir) ? `Bun's global store ${join(dir, 'links')} now holds a link` : null,
       });
   }
   if (present('yarn')) {
@@ -216,6 +292,7 @@ function discoverToolCaches(env: NodeJS.ProcessEnv, commandLines: readonly strin
         paths: berryPaths,
         command: null,
         running: /(^|[\s/])yarn(\.c?js)?(\s|$)/,
+        note: "(then run yarn install in each Plug'n'Play project that reads from the global cache)",
       });
     const dirs = yarnCacheDirs(env).filter((dir) => existsSync(dir));
     if (dirs.length)
@@ -330,10 +407,13 @@ export async function surveyToolCaches(operation?: StimContext): Promise<ToolCac
   const commandLines = running
     ? running.commands.filter(({ pid }) => pid !== process.pid).map(({ line }) => line)
     : null;
-  const caches = discoverToolCaches(env, commandLines);
+  const caches = discoverToolCaches(env, await npxCache(env, signal));
   const sizes = new Map<ToolCache, number | null>();
   for (const cache of caches) sizes.set(cache, await pathsBytes(cache.paths, signal));
-  return planToolCaches(caches, commandLines, sizes);
+  const plans: ToolCachePlan[] = [];
+  for (const plan of planToolCaches(caches, commandLines, sizes))
+    plans.push(plan.kept === null && plan.cache.holds ? { ...plan, kept: await plan.cache.holds() } : plan);
+  return plans;
 }
 
 // @ref LLP 0002#machine-wide-deletion-refuses-in-a-scoped-home -- tests must not clean the real machine
@@ -429,7 +509,7 @@ export async function cleanToolCache(
       outcome: 'would',
       before: plan.bytes,
       after: null,
-      detail: `stim gc would run ${how}`,
+      detail: `stim gc would run ${how}${cache.note ? ` ${cache.note}` : ''}`,
     };
   const signal = operation?.signal;
   const refusal = machineCleanupRefusal(operation?.env ?? process.env, cache.paths);
@@ -460,6 +540,8 @@ export async function cleanToolCache(
       detail: again.kept,
     };
   const before = await pathsBytes(cache.paths, signal);
+  const held = await cache.holds?.();
+  if (held) return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: held };
   const asides: string[] = [];
   try {
     if (cache.command) {
@@ -494,7 +576,7 @@ export async function cleanToolCache(
     outcome: 'done',
     before: before,
     after,
-    detail: `${how}: ${before === null ? 'size unknown' : formatBytes(before)} before, ${after === null ? 'size unknown' : formatBytes(after)} after`,
+    detail: `${how}: ${before === null ? 'size unknown' : formatBytes(before)} before, ${after === null ? 'size unknown' : formatBytes(after)} after${cache.note ? ` ${cache.note}` : ''}`,
   };
 }
 

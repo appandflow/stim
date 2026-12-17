@@ -52,18 +52,28 @@ npx keeps each package it runs in `<npm cache>/_npx/<hash>`, which
 `npm cache clean --force` does not touch; that command empties only
 `_cacache`, so the npm row counts only `_cacache`. Rung 9 removes every
 `_npx/<hash>` folder that no running command line names, and checks again just
-before it removes them. A running npx package names its folder in its command
-line (`node <cache>/_npx/<hash>/node_modules/.bin/<bin>`). The rung does not
-wait for every npm process to exit, because an MCP server started with npx
-runs as `npm exec` for as long as its client does.
+before it removes them. A running npx package usually names its folder in its
+command line (`node <cache>/_npx/<hash>/node_modules/.bin/<bin>`). The rung
+does not wait for every npm process to exit, because an MCP server started
+with npx runs as `npm exec` for as long as its client does.
+
+A process that sets its title hides that path, as stimd does. So the rung never
+removes the folder that holds the running Stim's own code: the entry of the
+process that acts and the module it runs, which is stimd's code when stimd runs
+the pass. And while an `npm exec` or `npx` process runs with no process under
+it naming an `_npx` folder, its folder cannot be told, because the package is
+still installing or its process rewrote its title. The rung then keeps every
+npx folder for that pass and says why.
 
 There is no age threshold. A folder's modification time is when npx installed
 the package, not when it last ran, so age does not tell a stale folder from
 one used every day. The next `npx` run downloads the package again.
 
-Not handled: an `npx` that starts installing a new package while the rung runs
-can lose that folder and fail once. That needs a critical disk and an npx
-first run in the same moment, and a retry fixes it.
+Not handled: an `npx` that starts after the last check, while the rung removes
+folders, can lose its folder and fail once. That needs a critical disk and an
+npx start in the same moment, and a retry fixes it. A process that rewrote its
+title and whose `npm exec` parent has exited, such as the stimd of another Stim
+home started through `npx stim`, can lose its folder too.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
 disk space that should be reclaimable", 2026-12-17 (#7447, from the disk audit
@@ -75,7 +85,8 @@ Rung 9 runs `bun pm cache rm` while no `bun` or `bunx` process runs. That
 command also removes Bun's global store, `links/` in the cache, which installed
 checkouts symlink `node_modules` into, and prints that each such project needs
 `bun install` again. So while `links/` holds anything, rung 9 only reports the
-cache with the command and never runs it.
+cache with the command and never runs it. It reads `links/` again just before
+it runs the command.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
 disk space that should be reclaimable", 2026-12-17 (#7448). The report-only rule
@@ -91,7 +102,8 @@ a project is Yarn 1, which never touches it. So Stim renames it aside and
 deletes it itself, before the `yarn cache clean` row, while no `yarn` process
 runs. Each row then counts what it frees. The rest of the global folder stays.
 Projects with Plug'n'Play that read from the global cache need `yarn install`
-afterwards, as they did whenever a Yarn 2 or later `yarn cache clean` ran.
+afterwards, as they did whenever a Yarn 2 or later `yarn cache clean` ran; the
+gc row says so.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
 disk space that should be reclaimable", 2026-12-17 (#7449). The rules above were

@@ -696,7 +696,10 @@ After updating Stim Host, unregister and register the helper again.`,
     level; stim gc --pressure critical always runs it. Each through the
     tool's own command, listed with its size before and after. Kept: the tool
     is not installed, a process of that tool runs, processes cannot be
-    listed. npx folders, Yarn 2+'s global cache, Gradle (modules-2,
+    listed. npx folders also stay while their Stim runs from them or an npm
+    exec runs that no process under it ties to a folder. Plug'n'Play projects
+    need yarn install after Yarn 2+'s global cache goes. npx folders, Yarn 2+'s
+    global cache, Gradle (modules-2,
     transforms-N, <version>/transforms, build-cache-N), SwiftPM and
     Xcode's compilation cache have no command, so Stim renames each
     directory aside to a .stim-delete-* sibling on the same volume and deletes it, only while
