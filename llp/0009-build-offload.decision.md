@@ -613,7 +613,8 @@ keyed by the exact entry, under the config lock; an empty name removes it.
 `stim remote list`, doctor's `remoteMachines` and `deviceHosts`, and through
 `machine.details` the phone app, carry it as `name`. Stim Desktop shows it in
 place of the name the machine reports and writes the setting through
-`settings.write`. The setting validates every name, so a write from Desktop or
+`desktop.settings.write`, after reading the settings again so a name set
+elsewhere since its last read is kept. The setting validates every name, so a write from Desktop or
 `stim settings set` cannot store a blank, padded, over-64-character or control
 character name. Under the config lock, writing `remote.machines` drops the
 names of entries it no longer has, and writing `remote.machineNames` keeps only
