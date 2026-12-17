@@ -103,6 +103,7 @@ const MAINTENANCE_KINDS: Record<string, string> = {
   'remove-orphan': 'workspaceDirectory',
   'delete-parked-device': 'parkedDevice',
   'delete-devices': 'device',
+  'wipe-device-data': 'device',
   'stop-workspace': 'device',
   'shutdown-device': 'idleDevice',
   'delete-temp-leftovers': 'tempLeftover',

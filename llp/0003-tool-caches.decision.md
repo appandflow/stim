@@ -18,10 +18,11 @@ cache, Gradle's
 SwiftPM cache and Xcode's `DerivedData/CompilationCache.noindex` have no clean
 command Stim can run, so Stim renames
 each aside on the same volume and deletes it, only while no Stim build lock or
-build slot is live or unresolved. Android
-NDKs, system images no AVD uses, `~/.cache/exact`, Bun's cache while its global
-store is used, and a second pnpm store beside known checkouts are reported with
-the command that removes them, never deleted.
+build slot is live or unresolved. Android system images no AVD uses go
+next, under the same rules (System images no AVD uses). Android NDKs,
+`~/.cache/exact`, Bun's cache while its global store is used, and a second
+pnpm store beside known checkouts are reported with the command that removes
+them, never deleted.
 
 The rules below answer a question the maintainer asked on 2026-11-11: "Can
 critical also delete caches stim dont own (maybe just if it is unable to free
@@ -120,6 +121,28 @@ Maintainer decision: "Start work on all those, as well as any bugs that causes
 disk space that should be reclaimable", 2026-12-17 (#7450). The report-only rule
 was chosen by the implementer of #7450.
 
+## System images no AVD uses
+
+Rung 9 removes an installed Android system image that no AVD's
+`image.sysdir.1` names, with the SDK's own `sdkmanager --sdk_root=<sdk>
+--uninstall <package>`. When the SDK has no `cmdline-tools/latest/bin/sdkmanager`,
+Stim renames the package directory aside and deletes it, as it does for a
+cache with no clean command. It keeps every image while an emulator,
+`avdmanager` or `sdkmanager` process runs, and while the inventory reports
+any notice or an AVD whose system image it could not read, since an AVD it
+missed may use one. It reads the AVDs from the roots the environment names
+(`ANDROID_AVD_HOME`, `ANDROID_USER_HOME`, `~/.android/avd` and the rest of
+`avdStorageRoots`); an AVD outside them looks unused.
+
+Reason: an image is 2 to 4 GB that `sdkmanager` downloads again when an AVD
+needs it, and Stim installs the image an AVD it creates needs. So, like the
+caches above, it goes only at critical, when nothing cheaper is left.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17 (#7468). The rules above
+(critical only, the process check, keeping every image when an AVD cannot be
+read, the directory fallback) were chosen by the implementer of #7468.
+
 ## Rung 9 runs only at critical
 
 Rung 9 runs only at the critical level and only after every other rung,
@@ -161,7 +184,8 @@ Chosen in the review of #5514, not by the maintainer.
 
 ## Links
 
-- Issues: #5492, #5512, #6461, #7447, #7448, #7449, #7450. Pull request: #5514.
+- Issues: #5492, #5512, #6461, #7447, #7448, #7449, #7450, #7468. Pull request: #5514.
 - Code: `packages/stim-cli/src/daemon/ladder.ts` (`unownedRung`),
   `packages/stim-cli/src/stimd/passes/unowned.ts`,
+  `packages/stim-cli/src/stimd/passes/system-images.ts`,
   `packages/stim-cli/src/daemon/passes.ts` (`runCommandLadder`).

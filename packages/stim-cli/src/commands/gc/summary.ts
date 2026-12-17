@@ -20,6 +20,7 @@ const CATEGORIES: Record<string, string> = {
   'booted-parked': 'Parked devices',
   'delete-hosted-devices': 'Parked devices',
   'delete-devices': 'Owned devices of idle workspaces',
+  'wipe-device-data': 'Data of owned emulators unused for days',
   'dormant-stage': 'Owned devices of idle workspaces',
   'delete-orphaned-devices': 'Owned devices of removed projects',
   'forget-stale-records': 'Stale records',

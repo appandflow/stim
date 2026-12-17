@@ -3229,6 +3229,149 @@ describe('the pressure ladder', () => {
     expect(rungs).toEqual(rungs.toSorted((a, b) => a - b));
     expect(actions.some((action) => action.rung === 4 && action.kind === 'dormant-stage')).toBe(true);
   });
+
+  function ownedAvd(name: string, port: number, bootedAgoMs: number) {
+    const root = join(projects, name);
+    mkdirSync(root);
+    ensureWorkspaceStorage(root);
+    const avdRoot = join(home, 'avds');
+    const avdName = `stim-${name}`;
+    const avdDir = join(avdRoot, `${avdName}.avd`);
+    mkdirSync(join(avdDir, 'snapshots'), { recursive: true });
+    writeFileSync(join(avdRoot, `${avdName}.ini`), `path=${avdDir}\n`);
+    writeFileSync(join(avdDir, 'config.ini'), 'image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\n');
+    writeFileSync(join(avdDir, 'userdata-qemu.img.qcow2'), Buffer.alloc(256 * 1024, 1));
+    writeFileSync(join(avdDir, 'hardware-qemu.ini'), '');
+    const bootedAt = (Date.now() - bootedAgoMs) / 1000;
+    utimesSync(join(avdDir, 'hardware-qemu.ini'), bootedAt, bootedAt);
+    vi.stubEnv('ANDROID_AVD_HOME', avdRoot);
+    upsertProject(root, { metroPort: port, platforms: { android: { avdName, owned: true } } });
+    recordCreatedDevice('android', avdName);
+    recordWorkspaceUse(root, new Date());
+    return { root, avdName, avdDir };
+  }
+
+  test('rung 4 wipes the user data of an owned emulator not booted for maintenance.olderThanDays, of a workspace in use', async () => {
+    const idle = ownedAvd('idle', 59131, 5 * DAY_MS);
+    ownedAvd('recent', 59132, DAY_MS);
+    vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({});
+    const wipe = vi.spyOn(teardown, 'teardownOwnedAvd').mockImplementation(async (name) => {
+      await android.wipeAvdUserData(idle.avdDir);
+      return { status: 'torn-down', label: name };
+    });
+    const rung4 = (actions: DaemonLadderAction[]) => actions.filter((action) => action.kind === 'wipe-device-data');
+
+    const preview = await runLadder(
+      {
+        ...input(false),
+        fromRung: 4,
+        lastRung: 4,
+        measure: true,
+        force: { level: 'high', why: 'requested level' },
+      },
+      pressure('high'),
+    );
+    expect(rung4(preview.actions)).toEqual([
+      expect.objectContaining({
+        rung: 4,
+        target: idle.avdName,
+        workspace: idle.root,
+        outcome: 'would',
+        bytes: expect.any(Number),
+      }),
+    ]);
+    expect(rung4(preview.actions)[0]?.bytes).toBeGreaterThanOrEqual(256 * 1024);
+    expect(wipe).not.toHaveBeenCalled();
+
+    const acted = await runLadder(
+      { ...input(true, async () => pressure('high')), fromRung: 4, lastRung: 4 },
+      pressure('high'),
+    );
+    expect(wipe).toHaveBeenCalledExactlyOnceWith(
+      idle.avdName,
+      expect.objectContaining({
+        wipe: true,
+        owner: {
+          projectPath: idle.root,
+          slot: 'default',
+          expectedRecord: { avdName: idle.avdName, owned: true },
+        },
+      }),
+    );
+    expect(rung4(acted.actions)).toEqual([
+      expect.objectContaining({ target: idle.avdName, outcome: 'done', bytes: expect.any(Number) }),
+    ]);
+    expect(rung4(acted.actions)[0]?.bytes).toBeGreaterThanOrEqual(256 * 1024);
+    expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(false);
+    expect(existsSync(join(idle.avdDir, 'config.ini'))).toBe(true);
+  });
+
+  test('rung 4 keeps the data of an owned emulator not booted for days while its emulator runs', async () => {
+    const idle = ownedAvd('running', 59133, 5 * DAY_MS);
+    vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({ serial: 'emulator-5554' });
+    const wipe = vi.spyOn(teardown, 'teardownOwnedAvd');
+
+    const { actions } = await runLadder(
+      { ...input(true, async () => pressure('high')), fromRung: 4, lastRung: 4 },
+      pressure('high'),
+    );
+
+    expect(wipe).not.toHaveBeenCalled();
+    expect(actions.filter((action) => action.kind === 'wipe-device-data')).toEqual([
+      expect.objectContaining({ target: idle.avdName, outcome: 'kept', detail: 'its emulator runs as emulator-5554' }),
+    ]);
+    expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(true);
+  });
+
+  test('rung 9 removes a system image no AVD uses, keeps the one an AVD uses, and keeps both while an AVD cannot be read', async () => {
+    const sdk = join(projects, 'sdk');
+    const image = (api: number) => {
+      const dir = join(sdk, 'system-images', `android-${api}`, 'google_apis', 'arm64-v8a');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'system.img'), Buffer.alloc(64 * 1024, 1));
+      return dir;
+    };
+    const unused = image(34);
+    const used = image(36);
+    const avdRoot = join(home, 'avds');
+    const avdDir = join(avdRoot, 'phone.avd');
+    mkdirSync(avdDir, { recursive: true });
+    writeFileSync(join(avdRoot, 'phone.ini'), `path=${avdDir}\n`);
+    writeFileSync(join(avdDir, 'config.ini'), 'image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\n');
+    writeFileSync(join(avdRoot, 'broken.ini'), `path=${join(avdRoot, 'missing.avd')}\n`);
+    const real = getExecutor();
+    setExecutor({ ...real, runFileAsync: (file, args, options) => real.runFileAsync(file, args, options) });
+    vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    vi.spyOn(runningFrom, 'readRunningProcessesAsync').mockResolvedValue({
+      commands: [{ pid: process.pid, line: 'node vitest' }],
+      cwds: [],
+    });
+    const operation = testContext({
+      env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: sdk, ANDROID_AVD_HOME: avdRoot },
+    });
+    const rung9 = async () =>
+      (
+        await runLadder(
+          {
+            ...input(true, async () => pressure('critical')),
+            fromRung: 9,
+            operation,
+            force: { level: 'critical', why: 'requested level' },
+          },
+          pressure('critical'),
+        )
+      ).actions.filter((action) => action.kind === 'clean-tool-cache');
+    const row = (dir: string, outcome: string) =>
+      expect.objectContaining({ rung: 9, target: expect.stringContaining(`(${dir})`), outcome });
+
+    expect(await rung9()).toEqual([row(unused, 'kept')]);
+    expect(existsSync(unused)).toBe(true);
+
+    rmSync(join(avdRoot, 'broken.ini'));
+    expect(await rung9()).toEqual([row(unused, 'done')]);
+    expect(existsSync(unused)).toBe(false);
+    expect(existsSync(used)).toBe(true);
+  });
 });
 
 describe('the ladder stim gc forces', () => {

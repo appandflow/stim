@@ -272,6 +272,7 @@ const RESULT_KINDS: Record<string, GcResult['kind']> = {
   'delete-parked-device': 'parkedDevice',
   'delete-hosted-devices': 'parkedHostedDevice',
   'delete-devices': 'device',
+  'wipe-device-data': 'device',
   'dormant-stage': 'device',
   'delete-orphaned-devices': 'device',
   'forget-stale-records': 'ledgerEntry',
