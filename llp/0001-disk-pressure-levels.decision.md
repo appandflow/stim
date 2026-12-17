@@ -261,11 +261,12 @@ newest time keeps a folder in use whole; a container such as an agent's
 scratchpad root, written by some session every minute, is never taken.
 
 Maintainer decision: "Start work on all those, as well as any bugs that
-causes disk space that should be reclaimable", 2026-12-17, on #7437.
+causes disk space that should be reclaimable", 2026-12-17, quoted on
+[#7466](https://github.com/appandflow/stim/issues/7466#issuecomment-7822050504).
 
-The maintainer asked, on #7437: "what is the plan to handle these? Should we
-just wathc the tmp folder by default? Assuming what is there is disposable",
-2026-12-17.
+The maintainer asked about #7437's temp folders, quoted on the same comment:
+"what is the plan to handle these? Should we just wathc the tmp folder by
+default? Assuming what is there is disposable", 2026-12-17.
 
 Chosen by the coordinator in answer, not yet approved by the maintainer: the
 rule above, its three days through `maintenance.olderThanDays` and one day at

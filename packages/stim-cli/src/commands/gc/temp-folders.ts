@@ -226,6 +226,7 @@ export async function collectTempFolders({
   now = Date.now(),
   env = process.env,
   roots,
+  measure = true,
   signal,
   operation,
 }: {
@@ -233,6 +234,8 @@ export async function collectTempFolders({
   now?: number;
   env?: NodeJS.ProcessEnv;
   roots?: readonly string[];
+  /** False skips the real-size pass, for a caller that deletes rather than reports. */
+  measure?: boolean;
   signal?: AbortSignal;
   operation?: StimContext;
 }): Promise<TempFolderReport | null> {
@@ -292,7 +295,7 @@ export async function collectTempFolders({
       });
     }
   }
-  for (const root of swept) {
+  for (const root of measure ? swept : []) {
     const deleting = report.entries
       .filter((entry) => entry.root === root && entry.willDelete)
       .map((entry) => entry.path);
@@ -340,7 +343,7 @@ export async function deleteTempFolders(
   options: Parameters<typeof collectTempFolders>[0],
   output: GcOutput = GC_OUTPUT,
 ): Promise<{ count: number; bytes: number; failures: number }> {
-  const report = await collectTempFolders(options);
+  const report = await collectTempFolders({ ...options, measure: false });
   const done = { count: 0, bytes: 0, failures: 0 };
   if (!report) return done;
   for (const entry of report.entries) {
