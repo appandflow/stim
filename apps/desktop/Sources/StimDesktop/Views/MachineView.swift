@@ -378,7 +378,9 @@ struct MachineView: View {
   private func headline(_ report: StorageReport) -> some View {
     let lowest = lowestVolume
     let disk = pressure.daemon?.pressure?.disk
-    let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { ($0, report.total($0)) }
+    let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { category in
+      (category, lowest.map { report.total(category, on: $0, among: metrics.volumes) } ?? report.total(category))
+    }
     let tracked = categories.map { $0.1.bytes }.reduce(0, +)
     let used = lowest.map { $0.totalBytes - $0.freeBytes }
     let untracked = used.map { max(0, $0 - tracked) }

@@ -111,6 +111,25 @@ import Testing
     #expect(unmanaged["Xcode DerivedData"] == nil)
   }
 
+  /// Catches the disk bar of one volume counting what Stim measured on another, so tracked could exceed used.
+  @Test func splitsTrackedBytesByTheVolumeThatHoldsThem() throws {
+    let report = StorageReport.make(
+      environments: [try workspace()], gc: try inventoryGc(),
+      disk: DiskMeasurements(sizes: ["/r/.worktrees/a/node_modules": 4096]), paths: paths)
+    let startup = DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Stim home"])
+    let projects = DiskVolume(id: "/r", name: "Projects", availableBytes: 1, totalBytes: 2, holds: ["Repositories"])
+    let volumes = [startup, projects]
+    for category in DiskCategory.allCases {
+      let onStartup = report.total(category, on: startup, among: volumes).bytes
+      let onProjects = report.total(category, on: projects, among: volumes).bytes
+      #expect(onStartup + onProjects == report.total(category).bytes)
+    }
+    #expect(report.total(.nodeModules, on: projects, among: volumes).bytes == 4096)
+    #expect(report.total(.nodeModules, on: startup, among: volumes).bytes == 0)
+    #expect(report.total(.stimCaches, on: projects, among: volumes).bytes == 0)
+    #expect(DiskVolume.id(holding: "/Volumes/x/Pixel.avd", among: volumes) == nil)
+  }
+
   @Test func swiftpmCacheIsReportedWithoutDoubleCountingLibraryCaches() throws {
     let dir = "/Users/me/Library/Caches/org.swift.swiftpm"
     let json = """

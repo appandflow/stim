@@ -172,6 +172,21 @@ public struct DiskVolume: Equatable, Identifiable, Sendable {
   }
 }
 
+extension DiskVolume {
+  /// The label of the volume that holds the Stim home.
+  public static let stimHomeLabel = "Stim home"
+
+  /// The id of the volume in `volumes` that holds `path`, the one with the longest mount point above it, or of the
+  /// volume holding the Stim home when `path` is nil. Nil when none of them holds it.
+  static func id(holding path: String?, among volumes: [DiskVolume]) -> String? {
+    guard let path else { return volumes.first { $0.holds.contains(stimHomeLabel) }?.id }
+    let mount = volumes.map(\.id).filter { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
+      .max { $0.count < $1.count }
+    // macOS mounts every volume but the startup volume under /Volumes.
+    return mount == "/" && path.hasPrefix("/Volumes/") ? nil : mount
+  }
+}
+
 public enum DiskUsage {
   /// Probes the volume of each labelled path and merges paths that share a volume.
   public static func volumes(for locations: [(label: String, path: String)]) -> [DiskVolume] {

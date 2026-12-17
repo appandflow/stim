@@ -53,7 +53,7 @@ public final class DiskVolumeStore {
     let home = NSHomeDirectory()
     let repositories = Set(workspaces.map { status.project(of: $0).root }).sorted()
     return repositories.map { (label: "Repositories", path: $0) } + [
-      (label: "Stim home", path: status.stimHome),
+      (label: DiskVolume.stimHomeLabel, path: status.stimHome),
       (label: "Simulators", path: "\(home)/Library/Developer/CoreSimulator"),
     ]
   }

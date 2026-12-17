@@ -792,8 +792,11 @@ remembers each section's choices in its own preferences.
   workspace build outputs, logs and orphaned workspace directories),
   `node_modules`, other simulators and AVDs, runtimes and system images, and
   other tools, then **Untracked**: the fullest volume's used space that none of
-  those categories accounts for. The bar spans the volume, so the free part is
-  empty track, and a line under the free space reads **Stim tracks X of Y used**.
+  those categories accounts for. The bar and its legend count only what lies on
+  that volume: each measured path goes to the volume Stim Desktop probed whose
+  mount point holds it, and workspace build outputs and logs go to the Stim
+  home's volume. The bar spans the volume, so the free part is empty track, and
+  a line under the free space reads **Stim tracks X of Y used**.
   A category that is not fully measured shows its total as a lower bound (≥) and
   counts at its measured value.
 - **Safe to free now**: one list, largest first, built from `stim gc --dry-run --json`:
