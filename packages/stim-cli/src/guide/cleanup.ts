@@ -678,7 +678,8 @@ After updating Stim Host, unregister and register the helper again.`,
     rung 4, H. Kept: as the dormant reduction.
   User data of an owned workspace AVD not booted for maintenance.olderThanDays
     rung 4 after the dormant stage, H; the next stim android cold boots it.
-    Kept: its emulator runs, the workspace is in use.
+    Kept: its emulator runs, the workspace is in use or pinned with
+    maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
   all unpinned), TMPDIR leftovers, worktree trash
     rung 6, H. Kept: a build running, a project pins it, modified within 24

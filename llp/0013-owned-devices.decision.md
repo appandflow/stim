@@ -147,7 +147,8 @@ wipe goes through centralized teardown under the workspace's native-run claim
 and removes `userdata-qemu.img*`, `encryptionkey.img*`, `cache.img*` and
 `snapshots/`; the AVD stays registered and assigned, so the next `stim android`
 cold boots it and installs the app again. An AVD whose emulator runs, one booted
-in the tick's device reading, parked devices, and user AVDs are left alone.
+in the tick's device reading, one of a workspace pinned by `maintenance.keep` or
+whose settings cannot be read, parked devices, and user AVDs are left alone.
 `maintenance.olderThanDays` 0 and `idle.dormantDays` 0 turn it off, and a
 predictive pass never runs it, as with the rest of rung 4.
 

@@ -70,6 +70,7 @@ import { dormantCandidates, pendingDormant, runDormantPass } from '../daemon/sta
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { parkSim, readParked } from '../devices/sim-pool.ts';
 import * as android from '../devices/android.ts';
+import { wipeAvdUserData } from '../devices/android.ts';
 import * as simPool from '../devices/sim-pool.ts';
 import * as ios from '../devices/ios.ts';
 import type { IosSimRecord } from '../devices/ios.ts';
@@ -3256,7 +3257,7 @@ describe('the pressure ladder', () => {
     ownedAvd('recent', 59132, DAY_MS);
     vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({});
     const wipe = vi.spyOn(teardown, 'teardownOwnedAvd').mockImplementation(async (name) => {
-      await android.wipeAvdUserData(idle.avdDir);
+      await wipeAvdUserData(idle.avdDir);
       return { status: 'torn-down', label: name };
     });
     const rung4 = (actions: DaemonLadderAction[]) => actions.filter((action) => action.kind === 'wipe-device-data');
@@ -3320,6 +3321,28 @@ describe('the pressure ladder', () => {
     expect(actions.filter((action) => action.kind === 'wipe-device-data')).toEqual([
       expect.objectContaining({ target: idle.avdName, outcome: 'kept', detail: 'its emulator runs as emulator-5554' }),
     ]);
+    expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(true);
+  });
+
+  test('rung 4 keeps the data of an owned emulator not booted for days in a workspace pinned by maintenance.keep', async () => {
+    const idle = ownedAvd('pinned', 59134, 5 * DAY_MS);
+    writeFileSync(join(idle.root, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
+    vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({});
+    const wipe = vi.spyOn(teardown, 'teardownOwnedAvd');
+    const rung4 = (actions: DaemonLadderAction[]) => actions.filter((action) => action.kind === 'wipe-device-data');
+
+    const preview = await runLadder(
+      { ...input(false), fromRung: 4, lastRung: 4, force: { level: 'high', why: 'requested level' } },
+      pressure('high'),
+    );
+    const acted = await runLadder(
+      { ...input(true, async () => pressure('high')), fromRung: 4, lastRung: 4 },
+      pressure('high'),
+    );
+
+    expect(rung4(preview.actions)).toEqual([]);
+    expect(rung4(acted.actions)).toEqual([]);
+    expect(wipe).not.toHaveBeenCalled();
     expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(true);
   });
 

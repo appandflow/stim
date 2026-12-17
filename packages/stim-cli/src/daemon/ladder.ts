@@ -1036,6 +1036,7 @@ async function idleAvdDataStep(context: RungContext): Promise<void> {
     await actionBoundary(context);
     if (!onShort(context, [avd.directory])) continue;
     if (!(await context.stillShort())) return;
+    if (await maintenancePinnedReader(context.operation)(avd.project)) continue;
     const action = {
       rung: 4,
       kind: 'wipe-device-data',
