@@ -201,7 +201,7 @@ test.skipIf(process.platform === 'win32')(
     upsertProject(join(home, 'Developer', 'app'), {});
     writeFileSync(join(home, 'notes.txt'), 'x'.repeat(8192));
     symlinkSync(join(home, 'big'), join(home, 'link'));
-    for (const dir of ['scratch', 'stim-ws-1', '.stim-delete-old', 'TemporaryDirectory.Ab12Cd'])
+    for (const dir of ['scratch', 'stim-ws-1', '.stim-delete-old', 'TemporaryDirectory.Ab12Cd', 'metro-cache'])
       mkdirSync(join(temp, dir));
     writeFileSync(join(temp, 'instruments1.ktrace'), 'trace');
     slow = join(home, 'huge');

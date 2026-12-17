@@ -1250,7 +1250,9 @@ RULES
                               stim-fakehome-*, stim-hosted-macos-*,
                               stim-server-*, stim-ws-*, stim-parity-* directories), xctrace
                               (instruments*.ktrace), swiftpm
-                              (TemporaryDirectory.* directories). A
+                              (TemporaryDirectory.* directories and
+                              scratch paths SwiftPM's CACHEDIR.TAG marks),
+                              metro (metro-cache). A
                               stim-server-agent-device-* directory that holds
                               hosted launches counts each launch, plus itself
                               for 2.0.0-rc.3 daemon state. deleteCount
