@@ -130,6 +130,18 @@ import Testing
     #expect(DiskVolume.id(holding: "/Volumes/x/Pixel.avd", among: volumes) == nil)
   }
 
+  /// Catches a Stim home that is a symlink to another volume counting its caches on the startup volume.
+  @Test func countsPathsUnderASymlinkedStimHomeOnTheVolumeItWasProbedOn() {
+    let startup = DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Simulators"])
+    let external = DiskVolume(
+      id: "/Volumes/External", name: "External", availableBytes: 1, totalBytes: 2, holds: ["Stim home"],
+      paths: ["/Users/me/.stim"])
+    let volumes = [startup, external]
+    #expect(DiskVolume.id(holding: "/Users/me/.stim/cache/actions", among: volumes) == external.id)
+    #expect(DiskVolume.id(holding: "/Users/me/.stimx", among: volumes) == startup.id)
+    #expect(DiskVolume.id(holding: "/Users/me/Library/Caches", among: volumes) == startup.id)
+  }
+
   @Test func swiftpmCacheIsReportedWithoutDoubleCountingLibraryCaches() throws {
     let dir = "/Users/me/Library/Caches/org.swift.swiftpm"
     let json = """

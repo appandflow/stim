@@ -154,6 +154,8 @@ public struct DiskVolume: Equatable, Identifiable, Sendable {
   public var availableBytes: Int64
   public var totalBytes: Int64
   public var holds: [String]
+  /// The locations probed onto this volume, as spelled before symlinks were followed.
+  public var paths: [String]
   /// Free space without purgeable space, which is what Stim's disk budget measures.
   public var unpurgeableFreeBytes: Int64?
 
@@ -161,13 +163,15 @@ public struct DiskVolume: Equatable, Identifiable, Sendable {
   public var freeBytes: Int64 { unpurgeableFreeBytes ?? availableBytes }
 
   public init(
-    id: String, name: String, availableBytes: Int64, totalBytes: Int64, holds: [String], unpurgeableFreeBytes: Int64? = nil
+    id: String, name: String, availableBytes: Int64, totalBytes: Int64, holds: [String], paths: [String] = [],
+    unpurgeableFreeBytes: Int64? = nil
   ) {
     self.id = id
     self.name = name
     self.availableBytes = availableBytes
     self.totalBytes = totalBytes
     self.holds = holds
+    self.paths = paths
     self.unpurgeableFreeBytes = unpurgeableFreeBytes
   }
 }
@@ -176,14 +180,20 @@ extension DiskVolume {
   /// The label of the volume that holds the Stim home.
   public static let stimHomeLabel = "Stim home"
 
-  /// The id of the volume in `volumes` that holds `path`, the one with the longest mount point above it, or of the
-  /// volume holding the Stim home when `path` is nil. Nil when none of them holds it.
+  /// The id of the volume in `volumes` that holds `path`: the one with the longest mount point or probed location
+  /// above it, so a path under a symlinked location counts where the probe found it. The volume holding the Stim home
+  /// when `path` is nil. Nil when none of them holds it.
   static func id(holding path: String?, among volumes: [DiskVolume]) -> String? {
     guard let path else { return volumes.first { $0.holds.contains(stimHomeLabel) }?.id }
-    let mount = volumes.map(\.id).filter { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
-      .max { $0.count < $1.count }
+    var match: (prefix: String, id: String)?
+    for volume in volumes {
+      for prefix in [volume.id] + volume.paths
+      where prefix == "/" || path == prefix || path.hasPrefix(prefix + "/") {
+        if prefix.count > (match?.prefix.count ?? -1) { match = (prefix, volume.id) }
+      }
+    }
     // macOS mounts every volume but the startup volume under /Volumes.
-    return mount == "/" && path.hasPrefix("/Volumes/") ? nil : mount
+    return match?.prefix == "/" && path.hasPrefix("/Volumes/") ? nil : match?.id
   }
 }
 
@@ -198,6 +208,7 @@ public enum DiskUsage {
     for probe in probes {
       if let i = out.firstIndex(where: { $0.id == probe.id }) {
         for label in probe.holds where !out[i].holds.contains(label) { out[i].holds.append(label) }
+        for path in probe.paths where !out[i].paths.contains(path) { out[i].paths.append(path) }
       } else {
         out.append(probe)
       }
@@ -221,7 +232,7 @@ public enum DiskUsage {
     else { return nil }
     return DiskVolume(
       id: volume.path, name: values.volumeName ?? volume.lastPathComponent,
-      availableBytes: available, totalBytes: Int64(total), holds: [label],
+      availableBytes: available, totalBytes: Int64(total), holds: [label], paths: [path],
       unpurgeableFreeBytes: values.volumeAvailableCapacity.map(Int64.init))
   }
 }
