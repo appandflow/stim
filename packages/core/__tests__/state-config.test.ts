@@ -102,7 +102,7 @@ function configuredValue(setting: SettingDefinition): unknown {
     case 'strings':
       return setting.type.kind === 'strings' && setting.type.absolutePaths ? ['/entry'] : ['entry'];
     case 'object':
-      return { entry: true };
+      return setting.key === 'remote.machineNames' ? { entry: 'Entry' } : { entry: true };
     case 'path':
       return setting.type.absolute ? '/tmp/entry' : 'entry';
     case 'bundle-url':

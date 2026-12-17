@@ -14,6 +14,13 @@ const approved = (patch: Partial<BuildMachineReport> = {}): BuildMachineReport =
 });
 
 describe('machineReadiness', () => {
+  it('names a machine by its Stim name when it has one', () => {
+    expect(machineReadiness(approved({ name: 'Office Mini' }))).toMatchObject({
+      id: 'janics-mac-mini:7869',
+      name: 'Office Mini',
+    });
+  });
+
   it('reads an approved machine as Ready, or its first reason with a remedy', () => {
     expect(machineReadiness(approved())).toMatchObject({
       name: 'janics-mac-mini:7869',

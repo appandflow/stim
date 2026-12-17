@@ -87,7 +87,7 @@ import { isServerFinding, serverSetupFindings } from '../diagnostics/server-setu
 import { serverNetworkFindings } from '../diagnostics/server-network.ts';
 import { serverPermissionFindings } from '../diagnostics/server-permissions.ts';
 import { serviceToolchainEntries, serviceToolchainFindings } from '../diagnostics/server-toolchain.ts';
-import { configuredMachines, inspectDeviceHostMachines } from '../device-host/machines.ts';
+import { configuredMachineNames, configuredMachines, inspectDeviceHostMachines } from '../device-host/machines.ts';
 import { findStaleHomeJobs, removeStaleHomeJobs } from '../daemon/launchd-jobs.ts';
 import { inspectWatchmanMemory, memorySweepIsScoped } from './gc/memory.ts';
 import { memoryCulpritFindings, readMemoryCulpritsAsync } from '../memory-culprits.ts';
@@ -465,8 +465,10 @@ export interface DoctorReport {
    * by folder with the size of the build output, from the daemon's cached result.
    */
   discovery: DiscoveryReport;
-  remoteMachines: Array<BuildMachinesInspection['machines'][number] & { priority?: number }>;
-  deviceHosts: Array<Awaited<ReturnType<typeof inspectDeviceHostMachines>>['machines'][number] & { priority?: number }>;
+  remoteMachines: Array<BuildMachinesInspection['machines'][number] & { priority?: number; name?: string }>;
+  deviceHosts: Array<
+    Awaited<ReturnType<typeof inspectDeviceHostMachines>>['machines'][number] & { priority?: number; name?: string }
+  >;
   toolchain: ToolchainReport | null;
   findings: Finding[];
 }
@@ -651,11 +653,13 @@ export async function repairDoctorReport(
   return { report, exitCode };
 }
 
-function withPriority<T extends { machine: string }>(machines: T[]): Array<T & { priority?: number }> {
+function withPriority<T extends { machine: string }>(machines: T[]): Array<T & { priority?: number; name?: string }> {
   const order = configuredMachines() ?? [];
+  const names = configuredMachineNames();
   return machines.map((each) => {
     const at = order.indexOf(each.machine);
-    return at < 0 ? each : { ...each, priority: at + 1 };
+    const name = names.get(each.machine);
+    return at < 0 ? each : { ...each, priority: at + 1, ...(name === undefined ? {} : { name }) };
   });
 }
 

@@ -605,6 +605,37 @@ the existing group watcher proves later settlement and then clears the fact.
 The pre-existing cross-thread window before stimd observes a busy notification
 remains: admission racing an already committed takeback can still be cancelled.
 
+## Machine names are labels
+
+A person can name a `remote.machines` entry. `stim remote update <machine>
+--name <name>` stores the name in the machine setting `remote.machineNames`,
+keyed by the exact entry, under the config lock; an empty name removes it.
+`stim remote list`, doctor's `remoteMachines` and `deviceHosts`, and through
+`machine.details` the phone app, carry it as `name`. Stim Desktop shows it in
+place of the name the machine reports and writes the setting through
+`desktop.settings.write`, after reading the settings again so a name set
+elsewhere since its last read is kept. The setting validates every name, so a write from Desktop or
+`stim settings set` cannot store a blank, padded, over-64-character or control
+character name. Under the config lock, writing `remote.machines` drops the
+names of entries it no longer has, and writing `remote.machineNames` keeps only
+the keys `remote.machines` lists, so neither `stim settings set` nor a full map
+Desktop wrote after a concurrent `stim remote remove` can store a name for an
+entry that is not there.
+
+The name never selects a machine. `--remote`, `--remote-build`, the placement
+settings, credentials and approvals keep using the entry, so a rename cannot
+change where work goes or which key is trusted. `remote.machines` stays a list
+of strings because every reader, including older engines that share the
+config, parses it as one.
+
+Maintainer decision: "Also can we have option to rename machines", 2026-12-16, quoted on [#7372](https://github.com/appandflow/stim/issues/7372).
+Maintainer decision: "Shared Stim name (Recommended)", 2026-12-16, quoted on [#7372](https://github.com/appandflow/stim/issues/7372), described as: stored with the machine entry in this Mac's Stim config, so Desktop, the phone app and stim remote list all show it; adds a rename field in Desktop and a stim remote update --name flag. Chosen over a Desktop-only label.
+
+Chosen by the implementing agent, not the maintainer: the separate
+`remote.machineNames` setting, the 64-character limit, the name not acting as
+a selector, and `--name` refusing `--to` and `--channel`.
+[#7372](https://github.com/appandflow/stim/issues/7372).
+
 ## Code
 
 - [Worker approval](../packages/server/src/setup.ts), [job launch](../packages/server/src/offload-jobs.ts), and [engine update authorization](../packages/server/src/handlers/engine.ts).

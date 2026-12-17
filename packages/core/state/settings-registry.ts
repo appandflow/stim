@@ -230,6 +230,17 @@ const EVERY: readonly SettingScope[] = ['machine', 'workspace', 'repo', 'committ
 const MACHINE: readonly SettingScope[] = ['machine'];
 const RECORDING: readonly SettingScope[] = ['machine', 'workspace', 'repo'];
 
+export const MACHINE_NAME_MAX_LENGTH = 64;
+
+const MACHINE_NAME_RULE = `1 to ${MACHINE_NAME_MAX_LENGTH} characters with no control characters or surrounding spaces`;
+
+/** Why `name` cannot be a `remote.machineNames` value, or null when it can. */
+export function machineNameError(name: string): string | null {
+  if (name.trim() !== name || name === '' || [...name].length > MACHINE_NAME_MAX_LENGTH || /\p{Cc}/u.test(name))
+    return `a name of ${MACHINE_NAME_RULE}`;
+  return null;
+}
+
 const STRING = { kind: 'string' } as const;
 const PATH = { kind: 'path' } as const;
 const ABSOLUTE_PATH = { kind: 'path', absolute: true } as const;
@@ -1338,6 +1349,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'The remote machines this machine may build on and host owned simulators, emulators and macOS apps on: a Tailscale name, optionally with :<port> of its tailscale serve route (default 7443), or local: and a host name or IPv4 address on the local network, optionally with :<port> of its stim-server (default 7787), whose server key stim remote add pins after a person confirms its fingerprint. The order is the placement priority: each workload goes to the first machine with room and a load under its own limit. What each is used for follows the build and device-host approvals it grants, which stim remote add asks for separately. Change the list with stim remote add and stim remote remove',
   },
   {
+    key: 'remote.machineNames',
+    type: OBJECT,
+    scopes: MACHINE,
+    gate: true,
+    description: `Names shown for remote.machines entries in stim remote list, Stim Desktop and the phone app, keyed by the exact entry: ${MACHINE_NAME_RULE}. A name is a label only; --remote and every other selector take the entry. Unset, a machine shows the name it reports. Change one with stim remote update <machine> --name; removing an entry from remote.machines drops its name`,
+  },
+  {
     key: 'remote.buildPoolDisabled',
     type: { kind: 'strings' },
     scopes: MACHINE,
@@ -1611,6 +1629,11 @@ export function settingValueError(definition: SettingDefinition | string, value:
   }
   if (type.kind === 'string' && type.pattern && !new RegExp(type.pattern).test(value as string)) {
     return type.patternHelp ?? `a string matching ${type.pattern}`;
+  }
+  if (setting.key === 'remote.machineNames' && isJsonObject(value)) {
+    const bad = Object.entries(value).find(([, name]) => typeof name !== 'string' || machineNameError(name) !== null);
+    if (bad)
+      return `an object mapping remote.machines entries to names of ${MACHINE_NAME_RULE}, not ${JSON.stringify(bad[1])} for ${JSON.stringify(bad[0])}`;
   }
   return null;
 }

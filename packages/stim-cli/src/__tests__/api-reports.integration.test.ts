@@ -981,7 +981,10 @@ test('access requests isolate explicit tickets across concurrent clients without
 test('access requests without an explicit ticket generate one shared capability ticket instead of inheriting it', async () => {
   const item = fixture('access-generated');
   const inherited = 'c'.repeat(42) + 'A';
-  writeFileSync(join(item.home, 'config.json'), JSON.stringify({ remote: { machines: ['mini'] } }));
+  writeFileSync(
+    join(item.home, 'config.json'),
+    JSON.stringify({ remote: { machines: ['mini'], machineNames: { mini: 'Office Mini' } } }),
+  );
   const probe = vi.spyOn(git, 'gitQuietAsync').mockResolvedValue(null);
   const io = vi.spyOn(tailnet, 'doctorIo').mockReturnValue({
     status: () => ({
@@ -992,13 +995,15 @@ test('access requests without an explicit ticket generate one shared capability 
     hello: async () => ({ error: { code: 'unknown-secret', message: 'Awaiting worker approval.' } }),
   });
   try {
-    await trackRead((signal) =>
+    const report = await trackRead((signal) =>
       createStim({
         projectRoot: item.root,
         home: item.home,
         env: { ...item.env, STIM_ACCESS_TICKET: inherited },
       }).requestMachineAccess({ signal }),
     );
+    for (const machines of [report.remoteMachines, report.deviceHosts])
+      expect(machines).toEqual([expect.objectContaining({ machine: 'mini', priority: 1, name: 'Office Mini' })]);
     const build = JSON.parse(readFileSync(join(item.home, 'build-machines.json'), 'utf8')).machines[0];
     const host = JSON.parse(readFileSync(join(item.home, 'device-host-machines.json'), 'utf8')).machines[0];
     expect(decodeSecret(build.ticket)).not.toBeNull();

@@ -11,12 +11,14 @@ import {
   getConfigPath,
   setSettingValueAt,
   settingDefinition,
+  settingValueAt,
   loadConfig,
   withConfigLock,
   withConfigLockAsync,
   validateAutomaticPool,
   cannotHost,
   isJsonObject,
+  machineNameError,
   type Config,
   type DeviceRecord,
   type ProjectRecord,
@@ -335,6 +337,35 @@ export async function updateRemoteMachinesAsync(
 }
 
 /**
+ * Sets or, with null, clears the `remote.machineNames` value of `machine` under the config lock. Returns the
+ * `remote.machines` list read there, or null when it is not a list of strings; writes only when `machine` is in it.
+ */
+export async function updateRemoteMachineNameAsync(machine: string, name: string | null): Promise<string[] | null> {
+  return withConfigLockAsync(() => {
+    const remote: unknown = loadConfig()?.remote;
+    const machines: unknown =
+      remote === undefined ? [] : isJsonObject(remote) ? (remote.machines === undefined ? [] : remote.machines) : null;
+    if (!Array.isArray(machines) || !machines.every((each) => typeof each === 'string')) return null;
+    if (!machines.includes(machine)) return machines;
+    const current = isJsonObject(remote) ? remote.machineNames : undefined;
+    const names = Object.fromEntries(
+      Object.entries(isJsonObject(current) ? current : {}).filter(
+        ([, each]) => typeof each === 'string' && machineNameError(each) === null,
+      ),
+    );
+    if (name === null) delete names[machine];
+    else names[machine] = name;
+    applyConfigSetting(
+      { scope: 'machine' },
+      'remote.machineNames',
+      Object.keys(names).length ? names : undefined,
+      null,
+    );
+    return machines;
+  });
+}
+
+/**
  * Replaces the machine setting `plugins` with `change` applied to the list read under the config lock. Throws when the
  * stored value is not a list; writes nothing when `change` returns the same entries.
  */
@@ -352,16 +383,26 @@ export async function updateMachinePluginsAsync(change: (entries: unknown[]) => 
   });
 }
 
-function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, value: unknown, status: unknown): boolean {
-  const cfg = value === undefined ? loadConfig() : ensureConfig();
-  const settings = cfg ? targetSettings(cfg, target, value !== undefined) : null;
+function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, given: unknown, status: unknown): boolean {
+  const cfg = given === undefined ? loadConfig() : ensureConfig();
+  const settings = cfg ? targetSettings(cfg, target, given !== undefined) : null;
   if (!cfg || !settings) return false;
+  const value =
+    target.scope === 'machine' && dottedKey === 'remote.machineNames'
+      ? listedMachineNames(given, settingValueAt(settings, 'remote.machines'))
+      : given;
   // compat C35 permanent
   const former = target.scope === 'machine' ? settingDefinition(dottedKey)?.formerly : undefined;
   const clearedFormer = former !== undefined && setSettingValueAt(settings, former, undefined);
   if (!setSettingValueAt(settings, dottedKey, value) && !clearedFormer) return false;
   // compat end
   if (target.scope === 'machine') {
+    if (dottedKey === 'remote.machines')
+      setSettingValueAt(
+        settings,
+        'remote.machineNames',
+        listedMachineNames(settingValueAt(settings, 'remote.machineNames'), value),
+      );
     if (dottedKey === 'remote.buildPoolDisabled' || dottedKey === 'remote.machines')
       validateAutomaticPool('build', cfg);
     if (dottedKey === 'remote.devicePoolDisabled' || dottedKey === 'remote.machines')
@@ -369,6 +410,12 @@ function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, val
   }
   saveConfig(cfg);
   return true;
+}
+
+function listedMachineNames(names: unknown, machines: unknown): unknown {
+  if (!isJsonObject(names)) return names;
+  const kept = Object.entries(names).filter(([entry]) => Array.isArray(machines) && machines.includes(entry));
+  return kept.length ? Object.fromEntries(kept) : undefined;
 }
 
 export function allConsolePortsAndSerials({

@@ -131,6 +131,7 @@ export interface StimConfig {
     build?: unknown;
     buildPoolDisabled?: unknown;
     devicePoolDisabled?: unknown;
+    machineNames?: unknown;
   };
   [key: string]: unknown;
 }

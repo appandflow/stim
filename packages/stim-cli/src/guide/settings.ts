@@ -88,6 +88,7 @@ simulator sessions on, by MagicDNS name with an optional serve port (default
   stim remote list
   stim remote remove janics-mac-mini
   stim remote update janics-mac-mini [--channel next | --to <version>]
+  stim remote update janics-mac-mini --name "Office Mini"
 
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
@@ -111,7 +112,8 @@ yourself: \`stim remote add\` refuses the same way until it is a list. Each mach
 serverKeyFingerprint (the pinned stim-server key, or null before the first
 answer), reachability (reachable, unreachable, key-changed or unknown, from
 this run's contact) and revoke, the \`stim pairings revoke <id>\` commands
-a person on that machine runs to withdraw its approvals.
+a person on that machine runs to withdraw its approvals, and name, its
+remote.machineNames name or null.
 
 \`stim remote update <machine>\` updates an approved machine to the newest
 release on its channel whose peer is at least this caller's. --channel next
@@ -122,6 +124,12 @@ downgrade, or a target at or below its newest build marked bad after a crash
 loop. Run \`stim engine update\` on a pinned worker to resume updates. If the
 worker's peer is too old, pass --to with this machine's version. The
 command prints the version and the worker's staged, switched or refused answer.
+
+\`stim remote update <machine> --name <name>\` only renames: it stores the name
+in remote.machineNames here, contacts nothing, and \`stim remote list\`,
+Stim Desktop and the phone app show it; an empty name shows the name the
+machine reports again. A name is a label: --remote and other selectors still
+take the entry. Removing the entry drops its name.
 
 \`stim settings set --remote <machine> <key> <value>\` and \`stim settings unset
 --remote <machine> <key>\` change the machine layer of a remote.machines entry.

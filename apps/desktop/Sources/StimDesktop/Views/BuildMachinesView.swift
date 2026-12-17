@@ -29,7 +29,7 @@ struct BuildMachinesView: View {
   private var connections: [OutgoingConnection] {
     Connections.outgoing(
       entries: model.entries ?? [], statuses: statuses, hosts: model.check(in: checkout)?.hosts, listing: model.listing,
-      paired: servers.entries)
+      paired: servers.entries, names: model.names)
   }
 
   var body: some View {
@@ -98,9 +98,10 @@ struct BuildMachinesView: View {
   private func detailPage(_ entry: String) -> some View {
     let status = statuses?.first { $0.machine == entry }
     let update = model.updates[entry]
+    let connection = connections.first { $0.entry == entry }
     return MachineDetailPage(
-      entry: entry, detail: model.detail(for: entry, checkout: checkout), status: status,
-      pairing: connections.first { $0.entry == entry }?.pairing,
+      entry: entry, name: connection?.name, stimName: model.names[entry],
+      detail: model.detail(for: entry, checkout: checkout), status: status, pairing: connection?.pairing,
       capabilities: buildMachineCapabilities(entry, hosts: model.check(in: checkout)?.hosts),
       working: model.working == entry, progress: model.working == entry ? model.progress : nil, canAsk: checkout != nil,
       hosted: hostedDevices(on: entry, in: store.payload?.environments ?? []),
@@ -109,7 +110,11 @@ struct BuildMachinesView: View {
       ask: { Task { await model.ask(entry, checkout: checkout) } },
       startUpdate: { Task { await model.update(entry, checkout: checkout) } },
       stopHosted: { stopHosted(entry, $0) },
-      remove: { removing = connections.first { $0.entry == entry } }, showsToggles: model.poolDisabled != nil,
+      rename: model.canRename ? { name in Task { await model.rename(entry, to: name) } } : nil,
+      renameDisabled: model.working != nil,
+      failure: model.renameFailure.flatMap { $0.entry == entry ? $0.message : nil },
+      clearFailure: model.clearRenameFailure,
+      remove: { removing = connection }, showsToggles: model.poolDisabled != nil,
       isActive: isActive,
       toggles: BuildMachinePoolToggles(
         machine: entry, poolDisabled: model.poolDisabled,
@@ -422,7 +427,7 @@ struct BuildMachinesContent<Notices: View>: View {
   private func entryRow(_ entry: String, position: Int, count: Int, connection: OutgoingConnection) -> some View {
     let status = statuses?.first { $0.machine == entry }
     return BuildMachineRow(
-      entry: entry, position: position + 1, count: count, move: { move(entry, $0) }, status: status,
+      entry: entry, name: connection.name, position: position + 1, count: count, move: { move(entry, $0) }, status: status,
       checking: canAsk && (statuses == nil || (status == nil && refreshing)),
       failed: canAsk && failure != nil && status == nil,
       refreshing: canAsk && refreshing && status != nil && working != entry,
@@ -537,6 +542,7 @@ struct BuildMachinePoolToggles: View {
 
 private struct BuildMachineRow<Toggles: View>: View {
   var entry: String
+  var name: String
   var position: Int
   var count: Int
   var move: (Int) -> Void
@@ -571,7 +577,7 @@ private struct BuildMachineRow<Toggles: View>: View {
               .help("Placement order: Stim tries the machine at 1 first and uses the next only when it has no room.")
               .accessibilityLabel("Priority \(position) of \(count)")
           }
-          Text(verbatim: machineName(entry, pairedName: pairing?.pairing?.name)).truncationMode(.middle).font(
+          Text(verbatim: name).truncationMode(.middle).font(
             .stim(.body, weight: .semibold)
           ).lineLimit(1)
           if let status {

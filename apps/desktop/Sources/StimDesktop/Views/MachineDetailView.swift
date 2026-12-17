@@ -6,6 +6,10 @@ import SwiftUI
 /// which work goes to it.
 struct MachineDetailPage<Toggles: View>: View {
   var entry: String
+  /// The title; nil shows the entry and the name its pairing reports.
+  var name: String? = nil
+  /// Its `remote.machineNames` name; nil when it shows the name it reports.
+  var stimName: String? = nil
   var detail: MachineDetail
   var status: BuildMachineStatus?
   var pairing: PairedServers.Entry?
@@ -21,12 +25,20 @@ struct MachineDetailPage<Toggles: View>: View {
   var ask: () -> Void
   var startUpdate: () -> Void
   var stopHosted: ([HostedOnMachine]) -> Void
+  /// Nil when this stim cannot store a name.
+  var rename: ((String) -> Void)? = nil
+  /// Whether another change to the machine settings is running, so a rename would not be written.
+  var renameDisabled = false
+  /// Why the last rename of this machine failed.
+  var failure: String? = nil
+  var clearFailure: () -> Void = {}
   var remove: () -> Void
   var showsToggles: Bool
   var isActive = true
   var toggles: Toggles
+  @State private var renaming = false
 
-  private var name: String { machineName(entry, pairedName: pairing?.pairing?.name) }
+  private var title: String { name ?? machineName(entry, pairedName: pairing?.pairing?.name) }
 
   var body: some View {
     Form {
@@ -69,9 +81,17 @@ struct MachineDetailPage<Toggles: View>: View {
       MachineBuildsSection(builds: builds, note: buildsNote)
       if showsToggles { Section("Use This Machine For") { toggles } }
     }
-    .navigationTitle(isActive ? name : "\(StimDesktopApp.windowTitle) Settings")
+    .navigationTitle(isActive ? title : "\(StimDesktopApp.windowTitle) Settings")
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
+    .sheet(isPresented: $renaming) {
+      RenameMachineSheet(
+        entry: entry, name: stimName ?? "", cancel: { renaming = false },
+        save: { name in
+          renaming = false
+          rename?(name)
+        })
+    }
   }
 
   private var header: some View {
@@ -80,12 +100,15 @@ struct MachineDetailPage<Toggles: View>: View {
         .frame(width: 24).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.xs) {
         HStack(spacing: Space.sm) {
-          Text(verbatim: name).truncationMode(.middle).font(
+          Text(verbatim: title).truncationMode(.middle).font(
             .stim(.headline, weight: .semibold)
           ).lineLimit(1).textSelection(.enabled)
           if let pill = detail.pill {
             Pill(pill.title, tone: pill.tone, size: .small).help(status?.readiness.reasons ?? status?.detail ?? "")
           }
+        }
+        if let failure {
+          Text(verbatim: failure).font(.stim(.footnote)).foregroundStyle(Palette.error).textSelection(.enabled)
         }
         if let identity = status?.identityLine {
           Text(verbatim: identity).font(.stim(.footnote)).foregroundStyle(Palette.tertiary).textSelection(.enabled)
@@ -103,6 +126,16 @@ struct MachineDetailPage<Toggles: View>: View {
       }
       if let status, status.state.canAsk(requested: status.requestedAt != nil) {
         Button(status.state == .notAsked ? "Ask" : "Ask Again", action: ask).disabled(working || !canAsk)
+      }
+      if rename != nil {
+        Button("Rename\u{2026}") {
+          clearFailure()
+          renaming = true
+        }
+        .buttonStyle(.stim(.secondary))
+        .fixedSize()
+        .disabled(working || renameDisabled)
+        .accessibilityLabel("Rename \(entry)")
       }
       Button("Remove\u{2026}", action: remove)
         .buttonStyle(.stim(.secondary))
@@ -191,5 +224,40 @@ struct MachineIssueRow: View {
       }
     }
     .padding(.vertical, Space.xs)
+  }
+}
+
+/// Names a `remote.machines` entry for Stim Desktop, the phone app and `stim remote list`; an empty name goes back
+/// to the name the machine reports.
+struct RenameMachineSheet: View {
+  var entry: String
+  @State var name: String
+  var cancel: () -> Void
+  var save: (String) -> Void
+
+  private var trimmed: String { MachineNames.trimmed(name) }
+  private var problem: String? { MachineNames.problem(name) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.lg) {
+      Text("Rename \(machineName(entry))").font(.stim(.headline))
+      TextField("Name", text: $name, prompt: Text("The name the machine reports"))
+        .textFieldStyle(.roundedBorder)
+        .onSubmit { if problem == nil { save(trimmed) } }
+      Text(
+        problem
+          ?? "Stim Desktop, the phone app and stim remote list show this name. Commands still use \(entry). Leave it empty to show the name the machine reports."
+      )
+      .font(.stim(.footnote)).foregroundStyle(problem == nil ? Palette.secondary : Palette.error)
+      .fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Spacer()
+        Button("Cancel", action: cancel).buttonStyle(.stim(.secondary)).keyboardShortcut(.cancelAction)
+        Button("Rename") { save(trimmed) }.buttonStyle(.stim(.primary)).keyboardShortcut(.defaultAction)
+          .disabled(problem != nil)
+      }
+    }
+    .padding(Space.xxl)
+    .frame(width: 420)
   }
 }

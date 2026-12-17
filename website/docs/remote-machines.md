@@ -113,6 +113,11 @@ stim doctor        # in an app directory: can this worker build this app?`} />
 - `stim remote update <machine>` updates an approved worker to the newest
   compatible Stim release on its channel. `--to <version>` installs exactly
   that published release instead, such as the version this machine runs.
+- `stim remote update <machine> --name "Office Mini"` only renames the machine
+  here. `stim remote list`, Stim Desktop and the phone app show the name, and
+  `--name ""` goes back to the name the machine reports. Commands and
+  `--remote` still take the entry, such as `<machine>`. In Stim Desktop, use
+  **Rename…** on the machine's page under Settings > Connections.
 
 Without a ticket yet, install the server on the worker first with
 `stim service install --serve`, then run `stim remote add` here.

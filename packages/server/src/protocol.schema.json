@@ -13644,6 +13644,10 @@
           "minimum": 1,
           "description": "1-based position in `remote.machines`, added by `stim doctor --json`."
         },
+        "name": {
+          "type": "string",
+          "description": "The `remote.machineNames` name a person gave this entry, added by `stim doctor --json`; absent when unset."
+        },
         "diagnosis": {
           "$ref": "#/$defs/RemoteDiagnosis",
           "description": "Present for a state that stops at a layer below approval (`tailscale-off`, `not-on-tailnet`, `unreachable`, `outdated`)."

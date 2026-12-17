@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keyFingerprint } from '@stim-cli/core/noise-session';
-import { readBuildMachines, readDeviceHostMachines } from '@stim-cli/core/state';
+import { getConfigPath, readBuildMachines, readDeviceHostMachines } from '@stim-cli/core/state';
 import { remoteOp } from '../commands/remote.ts';
 import { runCli } from '../cli/define-op.ts';
 import { inspectDeviceHostMachines } from '../device-host/machines.ts';
@@ -211,6 +211,55 @@ test('list --json gives each machine its server key fingerprint, reachability an
     { machine: 'studio', serverKeyFingerprint: null, reachability: 'unreachable', revoke: [] },
     { machine: 'local:127.0.0.1:1', serverKeyFingerprint: null, reachability: 'unknown', revoke: [] },
   ]);
+});
+
+test('update --name names an entry here without contacting it, list shows the name, and removal drops it', async () => {
+  writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini', 'studio']);
+  expect(await remote(fakeIo([]), 'update', 'mini', '--name', '  Office Mini  ')).toBe(
+    'mini is now named Office Mini.',
+  );
+  expect(updating.construct).not.toHaveBeenCalled();
+  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
+  const unreachable: HelloReply = { failed: 'connection refused' };
+  expect(await remote(fakeIo([unreachable, unreachable, unreachable, unreachable]), 'list')).toMatch(
+    /^1 mini \(Office Mini\): .*\n2 studio: /,
+  );
+  vi.restoreAllMocks();
+  const machines = await listJson(fakeIo([unreachable, unreachable, unreachable, unreachable]));
+  expect(machines.map(({ machine, name }) => [machine, name])).toEqual([
+    ['mini', 'Office Mini'],
+    ['studio', null],
+  ]);
+  await remote(fakeIo([]), 'update', 'studio', '--name', 'Studio');
+  await remote(fakeIo([]), 'update', 'mini', '--name', '');
+  expect(loadConfig()?.remote?.machineNames).toEqual({ studio: 'Studio' });
+  await remote(fakeIo([]), 'update', 'mini', '--name', 'Office Mini');
+  await remote(fakeIo([]), 'remove', 'mini');
+  expect(loadConfig()?.remote?.machineNames).toEqual({ studio: 'Studio' });
+});
+
+test('update --name drops a hand-edited invalid name of another entry instead of refusing', async () => {
+  writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini', 'studio']);
+  const config = JSON.parse(readFileSync(getConfigPath(), 'utf8'));
+  config.remote.machineNames = { studio: ' Studio ' };
+  writeFileSync(getConfigPath(), JSON.stringify(config));
+  expect(await remote(fakeIo([]), 'update', 'mini', '--name', 'Office Mini')).toBe('mini is now named Office Mini.');
+  expect(loadConfig()?.remote?.machineNames).toEqual({ mini: 'Office Mini' });
+});
+
+test.each([
+  ['an entry not in remote.machines', ['update', 'studio', '--name', 'Studio']],
+  ['a name over 64 characters', ['update', 'mini', '--name', 'x'.repeat(65)]],
+  ['a control character', ['update', 'mini', '--name', 'Office\tMini']],
+  ['--name with --to', ['update', 'mini', '--name', 'Office Mini', '--to', '2.0.0']],
+  ['--name with --channel', ['update', 'mini', '--name', 'Office Mini', '--channel', 'next']],
+])('update --name refuses %s and writes nothing', async (_, args) => {
+  writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
+  await remote(fakeIo([]), ...args);
+  expect(process.exitCode).toBe(1);
+  expect(errors.join('\n')).toContain('STIM_BAD_ARG');
+  expect(loadConfig()?.remote?.machineNames).toBeUndefined();
+  expect(updating.construct).not.toHaveBeenCalled();
 });
 
 async function listJson(io: TailnetMachineIo): Promise<Record<string, unknown>[]> {

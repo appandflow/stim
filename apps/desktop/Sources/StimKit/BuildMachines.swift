@@ -613,6 +613,44 @@ public func isSameMachine(_ entry: String, _ other: String) -> Bool {
   return name.split(separator: ".").first == otherName.split(separator: ".").first
 }
 
+/// `remote.machineNames`, the names a person gave `remote.machines` entries, and its edits as the JSON text
+/// `stim settings set` takes.
+public enum MachineNames {
+  /// The longest name the setting accepts, in characters.
+  public static let maxLength = 64
+
+  /// The names stim accepts, without any it would refuse, so a rename never writes back another machine's bad name.
+  public static func read(_ value: JSONValue?) -> [String: String] {
+    guard case .object(let values)? = value else { return [:] }
+    return values.compactMapValues(\.string).filter {
+      !$0.value.isEmpty && trimmed($0.value) == $0.value && problem($0.value) == nil
+    }
+  }
+
+  /// `name` without the characters JavaScript's `String.prototype.trim` removes, which stim applies; they include
+  /// U+FEFF, which `whitespacesAndNewlines` does not.
+  public static func trimmed(_ name: String) -> String {
+    name.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+  }
+
+  /// Why the setting cannot take `name` once trimmed, or nil when it can; an empty name clears it.
+  public static func problem(_ name: String) -> String? {
+    let scalars = trimmed(name).unicodeScalars
+    if scalars.contains(where: { $0.properties.generalCategory == .control }) {
+      return "Remove the tab, line break or other control character."
+    }
+    return scalars.count > maxLength ? "Use \(maxLength) characters or fewer." : nil
+  }
+
+  /// The setting with `entry` named `name`, trimmed, or unnamed when `name` is blank; nil unsets the setting.
+  public static func renaming(_ entry: String, to name: String, in names: [String: String]) -> String? {
+    var names = names
+    let trimmed = trimmed(name)
+    names[entry] = trimmed.isEmpty ? nil : trimmed
+    return names.isEmpty ? nil : JSONValue.object(names.mapValues(JSONValue.string)).json
+  }
+}
+
 /// `remote.machines` edits, as the JSON text `stim settings set` takes.
 public enum OffloadMachines {
   /// The name part of an entry, without its port.

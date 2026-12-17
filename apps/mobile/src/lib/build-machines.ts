@@ -103,7 +103,7 @@ function knownProblem(code: string): [string, string | null] | undefined {
  */
 export function machineReadiness(report: BuildMachineReport): MachineReadiness {
   const id = report.machine;
-  const name = machineName(id);
+  const name = report.name ?? machineName(id);
   const state = pairingState(report.state, id);
   if (report.state !== 'approved' || report.offloadable === undefined) {
     const { diagnosis } = report;

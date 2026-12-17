@@ -83,3 +83,11 @@ test('plugins takes absolute directories and npm packages, bare, short or pinned
   for (const entry of ['projects', '@stim-cli/plugin-godot'])
     expect(settingValueError('maintenance.managedFolders', [entry])).toContain('absolute paths');
 });
+
+test('remote.machineNames takes trimmed names of 1 to 64 characters without control characters', () => {
+  expect(
+    settingValueError('remote.machineNames', { mini: 'Office Mini', 'local:10.0.0.9': 'x'.repeat(64) }),
+  ).toBeNull();
+  for (const name of ['', ' Mini', 'x'.repeat(65), 'Office\nMini', 7])
+    expect(settingValueError('remote.machineNames', { mini: name })).toContain('names of 1 to 64 characters');
+});

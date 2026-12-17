@@ -216,6 +216,14 @@ export async function mutateSetting(
     const updated = await readSettingsContext(cwd, env, undefined, undefined, context.projectPath);
     const recordingsDeleted = recording ? await deleteTurnedOffRecordings(recording) : undefined;
     let entry = settingEntry({ ...updated, desktopInstalled: () => false }, setting);
+    if (key === 'remote.machineNames' && isJsonObject(value)) {
+      const kept = isJsonObject(entry.value) ? entry.value : {};
+      const dropped = Object.keys(value).filter((machine) => !Object.hasOwn(kept, machine));
+      if (dropped.length)
+        note(
+          `Note: ${dropped.join(', ')} ${dropped.length === 1 ? 'is' : 'are'} not in remote.machines, so Stim kept no name for ${dropped.length === 1 ? 'it' : 'them'}.`,
+        );
+    }
     if (entry.origin === 'default' && setting.desktopDefault !== undefined) {
       const installed = await stimDesktopInstalledAsync(process.platform, env);
       entry = settingEntry({ ...updated, desktopInstalled: () => installed }, setting);
