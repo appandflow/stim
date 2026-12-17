@@ -10,7 +10,7 @@ import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { holdsMarkers } from '../project-plugin.ts';
 import { answered } from './bounded-read.ts';
 import { inPrivacyProtectedFolder } from './git-summary.ts';
-import { isProtectedLocation } from './protected-locations.ts';
+import { isHomeLocation, isProtectedLocation } from './protected-locations.ts';
 import { absent, scanEntryValid, scanSkipper } from './scan-rules.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from './worktree.ts';
 
@@ -48,7 +48,10 @@ export interface DiscoveredCheckout {
   origin: DiscoveryOrigin;
   /** The repository, folder or `maintenance.managedFolders` entry that led to it. */
   from: string;
-  /** A linked worktree inside a registered or recorded checkout: Stim reduces its outputs and never removes it. */
+  /**
+   * A linked worktree inside a registered or recorded checkout, or one automatic discovery reached outside the folders
+   * Stim manages: Stim reduces its outputs and never removes it.
+   */
   reduceOnly?: boolean;
   /** A plain Node checkout, a source checkout or a linked worktree: only finished worktree removal applies, to a linked one. */
   node?: NodeCheckout;
@@ -70,7 +73,8 @@ export interface DiscoveryChild {
 /**
  * The checkouts to manage without a registered workspace: linked worktrees of known repositories as they are, and
  * children of a folder only when recognised as a project. A path a registered workspace or recorded root covers, or one
- * inside such a path, is left to that workspace, except a linked worktree inside one, which is reduce only.
+ * inside such a path, is left to that workspace, except a linked worktree inside one, which is reduce only. A worktree
+ * passed as `reduceOnly` stays reduce only.
  */
 export function selectDiscovered({
   known,
@@ -78,20 +82,20 @@ export function selectDiscovered({
   children,
 }: {
   known: readonly string[];
-  worktrees: readonly { path: string; from: string; node?: NodeCheckout }[];
+  worktrees: readonly { path: string; from: string; node?: NodeCheckout; reduceOnly?: true }[];
   children: readonly DiscoveryChild[];
 }): DiscoveredCheckout[] {
   const found = new Map<string, DiscoveredCheckout>();
   const holds = (path: string) => known.some((root) => path === root || root.startsWith(`${path}${sep}`));
   const nested = (path: string) => known.some((root) => path.startsWith(`${root}${sep}`));
-  for (const { path, from, node } of worktrees)
+  for (const { path, from, node, reduceOnly } of worktrees)
     if (!holds(path))
       found.set(path, {
         path,
         origin: 'worktree',
         from,
         ...(node ? { node } : {}),
-        ...(nested(path) ? { reduceOnly: true } : {}),
+        ...(reduceOnly || nested(path) ? { reduceOnly: true } : {}),
       });
   for (const { path, origin, from, recognised, node } of children)
     if (
@@ -388,9 +392,10 @@ interface Discovery {
 /**
  * The checkouts this Stim home discovers beyond its registered workspaces: linked worktrees of the repositories of its
  * projects (`git worktree list`) inside the folders Stim manages, recognised direct children of the folders holding
- * those checkouts, and recognised direct children of `maintenance.managedFolders`. Nothing under the system temporary
- * directory or a dot-folder of the home directory is included unless it lies inside a `maintenance.managedFolders`
- * folder, and the full scan's finds are never included (`unmanagedScanFinds` reports them). A scoped
+ * those checkouts, and recognised direct children of `maintenance.managedFolders`. With automatic discovery, a linked
+ * worktree of such a repository elsewhere, a home dot-folder included, is reduce only. Nothing under the system
+ * temporary directory is included unless it lies inside a `maintenance.managedFolders` folder, no other child of a home
+ * dot-folder is, and the full scan's finds are never included (`unmanagedScanFinds` reports them). A scoped
  * STIM_HOME discovers only from that setting, so a scratch home never reaches the repositories of another. Discovery
  * registers and writes nothing. A plain Node checkout
  * is never returned, except a linked worktree of a Node repository with `nodeWorktrees`.
@@ -705,7 +710,7 @@ async function computeDiscovered(
       repositories.push(child.node ? { ...repository, node: true } : repository);
     }
   }
-  const worktrees: { path: string; from: string; node?: NodeCheckout }[] = [];
+  const worktrees: { path: string; from: string; node?: NodeCheckout; reduceOnly?: true }[] = [];
   const outside: Discovery['outside'] = [];
   for (const { entries, main, node, prunableTargets } of repositories) {
     const kind = node ? { node: 'linked' as const } : {};
@@ -724,6 +729,8 @@ async function computeDiscovered(
       const path = await canonicalOf(entry.path);
       if (path === canonicalMain) continue;
       if (inScope(path)) worktrees.push({ path, from: main, ...kind });
+      // @ref LLP 0004#a-linked-worktree-in-another-tools-folder-is-reduced -- reduce only, inside the home directory only
+      else if (!node && automatic && isHomeLocation(path)) worktrees.push({ path, from: main, reduceOnly: true });
       else if (!node) outside.push({ path, from: main });
     }
   }
@@ -811,7 +818,13 @@ export async function unmanagedScanFinds(
     : untrackedBefore
       ? untrackedBefore.filter((path) => !managed.has(path) && !knownRoots.some((root) => touches(path, root)))
       : (await computeDiscovered(config, known, operation, true)).found
-          .filter((checkout) => !checkout.node && !managed.has(checkout.path))
+          // @ref LLP 0004#a-linked-worktree-in-another-tools-folder-is-reduced -- never offered to maintenance.managedFolders
+          .filter(
+            (checkout) =>
+              !checkout.node &&
+              !managed.has(checkout.path) &&
+              !(checkout.reduceOnly && !knownRoots.some((root) => touches(checkout.path, root))),
+          )
           .map(({ path }) => path);
   const home = canonicalPath(homedir());
   const roots = canonicalDiscoverRoots(config, operation.env);

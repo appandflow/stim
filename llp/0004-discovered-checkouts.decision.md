@@ -137,10 +137,13 @@ a `costs time` finding.
 ## Scope
 
 This section describes automatic discovery, which `maintenance.autoDiscover` turns
-on. A discovered linked worktree is acted on only inside its repository's main
+on. A discovered linked worktree gets the full rules only inside its repository's main
 checkout folder, a folder that holds a known project, or a
-`maintenance.managedFolders` folder. Nothing under the system temporary directory
-or a dot-folder directly inside the home directory is ever touched, unless it
+`maintenance.managedFolders` folder; one elsewhere in the home directory, a home
+dot-folder included, is reduce only (see "A linked worktree in another tool's folder
+is reduced"), and one outside the home directory gets no action. Nothing
+under the system temporary directory is ever touched, and nothing else under a
+dot-folder directly inside the home directory, unless it
 lies inside a `maintenance.managedFolders` folder: a path inside such a folder
 is never a protected location, matched after symlinks resolve. The home
 directory and `/` are never a folder that holds known projects. A scoped
@@ -149,7 +152,7 @@ directory and `/` are never a folder that holds known projects. A scoped
 Reason: `git worktree list` also returns worktrees other tools own, such as
 `~/.codex/worktrees`, pin checkouts under a home dot-folder and agent scratch
 folders under the temporary directory. Stim cannot tell what those tools still
-need, so it acts on none of them. A scratch home must not reach the repositories of the real one.
+need, so it removes none of them, and acts on none under the temporary directory. A scratch home must not reach the repositories of the real one.
 
 Maintainer decision: "Def need to fix it if its the case, paths added to
 discover root need to always be considered", 2026-11-14 (#5757), about a folder
@@ -199,16 +202,19 @@ Maintainer decision: "Can setting be clear it is for auto discovery only and not
 
 ## Tool folders and the full scan
 
-What the full scan finds, and the linked worktrees of known repositories in other
-tools' folders such as `~/.codex/worktrees`, are report-only at every
+What the full scan finds is report-only at every
 `maintenance.autoDiscover` setting: no pass or `stim gc` selects a checkout
-because the scan found it or because it sits in such a folder; only another route
+because the scan found it; only another route
 (a registered workspace, a sibling, a `maintenance.managedFolders` child) brings
 one under the cleanup rules. `stim doctor --discovered` lists the scan's finds that no route
 reaches and the command that adds their folder to `maintenance.managedFolders`,
-which is how a folder gets managed. A worktree in another tool's folder is outside
-the folders Stim manages (see "Scope"); `stim gc --dry-run` lists it as such when
-discovery reads its repository.
+which is how a folder gets managed. A linked worktree of a known repository in
+another tool's folder, such as `~/.codex/worktrees`, is outside the folders Stim
+manages (see "Scope"): with `maintenance.autoDiscover` off `stim gc --dry-run` lists
+it as such when discovery reads its repository, and with it on it is reduce only
+(see "A linked worktree in another tool's folder is reduced"). One outside the home
+directory, on another volume or under the system temporary directory stays listed
+as outside at either setting.
 
 Reason: the reduce-only class these used to form reached every deleting path,
 needed a veto that kept a plain Node worktree holding a scan path whatever the
@@ -666,6 +672,55 @@ when a checkout is removed" as a non-goal; before, the same worktree was
 
 Marking it reduce only, and the keep reason, were chosen by the implementing
 pull request for #7429, not by the maintainer.
+
+## A linked worktree in another tool's folder is reduced
+
+With `maintenance.autoDiscover` on, a linked worktree that `git worktree list`
+returns for the repository of a registered or recognised project (not a plain
+Node repository, whose worktrees outside the managed folders stay unlisted), and
+that lies outside the folders Stim manages but inside the home directory (a home
+dot-folder such as `~/.config/<tool>/worktrees`, or another folder of the home
+directory that holds no known project), is discovered reduce only, as a worktree
+inside a known checkout is: its `node_modules` and Pods follow `idle.dormantDays`
+and the size threshold, its build outputs the dormant and ladder rules, with
+every keep those rules apply (in use, agent sessions, pins, the git-ignored
+check), and the finished-worktree check never removes it. It is reported
+`not-registered` with the reduce-only reason. Its path must resolve inside the
+home directory, on the home directory's volume, and not under the system
+temporary directory; any other worktree (another user's folder, a shared folder,
+another mount or drive, or a mount inside the home directory) stays outside and
+gets no action. With the setting off cleanup is unchanged: discovery reads no
+repository of a registered project, and the worktrees of
+`maintenance.managedFolders` children outside the folder stay listed as outside.
+`stim doctor --discovered` does not list these worktrees as untracked either,
+since adding their folder to `maintenance.managedFolders` would give a tool's
+folder the full rules, finished-worktree removal included.
+
+No read is added: the worktree comes from the `git worktree list` discovery
+already runs for that repository, which listed it as outside.
+
+Reason: on 2026-12-17 two such worktrees of a known library repository, under a
+tool's folder in `~/.config`, held 2.6 GB that no rule reached, about 0.9 GB of it
+in their root `node_modules` (#7476, #7437 section 2.6). A linked worktree is a
+copy of a repository Stim already knows, so what it deletes comes back with the
+project's install or build; the worst case is that rebuild, or a command a tool
+installed as a link into such a folder stops working until it is rebuilt (see
+"Cleanup does not read PATH"). The worktree itself stays, because Stim cannot
+tell whether the tool that made it still needs its branch or files. The
+home-directory and volume limit keeps the class to this user's own folders: the
+in-use and agent-session keeps read only this user's sessions, so they cannot
+tell whether another user's or a shared worktree is in use.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes disk space that should be reclaimable", 2026-12-17
+([#7476](https://github.com/appandflow/stim/issues/7476)), on the audit (#7437)
+whose section 2.6 proposes treating every linked worktree of a known repository as
+discovered wherever it lives. It narrows the 2026-11-29 reading quoted in "Tool
+folders and the full scan", under which such a worktree got no action. Making it
+reduce only rather than removable, limiting it to the home directory's volume,
+leaving the temporary directory out, and changing nothing with
+`maintenance.autoDiscover` off were chosen by the implementing pull request, not
+by the maintainer; the issue's fix idea names "another tool's folder under the
+home directory".
 
 ## Removing a discovered worktree
 

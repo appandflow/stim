@@ -182,12 +182,15 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
   discovery found stay while the checkout does, unless
   `maintenance.cleanAutoDiscoveredDependencies` is also on; a linked
   worktree's follow `idle.dormantDays`. A linked worktree inside a registered
-  checkout's folder, such as `.worktrees/<name>`, has its regenerable files
-  cleaned but is never removed by cleanup.
+  checkout's folder, such as `.worktrees/<name>`, or in another tool's folder
+  in the home directory, such as `~/.codex/worktrees`, has its regenerable files
+  cleaned but is never removed by cleanup. That second case leaves out the
+  worktrees of a plain Node repository. A linked worktree outside the home
+  directory, on another volume or under the system temporary directory is left
+  alone.
 
 A weekly scan of the home folder only reports, whatever `maintenance.autoDiscover`
-says: being found by it, or sitting in another tool's folder such as
-`~/.codex/worktrees`, never brings a checkout under the rules above. `stim doctor --discovered` lists the checkouts no rule
+says: being found by it never brings a checkout under the rules above. `stim doctor --discovered` lists the checkouts no rule
 above reaches, with the command that adds their folder to
 `maintenance.managedFolders`.
 
