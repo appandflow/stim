@@ -24,7 +24,7 @@ that scope changes be raised rather than assumed.
 
 ## Measured baseline
 
-All figures from tlon-apps at `origin/develop` (35a08a89d, RN 0.86.0) on an
+All figures from app-b at `origin/develop` (35a08a89d, RN 0.86.0) on an
 M4 Mac mini, 16 GB, repos on an APFS USB SSD. These are the numbers the design
 is calibrated against.
 
@@ -62,7 +62,7 @@ the bytes that leak, but will never be the slow part.
 - **No per-worktree simulator device sets.** Device sets would force creating a
   simulator per worktree, violating the "don't auto-create simulators"
   invariant in `CLAUDE.md`. Claiming from a shared pool stays the model.
-- **No sharing or deduplication of `node_modules`.** tlon-apps sets
+- **No sharing or deduplication of `node_modules`.** app-b sets
   `node-linker=hoisted`, so pnpm does not content-address there and each
   worktree holds a real copy. Changing that is the project's call, not ours.
 - **No fixing of EAS auth.** See Prerequisites.
@@ -127,7 +127,7 @@ disks, anything installation-specific.
   "version": 2,
   "projects": { "/abs/path": {/* unchanged */} },
   "repos": {
-    "/Volumes/ExternalSSD/Developer/tlon-apps/.git": {
+    "/Volumes/ExternalSSD/Developer/app-b/.git": {
       "settings": { "worktreeDir": "..." },
     },
   },
@@ -142,8 +142,8 @@ rewritten. A migration test asserts existing project entries survive untouched.
 Default: a sibling of the repository, on the same volume.
 
 ```
-/Volumes/ExternalSSD/Developer/tlon-apps/                    # repo
-/Volumes/ExternalSSD/Developer/tlon-apps-worktrees/feat-x/   # worktrees
+/Volumes/ExternalSSD/Developer/app-b/                    # repo
+/Volumes/ExternalSSD/Developer/app-b-worktrees/feat-x/   # worktrees
 ```
 
 **Not** `<repo>/.claude/worktrees/`, which is Claude Code's default. A worktree
@@ -206,7 +206,7 @@ Reads `.worktreeinclude` if present, else the `worktree.include` setting.
 Gitignore syntax. Only files that are **both matched and gitignored** are
 copied, so tracked files are never duplicated.
 
-This rule earns its keep: of tlon-apps' four `.env*` files, three are tracked
+This rule earns its keep: of app-b' four `.env*` files, three are tracked
 and arrive with the checkout; only `apps/tlon-mobile/.env` needs copying. A
 naive `.env*` glob would have duplicated the other three.
 
@@ -221,7 +221,7 @@ modules (`better_sqlite3.node`) are gitignored and expensive to rebuild.
 `worktree.install` is **a list of commands, not a boolean**. A single
 `install` is not sufficient for real monorepos.
 
-Evidence: in tlon-apps, `pnpm install` aborted on a `better-sqlite3` native
+Evidence: in app-b, `pnpm install` aborted on a `better-sqlite3` native
 build (Node 26 vs the pinned 20.11.0/22.22.0). That abort meant later
 postinstall scripts never ran, so `react-native-skia` never fetched its
 prebuilt binaries and `pod install` failed. After fixing that by hand, the app
@@ -230,7 +230,7 @@ build (`pnpm build:packages`) had never run either. **One failed install
 cascaded into two more failures.**
 
 Default, when unset: a single detected install command via
-`detectPackageManager`. tlon-apps would configure (layer A):
+`detectPackageManager`. app-b would configure (layer A):
 
 ```json
 { "worktree": { "install": ["pnpm install", "pnpm build:packages"] } }
@@ -424,7 +424,7 @@ Per `CLAUDE.md` rule 1, `skill/SKILL.md` is updated in the same change:
 
 ## Prerequisites (documented, not implemented)
 
-**EAS build cache.** tlon-apps sets `buildCacheProvider: 'eas'`, which should
+**EAS build cache.** app-b sets `buildCacheProvider: 'eas'`, which should
 let `expo run:ios` download a prebuilt dev client instead of compiling. On the
 reference machine it silently falls back to a local build: the logged-in EAS
 user is not a member of the project's owning account, the cache lookup returns

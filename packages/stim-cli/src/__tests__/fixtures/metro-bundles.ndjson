@@ -1,4 +1,4 @@
-{"src":"metro","level":"info","event":"supervisor_started","msg":"supervisor pid 36817 starting the expo-child dev server on port 8093 for /Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile","ts":1790279283842}
+{"src":"metro","level":"info","event":"supervisor_started","msg":"supervisor pid 36817 starting the expo-child dev server on port 8093 for /Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile","ts":1790279283842}
 {"src":"metro","level":"info","event":"server_started","msg":"expo-child dev server listening on port 8093","ts":1790279283873}
 {"src":"metro","level":"info","msg":"iOS Bundled 14176ms apps/tlon-mobile/index.tsx (9990 modules)","raw":true,"event":"expo_stdout","marker":true,"ts":1790279306900}
 {"ts":1790279349582,"src":"metro","level":"debug","event":"bundle_response_started","platform":"ios","requestId":"ce4ecd25-73b9-4741-b9c7-c8ec71d1e797","msg":"ios bundle response started"}

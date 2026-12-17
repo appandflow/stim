@@ -5,8 +5,8 @@
   enum DiscoveryFixtures {
     static func capHitUsingHostingMac() -> DiscoveryPrompt {
       Discovery.capHit(
-        source: .init(at: Date(), workspaceID: "fixture", platform: "ios"), peers: [], hosts: ["janics-mac-mini"],
-        paired: ["janics-mac-mini"])!
+        source: .init(at: Date(), workspaceID: "fixture", platform: "ios"), peers: [], hosts: ["mini-a"],
+        paired: ["mini-a"])!
     }
 
     static func prompt(_ type: DiscoveryType) -> DiscoveryPrompt {
@@ -15,7 +15,7 @@
         statusJSON: Data(
           """
           {"BackendState":"Running","Peer":{"mini":{"ID":"mini","HostName":"Studio",
-          "DNSName":"janics-mac-mini.tail.test","OS":"macOS","Online":true}}}
+          "DNSName":"mini-a.tail.test","OS":"macOS","Online":true}}}
           """.utf8))!.first!
       let placements = try! JSONDecoder().decode(
         [BuildPlacements.Placement].self,

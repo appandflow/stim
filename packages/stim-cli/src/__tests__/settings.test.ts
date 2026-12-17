@@ -185,10 +185,10 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
     expected:
       'local, auto, remote, remote-only, or a tailnet machine name (macOS has no eas, proxy, or devicerouter backend)',
   },
-  'windows.product': { valid: 'Anvilpass', invalid: {}, expected: 'a string' },
+  'windows.product': { valid: 'ProjectC', invalid: {}, expected: 'a string' },
   'windows.buildCommand': { valid: 'dotnet build -c Debug', invalid: [], expected: 'a string' },
   'windows.executable': {
-    valid: 'apps/windows/Anvilpass/bin/Debug/net9.0-windows/Anvilpass.exe',
+    valid: 'apps/windows/ProjectC/bin/Debug/net9.0-windows/ProjectC.exe',
     invalid: {},
     expected: 'a string path',
   },
@@ -199,10 +199,10 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
     expected:
       'local, auto, remote, remote-only, or a tailnet machine name (Windows has no eas, proxy, or devicerouter backend)',
   },
-  'linux.product': { valid: 'Anvilpass', invalid: {}, expected: 'a string' },
+  'linux.product': { valid: 'ProjectC', invalid: {}, expected: 'a string' },
   'linux.buildCommand': { valid: 'cargo build', invalid: [], expected: 'a string' },
   'linux.executable': {
-    valid: 'target/debug/anvilpass-linux',
+    valid: 'target/debug/project-c-linux',
     invalid: {},
     expected: 'a string path',
   },

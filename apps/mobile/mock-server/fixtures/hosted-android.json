@@ -15,9 +15,9 @@
           "physical": false,
           "state": "ready",
           "host": {
-            "machine": "janics-mac-mini:7443",
+            "machine": "mini-a:7443",
             "session": "12345678-1234-1234-1234-123456789abd",
-            "selected": "janics-mac-mini:7443",
+            "selected": "mini-a:7443",
             "device": {
               "name": "pixel_6 (API 30)",
               "systemImage": "system-images;android-30;google_apis;arm64-v8a",
@@ -39,9 +39,9 @@
       "physical": false,
       "state": "ready",
       "host": {
-        "machine": "janics-mac-mini:7443",
+        "machine": "mini-a:7443",
         "session": "12345678-1234-1234-1234-123456789abc",
-        "selected": "janics-mac-mini:7443",
+        "selected": "mini-a:7443",
         "device": {
           "name": "pixel_6 (API 30)",
           "systemImage": "system-images;android-30;google_apis;arm64-v8a",
@@ -74,9 +74,9 @@
       "physical": false,
       "state": "stopped",
       "host": {
-        "machine": "janics-mac-mini:7443",
+        "machine": "mini-a:7443",
         "session": "12345678-1234-1234-1234-123456789abc",
-        "selected": "janics-mac-mini:7443",
+        "selected": "mini-a:7443",
         "device": {
           "name": "pixel_6 (API 30)",
           "systemImage": "system-images;android-30;google_apis;arm64-v8a",
@@ -100,7 +100,7 @@
     "path": "/Users/dev/Developer/hosted-android-unavailable",
     "live": true,
     "memoryMb": 0,
-    "warnings": ["janics-mac-mini is unavailable."],
+    "warnings": ["mini-a is unavailable."],
     "issues": [],
     "android": {
       "name": "pixel_6 (API 30)",
@@ -109,9 +109,9 @@
       "physical": false,
       "state": "unverified",
       "host": {
-        "machine": "janics-mac-mini:7443",
+        "machine": "mini-a:7443",
         "session": "12345678-1234-1234-1234-123456789abc",
-        "selected": "janics-mac-mini:7443",
+        "selected": "mini-a:7443",
         "device": {
           "name": "pixel_6 (API 30)",
           "systemImage": "system-images;android-30;google_apis;arm64-v8a",

@@ -34,7 +34,7 @@
           "a", minutesAgo: 4, extra: #","scheme":"MobileApp","device":{"name":"stim-checkout (iPhone 17)","runtime":"iOS 26.0"}"#),
         line(
           "b", minutesAgo: 35, platform: "android",
-          placement: #"{"where":"offloaded","machine":"janics-mac-mini"}"#,
+          placement: #"{"where":"offloaded","machine":"mini-a"}"#,
           durationMs: 318_000, phases: #"{"prepare":2000,"cache-lookup":1000,"compile":290000,"install":15000,"launch":10000}"#,
           extra:
             #","variant":"debug","offloadPhases":{"sync":18000,"deps":42000,"build":201000,"fetch":29000},"device":{"name":"stim-checkout"}"#
@@ -50,7 +50,7 @@
           durationMs: 21_000, phases: #"{"prepare":2000,"cache-lookup":4000,"install":8000,"launch":7000}"#),
         line(
           "e", minutesAgo: 60 * 20, platform: "macos", project: "/Users/me/dev/website", outcome: "cancelled",
-          placement: #"{"where":"local","fellBack":true,"reason":"janics-mac-mini is busy"}"#, durationMs: 40_000,
+          placement: #"{"where":"local","fellBack":true,"reason":"mini-a is busy"}"#, durationMs: 40_000,
           phases: #"{"prepare":1000,"compile":39000}"#),
       ])
     }

@@ -304,7 +304,7 @@ Control** for a `--control` pairing), and its
 workspaces with the same grouping, status filter and row layout as this machine's: the status sits beside the name when the whole name fits and on its own line below it otherwise. Hidden, expanded and collapsed state for those
 rows is kept in memory only, keyed by the owner and path, and this machine's hidden paths never apply to them. A paired
 row opens a page: the status, the path as text, the agent and device lines with the machine each runs on
-("Running on janics-mac-mini-2"), the build and where it compiles, and "Viewing floco · read-only" or "Controlled by
+("Running on mini-a-2"), the build and where it compiles, and "Viewing floco · read-only" or "Controlled by
 floco". An iOS or Android device row, own or hosted, and a hosted macOS app open `DeviceViewer` with the pairing's
 owner: `DeviceTile` streams it through `PhysicalDeviceScreen` on that server's `ServerSession`, with messages from
 `PhysicalScreen(pairedDevice:)`, which never offer a command to run here. The viewer has no replay, agent action list,

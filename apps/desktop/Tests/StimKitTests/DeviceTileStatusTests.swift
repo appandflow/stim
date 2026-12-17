@@ -46,17 +46,17 @@ import Testing
   }
 
   @Test func aStartingHostedSessionReadsAsStartingAndOffersNoAction() throws {
-    let device = try ios(state: "unverified", name: nil, host: "janics-mac-mini")
+    let device = try ios(state: "unverified", name: nil, host: "mini-a")
     #expect(device.label == "iOS Simulator")
     let status = DeviceTileStatus(device: device, canControl: true, building: true)
     #expect(status.phase == .hostedStarting)
-    #expect(status.message == "Starting simulator on janics-mac-mini")
+    #expect(status.message == "Starting simulator on mini-a")
     #expect(status.showsProgress)
     #expect(status.headerAction == nil)
   }
 
   @Test func aReadyHostedSessionIsLive() throws {
-    let device = try ios(state: "ready", name: nil, host: "janics-mac-mini")
+    let device = try ios(state: "ready", name: nil, host: "mini-a")
     let status = DeviceTileStatus(device: device, canControl: true, building: true)
     #expect(status.phase == .live)
     #expect(status.headerAction == .control)
@@ -66,9 +66,9 @@ import Testing
   @Test func anUnconfirmedHostedSessionWithoutABuildHasFailed() throws {
     for state in ["unverified", "unknown", "unreachable"] {
       let status = DeviceTileStatus(
-        device: try ios(state: state, name: nil, host: "janics-mac-mini"), canControl: true, building: false)
+        device: try ios(state: state, name: nil, host: "mini-a"), canControl: true, building: false)
       #expect(status.phase == .hostedFailed)
-      #expect(status.message == "Cannot confirm the simulator on janics-mac-mini")
+      #expect(status.message == "Cannot confirm the simulator on mini-a")
       #expect(!status.showsProgress)
       #expect(status.headerAction == nil)
     }
@@ -76,7 +76,7 @@ import Testing
 
   @Test func aStoppedHostedSessionIsShutDown() throws {
     let status = DeviceTileStatus(
-      device: try ios(state: "stopped", name: nil, host: "janics-mac-mini"), canControl: false, building: false)
+      device: try ios(state: "stopped", name: nil, host: "mini-a"), canControl: false, building: false)
     #expect(status.phase == .shutDown)
     #expect(status.headerAction == nil)
   }

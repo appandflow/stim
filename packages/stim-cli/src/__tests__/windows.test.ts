@@ -49,9 +49,9 @@ describe('parseWindowsRecord', () => {
     const valid: WindowsAppRecord = {
       launchId: 'launch-1',
       arguments: ['--dev'],
-      product: 'Anvilpass',
+      product: 'ProjectC',
       appDir: 'C:\\stim\\windows\\app',
-      executable: 'C:\\stim\\windows\\app\\Anvilpass.exe',
+      executable: 'C:\\stim\\windows\\app\\ProjectC.exe',
       build: {
         state: 'ok',
         startedAt: '2026-12-12T00:00:00.000Z',
@@ -75,16 +75,16 @@ describe('parseWindowsRecord', () => {
 
 describe('resolveWindowsAppPlan', () => {
   test('detects .csproj WinExe projects with Debug and Release configurations', () => {
-    const appDir = join(root, 'Anvilpass');
+    const appDir = join(root, 'ProjectC');
     mkdirSync(appDir, { recursive: true });
-    const csproj = join(appDir, 'Anvilpass.csproj');
+    const csproj = join(appDir, 'ProjectC.csproj');
     writeFileSync(
       csproj,
       `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
-    <AssemblyName>AnvilpassDesktop</AssemblyName>
+    <AssemblyName>ProjectCDesktop</AssemblyName>
   </PropertyGroup>
 </Project>
 `,
@@ -94,10 +94,10 @@ describe('resolveWindowsAppPlan', () => {
     expect(findProjectRoot(root)).toBe(root);
     const debugPlan = resolveWindowsAppPlan(root, {}, resolveWindowsConfiguration(undefined));
     expect(debugPlan).toEqual({
-      product: 'AnvilpassDesktop',
+      product: 'ProjectCDesktop',
       configuration: 'debug',
       buildCommand: ['dotnet', 'build', csproj, '-c', 'Debug'],
-      executable: join(appDir, 'bin', 'Debug', 'net9.0-windows10.0.19041.0', 'AnvilpassDesktop.exe'),
+      executable: join(appDir, 'bin', 'Debug', 'net9.0-windows10.0.19041.0', 'ProjectCDesktop.exe'),
       arguments: [],
       kind: 'dotnet',
     });
@@ -105,7 +105,7 @@ describe('resolveWindowsAppPlan', () => {
     const releasePlan = resolveWindowsAppPlan(root, {}, resolveWindowsConfiguration('Release'));
     expect(releasePlan.buildCommand).toEqual(['dotnet', 'build', csproj, '-c', 'Release']);
     expect(releasePlan.executable).toBe(
-      join(appDir, 'bin', 'Release', 'net9.0-windows10.0.19041.0', 'AnvilpassDesktop.exe'),
+      join(appDir, 'bin', 'Release', 'net9.0-windows10.0.19041.0', 'ProjectCDesktop.exe'),
     );
   });
 
@@ -407,7 +407,7 @@ describe('stageWindowsApp', () => {
     mkdirSync(join(outDir, 'Assets'), { recursive: true });
     const exe = join(outDir, 'Demo.exe');
     writeFileSync(exe, 'MZ-fake-exe');
-    writeFileSync(join(outDir, 'anvilpass_ffi.dll'), 'MZ-fake-dll');
+    writeFileSync(join(outDir, 'project_c_ffi.dll'), 'MZ-fake-dll');
     writeFileSync(join(outDir, 'Demo.runtimeconfig.json'), '{}');
     writeFileSync(join(outDir, 'Assets', 'icon.png'), 'png');
     writeFileSync(join(outDir, 'ignored.txt'), 'skip');
@@ -417,7 +417,7 @@ describe('stageWindowsApp', () => {
 
     expect(staged).toBe(join(destDir, 'Demo.exe'));
     expect(readFileSync(staged, 'utf8')).toBe('MZ-fake-exe');
-    expect(readFileSync(join(destDir, 'anvilpass_ffi.dll'), 'utf8')).toBe('MZ-fake-dll');
+    expect(readFileSync(join(destDir, 'project_c_ffi.dll'), 'utf8')).toBe('MZ-fake-dll');
     expect(existsSync(join(destDir, 'Demo.runtimeconfig.json'))).toBe(true);
     expect(existsSync(join(destDir, 'Assets', 'icon.png'))).toBe(true);
     expect(existsSync(join(destDir, 'ignored.txt'))).toBe(false);
@@ -443,9 +443,9 @@ describe('planWindows and runWindows refusals', () => {
       join(root, '.stim.json'),
       JSON.stringify({
         windows: {
-          product: 'Anvilpass',
+          product: 'ProjectC',
           buildCommand: 'dotnet build -c Debug',
-          executable: 'bin/Anvilpass.exe',
+          executable: 'bin/ProjectC.exe',
           arguments: ['--dev'],
         },
       }),
@@ -455,11 +455,11 @@ describe('planWindows and runWindows refusals', () => {
     const planned = await planWindows(ctx, root, undefined, 'local', 'Debug');
     expect(planned).toEqual({
       platform: 'windows',
-      product: 'Anvilpass',
+      product: 'ProjectC',
       configuration: 'Debug',
       buildMachine: 'local',
       buildCommand: ['dotnet', 'build', '-c', 'Debug'],
-      executable: join(root, 'bin', 'Anvilpass.exe'),
+      executable: join(root, 'bin', 'ProjectC.exe'),
       arguments: ['--dev'],
       remote: null,
     });
@@ -479,9 +479,9 @@ describe('planWindows and runWindows refusals', () => {
       join(root, '.stim.json'),
       JSON.stringify({
         windows: {
-          product: 'Anvilpass',
+          product: 'ProjectC',
           buildCommand: 'dotnet build -c Debug',
-          executable: 'bin/Anvilpass.exe',
+          executable: 'bin/ProjectC.exe',
         },
       }),
     );

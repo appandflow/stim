@@ -84,11 +84,11 @@ REMOTE MACHINES ARE MACHINE-LEVEL
 simulator sessions on, by MagicDNS name with an optional serve port (default
 7443). Name each node and port once. From any directory:
 
-  stim remote add janics-mac-mini
+  stim remote add mini-a
   stim remote list
-  stim remote remove janics-mac-mini
-  stim remote update janics-mac-mini [--channel next | --to <version>]
-  stim remote update janics-mac-mini --name "Office Mini"
+  stim remote remove mini-a
+  stim remote update mini-a [--channel next | --to <version>]
+  stim remote update mini-a --name "Office Mini"
 
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
@@ -178,7 +178,7 @@ configured remote. The equivalent machine settings list the excluded members;
 both default to []:
 
   stim settings set remote.buildPoolDisabled '["local"]'
-  stim settings set remote.devicePoolDisabled '["janics-mac-mini"]'
+  stim settings set remote.devicePoolDisabled '["mini-a"]'
   stim settings unset remote.buildPoolDisabled
 
 Use local for this machine and exact remote.machines entries for remotes, including
@@ -1562,7 +1562,7 @@ const BUILDS = `REMOTE BUILDS
 The \`remote.machines\` list (stim guide settings remote) also names the machines that may build for this one:
 
   {
-    "remote": { "machines": ["janics-mac-mini"] }
+    "remote": { "machines": ["mini-a"] }
   }
 
 \`stim remote add <machine>\`, run in any directory, makes a setup ticket for
@@ -1669,7 +1669,7 @@ or rerun with --remote-build auto or --remote-build local. Ctrl-C cancels
 the remote build without a local xcodebuild, Gradle or SwiftPM compile.
 
 Copyable agent prompt:
-  Run stim ios --remote-build janics-mac-mini. If it refuses, report the
+  Run stim ios --remote-build mini-a. If it refuses, report the
   STIM_OFFLOAD_REFUSED reason and remedy; do not retry with another placement.`;
 
 const BUILD_RANKING = `REMOTE BUILD RANKING AND NODE
@@ -1816,7 +1816,7 @@ Gradle downloads the package on the first build there (the NDK is about 1-2 GB).
 Otherwise it blocks, and doctor's fix is the sdkmanager commands to run on that
 machine; a stim-server that does not report its licenses keeps that rule. When
 no machine takes the build in auto placement, the run prints one line with each machine's
-reason, such as \`janics-mac-mini: busy (load at or above 2/core; load
+reason, such as \`mini-a: busy (load at or above 2/core; load
 8.2/core, 2 builds) -> building here\`, and compiles here. It sends the files
 \`git ls-files -co --exclude-standard\` lists (the machine keeps only files it
 lacks, so an unignored secret such as \`.env\` is sent too), builds with

@@ -49,7 +49,7 @@ Stored at `~/.stim/config.json`. Keyed by absolute project path (resolved via `r
 {
   "version": 1,
   "projects": {
-    "/Users/janic/Developer/myapp": {
+    "/Users/me/Developer/myapp": {
       "bundleId": "com.myapp",
       "androidPackage": "com.myapp",
       "isExpo": true,
@@ -65,7 +65,7 @@ Stored at `~/.stim/config.json`. Keyed by absolute project path (resolved via `r
         }
       }
     },
-    "/Users/janic/Developer/myapp-feat-auth": {
+    "/Users/me/Developer/myapp-feat-auth": {
       "...": "..."
     }
   }

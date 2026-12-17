@@ -13,9 +13,9 @@
       "state": "ready",
       "name": "stim-hosted (iPhone 18 27.0)",
       "host": {
-        "machine": "janics-mac-mini-2:7443",
+        "machine": "mini-a-2:7443",
         "session": "5b0e7c1a-3f52-4d7e-9a18-6c2f0d4e8b31",
-        "selected": "janics-mac-mini-2:7443",
+        "selected": "mini-a-2:7443",
         "device": {
           "name": "iPhone 18",
           "runtime": "iOS 27.0"
@@ -101,7 +101,7 @@
       "outcomeKnown": true,
       "plannedPhases": null,
       "placement": {
-        "host": "janics-mac-mini-2:7443",
+        "host": "mini-a-2:7443",
         "phase": "pods",
         "startedAt": "2026-09-25T04:21:52.012Z",
         "phaseStartedAt": "2026-09-25T04:22:13.012Z"

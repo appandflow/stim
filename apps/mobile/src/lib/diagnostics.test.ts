@@ -43,7 +43,7 @@ describe('safeName', () => {
     expect(safeName('pairing-expired')).toBe('pairing-expired');
     expect(safeName('janics-mac')).toBe('other');
     expect(safeName('wss://janics-mac.tail1a2b3.ts.net')).toBe('other');
-    expect(safeName('/Users/janic/app')).toBe('other');
+    expect(safeName('/Users/me/app')).toBe('other');
     expect(safeName('has space')).toBe('other');
     expect(safeName(7)).toBe('other');
   });

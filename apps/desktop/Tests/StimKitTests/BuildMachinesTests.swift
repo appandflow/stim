@@ -259,32 +259,32 @@ import Testing
     func status(_ json: String) throws -> BuildMachineStatus {
       try JSONDecoder().decode(BuildMachineStatus.self, from: Data(json.utf8))
     }
-    let mini = TailnetMac(id: "n1", hostName: "Mini", dnsName: "janics-mac-mini.tail.ts.net")
-    let second = TailnetMac(id: "n2", hostName: "Mini (2)", dnsName: "janics-mac-mini-2.tail.ts.net")
+    let mini = TailnetMac(id: "n1", hostName: "Mini", dnsName: "mini-a.tail.ts.net")
+    let second = TailnetMac(id: "n2", hostName: "Mini (2)", dnsName: "mini-a-2.tail.ts.net")
 
     #expect(OffloadMachines.added(mini, entries: [], statuses: nil) == nil)
-    #expect(OffloadMachines.added(second, entries: ["janics-mac-mini"], statuses: nil) == nil)
-    #expect(OffloadMachines.added(mini, entries: ["janics-mac-mini"], statuses: nil) == AddedMachine(entry: "janics-mac-mini"))
+    #expect(OffloadMachines.added(second, entries: ["mini-a"], statuses: nil) == nil)
+    #expect(OffloadMachines.added(mini, entries: ["mini-a"], statuses: nil) == AddedMachine(entry: "mini-a"))
     #expect(
-      OffloadMachines.added(mini, entries: ["Janics-Mac-Mini.tail.ts.net:7444"], statuses: nil)?.entry
-        == "Janics-Mac-Mini.tail.ts.net:7444")
+      OffloadMachines.added(mini, entries: ["Mini-A.tail.ts.net:7444"], statuses: nil)?.entry
+        == "Mini-A.tail.ts.net:7444")
 
     let healthy = try status(
-      #"{"machine":"janics-mac-mini","state":"approved","offloadable":true,"dnsName":"janics-mac-mini.tail.ts.net"}"#)
+      #"{"machine":"mini-a","state":"approved","offloadable":true,"dnsName":"mini-a.tail.ts.net"}"#)
     #expect(
-      OffloadMachines.added(mini, entries: ["janics-mac-mini"], statuses: [healthy])
-        == AddedMachine(entry: "janics-mac-mini", status: MachineListStatus(title: "Approved", tone: .success), detail: nil))
+      OffloadMachines.added(mini, entries: ["mini-a"], statuses: [healthy])
+        == AddedMachine(entry: "mini-a", status: MachineListStatus(title: "Approved", tone: .success), detail: nil))
 
     let stopped = try status(
       #"""
-      {"machine":"janics-mac-mini","state":"unreachable","dnsName":"janics-mac-mini.tail.ts.net","diagnosis":{"layer":"server","code":"server-not-running","title":"Server not running","message":"stim-server is not running on janics-mac-mini.","remedy":"Start it there."}}
+      {"machine":"mini-a","state":"unreachable","dnsName":"mini-a.tail.ts.net","diagnosis":{"layer":"server","code":"server-not-running","title":"Server not running","message":"stim-server is not running on mini-a.","remedy":"Start it there."}}
       """#)
-    let added = try #require(OffloadMachines.added(mini, entries: ["janics-mac-mini"], statuses: [stopped]))
+    let added = try #require(OffloadMachines.added(mini, entries: ["mini-a"], statuses: [stopped]))
     #expect(added.status == MachineListStatus(title: "Server not running", tone: .warning))
-    #expect(added.detail == "stim-server is not running on janics-mac-mini. Start it there.")
+    #expect(added.detail == "stim-server is not running on mini-a. Start it there.")
 
-    let otherMachine = try status(#"{"machine":"janics-mac-mini","state":"approved","dnsName":"another.tail.ts.net"}"#)
-    #expect(OffloadMachines.added(mini, entries: ["janics-mac-mini"], statuses: [otherMachine])?.status == nil)
+    let otherMachine = try status(#"{"machine":"mini-a","state":"approved","dnsName":"another.tail.ts.net"}"#)
+    #expect(OffloadMachines.added(mini, entries: ["mini-a"], statuses: [otherMachine])?.status == nil)
   }
 
   @Test func showsOneListPillPerMachine() throws {

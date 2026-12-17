@@ -68,7 +68,7 @@
       ],
       "linkedWorktrees": [
         {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene",
+          "path": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene",
           "idleDays": 9,
           "mergedInto": null,
           "pullRequest": null,
@@ -79,7 +79,7 @@
           "eligibleAt": null
         },
         {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets",
+          "path": "/Users/dev/Developer/app-b/.worktrees/wide-insets",
           "idleDays": 0,
           "mergedInto": null,
           "pullRequest": null,
@@ -90,7 +90,7 @@
           "eligibleAt": null
         },
         {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout",
+          "path": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout",
           "idleDays": 0,
           "mergedInto": null,
           "pullRequest": null,
@@ -101,7 +101,7 @@
           "eligibleAt": null
         },
         {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo",
+          "path": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo",
           "idleDays": 0,
           "mergedInto": null,
           "pullRequest": null,
@@ -123,7 +123,7 @@
           "eligibleAt": null
         },
         {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/new-composer",
+          "path": "/Users/dev/Developer/app-b/.worktrees/new-composer",
           "idleDays": 21,
           "mergedInto": null,
           "pullRequest": null,
@@ -134,7 +134,7 @@
           "eligibleAt": null
         },
         {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/fix-search",
+          "path": "/Users/dev/Developer/app-b/.worktrees/fix-search",
           "idleDays": 21,
           "mergedInto": null,
           "pullRequest": null,
@@ -383,7 +383,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/web-login--000000a1b2c3d402",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/web-login",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/web-login",
           "bytes": 30000000,
           "trimBytes": 0,
           "willTrim": false,
@@ -391,8 +391,8 @@
           "detail": null
         },
         {
-          "dir": "/Users/dev/.stim/workspaces/tlon-apps--000000a1b2c3d403",
-          "projectRoot": "/Users/dev/Developer/tlon-apps",
+          "dir": "/Users/dev/.stim/workspaces/app-b--000000a1b2c3d403",
+          "projectRoot": "/Users/dev/Developer/app-b",
           "bytes": 54000000,
           "trimBytes": 38000000,
           "willTrim": true,
@@ -401,7 +401,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d404",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/apps/tlon-mobile",
           "bytes": 54000000,
           "trimBytes": 38000000,
           "willTrim": true,
@@ -437,7 +437,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d408",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile",
           "bytes": 15000000,
           "trimBytes": 0,
           "willTrim": false,
@@ -446,7 +446,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d409",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/chat-perf/apps/tlon-mobile",
           "bytes": 56000000,
           "trimBytes": 40000000,
           "willTrim": true,
@@ -455,7 +455,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40a",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "bytes": 37000000,
           "trimBytes": 0,
           "willTrim": false,
@@ -464,7 +464,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40b",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile",
           "bytes": 26000000,
           "trimBytes": 0,
           "willTrim": false,
@@ -473,7 +473,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40c",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "bytes": 54000000,
           "trimBytes": 38000000,
           "willTrim": true,
@@ -482,7 +482,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40d",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
           "bytes": 48000000,
           "trimBytes": 32000000,
           "willTrim": true,
@@ -500,7 +500,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40f",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/new-composer/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/new-composer/apps/tlon-mobile",
           "bytes": 40000000,
           "trimBytes": 0,
           "willTrim": false,
@@ -509,7 +509,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d410",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/fix-search/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/fix-search/apps/tlon-mobile",
           "bytes": 27000000,
           "trimBytes": 0,
           "willTrim": false,
@@ -593,7 +593,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/web-login--000000a1b2c3d402/recordings",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/web-login",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/web-login",
           "bytes": 45000000,
           "deleteBytes": 0,
           "willDelete": false,
@@ -603,7 +603,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d404/recordings",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/apps/tlon-mobile",
           "bytes": 132000000,
           "deleteBytes": 0,
           "willDelete": false,
@@ -623,7 +623,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d408/recordings",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile",
           "bytes": 215000000,
           "deleteBytes": 0,
           "willDelete": false,
@@ -633,7 +633,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40a/recordings",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "bytes": 391000000,
           "deleteBytes": 0,
           "willDelete": false,
@@ -643,7 +643,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40c/recordings",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "bytes": 177000000,
           "deleteBytes": 0,
           "willDelete": false,
@@ -663,7 +663,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d410/recordings",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/fix-search/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/fix-search/apps/tlon-mobile",
           "bytes": 400000000,
           "deleteBytes": 0,
           "willDelete": false,
@@ -733,7 +733,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/web-login--000000a1b2c3d402",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/web-login",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/web-login",
           "bytes": 1700000000,
           "idleDays": 1,
           "willClear": false,
@@ -741,8 +741,8 @@
           "detail": "used 1 days ago"
         },
         {
-          "dir": "/Users/dev/.stim/workspaces/tlon-apps--000000a1b2c3d403",
-          "projectRoot": "/Users/dev/Developer/tlon-apps",
+          "dir": "/Users/dev/.stim/workspaces/app-b--000000a1b2c3d403",
+          "projectRoot": "/Users/dev/Developer/app-b",
           "bytes": 1700000000,
           "idleDays": 1,
           "willClear": false,
@@ -751,7 +751,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d404",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/apps/tlon-mobile",
           "bytes": 9100000000,
           "idleDays": 0,
           "willClear": false,
@@ -787,7 +787,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d408",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile",
           "bytes": 3300000000,
           "idleDays": 9,
           "willClear": true,
@@ -796,7 +796,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d409",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/chat-perf/apps/tlon-mobile",
           "bytes": 1600000000,
           "idleDays": 21,
           "willClear": true,
@@ -805,7 +805,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40a",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "bytes": 5900000000,
           "idleDays": 0,
           "willClear": false,
@@ -814,7 +814,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40b",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile",
           "bytes": 3800000000,
           "idleDays": 3,
           "willClear": true,
@@ -823,7 +823,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40c",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "bytes": 3000000000,
           "idleDays": 0,
           "willClear": false,
@@ -832,7 +832,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40d",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
           "bytes": 7500000000,
           "idleDays": 0,
           "willClear": false,
@@ -850,7 +850,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d40f",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/new-composer/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/new-composer/apps/tlon-mobile",
           "bytes": 9200000000,
           "idleDays": 21,
           "willClear": true,
@@ -859,7 +859,7 @@
         },
         {
           "dir": "/Users/dev/.stim/workspaces/tlon-mobile--000000a1b2c3d410",
-          "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/fix-search/apps/tlon-mobile",
+          "projectRoot": "/Users/dev/Developer/app-b/.worktrees/fix-search/apps/tlon-mobile",
           "bytes": 9200000000,
           "idleDays": 21,
           "willClear": true,
@@ -1156,7 +1156,7 @@
           "bytes": 4900000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1170,7 +1170,7 @@
           "bytes": null,
           "directory": "/Users/dev/.android/avd/stim-ios27-uiscene-tlon-mobile.avd",
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1184,7 +1184,7 @@
           "bytes": null,
           "directory": "/Users/dev/.android/avd/stim-wide-insets-tlon-mobile.avd",
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1198,7 +1198,7 @@
           "bytes": 2300000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "slot": "duo"
         },
         {
@@ -1212,7 +1212,7 @@
           "bytes": 1600000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "slot": "iphone"
         },
         {
@@ -1226,7 +1226,7 @@
           "bytes": 5100000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1240,7 +1240,7 @@
           "bytes": null,
           "directory": "/Users/dev/.android/avd/stim-ipad-support-tlon-mobile.avd",
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1254,7 +1254,7 @@
           "bytes": 6500000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile",
           "slot": "ipad"
         },
         {
@@ -1268,7 +1268,7 @@
           "bytes": 5200000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1282,7 +1282,7 @@
           "bytes": null,
           "directory": "/Users/dev/.android/avd/stim-wide-split-layout-tlon-mobile.avd",
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1296,7 +1296,7 @@
           "bytes": 2900000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "slot": "ipad"
         },
         {
@@ -1310,7 +1310,7 @@
           "bytes": 6500000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "slot": "duo"
         },
         {
@@ -1324,7 +1324,7 @@
           "bytes": 4700000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
           "slot": "mini"
         },
         {
@@ -1338,7 +1338,7 @@
           "bytes": 5800000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1352,7 +1352,7 @@
           "bytes": null,
           "directory": "/Users/dev/.android/avd/stim-chat-perf-demo-tlon-mobile.avd",
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
           "slot": "default"
         },
         {
@@ -1366,7 +1366,7 @@
           "bytes": 3800000000,
           "directory": null,
           "owner": "workspace",
-          "project": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+          "project": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
           "slot": "ios18"
         },
         {
@@ -1779,7 +1779,7 @@
         "fellBack": 1
       },
       "machines": {
-        "janics-mac-mini:7869": {
+        "mini-a:7869": {
           "today": {
             "offloaded": 2,
             "offloadedMs": 369000,
@@ -1813,7 +1813,7 @@
       "placements": [
         {
           "at": "2026-09-25T04:19:09.000Z",
-          "project": "/Users/janic/Developer/stim/apps/mobile",
+          "project": "/Users/me/Developer/stim/apps/mobile",
           "platform": "ios",
           "decision": "here",
           "reason": "load 0.6/core, 1 of 3 build slots busy here",
@@ -1822,17 +1822,17 @@
         },
         {
           "at": "2026-09-25T03:45:09.000Z",
-          "project": "/Users/janic/Developer/acme-app",
+          "project": "/Users/me/Developer/acme-app",
           "platform": "android",
           "decision": "offloaded",
-          "machine": "janics-mac-mini:7869",
+          "machine": "mini-a:7869",
           "reason": "this machine is busy: 3 of 3 build slots busy (load 2.4/core, 3 of 3 build slots busy); load 0.4/core, 0 builds there",
           "buildMs": 171000,
           "localEstimateMs": 262000
         },
         {
           "at": "2026-09-25T03:28:09.000Z",
-          "project": "/Users/janic/Developer/acme-app",
+          "project": "/Users/me/Developer/acme-app",
           "platform": "ios",
           "decision": "fell-back",
           "machine": "old-mini",
@@ -1840,10 +1840,10 @@
         },
         {
           "at": "2026-09-25T03:13:09.000Z",
-          "project": "/Users/janic/Developer/stim/apps/mobile",
+          "project": "/Users/me/Developer/stim/apps/mobile",
           "platform": "ios",
           "decision": "offloaded",
-          "machine": "janics-mac-mini:7869",
+          "machine": "mini-a:7869",
           "reason": "this machine is busy: load 2.1/core over 2; load 0.3/core, 0 builds there",
           "buildMs": 198000,
           "localEstimateMs": 241000
@@ -1853,9 +1853,9 @@
   },
   "buildMachines": [
     {
-      "machine": "janics-mac-mini:7869",
+      "machine": "mini-a:7869",
       "state": "approved",
-      "dnsName": "janics-mac-mini.tail0000.ts.net",
+      "dnsName": "mini-a.tail0000.ts.net",
       "deviceId": "fff01a8e",
       "requestedAt": "2026-09-24T23:34:58.162Z",
       "offloadable": true,

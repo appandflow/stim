@@ -1838,7 +1838,7 @@ RULES
   Plain \`stim status\` prints the same as one line per workspace:
 
     build: ios compile, 1m10s elapsed -- about 3 min left (median of 4 cold runs)
-    build: ios compile on janics-mac-mini (build, 2m10s), 3m05s elapsed
+    build: ios compile on mini-a (build, 2m10s), 3m05s elapsed
     build: ios launch (bundling JS 45%, 12s), 58s elapsed
 
   The machine keeps every native build run, not only the latest, in

@@ -52,7 +52,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/web-login",
+        "path": "/Users/dev/Developer/app-b/.worktrees/web-login",
         "live": false,
         "phase": "idle",
         "phaseSince": null,
@@ -75,7 +75,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps",
+        "path": "/Users/dev/Developer/app-b",
         "live": false,
         "phase": "idle",
         "phaseSince": null,
@@ -98,7 +98,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/apps/tlon-mobile",
         "live": false,
         "phase": "idle",
         "phaseSince": null,
@@ -740,7 +740,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile",
         "live": false,
         "phase": "idle",
         "phaseSince": null,
@@ -776,9 +776,9 @@
         },
         "logs": null,
         "worktree": {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene",
+          "path": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene",
           "branch": "janic/ios27-uiscene",
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "git": {
             "changed": 0,
             "untracked": 0,
@@ -805,7 +805,7 @@
             "severity": "error",
             "message": "supervisor pid 48213 could not be verified: workspace state and registry process identities disagree",
             "remedy": "stim guide errors teardown",
-            "workspace": "/Users/dev/Developer/tlon-apps/.worktrees/ios27-uiscene/apps/tlon-mobile"
+            "workspace": "/Users/dev/Developer/app-b/.worktrees/ios27-uiscene/apps/tlon-mobile"
           }
         ],
         "stage": {
@@ -816,7 +816,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/chat-perf/apps/tlon-mobile",
         "live": false,
         "phase": "idle",
         "phaseSince": null,
@@ -842,7 +842,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
         "live": true,
         "phase": "live",
         "phaseSince": null,
@@ -902,9 +902,9 @@
           "errorsSinceMarker": 0
         },
         "worktree": {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets",
+          "path": "/Users/dev/Developer/app-b/.worktrees/wide-insets",
           "branch": "janic/wide-insets",
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "git": {
             "changed": 3,
             "untracked": 1,
@@ -975,7 +975,7 @@
             "severity": "warning",
             "message": "owned AVD stim-wide-insets-tlon-mobile is not detected by adb",
             "remedy": "stim android",
-            "workspace": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile"
+            "workspace": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile"
           }
         ],
         "stage": {
@@ -986,7 +986,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/ipad-support/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/ipad-support/apps/tlon-mobile",
         "live": false,
         "phase": "idle",
         "phaseSince": null,
@@ -1042,7 +1042,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile",
         "live": true,
         "phase": "live",
         "phaseSince": null,
@@ -1124,9 +1124,9 @@
           "errorsSinceMarker": 1
         },
         "worktree": {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout",
+          "path": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout",
           "branch": "janic/wide-split-layout",
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "git": {
             "changed": 0,
             "untracked": 0,
@@ -1154,7 +1154,7 @@
             "severity": "warning",
             "message": "owned AVD stim-wide-split-layout-tlon-mobile is not detected by adb",
             "remedy": "stim android",
-            "workspace": "/Users/dev/Developer/tlon-apps/.worktrees/wide-split-layout/apps/tlon-mobile"
+            "workspace": "/Users/dev/Developer/app-b/.worktrees/wide-split-layout/apps/tlon-mobile"
           }
         ],
         "web": {
@@ -1187,7 +1187,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
         "live": true,
         "phase": "live",
         "phaseSince": null,
@@ -1247,9 +1247,9 @@
           "errorsSinceMarker": 0
         },
         "worktree": {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo",
+          "path": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo",
           "branch": "vince/polish-chatting-experience",
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "git": {
             "changed": 10,
             "untracked": 0,
@@ -1282,7 +1282,7 @@
             "physical": true,
             "connection": "connected",
             "lease": {
-              "holder": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+              "holder": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
               "kind": "declared",
               "grantedAt": "2026-09-25T04:20:00.000Z",
               "expiresAt": "2026-09-25T04:43:00.000Z"
@@ -1298,7 +1298,7 @@
             "physical": true,
             "connection": "disconnected",
             "lease": {
-              "holder": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+              "holder": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
               "kind": "declared",
               "grantedAt": "2026-09-25T04:20:00.000Z",
               "expiresAt": "2026-09-25T04:43:00.000Z"
@@ -1446,7 +1446,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/new-composer/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/new-composer/apps/tlon-mobile",
         "live": false,
         "phase": "warming",
         "phaseSince": "2026-09-25T04:22:41.000Z",
@@ -1459,9 +1459,9 @@
         "supervisor": null,
         "logs": null,
         "worktree": {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/new-composer",
+          "path": "/Users/dev/Developer/app-b/.worktrees/new-composer",
           "branch": "janic/new-composer",
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "git": {
             "changed": 0,
             "untracked": 0,
@@ -1490,7 +1490,7 @@
         }
       },
       {
-        "path": "/Users/dev/Developer/tlon-apps/.worktrees/fix-search/apps/tlon-mobile",
+        "path": "/Users/dev/Developer/app-b/.worktrees/fix-search/apps/tlon-mobile",
         "live": false,
         "phase": "ready",
         "phaseSince": "2026-09-25T04:15:02.000Z",
@@ -1502,9 +1502,9 @@
         "supervisor": null,
         "logs": null,
         "worktree": {
-          "path": "/Users/dev/Developer/tlon-apps/.worktrees/fix-search",
+          "path": "/Users/dev/Developer/app-b/.worktrees/fix-search",
           "branch": "janic/fix-search",
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "git": {
             "changed": 0,
             "untracked": 0,
@@ -2387,7 +2387,7 @@
             "rekeyedBy": []
           },
           "placement": {
-            "host": "janics-mac-mini:7869",
+            "host": "mini-a:7869",
             "phase": "pods",
             "startedAt": "2026-09-25T04:21:52.012Z",
             "phaseStartedAt": "2026-09-25T04:22:13.012Z"
@@ -2706,7 +2706,7 @@
               },
               "rekeyedBy": []
             },
-            "offloadedTo": "janics-mac-mini:7869"
+            "offloadedTo": "mini-a:7869"
           },
           "android": {
             "platform": "android",
@@ -2747,7 +2747,7 @@
                 },
                 "rekeyedBy": []
               },
-              "offloadedTo": "janics-mac-mini:7869",
+              "offloadedTo": "mini-a:7869",
               "result": "succeeded",
               "slot": "default",
               "configuration": "Debug",
@@ -3043,7 +3043,7 @@
               },
               "rekeyedBy": []
             },
-            "offloadFallback": "janics-mac-mini:7869: busy (load at or above 2/core; load 8.2/core, 2 builds)"
+            "offloadFallback": "mini-a:7869: busy (load at or above 2/core; load 8.2/core, 2 builds)"
           },
           "android": {
             "platform": "android",
@@ -3084,7 +3084,7 @@
                 },
                 "rekeyedBy": []
               },
-              "offloadFallback": "janics-mac-mini:7869: busy (load at or above 2/core; load 8.2/core, 2 builds)",
+              "offloadFallback": "mini-a:7869: busy (load at or above 2/core; load 8.2/core, 2 builds)",
               "result": "succeeded",
               "slot": "default",
               "configuration": "Debug",
@@ -3124,7 +3124,7 @@
                 },
                 "rekeyedBy": []
               },
-              "offloadedTo": "janics-mac-mini:7869",
+              "offloadedTo": "mini-a:7869",
               "result": "succeeded",
               "slot": "default",
               "configuration": "Debug",
@@ -4258,7 +4258,7 @@
             "durationMs": 27000
           },
           "host": {
-            "machine": "janics-mac-mini:7443",
+            "machine": "mini-a:7443",
             "session": "0b6c1f3e-7a42-4d19-8c65-2f9e4a1b7d30",
             "appSlot": 1,
             "appAttempt": "attempt-1",
@@ -4590,7 +4590,7 @@
         "platform": "ios",
         "id": "00008101-000A10913C89001E",
         "deviceName": "Old iPhone",
-        "holder": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+        "holder": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
         "grantedAt": "2026-09-25T04:20:00.000Z",
         "expiresAt": "2026-09-25T04:43:00.000Z",
         "mine": false,
@@ -4603,7 +4603,7 @@
         "platform": "android",
         "id": "R5CT20ABCDE",
         "deviceName": "Pixel 9",
-        "holder": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+        "holder": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
         "grantedAt": "2026-09-25T04:20:00.000Z",
         "expiresAt": "2026-09-25T04:43:00.000Z",
         "mine": false,
@@ -4961,12 +4961,12 @@
       },
       {
         "version": 1,
-        "id": "tlon-apps--archive-2",
-        "projectRoot": "/Users/dev/Developer/tlon-apps/.worktrees/login",
-        "project": "tlon-apps",
+        "id": "app-b--archive-2",
+        "projectRoot": "/Users/dev/Developer/app-b/.worktrees/login",
+        "project": "app-b",
         "workspace": "login",
         "worktree": {
-          "repository": "/Users/dev/Developer/tlon-apps",
+          "repository": "/Users/dev/Developer/app-b",
           "branch": "fix/login",
           "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "subject": "Fix login errors",
@@ -5000,7 +5000,7 @@
             "tool": "codex",
             "sessionId": "archive-agent-2",
             "title": "Fix login errors",
-            "cwd": "/Users/dev/Developer/tlon-apps/.worktrees/login",
+            "cwd": "/Users/dev/Developer/app-b/.worktrees/login",
             "startedAt": "2026-09-24T14:23:09.012Z",
             "endedAt": "2026-09-24T14:23:09.012Z"
           }
@@ -5084,7 +5084,7 @@
     }
   },
   "edits": [
-    "environments[path*=a4-multi-device].macos: added by hand in the MacosAppState shape stim status --json reports for `stim macos --remote janics-mac-mini`, with a hosted placement and a running app; the capture predates hosted macOS apps",
+    "environments[path*=a4-multi-device].macos: added by hand in the MacosAppState shape stim status --json reports for `stim macos --remote mini-a`, with a hosted placement and a running app; the capture predates hosted macOS apps",
     "environments[path*=1123-mobile-app].remoteDevices: added by hand in the RemoteDeviceState shape; the capture machine had no EAS session",
     "environments[path*=chat-perf-demo].android: added by hand, so one workspace runs both platforms and reload needs a platform",
     "environments[path*=react-native-reserved-regions].lastBuilds and environments[path*=wide-insets].lastBuilds: added by hand in the LastBuild shape; the capture predates the field; the reserved-regions Android missReason follows the shape of a real miss recorded by stim ios after adding expo-clipboard",
@@ -5096,7 +5096,7 @@
     "environments[path*=chat-perf-demo].physicalDevices and deviceLeases: added by hand in the PhysicalDeviceState shape, a connected iPhone leased in the default slot and a disconnected Android phone in the pixel slot; the capture machine leased no physical device",
     "environments[path*=a4-ready]: added by hand in the shape stim status --json reports for a worktree stim worktree warm prepared that never built or ran, with an open pull request whose checks all pass",
     "environments[path*=a4-running].agents and environments[path*=1123-mobile-app].agents: added by hand in the AgentSession shape; the capture predates the field. The a4-running session carries a webUrl as a Remote Control session does",
-    "environments[path*=a4-offloading], [path*=a4-offloaded] and [path*=a4-offload-fallback]: added by hand from a4-building and a4-running in the shapes #1876 added (the pods build also carries outcomeKnown and missProvisional, as #2180 added): an iOS build offloaded to janics-mac-mini:7869 in its pods step (build.placement), a last build that machine compiled (offloadedTo), and a local build after the machine was busy (offloadFallback)",
+    "environments[path*=a4-offloading], [path*=a4-offloaded] and [path*=a4-offload-fallback]: added by hand from a4-building and a4-running in the shapes #1876 added (the pods build also carries outcomeKnown and missProvisional, as #2180 added): an iOS build offloaded to mini-a:7869 in its pods step (build.placement), a last build that machine compiled (offloadedTo), and a local build after the machine was busy (offloadFallback)",
     "environments[path*=a4-running].endedAgents and environments[path*=a4-ready].endedAgents: added by hand in the EndedAgentSession shape; the capture predates the field. a4-running has a running and an ended session; a4-ready has only ended ones, a Claude Code session with a webUrl and a Codex thread without one",
     "environments[path*=a4-running|a4-multi-device]/apps/desktop: added by hand with a running MacosAppState and the same worktree as apps/mobile, to exercise the unified worktree page",
     "unprovisionedWorktrees[path*=issue-1097].repository, git, pullRequest and gitChip: added by hand in the WorktreeFacts shape with an open pull request, passing checks and commits ahead and behind",

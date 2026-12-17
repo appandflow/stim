@@ -24,7 +24,7 @@ const HOME_SKIPPED = new Set(
 /**
  * Dot-folders directly in the home folder that hold many files and no projects: tool homes, package and build caches,
  * runtimes, editor state and other tools' own state. Counted on one machine (entries to depth four): .gradle 67k,
- * .agent-device 45k, .member-app-metro-cache 25k, .dartwords-metro-cache 17k, .npm 16k, .bun 16k, .rvm 15k, .yarn 15k,
+ * .agent-device 45k, .member-app-metro-cache 25k, .app-a-metro-cache 17k, .npm 16k, .bun 16k, .rvm 15k, .yarn 15k,
  * .android 7k, .vscode 6k, .cursor 5k, .claude 3k, .cache 2k, .ivy2 2k, .cargo 2k. `.volta`, `.asdf`, `.mise`, `.fnm`, `.pyenv`, `.rbenv`, `.sdkman`, `.deno`, `.pub-cache` and `.fvm` are
  * version managers and package caches whose installs hold thousands of files and no checkouts of the user's. Every other home dot-folder is entered, such as `.exact`, except those starting with `.stim`: the
  * Stim home and every other Stim state folder (`.stim-agent`, `.stim-release`, `.stim-npm`) hold no checkouts the user owns,

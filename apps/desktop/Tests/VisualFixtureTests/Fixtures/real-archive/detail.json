@@ -69,9 +69,9 @@
           "baseline": null,
           "rekeyedBy": []
         },
-        "buildMachine": "janics-mac-mini",
-        "builtOn": "janics-mac-mini",
-        "offloadedTo": "janics-mac-mini",
+        "buildMachine": "mini-a",
+        "builtOn": "mini-a",
+        "offloadedTo": "mini-a",
         "result": "succeeded",
         "slot": "default",
         "phases": {
@@ -172,9 +172,9 @@
           "baseline": null,
           "rekeyedBy": []
         },
-        "buildMachine": "janics-mac-mini",
-        "builtOn": "janics-mac-mini",
-        "offloadedTo": "janics-mac-mini",
+        "buildMachine": "mini-a",
+        "builtOn": "mini-a",
+        "offloadedTo": "mini-a",
         "result": "succeeded",
         "slot": "default",
         "phases": {

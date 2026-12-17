@@ -392,7 +392,7 @@ in the worker's private Stim home. Physical builds stay local.
 
 Native Xcode apps can install on an already approved hosting Mac with
 process-mode support:
-  stim ios --scheme MyApp --configuration Debug --remote janics-mac-mini --json
+  stim ios --scheme MyApp --configuration Debug --remote mini-a --json
 
 --remote auto skips incompatible hosts, but an existing session stays on its
 recorded host until stim stop. Debug, Release and custom configurations use the
@@ -793,9 +793,9 @@ README for result types, cancellation, cache policy, and coordination findings.`
 
 If Stim is not installed globally, replace stim with npx stim.
 
-  stim remote add janics-mac-mini
+  stim remote add mini-a
   stim remote list
-  stim android --remote janics-mac-mini --device-profile pixel_7
+  stim android --remote mini-a --device-profile pixel_7
   stim status --json
   stim reload android
   stim stop
@@ -930,10 +930,10 @@ remain readable after stop.`,
 
 If Stim is not installed globally, replace stim with npx stim.
 
-  stim remote add janics-mac-mini
+  stim remote add mini-a
   # A person there runs the stim setup command it printed.
   stim remote list
-  stim ios --remote janics-mac-mini --device-type "iPhone 17 Pro" --runtime "iOS 27.0"
+  stim ios --remote mini-a --device-type "iPhone 17 Pro" --runtime "iOS 27.0"
   stim status --json
   stim reload ios
   stim stop
