@@ -37,6 +37,46 @@ are the exception the maintainer accepted: "I think new rule should just be
 anything gitignored outside the main checkout is diposable state", 2026-11-28
 ([#6643 comment](https://github.com/appandflow/stim/issues/6643#issuecomment-7245188583)).
 
+## Build outputs outside the fixed names
+
+Besides the fixed names (`android/app/build`, `android/build`,
+`android/.gradle`, `.build`) and the discovered Android `.cxx`, `.dd` and Cargo
+`target/`, these count as build output of an app root (a workspace, a checkout,
+and each folder directly in its `apps` and `packages`). They go under the
+checks above and the same idle rules, in-use holds and ladder rungs as the
+other build outputs:
+
+- the `build` and `.cxx` of a Gradle module: a folder directly in the root or
+  in its `android/` that holds `build.gradle` or `build.gradle.kts`, such as
+  React Native's `ReactAndroid`;
+- in the `build` folder beside an `.xcodeproj` or `.xcworkspace`, at the root or
+  in `ios/`: a folder laid out as DerivedData, and, when `build` itself is laid
+  out as DerivedData, only the entries xcodebuild writes there (`Build`,
+  `Index.noindex`, `ModuleCache.noindex`, `CompilationCache.noindex`,
+  `SDKExplicitPrecompiledModules`). The `build` folder itself stays: `pod
+install` writes React Native's codegen output and podspec facades there, and
+  only `pod install` recreates them (#4440);
+- a Next.js `.next`, whole, beside a `next.config.*` or a `package.json` that
+  declares `next`, at the root or in a folder directly in it. Like a SwiftPM
+  `.build` and a Cargo `target/`, it stays while a process runs from or works
+  in its app: `next dev` and `next start` run outside Stim and keep writing it.
+
+Being dirty or unpushed adds no rule here (Never deleted).
+
+Reason: a disk audit (#7437) found gitignored output that no report listed: a
+React Native checkout's `ReactAndroid/.cxx` (6.8 GB) and `ReactAndroid/build`
+(3.4 GB), 2.1 GB of DerivedData in `rn-tester/build/derived`, an example app's
+`ios/build` (1.6 GB, 1.5 GB of it in the xcodebuild entries above), and several
+GB of `.next` in each checkout of one Next.js app. `.next` goes whole because
+Next 16's `next dev` writes most of it outside `.next/cache` (3.0 GB in
+`.next/dev` against 257 MB in `.next/cache` in one checkout).
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17
+([#7460](https://github.com/appandflow/stim/issues/7460)). Which layouts count,
+`.next` whole and the xcodebuild entry list were chosen by the pull request for
+#7460, not the maintainer.
+
 ## Rescue copies
 
 Two things in folders cleanup deletes cannot come back by rebuilding or
@@ -229,12 +269,13 @@ Maintainer decision: "use your recs for rest and git it merged", 2026-11-28
 
 ## Links
 
-- Issues: #5492, #5512, #5520, #5581, #6638, #6645. Pull requests: #5514, #5519, #5526, #5615.
+- Issues: #5492, #5512, #5520, #5581, #6638, #6645, #7437, #7460. Pull requests: #5514, #5519, #5526, #5615.
 - Code: `packages/stim-cli/src/stimd/passes/runtimes.ts` (`planRuntimes`),
   `packages/stim-cli/src/stimd/passes/unowned.ts` (`machineCleanupRefusal`),
   `packages/stim-cli/src/commands/worktree.ts` (`provenPodChurn`),
   `packages/stim-cli/src/workspace/hidden-edits.ts`,
   `packages/stim-cli/src/workspace/rescue.ts`,
+  `packages/stim-cli/src/workspace/regenerable-dirs.ts`,
   `packages/stim-cli/src/workspace/pull-request.ts` (`selectCommitPullRequestAsync`).
 
 ## Kept worktrees are listed, never acted on

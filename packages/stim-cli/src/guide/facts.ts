@@ -1055,9 +1055,11 @@ RULES
                               dependency directories automatic maintenance
                               clears (android/app/build, android/build,
                               android/.gradle, .build, android/.cxx,
-                              android/<module>/.cxx, a .dd laid out as
-                              DerivedData, an Exact app's target/,
-                              node_modules,
+                              android/<module>/.cxx, a Gradle module's
+                              build/ and .cxx, a .dd laid out as
+                              DerivedData, DerivedData in an Xcode
+                              project's build/, a Next.js .next, an Exact
+                              app's target/, node_modules,
                               ios/Pods, at the root, a
                               project root, or apps/* and packages/* for
                               build directories) and a root .pnpm-store,
@@ -1199,7 +1201,9 @@ RULES
                               lists the project's android/app/build,
                               android/build,
                               android/.gradle, .build, android/.cxx,
-                              android/<module>/.cxx, .dd and an Exact
+                              android/<module>/.cxx, a Gradle module's
+                              build/ and .cxx, .dd, DerivedData in an Xcode
+                              project's build/, a Next.js .next and an Exact
                               app's target/ that a run
                               clears with them, every file in them
                               ignored by git and none tracked, and

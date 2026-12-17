@@ -299,11 +299,12 @@ end the job with \`stim stop\`.
   collectors. Only under disk pressure does it delete the workspace's
   regenerable build outputs on a short volume (its derived-data and other workspace build directories, the in-tree
   android/app/build, android/build, android/.gradle, .build, the CMake
-  directories android/.cxx and android/<module>/.cxx, a .dd directory
+  directories android/.cxx and android/<module>/.cxx, a Gradle module's build/
+  and .cxx, a .dd directory
   laid out as Xcode DerivedData (a Build/ directory beside ModuleCache.noindex
-  or Logs/), and an Exact app's Cargo target/ that git ignores, and the Metro store unless another running dev
+  or Logs/), DerivedData in an Xcode project's build/, a Next.js .next, and an Exact app's Cargo target/ that git ignores, and the Metro store unless another running dev
   server shares it); otherwise they stay until idle.dormantDays or their cap.
-  ios/build stays: pod install writes generated sources
+  ios/build itself stays: pod install writes generated sources
   there. Xcode output under any other name stays too; gc reports it. Activity is
   the newest of a Stim command in the workspace (start, ios, android, reload,
   revive, logs, worktree warm) or the end of its native run; a Metro bundle,

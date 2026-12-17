@@ -491,11 +491,14 @@ export async function collectArtifactsAsync(
           signal.throwIfAborted();
         }
       }
+    const seen = new Set<string>();
     for (const base of bases)
       for (const path of selected === undefined
         ? await artifactPathsAsync(base, kind)
         : ARTIFACT_DIRS.dependencies.map((dir) => join(base, dir)).filter((target) => selected.includes(target))) {
         signal.throwIfAborted();
+        if (seen.has(path)) continue;
+        seen.add(path);
         try {
           await pathStat(path);
         } catch (error) {
@@ -577,8 +580,11 @@ export function collectArtifacts(
     if (kind === 'dependencies' && !worktree.linked) continue;
     const root = canonicalPath(worktree.path);
     const protectedHere = options.protectedRoot === root || options.protectedRoot.startsWith(`${root}${sep}`);
+    const seen = new Set<string>();
     for (const base of appRoots(worktree, kind))
       for (const path of artifactPaths(base, kind)) {
+        if (seen.has(path)) continue;
+        seen.add(path);
         try {
           statSync(path);
         } catch {

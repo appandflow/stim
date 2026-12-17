@@ -1924,8 +1924,11 @@ WORKSPACE BUILD OUTPUTS
   cache-provider/, js-swap-tmp/, macos/build, the staged macos/<Product>.app and macos/staging-*
   leftovers. The project's own android/app/build, android/build,
   android/.gradle, .build, the CMake directories android/.cxx and
-  android/<module>/.cxx, a .dd directory laid out as Xcode DerivedData
-  (a Build/ directory beside ModuleCache.noindex or Logs/), and an Exact
+  android/<module>/.cxx, the build/ and .cxx of a Gradle module (a folder
+  with build.gradle[.kts]) in the app or its android/, a .dd directory laid
+  out as Xcode DerivedData (a Build/ directory beside ModuleCache.noindex or
+  Logs/), DerivedData in the build/ beside an Xcode project (root or ios/),
+  a Next.js .next (kept while a process works in its app), and an Exact
   app's Cargo target/ (beside its exact.mjs; or any target/ directly in the checkout with Cargo's CACHEDIR.TAG; kept while
   another process, such as a shell or an exact.mjs command, runs from or
   works in the app, and on Windows, where processes cannot be listed) count
@@ -1933,9 +1936,9 @@ WORKSPACE BUILD OUTPUTS
   when git ignores every file in the directory and tracks none; one that
   fails that check, or is not in a
   git checkout, stays, and \`gc\` prints why when the check fails
-  between the report and the deletion. ios/build stays: React Native's pod
-  install writes podspec facades and codegen output there that only pod
-  install recreates. \`gc --dry-run\` reports them as one
+  between the report and the deletion. ios/build itself stays, only the
+  entries xcodebuild writes in it go: React Native's pod install writes
+  podspec facades and codegen output there that only pod install recreates. \`gc --dry-run\` reports them as one
   detected cache, "Workspace build outputs", with a per-workspace size, last
   use and verdict. An acting \`gc\` clears them once the outputs of all
   workspaces together pass maintenance.workspaceOutputsMaxGb, until they are
