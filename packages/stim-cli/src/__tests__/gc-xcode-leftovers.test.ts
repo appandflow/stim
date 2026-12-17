@@ -8,6 +8,16 @@ import { testContext } from './_context.ts';
 
 const DAY_MS = 86_400_000;
 const NOW = Date.now();
+const TOOLCHAIN = '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin';
+const XCODE_OPEN = [
+  '30 /Applications/Xcode.app/Contents/MacOS/Xcode',
+  '31 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService',
+  '32 /Applications/Xcode.app/Contents/SharedFrameworks/SourceKit.framework/Versions/A/XPCServices/SourceKitService.xpc/Contents/MacOS/SourceKitService',
+  `33 ${TOOLCHAIN}/swift-frontend -frontend -typecheck -index-file -index-file-path /src/App.swift -index-store-path /x/DerivedData/App/Index.noindex/DataStore`,
+  '34 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -license check',
+  '35 (xcodebuild)',
+  '',
+].join('\n');
 
 let home: string;
 let platform: NodeJS.Platform;
@@ -128,16 +138,28 @@ describe('Xcode DerivedData', () => {
     ).toEqual(gone.toSorted());
   });
 
-  test('nothing goes while an Xcode build runs', async () => {
+  test.each([
+    { name: 'the Xcode app open with no build running does not keep them', build: '', kept: null },
+    {
+      name: 'an xcodebuild run keeps them',
+      build: '42 /usr/bin/xcodebuild -scheme App build\n',
+      kept: expect.stringMatching(/an Xcode process runs/),
+    },
+    {
+      name: 'a build in the Xcode app keeps them',
+      build: `42 ${TOOLCHAIN}/swift-frontend -frontend -c -primary-file /src/App.swift -o /h/Library/Developer/Xcode/DerivedData/App-${'e'.repeat(28)}/Build/Intermediates.noindex/App.o\n`,
+      kept: expect.stringMatching(/an Xcode process runs/),
+    },
+  ])('$name', async ({ build, kept }) => {
     const dir = derivedData(`Gone-${'a'.repeat(28)}`, join(home, 'removed', 'App.xcodeproj'), 4);
-    processes = '42 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -scheme App build\n';
+    processes = `${XCODE_OPEN}${build}`;
 
     const planned = await collectDerivedData({ now: NOW, olderThanDays: 3, operation: operation() });
     const result = await deleteDerivedData({ now: NOW, olderThanDays: 3, operation: operation() });
 
-    expect(planned?.kept).toMatch(/an Xcode process runs/);
-    expect(result.status).toBe('kept');
-    expect(existsSync(dir)).toBe(true);
+    expect(planned?.kept ?? null).toEqual(kept);
+    expect(result.status).toBe(kept ? 'kept' : 'done');
+    expect(existsSync(dir)).toBe(kept !== null);
   });
 
   test.each([
@@ -184,7 +206,7 @@ describe('Xcode DerivedData', () => {
 });
 
 describe('Xcode test clones', () => {
-  test('deletes only shut-down clones unused for olderThanDays, through simctl, while no Xcode build or test runs', async () => {
+  test('deletes only shut-down clones unused for olderThanDays, through simctl, while no Xcode build or test runs, Xcode app open or not', async () => {
     clones = JSON.stringify({
       devices: {
         'com.apple.CoreSimulator.SimRuntime.iOS-27-0': [
@@ -196,8 +218,11 @@ describe('Xcode test clones', () => {
     });
     processes = '42 /usr/bin/xcodebuild test -parallel-testing-enabled YES\n';
     expect((await deleteTestClones({ now: NOW, olderThanDays: 3, operation: operation() })).status).toBe('kept');
+    processes = `${XCODE_OPEN}43 /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/xctest /x/AppTests.xctest\n`;
+    expect((await deleteTestClones({ now: NOW, olderThanDays: 3, operation: operation() })).status).toBe('kept');
+    expect(calls.filter((call) => call.includes('delete'))).toEqual([]);
 
-    processes = '43 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -license check\n44 (xcodebuild)\n';
+    processes = XCODE_OPEN;
     expect(await deleteTestClones({ now: NOW, olderThanDays: 3, operation: operation() })).toMatchObject({
       status: 'done',
       bytes: 1000,

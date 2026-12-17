@@ -66,7 +66,7 @@ const derivedDataUseMarks = (path: string) => [path, join(path, 'info.plist'), j
  * The project folders in Xcode's DerivedData to delete: one whose recorded workspace is gone, unused for
  * `olderThanDays`, and under disk pressure any project folder unused for `pressureIdleDays`. Use is the newest
  * change to the folder, its `info.plist` (Xcode rewrites it when it opens or builds the project) and `Logs/Build`.
- * Nothing goes while any Xcode build, test or app process runs.
+ * Nothing goes while an Xcode build or test runs.
  */
 export async function collectDerivedData({
   now,
@@ -133,7 +133,7 @@ export async function collectDerivedData({
 /**
  * Xcode's parallel-testing clones in simctl's `testing` device set that are shut down and whose `device.plist`
  * (rewritten on every boot and shutdown) is unmodified for `olderThanDays`. Their `data/` folder changes whenever the
- * set is listed, so it says nothing about use. Nothing goes while any Xcode build, test or app process runs.
+ * set is listed, so it says nothing about use. Nothing goes while an Xcode build or test runs.
  */
 export async function collectTestClones({
   now,

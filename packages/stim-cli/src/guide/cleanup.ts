@@ -226,8 +226,8 @@ In on mode a pass runs, cheapest to rebuild first:
      <udid>) shut down and unused for maintenance.olderThanDays, and Xcode
      DerivedData project folders whose workspace is gone, unused that long;
      under disk pressure, every DerivedData project folder unused for
-     idle.dormantDays. Neither while an xcodebuild, Xcode build service or
-     Xcode app process runs.
+     idle.dormantDays. Neither while an Xcode build or test runs; Xcode being
+     open does not count.
   9. the age sweep also prunes what outlived the thing it describes, by the
      rules gc applies: status cache files (disk-usage, pull-request,
      git-merge) of folders and worktrees that are provably gone, process lock
@@ -695,7 +695,7 @@ After updating Stim Host, unregister and register the helper again.`,
   all unpinned), TMPDIR leftovers, old temp folder entries (C: 1 day), worktree
   trash, Xcode test clones and DerivedData (H: any unused for idle.dormantDays)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
-    hours, an Xcode process runs.
+    hours, Xcode builds or tests.
   Every device recording and archived logs, recordings and agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's

@@ -273,11 +273,13 @@ function presentOrStaged(path: string): string[] {
 }
 
 /**
- * A process of Xcode's build system, an Xcode test run, or the Xcode app. Xcode's `git` and `xcrun` shims run
+ * An Xcode build or test in progress: `xcodebuild`, a compiler or linker writing into a DerivedData folder (what an
+ * Xcode.app build runs), or `xctest`. The Xcode app, its build service and SourceKit stay up while a project is open,
+ * and index jobs (`-index-file`) run while nothing builds, so none of them counts. Xcode's `git` and `xcrun` shims run
  * `xcodebuild -license check` on every call, which `ps` lists as `(xcodebuild)` while it exits; neither counts.
  */
 export const XCODE_RUNNING: RegExp =
-  /(?<!\()xcodebuild(?! -license check)|XCBBuildService|SWBBuildService|swift-frontend|Contents\/MacOS\/Xcode(\s|$)/;
+  /^(?!.*\s-index-file(?:\s|$)).*(?:(?<!\()xcodebuild(?! -license check)|(?:^|\/)(?:swift-frontend|clang(?:\+\+)?|ld)\s.*\/DerivedData\/|(?:^|\/)xctest(?:\s|$))/;
 
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
 function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): ToolCache[] {
