@@ -581,19 +581,18 @@ keep their numbers, and 5 and 7 are not reused.
 When both linked tiers leave a volume critical, rung 10 takes the same trees
 of source (main) checkouts, registered or discovered, as its last tier: idle
 for the pressure idle threshold and above `disk.criticalDependencyMinGb` by a
-private size measured since the last clone from them (the recorded clone-group
-stamp still matches), one checkout at a time, the checkout with the largest
-tree first, while the volume stays critical. It selects and deletes through
-the `idle.sourceDormantDays` path (The main checkout goes last): the full idle
-evidence of the checkout and of every workspace in it, a `stim worktree warm`
-that copied from it within the threshold or is copying from it now, the
-same-path link check, and the warm claim held exclusively during deletion.
-`idle.sourceDormantDays` 0 turns this tier off, and `idle.dormantDays` 0 turns
-off the whole rung. `maintenance.cleanAutoDiscoveredDependencies` still keeps
-the trees of auto-found checkouts (LLP 0004). Its dependency inventory reads
-only main checkout trees whose cached private size already exceeds the
-minimum, after listing the worktrees and discovered checkouts as the linked
-tiers do.
+private size whose recorded clone-group stamp still matches, one checkout at a
+time, the checkout with the largest tree first, while the volume stays
+critical. It selects and deletes through the `idle.sourceDormantDays` path
+(The main checkout goes last): the full idle evidence of the checkout and of
+every workspace in it, a `stim worktree warm` that copied from it within the
+threshold or is copying from it now, the same-path link check, and the warm
+claim held exclusively during deletion. `idle.sourceDormantDays` 0 turns this
+tier off, and `idle.dormantDays` 0 turns off the whole rung.
+`maintenance.cleanAutoDiscoveredDependencies` still keeps the trees of
+auto-found checkouts (LLP 0004). Its dependency inventory reads only main
+checkout trees whose cached private size already exceeds the minimum, after
+listing the worktrees and discovered checkouts as the linked tiers do.
 
 Chosen by the coordinator of #7458, not the maintainer, after the maintainer
 asked on 2026-12-17: "Also I wonder if we should clean regenerable stuff from
@@ -1517,9 +1516,13 @@ add` or a warm clones from it. The ordinary dormant stage uses that private
 size for up to 6 hours, which mattered little while a main checkout needed 7
 idle days. Rung 10's main checkout tier acts after 2 idle minutes, when such a
 clone is likely, so it uses a private size only while the recorded stamp still
-matches, whatever the measurement's age. Rung 10 also requires private bytes
-for eligibility and counts the volume's gain after deletion. The day bounds
-clones made outside Stim that no member records.
+matches, whatever the measurement's age. A sibling removed since the
+measurement, including by rung 10's linked tiers in the same pass, also
+changes the stamp, so that tree waits until the daemon walks it again once the
+measurement is 6 hours old. Its size then reads too small, not too large, but
+the stamp cannot tell a removal from a clone, so the tier keeps it. Rung 10
+also requires private bytes for eligibility and counts the volume's gain after
+deletion. The day bounds clones made outside Stim that no member records.
 
 Maintainer decision: "can we avoid remesuring when we know smt didnt change
 tho?", 2026-11-25 (#6378).
