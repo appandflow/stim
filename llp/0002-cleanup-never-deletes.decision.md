@@ -185,10 +185,10 @@ no longer installed are owned by root, so Stim reports them with the command a
 person runs.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
-disk space that should be reclaimable", 2026-12-17, on #7437, which proposed
-the pressure rule. The quote approves the work, not the rule: the high level
-as its threshold and the report-only handling were chosen by the implementer
-of #7445.
+disk space that should be reclaimable", 2026-12-17, on #7445. The tracking
+issue #7437 proposed the pressure rule. The quote approves the work, not the
+rule: the high level as its threshold and the report-only handling were chosen
+by the implementer of #7445.
 
 ## Fail closed
 

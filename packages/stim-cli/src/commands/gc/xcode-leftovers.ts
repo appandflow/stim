@@ -12,7 +12,7 @@ import { parseSimctlList } from '../../devices/ios.ts';
 import { deleteXcodeTestClone } from '../../devices/teardown.ts';
 import { orphanedDerivedData } from '../../devices/machine-cache-usage.ts';
 import { machineCleanupRefusal, XCODE_RUNNING } from '../../stimd/passes/unowned.ts';
-import { readRunningProcessesAsync } from '../../workspace/running-from.ts';
+import { readCommandLinesAsync } from '../../workspace/running-from.ts';
 
 const DAY_MS = 86_400_000;
 const SIZE_TIMEOUT_MS = 60_000;
@@ -26,6 +26,8 @@ interface XcodeLeftover {
   target: string;
   path: string;
   bytes: number;
+  /** The newest change to its use marks when planned, or null for a folder an unfinished deletion left aside. */
+  used: number | null;
 }
 
 export interface XcodeLeftovers {
@@ -38,9 +40,9 @@ export interface XcodeLeftovers {
 }
 
 async function xcodeBusy(signal?: AbortSignal): Promise<string | null> {
-  const running = await readRunningProcessesAsync(signal);
-  if (!running) return 'the running processes cannot be listed';
-  const busy = running.commands.find(({ pid, line }) => pid !== process.pid && XCODE_RUNNING.test(line));
+  const commands = await readCommandLinesAsync(signal);
+  if (!commands) return 'the running processes cannot be listed';
+  const busy = commands.find(({ pid, line }) => pid !== process.pid && XCODE_RUNNING.test(line));
   return busy ? `an Xcode process runs: ${busy.line.slice(0, 120)}` : null;
 }
 
@@ -56,6 +58,8 @@ function newestMtime(paths: readonly string[]): number | null {
 }
 
 const STAGED = '.stim-delete-';
+
+const derivedDataUseMarks = (path: string) => [path, join(path, 'info.plist'), join(path, 'Logs', 'Build')];
 
 // @ref LLP 0003#xcode-deriveddata-goes-by-age -- a live project's folder goes only under disk pressure
 /**
@@ -89,6 +93,7 @@ export async function collectDerivedData({
     (await orphanedDerivedData(env, [], operation)).map(({ dir, workspacePath }) => [dir, workspacePath]),
   );
   const groups: Record<'gone' | 'idle' | 'staged', string[]> = { gone: [], idle: [], staged: [] };
+  const usedAt = new Map<string, number>();
   for (const name of names) {
     operation?.signal.throwIfAborted();
     const path = join(root, name);
@@ -96,8 +101,9 @@ export async function collectDerivedData({
       groups.staged.push(path);
       continue;
     }
-    const used = newestMtime([path, join(path, 'info.plist'), join(path, 'Logs', 'Build')]);
+    const used = newestMtime(derivedDataUseMarks(path));
     if (used === null) continue;
+    usedAt.set(path, used);
     const idle = now - used;
     if (orphans.has(path) && olderThanDays > 0 && idle >= olderThanDays * DAY_MS) groups.gone.push(path);
     else if (pressureIdleDays !== null && pressureIdleDays > 0 && idle >= pressureIdleDays * DAY_MS)
@@ -119,7 +125,7 @@ export async function collectDerivedData({
     const bytes = kept
       ? null
       : await measuredDirectorySizeAsync(path, { timeoutMs: SIZE_TIMEOUT_MS, signal: operation?.signal });
-    entries.push({ target: path, path, bytes: bytes ?? 0 });
+    entries.push({ target: path, path, bytes: bytes ?? 0, used: usedAt.get(path) ?? null });
   }
   return { root, entries, reason, kept };
 }
@@ -172,7 +178,7 @@ export async function collectTestClones({
     const path = dirname(clone.dataPath);
     const used = newestMtime([join(path, 'device.plist')]);
     if (used === null || now - used < olderThanDays * DAY_MS) continue;
-    entries.push({ target: clone.udid, path, bytes: clone.dataPathSize ?? 0 });
+    entries.push({ target: clone.udid, path, bytes: clone.dataPathSize ?? 0, used });
   }
   return {
     root,
@@ -188,15 +194,28 @@ export interface XcodeLeftoverResult {
   detail: string;
 }
 
-function summary(removed: readonly XcodeLeftover[], failures: readonly string[]): XcodeLeftoverResult {
+function summary(
+  removed: readonly XcodeLeftover[],
+  failures: readonly string[],
+  used: number,
+  stopped: string | null,
+): XcodeLeftoverResult {
+  const notes = [used ? `kept ${used} used since planning` : '', stopped ? `stopped: ${stopped}` : ''].filter(Boolean);
+  if (!removed.length && !failures.length) return { status: 'kept', bytes: 0, detail: notes.join('; ') };
   const bytes = removed.reduce((sum, entry) => sum + entry.bytes, 0);
-  const done = `removed ${removed.length} (${formatBytes(bytes)})`;
-  return failures.length
-    ? { status: removed.length ? 'done' : 'failed', bytes, detail: `${done}; failed: ${failures.join('; ')}` }
-    : { status: 'done', bytes, detail: done };
+  const detail = [
+    `removed ${removed.length} (${formatBytes(bytes)})`,
+    ...notes,
+    ...(failures.length ? [`failed: ${failures.join('; ')}`] : []),
+  ].join('; ');
+  return { status: removed.length ? 'done' : 'failed', bytes, detail };
 }
 
-/** Collects again and deletes what still qualifies: each DerivedData folder renamed aside on its volume, then removed. */
+/**
+ * Collects again and deletes what still qualifies: each DerivedData folder renamed aside on its volume, then removed.
+ * Right before each rename it lists the processes and reads the folder's use marks again, since measuring the folders
+ * can take minutes: it stops at the first Xcode process and keeps a folder used since planning.
+ */
 export async function deleteDerivedData(
   options: Parameters<typeof collectDerivedData>[0],
 ): Promise<XcodeLeftoverResult> {
@@ -210,8 +229,16 @@ export async function deleteDerivedData(
   if (found.kept) return { status: 'kept', bytes: 0, detail: found.kept };
   const removed: XcodeLeftover[] = [];
   const failures: string[] = [];
+  let used = 0;
+  let stopped: string | null = null;
   for (const entry of found.entries) {
     options.operation?.signal.throwIfAborted();
+    stopped = await xcodeBusy(options.operation?.signal);
+    if (stopped) break;
+    if (entry.used !== null && newestMtime(derivedDataUseMarks(entry.path)) !== entry.used) {
+      used++;
+      continue;
+    }
     try {
       const aside = entry.path.startsWith(join(found.root, STAGED))
         ? entry.path
@@ -223,10 +250,14 @@ export async function deleteDerivedData(
       failures.push(`${entry.path}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  return summary(removed, failures);
+  return summary(removed, failures, used, stopped);
 }
 
-/** Collects again and deletes each clone that still qualifies with `xcrun simctl --set testing delete <udid>`. */
+/**
+ * Collects again and deletes each clone that still qualifies with `xcrun simctl --set testing delete <udid>`. Each
+ * delete can take minutes, so before each one it collects again: it stops when an Xcode process runs and keeps a clone
+ * that no longer qualifies.
+ */
 export async function deleteTestClones(options: Parameters<typeof collectTestClones>[0]): Promise<XcodeLeftoverResult> {
   const found = await collectTestClones(options);
   const refusal = machineCleanupRefusal(
@@ -238,7 +269,16 @@ export async function deleteTestClones(options: Parameters<typeof collectTestClo
   if (found.kept) return { status: 'kept', bytes: 0, detail: found.kept };
   const removed: XcodeLeftover[] = [];
   const failures: string[] = [];
+  let used = 0;
+  let stopped: string | null = null;
   for (const entry of found.entries) {
+    const current = await collectTestClones(options);
+    stopped = current?.kept ?? null;
+    if (stopped) break;
+    if (!current?.entries.some((clone) => clone.target === entry.target && clone.used === entry.used)) {
+      used++;
+      continue;
+    }
     try {
       await deleteXcodeTestClone(entry.target, options.operation);
       removed.push(entry);
@@ -248,5 +288,5 @@ export async function deleteTestClones(options: Parameters<typeof collectTestClo
       failures.push(`${entry.target}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  return summary(removed, failures);
+  return summary(removed, failures, used, stopped);
 }

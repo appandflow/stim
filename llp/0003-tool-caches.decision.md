@@ -62,6 +62,9 @@ Under disk pressure it deletes any project folder unused for
 build outputs. Use is the newest change to the folder, its `info.plist`, which
 Xcode rewrites when it opens or builds the project, and `Logs/Build`. Nothing
 goes while an `xcodebuild`, Xcode build service or Xcode app process runs.
+Right before each folder goes, Stim lists the processes and reads its use
+marks again, since measuring the folders first can take minutes; it stops at an
+Xcode process and keeps a folder used since planning.
 Each folder is renamed aside on its volume and then removed, so Xcode never
 sees a half-deleted folder; a folder left aside by an interrupted removal goes
 on the next run. Shared folders such as `ModuleCache.noindex` keep their rung 9
@@ -73,9 +76,9 @@ of a project that still exists is not clearly stale, so it waits for disk
 pressure rather than going in the daily sweep.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
-disk space that should be reclaimable", 2026-12-17, on #7401 and #7437. It
-approves the work; the two thresholds, the high level for live projects and
-the running-process check were chosen by the implementer of #7401.
+disk space that should be reclaimable", 2026-12-17, on #7401. It approves the
+work; the two thresholds, the high level for live projects and the
+running-process check were chosen by the implementer of #7401.
 
 ## npx packages
 

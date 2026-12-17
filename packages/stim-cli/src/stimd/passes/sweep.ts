@@ -378,12 +378,12 @@ export async function planRung6(
     });
   };
   await xcode(
-    'would-delete-derived-data',
-    await collectDerivedData({ now, olderThanDays: settings.olderThanDays, pressureIdleDays, operation }),
-  );
-  await xcode(
     'would-delete-test-clones',
     await collectTestClones({ now, olderThanDays: settings.olderThanDays, operation }),
+  );
+  await xcode(
+    'would-delete-derived-data',
+    await collectDerivedData({ now, olderThanDays: settings.olderThanDays, pressureIdleDays, operation }),
   );
   return { actions, blocked: [], skips };
 }

@@ -14,6 +14,8 @@ let platform: NodeJS.Platform;
 let processes: string;
 let clones: string;
 let calls: string[][];
+let onPs: () => void;
+let onRun: (file: string, args: string[]) => void;
 
 const operation = () => testContext({ env: { ...process.env, STIM_HOME: undefined, HOME: home } });
 
@@ -60,12 +62,17 @@ beforeEach(() => {
   processes = '1 /sbin/launchd\n';
   clones = JSON.stringify({ devices: {} });
   calls = [];
+  onPs = () => {};
+  onRun = () => {};
   setExecutor({
     ...getExecutor(),
-    runFileQuietAsync: async (file: string) =>
-      file === 'ps' ? `${process.pid} node\n${processes}` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
+    runFileQuietAsync: async (file: string) => {
+      if (file === 'ps') onPs();
+      return file === 'ps' ? `${process.pid} node\n${processes}` : file === 'lsof' ? `p${process.pid}\nn/\n` : null;
+    },
     runFileAsync: async (file: string, args: string[]) => {
       calls.push([file, ...args]);
+      onRun(file, args);
       if (file === 'du') return `8\t${args.at(-1)}\n`;
       if (file === 'xcrun' && args.join(' ') === 'simctl --set testing list devices --json') return clones;
       if (file === 'xcrun' && args.slice(0, 4).join(' ') === 'simctl --set testing delete') return '';
@@ -132,6 +139,48 @@ describe('Xcode DerivedData', () => {
     expect(result.status).toBe('kept');
     expect(existsSync(dir)).toBe(true);
   });
+
+  test.each([
+    {
+      name: 'a build that starts while the folders are measured keeps them all',
+      kept: 2,
+      start: () => {
+        onRun = (file) => {
+          if (file === 'du') processes = '42 /usr/bin/xcodebuild -scheme App build\n';
+        };
+      },
+    },
+    {
+      name: 'a build that starts after the first folder goes keeps the other',
+      kept: 1,
+      start: (dirs: string[]) => {
+        onPs = () => {
+          if (dirs.some((dir) => !existsSync(dir))) processes = '42 /usr/bin/xcodebuild -scheme App build\n';
+        };
+      },
+    },
+    {
+      name: 'a folder Xcode uses while the folders are measured is kept',
+      kept: 1,
+      start: (dirs: string[]) => {
+        onRun = (file, args) => {
+          const [first = ''] = dirs;
+          if (file === 'du' && args.at(-1) === first) utimesSync(join(first, 'info.plist'), new Date(), new Date());
+        };
+      },
+    },
+  ])('$name', async ({ kept, start }) => {
+    const dirs = [
+      derivedData(`One-${'a'.repeat(28)}`, join(home, 'removed', 'One.xcodeproj'), 4),
+      derivedData(`Two-${'b'.repeat(28)}`, join(home, 'removed', 'Two.xcodeproj'), 4),
+    ];
+    start(dirs);
+
+    const result = await deleteDerivedData({ now: NOW, olderThanDays: 3, operation: operation() });
+
+    expect(result.status).toBe(kept === 2 ? 'kept' : 'done');
+    expect(dirs.filter((dir) => existsSync(dir))).toHaveLength(kept);
+  });
 });
 
 describe('Xcode test clones', () => {
@@ -156,5 +205,36 @@ describe('Xcode test clones', () => {
     expect(calls.filter((call) => call.includes('delete'))).toEqual([
       ['xcrun', 'simctl', '--set', 'testing', 'delete', 'STALE'],
     ]);
+  });
+
+  test.each([
+    {
+      name: 'a clone booted after planning is kept',
+      change: (planned: ReturnType<typeof clone>[]) => {
+        if (planned[1]) planned[1].state = 'Booted';
+      },
+      deleted: ['ONE', 'THREE'],
+    },
+    {
+      name: 'a test run that starts after the first delete keeps the rest',
+      change: () => {
+        processes = '42 /usr/bin/xcodebuild test -parallel-testing-enabled YES\n';
+      },
+      deleted: ['ONE'],
+    },
+  ])('$name', async ({ change, deleted }) => {
+    const planned = ['ONE', 'TWO', 'THREE'].map((udid) => clone(udid, 'Shutdown', 10));
+    const listing = () => JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-27-0': planned } });
+    clones = listing();
+    onRun = (file, args) => {
+      if (file !== 'xcrun' || args[3] !== 'delete') return;
+      change(planned);
+      clones = listing();
+    };
+
+    const result = await deleteTestClones({ now: NOW, olderThanDays: 3, operation: operation() });
+
+    expect(result.status).toBe('done');
+    expect(calls.filter((call) => call.includes('delete')).map((call) => call.at(-1))).toEqual(deleted);
   });
 });

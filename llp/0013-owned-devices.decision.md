@@ -154,7 +154,7 @@ shutdown. A clone's `data/` folder changes whenever the set is listed, and
 simctl records no `lastBootedAt` for clones.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
-disk space that should be reclaimable", 2026-12-17, on #7437. It approves the
+disk space that should be reclaimable", 2026-12-17, on #7446. It approves the
 work; the age setting, the running-process check and the per-clone delete were
 chosen by the implementer of #7446.
 
