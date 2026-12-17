@@ -113,6 +113,7 @@ struct BuildMachinesView: View {
       rename: model.canRename ? { name in Task { await model.rename(entry, to: name) } } : nil,
       renameDisabled: model.working != nil,
       failure: model.renameFailure.flatMap { $0.entry == entry ? $0.message : nil },
+      clearFailure: model.clearRenameFailure,
       remove: { removing = connection }, showsToggles: model.poolDisabled != nil,
       isActive: isActive,
       toggles: BuildMachinePoolToggles(

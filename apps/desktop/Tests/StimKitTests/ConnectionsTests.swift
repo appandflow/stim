@@ -138,6 +138,8 @@ struct ConnectionsTests {
     let named = try #require(MachineNames.renaming("mini.tail1.ts.net", to: "  Office Mini ", in: ["studio": "Studio"]))
     let names = MachineNames.read(try JSONDecoder().decode(JSONValue.self, from: Data(named.utf8)))
     #expect(names == ["mini.tail1.ts.net": "Office Mini", "studio": "Studio"])
+    #expect(
+      MachineNames.read(.object(["a": .string(" A"), "b": .string("B"), "c": .string("C\tD"), "d": .string("")])) == ["b": "B"])
     #expect(name(names) == "Office Mini (mini.tail1.ts.net)")
     #expect(MachineNames.renaming("studio", to: " ", in: ["studio": "Studio"]) == nil)
     #expect(MachineNames.renaming("studio", to: "\u{FEFF}Studio\u{FEFF}", in: [:]) == #"{"studio":"Studio"}"#)

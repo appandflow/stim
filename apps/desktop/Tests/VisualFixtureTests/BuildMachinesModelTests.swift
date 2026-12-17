@@ -13,6 +13,8 @@ final class BuildMachinesModelTests: XCTestCase {
     var waiting: CheckedContinuation<Void, Never>?
     var block = false
     var machines: String?
+    var names: String?
+    var writes: [String] = []
     var remoteMachines = "[]"
     var requests: [String] = []
     var androidCalls: [String] = []
@@ -22,10 +24,13 @@ final class BuildMachinesModelTests: XCTestCase {
     var local: LocalStim? = LocalStim(version: "1.25.0", isRelease: true)
     var onRead: ((Bool) -> Void)?
 
-    nonisolated static func payload(_ machines: String) -> SettingsPayload {
-      let entry = "{ \"key\": \"remote.machines\", \"value\": \(machines), \"origin\": \"machine\", \"layers\": {} }"
+    nonisolated static func payload(_ machines: String, names: String? = nil) -> SettingsPayload {
+      let entries = [("remote.machines", machines), ("remote.machineNames", names)].compactMap { key, value in
+        value.map { "{ \"key\": \"\(key)\", \"value\": \($0), \"origin\": \"machine\", \"layers\": {} }" }
+      }
       return try! JSONDecoder().decode(
-        SettingsPayload.self, from: Data("{ \"files\": {}, \"unknown\": [], \"settings\": [\(entry)] }".utf8))
+        SettingsPayload.self,
+        from: Data("{ \"files\": {}, \"unknown\": [], \"settings\": [\(entries.joined(separator: ","))] }".utf8))
     }
 
     func make() -> BuildMachinesModel {
@@ -33,10 +38,15 @@ final class BuildMachinesModelTests: XCTestCase {
       let settings = MachineSettingsStore(
         read: {
           guard let machines = await self.machines else { throw CommandFailure.exited(1, stderr: "Unexpected settings read") }
-          return Harness.payload(machines)
+          return Harness.payload(machines, names: await self.names)
         },
-        write: { _, value, _, _ in
+        write: { key, value, _, _ in
           guard let value else { throw CommandFailure.exited(1, stderr: "Unexpected settings write") }
+          await MainActor.run { self.writes.append(key) }
+          if key == "remote.machineNames" {
+            await MainActor.run { self.names = value }
+            return .written(Harness.payload("[]", names: value).entry(key)!)
+          }
           await MainActor.run { self.machines = value }
           return .written(Harness.payload(value).entry("remote.machines")!)
         })
@@ -160,6 +170,29 @@ final class BuildMachinesModelTests: XCTestCase {
     await model.move("slow", by: -1)
     XCTAssertEqual(harness.machines, #"["slow","fast"]"#)
     XCTAssertNil(model.writeFailure)
+  }
+
+  @MainActor func testRenameKeepsNamesSetSinceTheLastReadAndIsRefusedDuringAnotherMachineChange() async {
+    let harness = Harness()
+    harness.machines = #"["mini","studio"]"#
+    harness.names = #"{"mini":"Old"}"#
+    let model = harness.make()
+    await model.settings.refresh()
+    harness.names = #"{"studio":"Studio"}"#
+    await model.rename("mini", to: "Office Mini")
+    XCTAssertEqual(model.names, ["mini": "Office Mini", "studio": "Studio"])
+    XCTAssertNil(model.renameFailure)
+
+    harness.block = true
+    let approval = Task { await model.ask("mini", checkout: "/w") }
+    await waitUntil { harness.waiting != nil }
+    await model.rename("studio", to: "Lab")
+    XCTAssertEqual(model.renameFailure?.entry, "studio")
+    XCTAssertEqual(harness.writes, ["remote.machineNames"])
+    XCTAssertEqual(model.names, ["mini": "Office Mini", "studio": "Studio"])
+    harness.block = false
+    harness.waiting?.resume()
+    await approval.value
   }
 
   @MainActor func testSettingsReadFailureShowsUntilTheListLoads() async {

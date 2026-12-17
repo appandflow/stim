@@ -619,9 +619,12 @@ public enum MachineNames {
   /// The longest name the setting accepts, in characters.
   public static let maxLength = 64
 
+  /// The names stim accepts, without any it would refuse, so a rename never writes back another machine's bad name.
   public static func read(_ value: JSONValue?) -> [String: String] {
     guard case .object(let values)? = value else { return [:] }
-    return values.compactMapValues(\.string)
+    return values.compactMapValues(\.string).filter {
+      !$0.value.isEmpty && trimmed($0.value) == $0.value && problem($0.value) == nil
+    }
   }
 
   /// `name` without the characters JavaScript's `String.prototype.trim` removes, which stim applies; they include

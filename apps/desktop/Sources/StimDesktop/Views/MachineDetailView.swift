@@ -31,6 +31,7 @@ struct MachineDetailPage<Toggles: View>: View {
   var renameDisabled = false
   /// Why the last rename of this machine failed.
   var failure: String? = nil
+  var clearFailure: () -> Void = {}
   var remove: () -> Void
   var showsToggles: Bool
   var isActive = true
@@ -127,11 +128,14 @@ struct MachineDetailPage<Toggles: View>: View {
         Button(status.state == .notAsked ? "Ask" : "Ask Again", action: ask).disabled(working || !canAsk)
       }
       if rename != nil {
-        Button("Rename\u{2026}") { renaming = true }
-          .buttonStyle(.stim(.secondary))
-          .fixedSize()
-          .disabled(working || renameDisabled)
-          .accessibilityLabel("Rename \(entry)")
+        Button("Rename\u{2026}") {
+          clearFailure()
+          renaming = true
+        }
+        .buttonStyle(.stim(.secondary))
+        .fixedSize()
+        .disabled(working || renameDisabled)
+        .accessibilityLabel("Rename \(entry)")
       }
       Button("Remove\u{2026}", action: remove)
         .buttonStyle(.stim(.secondary))

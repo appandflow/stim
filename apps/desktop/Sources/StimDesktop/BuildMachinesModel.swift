@@ -291,6 +291,8 @@ final class BuildMachinesModel {
   /// Whether this stim has `remote.machineNames`, so a machine can be renamed.
   var canRename: Bool { settings.entry("remote.machineNames") != nil }
 
+  func clearRenameFailure() { renameFailure = nil }
+
   func rename(_ entry: String, to name: String) async {
     guard canRename else { return }
     guard working == nil else {
@@ -299,6 +301,7 @@ final class BuildMachinesModel {
     }
     working = entry
     defer { working = nil }
+    await settings.refresh()
     let value = MachineNames.renaming(entry, to: name, in: names)
     switch await settings.write("remote.machineNames", value: value, scope: .machine, cwd: NSHomeDirectory()) {
     case .success(.written): renameFailure = nil
