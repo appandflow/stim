@@ -256,20 +256,6 @@ import Testing
     #expect(ArchivedWorkspace.newest(removedFrom: archive.projectRoot + "-other", in: [older, newer]) == nil)
   }
 
-  @Test func archiveStorageKeepsEachRetentionSettingAndHidesAnEmptyCollection() throws {
-    var usage = try #require(payload().archivedUsage)
-    #expect(usage.count == 1)
-    #expect(usage.storageRows.map(\.title) == ["Logs", "Recordings", "Agent actions", "Records"])
-    #expect(usage.storageRows.map(\.bytes) == [1048576, 2097152, 1024, 1024])
-    #expect(
-      usage.storageRows.map(\.settings) == [
-        "archive.logs.maxMbPerWorkspace", "archive.recordings.maxTotalGb", "archive.agentActions.maxAgeDays",
-        "archive.maxCount / archive.maxAgeDays",
-      ])
-    usage.count = 0
-    #expect(usage.storageRows.isEmpty)
-  }
-
   @Test func archiveDeletionTargetsOnlyTheSelectedArchive() throws {
     let archive = try #require(payload().archived?.first)
     let command = archive.deleteCommand(cwd: "/home")

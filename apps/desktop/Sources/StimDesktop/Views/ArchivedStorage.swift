@@ -38,21 +38,10 @@ struct ArchivedStorageSection: View {
   var usage: ArchivedUsage
 
   var body: some View {
-    if !usage.storageRows.isEmpty {
+    if usage.count > 0 {
       VStack(alignment: .leading, spacing: Space.md) {
         SectionLabel(title: "Archived workspaces")
         Text("\(countLabel(usage.count, "archive")) \u{00B7} \(Format.fileSize(usage.bytes))")
-        Text("Bounded by archive.maxTotalGb").foregroundStyle(Palette.secondary)
-        ForEach(usage.storageRows, id: \.title) { row in
-          HStack {
-            VStack(alignment: .leading, spacing: Space.xxs) {
-              Text(row.title)
-              Text(row.settings).font(.stim(.caption)).foregroundStyle(Palette.secondary)
-            }
-            Spacer()
-            Text(Format.fileSize(row.bytes)).foregroundStyle(Palette.secondary)
-          }
-        }
       }
     }
   }
