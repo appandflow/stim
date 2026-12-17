@@ -676,11 +676,11 @@ does not stop later kinds, and the first failure determines the exit status.
 `macos` runs when the nearest `Package.swift`, in the current directory or
 above, declares a `.testTarget(`; run it from the package directory, since
 Stim does not look into subdirectories. It runs `swift build --build-tests
---jobs <n>` under a build slot, then `swift test --skip-build` under a test
-slot, adding `--parallel --num-workers <n>` unless a test imports Swift
+--jobs <n>` under a build slot, then `swift test` under a test slot, adding `--parallel --num-workers <n>` unless a test imports Swift
 Testing, which runs in parallel on its own. Arguments after `--` go to `swift
-test`; build flags such as `-Xswiftc` or `-c` are refused there, because
-`--skip-build` would ignore them. To pin the project's own flags, set
+test`, so the last command is the one you would run by hand: after the build
+step its own build is a no-op, and a flag that changes the build, such as
+`-Xswiftc -warnings-as-errors`, recompiles under the test slot. To pin the project's own flags, set
 `test.macos.command`, which runs as one command under a test slot:
 
 ```bash

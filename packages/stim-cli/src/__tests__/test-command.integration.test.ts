@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { TestExitEvent } from '@stim-cli/core/protocol';
 import { readWorkspaceState, readWorkspaceTestRecords, readWorkspaceTests } from '@stim-cli/core/state';
 import { loadConfig, upsertProject } from '../workspace/config.ts';
+import { listBuildSlots } from '../engine/build-slots.ts';
 import { listTestSlots, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting } from '../engine/wait-queue.ts';
 import { signalLedGroup, stopGroupLeftovers } from '../commands/test.ts';
@@ -622,13 +623,22 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     60_000,
   );
 
-  test('macos builds the tests under a build slot, then runs them with --skip-build, and test.macos.command replaces both', async () => {
+  test('macos builds the tests under a build slot, then runs swift test with the given flags, and test.macos.command replaces both', async () => {
     const calls = join(home, 'swift-calls');
     writeFileSync(
       join(bin, 'swift'),
       `#!/usr/bin/env node
-require('node:fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2) }) + '\\n');
-process.exit(process.argv[2] === 'build' ? Number(process.env.SWIFT_BUILD_EXIT ?? 0) : 0);
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd(), argv: args }) + '\\n');
+const hold = process.env.SWIFT_BUILD_HOLD;
+if (args[0] === 'build' && hold) {
+  fs.writeFileSync(hold + '.started', '');
+  while (!fs.existsSync(hold + '.release')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+}
+if (args[0] === 'build') process.exit(Number(process.env.SWIFT_BUILD_EXIT ?? 0));
+const rebuilds = !args.includes('--skip-build');
+process.exit(process.env.SWIFT_WARNING && rebuilds && args.includes('-warnings-as-errors') ? 1 : 0);
 `,
       { mode: 0o755 },
     );
@@ -648,7 +658,7 @@ process.exit(process.argv[2] === 'build' ? Number(process.env.SWIFT_BUILD_EXIT ?
     expect(JSON.parse(listed.stdout).kinds).toContainEqual(
       expect.objectContaining({
         kind: 'macos',
-        command: ['swift', 'test', '--skip-build'],
+        command: ['swift', 'test'],
         build: ['swift', 'build', '--build-tests'],
         cwd: pkg,
         needs: ['build-slot', 'test-slot'],
@@ -656,11 +666,21 @@ process.exit(process.argv[2] === 'build' ? Number(process.env.SWIFT_BUILD_EXIT ?
       }),
     );
 
-    const run = await start(['macos', '--', '--filter', 'KitTests'], { STIM_TEST_WORKERS: '2' }, pkg).done;
+    const hold = join(home, 'swift-build');
+    const running = start(
+      ['macos', '--', '--filter', 'KitTests'],
+      { STIM_TEST_WORKERS: '2', SWIFT_BUILD_HOLD: hold },
+      pkg,
+    );
+    await vi.waitFor(() => expect(existsSync(`${hold}.started`)).toBe(true), { timeout: 20_000 });
+    expect(listBuildSlots().filter((slot) => slot.alive)).toHaveLength(1);
+    expect(liveSlots()).toEqual([]);
+    writeFileSync(`${hold}.release`, '');
+    const run = await running.done;
     expect(run.code).toBe(0);
     expect(swiftCalls()).toEqual([
       { cwd: pkg, argv: ['build', '--build-tests', '--jobs', '2'] },
-      { cwd: pkg, argv: ['test', '--parallel', '--num-workers', '2', '--skip-build', '--filter', 'KitTests'] },
+      { cwd: pkg, argv: ['test', '--jobs', '2', '--parallel', '--num-workers', '2', '--filter', 'KitTests'] },
     ]);
 
     const failed = await start(['macos'], { SWIFT_BUILD_EXIT: '3' }, pkg).done;
@@ -668,11 +688,9 @@ process.exit(process.argv[2] === 'build' ? Number(process.env.SWIFT_BUILD_EXIT ?
     expect(swiftCalls()).toEqual([expect.objectContaining({ argv: expect.arrayContaining(['build']) })]);
     expect(liveSlots()).toEqual([]);
 
-    const buildFlag = await start(['macos', '--', '-Xswiftc', '-warnings-as-errors'], {}, pkg).done;
-    expect(buildFlag.code).not.toBe(0);
-    expect(buildFlag.stderr).toContain('STIM_BAD_ARG');
-    expect(buildFlag.stderr).toContain('test.macos.command');
-    expect(swiftCalls()).toEqual([]);
+    const warned = await start(['macos', '--', '-Xswiftc', '-warnings-as-errors'], { SWIFT_WARNING: '1' }, pkg).done;
+    expect(warned.code).toBe(1);
+    expect(swiftCalls().map((call) => call.argv[0])).toEqual(['build', 'test']);
 
     writeFileSync(join(pkg, '.stim.json'), JSON.stringify({ test: { macos: { command: [] } } }));
     const empty = await start(['--list', '--json'], {}, pkg).done;

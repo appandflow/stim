@@ -220,7 +220,7 @@ test('cargo test uses environment variables so custom test harnesses keep their 
 
 test.each([
   {
-    name: 'the test phase gets XCTest workers and no build jobs',
+    name: '--skip-build gets XCTest workers and no build jobs',
     imports: 'import XCTest',
     argv: ['swift', 'test', '--skip-build', '--filter', 'A'],
     expected: ['swift', 'test', '--parallel', '--num-workers', '3', '--skip-build', '--filter', 'A'],

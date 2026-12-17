@@ -909,7 +909,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: { kind: 'strings' },
     scopes: ['workspace', 'committed'],
     description:
-      "Command stim test macos runs instead of swift build --build-tests then swift test --skip-build, as an argv array run from the Swift package's directory (the project root without one) under one test slot. To a swift test command Stim adds --jobs unless it sets -j or --jobs, and --parallel --num-workers unless it sets --parallel, --no-parallel or --num-workers or a test imports Swift Testing",
+      "Command stim test macos runs instead of swift build --build-tests then swift test, as an argv array run from the Swift package's directory (the project root without one) under one test slot. To a swift test command Stim adds --jobs unless it sets -j or --jobs, and --parallel --num-workers unless it sets --parallel, --no-parallel or --num-workers or a test imports Swift Testing",
   },
   {
     key: 'concurrency.maxDevices',

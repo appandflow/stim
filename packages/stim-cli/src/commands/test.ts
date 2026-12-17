@@ -344,8 +344,6 @@ function localUnavailability(context: StimContext, run: TestRun): string | null 
 
 type PlannedRun = TestRun | { kind: TestKind; missing: true };
 
-const SWIFT_BUILD_FLAG = /^(?:-X|-c$|--configuration(?:=|$)|--enable-code-coverage$|--sanitize(?:=|$))/;
-
 /**
  * The run that `stim test` asked for: the operands before `--` name kinds, and with no kind named, the words after `--`
  * are the whole command. Without either, the project's detected kinds run.
@@ -400,12 +398,6 @@ function resolveRuns(
       runs.push({ kind, missing: true });
       continue;
     }
-    const buildFlag = entry.build ? after.find((arg) => SWIFT_BUILD_FLAG.test(arg)) : undefined;
-    if (buildFlag)
-      return refuse(
-        `${buildFlag} after -- reaches only swift test --skip-build, which ignores build flags; stim test ${kind} builds the tests first with ${entry.build?.join(' ')}.`,
-        `Put build flags in test.macos.command, which replaces both steps: stim settings set --scope workspace test.macos.command '${JSON.stringify(['swift', 'test', ...after])}'`,
-      );
     runs.push({
       kind,
       argv: entry.argv,
@@ -830,7 +822,7 @@ const test: Op = defineOp({
     'kind...': `the test kinds to run (${TEST_KINDS.join(', ')}, or e2e); without one, every kind the project has. A command to run instead goes after --.`,
   },
   description:
-    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo, nextest and swift test. The js kind runs the project's test script; rust runs cargo test; macos runs swift build --build-tests under a build slot, then swift test --skip-build, or test.macos.command. Runner output is unchanged; the first failure sets the exit status.",
+    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo, nextest and swift test. The js kind runs the project's test script; rust runs cargo test; macos runs swift build --build-tests under a build slot, then swift test under a test slot, or test.macos.command. Runner output is unchanged; the first failure sets the exit status.",
   options: {
     wait: {
       flags: '--wait <seconds>',

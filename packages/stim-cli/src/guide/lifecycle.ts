@@ -2423,8 +2423,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   js uses the nearest package.json test script; rust uses cargo nextest run
   when .config/nextest.toml and cargo-nextest exist, else cargo test, from
   the nearest Cargo.toml; macos, for a Package.swift with .testTarget( here or
-  above, swift build --build-tests under a build slot, then swift test
-  --skip-build, never on a worker; test.macos.command replaces both.
+  above, swift build --build-tests under a build slot, then swift test,
+  never on a worker; test.macos.command replaces both.
   After --, pass args to one kind (macos: swift test) or a whole command
   (no shell or stdin). stim test --list [--json] lists kinds. A run takes a slot
   (--wait <seconds> bounds the wait, else at most 90 minutes; --no-wait

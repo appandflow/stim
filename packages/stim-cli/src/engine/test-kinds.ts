@@ -463,7 +463,7 @@ function macosKind(cwd: string, options: DetectKindsOptions): DetectedKind | nul
   if (dir === null || !declaresTestTarget(dir)) return null;
   return {
     ...base,
-    argv: ['swift', 'test', '--skip-build'],
+    argv: ['swift', 'test'],
     cwd: dir,
     runner: 'swift',
     build: ['swift', 'build', '--build-tests'],

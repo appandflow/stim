@@ -185,13 +185,19 @@ up to the git root, declares a `.testTarget(`. It never searches below the
 current directory, so from a repository root a nested package's tests stay
 unlisted, as `stim macos` needs the package directory too. The kind runs
 `swift build --build-tests` under a build slot, releases it, and only then
-takes a test slot for `swift test --skip-build`, so a run never holds one slot
-while it waits for the other. The build gets `--jobs` from the slot formula;
+takes a test slot for `swift test`, so a run never holds one slot while it
+waits for the other. The build gets `--jobs` from the slot formula;
 the tests get `--parallel --num-workers` only when no file under the package's
 `Tests` directory imports Swift Testing, which runs in parallel on its own, and
 the command sets no XCTest parallelism. Arguments after `--` go to
-`swift test`, and build flags among them are refused, because `--skip-build`
-ignores them. `test.macos.command` (workspace and committed scopes, item 5 of
+`swift test`. The test step is plain `swift test`, not the plan's
+`swift test --skip-build`, because the plan 1.2 command is a proposal, not one
+of D1 to D10, and `--skip-build` ignores build flags such as `-Xswiftc`,
+`--traits` or `--disable-testable-imports`: a run with them would pass on code
+that fails `swift test` with the same flags. After `swift build --build-tests`,
+the build inside `swift test` is a no-op (about a second for a package with
+800 tests), and a flag that changes the build recompiles under the test
+slot. `test.macos.command` (workspace and committed scopes, item 5 of
 the decision above) replaces both steps with one argv run from the package
 directory under a test slot; Stim adds the same flags to a `swift test`
 override unless it already sets them, and runs any other program unchanged.
