@@ -129,6 +129,9 @@ public struct WorkspaceStorage: Identifiable, Hashable, Sendable {
   /// Whether every category has a size, so `total` is not a lower bound.
   public var totalComplete: Bool { [buildOutputs, nodeModules, logs, devices].allSatisfy { $0.bytes != nil } }
 
+  /// Measured in full and under `CleanupRule.significantBytes`, so the Storage view folds it into one row.
+  public var isSmall: Bool { totalComplete && !CleanupRule.isSignificant(total) }
+
 }
 
 extension Workspace {
@@ -206,6 +209,8 @@ public struct RepositoryStorage: Identifiable, Hashable, Sendable {
     return known.isEmpty ? nil : known.reduce(0, +)
   }
   public var totalComplete: Bool { worktrees.allSatisfy(\.totalComplete) }
+  /// Measured in full and under `CleanupRule.significantBytes`, so the Storage view folds it into one row.
+  public var isSmall: Bool { totalComplete && !CleanupRule.isSignificant(total) }
 }
 
 /// The CLI command that frees a "Safe to free now" item.
@@ -237,6 +242,12 @@ public struct FreeItem: Identifiable, Hashable, Sendable {
   public var detail: String
   public var bytes: Int64?
   public var action: FreeAction
+
+  /// Too small to list on its own: the Storage view folds it into one housekeeping row.
+  public var isHousekeeping: Bool {
+    if case .removeWorktree = action { return false }
+    return !CleanupRule.isSignificant(bytes)
+  }
 }
 
 /// Which items a set of selected actions frees, and the commands that free them.
@@ -571,7 +582,7 @@ public struct StorageReport: Sendable {
       items.append(
         FreeItem(
           id: "project:\(project.path)", title: "Record of a deleted folder", path: nil,
-          detail: "\(project.path) is gone; stim gc drops its record and the devices it owned", bytes: nil, action: .gc))
+          detail: "\(project.path) is gone; stim gc drops its record and the devices it owned", bytes: 0, action: .gc))
     }
     for log in gc.trimmableLogs {
       items.append(

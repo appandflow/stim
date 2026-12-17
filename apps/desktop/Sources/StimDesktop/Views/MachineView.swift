@@ -502,7 +502,7 @@ struct MachineView: View {
         )
         .font(.stim(.footnote))
         .foregroundStyle(Palette.tertiary)
-        ListSection(shown) { item in freeRow(item, selected: selected) }
+        freeRows(Array(shown), selected: selected)
       }
       cleanup
     }
@@ -527,6 +527,40 @@ struct MachineView: View {
       .padding(.horizontal, Space.xl)
       .padding(.vertical, Space.lg)
     }
+  }
+
+  private func freeRows(_ items: [FreeItem], selected: Set<FreeAction>) -> some View {
+    let listed = items.filter { !$0.isHousekeeping }
+    let small = items.filter(\.isHousekeeping)
+    return Card {
+      VStack(spacing: 0) {
+        ForEach(Array(listed.enumerated()), id: \.element.id) { index, item in
+          if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) }
+          freeRow(item, selected: selected)
+        }
+        if !small.isEmpty {
+          if !listed.isEmpty { Rectangle().fill(Palette.separator).frame(height: 1) }
+          SmallItemsFold(
+            title: countLabel(small.count, "housekeeping item"), bytes: small.compactMap(\.bytes).reduce(0, +),
+            expanded: isExpanded(Self.smallFree)
+          ) {
+            ForEach(small) { item in
+              Rectangle().fill(Palette.separator).frame(height: 1)
+              freeRow(item, selected: selected)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static let smallFree = "small:free"
+  private static let smallRepositories = "small:repositories"
+
+  private func isExpanded(_ id: String) -> Binding<Bool> {
+    Binding(
+      get: { expanded.contains(id) },
+      set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
   }
 
   private func freeRow(_ item: FreeItem, selected: Set<FreeAction>) -> some View {
@@ -588,7 +622,10 @@ struct MachineView: View {
   // MARK: Projects
 
   private func projects(_ report: StorageReport) -> some View {
-    CollapsibleSection("machine.projects", title: "Repositories and Worktrees", items: report.repositories) {
+    let small = report.repositories.filter(\.isSmall)
+    return CollapsibleSection(
+      "machine.projects", title: "Repositories and Worktrees", items: report.repositories.filter { !$0.isSmall }
+    ) {
       Image(systemName: "folder")
         .iconFont(IconSize.small)
         .foregroundStyle(Palette.tertiary)
@@ -603,20 +640,51 @@ struct MachineView: View {
             if !compact { columnHeader }
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, repository in
               if index > 0 || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
-              if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
-                workspaceRow(workspace, nested: false)
-              } else {
-                repositoryRow(repository)
-                if expanded.contains(repository.id) {
-                  ForEach(repository.worktrees) { workspace in
-                    Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-                    workspaceRow(workspace, nested: true)
-                  }
+              repositoryRows(repository)
+            }
+            if !small.isEmpty {
+              if !shown.isEmpty || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
+              SmallItemsFold(
+                title: countLabel(small.map(\.worktrees.count).reduce(0, +), "small worktree"),
+                bytes: small.compactMap(\.total).reduce(0, +), expanded: isExpanded(Self.smallRepositories),
+                menuColumn: true
+              ) {
+                ForEach(small) { repository in
+                  Rectangle().fill(Palette.border).frame(height: 1)
+                  repositoryRows(repository)
                 }
               }
             }
           }
           .finiteAccessibilityFrame()
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func repositoryRows(_ repository: RepositoryStorage) -> some View {
+    if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
+      workspaceRow(workspace, nested: false)
+    } else {
+      repositoryRow(repository)
+      if expanded.contains(repository.id) {
+        let small = repository.worktrees.filter(\.isSmall)
+        ForEach(repository.worktrees.filter { !$0.isSmall }) { workspace in
+          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+          workspaceRow(workspace, nested: true)
+        }
+        if !small.isEmpty {
+          let id = "small:\(repository.id)"
+          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+          SmallItemsFold(
+            title: countLabel(small.count, "small worktree"), bytes: small.compactMap(\.total).reduce(0, +),
+            expanded: isExpanded(id), menuColumn: true, indent: Space.xxxl
+          ) {
+            ForEach(small) { workspace in
+              Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+              workspaceRow(workspace, nested: true)
+            }
+          }
         }
       }
     }

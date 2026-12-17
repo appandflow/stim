@@ -340,6 +340,16 @@ import Testing
     #expect(report.free.map(\.title) == ["Metro transform cache: tlon-mobile", "Build cache", "Record of a deleted folder"])
     #expect(report.free.first?.action == .cache("/s/metro-cache/tlon-mobile"))
     #expect(report.workspaces.first?.missing == true)
+    #expect(report.free.map(\.isHousekeeping) == [true, true, true])
+  }
+
+  /// Catches a merged worktree or an unsized device folded away as housekeeping because no size was measured.
+  @Test func keepsWorktreeRemovalsAndUnsizedRowsOutOfHousekeeping() {
+    let worktree = FreeItem(
+      id: "w", title: "Worktree", path: "/r/.w/a", detail: "", bytes: 0,
+      action: .removeWorktree(path: "/r/.w/a", repository: "/r"))
+    let device = FreeItem(id: "d", title: "stim-parked", path: nil, detail: "", bytes: nil, action: .gc)
+    #expect(!worktree.isHousekeeping && !device.isHousekeeping)
   }
 }
 
