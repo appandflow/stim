@@ -1,6 +1,7 @@
+import { basename, dirname } from 'node:path';
 import { DESKTOP_API } from '@stim-cli/core/protocol';
 import { UPGRADE_GUIDE_URL, type InstalledService, type LaunchdJob, type UnitJob } from '@stim-cli/core/state';
-import { serviceInstallCommand } from '@stim-cli/server/service-plist';
+import { serviceInstallCommand, stuckShimReport } from '@stim-cli/server/service-plist';
 import type { Finding } from './doctor.ts';
 import { compareStimVersions } from './stim-installations.ts';
 
@@ -68,6 +69,8 @@ export interface InstalledServerService {
   job: LaunchdJob | UnitJob | null;
   /** The systemd drop-in that sets `ExecStart=`, which the unit's own command never runs under. */
   override?: string | undefined;
+  /** The job's process that still runs the engine shim (`stuckShimPid`), and the shim's real path. */
+  stuckShim?: { pid: number; script: string } | undefined;
 }
 
 /**
@@ -377,6 +380,23 @@ function crashFindings(setup: ServerSetup, service: InstalledServerService): Fin
   }
   const runs = job.runs ?? 0;
   const down = job.pid === null || server === undefined || server.health === null;
+  if (down && service.stuckShim) {
+    const app = installed.host ? basename(dirname(dirname(dirname(installed.host))), '.app') : 'node';
+    const restart =
+      service.manager === 'launchd'
+        ? `run \`launchctl kickstart -k gui/${process.getuid?.() ?? 501}/${service.label}\``
+        : `run \`systemctl --user restart ${service.label}.service\``;
+    const { cause, fix } = stuckShimReport(service.stuckShim.pid, service.stuckShim.script, app, restart);
+    return [
+      {
+        code: 'server-service-crash',
+        level: 'cost',
+        title: `The ${service.label} service is stuck before its server starts`,
+        detail: `${cause} Nothing answers on port ${installed.port ?? DEFAULT_SERVER_PORT}.`,
+        fix,
+      },
+    ];
+  }
   if (down && failed) {
     return [
       {

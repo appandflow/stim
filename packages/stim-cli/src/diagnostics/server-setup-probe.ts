@@ -14,7 +14,7 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDir, dropInExecStart } from '@stim-cli/core';
-import { staleLaunchAgent, staleSystemdUnit } from '@stim-cli/server/service-plist';
+import { staleLaunchAgent, staleSystemdUnit, stuckShimPid } from '@stim-cli/server/service-plist';
 import {
   isJsonObject,
   parseInstalledPlist,
@@ -384,6 +384,11 @@ export async function readServerSetup(
   const processes = parseServerProcesses(ps ?? '');
   const { services, stale, killModeOverrides } =
     platform === 'darwin' ? { ...(await readLaunchdServices()), killModeOverrides: [] } : await readSystemdServices();
+  for (const service of services) {
+    const { job, installed } = service;
+    const pid = job?.pid && installed.script ? stuckShimPid(ps ?? '', job.pid, installed.script) : null;
+    if (pid !== null && installed.script) service.stuckShim = { pid, script: resolved(installed.script) };
+  }
   const socket = existsSync(cliSocket());
   const hasServer = processes.length > 0 || services.length > 0 || killModeOverrides.length > 0 || socket;
   if (!hasServer && stale.length === 0) return null;
