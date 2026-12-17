@@ -2650,22 +2650,27 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        through the tool's own command and only when that tool is installed and
        no process of that tool runs, each listed with its size before and
        after: \`npm cache clean --force\`, \`yarn cache clean\`, \`pnpm store
-       prune\`, \`bun pm cache rm\`, \`pod cache clean --all\`, and npx
-       folders no running process names, Yarn 2+'s global cache, Gradle's shared
-       caches (caches/modules-2, caches/transforms-N,
-       caches/<version>/transforms and caches/build-cache-N under
-       GRADLE_USER_HOME), which Stim removes itself because those have no
-       command Stim can run, and SwiftPM's cache, those only while no Stim build lock
+       prune\`, \`bun pm cache rm\`, \`pod cache clean --all\`, \`ccache --dir
+       <dir> --clear\`, \`brew cleanup --prune=all\`, and, which Stim removes
+       itself because the tool has no command, npx folders no running process
+       names, Yarn 2+'s global cache, Gradle's shared caches
+       (caches/modules-2, caches/transforms-N, caches/<version>/transforms and
+       caches/build-cache-N under GRADLE_USER_HOME), SwiftPM's cache, Cargo's
+       registry/src and git/checkouts, sccache's local cache and React
+       Native's downloads except spm-artifacts, those only while no Stim build lock
        or build slot is live or unresolved and no matching tool process runs,
        by renaming the directory aside to a .stim-delete-* sibling on the same
        volume and deleting it; rung 6 stops the idle daemons first). npm, Yarn
        and pnpm caches are found by path (npm_config_cache or ~/.npm,
        YARN_CACHE_FOLDER, PNPM_HOME/store, else the platform default), so no
        package manager runs on a dry run, and the clean commands run with
-       COREPACK_ENABLE_NETWORK=0. Android system images no AVD uses,
-       ~/.cache/exact, Bun's cache while its global store is used,
-       and a .pnpm-store beside known projects are only reported, with the command that
-       removes them, and never deleted. From high, before the caches, it removes Node
+       COREPACK_ENABLE_NETWORK=0. It also removes Android system images no AVD
+       uses, through sdkmanager --uninstall, while no emulator or SDK tool
+       runs. ~/.cache/exact, Bun's cache while its global store is used, a
+       .pnpm-store beside known projects, React Native's spm-artifacts and
+       Sentry's xcframeworks, which app builds link into, are only reported,
+       with the command that removes them, and never deleted. From high,
+       before the caches, it removes Node
        versions, rustup toolchains and Android NDKs no known project uses
        (stim guide cleanup gc). Only the stim-daemon and \`stim gc\`
        run this rung. The daemon runs it at most hourly, while the disk is

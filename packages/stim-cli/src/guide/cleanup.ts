@@ -692,9 +692,13 @@ After updating Stim Host, unregister and register the helper again.`,
   Caches Stim does not own: npm (npm cache clean --force), npx folders no
   running process names, Yarn 2+'s global cache, Yarn (yarn cache clean),
   pnpm (pnpm store prune), Bun (bun pm cache rm), CocoaPods (pod cache clean
-  --all), Gradle
-  caches/modules-2, caches/transforms-N, caches/<version>/transforms and
-  caches/build-cache-N under GRADLE_USER_HOME, Xcode's CompilationCache.noindex
+  --all), ccache (ccache --dir <dir> --clear), Homebrew (brew cleanup
+  --prune=all, with HOMEBREW_NO_AUTOREMOVE=1), Gradle caches/modules-2,
+  caches/transforms-N, caches/<version>/transforms and caches/build-cache-N
+  under GRADLE_USER_HOME, Xcode's CompilationCache.noindex, Cargo's
+  registry/src and git/checkouts under CARGO_HOME, sccache's local cache,
+  React Native's downloads in ~/Library/Caches/ReactNative except
+  spm-artifacts
     rung 9, C only, never in a STIM_HOME-scoped home or in the in-process
     ladder a build runs at disk.hardFloorGb; only the stim-daemon (at most
     hourly, while the disk is still short) and stim gc run it. stim gc with
@@ -706,9 +710,9 @@ After updating Stim Host, unregister and register the helper again.`,
     listed. npx folders also stay while their Stim runs from them or an npm
     exec runs that no process under it ties to a folder. Plug'n'Play projects
     need yarn install after Yarn 2+'s global cache goes. npx folders, Yarn 2+'s
-    global cache, Gradle (modules-2,
-    transforms-N, <version>/transforms, build-cache-N), SwiftPM and
-    Xcode's compilation cache have no command, so Stim renames each
+    global cache, Gradle (modules-2, transforms-N, <version>/transforms,
+    build-cache-N), SwiftPM, Xcode's compilation cache, Cargo, sccache and
+    React Native have no command, so Stim renames each
     directory aside to a .stim-delete-* sibling on the same volume and deletes it, only while
     no Stim build lock or build slot is live or unresolved and no matching
     tool process runs (rung 6 stops idle daemons first); a cache directory that is itself a symbolic link is kept
@@ -730,7 +734,8 @@ After updating Stim Host, unregister and register the helper again.`,
     deleted). Kept: an emulator or SDK tool runs, an AVD cannot be read.
   ~/.cache/exact,
   Bun's cache while its global store is used, a .pnpm-store beside known
-  projects
+  projects, React Native's spm-artifacts and
+  ~/Library/Caches/sentry-react-native, which app builds link into
     rung 9, reported only, with the command, never deleted.
   Idle linked worktrees' node_modules and ios/Pods
     rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)

@@ -12,18 +12,21 @@
 Rung 9 empties caches Stim does not own, each through the tool's own command
 and only while no process of that tool runs: `npm cache clean --force`,
 `yarn cache clean`, `pnpm store prune`, `bun pm cache rm`,
-`pod cache clean --all`. npx's package folders, Yarn 2 and later's global
-cache, Gradle's
-`modules-2`, `transforms-N`, `<version>/transforms` and `build-cache-N`, the
-SwiftPM cache and Xcode's `DerivedData/CompilationCache.noindex` have no clean
-command Stim can run, so Stim renames
-each aside on the same volume and deletes it, only while no Stim build lock or
-build slot is live or unresolved. Android system images no AVD uses go
+`pod cache clean --all`, `ccache --dir <dir> --clear` and
+`brew cleanup --prune=all`. npx's package folders, Yarn 2 and later's global
+cache, Gradle's `modules-2`, `transforms-N`, `<version>/transforms` and
+`build-cache-N`, the SwiftPM cache, Xcode's
+`DerivedData/CompilationCache.noindex`, Cargo's `registry/src` and
+`git/checkouts`, sccache's local cache and React Native's downloads in
+`~/Library/Caches/ReactNative` have no clean command Stim can run, so Stim
+renames each aside on the same volume and deletes it, only while no Stim build
+lock or build slot is live or unresolved. Android system images no AVD uses go
 next, under the same rules (System images no AVD uses). `~/.cache/exact`,
-Bun's cache while its global store is used, and a second pnpm store beside
-known checkouts are reported with the command that removes them, never
-deleted. Rung 9 also removes the toolchain versions no known project uses,
-from high (see "Toolchains no known project uses").
+Bun's cache while its global store is used, a second pnpm store beside known
+checkouts, React Native's `spm-artifacts` and
+`~/Library/Caches/sentry-react-native` are reported with the command that
+removes them, never deleted. Rung 9 also removes the toolchain versions no
+known project uses, from high (see "Toolchains no known project uses").
 
 The rules below answer a question the maintainer asked on 2026-11-11: "Can
 critical also delete caches stim dont own (maybe just if it is unable to free
@@ -144,6 +147,35 @@ disk space that should be reclaimable", 2026-12-17 (#7468). The rules above
 (critical only, the process check, keeping every image when an AVD cannot be
 read, the directory fallback) were chosen by the implementer of #7468.
 
+## Native build caches go with rung 9
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes disk space that should be reclaimable", 2026-12-17
+(on #7400, #7453, #7454, #7455 and #7456, for the caches the disk audit #7437 found).
+The decision approves the work. The rules below are the implementer's, not the
+maintainer's.
+
+- The caches join rung 9 under the rules in force: critical only, and only
+  while their tool is idle. They have no rung or setting of their own.
+- ccache clears through `ccache --dir <dir> --clear`, with the directory Stim
+  measured. Stim's own ccache and sccache live under `$STIM_HOME`, so the
+  defaults these entries name fill only from builds outside Stim.
+- Cargo loses only the extracted `registry/src` and `git/checkouts`. Cargo
+  re-creates them offline from `registry/cache` and `git/db`, which stay. The
+  entry is kept while a `cargo` or `rustc` process runs.
+- sccache has no clear command. Any running `sccache` keeps its cache, Stim's
+  own server included, because a command line does not show which directory a
+  server uses. A server exits after its idle timeout.
+- `brew cleanup --prune=all` runs with `HOMEBREW_NO_AUTOREMOVE=1`, so it never
+  uninstalls a formula. It still removes outdated versions of installed
+  formulae, as Homebrew's own periodic cleanup does.
+- React Native's tarballs go. `spm-artifacts` and Sentry's
+  `~/Library/Caches/sentry-react-native` are only reported: a React Native
+  SwiftPM setup and `pod install` link app builds into them, so deleting them
+  breaks the next build until that setup runs again.
+
+Reason: these are regenerable caches of tools Stim's builds and agents use, and
+rung 9 already holds the rules for emptying other tools' caches safely.
+
 ## Rung 9 runs only at critical
 
 Rung 9's caches go only at the critical level and only after every other rung,
@@ -252,7 +284,7 @@ Chosen in the review of #5514, not by the maintainer.
 
 ## Links
 
-- Issues: #5492, #5512, #6461, #7441, #7442, #7443, #7447, #7448, #7449, #7450, #7468. Pull request: #5514.
+- Issues: #5492, #5512, #6461, #7400, #7441, #7442, #7443, #7447, #7448, #7449, #7450, #7453, #7454, #7455, #7456, #7468. Pull request: #5514.
 - Code: `packages/stim-cli/src/daemon/ladder.ts` (`unownedRung`),
   `packages/stim-cli/src/stimd/passes/unowned.ts`,
   `packages/stim-cli/src/stimd/passes/system-images.ts`,
