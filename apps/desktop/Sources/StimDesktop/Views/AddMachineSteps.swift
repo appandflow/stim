@@ -143,7 +143,7 @@ struct AddMachineSteps: View {
           }
           .pickerStyle(.radioGroup).horizontalRadioGroupLayout().labelsHidden()
           if model.mode == nil {
-            Text("Done keeps the current remote.build unless you choose.").font(.stim(.footnote))
+            Text("Done keeps the current build setting unless you choose.").font(.stim(.footnote))
               .foregroundStyle(Palette.secondary)
           }
         }
@@ -154,13 +154,13 @@ struct AddMachineSteps: View {
             ForEach(SimulatorPlacement.allCases, id: \.self) { choice in
               Text(choice.title(machine: name)).tag(Optional(choice))
                 .help(
-                  choice.value(machine: machine).map { "ios.remote and android.remote = \($0)" }
-                    ?? "Unsets ios.remote and android.remote")
+                  "Simulators and emulators run on "
+                    + (choice.value(machine: machine).map { $0 == "auto" ? "any Mac with room" : name } ?? "this Mac"))
             }
           }
           .pickerStyle(.radioGroup).horizontalRadioGroupLayout().labelsHidden()
           if model.simulators == nil {
-            Text("Done keeps the current ios.remote and android.remote unless you choose.").font(.stim(.footnote))
+            Text("Done keeps where simulators and emulators run now unless you choose.").font(.stim(.footnote))
               .foregroundStyle(Palette.secondary)
           }
         }

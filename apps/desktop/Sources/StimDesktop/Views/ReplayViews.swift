@@ -127,7 +127,7 @@ struct ReplayBar: View {
         Spacer(minLength: 0)
         if replayOff {
           Pill(tone: .neutral, size: .small) { Text("Replay off") }
-            .help("recording.enabled is false for this workspace, so stim-server records none of its screens.")
+            .help("Screen recording is off for this workspace, so stim-server records none of its screens.")
         } else if controller.range?.recording == true {
           Pill(tone: .error, size: .small) {
             StatusDot(color: Palette.error, size: 6)

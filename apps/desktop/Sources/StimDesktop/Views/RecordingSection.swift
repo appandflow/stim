@@ -13,7 +13,7 @@ struct RecordingSection: View {
   private var failure: String? {
     writeFailure ?? settings.error
       ?? (settings.payload != nil && entry == nil
-        ? "This stim has no recording.enabled setting; update it to replay devices." : nil)
+        ? "This stim cannot turn screen recording on or off; update it to replay devices." : nil)
   }
 
   private var enabled: Bool { entry?.layer(.machine)?.bool ?? true }
@@ -49,7 +49,7 @@ struct RecordingSection: View {
     .confirmationDialog("Stop Recording Device Screens?", isPresented: $confirmingOff, titleVisibility: .visible) {
       Button("Turn Off and Delete Recordings", role: .destructive) { write(false) }
     } message: {
-      Text("stim settings set recording.enabled false --scope machine deletes the recordings of every workspace it turns off.")
+      Text("Turning screen recording off deletes the recordings of every workspace it turns off.")
     }
   }
 

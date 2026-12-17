@@ -70,7 +70,7 @@ public enum PhoneApp {
     public static func recordingFooter(phoneApp: Bool) -> String {
       let replayers = phoneApp ? "Stim Desktop and the phone app replay" : "Stim Desktop replays"
       return
-        "recording.enabled on this Mac. While stim-server runs it keeps the last 15 minutes of each simulator, emulator and Chrome page, which \(replayers). A workspace or repository setting still wins. Turning it off deletes the recordings."
+        "Screen recording on this Mac. While stim-server runs it keeps the last 15 minutes of each simulator, emulator and Chrome page, which \(replayers). A workspace or repository setting still wins. Turning it off deletes the recordings."
     }
 
   }

@@ -209,7 +209,7 @@ struct BuildMachinesView: View {
       parts.append(
         statuses?.first(where: { $0.machine == entry })?.state == .keyChanged
           ? "Builds stop going to it, and this machine forgets the old key and asks again any listed machine that has not approved it."
-          : "Removes it from remote.machines. Builds and hosted simulators stop going to it.")
+          : "Removes it from the machines this Mac uses. Builds and hosted simulators stop going to it.")
     }
     if connection.pairing != nil {
       parts.append("Stim Desktop deletes this machine's key for it, so its workspaces stop showing here.")
@@ -740,7 +740,7 @@ private struct RemoveMachineSheet: View {
       }
       if let entry = connection.entry {
         Text(
-          "If ios.remote or android.remote names \(entry), simulators stop starting until you change it, for example with stim settings unset ios.remote."
+          "If simulators are set to run on \(entry), they stop starting until you choose another Mac, for example with stim settings unset ios.remote."
         )
         .font(.stim(.footnote)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
       }
