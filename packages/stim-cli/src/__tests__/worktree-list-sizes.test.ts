@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { diskUsageCacheFile } from '@stim-cli/core/state';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -45,6 +45,8 @@ beforeEach(() => {
     if (index) git(['worktree', 'add', '-q', '-b', `branch-${index}`, root]);
     mkdirSync(join(root, 'node_modules'));
     writeFileSync(join(root, 'node_modules', '.modules.yaml'), 'initial\n');
+    mkdirSync(join(root, '.build'));
+    for (const dir of [root, join(root, '.build')]) utimesSync(dir, new Date(start), new Date(start));
   }
   vi.mocked(measureTree).mockReset();
   vi.mocked(measureTree).mockResolvedValue({ bytes: 100, privateBytes: 50 });
@@ -66,11 +68,29 @@ it.each([
   { rule: 'sibling reinstall invalidates after six hours', hours: 7, change: 'sibling', dependency: true, rest: true },
   { rule: 'unchanged clone group stays cached', hours: 7, change: false, dependency: false, rest: true },
   { rule: 'one day backstop', hours: 25, change: false, dependency: true, rest: true },
+  {
+    rule: 'a build output emptied or rebuilt invalidates the rest',
+    hours: 0.5,
+    change: '.build',
+    dependency: false,
+    rest: true,
+  },
+  {
+    rule: 'an entry created at the worktree root invalidates the rest',
+    hours: 0.5,
+    change: 'root',
+    dependency: false,
+    rest: true,
+  },
 ])('$rule', async ({ hours, change, dependency, rest }) => {
   await listing();
   vi.mocked(measureTree).mockClear();
   vi.setSystemTime(start + hours * 60 * 60_000);
-  if (change) reinstall(change === 'own' ? roots[1] : roots[2]);
+  if (change === 'own' || change === 'sibling') reinstall(change === 'own' ? roots[1] : roots[2]);
+  if (change === '.build' || change === 'root') {
+    const written = new Date(start + 60_000);
+    utimesSync(change === 'root' ? roots[1] : join(roots[1], '.build'), written, written);
+  }
   await listing();
   const calls = vi.mocked(measureTree).mock.calls;
   expect(calls.some(([path]) => path === join(roots[1], 'node_modules'))).toBe(dependency);
