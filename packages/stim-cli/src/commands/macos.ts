@@ -206,7 +206,7 @@ export async function runMacos(
                 note(
                   phaseLine(
                     'agent-device',
-                    `stim agent-device open ${quotedPath(here.bundleId)} --foreground (sets AGENT_DEVICE_MACOS_APP_BACKEND=native and AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))})`,
+                    `stim agent-device open ${quotedPath(here.bundleId)} (sets AGENT_DEVICE_MACOS_APP_BACKEND=native and AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))})`,
                   ),
                 );
                 if (
