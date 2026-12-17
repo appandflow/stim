@@ -32,6 +32,8 @@ final class BuildMachinesModel {
   private(set) var working: String?
   private(set) var progress: String?
   private(set) var writeFailure: String?
+  /// The entry the last rename failed for, and why.
+  private(set) var renameFailure: (entry: String, message: String)?
   private(set) var runs = 0
   private(set) var stats = Fetched<MachineStats>()
   private(set) var updates: [String: MachineUpdatePhase] = [:]
@@ -290,15 +292,19 @@ final class BuildMachinesModel {
   var canRename: Bool { settings.entry("remote.machineNames") != nil }
 
   func rename(_ entry: String, to name: String) async {
-    guard working == nil, canRename else { return }
+    guard canRename else { return }
+    guard working == nil else {
+      renameFailure = (entry, "Another change to the machine list is still running. Rename again when it finishes.")
+      return
+    }
     working = entry
     defer { working = nil }
     let value = MachineNames.renaming(entry, to: name, in: names)
     switch await settings.write("remote.machineNames", value: value, scope: .machine, cwd: NSHomeDirectory()) {
-    case .success(.written): writeFailure = nil
+    case .success(.written): renameFailure = nil
     case .success(.refused(let refusal)):
-      writeFailure = [refusal.message, refusal.remedy].compactMap { $0 }.joined(separator: " ")
-    case .failure(let error): writeFailure = error.localizedDescription
+      renameFailure = (entry, [refusal.message, refusal.remedy].compactMap { $0 }.joined(separator: " "))
+    case .failure(let error): renameFailure = (entry, error.localizedDescription)
     }
   }
 

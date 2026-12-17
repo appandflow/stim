@@ -27,7 +27,9 @@ struct MachineDetailPage<Toggles: View>: View {
   var stopHosted: ([HostedOnMachine]) -> Void
   /// Nil when this stim cannot store a name.
   var rename: ((String) -> Void)? = nil
-  /// Why the last change to the machine settings failed.
+  /// Whether another change to the machine settings is running, so a rename would not be written.
+  var renameDisabled = false
+  /// Why the last rename of this machine failed.
   var failure: String? = nil
   var remove: () -> Void
   var showsToggles: Bool
@@ -128,7 +130,7 @@ struct MachineDetailPage<Toggles: View>: View {
         Button("Rename\u{2026}") { renaming = true }
           .buttonStyle(.stim(.secondary))
           .fixedSize()
-          .disabled(working)
+          .disabled(working || renameDisabled)
           .accessibilityLabel("Rename \(entry)")
       }
       Button("Remove\u{2026}", action: remove)
@@ -229,30 +231,26 @@ struct RenameMachineSheet: View {
   var cancel: () -> Void
   var save: (String) -> Void
 
-  private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var valid: Bool {
-    trimmed.unicodeScalars.count <= MachineNames.maxLength
-      && !trimmed.unicodeScalars.contains { $0.properties.generalCategory == .control }
-  }
+  private var trimmed: String { MachineNames.trimmed(name) }
+  private var problem: String? { MachineNames.problem(name) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.lg) {
       Text("Rename \(machineName(entry))").font(.stim(.headline))
       TextField("Name", text: $name, prompt: Text("The name the machine reports"))
         .textFieldStyle(.roundedBorder)
-        .onSubmit { if valid { save(trimmed) } }
+        .onSubmit { if problem == nil { save(trimmed) } }
       Text(
-        trimmed.unicodeScalars.count > MachineNames.maxLength
-          ? "Use \(MachineNames.maxLength) characters or fewer."
-          : "Stim Desktop, the phone app and stim remote list show this name. Commands still use \(entry). Leave it empty to show the name the machine reports."
+        problem
+          ?? "Stim Desktop, the phone app and stim remote list show this name. Commands still use \(entry). Leave it empty to show the name the machine reports."
       )
-      .font(.stim(.footnote)).foregroundStyle(valid ? Palette.secondary : Palette.error)
+      .font(.stim(.footnote)).foregroundStyle(problem == nil ? Palette.secondary : Palette.error)
       .fixedSize(horizontal: false, vertical: true)
       HStack {
         Spacer()
         Button("Cancel", action: cancel).buttonStyle(.stim(.secondary)).keyboardShortcut(.cancelAction)
         Button("Rename") { save(trimmed) }.buttonStyle(.stim(.primary)).keyboardShortcut(.defaultAction)
-          .disabled(!valid)
+          .disabled(problem != nil)
       }
     }
     .padding(Space.xxl)

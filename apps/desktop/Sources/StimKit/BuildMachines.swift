@@ -624,10 +624,25 @@ public enum MachineNames {
     return values.compactMapValues(\.string)
   }
 
+  /// `name` without the characters JavaScript's `String.prototype.trim` removes, which stim applies; they include
+  /// U+FEFF, which `whitespacesAndNewlines` does not.
+  public static func trimmed(_ name: String) -> String {
+    name.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+  }
+
+  /// Why the setting cannot take `name` once trimmed, or nil when it can; an empty name clears it.
+  public static func problem(_ name: String) -> String? {
+    let scalars = trimmed(name).unicodeScalars
+    if scalars.contains(where: { $0.properties.generalCategory == .control }) {
+      return "Remove the tab, line break or other control character."
+    }
+    return scalars.count > maxLength ? "Use \(maxLength) characters or fewer." : nil
+  }
+
   /// The setting with `entry` named `name`, trimmed, or unnamed when `name` is blank; nil unsets the setting.
   public static func renaming(_ entry: String, to name: String, in names: [String: String]) -> String? {
     var names = names
-    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = trimmed(name)
     names[entry] = trimmed.isEmpty ? nil : trimmed
     return names.isEmpty ? nil : JSONValue.object(names.mapValues(JSONValue.string)).json
   }

@@ -140,5 +140,9 @@ struct ConnectionsTests {
     #expect(names == ["mini.tail1.ts.net": "Office Mini", "studio": "Studio"])
     #expect(name(names) == "Office Mini (mini.tail1.ts.net)")
     #expect(MachineNames.renaming("studio", to: " ", in: ["studio": "Studio"]) == nil)
+    #expect(MachineNames.renaming("studio", to: "\u{FEFF}Studio\u{FEFF}", in: [:]) == #"{"studio":"Studio"}"#)
+    #expect(MachineNames.problem("\u{FEFF}Studio ") == nil)
+    #expect(MachineNames.problem("Office\tMini") == "Remove the tab, line break or other control character.")
+    #expect(MachineNames.problem(String(repeating: "x", count: MachineNames.maxLength + 1)) != nil)
   }
 }
