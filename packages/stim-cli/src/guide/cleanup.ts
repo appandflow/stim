@@ -274,9 +274,9 @@ DISK PRESSURE
   ladder (stim guide lifecycle budget), not maintenance levels. The ladder
   reuses maintenance's removal code for parked devices, the Swift compilation
   cache and Gradle daemons and versions. No rung deletes a whole worktree or
-  a main checkout's dependencies. Rung 9 cleans other tools' caches, Xcode's
-  CompilationCache.noindex included, only at critical and only while the
-  earlier rungs left the disk short. Rung 10 can then delete large dependency
+  a main checkout's dependencies. Rung 9 removes unused toolchains at high
+  and cleans other tools' caches, Xcode's CompilationCache.noindex included,
+  at critical, only while the earlier rungs left the disk short. Rung 10 can then delete large dependency
   trees of idle linked worktrees (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
@@ -716,10 +716,18 @@ After updating Stim Host, unregister and register the helper again.`,
     YARN_CACHE_FOLDER or the platform default; pnpm by PNPM_HOME/store or the
     platform default, so no package manager runs on a dry run; only an acting
     run executes the clean commands, with COREPACK_ENABLE_NETWORK=0.
+  Node versions under nvm, rustup toolchains and Android NDKs no known
+  project uses
+    rung 9, H and C, after the other rungs, while the volume is short. Kept:
+    what a known project pins (Node pin files, rust-toolchain(.toml),
+    ndkVersion), nvm aliases, rustup's default, a version a process uses, a
+    Node version with global packages besides npm and corepack; all of a
+    tool while a pin cannot be read. At most hourly in the daemon. Through rustup toolchain
+    uninstall; a Node or NDK directory is deleted while no Stim build runs.
   Android system images no AVD uses
     rung 9, C only, with sdkmanager --uninstall (else the directory is
     deleted). Kept: an emulator or SDK tool runs, an AVD cannot be read.
-  Android NDKs (sdkmanager --uninstall "ndk;<version>"), ~/.cache/exact,
+  ~/.cache/exact,
   Bun's cache while its global store is used, a .pnpm-store beside known
   projects
     rung 9, reported only, with the command, never deleted.
@@ -1225,8 +1233,8 @@ THE PRESSURE LADDER
        versions (critical: all unpinned), TMPDIR leftovers, the worktree trash
     8  critical only: device recordings not being written, and archived logs,
        recordings and agent actions
-    9  critical only: caches Stim does not own, and the Android NDKs, system
-       images and ~/.cache/exact it only reports
+    9  toolchains no known project uses; critical only: caches Stim does not
+       own, unused system images, and ~/.cache/exact, which it only reports
    10  critical only: measured dependency trees above the minimum in idle
        linked worktrees (dormant first, then idle 2 minutes), while their
        volume is still critical

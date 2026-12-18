@@ -226,7 +226,8 @@ Each level includes the ones below it.
   simulator runtimes), and every workspace idle `idle.dormantDays` reduced to
   its minimal size.
 - high: the pressure ladder, rungs 0 to 6; every Cargo `target/` on the
-  volume loses its stale profiles and `incremental/` data (LLP 0005).
+  volume loses its stale profiles and `incremental/` data (LLP 0005); then
+  the toolchain versions no known project uses (rung 9, LLP 0003).
 - critical: shorter idle times, device recordings and archives, other tools'
   caches (LLP 0003), then large dependency trees in idle linked worktrees.
 

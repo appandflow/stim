@@ -19,10 +19,11 @@ SwiftPM cache and Xcode's `DerivedData/CompilationCache.noindex` have no clean
 command Stim can run, so Stim renames
 each aside on the same volume and deletes it, only while no Stim build lock or
 build slot is live or unresolved. Android system images no AVD uses go
-next, under the same rules (System images no AVD uses). Android NDKs,
-`~/.cache/exact`, Bun's cache while its global store is used, and a second
-pnpm store beside known checkouts are reported with the command that removes
-them, never deleted.
+next, under the same rules (System images no AVD uses). `~/.cache/exact`,
+Bun's cache while its global store is used, and a second pnpm store beside
+known checkouts are reported with the command that removes them, never
+deleted. Rung 9 also removes the toolchain versions no known project uses,
+from high (see "Toolchains no known project uses").
 
 The rules below answer a question the maintainer asked on 2026-11-11: "Can
 critical also delete caches stim dont own (maybe just if it is unable to free
@@ -145,7 +146,7 @@ read, the directory fallback) were chosen by the implementer of #7468.
 
 ## Rung 9 runs only at critical
 
-Rung 9 runs only at the critical level and only after every other rung,
+Rung 9's caches go only at the critical level and only after every other rung,
 0 to 8 (LLP 0001). The daemon
 runs it at most hourly. A `stim gc` that measured critical measures again after
 the earlier rungs and runs rung 9 only if the disk is still under the critical
@@ -159,6 +160,73 @@ cheaper is left.
 
 Chosen in the review of #5514, not by the maintainer, following the question's
 "critical" and "if it is unable to free enough space".
+
+## Toolchains no known project uses
+
+From high, rung 9 first removes the Node versions under nvm
+(`$NVM_DIR/versions/node`), the rustup toolchains and the Android NDKs
+(`<sdk>/ndk/<version>`) that nothing on the machine names. It keeps:
+
+- the version each project Stim knows, registered or discovered, pins: for
+  Node the newest installed version matching `.nvmrc`, `.node-version`,
+  `.tool-versions` or `volta.node`, as Stim picks it for Metro; for Rust the
+  toolchain `rust-toolchain` or `rust-toolchain.toml` names, searched upward
+  as rustup does; for the NDK each `ndkVersion` its Android Gradle files,
+  `android.ndkVersion` in `gradle.properties`, its version catalog or React
+  Native's `gradle/libs.versions.toml` names;
+- the version an nvm alias resolves to, rustup's default toolchain and its
+  directory overrides;
+- a version a running process uses, by its command line or the executables
+  and libraries it has open (`lsof -d txt` on macOS, `/proc/<pid>/exe` on
+  Linux); every version while processes cannot be listed;
+- a Node version whose `lib/node_modules` holds global packages besides `npm`
+  and `corepack`, or cannot be read;
+- every version of a tool while a file that may name one (a known project's
+  pin file, an nvm alias, rustup's `settings.toml`) exists but cannot be
+  read, a known project is missing from a volume that is not mounted, or no
+  Stim config lists the projects.
+
+A rustup toolchain goes through `rustup toolchain uninstall`. A Node version
+and an NDK are renamed aside and deleted like the caches above, while no Stim
+build runs: `nvm uninstall` is a shell function only a shell that sourced nvm
+has, and `sdkmanager` needs Java and the command-line tools, which a daemon
+often lacks; both only delete that directory. Just before each removal Stim
+lists command lines and open executables again and keeps a version a process
+started using since the survey. Each removal shows in
+`stim gc --dry-run` as a `clean-tool-cache` action. A version goes only while
+its volume is still short, and the step stops once the level clears. The
+daemon runs this step at most hourly, on its own clock, so a pass at high does
+not delay the critical caches. Windows is not swept.
+
+Reason: on a maintainer Mac on 2026-12-17, 22 nvm versions held 9.8 GB, six
+NDKs 16.3 GB and rustup kept `1.97` beside `1.97.0`, while the known projects
+used a few of each (#7437). Every removed version comes back by downloading
+it: `nvm install`, rustup installs a toolchain a `rust-toolchain` file names
+on first use, and the Android Gradle plugin downloads the NDK a build needs.
+`nvm install` does not bring back a Node version's global packages, which is
+why a version that holds any is kept.
+Unlike the caches, a removed version does not come back on every build, so
+it does not wait for critical.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17, on #7441, #7442 and #7443.
+It approves the cleanup, not the rules below, which the implementer of #7441
+chose:
+
+- High, after rungs 0 to 8, rather than critical; no new setting and no age
+  gate, because nothing records when a version was last used.
+- A project whose NDK version only its uninstalled dependencies name (React
+  Native's Gradle plugin with no `node_modules`), or a native Android project
+  with no `ndkVersion`, pins no NDK: the Android Gradle plugin downloads one
+  when it builds. Counting them as unknown would keep every NDK on a machine
+  with dormant worktrees.
+- A known project gone from a mounted volume pins nothing.
+- A Node version that holds global packages besides `npm` and `corepack` is
+  kept, even when nothing else names it; a person removes it with
+  `nvm uninstall`.
+- `engines.node` pins nothing: it states a range, and neither nvm nor Stim
+  picks a version by it. A version only `RUSTUP_TOOLCHAIN` or `+toolchain`
+  names is not seen.
 
 ## Only on the short volume
 
@@ -184,8 +252,9 @@ Chosen in the review of #5514, not by the maintainer.
 
 ## Links
 
-- Issues: #5492, #5512, #6461, #7447, #7448, #7449, #7450, #7468. Pull request: #5514.
+- Issues: #5492, #5512, #6461, #7441, #7442, #7443, #7447, #7448, #7449, #7450, #7468. Pull request: #5514.
 - Code: `packages/stim-cli/src/daemon/ladder.ts` (`unownedRung`),
   `packages/stim-cli/src/stimd/passes/unowned.ts`,
   `packages/stim-cli/src/stimd/passes/system-images.ts`,
+  `packages/stim-cli/src/stimd/passes/toolchains.ts`,
   `packages/stim-cli/src/daemon/passes.ts` (`runCommandLadder`).

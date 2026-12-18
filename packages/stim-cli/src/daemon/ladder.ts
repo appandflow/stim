@@ -63,6 +63,7 @@ import {
   surveyToolCaches,
   type ToolCachePlan,
 } from '../stimd/passes/unowned.ts';
+import { surveyToolchains } from '../stimd/passes/toolchains.ts';
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { planCriticalDependencies } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
@@ -1160,16 +1161,37 @@ async function cleanOnShortVolume(
 }
 
 /**
- * Rung 9: the caches of tools Stim does not own, each emptied through the tool's own command while no
- * process of that tool runs, with its size before and after, then the Android system images no AVD uses; Android NDKs
- * and Exact's cache are only reported with the command a person runs. Only at critical, after the rungs above, and never from a home STIM_HOME
+ * Rung 9 at high and critical: the Node versions, rustup toolchains and Android NDKs no known project uses, each
+ * removed while its volume is still short, until the level clears. The stim-daemon runs it at most hourly.
+ */
+async function toolchainsStep(context: RungContext): Promise<void> {
+  // @ref LLP 0003#toolchains-no-known-project-uses -- at high, once nothing cheaper is left
+  const last = lastRanAt(context, 'toolchains');
+  if (!context.force && last !== undefined && Date.now() - last < UNOWNED_EVERY_MS) return;
+  const high = context.force && !context.force.measured ? null : await shortDevices(context, 'high');
+  if (high?.size === 0) return;
+  if (!context.force) ranAt(context, 'toolchains', Date.now());
+  for (const plan of await surveyToolchains(context.operation)) {
+    await actionBoundary(context);
+    if (!(await context.stillShort())) return;
+    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : high, 'high');
+  }
+}
+
+/**
+ * Rung 9: the toolchains no known project uses, at high and critical; then, at critical only, the caches of tools
+ * Stim does not own, each emptied through the tool's own command while no
+ * process of that tool runs, with its size before and after, then the Android system images no AVD uses; Exact's
+ * cache is only reported with the command a person runs. Never from a home STIM_HOME
  * scopes, since those caches are machine-wide. It acts only on a cache whose volume is under the critical level when
  * measured again after the rungs above: the stim-daemon's ladder at most hourly, a `stim gc` at the measured level each
  * time. `stim gc --pressure critical` treats every volume as short.
  */
 async function unownedRung(context: RungContext): Promise<void> {
+  if (isScopedHome(context.operation?.env ?? process.env)) return;
+  await toolchainsStep(context);
   // @ref LLP 0003#rung-9-runs-only-at-critical -- at high it would wipe tool caches on every pass
-  if (context.level !== 'critical' || isScopedHome(context.operation?.env ?? process.env)) return;
+  if (context.level !== 'critical') return;
   const last = lastRanAt(context, 'unowned');
   if (!context.force && last !== undefined && Date.now() - last < UNOWNED_EVERY_MS) return;
   const critical = context.force && !context.force.measured ? null : await shortDevices(context, 'critical');
