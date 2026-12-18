@@ -15,7 +15,7 @@ import {
 } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import { runMaintenance } from '../stimd/passes/run.ts';
-import { createNdjsonWriter } from '../ndjson.ts';
+import { createTieredNdjsonWriter } from '../ndjson.ts';
 import { forgetGitReads, openGitReads } from '../workspace/git-reads.ts';
 import { loadConfig, type Config } from '../workspace/config.ts';
 import { answered } from '../workspace/bounded-read.ts';
@@ -707,7 +707,7 @@ async function runCommandLadder(
     Date.now(),
     headroom ? { probe: false, signal: headroom.stop, operation: headroom.operation, disk: headroom.disk } : {},
   );
-  const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+  const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
   const act = headroom?.act ?? mode === 'on';
   const log: DaemonLog = (level, event, msg, fields = {}) => {
     if (headroom && event === 'pressure_action' && (fields.outcome === 'done' || fields.outcome === 'failed'))
@@ -907,7 +907,7 @@ export async function runForcedLadder({
     previousWarningSince: readDaemonSnapshot()?.pressure?.memoryWarningSince ?? null,
     now,
   });
-  const writer = act ? createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES }) : null;
+  const writer = act ? createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES }) : null;
   const log: IdlePassInput['log'] = (logLevel, event, msg, fields = {}) =>
     writer?.write({ src: trigger, level: logLevel, event, msg, ...fields });
   try {
@@ -998,7 +998,7 @@ export async function runDormantReduction({
     signal: operation?.signal,
     operation,
   });
-  const writer = act ? createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES }) : null;
+  const writer = act ? createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES }) : null;
   const log: IdlePassInput['log'] = (logLevel, event, msg, fields = {}) =>
     writer?.write({ src: trigger, level: logLevel, event, msg, ...fields });
   const reading = {

@@ -22,6 +22,7 @@ import {
   listBuildEndMarkers,
   legacyDaemonSocket,
   daemonNdjsonFile,
+  shortTermLogFile,
   stimdClaimRoot,
   stimdRecordFile,
   stimdSocket,
@@ -185,7 +186,9 @@ setInterval(() => {}, 1000);
 `;
 
 function daemonLog(): string {
-  return existsSync(daemonNdjsonFile()) ? readFileSync(daemonNdjsonFile(), 'utf8') : '';
+  return [daemonNdjsonFile(), shortTermLogFile(daemonNdjsonFile())]
+    .map((file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''))
+    .join('');
 }
 
 function startDaemonProcess(): SpawnedDaemon & { stderr: () => string } {
@@ -2426,9 +2429,9 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
   test('a daemon signalled right after its tick exits at once instead of sleeping through its wait', async () => {
     normalMeasurement();
     const before = new Set(process.listeners('SIGTERM'));
-    const create = ndjson.createNdjsonWriter;
+    const create = ndjson.createTieredNdjsonWriter;
     let signal: (() => void) | null = null;
-    const spy = vi.spyOn(ndjson, 'createNdjsonWriter').mockImplementation((...args) => {
+    const spy = vi.spyOn(ndjson, 'createTieredNdjsonWriter').mockImplementation((...args) => {
       const writer = create(...args);
       return {
         ...writer,

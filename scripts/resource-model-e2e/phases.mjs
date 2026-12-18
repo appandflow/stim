@@ -207,7 +207,9 @@ const readOrEmpty = (file) => {
 
 export function readLadder(ctx, workspaces) {
   return ladderActions({
-    daemonText: readOrEmpty(join(ctx.home, 'daemon', 'daemon.ndjson')),
+    daemonText: ['daemon.ndjson', 'daemon-recent.ndjson']
+      .map((name) => readOrEmpty(join(ctx.home, 'daemon', name)))
+      .join('\n'),
     workspaceLogs: workspaces.flatMap((workspace) => {
       const dir = ctx.record(workspace).workspaceDir;
       return dir ? [{ workspace: workspace.path, text: readOrEmpty(join(dir, 'logs', 'metro.ndjson')) }] : [];

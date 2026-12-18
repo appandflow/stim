@@ -159,7 +159,8 @@ response={`Two remote machines were checked: one was busy, one runs another Stim
 Before restarting anything, save `stim status --json`, `stim doctor --json`,
 `stim engine status --json` and the lines of the daemon log around the
 incident (`stim doctor` prints its path, normally
-`~/.stim/daemon/daemon.ndjson`) to a private folder outside the checkout.
+`~/.stim/daemon/daemon.ndjson`, plus `daemon-recent.ndjson` beside it) to a
+private folder outside the checkout.
 Before sharing, remove tokens, keys, pairing links and credentials in URLs,
 and replace usernames, private paths, hostnames and IP addresses with
 consistent placeholders.

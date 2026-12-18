@@ -30,6 +30,7 @@ import { join, sep } from 'node:path';
 import type { DaemonLadderAction, DaemonPressure } from '@stim-cli/core/state';
 import {
   daemonNdjsonFile,
+  shortTermLogFile,
   diskUsageCacheFile,
   fingerprintIndexDir,
   gcMarkFile,
@@ -3147,8 +3148,8 @@ describe('the pressure ladder', () => {
       protectedRoot: join(projects, 'build'),
     });
 
-    const reached = readFileSync(daemonNdjsonFile(), 'utf8')
-      .split('\n')
+    const reached = [daemonNdjsonFile(), shortTermLogFile(daemonNdjsonFile())]
+      .flatMap((file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []))
       .filter(Boolean)
       .map((line): { event?: unknown; target?: unknown; outcome?: unknown } => JSON.parse(line))
       .filter((record) => record.event === 'pressure_action');

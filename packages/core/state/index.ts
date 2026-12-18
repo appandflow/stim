@@ -17,6 +17,7 @@ export * from './ledgers.ts';
 export * from './error-entries.ts';
 export * from './fingerprint-index.ts';
 export * from './log-reader.ts';
+export * from './log-tiers.ts';
 export * from './logs-query.ts';
 export * from './ndjson.ts';
 export * from './ndjson-tail.ts';

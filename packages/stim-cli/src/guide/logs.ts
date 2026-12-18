@@ -350,10 +350,13 @@ Each record has src: gc, level (info, or error for a failed item), msg and
 Records of one run share runId. See stim guide cleanup, WHAT WAS CLEARED.
 
 DAEMON LOG TIMING
-$STIM_HOME/daemon/daemon.ndjson (rotated at 8 MiB, one older file kept as
-daemon.ndjson.1) carries one debug record, event daemon_step, for each timed
-step. It is written when the step ends, whether it finished, threw or was
-aborted, so a step that took hours shows where the time went. Fields: step,
+$STIM_HOME/daemon/daemon.ndjson keeps weeks: starts, exits, warnings, errors,
+rung steps and pressure_action records of actions taken or failed.
+daemon-recent.ndjson keeps days: ticks, other steps, engine pins, and build
+output deletions that freed nothing, once per target until the message
+changes. Each rotates at 8 MiB, keeping one .1 file. Each timed step writes
+one debug record, event daemon_step, when it ends, whether it finished, threw
+or was aborted, so a step that took hours shows where the time went. Fields: step,
 startedAt (ISO time), durationMs, items (when the step counts any), outcome
 (finished, threw or aborted), error (threw only, at most 200 characters), and
 for a rung: rung and pressureLevel (the level the rung ran at). A loop's record falls
@@ -515,12 +518,14 @@ lines. Search the run id in both logs.
 
 DEBUG LOGS
 With debug.logs on or STIM_DEBUG=1 (stim guide settings), the CLI also appends
-debug records to STIM_HOME/logs/debug/cli.ndjson, outside any workspace, so
-stim logs does not show them. Read them with jq:
-  jq -c 'select(.event=="exec" and .ms>1000)' ~/.stim/logs/debug/cli.ndjson
-Events: run_start, run_end { exit, ms }, exec { program, ms, ok, exit? }, and
+debug records to STIM_HOME/logs/debug/, outside any workspace, so stim logs does
+not show them. cli.ndjson keeps days: run_start, run_end { exit, ms }, and
 remote_connect and remote_request { ms, ok, code? } for requests to another
-machine. They carry no arguments, tokens or tickets.
+machine. cli-recent.ndjson keeps hours: exec { program, ms, ok, exit? } for a
+child that failed or took 1 s, after an exec.start at 1 s (at once for a
+synchronous child with a budget of 60 s or more).
+  jq -c 'select(.event=="exec" and .ms>1000)' ~/.stim/logs/debug/cli-recent.ndjson
+They carry no arguments, tokens or tickets.
 On a build worker, server.ndjson follows each offloaded build by job id:
 build.job.start, build.job.cancel { reason, silentMs, lastOutput, group: the
 build's processes before the first signal }, build.job.signal, build.job.exit

@@ -32,6 +32,7 @@ import {
   daemonClaimRoot,
   daemonDir,
   daemonNdjsonFile,
+  shortTermLogFile,
   daemonSnapshotFile,
   crashLoop,
   isJsonObject,
@@ -85,7 +86,7 @@ import { workspaceBuildInProgress } from '../commands/gc/idle.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { projectDeviceSlots } from '../devices/device-slots.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
-import { createNdjsonWriter } from '../ndjson.ts';
+import { createTieredNdjsonWriter } from '../ndjson.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { readWebRecord, webFacts } from '../web/state.ts';
@@ -238,15 +239,19 @@ function launcherKind(attached: boolean, service: boolean, desktop: boolean): st
   return process.env.INVOCATION_ID ? 'systemd' : 'direct';
 }
 
-/** The `runId` of the last record in the daemon log, which the previous stimd wrote; null without one. */
+/** The `runId` of the newest record in either daemon log file, which the previous stimd wrote; null without one. */
 function previousRunId(file: string): string | null {
-  try {
-    const text = readFileSync(file, 'utf8').trimEnd();
-    const runId: unknown = JSON.parse(text.slice(text.lastIndexOf('\n') + 1)).runId;
-    return typeof runId === 'string' ? runId : null;
-  } catch {
-    return null;
+  let newest: { ts: number; runId: string } | null = null;
+  for (const path of [file, shortTermLogFile(file)]) {
+    try {
+      const text = readFileSync(path, 'utf8').trimEnd();
+      const record: unknown = JSON.parse(text.slice(text.lastIndexOf('\n') + 1));
+      if (!isJsonObject(record) || typeof record.runId !== 'string') continue;
+      const ts = typeof record.ts === 'number' ? record.ts : 0;
+      if (!newest || ts > newest.ts) newest = { ts, runId: record.runId };
+    } catch {}
   }
+  return newest?.runId ?? null;
 }
 
 /** Records this stimd's boot as abnormal and keeps its home claim; set while `runStimd` holds that claim. */
@@ -961,7 +966,7 @@ async function runStimdInner(
   mkdirSync(daemonDir(), { recursive: true, mode: 0o700 });
   mkdirSync(stimdRunDir(), { recursive: true, mode: 0o700 });
   const previousRun = previousRunId(daemonNdjsonFile());
-  const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
+  const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
   const daemonRunId = currentRunId();
   const inDaemonContext = AsyncLocalStorage.snapshot();
   const writeLog = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) =>
@@ -3108,7 +3113,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
       console.error(error);
     } catch {}
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',
@@ -3152,7 +3157,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
           : String(error);
     markAbnormal?.(message, error);
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({ src: 'stimd', level: 'error', event: 'daemon_failed', msg: message });
       writer.close();
     } catch {}
@@ -3205,7 +3210,7 @@ export async function endStimdWorkers(): Promise<void> {
   // @ref LLP 0021#a-shutdown-has-a-deadline -- a worker that does not exit cannot hold the process alive
   await endWorkers(WORKER_EXIT_MS, (count) => {
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',

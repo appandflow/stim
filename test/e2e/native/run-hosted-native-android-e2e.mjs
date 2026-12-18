@@ -224,7 +224,13 @@ async function captureHostDiagnostics(label) {
         `${label}-${session.id}-claim`,
         readClaimSet(join(hostHome, 'server', 'device-host-sessions', `${session.id}.claims`)),
       );
-      for (const path of ['hosted-device.json', 'created-devices.json', 'emulator.log', 'logs/debug/cli.ndjson'])
+      for (const path of [
+        'hosted-device.json',
+        'created-devices.json',
+        'emulator.log',
+        'logs/debug/cli.ndjson',
+        'logs/debug/cli-recent.ndjson',
+      ])
         files.push([`${session.id}-${path.replaceAll('/', '-')}`, join(area, path)]);
     }
     for (const [name, path] of files) {

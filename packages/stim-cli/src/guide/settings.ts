@@ -1108,13 +1108,14 @@ restart. The Desktop, phone and crash-hold checks keep their one-hour floor.
 DEBUG LOGS ARE MACHINE-LEVEL AND OFF BY DEFAULT
 debug.logs STIM_DEBUG  default false. STIM_DEBUG=1 (or 0) overrides the setting
 for one command. While on, the CLI writes debug records to
-STIM_HOME/logs/debug/cli.ndjson (run_start, run_end, exec with the program name,
-duration and exit status but never arguments, remote_connect and
-remote_request with durations and codes); stim-server writes server.ndjson there
+STIM_HOME/logs/debug/cli.ndjson (run_start, run_end, remote_connect and
+remote_request with durations and codes) and cli-recent.ndjson (failed, slow
+or long children: program, duration, exit status, never arguments);
+stim-server writes server.ndjson there
 with request timings; errors still reach the service log. A build worker
 also records each offloaded build's start, cancel reason, the process group
 running at the cancel, signals, exit with the worker process's last stderr
-lines, and claim release in server.ndjson. The file rotates at about 8 MiB and keeps one previous
+lines, and claim release in server.ndjson. Each file rotates at about 8 MiB and keeps one previous
 generation, and nothing is sent anywhere. Keys named like a secret are redacted.
   stim settings set debug.logs true --scope machine
 See \`guide logs\` for reading the files.`;

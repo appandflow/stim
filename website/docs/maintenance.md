@@ -224,7 +224,9 @@ This page leaves out what a command does to its own target:
 ## See what it did
 
 `stim logs --source gc` lists what `stim gc` and the maintenance passes
-removed; the pressure ladder logs to `daemon.ndjson` in the Stim home.
+removed; the pressure ladder logs what it did to `daemon.ndjson` in the
+Stim home, and build output deletions that freed nothing to
+`daemon-recent.ndjson`.
 Sizes there are file sizes: a clone counts in full, and build outputs that
 agents rebuild count again on each pass, so they add up to more than the
 disk gained. Each ladder pass writes a `pressure_pass` record with the free
