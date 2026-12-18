@@ -150,7 +150,8 @@ export interface LadderInput {
   only?: Cause;
   /**
    * When each limited step last ran unforced, in epoch ms, by `LADDER_CLOCK_SLOTS`: the stim-daemon's clocks, which
-   * outlive the thread that runs its ladder. Rung 9 hourly, the Cargo trims at high every 10 minutes.
+   * outlive the thread that runs its ladder. Rung 9 hourly, the Cargo trims at high every 10 minutes, or sooner once
+   * the short volumes fall 256 MB below their free MB before the last trim, also kept here.
    */
   clocks?: BigInt64Array;
 }
@@ -698,6 +699,15 @@ function unsizedDetail(dir: string): string {
 }
 
 const CARGO_TRIM_RETRY_MS = 10 * 60_000;
+const CARGO_TRIM_NET_FILL_MB = 256;
+
+async function shortFreeMb(context: RungContext): Promise<number> {
+  const disk = await measureDisk(context.config, context.operation?.signal);
+  const short = disk.filter(
+    (volume) => !context.short || (volume.device !== undefined && context.short.has(volume.device)),
+  );
+  return Math.min(...short.map((volume) => volume.freeMb));
+}
 
 async function cargoTargetsStep(context: RungContext): Promise<void> {
   // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- the trim needs no size scan or load gate
@@ -711,13 +721,17 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
     !isClaimUnavailable(error) && context.stop?.aborted && !context.operation?.signal.aborted;
   const now = Date.now();
   const last = lastRanAt(context, 'cargo high');
-  // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- only high waits 10 minutes between trims
+  const high = context.level === 'high';
+  const freeMb = high ? await shortFreeMb(context) : Infinity;
+  const before = lastRanAt(context, 'cargo high free mb');
+  // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- high waits 10 minutes unless the volume filled
   if (
     !context.force &&
-    context.level === 'high' &&
+    high &&
     last !== undefined &&
     last <= now &&
-    now - last < CARGO_TRIM_RETRY_MS
+    now - last < CARGO_TRIM_RETRY_MS &&
+    (context.target !== undefined || before === undefined || freeMb > before - CARGO_TRIM_NET_FILL_MB)
   )
     return;
   if (!(await context.stillShort())) return;
@@ -799,7 +813,9 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
     }
     if (!context.stop?.aborted) await sweep();
   }
-  if (context.level === 'high') ranAt(context, 'cargo high', now);
+  if (!high) return;
+  ranAt(context, 'cargo high', now);
+  ranAt(context, 'cargo high free mb', Number.isFinite(freeMb) ? Math.max(0, Math.floor(freeMb)) : 0);
 }
 
 /**

@@ -279,7 +279,9 @@ load). The pressure ladder, the daemon's and the one a build command runs before
 builds, plans it from folder structure, lock files
 and Exact's ledger at the end of rung 3, after the shared caches, and runs it
 largest target first by its last recorded size (LLP 0001, The ladder runs by
-yield); the daemon runs it at most every 10 minutes at high, a command
+yield); the daemon runs it at most every 10 minutes at high, or sooner once
+the volume's free space falls 256 MB below where it was before the last trim
+(LLP 0001, Pressure acts without waiting for measurement or load), a command
 once, and a command leaves its own workspace's `target/` alone. An acting `stim gc` runs it
 before it measures anything. It reports the bytes the trim removed. Cap 0,
 `maintenance.keep` and the lock, `lsof` and `ps` checks apply unchanged. Two

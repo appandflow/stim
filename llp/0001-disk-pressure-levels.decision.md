@@ -394,6 +394,22 @@ free space would trim that checkout on nearly every pass. A rise to critical
 restarts the pass into rung 3 (The ladder runs by yield), so the trim follows
 at once.
 
+Chosen by the implementer of #7394, not the maintainer: at high the stim-daemon
+records the lowest free space of the short volumes just before each Cargo trim,
+and the next pass trims again within the 10 minutes once that free space has
+fallen 256 MB below the recorded value, the drop that already lets a volume at
+high bypass the ladder's pacing (A ladder pass that frees nothing waits). The
+value is taken before the trim, so a checkout that rebuilds the `incremental/`
+data the trim removed only brings free space back to it, and that rebuild alone
+does not waive the wait. Data absent or partial at the baseline, such as a
+target not yet rebuilt since an earlier trim or one mid-build, does count as fill
+when it is rebuilt, so with several checkouts building at different times a
+checkout in use can lose `incremental/` a few times within the 10 minutes. Each
+such trim needs 256 MB more on disk than at the previous baseline, so the repeats
+are bounded by the full size of the targets. A baseline taken after the trim re-armed on
+every rebuild (#7406 review). A predictive pass keeps the wait. The value lives
+with the stim-daemon's clocks; with none recorded, the wait holds.
+
 ## A ladder pass that frees nothing waits
 
 A pass frees something when one of its actions removed something it counted in

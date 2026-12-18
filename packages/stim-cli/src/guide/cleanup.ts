@@ -169,7 +169,8 @@ In on mode a pass runs, cheapest to rebuild first:
      its stale profiles and all incremental/ data whatever the cap. An explicit stim gc --pressure high|critical applies the level
      to every target/. At high or critical the trim is planned
      from the folders alone, with no size scan, no du and no load gate first: the
-     pressure ladder runs it last in rung 3, largest target first (the stim-daemon's at most every 10 minutes at high; the one
+     pressure ladder runs it last in rung 3, largest target first (the stim-daemon's at most every 10 minutes at high, or once
+     free space is 256 MB under its level before the last trim; the one
      start, ios and android run before they build runs it once and leaves the
      workspace being built alone), and an acting stim gc runs
      it before it measures anything. At normal the cap is planned at the hourly
