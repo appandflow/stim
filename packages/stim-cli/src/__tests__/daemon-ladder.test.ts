@@ -193,6 +193,22 @@ const recordSize = (path: string, bytes: number, at = new Date()) =>
 const devicesNow = () => collectOwnedDeviceActivityAsync(loadConfig(), sims, Date.now());
 
 describe('the idle stage under pressure (rung 1)', () => {
+  beforeEach(() => {
+    const real = getExecutor();
+    const notARepository = 'fatal: not a git repository (or any of the parent directories): .git\n';
+    setExecutor({
+      ...real,
+      runFileAsync: async (file, args, options) => {
+        if (file !== 'git') return real.runFileAsync(file, args, options);
+        throw Object.assign(new Error(`Command failed: git ${args.join(' ')}\n${notARepository}`), {
+          status: 128,
+          stdout: '',
+          stderr: notARepository,
+        });
+      },
+    });
+  });
+
   test('takes a workspace idle 2 minutes at high pressure, which idle.minutes keeps running at normal', async () => {
     const { root } = workspace('recent', 5 * MINUTE_MS, 'Booted');
     const input = { config: loadConfig(), now: Date.now(), sims, simsError: null, act: true, log };
