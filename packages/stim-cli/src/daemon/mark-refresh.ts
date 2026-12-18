@@ -75,7 +75,7 @@ export interface MarkRefreshInput extends Pick<DeviceReading, 'devices' | 'simsF
 
 const MISSING_ROOT_RETRY_MS = 10 * 60_000;
 const missingRootRetryAt = new Map<string, number>();
-const droppedRoots = new Set<string>();
+const reportedMissing = new Set<string>();
 let lastAttempted: string | undefined;
 
 /** Deletes the mark of a root that is gone from a mounted volume; false when it is kept or there is none to delete. */
@@ -100,8 +100,8 @@ export async function refreshKnownMarks(
   for (const path of missingRootRetryAt.keys()) {
     if (!known.has(path)) missingRootRetryAt.delete(path);
   }
-  for (const path of droppedRoots) {
-    if (!known.has(path)) droppedRoots.delete(path);
+  for (const path of reportedMissing) {
+    if (!known.has(path)) reportedMissing.delete(path);
   }
   const candidates = [...known];
   const start = lastAttempted ? candidates.indexOf(lastAttempted) + 1 : 0;
@@ -136,16 +136,16 @@ export async function refreshKnownMarks(
     if (operation.signal.aborted) cancel();
     try {
       await asked.result;
-      droppedRoots.delete(path);
+      reportedMissing.delete(path);
     } catch (error) {
       if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
       operation.signal.throwIfAborted();
       if (error instanceof MarkInterrupted) return false;
       if (error instanceof MissingMarkRoot) {
         missingRootRetryAt.set(path, Date.now() + MISSING_ROOT_RETRY_MS);
-        if (droppedRoots.has(path)) continue;
+        if (reportedMissing.has(path)) continue;
+        reportedMissing.add(path);
         if (await dropMissingMark(path, operation.signal)) {
-          droppedRoots.add(path);
           log?.('info', 'gc_mark_dropped', `dropped the cleanup mark of ${path}: the checkout is gone`, { root: path });
           continue;
         }

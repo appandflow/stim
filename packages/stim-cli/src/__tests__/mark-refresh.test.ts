@@ -328,7 +328,7 @@ test.each([
   { mounted: true, dropped: true },
   { mounted: false, dropped: false },
 ])(
-  'the mark of a checkout gone from its volume is dropped once and not retried; mounted=$mounted',
+  'a checkout gone from its volume is reported once, and its mark dropped only on a mounted volume; mounted=$mounted',
   async ({ mounted, dropped }) => {
     save(day, 0);
     saveConfig({ ...config, projects: {} });
@@ -347,9 +347,9 @@ test.each([
     await batch();
 
     expect(existsSync(gcMarkFile(root))).toBe(!dropped);
-    expect(log.mock.calls.map(([level, event]) => `${level} ${event}`)).toEqual(
-      dropped ? ['info gc_mark_dropped'] : ['debug gc_mark_refresh_failed', 'debug gc_mark_refresh_failed'],
-    );
+    expect(log.mock.calls.map(([level, event]) => `${level} ${event}`)).toEqual([
+      dropped ? 'info gc_mark_dropped' : 'debug gc_mark_refresh_failed',
+    ]);
   },
 );
 

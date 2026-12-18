@@ -522,7 +522,8 @@ debug records to STIM_HOME/logs/debug/, outside any workspace, so stim logs does
 not show them. cli.ndjson keeps days: run_start, run_end { exit, ms }, and
 remote_connect and remote_request { ms, ok, code? } for requests to another
 machine. cli-recent.ndjson keeps hours: exec { program, ms, ok, exit? } for a
-child that failed or took 1 s, plus exec.start first when its budget is 60 s+.
+child that failed or took 1 s, after an exec.start at 1 s (at once for a
+synchronous child with a budget of 60 s or more).
   jq -c 'select(.event=="exec" and .ms>1000)' ~/.stim/logs/debug/cli-recent.ndjson
 They carry no arguments, tokens or tickets.
 On a build worker, server.ndjson follows each offloaded build by job id:

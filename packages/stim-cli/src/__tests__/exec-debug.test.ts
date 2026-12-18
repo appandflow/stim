@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { debugLogDir, shortTermLogFile } from '@stim-cli/core/state';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { getExecutor, resetExecutor } from '../exec.ts';
 
 let home: string;
@@ -41,25 +41,25 @@ test('with STIM_DEBUG a child that may outlast its caller is recorded before it 
   ]);
 });
 
-test('concurrent async commands retain distinct start and completion identities without arguments', async () => {
+test('an async child still running after a second is named before it ends, and a quick one is not recorded', async () => {
   const executor = getExecutor();
   const file = shortTermLogFile(join(debugLogDir(), 'cli.ndjson'));
-  const inspectStart = `const rows = require('node:fs').readFileSync(process.argv[1], 'utf8').trim().split('\\n').map(JSON.parse); if (!rows.some(row => row.event === 'exec.start')) process.exit(11);`;
-  await Promise.all([
-    executor.runFileAsync(process.execPath, ['-e', inspectStart, file, 'async-secret'], { timeoutMs: 60_000 }),
-    executor.runFileAsync(process.execPath, ['-e', '0', 'second-async-secret'], { timeoutMs: 60_000 }),
-  ]);
-  const text = readFileSync(file, 'utf8');
-  expect(text).not.toContain('async-secret');
-  const rows = text
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line));
-  const starts = rows.filter((row) => row.event === 'exec.start');
-  expect(new Set(starts.map((row) => row.executionId)).size).toBe(2);
-  for (const start of starts) {
-    const end = rows.find((row) => row.event === 'exec' && row.executionId === start.executionId);
-    expect(end).toMatchObject({ program: start.program, ok: true, ms: expect.any(Number) });
-    expect(rows.indexOf(start)).toBeLessThan(rows.indexOf(end));
-  }
+  const marker = join(home, 'release');
+  const waitForMarker = `const fs = require('node:fs'); while (!fs.existsSync(process.argv[1])) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);`;
+  await executor.runFileAsync(process.execPath, ['-e', '0', 'quick-secret'], { timeoutMs: 60_000 });
+  const slow = executor.runFileAsync(process.execPath, ['-e', waitForMarker, marker, 'slow-secret'], {
+    timeoutMs: 60_000,
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  const rows = () =>
+    readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  expect(rows()).toMatchObject([{ event: 'exec.start', program: expect.stringMatching(/^node/) }]);
+  writeFileSync(marker, '');
+  await slow;
+  const [start, end] = rows();
+  expect(end).toMatchObject({ event: 'exec', executionId: start.executionId, ok: true });
+  expect(readFileSync(file, 'utf8')).not.toMatch(/quick-secret|slow-secret/);
 });

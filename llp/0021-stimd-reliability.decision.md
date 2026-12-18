@@ -584,9 +584,10 @@ processes. Each file rotates at 8 MiB and keeps one older generation.
 
 Records with no debugging value are not written at all. A child that ended
 in under a second with success writes nothing; a failed or slow one writes
-its `exec` record. A child whose budget is 60 s or more, or unbounded, also
-writes `exec.start` before it runs, so a child that outlives its caller's
-deadline is still named (#3087). A `pressure_action` that freed nothing is not
+its `exec` record. An async child still running after 1 s writes `exec.start`
+then, and a synchronous child whose budget is 60 s or more, or unbounded,
+writes it before it runs (no timer fires during a synchronous call), so a child
+that outlives its caller's deadline is still named (#3087). A `pressure_action` that freed nothing is not
 written again for the same target until its message changes apart from its
 numbers, or until the target frees something.
 

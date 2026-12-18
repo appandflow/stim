@@ -32,6 +32,7 @@ import {
   daemonClaimRoot,
   daemonDir,
   daemonNdjsonFile,
+  shortTermLogFile,
   daemonSnapshotFile,
   crashLoop,
   isJsonObject,
@@ -238,15 +239,19 @@ function launcherKind(attached: boolean, service: boolean, desktop: boolean): st
   return process.env.INVOCATION_ID ? 'systemd' : 'direct';
 }
 
-/** The `runId` of the last record in the daemon log, which the previous stimd wrote; null without one. */
+/** The `runId` of the newest record in either daemon log file, which the previous stimd wrote; null without one. */
 function previousRunId(file: string): string | null {
-  try {
-    const text = readFileSync(file, 'utf8').trimEnd();
-    const runId: unknown = JSON.parse(text.slice(text.lastIndexOf('\n') + 1)).runId;
-    return typeof runId === 'string' ? runId : null;
-  } catch {
-    return null;
+  let newest: { ts: number; runId: string } | null = null;
+  for (const path of [file, shortTermLogFile(file)]) {
+    try {
+      const text = readFileSync(path, 'utf8').trimEnd();
+      const record: unknown = JSON.parse(text.slice(text.lastIndexOf('\n') + 1));
+      if (!isJsonObject(record) || typeof record.runId !== 'string') continue;
+      const ts = typeof record.ts === 'number' ? record.ts : 0;
+      if (!newest || ts > newest.ts) newest = { ts, runId: record.runId };
+    } catch {}
   }
+  return newest?.runId ?? null;
 }
 
 /** Records this stimd's boot as abnormal and keeps its home claim; set while `runStimd` holds that claim. */

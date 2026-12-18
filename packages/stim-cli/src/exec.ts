@@ -1247,8 +1247,9 @@ const SLOW_EXEC_MS = 1000;
 const LONG_BUDGET_MS = 60_000;
 
 /**
- * Whether a child gets an `exec.start` record before it runs: only one whose budget lets it outlast a caller's own
- * deadline. A shorter child is recorded when it ends, and only when it failed or took {@link SLOW_EXEC_MS} or more.
+ * Whether a synchronous child gets an `exec.start` record before it runs: only one whose budget lets it outlast a
+ * caller's own deadline. An async child gets one once it has run {@link SLOW_EXEC_MS}. Any other child is recorded
+ * when it ends, and only when it failed or took {@link SLOW_EXEC_MS} or more.
  */
 function startRecorded(opts: ExecOptions | undefined): boolean {
   const timeoutMs = opts?.timeoutMs;
@@ -1312,8 +1313,12 @@ const debugExecutor: Executor = {
     const started = performance.now();
     const traced = tracing ? fileSpan(file, args, opts) : null;
     const end = traced ? trace.beginExec(traced.name, traced.args) : null;
-    const announced = startRecorded(opts);
-    if (announced) debugLog.log('exec.start', { program: name, executionId: id });
+    let announced = false;
+    const announce = setTimeout(() => {
+      announced = true;
+      debugLog.log('exec.start', { program: name, executionId: id });
+    }, SLOW_EXEC_MS);
+    announce.unref();
     try {
       const out = await defaultExecutor.runFileAsync(file, args, opts);
       const ms = Math.round(performance.now() - started);
@@ -1329,6 +1334,8 @@ const debugExecutor: Executor = {
       });
       end?.(outcomeOf(error));
       throw error;
+    } finally {
+      clearTimeout(announce);
     }
   },
   spawn(cmd, args, opts) {
