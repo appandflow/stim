@@ -4,19 +4,21 @@ import { REMOVED_SETTINGS, SETTINGS, SETTINGS_SCHEMA_URL, UPGRADE_GUIDE_URL } fr
 const DISK_PRESSURE = `DISK PRESSURE THRESHOLDS ARE MACHINE-LEVEL AND ON BY DEFAULT
 In ~/.stim/config.json, or the environment, which overrides the file:
 
-  disk.minFreeGb          STIM_DISK_MIN_FREE_GB          default 40
-  disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 20
+  disk.minFreeGb          STIM_DISK_MIN_FREE_GB          default 15% of volume (40-200 GB)
+  disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 5% of volume (15-60 GB)
   disk.hardFloorGb        STIM_DISK_HARD_FLOOR_GB        default 5
 
 Under disk.minFreeGb on a volume Stim writes to the pressure level is high,
 under disk.criticalFreeGb critical, and under disk.hardFloorGb start, ios and
-android refuse with STIM_LOW_DISK after the pressure ladder ran. 0 turns a
-threshold off. They apply in every Stim home, STIM_HOME ones included. A value
-of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
-has no threshold to set: it never refuses, and the ladder's memory level is
-fixed. At critical only, the node_modules or Pods of an idle linked
-worktree, and last of an idle main checkout, can go when its private size
-exceeds disk.criticalDependencyMinGb (1 GiB,
+android refuse with STIM_LOW_DISK after the pressure ladder ran. When unset,
+minFreeGb and criticalFreeGb scale per volume (256 GB: 40/15 GB, 512 GB:
+77/26 GB, 1 TB: 150/50 GB, 2 TB+: 200/60 GB). 0 turns a threshold off. They
+apply in every Stim home, STIM_HOME ones included. A value of the wrong shape
+refuses start, ios and android with STIM_BAD_ARG. Memory has no threshold to
+set: it never refuses, and the ladder's memory level is fixed. At high and
+critical, the node_modules or Pods of an idle linked worktree, and last of an
+idle main checkout, can go once past the pressure-scaled staleness age when
+its private size exceeds disk.criticalDependencyMinGb (1 GiB,
 STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). Setting idle.dormantDays to 0 turns
 off rung 10 entirely (every tier, including stim gc --pressure critical);
 idle.sourceDormantDays 0 turns off its main checkout tier.

@@ -46,6 +46,11 @@ import { planCacheEmptying } from '../commands/gc/caches.ts';
 import { isInsideWorkspaces } from '../commands/gc/workspaces.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { causesOf, dormantAction, rungDecision, rungsFrom, type Cause, type Rung } from '../policy/pressure.ts';
+import {
+  buildOutputStalenessMs,
+  linkedDependencyStalenessMs,
+  sourceDependencyStalenessMs,
+} from '../policy/staleness.ts';
 import { getProject, loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
 import { runBootedParkedPass } from './booted-parked.ts';
@@ -384,7 +389,6 @@ async function previewIdleOutputsRung(context: RungContext): Promise<void> {
         'paths' in outputs
           ? outputs.paths.filter(
               (path) =>
-                context.level !== 'critical' ||
                 candidate.role !== 'linked' ||
                 candidate.checkout !== candidate.path ||
                 path !== join(candidate.path, 'target'),
@@ -416,7 +420,6 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
   const preview = !context.act && context.force;
   if (preview) {
     await previewIdleOutputsRung(context);
-    if (context.level !== 'critical') return;
   }
   const fields: Record<string, number | string> = tally ? (tally.fields = {}) : {};
   const time = async <T>(key: string, call: () => Promise<T>): Promise<T> => {
@@ -432,7 +435,6 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       .flatMap((mark) =>
         [...mark.candidates, ...(mark.swiftBuilds ?? [])].flatMap((candidate) => {
           const linkedBuild =
-            context.level === 'critical' &&
             !context.target &&
             (candidate.kind === 'swiftpm-build' ||
               (candidate.kind === 'cargo-target' && candidate.path === join(mark.root, 'target')));
@@ -513,12 +515,14 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
             ? await time('measureMs', () => shortDevices(context, 'high'))
             : new Set([context.volume]);
       if (!onShort(context, [candidate.path])) continue;
-      const criticalBuild =
+      const linkedBuildLevel = context.level === 'critical' ? 'critical' : 'high';
+      const linkedBuildActive =
         linkedRoot &&
-        ((context.force && !context.force.measured) || (await shortDevices(context, 'critical')).has(candidate.device));
-      if (linkedRoot && !criticalBuild && !registeredCargo) continue;
+        ((context.force && !context.force.measured) ||
+          (await shortDevices(context, linkedBuildLevel)).has(candidate.device));
+      if (linkedRoot && !linkedBuildActive && !registeredCargo) continue;
       const protectedRoot = context.protectedRoot && canonicalOrNull(context.protectedRoot);
-      if (protectedRoot === mark.root || (criticalBuild && protectedRoot?.startsWith(`${mark.root}${sep}`))) {
+      if (protectedRoot === mark.root || (linkedBuildActive && protectedRoot?.startsWith(`${mark.root}${sep}`))) {
         if (context.act) keepMarkCandidate(mark, candidate, 'the command that started this pass runs in it');
         continue;
       }
@@ -527,11 +531,14 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
         : undefined;
       fields.targets = Number(fields.targets ?? 0) + 1;
       const started = performance.now();
+      const idleMs = linkedBuildActive
+        ? buildOutputStalenessMs(context.level, context.settings.olderThanDays || 3)
+        : PRESSURE_IDLE_MS;
       const result = await time('clearMs', () =>
         clearStoppedOutputs(
-          { path: mark.root, criticalBuild: criticalBuild ? candidate : undefined },
+          { path: mark.root, criticalBuild: linkedBuildActive ? candidate : undefined },
           context.config,
-          PRESSURE_IDLE_MS,
+          idleMs,
           context.operation,
           deletable(context),
           { ...mark, candidates: [candidate] },
@@ -561,7 +568,7 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
           ...result,
           ...(result.outcome === 'done'
             ? {
-                restore: criticalBuild
+                restore: linkedBuildActive
                   ? 'rebuild the Cargo or Swift package'
                   : 'the next stim ios or stim android, from the build cache when nothing changed',
               }
@@ -1106,6 +1113,9 @@ function canonicalOrNull(path: string): string | null {
  * the worktree trash and unused simulator runtimes, including those simctl records no use of. At normal the daily sweep runs the same plan.
  */
 async function sweepRung(context: RungContext, causes: readonly Cause[]): Promise<void> {
+  const dormantMs = dormantAfterMs(context.config, context.operation?.env);
+  const pressureIdleDays =
+    dormantMs > 0 ? buildOutputStalenessMs(context.level, context.settings.olderThanDays || 3) / 86_400_000 : 0;
   const plan = await timedStep(
     context.log,
     'plan_rung6',
@@ -1115,7 +1125,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
         memory: causes.includes('memory'),
         everyGradleVersion: context.level === 'critical',
         critical: context.level === 'critical',
-        pressureIdleDays: dormantAfterMs(context.config, context.operation?.env) / 86_400_000,
+        pressureIdleDays,
         operation: context.operation,
       }),
     { signal: context.operation?.signal, items: (planned) => planned?.actions.length },
@@ -1212,35 +1222,38 @@ async function toolchainsStep(context: RungContext): Promise<void> {
 }
 
 /**
- * Rung 9: the toolchains no known project uses, at high and critical; then, at critical only, the caches of tools
- * Stim does not own, each emptied through the tool's own command while no
- * process of that tool runs, with its size before and after, then the Android system images no AVD uses; Exact's
- * cache is only reported with the command a person runs. Never from a home STIM_HOME
- * scopes, since those caches are machine-wide. It acts only on a cache whose volume is under the critical level when
- * measured again after the rungs above: the stim-daemon's ladder at most hourly, a `stim gc` at the measured level each
- * time. `stim gc --pressure critical` treats every volume as short.
+ * Rung 9: the toolchains no known project uses, then the caches of tools Stim does not own and unused Android system
+ * images (filtered by pressure-scaled staleness: high 3d, critical 1d), at high and critical when their volume is
+ * short; Exact's cache is reported at critical. Never from a home STIM_HOME scopes, since those caches are
+ * machine-wide. The stim-daemon runs each level's cache sweep at most hourly on its own clock so a high run does not
+ * block an immediate critical escalation.
  */
 async function unownedRung(context: RungContext): Promise<void> {
   if (isScopedHome(context.operation?.env ?? process.env)) return;
   await toolchainsStep(context);
-  // @ref LLP 0003#rung-9-runs-only-at-critical -- at high it would wipe tool caches on every pass
-  if (context.level !== 'critical') return;
-  const last = lastRanAt(context, 'unowned');
+  if (context.level === 'normal') return;
+  const targetLevel: 'high' | 'critical' = context.level;
+  const clockSlot: ClockKey = targetLevel === 'critical' ? 'unowned' : 'unowned high';
+  const last = lastRanAt(context, clockSlot);
   if (!context.force && last !== undefined && Date.now() - last < UNOWNED_EVERY_MS) return;
-  const critical = context.force && !context.force.measured ? null : await shortDevices(context, 'critical');
-  if (critical?.size === 0) return;
-  if (!context.force) ranAt(context, 'unowned', Date.now());
+  const short = context.force && !context.force.measured ? null : await shortDevices(context, targetLevel);
+  if (short?.size === 0) return;
+  if (!context.force) ranAt(context, clockSlot, Date.now());
   for (const plan of await surveyToolCaches(context.operation)) {
-    await actionBoundary(context, 'critical');
-    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : critical, 'critical');
+    await actionBoundary(context, targetLevel);
+    if (targetLevel === 'high' && !(await context.stillShort())) return;
+    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : short, targetLevel);
   }
-  await actionBoundary(context, 'critical');
+  await actionBoundary(context, targetLevel);
+  if (targetLevel === 'high' && !(await context.stillShort())) return;
   const env = context.operation?.env ?? process.env;
   const inventory = await collectInventory(context.config, [], env, context.operation).catch(() => null);
-  for (const plan of inventory ? await surveySystemImages(inventory, context.operation) : []) {
-    await actionBoundary(context, 'critical');
-    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : critical, 'critical');
+  for (const plan of inventory ? await surveySystemImages(inventory, context.operation, { level: targetLevel }) : []) {
+    await actionBoundary(context, targetLevel);
+    if (targetLevel === 'high' && !(await context.stillShort())) return;
+    await cleanOnShortVolume(context, plan, context.act && context.between ? context.short : short, targetLevel);
   }
+  if (targetLevel !== 'critical') return;
   await actionBoundary(context, 'critical');
   const reported = reportedCaches(env, Object.keys(context.config.projects));
   for (const entry of reported) {
@@ -1270,7 +1283,8 @@ async function shortDevices(
 }
 
 async function criticalDependenciesRung(context: RungContext): Promise<void> {
-  if (context.level !== 'critical') return;
+  if (context.level === 'normal') return;
+  const targetLevel: 'high' | 'critical' = context.level;
   const { act, config, operation, protectedRoot = '' } = context;
   const afterMs = dormantAfterMs(config, operation?.env);
   if (afterMs <= 0) return;
@@ -1281,9 +1295,9 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   const minBytes = minGb * GIB;
   const onShortPath = (path: string) => onShort(context, [path]);
   const forced = context.force && !context.force.measured;
-  const stillCritical = async () => {
+  const stillShortAtLevel = async () => {
     if (!(await context.stillShort())) return false;
-    context.short = forced ? null : await shortDevices(context, 'critical');
+    context.short = forced ? null : await shortDevices(context, targetLevel);
     return context.short === null || context.short.size > 0;
   };
   const between = async () => {
@@ -1291,8 +1305,8 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
     context.stop?.throwIfAborted();
     operation?.signal.throwIfAborted();
   };
-  if (!(await stillCritical())) return;
-  const pressureIdleMs = Math.min(PRESSURE_IDLE_MS, afterMs);
+  if (!(await stillShortAtLevel())) return;
+  const pressureIdleMs = linkedDependencyStalenessMs(targetLevel, afterMs);
   const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
     idleMs: pressureIdleMs,
     refresh: act,
@@ -1328,7 +1342,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   const worktrees = act && ordered.length ? await artifactWorktreesFor(operation, between) : [];
   for (const { candidate, workspace, privateBytes, idleMs } of ordered) {
     await between();
-    if (!(await stillCritical())) return;
+    if (!(await stillShortAtLevel())) return;
     const target = candidate.path;
     if (!onShortPath(target)) continue;
     const dormant = dormantTrees.has(target);
@@ -1369,9 +1383,9 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
               if (directory) return directory;
               if (((await freshDependencyPrivateBytes(target, operation?.signal)) ?? 0) <= minBytes)
                 return 'its measured private size no longer qualifies';
-              return (await stillCritical()) && onShortPath(target)
+              return (await stillShortAtLevel()) && onShortPath(target)
                 ? null
-                : 'its volume is not under the critical level';
+                : `its volume is not under the ${targetLevel} level`;
             },
           },
         );
@@ -1399,7 +1413,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
       reason,
     );
   }
-  await criticalSourceDependencies(context, minBytes, onShortPath, between, stillCritical);
+  await criticalSourceDependencies(context, minBytes, onShortPath, between, stillShortAtLevel);
 }
 
 /** Rung 10's last tier: the trees of idle source checkouts, one checkout at a time, largest first. */
@@ -1408,12 +1422,12 @@ async function criticalSourceDependencies(
   minBytes: number,
   onShortPath: (path: string) => boolean,
   between: () => Promise<void>,
-  stillCritical: () => Promise<boolean>,
+  stillShortAtLevel: () => Promise<boolean>,
 ): Promise<void> {
   const { act, config, operation, protectedRoot = '' } = context;
   const sourceMs = sourceDormantAfterMs(config, operation?.env);
-  if (sourceMs <= 0 || !(await stillCritical())) return;
-  const idleMs = Math.min(PRESSURE_IDLE_MS, sourceMs);
+  if (sourceMs <= 0 || !(await stillShortAtLevel())) return;
+  const idleMs = sourceDependencyStalenessMs(context.level, sourceMs);
   const groups = new Map<string, Awaited<ReturnType<typeof planCriticalSourceDependencies>>>();
   for (const entry of await planCriticalSourceDependencies(context, idleMs, minBytes, onShortPath, between)) {
     const checkout = entry.dependency.candidate.worktree;
@@ -1422,7 +1436,7 @@ async function criticalSourceDependencies(
   const worktrees = act && groups.size ? await artifactWorktreesFor(operation, between) : [];
   for (const group of groups.values()) {
     await between();
-    if (!(await stillCritical())) return;
+    if (!(await stillShortAtLevel())) return;
     const trees = group.filter(({ dependency }) => onShortPath(dependency.candidate.path));
     if (!trees.length) continue;
     const results = act

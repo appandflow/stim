@@ -59,6 +59,16 @@ function newestMtime(paths: readonly string[]): number | null {
 
 const STAGED = '.stim-delete-';
 
+function formatIdleWindow(days: number): string {
+  const minutes = Math.round(days * 24 * 60);
+  if (days >= 1) return `${Number(days.toFixed(1))} ${days === 1 ? 'day' : 'days'}`;
+  if (minutes >= 60) {
+    const hours = Math.round(minutes / 60);
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  }
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+}
+
 const derivedDataUseMarks = (path: string) => [path, join(path, 'info.plist'), join(path, 'Logs', 'Build')];
 
 // @ref LLP 0003#xcode-deriveddata-goes-by-age -- a live project's folder goes only under disk pressure
@@ -113,7 +123,8 @@ export async function collectDerivedData({
   const reason = `Xcode DerivedData project folders: ${[
     groups.gone.length && `${groups.gone.length} whose workspace is gone, unused for ${olderThanDays} days`,
     groups.idle.length &&
-      `${groups.idle.length} unused for ${pressureIdleDays} days (idle.dormantDays) under disk pressure`,
+      pressureIdleDays !== null &&
+      `${groups.idle.length} unused for ${formatIdleWindow(pressureIdleDays)} under disk pressure`,
     groups.staged.length && `${groups.staged.length} left by an unfinished deletion`,
   ]
     .filter(Boolean)

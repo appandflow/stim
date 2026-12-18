@@ -266,6 +266,7 @@ export async function discoveredEvidence(
   );
   if (Number.isFinite(committed) && committed > 0) activity.push({ basis: 'git commit', at: committed * 1000 });
   else if (isGit) keep.push('its last commit cannot be read');
+  if (activity.some(({ at }) => Number.isFinite(at) && now - at < idleMs)) return { activity, keep };
   keep.push(...(await reads.sessions(path, now)));
   const running = runningFromReason(path, await reads.processes());
   if (running) keep.push(running);

@@ -96,14 +96,17 @@ review a committed value the way you review a build script.
 
 ### Disk
 
-- `disk.minFreeGb` (`40`), `disk.criticalFreeGb` (`20`), `disk.hardFloorGb`
-  (`5`): below the first two, the Stim daemon starts reclaiming caches, devices
-  and dormant workspaces, deeper at critical. Below the hard floor, `start`,
-  `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
+- `disk.minFreeGb` (default `15%` of volume, clamped to `40`–`200` GB),
+  `disk.criticalFreeGb` (default `5%` of volume, clamped to `15`–`60` GB),
+  `disk.hardFloorGb` (`5`): below the first two, the Stim daemon starts
+  reclaiming caches, devices, build outputs, stale runtimes/system images and
+  dormant workspaces, with tighter staleness ages at critical. Below the hard
+  floor, `start`, `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a
+  threshold off.
 - `disk.criticalDependencyMinGb` (`1`, or
   `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): an idle `node_modules` or Pods
   tree, in a linked worktree or a main checkout, must exceed this private
-  size in GiB for the critical disk-pressure ladder to delete it.
+  size in GiB for the disk-pressure ladder to delete it.
   `stim gc --dry-run --pressure critical` can use a different minimum from the
   daemon, whose value governs acting runs it executes.
 - `caches.buildCache`, `caches.metroCache` and `tempDir` move the large

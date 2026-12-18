@@ -19,6 +19,7 @@ export const LADDER_CLOCK_SLOTS = {
   'cargo high': 1,
   toolchains: 2,
   'cargo high free mb': 3,
+  'unowned high': 4,
 } as const;
 
 /** One request's disk turn; only its own release or completed-unit boundary can give it up. */

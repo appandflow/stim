@@ -57,11 +57,11 @@ A project folder in Xcode's DerivedData (`<Name>-<28 letters>`) is regenerable
 build data, and Stim's own builds never write there. Ladder rung 6 deletes one
 whose `info.plist` names a workspace gone from a mounted volume, the folders
 the Storage report already lists, once unused for `maintenance.olderThanDays`.
-Under disk pressure it deletes any project folder unused for
-`idle.dormantDays`, the same idle time after which a workspace loses its own
-build outputs. Use is the newest change to the folder, its `info.plist`, which
-Xcode rewrites when it opens or builds the project, and `Logs/Build`. Nothing
-goes while an Xcode build or test runs (next section).
+Under disk pressure it deletes any project folder unused for the pressure-scaled
+build-output staleness age: 2 hours at `high` and 2 minutes at `critical` (while
+`idle.dormantDays` is non-zero). Use is the newest change to the folder, its
+`info.plist`, which Xcode rewrites when it opens or builds the project, and
+`Logs/Build`. Nothing goes while an Xcode build or test runs (next section).
 Right before each folder goes, Stim lists the processes and reads its use
 marks again, since measuring the folders first can take minutes; it stops at an
 Xcode build or test and keeps a folder used since planning.
@@ -181,25 +181,30 @@ was chosen by the implementer of #7450.
 
 ## System images no AVD uses
 
-Rung 9 removes an installed Android system image that no AVD's
-`image.sysdir.1` names, with the SDK's own `sdkmanager --sdk_root=<sdk>
---uninstall <package>`. When the SDK has no `cmdline-tools/latest/bin/sdkmanager`,
-Stim renames the package directory aside and deletes it, as it does for a
-cache with no clean command. It keeps every image while an emulator,
-`avdmanager` or `sdkmanager` process runs, and while the inventory reports
-any notice or an AVD whose system image it could not read, since an AVD it
-missed may use one. It reads the AVDs from the roots the environment names
-(`ANDROID_AVD_HOME`, `ANDROID_USER_HOME`, `~/.android/avd` and the rest of
-`avdStorageRoots`); an AVD outside them looks unused.
+An installed Android system image that no AVD's `image.sysdir.1` names is
+reclaimed using the same pressure-scaled staleness ages as unused iOS simulator
+runtimes (#7508): `normal: max(olderThanDays, 14 days)` (daily age sweep),
+`high: 3 days` (rung 9), and `critical: 1 day` (rung 9), measured from the
+image directory and SDK metadata (`package.xml`, `source.properties`)
+`birthtime`/`mtime`. Each image is removed with the SDK's own
+`sdkmanager --sdk_root=<sdk> --uninstall <package>`. When the SDK has no
+`cmdline-tools/latest/bin/sdkmanager`, Stim renames the package directory aside
+and deletes it, as it does for a cache with no clean command. It keeps every
+image while an emulator, `avdmanager` or `sdkmanager` process runs, while
+`maintenance.olderThanDays` is 0, and while the inventory reports any notice or
+an AVD whose system image it could not read, since an AVD it missed may use
+one. It reads the AVDs from the roots the environment names (`ANDROID_AVD_HOME`,
+`ANDROID_USER_HOME`, `~/.android/avd` and the rest of `avdStorageRoots`); an
+AVD outside them looks unused.
 
-Reason: an image is 2 to 4 GB that `sdkmanager` downloads again when an AVD
-needs it, and Stim installs the image an AVD it creates needs. So, like the
-caches above, it goes only at critical, when nothing cheaper is left.
+Maintainer decision: "I wonder if we should simplify some rules where disk
+pressure just changes how recently used things that are going to be deleted can
+be. So if we take old runtimes for example, lets say at normal pressure we
+delete after 14 days, high 3, and critical 1", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
-disk space that should be reclaimable", 2026-12-17 (#7468). The rules above
-(critical only, the process check, keeping every image when an AVD cannot be
-read, the directory fallback) were chosen by the implementer of #7468.
+disk space that should be reclaimable", 2026-12-17 (#7468).
 
 ## Native build caches go with rung 9
 
@@ -232,20 +237,27 @@ rung 9 already holds the rules for emptying other tools' caches safely.
 
 ## Rung 9 runs only at critical
 
-Rung 9's caches go only at the critical level and only after every other rung,
-0 to 8 (LLP 0001). The daemon
-runs it at most hourly. A `stim gc` that measured critical measures again after
-the earlier rungs and runs rung 9 only if the disk is still under the critical
-level; an explicit `stim gc --pressure critical` always runs it.
+Update (#7508, heading kept for `@ref` link stability): Rung 9's external tool
+caches and unused Android system images now run at both **high** and
+**critical** disk pressure after rungs 0 to 8 when the volume is still below its
+target, stopping early at `high` once free space clears the high target. The
+stim-daemon paces `high` and `critical` rung 9 sweeps on separate hourly clocks
+(`unowned high` and `unowned`) so a `high` sweep never blocks an immediate
+`critical` escalation. `stim gc --pressure high` and `stim gc --pressure
+critical` always run rung 9 for that level. Report-only caches stay at
+`critical`.
 
-Reason: on a machine that is short because of a person's own files, which no
-rung can reclaim, rung 9 at high would empty these caches on every pass. The
-next build downloads them again, and the disk is no better. They are shared by
-every project on the machine, not only Stim's, so they go only when nothing
-cheaper is left.
+Maintainer decision: "Can we try moving more things to high pressure instead of
+waiting for critical", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
 
-Chosen in the review of #5514, not by the maintainer, following the question's
-"critical" and "if it is unable to free enough space".
+Maintainer decision: "Basically stuff that we cant track age, or age doesnt
+make sense can stay pressure based only", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Historical note: #5514 originally gated rung 9 to critical only; #7508 promotes
+external caches and unused Android system images to high when the volume is
+below its volume-scaled free-space target.
 
 ## Toolchains no known project uses
 
@@ -316,9 +328,9 @@ chose:
 
 ## Only on the short volume
 
-Rung 9 clears a cache only when the volume holding it is one of those under the
-critical level, measured again after the earlier rungs. `stim gc --pressure
-critical` treats every volume as short.
+Rung 9 clears a cache only when the volume holding it is below the active rung's
+pressure level (`high` or `critical`), measured again after the earlier rungs.
+`stim gc --pressure high|critical` treats every volume as short.
 
 Reason: a full external disk must not empty caches on a healthy internal one.
 Clearing them there frees nothing where space is needed.

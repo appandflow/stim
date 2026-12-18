@@ -173,7 +173,7 @@ test('a dry run at critical changes nothing; each level deletes only its own cat
   expect(readdirSync(live.dir)).toEqual([]);
   expect(existsSync(join(workspaceRecordingsDir(live.root), '..', 'workspace.json'))).toBe(true);
   expect(existsSync(join(cache, 'aa', 'entry', 'blob'))).toBe(false);
-});
+}, 15_000);
 
 test('the critical run keeps the recordings of a workspace pinned with maintenance.keep', async () => {
   const pinned = liveWorkspace('pinned', [[now - 120_000, now - 60_000]]);

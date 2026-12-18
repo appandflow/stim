@@ -238,7 +238,7 @@ export async function runMaintenanceAtLevel({
   const caches = await discoverCachesAsync();
   const sizes = [
     ...(await measureSizes(now, measureFailed, operation, caches)),
-    ...(await measureCargoTargets(now, operation)),
+    ...(await measureCargoTargets(now, operation, [], { pressure: level })),
     ...(deviceSweepIsScoped(env) ? [] : await measureOwnedDevices(now, measureFailed)),
   ];
   const plan = await plannedMaintenance(sizes, settings, {

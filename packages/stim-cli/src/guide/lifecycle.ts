@@ -2587,12 +2587,12 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   registered project, the build worker root) and memory:
 
     normal    otherwise
-    high      free disk under disk.minFreeGb (40 GB) on any volume,
-              macOS memory pressure warning for 10 minutes, or available
-              memory under 10% of RAM
-    critical  free disk under disk.criticalFreeGb (20 GB), or under
-              disk.hardFloorGb when that is higher, or macOS memory
-              pressure critical
+    high      free disk under disk.minFreeGb (default 15% of volume, clamped
+              to 40-200 GB) on any volume, macOS memory pressure warning for
+              10 minutes, or available memory under 10% of RAM
+    critical  free disk under disk.criticalFreeGb (default 5% of volume,
+              clamped to 15-60 GB), or under disk.hardFloorGb when that is
+              higher, or macOS memory pressure critical
 
   The daemon line of \`stim status\` and \`daemon.pressure\` in its --json show
   the level and why. Above normal, the tick runs the ladder in the order below,
@@ -2644,49 +2644,49 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
     8. critical only: every device recording not
        being written, except those of workspaces pinned with maintenance.keep
        or in use, and archived logs, recordings and agent actions
-    9. at critical only, never in a STIM_HOME-scoped home and never in
-       the in-process ladder a build command runs at disk.hardFloorGb: caches
-       Stim does not own, each
-       through the tool's own command and only when that tool is installed and
-       no process of that tool runs, each listed with its size before and
-       after: \`npm cache clean --force\`, \`yarn cache clean\`, \`pnpm store
-       prune\`, \`bun pm cache rm\`, \`pod cache clean --all\`, \`ccache --dir
-       <dir> --clear\`, \`brew cleanup --prune=all\`, and, which Stim removes
-       itself because the tool has no command, npx folders no running process
-       names, Yarn 2+'s global cache, Gradle's shared caches
-       (caches/modules-2, caches/transforms-N, caches/<version>/transforms and
-       caches/build-cache-N under GRADLE_USER_HOME), SwiftPM's cache, Xcode's
-       CompilationCache.noindex, Cargo's
-       registry/src and git/checkouts, sccache's local cache and React
-       Native's downloads except spm-artifacts, those only while no Stim build lock
-       or build slot is live or unresolved and no matching tool process runs,
-       by renaming the directory aside to a .stim-delete-* sibling on the same
-       volume and deleting it; rung 6 stops the idle daemons first). npm, Yarn
-       and pnpm caches are found by path (npm_config_cache or ~/.npm,
+    9. at high and critical, never in a STIM_HOME-scoped home and never in
+       the in-process ladder a build command runs at disk.hardFloorGb: first
+       Node versions, rustup toolchains and Android NDKs no known project uses
+       (stim guide cleanup gc), then caches Stim does not own (stopping at high
+       once the high target clears), each through the tool's own command and
+       only when that tool is installed and no process of that tool runs, each
+       listed with its size before and after: \`npm cache clean --force\`,
+       \`yarn cache clean\`, \`pnpm store prune\`, \`bun pm cache rm\`,
+       \`pod cache clean --all\`, \`ccache --dir <dir> --clear\`, \`brew
+       cleanup --prune=all\`, and, which Stim removes itself because the tool
+       has no command, npx folders no running process names, Yarn 2+'s global
+       cache, Gradle's shared caches (caches/modules-2, caches/transforms-N,
+       caches/<version>/transforms and caches/build-cache-N under
+       GRADLE_USER_HOME), SwiftPM's cache, Xcode's CompilationCache.noindex,
+       Cargo's registry/src and git/checkouts, sccache's local cache and React
+       Native's downloads except spm-artifacts, those only while no Stim build
+       lock or build slot is live or unresolved and no matching tool process
+       runs, by renaming the directory aside to a .stim-delete-* sibling on
+       the same volume and deleting it; rung 6 stops the idle daemons first).
+       npm, Yarn and pnpm caches are found by path (npm_config_cache or ~/.npm,
        YARN_CACHE_FOLDER, PNPM_HOME/store, else the platform default), so no
        package manager runs on a dry run, and the clean commands run with
        COREPACK_ENABLE_NETWORK=0. It also removes Android system images no AVD
-       uses, through sdkmanager --uninstall, while no emulator or SDK tool
-       runs. ~/.cache/exact, Bun's cache while its global store is used, a
+       uses once past the pressure-scaled staleness age (3 days at high, 1 day
+       at critical; 14 days in the normal sweep), through sdkmanager
+       --uninstall, while no emulator or SDK tool runs. At critical,
+       ~/.cache/exact, Bun's cache while its global store is used, a
        .pnpm-store beside known projects, React Native's spm-artifacts and
        Sentry's xcframeworks, which app builds link into, are only reported,
-       with the command that removes them, and never deleted. From high,
-       before the caches, it removes Node
-       versions, rustup toolchains and Android NDKs no known project uses
-       (stim guide cleanup gc). Only the stim-daemon and \`stim gc\`
-       run this rung. The daemon runs it at most hourly, while the disk is
-       still short. \`stim gc\` with no --pressure that measures critical
-       measures free disk again after the earlier rungs and runs it only if
-       the disk is still under the critical level; an explicit
-       \`stim gc --pressure critical\` always runs it
-   10. at critical only: node_modules and ios/Pods from idle linked worktrees
-       (dormant for idle.dormantDays first, then idle for 2 minutes), when a
-       safe dependency mark, refreshed by the rung when it runs, and measured
-       private size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
-       in each tier, only while the volume is still critical. Then, last,
-       the same trees of main checkouts idle 2 minutes, unless
-       idle.sourceDormantDays is 0. High never runs it. Freed bytes are the
-       gain on that volume.
+       with the command that removes them, and never deleted. Only the
+       stim-daemon and \`stim gc\` run this rung. The daemon paces high and
+       critical on separate hourly clocks so a high run never blocks an
+       immediate critical escalation.
+   10. at high and critical: node_modules and ios/Pods from idle linked
+       worktrees (dormant for idle.dormantDays first; at high min(2 days,
+       idle.dormantDays), at critical 2 minutes), when a safe dependency mark,
+       refreshed by the rung when it runs, and measured private size above
+       disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
+       in each tier, only while the volume is still short for that level.
+       Then, last, the same trees of main checkouts (at high min(5 days,
+       idle.sourceDormantDays), at critical min(1 day,
+       idle.sourceDormantDays)), unless idle.sourceDormantDays is 0. Freed
+       bytes are the gain on that volume.
 
   A level raised only by memory runs only what frees memory: rung 0, the
   idle stage of rung 1, which shuts devices down, and the Gradle daemons and watchman of

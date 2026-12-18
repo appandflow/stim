@@ -1,4 +1,12 @@
-import type { DaemonMeasurement, DaemonPressure, PressureLevel } from '@stim-cli/core/state';
+import {
+  DISK_CRITICAL_FREE_MIN_GB,
+  DISK_MIN_FREE_MIN_GB,
+  scaledDiskCriticalFreeGb,
+  scaledDiskMinFreeGb,
+  type DaemonMeasurement,
+  type DaemonPressure,
+  type PressureLevel,
+} from '@stim-cli/core/state';
 import { machineNumber } from '../machine-number.ts';
 import type { Config } from '../workspace/config.ts';
 
@@ -8,12 +16,31 @@ const LOW_MEMORY_SHARE = 0.1;
 const RANK: Record<PressureLevel, number> = { normal: 0, high: 1, critical: 2 };
 
 export interface DiskThresholds {
-  /** `disk.minFreeGb` in MiB: below it the disk level is high. */
+  /** `disk.minFreeGb` in MiB (or the minimum clamp while `highAuto` is set): below it the disk level is high. */
   highMb: number;
-  /** `disk.criticalFreeGb`, or the hard floor when that is higher, in MiB: below it the disk level is critical. */
+  /** `disk.criticalFreeGb`, or the hard floor when that is higher, in MiB (or the minimum clamp while `criticalAuto` is set). */
   criticalMb: number;
   /** `disk.hardFloorGb` in MiB: below it after the ladder ran, start, ios and android refuse. */
   hardFloorMb: number;
+  /** Set while `disk.minFreeGb` is unset so each volume scales to 15% of its size, clamped to 40..200 GB. */
+  highAuto?: boolean;
+  /** Set while `disk.criticalFreeGb` is unset so each volume scales to 5% of its size, clamped to 15..60 GB. */
+  criticalAuto?: boolean;
+}
+
+/** Effective high, critical and hard-floor thresholds in MiB for one volume. */
+export function volumeThresholds(
+  thresholds: DiskThresholds,
+  volume?: { totalMb?: number },
+): { highMb: number; criticalMb: number; hardFloorMb: number } {
+  const totalGb = volume?.totalMb !== undefined ? volume.totalMb / 1024 : undefined;
+  const highMb = thresholds.highAuto ? scaledDiskMinFreeGb(totalGb) * 1024 : thresholds.highMb;
+  const rawCriticalMb = thresholds.criticalAuto ? scaledDiskCriticalFreeGb(totalGb) * 1024 : thresholds.criticalMb;
+  return {
+    highMb,
+    criticalMb: Math.max(rawCriticalMb, thresholds.hardFloorMb),
+    hardFloorMb: thresholds.hardFloorMb,
+  };
 }
 
 /** The disk thresholds from the machine settings, or the first invalid one. */
@@ -25,11 +52,15 @@ export function diskThresholds(
   const critical = machineNumber('disk.criticalFreeGb', config, env);
   const floor = machineNumber('disk.hardFloorGb', config, env);
   const hardFloorMb = (floor.value ?? 0) * 1024;
+  const highAuto = high.error === null && high.value === undefined;
+  const criticalAuto = critical.error === null && critical.value === undefined;
   return {
     thresholds: {
-      highMb: (high.value ?? 0) * 1024,
-      criticalMb: Math.max((critical.value ?? 0) * 1024, hardFloorMb),
+      highMb: (highAuto ? DISK_MIN_FREE_MIN_GB : (high.value ?? 0)) * 1024,
+      criticalMb: Math.max((criticalAuto ? DISK_CRITICAL_FREE_MIN_GB : (critical.value ?? 0)) * 1024, hardFloorMb),
       hardFloorMb,
+      ...(highAuto ? { highAuto: true } : {}),
+      ...(criticalAuto ? { criticalAuto: true } : {}),
     },
     error: high.error ?? critical.error ?? floor.error,
   };
@@ -50,14 +81,15 @@ export function diskPressure(
   const reasons: string[] = [];
   let level: PressureLevel = 'normal';
   for (const volume of disk) {
-    if (thresholds.criticalMb > 0 && volume.freeMb < thresholds.criticalMb) {
+    const resolved = volumeThresholds(thresholds, volume);
+    if (resolved.criticalMb > 0 && volume.freeMb < resolved.criticalMb) {
       level = 'critical';
       reasons.push(
-        `${gb(volume.freeMb)} free on ${volume.volume}, under the ${gb(thresholds.criticalMb)} critical floor`,
+        `${gb(volume.freeMb)} free on ${volume.volume}, under the ${gb(resolved.criticalMb)} critical floor`,
       );
-    } else if (thresholds.highMb > 0 && volume.freeMb < thresholds.highMb) {
+    } else if (resolved.highMb > 0 && volume.freeMb < resolved.highMb) {
       level = higherLevel(level, 'high');
-      reasons.push(`${gb(volume.freeMb)} free on ${volume.volume}, below the ${wholeGb(thresholds.highMb)} target`);
+      reasons.push(`${gb(volume.freeMb)} free on ${volume.volume}, below the ${wholeGb(resolved.highMb)} target`);
     }
   }
   return { level, reasons };
@@ -69,11 +101,13 @@ export function shortVolumeDevices(
   thresholds: DiskThresholds,
   level: 'high' | 'critical',
 ): Set<number> {
-  const floorMb = level === 'critical' ? thresholds.criticalMb : Math.max(thresholds.highMb, thresholds.criticalMb);
   return new Set(
-    floorMb > 0
-      ? disk.flatMap((volume) => (volume.device !== undefined && volume.freeMb < floorMb ? [volume.device] : []))
-      : [],
+    disk.flatMap((volume) => {
+      if (volume.device === undefined) return [];
+      const resolved = volumeThresholds(thresholds, volume);
+      const floorMb = level === 'critical' ? resolved.criticalMb : Math.max(resolved.highMb, resolved.criticalMb);
+      return floorMb > 0 && volume.freeMb < floorMb ? [volume.device] : [];
+    }),
   );
 }
 

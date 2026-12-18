@@ -21,8 +21,9 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
 - simulators and emulators a person created (`AGENTS.md`, invariant 2);
 - the dependencies (`node_modules` and Pods) of a source (main) checkout,
   except after `idle.sourceDormantDays` without activity or, for a large tree,
-  at critical pressure after 2 idle minutes, and always after every linked
-  worktree's (LLP 0001, the main checkout goes last).
+  under disk pressure (`min(5 days, idle.sourceDormantDays)` at high,
+  `min(1 day, idle.sourceDormantDays)` at critical), and always after every
+  linked worktree's (LLP 0001, the main checkout goes last).
 
 Only git-ignored regenerable directories go: a real directory inside the
 checkout whose files git ignores, with no tracked or unignored file, not reached
@@ -198,17 +199,32 @@ the real machine's runtimes or tool caches.
 An unused simulator runtime is the exception to device ownership. A runtime
 stays if any simulator on the machine uses it, simctl lacks its runtime
 identifier or does not mark it deletable, a project's `ios.runtime` pins it,
-or it shares the major version of the active Xcode's simulator SDK. It also
-stays if simctl records a use within `maintenance.olderThanDays` (at least
-7 days), or its last use is unknown. Setting `maintenance.olderThanDays` to
-zero disables runtime deletion. If every installed runtime would otherwise be
-removed, keep the newest. Recheck these conditions before each deletion.
+or it shares the major version of the active Xcode's simulator SDK. Recency
+scales with disk pressure (#7508): at `normal`, at least 14 days (or
+`maintenance.olderThanDays` when larger); at `high`, 3 days; at `critical`,
+1 day. Setting `maintenance.olderThanDays` to zero disables runtime deletion.
+When simctl omits `lastUsedAt` (for images downloaded before simctl recorded
+use), Stim falls back to the runtime disk image's filesystem `birthtime`/`mtime`
+(`parentImagePath`, `path`, `runtimeBundlePath`, `mountPath`) instead of
+treating its age as unknown forever. An image whose age is still unreadable on
+disk stays at normal and goes under disk pressure. If every installed runtime
+would otherwise be removed, keep the newest. Recheck these conditions before
+each deletion.
 
 The SDK and recency checks avoid making the active Xcode or a recently used
 workflow download a runtime again. Keeping at least one installed image
 leaves a runtime available for new simulators. [Runtime safeguards](https://github.com/appandflow/stim/pull/5540).
 
 Maintainer decision: "Yes delete old runtimes", 2026-11-11.
+
+Maintainer decision: "Can GC delete the unsused runtimes too?", 2026-12-18,
+quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "I wonder if we should simplify some rules where disk
+pressure just changes how recently used things that are going to be deleted
+can be. So if we take old runtimes for example, lets say at normal pressure
+we delete after 14 days, high 3, and critical 1", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
 
 Under disk pressure an unknown last use no longer keeps a runtime. At high and
 critical, ladder rung 6 also deletes a runtime that simctl records no use of,

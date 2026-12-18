@@ -1,9 +1,11 @@
 import { join } from 'node:path';
-import { rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { StimContext } from '@stim-cli/core';
 import {
+  diskUsageCacheDir,
+  gcLogDir,
   listBuildEndMarkers,
   readDiskUsageFailureSignature,
   readDiskUsagePartial,
@@ -273,6 +275,14 @@ export async function rankDependencies(
 
 type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number; idleMs: number };
 
+function hasDirectoryEntries(dir: string): boolean {
+  try {
+    return readdirSync(dir).length > 0;
+  } catch (error) {
+    return !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
+  }
+}
+
 // @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by private size
 export async function planCriticalDependencies(
   input: DeviceReading & { config: Config },
@@ -289,6 +299,8 @@ export async function planCriticalDependencies(
     safeOnly: true,
     ...(refresh ? { refreshable: qualifies } : {}),
   });
+  if (!refresh && (!hasDirectoryEntries(join(gcLogDir(), 'marks')) || !hasDirectoryEntries(diskUsageCacheDir())))
+    return { take: [], problem: saved.problem };
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
   const inventory = await collectArtifactsAsync(
@@ -367,6 +379,7 @@ export async function planCriticalSourceDependencies(
   onShort: (path: string) => boolean,
   between: () => Promise<void>,
 ): Promise<{ dependency: RankedDependency; privateBytes: number }[]> {
+  if (!hasDirectoryEntries(diskUsageCacheDir())) return [];
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
   const discovered = await discoverCheckouts(config, listedRoots(), operation);

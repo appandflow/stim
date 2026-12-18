@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { WORKSPACE_AGENT_KEY, readWorkspaceState, type WorkspaceState } from '@stim-cli/core/state';
 import { agentFromEnv } from '../agent-sessions.ts';
@@ -47,8 +47,14 @@ export function writeWorkspaceStateAsync(
   return updateWorkspaceStateAsync(root, (state) => ({ ...state, ...patch }), signal);
 }
 
-export function updateWorkspaceState(root: string, update: (state: WorkspaceState) => WorkspaceState): WorkspaceState {
-  return withWorkspaceStateLock(root, () => replaceWorkspaceState(root, update(readWorkspaceState(root) ?? {})));
+export function updateWorkspaceState(
+  root: string,
+  update: (state: WorkspaceState) => WorkspaceState,
+  options?: { preserveMtime?: boolean },
+): WorkspaceState {
+  return withWorkspaceStateLock(root, () =>
+    replaceWorkspaceState(root, update(readWorkspaceState(root) ?? {}), options?.preserveMtime),
+  );
 }
 
 /** Updates workspace state atomically after asynchronously acquiring its lock. */
@@ -56,20 +62,44 @@ export function updateWorkspaceStateAsync(
   root: string,
   update: (state: WorkspaceState) => WorkspaceState,
   signal?: AbortSignal,
+  options?: { preserveMtime?: boolean },
 ): Promise<WorkspaceState> {
   return withWorkspaceStateLockAsync(
     root,
-    () => replaceWorkspaceState(root, update(readWorkspaceState(root) ?? {})),
+    () => replaceWorkspaceState(root, update(readWorkspaceState(root) ?? {}), options?.preserveMtime),
     signal,
   );
 }
 
-function replaceWorkspaceState(root: string, state: WorkspaceState): WorkspaceState {
+function replaceWorkspaceState(root: string, state: WorkspaceState, preserveMtime = false): WorkspaceState {
   const file = workspaceStateFile(root);
-  mkdirSync(dirname(file), { recursive: true });
+  const dir = dirname(file);
+  mkdirSync(dir, { recursive: true });
+  let beforeFile: { atime: Date; mtime: Date } | null = null;
+  let beforeDir: { atime: Date; mtime: Date } | null = null;
+  if (preserveMtime) {
+    try {
+      const info = statSync(file);
+      beforeFile = { atime: info.atime, mtime: info.mtime };
+    } catch {}
+    try {
+      const info = statSync(dir);
+      beforeDir = { atime: info.atime, mtime: info.mtime };
+    } catch {}
+  }
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   renameSync(tmp, file);
+  if (beforeFile) {
+    try {
+      utimesSync(file, beforeFile.atime, beforeFile.mtime);
+    } catch {}
+  }
+  if (beforeDir) {
+    try {
+      utimesSync(dir, beforeDir.atime, beforeDir.mtime);
+    } catch {}
+  }
   return state;
 }
 

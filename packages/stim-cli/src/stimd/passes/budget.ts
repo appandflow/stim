@@ -10,6 +10,7 @@ const MB = 1024 * 1024;
 export interface VolumeSpace {
   volume: string;
   freeMb: number;
+  totalMb?: number;
   /** The device id `stat` reported; two volumes can share a `volume` label. */
   device?: number;
 }
@@ -32,7 +33,11 @@ export function readVolumeSpace(paths: readonly string[]): VolumeSpace[] {
       const fs = statfsSync(existing);
       let volume = existing;
       while (dirname(volume) !== volume && statSync(dirname(volume)).dev === device) volume = dirname(volume);
-      volumes.push({ volume, freeMb: (fs.bavail * fs.bsize) / MB });
+      volumes.push({
+        volume,
+        freeMb: (fs.bavail * fs.bsize) / MB,
+        totalMb: (fs.blocks * fs.bsize) / MB,
+      });
     } catch {}
   }
   return volumes;
@@ -82,7 +87,12 @@ export async function readVolumeSpaceAsync(
         if (parentInfo.dev !== info.dev) break;
         volume = parent;
       }
-      volumes.push({ volume, freeMb: (fs.bavail * fs.bsize) / MB, device: info.dev });
+      volumes.push({
+        volume,
+        freeMb: (fs.bavail * fs.bsize) / MB,
+        totalMb: (fs.blocks * fs.bsize) / MB,
+        device: info.dev,
+      });
     } catch {
       signal?.throwIfAborted();
     }

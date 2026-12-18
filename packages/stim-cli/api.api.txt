@@ -1047,6 +1047,7 @@
 [*] interface MaintenancePressure { @@2 freeMb: number;
 [*] interface MaintenancePressure { @@2 level: "normal" | "warning" | "critical" | null;
 [*] interface MaintenancePressure { @@2 pressured: boolean;
+[*] interface MaintenancePressure { @@2 totalMb?: number;
 [*] interface MaintenancePressure { @@2 volume: string;
 [*] interface MaintenanceRecord extends NdjsonRecord {
 [*] interface MaintenanceRecord extends NdjsonRecord { @@1 event: "maintenance_pass" | "maintenance_action" | "maintenance_skip" | "maintenance_failure" | "maintenance_check";
@@ -1851,7 +1852,7 @@
 [*] type MacosBuildOptions = Omit<Extract<PlatformBuildOptions, {
 [*] type MacosBuildOptions = Omit<Extract<PlatformBuildOptions, { @@1 platform: "macos";
 [*] type MacosBuildOptions = Omit<Extract<PlatformBuildOptions, { @branch1 @@0 }>, "platform">;
-[*] type MaintenanceActionKind = "would-clear-outputs" | "would-trim-cache" | "would-empty-cache" | "would-shutdown-device" | "would-stop-workspace" | "would-remove-worktree" | "would-remove-orphan" | "would-unregister-cache" | "would-delete-parked-device" | "would-delete-devices" | "would-clear-build-dirs" | "would-delete-dependencies" | "would-stop-gradle-daemons" | "would-stop-watchman" | "would-delete-gradle-version" | "would-delete-temp-leftovers" | "would-delete-temp-folders" | "would-delete-derived-data" | "would-delete-test-clones" | "would-delete-trash" | "would-delete-status-caches" | "would-delete-process-locks" | "would-delete-device-lease" | "would-delete-expired-archives" | "would-dormant-stage" | "would-prune-project" | "would-delete-orphaned-devices" | "would-forget-stale-records" | "would-trim-workspace-logs" | "would-delete-recordings" | "would-delete-hosted-devices" | "would-delete-eas-sessions" | "would-delete-archives" | "would-delete-runtime" | "would-delete-unavailable-sim";
+[*] type MaintenanceActionKind = "would-clear-outputs" | "would-trim-cache" | "would-empty-cache" | "would-shutdown-device" | "would-stop-workspace" | "would-remove-worktree" | "would-remove-orphan" | "would-unregister-cache" | "would-delete-parked-device" | "would-delete-devices" | "would-clear-build-dirs" | "would-delete-dependencies" | "would-stop-gradle-daemons" | "would-stop-watchman" | "would-delete-gradle-version" | "would-delete-temp-leftovers" | "would-delete-temp-folders" | "would-delete-derived-data" | "would-delete-test-clones" | "would-delete-trash" | "would-delete-status-caches" | "would-delete-process-locks" | "would-delete-device-lease" | "would-delete-expired-archives" | "would-dormant-stage" | "would-prune-project" | "would-delete-orphaned-devices" | "would-forget-stale-records" | "would-trim-workspace-logs" | "would-delete-recordings" | "would-delete-hosted-devices" | "would-delete-eas-sessions" | "would-delete-archives" | "would-delete-runtime" | "would-delete-system-image" | "would-delete-unavailable-sim";
 [*] type MaintenanceCheck = "pressure" | "size" | "worktree" | "sweep" | "idle";
 [*] type MaintenanceMode = "off" | "report" | "on";
 [*] type MemoryCacheKind = typeof WATCHMAN_KIND | typeof GRADLE_DAEMONS_KIND;

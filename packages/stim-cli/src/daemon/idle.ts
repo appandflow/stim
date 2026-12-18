@@ -1,8 +1,9 @@
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { type StimContext } from '@stim-cli/core';
 import {
+  CLEANUP_METRO_EVENTS,
   DEVICE_IDLE_SHUTDOWN_KEY,
   DEVICE_METRO_IDLE_STOP_REASON,
   hostedNativeRecords,
@@ -339,18 +340,23 @@ export async function deleteOutputs(
     removed = [],
     operation,
     throttleIo = true,
+    cargoIdleMs,
   }: {
     targets?: readonly string[];
     kept?: string[];
     removed?: string[];
     operation?: StimContext;
     throttleIo?: boolean;
+    cargoIdleMs?: number;
   } = {},
 ): Promise<DirectorySize> {
   const freed: DirectorySize = { bytes: 0 };
   for (const path of paths) {
     if (targets.includes(path)) {
-      const result = await deleteCargoTarget(path, { signal });
+      const result = await deleteCargoTarget(path, {
+        ...(cargoIdleMs !== undefined ? { idleMs: cargoIdleMs } : {}),
+        signal,
+      });
       addSize(freed, result);
       if (result.removed.length) removed.push(path);
       if (result.kept.length) kept.push(`kept in ${path}: ${result.kept.join('; ')}`);
@@ -372,9 +378,34 @@ export function writeWorkspaceEvent(
   fields = {},
 ): void {
   if (!getProject(root) && !existsSync(workspaceMetadataFile(root))) return;
-  const writer = createNdjsonWriter(join(workspaceLogsDir(root), 'metro.ndjson'));
+  const dir = workspaceLogsDir(root);
+  const file = join(dir, 'metro.ndjson');
+  const preserve = CLEANUP_METRO_EVENTS.has(event);
+  let beforeFile: { atime: Date; mtime: Date } | null = null;
+  let beforeDir: { atime: Date; mtime: Date } | null = null;
+  if (preserve) {
+    try {
+      const info = statSync(file);
+      beforeFile = { atime: info.atime, mtime: info.mtime };
+    } catch {}
+    try {
+      const info = statSync(dir);
+      beforeDir = { atime: info.atime, mtime: info.mtime };
+    } catch {}
+  }
+  const writer = createNdjsonWriter(file);
   writer.write({ src: 'metro', level, event, msg, ...fields });
   writer.close();
+  if (beforeFile) {
+    try {
+      utimesSync(file, beforeFile.atime, beforeFile.mtime);
+    } catch {}
+  }
+  if (beforeDir) {
+    try {
+      utimesSync(dir, beforeDir.atime, beforeDir.mtime);
+    } catch {}
+  }
 }
 
 /**
@@ -402,15 +433,20 @@ async function recordStage(path: string, minutes: number, shutDown: readonly str
     freedBytes: freed.bytes,
     ...(freed.partial ? { freedPartial: true } : {}),
   };
-  await updateWorkspaceStateAsync(path, (state) => {
-    const shutdowns = { ...readDeviceIdleShutdowns(state) };
-    for (const key of shutDown) shutdowns[key] = { at, idleMinutes: minutes, reason: DEVICE_METRO_IDLE_STOP_REASON };
-    return {
-      ...state,
-      [IDLE_STAGE_KEY]: stage,
-      ...(shutDown.length ? { [DEVICE_IDLE_SHUTDOWN_KEY]: shutdowns } : {}),
-    };
-  });
+  await updateWorkspaceStateAsync(
+    path,
+    (state) => {
+      const shutdowns = { ...readDeviceIdleShutdowns(state) };
+      for (const key of shutDown) shutdowns[key] = { at, idleMinutes: minutes, reason: DEVICE_METRO_IDLE_STOP_REASON };
+      return {
+        ...state,
+        [IDLE_STAGE_KEY]: stage,
+        ...(shutDown.length ? { [DEVICE_IDLE_SHUTDOWN_KEY]: shutdowns } : {}),
+      };
+    },
+    undefined,
+    { preserveMtime: true },
+  );
 }
 
 /**

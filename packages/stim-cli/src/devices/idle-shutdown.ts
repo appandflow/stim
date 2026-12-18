@@ -1,3 +1,4 @@
+import { statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { type StimContext } from '@stim-cli/core';
 import {
@@ -131,11 +132,33 @@ export interface IdleShutdownEvent {
   skipped?: true;
 }
 
-/** Appends an idle shutdown record to the workspace's metro.ndjson, where the supervisor writes its own. */
+/** Appends an idle shutdown record to the workspace's metro.ndjson, preserving mtime so maintenance writes never look like activity. */
 export function writeIdleShutdownEvent(root: string, event: IdleShutdownEvent): void {
-  const writer = createNdjsonWriter(join(workspaceLogsDir(root), 'metro.ndjson'));
+  const dir = workspaceLogsDir(root);
+  const file = join(dir, 'metro.ndjson');
+  let beforeFile: { atime: Date; mtime: Date } | null = null;
+  let beforeDir: { atime: Date; mtime: Date } | null = null;
+  try {
+    const info = statSync(file);
+    beforeFile = { atime: info.atime, mtime: info.mtime };
+  } catch {}
+  try {
+    const info = statSync(dir);
+    beforeDir = { atime: info.atime, mtime: info.mtime };
+  } catch {}
+  const writer = createNdjsonWriter(file);
   writer.write({ src: 'metro', ...event });
   writer.close();
+  if (beforeFile) {
+    try {
+      utimesSync(file, beforeFile.atime, beforeFile.mtime);
+    } catch {}
+  }
+  if (beforeDir) {
+    try {
+      utimesSync(dir, beforeDir.atime, beforeDir.mtime);
+    } catch {}
+  }
 }
 
 /**
@@ -187,17 +210,22 @@ export async function shutDownIdleDevices(
       shutDown++;
       const idleMinutes = Math.floor(idleForMs / MINUTE_MS);
       try {
-        await updateWorkspaceStateAsync(root, (state) => ({
-          ...state,
-          [DEVICE_IDLE_SHUTDOWN_KEY]: {
-            ...readDeviceIdleShutdowns(state),
-            [deviceSlotKey(device.kind, device.slot)]: {
-              at: new Date(now).toISOString(),
-              idleMinutes,
-              ...(reason ? { reason } : {}),
+        await updateWorkspaceStateAsync(
+          root,
+          (state) => ({
+            ...state,
+            [DEVICE_IDLE_SHUTDOWN_KEY]: {
+              ...readDeviceIdleShutdowns(state),
+              [deviceSlotKey(device.kind, device.slot)]: {
+                at: new Date(now).toISOString(),
+                idleMinutes,
+                ...(reason ? { reason } : {}),
+              },
             },
-          },
-        }));
+          }),
+          undefined,
+          { preserveMtime: true },
+        );
       } catch (error) {
         log({
           level: 'warn',

@@ -241,6 +241,28 @@ export function machineNameError(name: string): string | null {
   return null;
 }
 
+export const DISK_MIN_FREE_SHARE = 0.15;
+export const DISK_MIN_FREE_MIN_GB = 40;
+export const DISK_MIN_FREE_MAX_GB = 200;
+export const DISK_CRITICAL_FREE_SHARE = 0.05;
+export const DISK_CRITICAL_FREE_MIN_GB = 15;
+export const DISK_CRITICAL_FREE_MAX_GB = 60;
+
+/** Default high disk-pressure target in GB for a volume of `totalGb` GB (15%, clamped to 40..200 GB). */
+export function scaledDiskMinFreeGb(totalGb?: number): number {
+  if (totalGb === undefined || !Number.isFinite(totalGb) || totalGb <= 0) return DISK_MIN_FREE_MIN_GB;
+  return Math.min(DISK_MIN_FREE_MAX_GB, Math.max(DISK_MIN_FREE_MIN_GB, Math.round(totalGb * DISK_MIN_FREE_SHARE)));
+}
+
+/** Default critical disk-pressure threshold in GB for a volume of `totalGb` GB (5%, clamped to 15..60 GB). */
+export function scaledDiskCriticalFreeGb(totalGb?: number): number {
+  if (totalGb === undefined || !Number.isFinite(totalGb) || totalGb <= 0) return DISK_CRITICAL_FREE_MIN_GB;
+  return Math.min(
+    DISK_CRITICAL_FREE_MAX_GB,
+    Math.max(DISK_CRITICAL_FREE_MIN_GB, Math.round(totalGb * DISK_CRITICAL_FREE_SHARE)),
+  );
+}
+
 const STRING = { kind: 'string' } as const;
 const PATH = { kind: 'path' } as const;
 const ABSOLUTE_PATH = { kind: 'path', absolute: true } as const;
@@ -961,10 +983,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'disk.minFreeGb',
     type: GIGABYTES,
     scopes: MACHINE,
-    default: 40,
     env: 'STIM_DISK_MIN_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; 0 turns the high disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; unset scales to 15% of each volume, clamped to 40 to 200 GB; 0 turns the high disk level off',
   },
   {
     key: 'disk.hardFloorGb',
@@ -979,10 +1000,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'disk.criticalFreeGb',
     type: GIGABYTES,
     scopes: MACHINE,
-    default: 20,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical. If earlier cleanup leaves it short, the ladder can delete large dependency trees in idle linked worktrees, then in idle main checkouts. 0 turns the critical disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 5% of each volume, clamped to 15 to 60 GB; 0 turns the critical disk level off',
   },
   {
     key: 'disk.criticalDependencyMinGb',
@@ -991,7 +1011,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 1,
     env: 'STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB',
     description:
-      'Private size, in GiB, that an idle node_modules or Pods tree, in a linked worktree or a main checkout, must exceed for deletion by the critical disk-pressure ladder',
+      'Private size, in GiB, that an idle node_modules or Pods tree, in a linked worktree or a main checkout, must exceed for deletion by the disk-pressure ladder',
   },
   {
     key: 'maintenance.logMaxMb',
