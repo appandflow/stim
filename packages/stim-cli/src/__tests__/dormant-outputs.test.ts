@@ -715,6 +715,25 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(metroStoreRoot(root), 'shared'))).toBe(true);
     });
 
+    test("one dormant pass deletes every xcodebuild entry of an Xcode project's build folder, even when deleting one breaks the DerivedData layout of the rest", async () => {
+      const root = register(repo('ios-app'));
+      mkdirSync(join(root, 'ios', 'App.xcworkspace'), { recursive: true });
+      const build = join(root, 'ios', 'build');
+      const entries = ['Build', 'Index.noindex', 'ModuleCache.noindex', 'CompilationCache.noindex'];
+      mkdirSync(join(build, 'Build', 'Products'), { recursive: true });
+      for (const name of [...entries, 'SDKExplicitPrecompiledModules', 'generated', 'rncore-facades']) {
+        mkdirSync(join(build, name), { recursive: true });
+        writeFileSync(join(build, name, 'file'), 'x');
+      }
+      idleFor(3, root);
+
+      const actions = await gc();
+
+      expect(actions).toEqual([expect.objectContaining({ target: root, outcome: 'done' })]);
+      expect(actions[0]?.detail).not.toContain('no longer a build output');
+      expect(readdirSync(build).toSorted()).toEqual(['generated', 'rncore-facades']);
+    });
+
     test('a hard-floor pass asked during the first output walk of a workspace runs before its next walk', async () => {
       const root = register(repo('app'));
       idleFor(3, root);

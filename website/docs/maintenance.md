@@ -82,6 +82,12 @@ daily. High and critical add to the rows above them.
 | Critical              | running workspaces idle at most 15 minutes                                                                                                                                                                          | every parked device; shared caches and the fingerprint index, except entries in use; owned devices of workspaces idle 2 minutes; recordings, archived logs and archived agent actions. If still short: the npm, Yarn, pnpm, CocoaPods, Gradle and SwiftPM caches, Xcode's compilation cache and Android system images no AVD uses, each while its tool is idle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | A Mac hosting others  | a hosted session without its client for 6 hours; idle Gradle daemons at low memory                                                                                                                                  | a stopped session's home after an hour; parked hosted devices; a build client's repository area unused for `server.workerAreaMaxAgeDays` (7), or sooner when its disk runs low                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
+Build outputs include, besides Android's `android/app/build` and Gradle and
+CMake folders, a Gradle module's `build/` and `.cxx` (such as React Native's
+`ReactAndroid`), Xcode DerivedData in the `build/` folder beside an Xcode
+project, and a Next.js `.next`, which stays while a process works in its app.
+Each goes only when git ignores every file in it.
+
 Only reported, by `stim gc --dry-run`: Exact's cache and Xcode device
 support.
 
@@ -116,8 +122,9 @@ main checkout stay when their private size is at or below the cutoff. Setting
 - A workspace pinned with `maintenance.keep`.
 - A worktree locked with `git worktree lock`, its dependencies and its build
   outputs.
-- Simulators and emulators you created, physical devices, `ios/build`, and
-  Xcode DerivedData outside Stim, except its compilation cache at critical.
+- Simulators and emulators you created, physical devices, what `pod install`
+  writes in `ios/build`, and Xcode DerivedData outside Stim, except its
+  compilation cache at critical.
 - Checkouts no `stim` command ran in, unless
   [discovery](#which-checkouts-it-maintains) reaches them.
 

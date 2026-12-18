@@ -75,6 +75,73 @@ test('a .dd directory laid out as DerivedData and android CMake directories are 
   );
 });
 
+test("a Gradle module's build and .cxx directly under the root or android/ are build output; a build without a Gradle file beside it is not", () => {
+  for (const module of ['ReactAndroid', join('android', 'mylib'), join('android', 'app')]) {
+    writeFileSync(join(dir(module, 'build'), '..', 'build.gradle.kts'), '');
+    dir(module, '.cxx');
+  }
+  dir('docs', 'build');
+  dir('nested', 'lib', 'build');
+  writeFileSync(join(root, 'nested', 'lib', 'build.gradle'), '');
+
+  expect(discoveredBuildDirs(root).toSorted()).toEqual(
+    [
+      join(root, 'ReactAndroid', 'build'),
+      join(root, 'ReactAndroid', '.cxx'),
+      join(root, 'android', 'mylib', 'build'),
+      join(root, 'android', 'mylib', '.cxx'),
+      join(root, 'android', 'app', '.cxx'),
+    ].toSorted(),
+  );
+  expect(isBuildDirPath(join(root, 'ReactAndroid', 'build'))).toBe(true);
+  expect(isBuildDirPath(join(root, 'ReactAndroid', '.cxx'))).toBe(true);
+  expect(isBuildDirPath(join(root, 'android', 'mylib', 'build'))).toBe(true);
+  expect(isBuildDirPath(join(root, 'docs', 'build'))).toBe(false);
+});
+
+test.each([
+  ['in ios/ beside an Xcode workspace', 'ios', 'App.xcworkspace'],
+  ['at the root beside an Xcode project', '.', 'App.xcodeproj'],
+])(
+  'in the build folder %s, xcodebuild entries and DerivedData go and what pod install writes stays',
+  (_, at, container) => {
+    dir(at, container);
+    writeDerivedData(dir(at, 'build'));
+    dir(at, 'build', 'Index.noindex');
+    dir(at, 'build', 'generated', 'ios');
+    dir(at, 'build', 'rncore-facades');
+    writeDerivedData(dir(at, 'build', 'derived'));
+    const build = join(root, at, 'build');
+
+    expect(discoveredBuildDirs(root).toSorted()).toEqual(
+      ['Build', 'ModuleCache.noindex', 'Index.noindex', 'derived'].map((name) => join(build, name)).toSorted(),
+    );
+    for (const name of ['Build', 'Index.noindex', 'derived']) expect(isBuildDirPath(join(build, name))).toBe(true);
+    for (const name of ['generated', 'rncore-facades', 'Logs']) expect(isBuildDirPath(join(build, name))).toBe(false);
+    expect(xcodebuildOutputDirs(root)).toEqual([]);
+
+    rmSync(join(root, at, container), { recursive: true });
+    expect(discoveredBuildDirs(root)).toEqual([]);
+    expect(isBuildDirPath(join(build, 'Build'))).toBe(false);
+  },
+);
+
+test('a .next beside a Next.js config or next dependency is build output, at the root or one directory down; another .next is not', () => {
+  writeFileSync(join(root, 'next.config.mjs'), '');
+  dir('.next', 'cache');
+  writeFileSync(join(dir('web', '.next'), '..', 'next.config.ts'), '');
+  writeFileSync(join(dir('site', '.next'), '..', 'package.json'), JSON.stringify({ dependencies: { next: '16.0.0' } }));
+  writeFileSync(join(dir('other', '.next'), '..', 'package.json'), JSON.stringify({ dependencies: { vite: '7.0.0' } }));
+  writeFileSync(join(dir('apps', 'deep', '.next'), '..', 'next.config.js'), '');
+
+  expect(discoveredBuildDirs(root).toSorted()).toEqual(
+    [join(root, '.next'), join(root, 'web', '.next'), join(root, 'site', '.next')].toSorted(),
+  );
+  expect(isBuildDirPath(join(root, 'web', '.next'))).toBe(true);
+  expect(isBuildDirPath(join(root, 'site', '.next'))).toBe(true);
+  expect(isBuildDirPath(join(root, 'other', '.next'))).toBe(false);
+});
+
 test('the Cargo target/ of an Exact app is build output; a target/ in any other project, or a link, is not', () => {
   for (const name of ['exact.mjs', 'Cargo.toml']) writeFileSync(join(root, name), '');
   dir('target', 'debug');

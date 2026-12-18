@@ -461,15 +461,18 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test.skipIf(process.platform === 'win32')(
-  'under disk pressure the idle stage keeps a SwiftPM .build directory while a process works in its package directory',
-  async () => {
-    const { root } = bootedWorkspace('swiftpm-in-use', 70 * MINUTE_MS);
+test.skipIf(process.platform === 'win32').each([
+  ['a SwiftPM .build directory', 'swiftpm-in-use', '.build', 'Package.swift'],
+  ["a Next.js app's .next directory", 'next-in-use', '.next', 'next.config.mjs'],
+])(
+  'under disk pressure the idle stage keeps %s while a process works in its app directory',
+  async (_, name, output, manifest) => {
+    const { root } = bootedWorkspace(name, 70 * MINUTE_MS);
     execSync('git init -q', { cwd: root });
-    writeFileSync(join(root, '.gitignore'), '/.build/\n');
-    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
-    mkdirSync(join(root, '.build', 'release'), { recursive: true });
-    writeFileSync(join(root, '.build', 'build.db'), 'sqlite');
+    writeFileSync(join(root, '.gitignore'), `/${output}/\n`);
+    writeFileSync(join(root, manifest), '');
+    mkdirSync(join(root, output, 'release'), { recursive: true });
+    writeFileSync(join(root, output, 'build.db'), 'sqlite');
 
     const pid = Number(execSync('sleep 60 >/dev/null 2>&1 & echo $!', { cwd: root, encoding: 'utf8' }).trim());
     try {
@@ -478,7 +481,7 @@ test.skipIf(process.platform === 'win32')(
         path: root,
         detail: expect.stringContaining(`its app may be in use: process ${pid} works in its app`),
       });
-      expect(existsSync(join(root, '.build', 'build.db'))).toBe(true);
+      expect(existsSync(join(root, output, 'build.db'))).toBe(true);
     } finally {
       process.kill(pid);
       const alive = () => {
@@ -493,9 +496,9 @@ test.skipIf(process.platform === 'win32')(
     }
 
     await clearDeviceIdleShutdown(root, 'ios');
-    bootedWorkspace('swiftpm-in-use', 70 * MINUTE_MS);
+    bootedWorkspace(name, 70 * MINUTE_MS);
     await underDiskPressure();
-    expect(existsSync(join(root, '.build'))).toBe(false);
+    expect(existsSync(join(root, output))).toBe(false);
   },
 );
 
