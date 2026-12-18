@@ -12,7 +12,7 @@ counters for iOS and Android only, and the build ledger keeps the newest 500
 builds, about three days on a busy machine. The maintainer approved a per-day
 rollup kept for a year, read through `stim stats --since`:
 Maintainer decision: "sure", 2026-12-17
-([#7483](https://github.com/appandflow/stim/issues/7483)).
+([#7483](https://github.com/appandflow/stim/issues/7483#issuecomment-7825288430)).
 
 ## The rollup holds only what the ledger evicted
 

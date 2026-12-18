@@ -201,14 +201,17 @@ describe('the daily rollup', () => {
       },
     });
 
-    const out: string[] = [];
-    const log = vi.spyOn(console, 'log').mockImplementation((text) => void out.push(String(text)));
-    try {
-      await runCli(statsOp, ['--since', '2026-10-21', '--json'], { version: '9.9.9' });
-    } finally {
-      log.mockRestore();
-    }
-    const window = JSON.parse(out.join(''));
+    const since = async (day: string) => {
+      const out: string[] = [];
+      const log = vi.spyOn(console, 'log').mockImplementation((text) => void out.push(String(text)));
+      try {
+        await runCli(statsOp, ['--since', day, '--json'], { version: '9.9.9' });
+      } finally {
+        log.mockRestore();
+      }
+      return JSON.parse(out.join(''));
+    };
+    const window = await since('2026-10-21');
     expect(window.days['2026-10-21'].ios.builds).toBe(1);
     expect(window.days['2026-10-22'].ios.builds).toBe(500);
     expect(window.platforms.ios).toMatchObject({
@@ -217,6 +220,9 @@ describe('the daily rollup', () => {
       misses: 2,
       timeSavedMs: 499 * (95_000 - 10_000),
     });
+    const dayB = await since('2026-10-22');
+    expect(Object.keys(dayB.days)).toEqual(['2026-10-22']);
+    expect(dayB.platforms.ios).toMatchObject({ builds: 500, misses: 1 });
   });
 
   test('days past the retention year are dropped when the ledger next evicts', () => {

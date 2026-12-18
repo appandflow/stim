@@ -11,6 +11,7 @@ import {
   archivedUsage,
   buildWindow,
   emptyBuildDaily,
+  localDay,
   localDayBefore,
   readArchives,
   readBuildDaily,
@@ -153,7 +154,7 @@ function parseSinceDay(value: string): string {
   const days = /^(\d+)d$/.exec(value);
   if (days && Number(days[1]) > 0) return localDayBefore(Date.now(), Number(days[1]) - 1);
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (date && new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])).getDate() === Number(date[3]))
+  if (date && localDay(new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])).getTime()) === value)
     return value;
   throw new Error('use a number of days such as 7d or 30d, or a date such as 2026-12-01');
 }
