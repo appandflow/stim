@@ -30,6 +30,7 @@ import {
   type TailnetMachineIo,
 } from '../offload/tailnet.ts';
 import { updateRemoteMachineNameAsync, updateRemoteMachinesAsync } from '../workspace/config.ts';
+import { withSettingSource } from '../workspace/settings-log.ts';
 import { forgetSettingsMachine } from '../workspace/remote-settings.ts';
 import { confirmInTerminal } from './device-provision.ts';
 
@@ -59,7 +60,7 @@ function asRefusal(error: unknown): Refusal | null {
 
 async function run(json: boolean, action: () => Promise<void>): Promise<void> {
   try {
-    await action();
+    await withSettingSource(process.env.STIM_DESKTOP_APP ? 'desktop' : 'cli', action);
   } catch (error) {
     const failure = asRefusal(error);
     if (!failure) throw error;

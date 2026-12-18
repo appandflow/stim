@@ -103,7 +103,7 @@ export function writeSetting(ctx: ConnectionContext, id: RequestId, params: unkn
     abort.abort();
   }, ctx.actionLimits.timeoutMs);
   const client = createLocalStim({ projectRoot: homedir(), env: ctx.options.env, admission: 'none' });
-  const options = { scope: 'machine' as const, signal: abort.signal };
+  const options = { scope: 'machine' as const, signal: abort.signal, source: `remote ${session.name}` };
   const task = Promise.resolve()
     .then(async () => {
       const result =

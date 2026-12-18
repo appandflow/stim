@@ -249,7 +249,7 @@ export function setRecording(ctx: ConnectionContext, id: RequestId, params: unkn
             createLocalStim({ projectRoot: homedir(), env: ctx.options.env, admission: 'none' }).setSetting(
               'recording.enabled',
               String(enabled),
-              { scope: 'machine', signal: abort.signal },
+              { scope: 'machine', signal: abort.signal, source: `remote ${session.name}` },
             ),
           )
           .then((result) => {

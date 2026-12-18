@@ -434,6 +434,11 @@ export function lowDiskRefusalLogFile(): string {
   return join(configDir(), 'logs', 'low-disk.ndjson');
 }
 
+/** One record per effective setting change, kept long because it grows only when a setting changes. */
+export function settingsLogFile(): string {
+  return join(configDir(), 'logs', 'settings.ndjson');
+}
+
 /** The daemon's own log, rotated like workspace logs. */
 export function daemonNdjsonFile(): string {
   return join(daemonDir(), 'daemon.ndjson');

@@ -25,6 +25,7 @@ import {
   type SupervisorRecord,
 } from '@stim-cli/core/state';
 import { isOnMountedVolume } from '../fs-util.ts';
+import { recordSettingChange } from './settings-log.ts';
 import { tailscaleStatus, tailscaleStatusAsync } from '../tailscale-status.ts';
 import { acquireAvdClaim } from '../devices/avd-claim.ts';
 import { releaseClaim } from '../ownership-claim.ts';
@@ -391,6 +392,7 @@ function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, giv
     target.scope === 'machine' && dottedKey === 'remote.machineNames'
       ? listedMachineNames(given, settingValueAt(settings, 'remote.machines'))
       : given;
+  const before = settingValueAt(settings, dottedKey);
   // compat C35 permanent
   const former = target.scope === 'machine' ? settingDefinition(dottedKey)?.formerly : undefined;
   const clearedFormer = former !== undefined && setSettingValueAt(settings, former, undefined);
@@ -409,6 +411,18 @@ function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, giv
       validateAutomaticPool('device', cfg, (machine) => !cannotHost(status, machine));
   }
   saveConfig(cfg);
+  recordSettingChange({
+    key: dottedKey,
+    scope: target.scope,
+    target:
+      target.scope === 'machine'
+        ? getConfigPath()
+        : target.scope === 'workspace'
+          ? target.projectPath
+          : target.gitCommonDir,
+    before,
+    after: value,
+  });
   return true;
 }
 

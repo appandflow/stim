@@ -618,7 +618,7 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
           operation.signal,
         ),
       ),
-    setSetting: (key, value, { signal, scope, beforeWrite }: StimSettingWriteOptions = {}) =>
+    setSetting: (key, value, { signal, scope, beforeWrite, source }: StimSettingWriteOptions = {}) =>
       read(begin('setSetting', signal), (operation) =>
         mutateSetting(
           { action: 'set', key, value, scope },
@@ -628,10 +628,11 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
             note: note(operation),
             signal: operation.signal,
             beforeWrite,
+            source,
           },
         ),
       ),
-    unsetSetting: (key, { signal, scope, beforeWrite }: StimSettingWriteOptions = {}) =>
+    unsetSetting: (key, { signal, scope, beforeWrite, source }: StimSettingWriteOptions = {}) =>
       read(begin('unsetSetting', signal), (operation) =>
         mutateSetting(
           { action: 'unset', key, scope },
@@ -641,6 +642,7 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
             note: note(operation),
             signal: operation.signal,
             beforeWrite,
+            source,
           },
         ),
       ),

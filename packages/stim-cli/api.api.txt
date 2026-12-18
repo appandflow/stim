@@ -1446,6 +1446,7 @@
 [*] interface StimReloadOptions { @@1 platform?: ReloadPlatform;
 [*] interface StimReloadOptions { @@1 signal?: AbortSignal;
 [*] interface StimSettingWriteOptions extends StimReadOptions {
+[*] interface StimSettingWriteOptions extends StimReadOptions { @@1 @internal source?: string;
 [*] interface StimSettingWriteOptions extends StimReadOptions { @@1 beforeWrite?: (workspace: string | null) => void;
 [*] interface StimSettingWriteOptions extends StimReadOptions { @@1 scope?: SettingScope;
 [*] interface StimStartOptions {

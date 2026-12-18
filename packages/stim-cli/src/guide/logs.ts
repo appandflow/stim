@@ -405,6 +405,15 @@ being trimmed (with root, the cache); du failing on a folder that does not exist
 limitMs, exit with status, signal with signal, aborted, error with code, or
 no-output) and ms. A walk the walk claim kept from starting is not a failure.
 A disk-usage failure record (*.failed.json) carries the same reason fields.
+disk_full (warn): stimd, a stim command or a native build ran out of disk
+(ENOSPC, EDQUOT); once per volume every 10 minutes across the home. Fields:
+volume, operation (the event or command that failed), path, freeMb.
+engine_switch_requested (warn for an older version): an engine request, in
+the requesting home's log. Fields: setBy, request (dir, version or packages),
+from, to, outcome (flipped, staged, refused, busy), downgrade, pinReason, requester (path and version of the copy
+that asked, ppid, desktopApp and desktopVersion).
+engine_switched (warn for a downgrade): stimd saw the engine switch. Fields:
+from, to, build, and the pointer's setBy and pinReason.
 Each disk-usage cache entry written after a walk also records walkMs, in milliseconds, from just
 before the install signature and target reads to the end of the folder walk;
 status --watch reads it.
@@ -584,6 +593,12 @@ WHAT WRITES WHAT
                        summary, skips and failures (stim logs --source gc)
   $STIM_HOME/builds/builds.ndjson  machine-wide: the last 500 native builds
                        (stim logs --source builds)
+  $STIM_HOME/logs/settings.ndjson  one setting_changed record per change:
+                       key, scope, target, old, new (absent when unset,
+                       [redacted] when sensitive, [changed] for URLs and
+                       commands), members (object settings: changed member
+                       names, no values), source (cli, desktop,
+                       remote <device>, stim command), pid
   metro.ndjson         the bundler, in every supervisor mode. Stim's
                        middleware adds one record per bundle request
                        (bundle_response_started, _progress, _finished,
