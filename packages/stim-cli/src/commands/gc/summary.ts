@@ -1,5 +1,6 @@
 import { isSignificantCleanup } from '@stim-cli/core/cleanup';
 import { formatBytes, formatSize } from '../../fs-util.ts';
+import { describeFreeDiskChange } from '../../daemon/free-disk.ts';
 import type { LevelRun, LevelRunAction } from '../../stimd/passes/level-run.ts';
 import type { UnmanagedUsage } from './unmanaged.ts';
 
@@ -89,7 +90,7 @@ export function formatGcSummary(
   const estimate = `${counted.some((action) => action.partial) ? 'at least' : 'about'} ${formatBytes(bytes)}`;
   lines.push(
     act
-      ? `Removed ${estimate} in ${plural(taken.length, 'action')}; kept ${kept.length}; ${failed.length} failed.`
+      ? `Removed ${estimate} in ${plural(taken.length, 'action')}; kept ${kept.length}; ${failed.length} failed.${run.freeDisk?.length ? ` Measured ${describeFreeDiskChange(run.freeDisk)}.` : ''}`
       : `Dry run: would take ${plural(taken.length, 'action')}, ${estimate} where measured; ${kept.length} kept. Nothing was deleted.`,
   );
   const significant = taken.filter((action) =>

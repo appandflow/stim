@@ -986,6 +986,8 @@ RULES
                   AVD name or path behind it, or null
   joined          { startedAt, trigger, level } of the pass it joined,
                   whose actions it lists
+  freeDisk        acting runs: { volume, device, freeBeforeBytes,
+                  freeAfterBytes, freeDeltaBytes } per volume
   measured        on a dry run, { from, at, parts }: from is cache
                   (the cached report) or scan (this process); at is
                   when the reading started; parts gives plan, sections

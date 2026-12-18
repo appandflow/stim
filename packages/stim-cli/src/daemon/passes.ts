@@ -26,9 +26,10 @@ import { configuredDaemonMode, daemonMode } from './mode.ts';
 import { runIdlePass, type IdlePassInput } from './idle.ts';
 import { runServiceStopPass } from './service-stops.ts';
 import { SIMS_UNLISTED } from '../policy/idle.ts';
-import { watchedStep } from './step-timing.ts';
+import { watchedStep, type DaemonLog } from './step-timing.ts';
 import { migrateNoindexFolders } from '../workspace/noindex-folders.ts';
 import { idleOutputBytes, runLadder } from './ladder.ts';
+import { freeDiskReadings } from './free-disk.ts';
 import { measureDisk, measureMemory, measureTick, type TickMeasurement } from './measure.ts';
 import type { OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import { classifyPressure, diskPressure, diskThresholds, shortVolumeDevices, type DiskThresholds } from './pressure.ts';
@@ -106,8 +107,10 @@ export async function runDiskPass(
     let warningSince = input.pressure.memoryWarningSince;
     let latestDisk: DaemonMeasurement['disk'] = [];
     let diskObservedAt = startedAt;
+    const readings = freeDiskReadings();
     const remeasure = remeasurer(config, operation, (measurement) => {
       latestDisk = measurement.disk;
+      readings.observe(measurement.disk);
       diskObservedAt = Date.now();
       const pressure = classifyPressure({
         ...measurement,
@@ -192,6 +195,8 @@ export async function runDiskPass(
             () => pass,
             ({ actions, pressure: measuredPressure }) => ladderRun(input.pressure.disk, measuredPressure, actions),
           );
+    // @ref LLP 0001#a-pass-logs-its-measured-free-disk -- one record per pass, from readings the ladder took
+    readings.logPass(log, { act: input.act, level: input.pressure.disk, actions: result.actions });
     return {
       ...result,
       ...(firstFree.size
@@ -676,9 +681,15 @@ async function runCommandLadder(
   if (!config || (!headroom && mode === 'off')) return;
   const { thresholds } = diskThresholds(config, env);
   let warningSince = readDaemonSnapshot()?.pressure?.memoryWarningSince ?? null;
+  const readings = freeDiskReadings();
   const classify = async (): Promise<DaemonPressure> => {
-    if (headroom) return headroomPressure(config, headroom);
+    if (headroom) {
+      const pressure = await headroomPressure(config, headroom);
+      if (headroom.disk) readings.observe(headroom.disk);
+      return pressure;
+    }
     const [disk, memory] = await Promise.all([measureDisk(config), measureMemory()]);
+    readings.observe(disk);
     const pressure = classifyPressure({
       disk,
       memory,
@@ -697,16 +708,18 @@ async function runCommandLadder(
     headroom ? { probe: false, signal: headroom.stop, operation: headroom.operation, disk: headroom.disk } : {},
   );
   const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+  const act = headroom?.act ?? mode === 'on';
+  const log: DaemonLog = (level, event, msg, fields = {}) => {
+    if (headroom && event === 'pressure_action' && (fields.outcome === 'done' || fields.outcome === 'failed'))
+      headroom.acted = true;
+    writer.write({ src: trigger, level, event, msg, ...fields });
+  };
   try {
-    await runLadder(
+    const { actions } = await runLadder(
       {
         config,
-        act: headroom?.act ?? mode === 'on',
-        log: (level, event, msg, fields = {}) => {
-          if (headroom && event === 'pressure_action' && (fields.outcome === 'done' || fields.outcome === 'failed'))
-            headroom.acted = true;
-          writer.write({ src: trigger, level, event, msg, ...fields });
-        },
+        act,
+        log,
         devices: measured.devices,
         sims: measured.sims,
         simsFailed: measured.sims === null,
@@ -721,6 +734,7 @@ async function runCommandLadder(
       },
       pressure,
     );
+    readings.logPass(log, { act, level: pressure.level, actions });
   } finally {
     writer.close();
   }

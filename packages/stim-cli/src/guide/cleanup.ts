@@ -574,8 +574,8 @@ After updating Stim Host, unregister and register the helper again.`,
   Items queue separately after pressure, before the lane.
 
   Plain output is short, in this order:
-    - the level the run used, and one summary line: what it freed, or what it
-      would free
+    - the level the run used, and one summary line: the file size it removed,
+      or would remove, and after acting each volume's measured free disk
     - totals per category, each with its 3 largest items; actions under
       1 MB that remove no worktree fold into one housekeeping line
     - "Needs a person:" lists every failure, every reason the run could not

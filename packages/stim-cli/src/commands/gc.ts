@@ -32,6 +32,8 @@ import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
 import { measureLevel, runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
 import type { GcPassReply } from '../daemon/disk-owner.ts';
+import { describeFreeDiskChange, freeDiskReadings, type FreeDiskChange } from '../daemon/free-disk.ts';
+import { measureDisk } from '../daemon/measure.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { writeCacheFile } from '../cache-file.ts';
 import { discoverCaches, sizeCaches } from '../cache/caches.ts';
@@ -124,6 +126,8 @@ export interface GcRunPayload {
   rescued?: RescuedCopy[];
   /** The pass already under way that this acting run joined instead of starting its own, and whose actions it lists. */
   joined?: GcPassReply['joined'];
+  /** On an acting run, each volume's free disk before and after it; the change counts every writer, not only Stim. */
+  freeDisk?: FreeDiskChange[];
   /**
    * On a dry run, where its answer comes from: the cached report or a scan in this process; `at` is when the reading
    * started, and `parts` when each part of a cached report started.
@@ -263,6 +267,7 @@ function runPayload(run: LevelRun, act: boolean): GcRunPayload {
     discovered: run.discovered,
     outside: run.outside,
     results: act ? run.actions.filter((action) => action.outcome !== 'would').map(resultOf) : [],
+    ...(run.freeDisk ? { freeDisk: run.freeDisk } : {}),
   };
 }
 
@@ -435,6 +440,8 @@ export async function runGcPass(
     let log: GcLog | null = null;
     const id = `gc-${randomBytes(6).toString('hex')}`;
     const since = Date.now();
+    const readings = freeDiskReadings();
+    readings.observe(await measureDisk(loadConfig(), operation?.signal));
     const run = await runMaintenanceAtLevel({
       level: request.level,
       act: true,
@@ -457,7 +464,9 @@ export async function runGcPass(
       },
     });
     await expireRescued(Date.now());
-    phase('gc', passSummary(run.actions, Date.now() - since), operation);
+    readings.observe(await measureDisk(loadConfig(), operation?.signal));
+    run.freeDisk = readings.change() ?? [];
+    phase('gc', passSummary(run, Date.now() - since), operation);
     return { run, rescued: rescuedSince(since) };
   } finally {
     closeGitReads();
@@ -465,7 +474,7 @@ export async function runGcPass(
   }
 }
 
-function passSummary(actions: readonly LevelRunAction[], elapsedMs: number): string {
+function passSummary({ actions, freeDisk }: LevelRun, elapsedMs: number): string {
   const done = actions.filter((action) => action.outcome === 'done');
   const failed = actions.filter((action) => action.outcome === 'failed').length;
   const freed = formatBytes(
@@ -474,7 +483,8 @@ function passSummary(actions: readonly LevelRunAction[], elapsedMs: number): str
       0,
     ),
   );
-  return `finished: ${plural(done.length, 'action')} taken, ${freed} freed${failed ? `, ${failed} failed` : ''} in ${formatElapsed(elapsedMs)}`;
+  const measured = freeDisk?.length ? `; ${describeFreeDiskChange(freeDisk)}` : '';
+  return `finished: ${plural(done.length, 'action')} taken, ${freed} removed${failed ? `, ${failed} failed` : ''}${measured} in ${formatElapsed(elapsedMs)}`;
 }
 
 const gcClient = (env: NodeJS.ProcessEnv = process.env): GcPassRequest['client'] =>

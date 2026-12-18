@@ -468,6 +468,32 @@ both the critical-pressure bypass and the falling-free-space bypass of the
 ladder's pacing wait
 ([#6011 comment](https://github.com/appandflow/stim/issues/6011#issuecomment-7031008184)).
 
+## A pass logs its measured free disk
+
+Each ladder pass, the daemon's disk pass and a command's own ladder, writes one
+info `pressure_pass` record to `daemon.ndjson` when it ends: per volume the free
+bytes of the first and the last reading the ladder took, their difference
+`freeDeltaBytes`, and `bytes`, the summed size its actions removed. It takes no
+reading of its own. An acting `stim gc` reads free disk when it starts and ends
+and prints the change beside the size it removed (`freeDisk` in `--json`).
+Totals of `bytes` shown to a person say "removed", not "freed".
+
+`bytes` stays the size of what an action deleted: APFS clones count in full,
+and build outputs agents rebuild between passes count again on every pass. The
+measured change counts every writer on the volume during the pass, so it can be
+negative and is never split across actions. Actions get no per-action
+measurement: with agents building in parallel, a delta around one action is
+mostly other writers.
+
+Reason: on 2026-12-17 the daemon recorded 383 GB of `delete-build-outputs` and
+97 GB of `trim-cargo` in one day on a 1 TB disk, and the logs could not say when
+free space rose or by how much (#7480).
+
+Chosen by the implementer of #7480, not the maintainer: one record per pass
+rather than per rung, no per-action delta, and no count of build outputs
+deleted again within hours, which needs a per-target record of past deletions
+that Stim does not keep.
+
 ## Only critical takes linked worktree dependencies
 
 Rung 10 takes `node_modules` and `ios/Pods` in linked worktrees dormant for
@@ -1546,7 +1572,7 @@ the 2026-11-18 decision.
 
 ## Links
 
-- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6063, #6067, #6685, #6962. Pull requests: #5514, #5540.
+- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6063, #6067, #6685, #6962, #7480. Pull requests: #5514, #5540.
 - Code: `packages/stim-cli/src/policy/checkout-order.ts`,
   `packages/stim-cli/src/workspace/source-dependencies.ts`,
   `packages/stim-cli/src/stimd/passes/artifacts.ts`,

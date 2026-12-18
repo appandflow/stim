@@ -439,6 +439,12 @@
 [*] interface Finding { @@1 fix: string | null;
 [*] interface Finding { @@1 level: "cost" | "note";
 [*] interface Finding { @@1 title: string;
+[*] interface FreeDiskChange {
+[*] interface FreeDiskChange { @@1 device?: number;
+[*] interface FreeDiskChange { @@1 freeAfterBytes: number;
+[*] interface FreeDiskChange { @@1 freeBeforeBytes: number;
+[*] interface FreeDiskChange { @@1 freeDeltaBytes: number;
+[*] interface FreeDiskChange { @@1 volume: string;
 [*] interface GcCandidateCoverage {
 [*] interface GcCandidateCoverage { @@1 count?: number;
 [*] interface GcCandidateCoverage { @@1 knownBytes?: number;
@@ -615,6 +621,7 @@
 [*] interface GcRunPayload { @@1 blocked: string[];
 [*] interface GcRunPayload { @@1 discovered: LevelRun["discovered"];
 [*] interface GcRunPayload { @@1 failures: number | null;
+[*] interface GcRunPayload { @@1 freeDisk?: FreeDiskChange[];
 [*] interface GcRunPayload { @@1 inventory?: GcInventory | null;
 [*] interface GcRunPayload { @@1 joined?: GcPassReply["joined"];
 [*] interface GcRunPayload { @@1 level: PressureLevel;
@@ -853,6 +860,7 @@
 [*] interface LevelRun { @@1 actions: LevelRunAction[];
 [*] interface LevelRun { @@1 blocked: string[];
 [*] interface LevelRun { @@1 discovered: (DiscoveredCheckout & {
+[*] interface LevelRun { @@1 freeDisk?: FreeDiskChange[];
 [*] interface LevelRun { @@1 level: PressureLevel;
 [*] interface LevelRun { @@1 outside: {
 [*] interface LevelRun { @@1 pressure: DaemonPressure;

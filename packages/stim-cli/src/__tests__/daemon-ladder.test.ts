@@ -64,6 +64,8 @@ import * as unowned from '../stimd/passes/unowned.ts';
 import * as toolchains from '../stimd/passes/toolchains.ts';
 import { runDiskPass, runForcedLadder, runHomePasses, runLadderToFree, type LadderPass } from '../daemon/passes.ts';
 import { runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
+import { formatGcSummary } from '../commands/gc/summary.ts';
+import { runGcPass } from '../commands/gc.ts';
 import * as ladderModule from '../daemon/ladder.ts';
 import * as bootedParked from '../daemon/booted-parked.ts';
 import * as idlePass from '../daemon/idle.ts';
@@ -3786,6 +3788,57 @@ describe('the ladder a build runs for its headroom', () => {
     await runDiskPass({ act: true, pressure: critical, devices: [], sims: [], requested: false }, log, testContext());
 
     expect(deleted).toEqual(['PARKED-0']);
+  });
+
+  test('a disk pass logs one pressure_pass record with the free disk its own readings measured at its start and end', async () => {
+    parked(2);
+    vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [
+      { volume: '/', freeMb: (30 + deleted.length * 2) * 1024, device: DEVICE },
+    ]);
+
+    await runDiskPass(
+      { act: true, pressure: pressure('high'), devices: [], sims: [], requested: false },
+      log,
+      testContext(),
+    );
+
+    const passes = log.mock.calls.filter(([, event]) => event === 'pressure_pass');
+    expect(deleted.length).toBeGreaterThan(0);
+    expect(passes).toEqual([
+      [
+        'info',
+        'pressure_pass',
+        expect.any(String),
+        expect.objectContaining({
+          act: true,
+          volumes: [
+            {
+              volume: '/',
+              device: DEVICE,
+              freeBeforeBytes: 30 * GIB,
+              freeAfterBytes: (30 + deleted.length * 2) * GIB,
+              freeDeltaBytes: deleted.length * 2 * GIB,
+            },
+          ],
+        }),
+      ],
+    ]);
+  });
+
+  test('an acting stim gc reports the free disk it measured before and after beside what it removed', async () => {
+    let reads = 0;
+    vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [
+      { volume: '/', freeMb: (reads++ === 0 ? 10 : 12) * 1024, device: DEVICE },
+    ]);
+
+    const { run: gcRun } = await runGcPass({ level: 'normal', client: 'manual' }, testContext(), () => {});
+
+    expect(gcRun.freeDisk).toEqual([
+      { volume: '/', device: DEVICE, freeBeforeBytes: 10 * GIB, freeAfterBytes: 12 * GIB, freeDeltaBytes: 2 * GIB },
+    ]);
+    expect(formatGcSummary(gcRun, { act: true, chosen: false, detail: '' })[1]).toContain(
+      'Measured free disk on / 10.0G -> 12.0G (+2.0G).',
+    );
   });
 
   test('a headroom read that outlives its deadline releases the owner before the filesystem answers', async () => {
