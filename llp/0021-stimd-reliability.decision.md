@@ -547,7 +547,16 @@ setting, and a full disk left only a debug line (#7480).
   phone through stim-server, and Stim's own writes. One record per effective
   change goes to `$STIM_HOME/logs/settings.ndjson`, which grows only when a
   setting changes. A sensitive setting, or a key the registry does not define,
-  records `[redacted]` for its values. A file edited by hand is not seen.
+  records `[redacted]` for its values. An object setting, such as `services` or
+  `cache.options`, records only the member paths added, removed or changed,
+  never a member's value, because its members are free-form and can hold
+  credentials under any name. Other settings record old and new values only
+  when the registry types them as a boolean, number, choice, path or plugin
+  reference, or the key holds a host, a placement, a build or device name, a
+  branch or a list of paths or hosts; a URL, a command line or an argument list
+  records `[changed]`. The rule is a list of keys that may show values, not a
+  pattern for secrets, so a new setting shows no value until it is listed. A
+  file edited by hand is not seen.
 - **A full disk** (ENOSPC or EDQUOT) seen by stimd's logger, a command's
   top-level error or a failed native build's transcript is logged once per
   volume every 10 minutes as `disk_full`. The limit holds across the home's

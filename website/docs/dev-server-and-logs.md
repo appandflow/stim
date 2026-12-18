@@ -167,9 +167,12 @@ consistent placeholders.
 The daemon log also names who asked for each engine switch
 (`engine_switch_requested` and `engine_switched`, a warning when the engine
 moves to an older version) and records `disk_full` when Stim runs out of disk.
-`~/.stim/logs/settings.ndjson` keeps one record per setting change, with the
-old and new value (sensitive values are redacted) and where it came from: the
-CLI, Stim Desktop, or another machine or phone.
+`~/.stim/logs/settings.ndjson` keeps one record per setting change and where it
+came from: the CLI, Stim Desktop, or another machine or phone. It shows the old
+and new value of simple settings such as numbers, choices, paths and machine
+names. For an object setting such as `services` or `cache.options` it names
+only the members that changed, and it hides sensitive values, URLs and
+commands.
 
 ## Ports for your other servers
 

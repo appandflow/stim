@@ -595,7 +595,9 @@ WHAT WRITES WHAT
                        (stim logs --source builds)
   $STIM_HOME/logs/settings.ndjson  one setting_changed record per change:
                        key, scope, target, old, new (absent when unset,
-                       [redacted] when sensitive), source (cli, desktop,
+                       [redacted] when sensitive, [changed] for URLs and
+                       commands), members (object settings: changed member
+                       names, no values), source (cli, desktop,
                        remote <device>, stim command), pid
   metro.ndjson         the bundler, in every supervisor mode. Stim's
                        middleware adds one record per bundle request
