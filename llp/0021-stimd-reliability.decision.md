@@ -568,6 +568,37 @@ Chosen by the implementing agent, not the maintainer: the event names, the
 settings log file and its fields, the source labels, the 10 minute limit, and
 logging engine requests on the requesting side.
 
+## Logs keep two tiers
+
+stimd's log and the CLI debug log each have a long-term file and a short-term
+file beside it. `core/state/log-tiers.ts` routes every record by its event. An
+event not in its table goes to the long-term file, so a new event is long-term
+unless it is added there. The long-term files hold what happened and why, sized
+to keep weeks: `daemon/daemon.ndjson` keeps starts, exits, warnings, errors,
+each ladder rung's `daemon_step` and every `pressure_action` that freed bytes or
+failed; `logs/debug/cli.ndjson` keeps runs and requests to other machines. The
+short-term files, `daemon-recent.ndjson` and `cli-recent.ndjson`, hold
+per-event debugging and keep hours to days: ticks, step timings, engine
+pin and drain records, `pressure_action` records that freed nothing, and child
+processes. Each file rotates at 8 MiB and keeps one older generation.
+
+Records with no debugging value are not written at all. A child that ended
+in under a second with success writes nothing; a failed or slow one writes
+its `exec` record. A child whose budget is 60 s or more, or unbounded, also
+writes `exec.start` before it runs, so a child that outlives its caller's
+deadline is still named (#3087). A `pressure_action` that freed nothing is not
+written again for the same target until its message changes apart from its
+numbers, or until the target frees something.
+
+Reason: on a busy machine the CLI debug log kept 25 minutes and the daemon log
+2.7 days, because routine records filled both (#7480).
+
+Maintainer decision: "maybe can have different log files so we can keep spammy ones for short term event debugging but dont lose longer term ones", 2026-12-17.
+Maintainer decision: "unless the spammy ones are just completly useless amybe jsut remove", 2026-12-17.
+[Decision on #7480](https://github.com/appandflow/stim/issues/7480#issuecomment-7825707995).
+The table's contents, the file names, the 1 s and 60 s exec thresholds and
+the repeat rule were chosen by the implementing lane, not the maintainer.
+
 ## Provenance
 
 Maintainer decision: "I approve of all fixes", 2026-11-12.

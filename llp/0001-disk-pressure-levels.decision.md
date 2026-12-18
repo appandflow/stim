@@ -873,6 +873,14 @@ also holds the newest activity the walk read, and the walk reads at
   offline roots do not retire marks. An in-flight mark writer can republish
   this rebuildable record after retirement; its later sweep still requires
   current scope, root and device proof. Retirement adds no lock or tombstone.
+- stimd's mark refresh deletes the mark of a root that is gone: realpath
+  fails with ENOENT, a bounded stat confirms the absence and the root's volume
+  is mounted. It logs one `gc_mark_dropped` info record and stops retrying
+  that root silently, while still noticing if the root comes back. A root missing
+  from a volume that is not mounted keeps its mark and is retried every
+  10 minutes. Reason: deleted worktrees and temporary checkouts left marks
+  that the refresh retried forever, about 1,400 failure records a day on a busy
+  machine (#7480).
 - A `dirtyAt` newer than the start of the checkout's reads stays, so a
   change seen while the walk read the checkout is not lost.
 - Output rung 1 sweeps the recorded output paths, without a new candidate

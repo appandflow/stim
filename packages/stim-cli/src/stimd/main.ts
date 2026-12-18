@@ -85,7 +85,7 @@ import { workspaceBuildInProgress } from '../commands/gc/idle.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { projectDeviceSlots } from '../devices/device-slots.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
-import { createNdjsonWriter } from '../ndjson.ts';
+import { createTieredNdjsonWriter } from '../ndjson.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { readWebRecord, webFacts } from '../web/state.ts';
@@ -961,7 +961,7 @@ async function runStimdInner(
   mkdirSync(daemonDir(), { recursive: true, mode: 0o700 });
   mkdirSync(stimdRunDir(), { recursive: true, mode: 0o700 });
   const previousRun = previousRunId(daemonNdjsonFile());
-  const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
+  const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
   const daemonRunId = currentRunId();
   const inDaemonContext = AsyncLocalStorage.snapshot();
   const writeLog = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) =>
@@ -3108,7 +3108,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
       console.error(error);
     } catch {}
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',
@@ -3152,7 +3152,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
           : String(error);
     markAbnormal?.(message, error);
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({ src: 'stimd', level: 'error', event: 'daemon_failed', msg: message });
       writer.close();
     } catch {}
@@ -3205,7 +3205,7 @@ export async function endStimdWorkers(): Promise<void> {
   // @ref LLP 0021#a-shutdown-has-a-deadline -- a worker that does not exit cannot hold the process alive
   await endWorkers(WORKER_EXIT_MS, (count) => {
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',

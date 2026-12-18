@@ -2687,7 +2687,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
 
   Every action that was taken, planned or failed goes to $STIM_HOME/daemon/daemon.ndjson and to the workspace's
   metro.ndjson as a pressure_action record with its reason, bytes freed and
-  the command that brings back what it removed. A kept target is not logged each tick; the
+  the command that brings back what it removed; one that freed nothing goes to daemon-recent.ndjson. A kept target is not logged each tick; the
   daemon snapshot and \`stim gc --dry-run\` list it with its reason. daemon.mode report logs each
   action it would take and acts on nothing; daemon.mode off runs no rung.
   Each pass also writes a pressure_pass record: per volume, the free bytes

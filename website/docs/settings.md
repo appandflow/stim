@@ -325,7 +325,8 @@ These live only in `~/.stim/config.json`.
 
 `daemon.mode` and the idle settings above control it. `stim status` shows the
 daemon's mode, its last action and each workspace's stage. Its log is
-`~/.stim/daemon/daemon.ndjson`.
+`~/.stim/daemon/daemon.ndjson`, which keeps weeks of what it did and why;
+`daemon-recent.ndjson` beside it keeps a few days of per-tick debugging.
 
 stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
 Changes reach stimd at its next start, but `stim status --json` reads status

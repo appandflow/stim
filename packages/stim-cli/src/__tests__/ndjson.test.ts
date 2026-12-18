@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseNdjsonText, createNdjsonWriter } from '../ndjson.ts';
+import { parseNdjsonText, createNdjsonWriter, createTieredNdjsonWriter } from '../ndjson.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -62,4 +62,41 @@ describe('createNdjsonWriter', () => {
     expect(records.map((r) => r.event ?? r.msg)).toEqual(['back', 'log_writer_dropped']);
     expect(records[1]).toMatchObject({ dropped: 2 });
   });
+});
+
+test('a tiered log keeps deletions long-term and drops a zero-byte pressure action that repeats its target', () => {
+  const file = join(dir, 'daemon.ndjson');
+  const writer = createTieredNdjsonWriter(file);
+  const action = (bytes: number, minutes: number, why = 'a cleaner kept it') => ({
+    src: 'stimd',
+    level: 'info',
+    event: 'pressure_action',
+    msg: `rung 1: did delete build outputs /w/target (${bytes}K freed): ${why} ${minutes} minutes ago`,
+    target: '/w/target',
+    outcome: 'done',
+    bytes,
+  });
+  writer.write({ src: 'stimd', level: 'debug', event: 'daemon_tick', msg: 'tick' });
+  writer.write(action(0, 868));
+  writer.write(action(0, 869));
+  writer.write(action(0, 870, 'in use by a build'));
+  writer.write(action(4096, 871));
+  writer.write(action(0, 872));
+  writer.write({ src: 'stimd', level: 'info', event: 'daemon_started', msg: 'started' });
+  writer.close();
+  const read = (path: string) =>
+    readFileSync(path, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  expect(read(file).map((record) => `${record.event} ${record.bytes ?? ''}`)).toEqual([
+    'pressure_action 4096',
+    'daemon_started ',
+  ]);
+  expect(read(join(dir, 'daemon-recent.ndjson')).map((record) => record.msg)).toEqual([
+    'tick',
+    expect.stringContaining('a cleaner kept it 868'),
+    expect.stringContaining('in use by a build'),
+    expect.stringContaining('a cleaner kept it 872'),
+  ]);
 });

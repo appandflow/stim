@@ -1243,10 +1243,27 @@ function fileSpan(file: string, args: readonly string[] | undefined, opts: ExecO
   };
 }
 
+const SLOW_EXEC_MS = 1000;
+const LONG_BUDGET_MS = 60_000;
+
+/**
+ * Whether a child gets an `exec.start` record before it runs: only one whose budget lets it outlast a caller's own
+ * deadline. A shorter child is recorded when it ends, and only when it failed or took {@link SLOW_EXEC_MS} or more.
+ */
+function startRecorded(opts: ExecOptions | undefined): boolean {
+  const timeoutMs = opts?.timeoutMs;
+  return timeoutMs === 'unbounded' || (typeof timeoutMs === 'number' && timeoutMs >= LONG_BUDGET_MS);
+}
+
+function okRecorded(started: boolean, ms: number): boolean {
+  return started || ms >= SLOW_EXEC_MS;
+}
+
 function timedSync<A extends unknown[]>(
   fn: (...args: A) => string,
   program: (...args: A) => string,
   span: (...args: A) => ChildSpan,
+  options: (...args: A) => ExecOptions | undefined,
 ): (...args: A) => string {
   return (...args) => {
     const logging = debugLog.enabled();
@@ -1257,10 +1274,12 @@ function timedSync<A extends unknown[]>(
     const started = performance.now();
     const traced = tracing ? span(...args) : null;
     const end = traced ? trace.beginExec(traced.name, traced.args) : null;
-    debugLog.log('exec.start', { program: name, executionId: id });
+    const announced = startRecorded(options(...args));
+    if (announced) debugLog.log('exec.start', { program: name, executionId: id });
     try {
       const out = fn(...args);
-      debugLog.log('exec', { program: name, executionId: id, ms: Math.round(performance.now() - started), ok: true });
+      const ms = Math.round(performance.now() - started);
+      if (okRecorded(announced, ms)) debugLog.log('exec', { program: name, executionId: id, ms, ok: true });
       end?.({ ok: true });
       return out;
     } catch (error) {
@@ -1282,6 +1301,7 @@ const debugExecutor: Executor = {
     (file: string, args: string[], opts: ExecOptions) => defaultExecutor.runFile(file, args, opts),
     (file) => basename(file),
     (file, args, opts) => fileSpan(file, args, opts),
+    (_file, _args, opts) => opts,
   ),
   async runFileAsync(file, args, opts) {
     const logging = debugLog.enabled();
@@ -1292,10 +1312,12 @@ const debugExecutor: Executor = {
     const started = performance.now();
     const traced = tracing ? fileSpan(file, args, opts) : null;
     const end = traced ? trace.beginExec(traced.name, traced.args) : null;
-    debugLog.log('exec.start', { program: name, executionId: id });
+    const announced = startRecorded(opts);
+    if (announced) debugLog.log('exec.start', { program: name, executionId: id });
     try {
       const out = await defaultExecutor.runFileAsync(file, args, opts);
-      debugLog.log('exec', { program: name, executionId: id, ms: Math.round(performance.now() - started), ok: true });
+      const ms = Math.round(performance.now() - started);
+      if (okRecorded(announced, ms)) debugLog.log('exec', { program: name, executionId: id, ms, ok: true });
       end?.({ ok: true });
       return out;
     } catch (error) {

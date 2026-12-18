@@ -16,6 +16,7 @@ import { buildCacheRoot, metroCacheRoot } from '@stim-cli/core';
 import * as toolchain from '@stim-cli/core/toolchain';
 import {
   daemonNdjsonFile,
+  shortTermLogFile,
   maintenanceStateFile,
   workspaceStateFile,
   readDaemonSnapshot,
@@ -126,7 +127,9 @@ afterEach(() => {
 });
 
 function ticks(): { at: number; msg: string }[] {
-  return readFileSync(daemonNdjsonFile(), 'utf8')
+  const file = shortTermLogFile(daemonNdjsonFile());
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
@@ -952,7 +955,7 @@ describe.skipIf(process.platform === 'win32')(
      * still running and says whether it exited first.
      */
     async function exitsAfterQuietWindow(mode: DaemonMode = 'on'): Promise<boolean> {
-      const before = existsSync(daemonNdjsonFile()) ? ticks().length : 0;
+      const before = ticks().length;
       let exited = false;
       const daemon = (async () => {
         await runStimd({ mode });
@@ -1085,9 +1088,7 @@ describe.skipIf(process.platform === 'win32')(
           record: () => {},
           admit: async () => null,
           check: () =>
-            release || !existsSync(daemonNdjsonFile()) || ticks().length < 4
-              ? Promise.resolve(null)
-              : new Promise((resolve) => (release = resolve)),
+            release || ticks().length < 4 ? Promise.resolve(null) : new Promise((resolve) => (release = resolve)),
           selecting: async () => undefined,
           release: () => {},
         });
@@ -1193,9 +1194,8 @@ describe.skipIf(process.platform === 'win32')(
     });
 
     function records(event: string): Record<string, unknown>[] {
-      return readFileSync(daemonNdjsonFile(), 'utf8')
-        .trim()
-        .split('\n')
+      return [daemonNdjsonFile(), shortTermLogFile(daemonNdjsonFile())]
+        .flatMap((file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : []))
         .map((line) => JSON.parse(line))
         .filter((entry) => entry.event === event);
     }

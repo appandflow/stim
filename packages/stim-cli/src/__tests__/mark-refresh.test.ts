@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,6 +27,7 @@ import * as activity from '../workspace/discovered-activity.ts';
 import { acquireDisk, CRITICAL, requestMark } from '../daemon/disk-owner.ts';
 import * as discovery from '../workspace/discovery.ts';
 import * as paths from '../commands/gc/paths.ts';
+import * as fsUtil from '../fs-util.ts';
 import { refreshGcReport, refreshKnownMarks, refreshKnownOutputMark } from '../daemon/mark-refresh.ts';
 import { saveGcReportCache, sweepGcReport, type GcRunPayload } from '../commands/gc.ts';
 import { answered, hungRead, pendingRead } from '../workspace/bounded-read.ts';
@@ -321,6 +323,35 @@ test('an absent checkout is retried at the normal mark cadence and is marked whe
   expect(readGcMark(root)?.candidates).toContainEqual(expect.objectContaining({ kind: 'cargo-target', path: output }));
   expect(log).toHaveBeenCalledTimes(1);
 });
+
+test.each([
+  { mounted: true, dropped: true },
+  { mounted: false, dropped: false },
+])(
+  'the mark of a checkout gone from its volume is dropped once and not retried; mounted=$mounted',
+  async ({ mounted, dropped }) => {
+    save(day, 0);
+    saveConfig({ ...config, projects: {} });
+    rmSync(root, { recursive: true });
+    vi.spyOn(fsUtil, 'isOnMountedVolume').mockReturnValue(mounted);
+    const log = vi.fn<NonNullable<stages.DeviceReading['log']>>();
+    const batch = () =>
+      refreshKnownMarks(
+        { config, known: [root], holders: [], at: Date.now(), intervalMs: minute, devices: [], simsFailed: false },
+        testContext(),
+        log,
+      );
+
+    await batch();
+    await vi.advanceTimersByTimeAsync(11 * minute);
+    await batch();
+
+    expect(existsSync(gcMarkFile(root))).toBe(!dropped);
+    expect(log.mock.calls.map(([level, event]) => `${level} ${event}`)).toEqual(
+      dropped ? ['info gc_mark_dropped'] : ['debug gc_mark_refresh_failed', 'debug gc_mark_refresh_failed'],
+    );
+  },
+);
 
 test('a pending discovered .git probe releases the mark turn to critical pressure without publishing', async () => {
   const before = save(day, 0);
