@@ -8,13 +8,13 @@ final class CrashScrubberTests: XCTestCase {
 
   func testRemovesWorkspaceAndHomePaths() {
     XCTAssertEqual(
-      scrubber.scrub("stim start failed in /Users/janic/Developer/stim-1659-sentry/apps/mobile: exit 1"),
+      scrubber.scrub("stim start failed in /Users/me/Developer/stim-1659-sentry/apps/mobile: exit 1"),
       "stim start failed in <path>: exit 1")
     XCTAssertEqual(scrubber.scrub("open ~/Developer/app (branch feat/x)"), "open <path> (branch feat/x)")
     XCTAssertEqual(scrubber.scrub("/Volumes/SSD/work/app"), "<path>")
-    XCTAssertEqual(scrubber.scrub("file:///Users/janic/app/index.js"), "file://<path>")
-    XCTAssertEqual(scrubber.scrub("PATH=/usr/bin:/Users/janic/.local/bin"), "PATH=/usr/bin:<path>")
-    XCTAssertEqual(scrubber.scrub("/Volumes/Macintosh HD/Users/janic/app"), "<path> HD/Users/<user>/app")
+    XCTAssertEqual(scrubber.scrub("file:///Users/me/app/index.js"), "file://<path>")
+    XCTAssertEqual(scrubber.scrub("PATH=/usr/bin:/Users/me/.local/bin"), "PATH=/usr/bin:<path>")
+    XCTAssertEqual(scrubber.scrub("/Volumes/Macintosh HD/Users/me/app"), "<path> HD/Users/<user>/app")
   }
 
   func testKeepsSystemPathsAndTheAppBundleTail() {
@@ -23,7 +23,7 @@ final class CrashScrubberTests: XCTestCase {
       "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit")
     XCTAssertEqual(scrubber.scrub("/usr/lib/libobjc.A.dylib"), "/usr/lib/libobjc.A.dylib")
     XCTAssertEqual(
-      scrubber.scrub("/Users/janic/Downloads/Stim.app/Contents/MacOS/StimDesktop"),
+      scrubber.scrub("/Users/me/Downloads/Stim.app/Contents/MacOS/StimDesktop"),
       "<path>/Stim.app/Contents/MacOS/StimDesktop")
     XCTAssertEqual(
       scrubber.scrub("/Applications/Stim.app/Contents/MacOS/StimDesktop"),
@@ -42,7 +42,7 @@ final class CrashScrubberTests: XCTestCase {
       scrubber.scrub("GET https://user:pw@api.example.com:8443/v1/pairs?token=abc&x=1 failed"),
       "GET https://<host>:8443/<path>?<redacted> failed")
     XCTAssertEqual(
-      scrubber.scrub("http://localhost:8081/Users/janic/app/index.bundle?platform=ios"),
+      scrubber.scrub("http://localhost:8081/Users/me/app/index.bundle?platform=ios"),
       "http://localhost:8081/<path>?<redacted>")
   }
 
@@ -80,20 +80,20 @@ final class CrashScrubberTests: XCTestCase {
 
   func testRemovesWhatAHangStackAndBreadcrumbsCouldCarry() {
     let leaks = [
-      "/Users/janic/Developer/acme-app/apps/mobile/App.swift", "Janics-MacBook-Pro.local",
+      "/Users/me/Developer/acme-app/apps/mobile/App.swift", "Janics-MacBook-Pro.local",
       "wss://mini.tail1a2b3.ts.net:7433", "100.101.102.103", "Authorization: Bearer abc.def",
       "pairingToken=s3cr3t", "mini.tail1a2b3.ts.net",
     ]
     for leak in leaks {
       let scrubbed = scrubber.scrub("hang in \(leak) (thread main)")
-      for secret in ["janic", "acme-app", "Janics-MacBook-Pro", "tail1a2b3", "100.101", "abc.def", "s3cr3t"] {
+      for secret in ["/Users/me", "acme-app", "Janics-MacBook-Pro", "tail1a2b3", "100.101", "abc.def", "s3cr3t"] {
         XCTAssertFalse(scrubbed.contains(secret), "\(secret) survived in \(scrubbed)")
       }
     }
   }
 
   func testScrubsNestedValues() {
-    let value = scrubber.scrub(["path": "/Users/janic/x", "list": ["Janics-MacBook-Pro", 3], "n": 4] as [String: Any])
+    let value = scrubber.scrub(["path": "/Users/me/x", "list": ["Janics-MacBook-Pro", 3], "n": 4] as [String: Any])
     let dictionary = value as? [String: Any]
     XCTAssertEqual(dictionary?["path"] as? String, "<path>")
     XCTAssertEqual((dictionary?["list"] as? [Any])?.first as? String, "<host>")

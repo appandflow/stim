@@ -30,31 +30,31 @@ const env = (path: string, extra: Partial<EnvironmentState> = {}): EnvironmentSt
 describe('projectOf', () => {
   it('maps worktrees and checkouts inside a known repository to that repository', () => {
     const roots = repositoryRoots({
-      environments: [env('/u/tlon-apps/.worktrees/chat-perf/apps/tlon-mobile')],
+      environments: [env('/u/app-b/.worktrees/chat-perf/apps/tlon-mobile')],
       unprovisionedWorktrees: [{ path: '/u/stim/.claude/worktrees/1123-mobile-app' }],
     });
-    expect(roots).toEqual(['/u/tlon-apps', '/u/stim']);
+    expect(roots).toEqual(['/u/app-b', '/u/stim']);
     expect(projectOf(env('/u/hinges/example'), ['/u/hinges', '/u/hinges/example']).key).toBe('/u/hinges');
-    expect(projectOf(env('/u/tlon-apps/.worktrees/chat-perf/apps/tlon-mobile'), roots).key).toBe('/u/tlon-apps');
-    expect(projectOf(env('/u/tlon-apps/apps/tlon-mobile'), roots)).toEqual({ key: '/u/tlon-apps', name: 'tlon-apps' });
+    expect(projectOf(env('/u/app-b/.worktrees/chat-perf/apps/tlon-mobile'), roots).key).toBe('/u/app-b');
+    expect(projectOf(env('/u/app-b/apps/tlon-mobile'), roots)).toEqual({ key: '/u/app-b', name: 'app-b' });
     expect(projectOf(env('/u/stim/apps/mobile'), roots).name).toBe('stim');
-    expect(projectOf(env('/u/tlon-apps-2'), roots)).toEqual({ key: '/u/tlon-apps-2', name: 'tlon-apps-2' });
+    expect(projectOf(env('/u/app-b-2'), roots)).toEqual({ key: '/u/app-b-2', name: 'app-b-2' });
   });
 });
 
 describe('pathInCheckout', () => {
   it('names the app folder inside its worktree or repository, and nothing at the checkout root', () => {
-    const roots = ['/u/tlon-apps', '/u/stim'];
-    expect(pathInCheckout(env('/u/tlon-apps/.worktrees/chat/apps/tlon-mobile'), roots)).toBe('apps/tlon-mobile');
+    const roots = ['/u/app-b', '/u/stim'];
+    expect(pathInCheckout(env('/u/app-b/.worktrees/chat/apps/tlon-mobile'), roots)).toBe('apps/tlon-mobile');
     expect(pathInCheckout(env('/u/stim/.claude/worktrees/1123/apps/mobile'), roots)).toBe('apps/mobile');
-    expect(pathInCheckout(env('/u/tlon-apps/apps/tlon-mobile'), roots)).toBe('apps/tlon-mobile');
-    expect(pathInCheckout(env('/u/tlon-apps/.worktrees/chat'), roots)).toBeNull();
+    expect(pathInCheckout(env('/u/app-b/apps/tlon-mobile'), roots)).toBe('apps/tlon-mobile');
+    expect(pathInCheckout(env('/u/app-b/.worktrees/chat'), roots)).toBeNull();
     expect(pathInCheckout(env('/u/stim'), roots)).toBeNull();
   });
 });
 
 describe('workspaceTitle', () => {
-  const roots = ['/u/stim', '/u/tlon-apps'];
+  const roots = ['/u/stim', '/u/app-b'];
   const linked = (path: string, checkout: string, branch?: string) =>
     env(path, { worktree: { path: checkout, repository: '/u/stim', ...(branch ? { branch } : {}) } });
 
@@ -63,7 +63,7 @@ describe('workspaceTitle', () => {
       'feat/1373-zoom',
     );
     expect(workspaceTitle(linked('/u/wt-roadmap/apps/mobile', '/u/wt-roadmap'), roots)).toBe('wt-roadmap');
-    expect(workspaceTitle(env('/u/tlon-apps/.worktrees/chat-perf/apps/tlon-mobile'), roots)).toBe('chat-perf');
+    expect(workspaceTitle(env('/u/app-b/.worktrees/chat-perf/apps/tlon-mobile'), roots)).toBe('chat-perf');
     expect(workspaceTitle(env('/u/stim/.claude/worktrees/1123/apps/mobile', { worktree: null }), roots)).toBe('1123');
   });
 
@@ -74,13 +74,13 @@ describe('workspaceTitle', () => {
     });
     expect(workspaceTitle(env('/u/stim/apps/mobile'), onlyUnprovisioned)).toBe('stim');
     expect(workspaceTitle(env('/u/stim/apps/mobile', { worktree: null }), roots)).toBe('stim');
-    expect(workspaceTitle(env('/u/tlon-apps'), roots)).toBe('tlon-apps');
+    expect(workspaceTitle(env('/u/app-b'), roots)).toBe('app-b');
   });
 
   it('falls back to the path when status does not list the workspace', () => {
     const status = { environments: [linked('/u/stim-1373/apps/mobile', '/u/stim-1373', 'feat/1373-zoom')] };
     expect(workspaceTitleAt('/u/stim-1373/apps/mobile', status)).toBe('feat/1373-zoom');
-    expect(workspaceTitleAt('/u/tlon-apps/.worktrees/gone/apps/tlon-mobile', status)).toBe('gone');
+    expect(workspaceTitleAt('/u/app-b/.worktrees/gone/apps/tlon-mobile', status)).toBe('gone');
     expect(workspaceTitleAt('/u/stim-1373/apps/mobile', null)).toBe('mobile');
   });
 });
@@ -181,7 +181,7 @@ describe('native macOS apps', () => {
         macos: {
           ...macos,
           host: {
-            machine: 'janics-mac-mini:7443',
+            machine: 'mini-a:7443',
             session: 'hosted-session',
             appSlot: 1,
             appAttempt: 'hosted-attempt',
@@ -191,7 +191,7 @@ describe('native macOS apps', () => {
         },
       }),
     );
-    expect(hosted).toMatchObject({ platform: 'macos', name: 'MyApp', host: 'janics-mac-mini' });
+    expect(hosted).toMatchObject({ platform: 'macos', name: 'MyApp', host: 'mini-a' });
     expect(isActive(workspace)).toBe(true);
     expect(livePlatforms(workspace)).toEqual(['macos']);
     expect(streamsFrames(device!, ['macos-window'])).toBe(true);
@@ -479,9 +479,9 @@ it('routes each hosted iOS slot through the paired Mac without using an empty lo
     owned: false,
     physical: false,
     running: true,
-    host: 'janics-mac-mini',
+    host: 'mini-a',
   });
-  expect(tablet).toMatchObject({ platform: 'ios', slot: 'tablet', model: 'iPad Pro 27.0', host: 'janics-mac-mini' });
+  expect(tablet).toMatchObject({ platform: 'ios', slot: 'tablet', model: 'iPad Pro 27.0', host: 'mini-a' });
   expect(deviceKey(phone!)).not.toBe(deviceKey(tablet!));
   expect(streamsFrames(phone!, [])).toBe(true);
   expect(livePlatforms(workspace)).toEqual(['ios']);
@@ -503,10 +503,10 @@ it('routes hosted Android slots without exposing an empty local serial and retai
     owned: false,
     physical: false,
     running: true,
-    host: 'janics-mac-mini',
+    host: 'mini-a',
     state: 'ready',
   });
-  expect(tablet).toMatchObject({ platform: 'android', slot: 'tablet', host: 'janics-mac-mini' });
+  expect(tablet).toMatchObject({ platform: 'android', slot: 'tablet', host: 'mini-a' });
   expect(deviceKey(phone!)).not.toBe(deviceKey(tablet!));
   expect(streamsFrames(phone!, [])).toBe(true);
   expect(livePlatforms(workspace)).toEqual(['android']);

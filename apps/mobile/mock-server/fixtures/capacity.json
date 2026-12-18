@@ -20,13 +20,13 @@
         {
           "platform": "ios",
           "label": "wide-insets",
-          "workspace": "/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile",
+          "workspace": "/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile",
           "slot": "duo"
         },
         {
           "platform": "ios",
           "label": "chat-perf-demo",
-          "workspace": "/Users/dev/Developer/tlon-apps/.worktrees/chat-perf-demo/apps/tlon-mobile",
+          "workspace": "/Users/dev/Developer/app-b/.worktrees/chat-perf-demo/apps/tlon-mobile",
           "slot": "ios18"
         },
         {

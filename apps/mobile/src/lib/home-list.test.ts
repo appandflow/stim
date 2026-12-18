@@ -286,11 +286,11 @@ describe('rowHosts', () => {
   it('names the machine of an offloaded build and of running hosted devices, each once, without the default port', () => {
     const e = env('/w', {
       live: true,
-      build: offloaded('janics-mac-mini-2:7443'),
-      ios: hostedSim('janics-mac-mini-2:7443'),
-      slots: [{ slot: 'ipad', ios: hostedSim('janics-mac-mini:7443') }],
+      build: offloaded('mini-a-2:7443'),
+      ios: hostedSim('mini-a-2:7443'),
+      slots: [{ slot: 'ipad', ios: hostedSim('mini-a:7443') }],
     });
-    expect(rowHosts(e)).toEqual({ build: 'janics-mac-mini-2', devices: ['janics-mac-mini-2', 'janics-mac-mini'] });
+    expect(rowHosts(e)).toEqual({ build: 'mini-a-2', devices: ['mini-a-2', 'mini-a'] });
   });
 
   it('names nothing for work that runs on the reporting machine, or for a hosted device that is not ready', () => {
@@ -298,7 +298,7 @@ describe('rowHosts', () => {
       live: true,
       build: build(),
       ios: booted(),
-      slots: [{ slot: 'ipad', ios: hostedSim('janics-mac-mini-2:7443', { state: 'stopped' }) }],
+      slots: [{ slot: 'ipad', ios: hostedSim('mini-a-2:7443', { state: 'stopped' }) }],
     });
     expect(rowHosts(e)).toEqual({ build: null, devices: [] });
   });
@@ -308,8 +308,8 @@ describe('rowLabel', () => {
   it('speaks where an offloaded build and a hosted device run', () => {
     const e = env('/w', {
       live: true,
-      build: offloaded('janics-mac-mini-2:7443'),
-      ios: hostedSim('janics-mac-mini-2:7443', { activity: driven('Claude Code', 5 * MIN) }),
+      build: offloaded('mini-a-2:7443'),
+      ios: hostedSim('mini-a-2:7443', { activity: driven('Claude Code', 5 * MIN) }),
     });
     expect(
       rowLabel({
@@ -322,7 +322,7 @@ describe('rowLabel', () => {
         showsMachine: false,
       }),
     ).toBe(
-      'feat/x, Building iOS on janics-mac-mini-2, pods, 1 minute elapsed, Cold build, iOS on janics-mac-mini-2, driven by Claude Code for 5 minutes',
+      'feat/x, Building iOS on mini-a-2, pods, 1 minute elapsed, Cold build, iOS on mini-a-2, driven by Claude Code for 5 minutes',
     );
   });
 
@@ -384,13 +384,15 @@ it.each(['recent', 'name'] as const)(
   (sort) => {
     const archives = mergeArchives([{ id: 'mac', name: 'Mac', status: captured.payload as StatusPayload }]);
     const sections = homeSections(archives, sort);
-    expect(sections.map((section) => [section.project, section.live, section.idle])).toEqual([
+    const rows = [
       ['stim', 0, 0],
-      ['tlon-apps', 0, 0],
-    ]);
-    expect(sections[0].data.map((entry) => entry.title)).toEqual(['feat/archived-workspaces', 'feat/phone-list']);
-    expect(sections[0].data.every((entry) => 'apps' in entry && entry.apps.every((app) => 'archive' in app))).toBe(
-      true,
+      ['app-b', 0, 0],
+    ];
+    expect(sections.map((section) => [section.project, section.live, section.idle])).toEqual(
+      sort === 'name' ? rows.reverse() : rows,
     );
+    const stim = sections.find((section) => section.project === 'stim')!;
+    expect(stim.data.map((entry) => entry.title)).toEqual(['feat/archived-workspaces', 'feat/phone-list']);
+    expect(stim.data.every((entry) => 'apps' in entry && entry.apps.every((app) => 'archive' in app))).toBe(true);
   },
 );

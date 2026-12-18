@@ -10801,7 +10801,7 @@
         },
         "placement": {
           "type": "string",
-          "description": "With ios.remote or android.remote set to auto or a Mac, where the plan assumes the device runs, such as `this machine; auto may use janics-mac-mini`."
+          "description": "With ios.remote or android.remote set to auto or a Mac, where the plan assumes the device runs, such as `this machine; auto may use mini-a`."
         },
         "buildPlacement": {
           "type": "object",

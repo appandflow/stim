@@ -68,11 +68,11 @@ struct ServerOwnerTests {
 
   private func hosted(path: String, session: String, build: Bool = false) throws -> Workspace {
     let placement =
-      #"{"host":"janics-mac-mini-2:7443","phase":"pods","startedAt":"2026-10-27T10:00:00Z","phaseStartedAt":"2026-10-27T10:01:00Z"}"#
+      #"{"host":"mini-a-2:7443","phase":"pods","startedAt":"2026-10-27T10:00:00Z","phaseStartedAt":"2026-10-27T10:01:00Z"}"#
     let json = #"""
       {"path":"\#(path)","live":true,"warnings":[],
        "ios":{"name":"stim-app (iPhone 17 27.0)","udid":"","owned":false,"state":"ready",
-              "host":{"machine":"janics-mac-mini-2:7443","session":"\#(session)"}},
+              "host":{"machine":"mini-a-2:7443","session":"\#(session)"}},
        "build":\#(build ? #"{"platform":"android","slot":"default","state":"running","phase":"compile","startedAt":"2026-10-27T10:00:00Z","phaseStartedAt":"2026-10-27T10:00:30Z","basis":0,"placement":\#(placement)}"# : "null")}
       """#
     return try JSONDecoder().decode(Workspace.self, from: Data(json.utf8))
@@ -88,11 +88,11 @@ struct ServerOwnerTests {
 
     let placed = PlacedWork.list(workspaces)
     #expect(placed.map(\.workspace) == ["/Users/me/app"])
-    #expect(placed.map(\.host) == ["janics-mac-mini-2"])
+    #expect(placed.map(\.host) == ["mini-a-2"])
 
     let theirs = ForeignWork.list(workspaces, server: "floco-key")
     #expect(theirs.map(\.workspace) == ["/home/bot/app", "/home/bot/app"])
-    #expect(theirs.map(\.host) == ["janics-mac-mini-2", "janics-mac-mini-2"])
+    #expect(theirs.map(\.host) == ["mini-a-2", "mini-a-2"])
     guard case .offloadedBuild(let build) = theirs[1].kind else {
       Issue.record("the offloaded build is missing")
       return
@@ -110,18 +110,18 @@ struct ServerOwnerTests {
     let mine = try #require(PlacedWork.list(workspaces).first)
     let theirs = ForeignWork.list(workspaces, server: "floco-key")
 
-    #expect(mine.badge == "on janics-mac-mini-2")
-    #expect(mine.place(now: Date()) == "running on janics-mac-mini-2")
+    #expect(mine.badge == "on mini-a-2")
+    #expect(mine.place(now: Date()) == "running on mini-a-2")
     #expect(
       theirs.map { $0.place(serverName: "floco", now: Date()) } == [
-        "floco runs it on janics-mac-mini-2", "floco builds it on janics-mac-mini-2 \u{00B7} Pods",
+        "floco runs it on mini-a-2", "floco builds it on mini-a-2 \u{00B7} Pods",
       ])
     let badges = workspaces.compactMap { $0.devices.first?.placementBadge }
-    #expect(badges.map(\.text) == ["on janics-mac-mini-2", "theirs, on janics-mac-mini-2"])
+    #expect(badges.map(\.text) == ["on mini-a-2", "theirs, on mini-a-2"])
     #expect(badges.map(\.owned) == [true, false])
     #expect(
       badges.map(\.accessibilityLabel) == [
-        "Yours, running on janics-mac-mini-2", "Theirs, running on janics-mac-mini-2",
+        "Yours, running on mini-a-2", "Theirs, running on mini-a-2",
       ])
   }
 
@@ -131,10 +131,10 @@ struct ServerOwnerTests {
       OwnedWorkspace(owner: .paired("mini-key"), workspace: try hosted(path: "/home/mini/app", session: "s-theirs")),
     ]
 
-    let chips = MachineChoices.groups(remote: ["janics-mac-mini-2:7443"], paired: ["mini-key"]).flatMap(\.choices)
-    #expect(chips == [.thisMachine, .remote("janics-mac-mini-2:7443"), .paired("mini-key")])
+    let chips = MachineChoices.groups(remote: ["mini-a-2:7443"], paired: ["mini-key"]).flatMap(\.choices)
+    #expect(chips == [.thisMachine, .remote("mini-a-2:7443"), .paired("mini-key")])
 
-    let placed = PlacedWork.list(workspaces).filter { $0.isOn("janics-mac-mini-2:7443") }
+    let placed = PlacedWork.list(workspaces).filter { $0.isOn("mini-a-2:7443") }
     let theirs = ForeignWork.list(workspaces, server: "mini-key")
     #expect(placed.map(\.workspace) == ["/Users/me/app"])
     #expect(theirs.map(\.workspace) == ["/home/mini/app"])
@@ -145,9 +145,9 @@ struct ServerOwnerTests {
     let mine = try #require(
       PlacedWork.list([OwnedWorkspace(owner: .local, workspace: try hosted(path: "/Users/me/app", session: "s"))]).first)
 
-    #expect(mine.isOn("janics-mac-mini-2:7443"))
-    #expect(mine.isOn("janics-mac-mini-2.tail1.ts.net"))
-    #expect(!mine.isOn("janics-mac-mini:7443"))
+    #expect(mine.isOn("mini-a-2:7443"))
+    #expect(mine.isOn("mini-a-2.tail1.ts.net"))
+    #expect(!mine.isOn("mini-a:7443"))
   }
 
   @Test func aPairedServersSidebarIgnoresThisMacsHiddenPathsAndHidesOnlyItsOwn() throws {

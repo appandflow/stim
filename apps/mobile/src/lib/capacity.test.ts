@@ -137,7 +137,7 @@ describe('testHolderRows', () => {
           holders: [
             {
               slot: 0,
-              workspace: '/Users/dev/Developer/tlon-apps/.worktrees/wide-insets/apps/tlon-mobile',
+              workspace: '/Users/dev/Developer/app-b/.worktrees/wide-insets/apps/tlon-mobile',
               client: null,
               since: '2026-09-25T04:22:27.012Z',
             },

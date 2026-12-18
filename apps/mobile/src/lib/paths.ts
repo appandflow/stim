@@ -21,7 +21,7 @@ function replaceRoot(text: string, root: string, under: string, bare: string | n
 
 /**
  * Shows the Mac's home folder as `~` wherever it starts a path in `text`: in a bare path or inside a
- * sentence. `home` matches only whole path segments, so `/Users/jan` leaves `/Users/janic/x` alone.
+ * sentence. `home` matches only whole path segments, so `/Users/m` leaves `/Users/me/x` alone.
  * Without a known home the text is returned unchanged.
  */
 export function tildeHome(text: string, home: string | null | undefined): string {

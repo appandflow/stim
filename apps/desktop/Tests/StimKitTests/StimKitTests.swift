@@ -17,12 +17,12 @@ import Testing
     #expect(hosted.ios?.host?.selected == "auto")
     #expect(hosted.ios?.host?.reason == "load 3.1/core here")
     #expect(hosted.ios?.devicePlacement?.decision == "hosted")
-    #expect(hosted.ios?.devicePlacement?.machine == "janics-mac-mini")
-    #expect(hosted.android?.host?.selected == "janics-mac-mini")
-    #expect(hosted.android?.host?.reason == "selected janics-mac-mini")
-    #expect(hosted.android?.devicePlacement?.reason == "selected janics-mac-mini")
-    #expect(hosted.devices[0].placement == DevicePlacementLabel(machine: "janics-mac-mini", reason: "auto: load 3.1/core here"))
-    #expect(hosted.devices[1].placement == DevicePlacementLabel(machine: "janics-mac-mini", reason: "selected janics-mac-mini"))
+    #expect(hosted.ios?.devicePlacement?.machine == "mini-a")
+    #expect(hosted.android?.host?.selected == "mini-a")
+    #expect(hosted.android?.host?.reason == "selected mini-a")
+    #expect(hosted.android?.devicePlacement?.reason == "selected mini-a")
+    #expect(hosted.devices[0].placement == DevicePlacementLabel(machine: "mini-a", reason: "auto: load 3.1/core here"))
+    #expect(hosted.devices[1].placement == DevicePlacementLabel(machine: "mini-a", reason: "selected mini-a"))
     let local = payload.environments[1]
     #expect(local.ios?.devicePlacement?.decision == "local")
     #expect(local.android?.devicePlacement?.decision == "waited-locally")
@@ -44,7 +44,7 @@ import Testing
     hosted.android?.host?.machine = "android-host:7787"
     hosted.android?.host?.reason = nil
     #expect(
-      hosted.devices[1].placement == DevicePlacementLabel(machine: "android-host:7787", reason: "selected janics-mac-mini"))
+      hosted.devices[1].placement == DevicePlacementLabel(machine: "android-host:7787", reason: "selected mini-a"))
   }
 
   @Test func listsDefaultDevicesBeforeSlotsAndRemoteSessionsLast() {
@@ -279,11 +279,11 @@ import Testing
   @Test func abbreviatesOnlyPathsThatStartAtHome() {
     #expect(abbreviatingHome("/Users/jan", home: "/Users/jan") == "~")
     #expect(abbreviatingHome("/Users/jan/app/.worktrees/x", home: "/Users/jan") == "~/app/.worktrees/x")
-    #expect(abbreviatingHome("/Users/janic/x", home: "/Users/jan") == "/Users/janic/x")
+    #expect(abbreviatingHome("/Users/jane/x", home: "/Users/jan") == "/Users/jane/x")
     #expect(abbreviatingHome("/private/Users/jan/x", home: "/Users/jan") == "/private/Users/jan/x")
     #expect(
-      abbreviatingHome("kept: '/Users/jan/a' and /Users/janic/b, /Users/jan/c", home: "/Users/jan")
-        == "kept: '~/a' and /Users/janic/b, ~/c")
+      abbreviatingHome("kept: '/Users/jan/a' and /Users/jane/b, /Users/jan/c", home: "/Users/jan")
+        == "kept: '~/a' and /Users/jane/b, ~/c")
   }
 
   @Test func namesTheFolderInsideItsCheckout() {
@@ -719,7 +719,7 @@ import Testing
       StimCommand(["worktree", "remove", "/Users/jan/app/.worktrees/x"], cwd: "/Users/jan/it's here").displayLine(
         home: "/Users/jan") == "cd ~/'it'\\''s here' && stim worktree remove ~/app/.worktrees/x")
     #expect(StimCommand(["gc"], cwd: "/Users/jan").displayLine(home: "/Users/jan") == "cd ~ && stim gc")
-    #expect(StimCommand(["gc"], cwd: "/Users/janic").displayLine(home: "/Users/jan") == "cd '/Users/janic' && stim gc")
+    #expect(StimCommand(["gc"], cwd: "/Users/jane").displayLine(home: "/Users/jan") == "cd '/Users/jane' && stim gc")
   }
 
   @Test func stopsOneDeviceByItsSlot() {

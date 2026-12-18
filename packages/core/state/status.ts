@@ -296,7 +296,7 @@ export interface BuildPlanPayload {
   /** On a predicted miss with cache reads on, why the cache has no app; `baseline` omits `cacheKey`. */
   missReason?: BuildMissReason;
   refusal?: { code: string; message: string; remedy: string };
-  /** With ios.remote or android.remote set to auto or a Mac, where the plan assumes the device runs, such as `this machine; auto may use janics-mac-mini`. */
+  /** With ios.remote or android.remote set to auto or a Mac, where the plan assumes the device runs, such as `this machine; auto may use mini-a`. */
   placement?: string;
   /** Resolved build preference; automatic worker availability and compatibility are checked at run time. */
   buildPlacement?: { preference: string; reason: string };

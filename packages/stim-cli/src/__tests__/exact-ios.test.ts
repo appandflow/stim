@@ -573,7 +573,7 @@ test('an app that declares native modules keeps an automatic placement here and 
   expect(await plan({ remoteBuild: 'local', remote: 'auto' })).toMatchObject({
     placement: expect.stringMatching(/^this machine; an Exact app that declares native modules/),
   });
-  for (const remote of ['janics-mac-mini', 'remote-only'])
+  for (const remote of ['mini-a', 'remote-only'])
     expect(await plan({ remoteBuild: 'local', remote })).toEqual({
       refusal: expect.objectContaining({
         code: 'STIM_BAD_ARG',

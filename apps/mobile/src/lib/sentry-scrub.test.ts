@@ -17,7 +17,7 @@ describe('scrubText', () => {
     ['connecting to janics-macbook.tail1a2b3.ts.net', 'connecting to [host]'],
     ['connecting to studio.local:7433', 'connecting to [host]:7433'],
     ['connecting to 100.101.102.103:7433', 'connecting to [ip]:7433'],
-    ['/Users/janic/Developer/stim/apps/mobile', '~/Developer/stim/apps/mobile'],
+    ['/Users/me/Developer/stim/apps/mobile', '~/Developer/stim/apps/mobile'],
   ])('scrubs %j', (input, expected) => {
     expect(scrubText(input)).toBe(expected);
   });
@@ -52,7 +52,7 @@ describe('scrubEvent tags', () => {
         error_class: 'refused:unauthorized',
         schema_path: '#/properties/sessions/items/required',
         name: 'hosted.status',
-        leaked: `wss://mac.tail1a2b3.ts.net:7433 ${DEVICE_TOKEN} /Users/janic/app`,
+        leaked: `wss://mac.tail1a2b3.ts.net:7433 ${DEVICE_TOKEN} /Users/me/app`,
         'expo.updates.update_id': UPDATE_ID,
       },
     } as ErrorEvent;
@@ -72,9 +72,9 @@ describe('scrubEvent', () => {
       type: undefined,
       message: `pairing ${DEVICE_TOKEN}`,
       exception: { values: [{ type: 'Error', value: 'Cannot reach wss://mac.tail1a2b3.ts.net:7433.' }] },
-      breadcrumbs: [{ category: 'navigation', data: { to: '/mac/abc/workspace?path=/Users/janic/app' } }],
+      breadcrumbs: [{ category: 'navigation', data: { to: '/mac/abc/workspace?path=/Users/me/app' } }],
       extra: { endpoint: 'wss://mac.tail1a2b3.ts.net:7433' },
-      contexts: { route: { path: '/mac/abc/workspace', params: { path: '/Users/janic/app' } } },
+      contexts: { route: { path: '/mac/abc/workspace', params: { path: '/Users/me/app' } } },
       tags: { 'expo.updates.update_id': UPDATE_ID },
     };
     expect(scrubEvent(event)).toEqual({

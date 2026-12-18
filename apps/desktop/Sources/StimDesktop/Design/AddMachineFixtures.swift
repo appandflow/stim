@@ -39,7 +39,7 @@
         """
         {"BackendState":"\(self == .tailscaleStoppedCLI ? "Stopped" : "Running")",
          "Self":{"ID":"nSelf","HostName":"MacBook-Pro","DNSName":"macbook.tail.test."},
-         "Peer":{"one":{"ID":"nMini","HostName":"janics-mac-mini","DNSName":"mini.tail.test.","OS":"macOS","Online":\(self != .peerOffline && self != .allOffline)},
+         "Peer":{"one":{"ID":"nMini","HostName":"mini-a","DNSName":"mini.tail.test.","OS":"macOS","Online":\(self != .peerOffline && self != .allOffline)},
          "two":{"ID":"nAir","HostName":"old-air","DNSName":"old-air.tail.test.","OS":"macOS","Online":false},
          "three":{"ID":"nUbuntu","HostName":"ubuntu-runner","DNSName":"ubuntu.tail.test.","OS":"linux","Online":true},
          "four":{"ID":"nWin","HostName":"windows-pc","DNSName":"windows.tail.test.","OS":"windows","Online":true}}}
@@ -66,7 +66,7 @@
           build.state = .approved
           if !androidOnly {
             host.state = .approved
-            host.host = .init(name: "janics-mac-mini", screenRecording: self != .permissionSkipped, accessibility: true)
+            host.host = .init(name: "mini-a", screenRecording: self != .permissionSkipped, accessibility: true)
           }
         }
         _ = wizard.apply(.doctorReported(build: build, host: host), now: now)

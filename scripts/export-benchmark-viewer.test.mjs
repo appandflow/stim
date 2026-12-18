@@ -437,9 +437,9 @@ describe('benchmark viewer export', () => {
   });
 
   it('redacts local hostnames and complete or abbreviated simulator identifiers', () => {
-    expect(
-      sanitizeBenchmarkText('Janics-Mac-mini.local A35AFE7E-06D9-4E4B-A14D-0451595A13BC grep A35AFE7E (3372..)'),
-    ).toBe('<local-host> <simulator-udid> grep <simulator-udid-prefix> (<simulator-udid-prefix>)');
+    expect(sanitizeBenchmarkText('Mini-A.local A35AFE7E-06D9-4E4B-A14D-0451595A13BC grep A35AFE7E (3372..)')).toBe(
+      '<local-host> <simulator-udid> grep <simulator-udid-prefix> (<simulator-udid-prefix>)',
+    );
     expect(sanitizeBenchmarkText('estimated cost 0.02353276')).toBe('estimated cost 0.02353276');
     expect(sanitizeBenchmarkText('http%3A%2F%2F127.0.0.1%3A8081')).toBe('http%3A%2F%2F<local-ip>%3A8081');
   });
@@ -465,7 +465,7 @@ describe('benchmark viewer export', () => {
   it('omits machine-global device inventories', () => {
     const output = sanitizeCommandOutput(
       'xcrun simctl boot <simulator-udid>\nxcrun simctl list devices | grep benchmark',
-      'Old iPhone (ios device target=mobile) booted=true\nJanics-Mac-mini.local booted=true',
+      'Old iPhone (ios device target=mobile) booted=true\nMini-A.local booted=true',
     );
 
     expect(output).toBe('<device inventory omitted from public artifact>');
@@ -646,7 +646,7 @@ describe('benchmark viewer export', () => {
         variant: 'fixture',
         arm: 'stim',
         valid: false,
-        invalidReasons: ['missing command for A35AFE7E-06D9-4E4B-A14D-0451595A13BC (3372..) on Janics-Mac-mini.local'],
+        invalidReasons: ['missing command for A35AFE7E-06D9-4E4B-A14D-0451595A13BC (3372..) on Mini-A.local'],
         commandCount: 0,
         screen: { valid: true },
       }),

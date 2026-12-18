@@ -29,7 +29,7 @@
       settingsReadFailure: String? = nil, names: [String: String] = [:]
     ) -> some View {
       let hosts = [
-        BuildMachineStatus(machine: "mini", state: .approved), BuildMachineStatus(machine: "janics-mac-mini", state: .approved),
+        BuildMachineStatus(machine: "mini", state: .approved), BuildMachineStatus(machine: "mini-a", state: .approved),
       ]
       return BuildMachinesContent(
         entries: entries, statuses: statuses,
@@ -102,7 +102,7 @@
         [BuildMachineStatus].self,
         from: Data(
           #"""
-          [{"machine":"janics-mac-mini","state":"approved","offloadable":false,"dnsName":"janics-mac-mini.tail1234.ts.net",
+          [{"machine":"mini-a","state":"approved","offloadable":false,"dnsName":"mini-a.tail1234.ts.net",
             "reasons":["Stim build 5773060690f40277 there, d9b8bdb39828c9a0 here"],
             "problems":[{"code":"stim-build","reason":"Stim build 5773060690f40277 there, d9b8bdb39828c9a0 here"}],
             "capacity":{"running":0,"max":1,"diskFreeBytes":412000000000,"cpus":10,"loadPerCore":0.3,"maxLoadPerCore":2,"builds":0,"maxBuilds":2,
@@ -118,11 +118,11 @@
       try JSONDecoder().decode([DoctorReport.Finding].self, from: Data(json.utf8))
     }
 
-    /// The old-worker report of janics-mac-mini-2: no licenses reported, so the SDK packages are blockers.
+    /// The old-worker report of mini-a-2: no licenses reported, so the SDK packages are blockers.
     private func strictSdk() throws -> BuildMachineStatus {
       try decode(
         #"""
-        {"machine":"janics-mac-mini-2","state":"approved","offloadable":false,"dnsName":"janics-mac-mini-2.tail1234.ts.net",
+        {"machine":"mini-a-2","state":"approved","offloadable":false,"dnsName":"mini-a-2.tail1234.ts.net",
          "problems":[{"code":"ndk","reason":"Android: no NDK 27.1.12297006 there"},
                      {"code":"compile-sdk","reason":"Android: no platform android-36 there"}],
          "capacity":{"running":0,"max":1,"diskFreeBytes":859830480896,"cpus":12,"loadPerCore":0.5,"maxLoadPerCore":2,"builds":0,"maxBuilds":0,
@@ -134,7 +134,7 @@
     private func noted() throws -> BuildMachineStatus {
       try decode(
         #"""
-        {"machine":"janics-mac-mini-2","state":"approved","offloadable":true,"dnsName":"janics-mac-mini-2.tail1234.ts.net",
+        {"machine":"mini-a-2","state":"approved","offloadable":true,"dnsName":"mini-a-2.tail1234.ts.net",
          "notes":[{"code":"ndk","reason":"Android: NDK 27.1.12297006 is not installed there; Gradle downloads it on the first build (about 1-2 GB)"},
                   {"code":"compile-sdk","reason":"Android: platform android-36 is not installed there; Gradle downloads it on the first build"}],
          "capacity":{"running":0,"max":1,"diskFreeBytes":859830480896,"cpus":12,"loadPerCore":0.5,"maxLoadPerCore":2,"builds":0,"maxBuilds":0,
@@ -144,18 +144,18 @@
 
     private func notedMini() throws -> BuildMachineStatus {
       var status = try noted()
-      status.machine = "janics-mac-mini"
+      status.machine = "mini-a"
       return status
     }
 
     private let sdkFindings =
       #"""
-      [{"code":"build-machine-ndk","level":"note","title":"Remote machine janics-mac-mini-2 downloads this project's NDK on its first Android build",
+      [{"code":"build-machine-ndk","level":"note","title":"Remote machine mini-a-2 downloads this project's NDK on its first Android build",
         "detail":"The build goes there anyway: NDK 27.1.12297006 is not installed there; Gradle downloads it on the first build (about 1-2 GB).",
-        "fix":"On janics-mac-mini-2, install the package now so the first build does not download it:\n/Users/janic/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager \"ndk;27.1.12297006\""},
-       {"code":"build-machine-compile-sdk","level":"note","title":"Remote machine janics-mac-mini-2 downloads this project's Android compile platform on its first Android build",
+        "fix":"On mini-a-2, install the package now so the first build does not download it:\n/Users/me/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager \"ndk;27.1.12297006\""},
+       {"code":"build-machine-compile-sdk","level":"note","title":"Remote machine mini-a-2 downloads this project's Android compile platform on its first Android build",
         "detail":"The build goes there anyway: platform android-36 is not installed there; Gradle downloads it on the first build.",
-        "fix":"On janics-mac-mini-2, install the package now so the first build does not download it:\n/Users/janic/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager \"platforms;android-36\""}]
+        "fix":"On mini-a-2, install the package now so the first build does not download it:\n/Users/me/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager \"platforms;android-36\""}]
       """#
 
     private func ledgerLine(
@@ -166,7 +166,7 @@
       return """
         {"ts":\(ts),"src":"builds","level":"info","msg":"m","event":"build","id":"\(id)","startedAt":\(ts - durationMs),\
         "project":"/Users/me/dev/mobile-app","workspace":"w--1","branch":"feat/checkout","platform":"\(platform)",\
-        "configuration":"Debug","placement":{"where":"offloaded","machine":"janics-mac-mini-2"},\
+        "configuration":"Debug","placement":{"where":"offloaded","machine":"mini-a-2"},\
         "cache":{"result":"miss","key":"k","fingerprint":"f"},"durationMs":\(durationMs),\
         "phases":{"prepare":2000,"compile":\(durationMs - 2000)},"offloadPhases":{"sync":9000,"build":\(durationMs - 20000)},\
         "outcome":"\(outcome)"\(failure),"stimVersion":"1.26.0"}
@@ -181,7 +181,7 @@
             ledgerLine(
               "b", minutesAgo: 70, platform: "android", outcome: "failed", durationMs: 140_000,
               failure:
-                #","failure":{"code":"STIM_GRADLE_FAILED","message":"Gradle exited 1 on janics-mac-mini-2","remedy":"Run stim logs --errors","phase":"compile"}"#
+                #","failure":{"code":"STIM_GRADLE_FAILED","message":"Gradle exited 1 on mini-a-2","remedy":"Run stim logs --errors","phase":"compile"}"#
             ),
             ledgerLine("c", minutesAgo: 300, platform: "ios", durationMs: 188_000),
           ].joined(separator: "\n").utf8))
@@ -209,27 +209,27 @@
     }
 
     @MainActor private func detailFixtures() throws -> [(String, AnyView)] {
-      var android = MachineDetail.Input(entry: "janics-mac-mini-2", status: try noted())
+      var android = MachineDetail.Input(entry: "mini-a-2", status: try noted())
       android.android = .loaded(try noted(), try findings(sdkFindings))
-      android.host = BuildMachineStatus(machine: "janics-mac-mini-2", state: .approved)
+      android.host = BuildMachineStatus(machine: "mini-a-2", state: .approved)
       android.thisMacVersion = "1.25.0"
       android.serverVersion = "1.25.0"
-      var strict = MachineDetail.Input(entry: "janics-mac-mini-2", status: try strictSdk())
+      var strict = MachineDetail.Input(entry: "mini-a-2", status: try strictSdk())
       strict.thisMacVersion = "1.25.0"
       strict.serverVersion = "1.25.0"
       strict.android = .loading
-      var newer = MachineDetail.Input(entry: "janics-mac-mini", status: try mismatch()[0])
+      var newer = MachineDetail.Input(entry: "mini-a", status: try mismatch()[0])
       newer.install = .blocked(
         StimInstallBlock(
-          reason: "janics-mac-mini runs Stim 1.26.0, newer than this Mac (1.25.0). Update Stim Desktop to match.",
+          reason: "mini-a runs Stim 1.26.0, newer than this Mac (1.25.0). Update Stim Desktop to match.",
           action: .checkForUpdates))
       newer.thisMacVersion = "1.25.0"
       newer.serverVersion = "1.26.0"
       var mixed = MachineDetail.Input(
-        entry: "janics-mac-mini",
+        entry: "mini-a",
         status: try decode(
           #"""
-          {"machine":"janics-mac-mini","state":"approved","offloadable":false,"dnsName":"janics-mac-mini.tail1234.ts.net",
+          {"machine":"mini-a","state":"approved","offloadable":false,"dnsName":"mini-a.tail1234.ts.net",
            "problems":[{"code":"stim-build","reason":"Stim build 5773060690f40277 there, d9b8bdb39828c9a0 here"},
                        {"code":"cocoapods","reason":"iOS: CocoaPods 1.17.0 there, 1.16.2 here"},
                        {"code":"jdk","reason":"Android: JDK 25 there, 17 here"}]}
@@ -237,13 +237,13 @@
       mixed.install = newer.install
       mixed.android = .loaded(
         try decode(
-          #"{"machine":"janics-mac-mini","state":"approved","offloadable":false,"problems":[{"code":"jdk","reason":"JDK 25 there, 17 here"}]}"#
+          #"{"machine":"mini-a","state":"approved","offloadable":false,"problems":[{"code":"jdk","reason":"JDK 25 there, 17 here"}]}"#
         ),
         try findings(
           #"""
-          [{"code":"build-machine-jdk","level":"cost","title":"Remote machine janics-mac-mini runs another JDK major version",
+          [{"code":"build-machine-jdk","level":"cost","title":"Remote machine mini-a runs another JDK major version",
             "detail":"Builds fall back to this machine: JDK 25 there, 17 here.",
-            "fix":"On janics-mac-mini, install JDK 17; Stim uses it automatically, no restart needed:\nbrew install --cask zulu@17"}]
+            "fix":"On mini-a, install JDK 17; Stim uses it automatically, no restart needed:\nbrew install --cask zulu@17"}]
           """#))
       let down = try layers()[0]
       return [
@@ -275,8 +275,8 @@
           "section-waiting-own",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
-              updates: ["janics-mac-mini": .waiting(builds: 0, hostedSessions: 2)], poolDisabled: pools,
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
+              updates: ["mini-a": .waiting(builds: 0, hostedSessions: 2)], poolDisabled: pools,
               hosted: [
                 HostedOnMachine(
                   workspace: "rn-tester", device: "iPhone 17 Pro", stop: StimCommand(["stop", "--slot", "default"], cwd: "/w"))
@@ -286,19 +286,19 @@
           "section-waiting-other",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
-              updates: ["janics-mac-mini": .waiting(builds: 0, hostedSessions: 1)], poolDisabled: pools))
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
+              updates: ["mini-a": .waiting(builds: 0, hostedSessions: 1)], poolDisabled: pools))
         ),
         (
           "section-ready",
           AnyView(
             content(
-              entries: ["janics-mac-mini"],
+              entries: ["mini-a"],
               statuses: try JSONDecoder().decode(
                 [BuildMachineStatus].self,
                 from: Data(
                   #"""
-                  [{"machine":"janics-mac-mini","state":"approved","offloadable":true,"dnsName":"janics-mac-mini.tail1234.ts.net",
+                  [{"machine":"mini-a","state":"approved","offloadable":true,"dnsName":"mini-a.tail1234.ts.net",
                     "capacity":{"running":0,"max":1,"diskFreeBytes":412000000000,"cpus":10,"loadPerCore":0.3,"maxLoadPerCore":2,
                                 "builds":0,"maxBuilds":2,"memoryUsedBytes":9663676416,"memoryTotalBytes":17179869184}}]
                   """#.utf8)),
@@ -308,19 +308,19 @@
           "section-mismatch",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
-              installs: ["janics-mac-mini": .install], poolDisabled: pools))
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
+              installs: ["mini-a": .install], poolDisabled: pools))
         ),
         (
           "install-remote-newer",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
               installs: [
-                "janics-mac-mini": .blocked(
+                "mini-a": .blocked(
                   StimInstallBlock(
                     reason:
-                      "janics-mac-mini runs Stim 1.25.0, newer than this Mac (1.24.0). Update Stim Desktop to match.",
+                      "mini-a runs Stim 1.25.0, newer than this Mac (1.24.0). Update Stim Desktop to match.",
                     action: .checkForUpdates))
               ], poolDisabled: pools))
         ),
@@ -328,12 +328,12 @@
           "install-needs-setting",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
               installs: [
-                "janics-mac-mini": .blocked(
+                "mini-a": .blocked(
                   StimInstallBlock(
                     reason:
-                      "janics-mac-mini takes only npm releases, and this Mac runs a checkout build. To allow it, run `stim settings set server.acceptClientBuilds true` on janics-mac-mini.",
+                      "mini-a takes only npm releases, and this Mac runs a checkout build. To allow it, run `stim settings set server.acceptClientBuilds true` on mini-a.",
                     action: .runOnRemote("stim settings set server.acceptClientBuilds true")))
               ], poolDisabled: pools))
         ),
@@ -341,12 +341,12 @@
           "install-cannot-update",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
               installs: [
-                "janics-mac-mini": .blocked(
+                "mini-a": .blocked(
                   StimInstallBlock(
                     reason:
-                      "stim-server on janics-mac-mini cannot be updated from here yet. Update it once there with `stim service update`.",
+                      "stim-server on mini-a cannot be updated from here yet. Update it once there with `stim service update`.",
                     action: .runOnRemote("stim service update")))
               ], poolDisabled: pools))
         ),
@@ -354,8 +354,8 @@
           "section-updating",
           AnyView(
             content(
-              entries: ["janics-mac-mini"], statuses: try mismatch(), tailscale: true,
-              updates: ["janics-mac-mini": .restarting], poolDisabled: pools))
+              entries: ["mini-a"], statuses: try mismatch(), tailscale: true,
+              updates: ["mini-a": .restarting], poolDisabled: pools))
         ),
         (
           "pools-enabled",
@@ -423,7 +423,7 @@
           "rows-sdk-packages",
           AnyView(
             content(
-              entries: ["janics-mac-mini-2", "janics-mac-mini"], statuses: [try strictSdk(), try notedMini()],
+              entries: ["mini-a-2", "mini-a"], statuses: [try strictSdk(), try notedMini()],
               tailscale: true, poolDisabled: ["build": [], "device": []]))
         ),
         ("busy", AnyView(content(entries: ["mini", "studio"], statuses: try busy(), tailscale: true))),
@@ -431,13 +431,13 @@
           "renamed",
           AnyView(
             content(
-              entries: ["janics-mac-mini-2", "janics-mac-mini"], statuses: [try strictSdk(), try notedMini()],
-              tailscale: true, poolDisabled: ["build": [], "device": []], names: ["janics-mac-mini-2": "Office Mini"]))
+              entries: ["mini-a-2", "mini-a"], statuses: [try strictSdk(), try notedMini()],
+              tailscale: true, poolDisabled: ["build": [], "device": []], names: ["mini-a-2": "Office Mini"]))
         ),
         (
           "rename-sheet",
           AnyView(
-            RenameMachineSheet(entry: "janics-mac-mini-2", name: "Office Mini", cancel: {}, save: { _ in })
+            RenameMachineSheet(entry: "mini-a-2", name: "Office Mini", cancel: {}, save: { _ in })
               .font(.stim(.body)).foregroundStyle(Palette.text).background(Palette.background)
               .frame(width: 780, height: 560))
         ),

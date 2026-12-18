@@ -18,7 +18,7 @@ The client's server already reports what it started. It reports where each
 build runs and its phase, and each hosted session's host, device and state. It
 already relays a hosted device's view and input over its approved device-host
 connection. So a paired Desktop or phone sees the bot's hosted simulator on
-janics-mac-mini-2 by talking only to the bot's server, and later controls it
+mini-a-2 by talking only to the bot's server, and later controls it
 the same way.
 
 - **Trust is unchanged and not transitive.** A host trusts only the clients a
@@ -129,8 +129,8 @@ Each server controls what it started. Both apps show three labels:
   name is the one the person gave at pairing, by default `hello.server.name`.
   Local rows show no owner, as today.
 - **Where it runs.** A hosted device keeps the existing placement label,
-  "Running on janics-mac-mini-2" with a computer icon. A bot session therefore
-  reads "floco · running on janics-mac-mini-2".
+  "Running on mini-a-2" with a computer icon. A bot session therefore
+  reads "floco · running on mini-a-2".
 - **Driver.** The existing `activity.driver.tool` chip, such as Claude Code, is
   unchanged. It sits under the owner, so it reads "Claude Code on floco".
 
@@ -455,7 +455,7 @@ I checked floco read-only on 2026-10-26.
 - `systemctl --user` failed with "Failed to connect to bus" only because
   `sudo -iu bot` sets no `XDG_RUNTIME_DIR`. `stim-server service` already
   defaults it.
-- Tailscale lists only floco, janics-mac-mini-2 and an offline
+- Tailscale lists only floco, mini-a-2 and an offline
   janics-macbook-pro.
 
 A QA run on floco on 2026-10-26 used `main` (1.30.0) from a test install and
@@ -467,7 +467,7 @@ a private Stim home. It found:
   `maintenance.get` answer. A write method is refused, a reused token closes
   with 4401 `unknown-secret`, and the server stops cleanly on SIGTERM.
 - **Hosted iOS from a Linux client works.** floco's
-  `stim ios --remote janics-mac-mini-2 --remote-build janics-mac-mini-2` gave
+  `stim ios --remote mini-a-2 --remote-build mini-a-2` gave
   `launched: true`. Doctor shows mini-2 approved for build and device-host,
   and `stim stop` works. mini-2 runs stim-server 1.28.0 with
   `hosting.agentDriver` set to `none`.
@@ -763,14 +763,14 @@ another machine can reach, so they carry `review: needs-human`.
   1. Run `stim-server service install`. `service status` shows linger and an
      endpoint.
   2. Run `stim-server pair` over SSH.
-  3. Pair a Desktop test copy on janics-mac-mini, following the Desktop
+  3. Pair a Desktop test copy on mini-a, following the Desktop
      workflow rules. It uses the in-memory store and names itself as a test
      copy. Pair the maintainer's phone too.
-  4. The bot runs `stim ios --remote janics-mac-mini-2` in its own test
+  4. The bot runs `stim ios --remote mini-a-2` in its own test
      worktree. The QA run already proved this launch from floco.
   5. Confirm on both clients:
      - the workspace appears under floco;
-     - the build shows "building on janics-mac-mini-2" with its phase;
+     - the build shows "building on mini-a-2" with its phase;
      - the hosted simulator streams through the relay, with latency and
        bitrate recorded against the acceptance above;
      - `devices revoke` on floco closes Desktop within about 2 s and shows "floco
@@ -778,8 +778,8 @@ another machine can reach, so they carry `review: needs-human`.
      - mini-2's own Desktop lists the session only in its local "Hosted here".
   6. Run `stim stop` in the bot's test worktree, and `stim-server devices
 revoke` for every test-copy record left on floco.
-- **Desktop screenshots on janics-mac-mini.** Use `stim macos --remote-build
-janics-mac-mini --remote janics-mac-mini` and agent-device with the native
+- **Desktop screenshots on mini-a.** Use `stim macos --remote-build
+mini-a --remote mini-a` and agent-device with the native
   backend. Capture:
   - the pairing sheet;
   - a floco section, connected and offline;

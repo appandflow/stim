@@ -160,7 +160,7 @@ const status = () => {
 const NOTIFICATION_LOG = `mock-${randomBytes(4).toString('hex')}`;
 const MINUTE = 60_000;
 const notificationSamples = (() => {
-  const login = '/Users/dev/Developer/tlon-apps/.worktrees/web-login';
+  const login = '/Users/dev/Developer/app-b/.worktrees/web-login';
   const hinges = '/Users/dev/Developer/react-native-hinges/example';
   const pr = 'https://github.com/appandflow/react-native-hinges/pull/42';
   const stopped = fixtures.status.environments.find((env) => env.path.includes('a4-stopped')).path;

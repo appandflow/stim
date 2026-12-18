@@ -142,12 +142,12 @@ test('preserves five real runs, their durations, failures and actual build machi
   const history = page.env.builds!.ios!;
   expect(history.map((run) => [run.durationMs, run.result, run.builtOn, run.errorCode ?? null])).toEqual([
     [13140, 'failed', 'here', 'STIM_BUILD_FAILED'],
-    [29746, 'succeeded', 'janics-mac-mini', null],
+    [29746, 'succeeded', 'mini-a', null],
     [66197, 'succeeded', 'here', null],
     [9406, 'failed', 'here', 'STIM_BUILD_FAILED'],
-    [129383, 'succeeded', 'janics-mac-mini', null],
+    [129383, 'succeeded', 'mini-a', null],
   ]);
-  expect(historyDetail(history[1], now)).toContain('on janics-mac-mini');
+  expect(historyDetail(history[1], now)).toContain('on mini-a');
   expect(historyDetail(history[2], now)).toContain('the machine');
   expect(page.totals).toEqual({ builds: 5, cacheHits: 0, offloaded: 2, errors: 3 });
   expect(page.recordings[0]).toEqual({

@@ -336,7 +336,7 @@ describe('groupRecords and viewEntry, on records captured from an Expo app', () 
   });
 
   it('leads with the message, then the location relative to the workspace, then the code frame', () => {
-    const view = viewEntry(groupRecords(syntax)[1]!, workspace, '/Users/janicduplessis');
+    const view = viewEntry(groupRecords(syntax)[1]!, workspace, '/Users/me');
     expect(view.title).toBe('SyntaxError: Unexpected token, expected "}"');
     expect(view.location).toBe('App.js:12:31');
     expect(view.codeFrame).toEqual([

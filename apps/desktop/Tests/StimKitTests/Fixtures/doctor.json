@@ -41,9 +41,9 @@
   },
   "remoteMachines": [
     {
-      "machine": "janics-mac-mini:7869",
+      "machine": "mini-a:7869",
       "state": "approved",
-      "dnsName": "janics-mac-mini.tail0000.ts.net",
+      "dnsName": "mini-a.tail0000.ts.net",
       "deviceId": "fff01a8e",
       "requestedAt": "2026-09-24T23:34:58.162Z",
       "offloadable": true,

@@ -68,8 +68,8 @@ export const setup = (over: Partial<ServerSetup> = {}): ServerSetup => ({
 });
 
 export const network = (over: Partial<NetworkReading> = {}): NetworkReading => ({
-  host: 'Janics-Mac-mini',
-  tailscaleStatus: { BackendState: 'Running', Self: { DNSName: 'mini.tail1234.ts.net.', HostName: 'Janics-Mac-mini' } },
+  host: 'Mini-A',
+  tailscaleStatus: { BackendState: 'Running', Self: { DNSName: 'mini.tail1234.ts.net.', HostName: 'Mini-A' } },
   serve: {},
   share: { exposure: 'auto', publicUrl: null },
   shares: null,

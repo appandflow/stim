@@ -812,7 +812,7 @@ describe('failure reports', () => {
     await flush();
     sockets[0].reply('workspace.subscribe', { subscription: 's1' });
     await flush();
-    sockets[0].emit({ event: 'notification', payload: { leaked: '/Users/janic/secret-app' } });
+    sockets[0].emit({ event: 'notification', payload: { leaked: '/Users/me/secret-app' } });
 
     const call = captured().find(([, o]) => o.tags.stage === 'event' && o.tags.name === 'notification');
     expect(call?.[1].tags.keyword).toBeTruthy();

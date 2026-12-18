@@ -10,7 +10,7 @@
         "owned": false,
         "state": "ready",
         "host": {
-          "machine": "janics-mac-mini",
+          "machine": "mini-a",
           "session": "ios-session",
           "selected": "auto",
           "reason": "load 3.1/core here",
@@ -23,7 +23,7 @@
         "devicePlacement": {
           "decision": "hosted",
           "reason": "load 3.1/core here",
-          "machine": "janics-mac-mini"
+          "machine": "mini-a"
         }
       },
       "android": {
@@ -32,10 +32,10 @@
         "physical": false,
         "state": "ready",
         "host": {
-          "machine": "janics-mac-mini",
+          "machine": "mini-a",
           "session": "android-session",
-          "selected": "janics-mac-mini",
-          "reason": "selected janics-mac-mini",
+          "selected": "mini-a",
+          "reason": "selected mini-a",
           "agent": {
             "driver": "none",
             "setting": "hosting.agentDriver"
@@ -44,8 +44,8 @@
         },
         "devicePlacement": {
           "decision": "hosted",
-          "reason": "selected janics-mac-mini",
-          "machine": "janics-mac-mini"
+          "reason": "selected mini-a",
+          "machine": "mini-a"
         }
       },
       "memoryMb": 0

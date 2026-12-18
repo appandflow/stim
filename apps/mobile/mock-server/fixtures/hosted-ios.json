@@ -11,9 +11,9 @@
       "state": "ready",
       "name": "stim-hosted (iPhone Duo 27.0)",
       "host": {
-        "machine": "janics-mac-mini:7443",
+        "machine": "mini-a:7443",
         "session": "12345678-1234-1234-1234-123456789abc",
-        "selected": "janics-mac-mini:7443",
+        "selected": "mini-a:7443",
         "device": {
           "name": "iPhone Duo",
           "runtime": "iOS 27.0"
@@ -34,9 +34,9 @@
           "state": "ready",
           "name": "stim-hosted (iPad Pro 27.0)",
           "host": {
-            "machine": "janics-mac-mini:7443",
+            "machine": "mini-a:7443",
             "session": "12345678-1234-1234-1234-123456789abd",
-            "selected": "janics-mac-mini:7443",
+            "selected": "mini-a:7443",
             "device": {
               "name": "iPad Pro",
               "runtime": "iOS 27.0"
@@ -70,9 +70,9 @@
       "state": "stopped",
       "name": "stim-hosted (iPhone Duo 27.0)",
       "host": {
-        "machine": "janics-mac-mini:7443",
+        "machine": "mini-a:7443",
         "session": "12345678-1234-1234-1234-123456789abc",
-        "selected": "janics-mac-mini:7443",
+        "selected": "mini-a:7443",
         "device": {
           "name": "iPhone Duo",
           "runtime": "iOS 27.0"
@@ -95,7 +95,7 @@
     "path": "/Users/dev/Developer/hosted-ios-unavailable",
     "live": true,
     "memoryMb": 0,
-    "warnings": ["janics-mac-mini is unavailable."],
+    "warnings": ["mini-a is unavailable."],
     "issues": [],
     "ios": {
       "udid": "",
@@ -103,9 +103,9 @@
       "state": "unverified",
       "name": "stim-hosted (iPhone Duo 27.0)",
       "host": {
-        "machine": "janics-mac-mini:7443",
+        "machine": "mini-a:7443",
         "session": "12345678-1234-1234-1234-123456789abc",
-        "selected": "janics-mac-mini:7443",
+        "selected": "mini-a:7443",
         "device": {
           "name": "iPhone Duo",
           "runtime": "iOS 27.0"

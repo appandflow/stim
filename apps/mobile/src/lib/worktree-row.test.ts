@@ -107,7 +107,7 @@ describe('worktreeRowSummary', () => {
     env('/w/apps/mobile', { live: true, ios: booted, stage: stage('running'), ...extra });
 
   it('names the build machine of the lead app and the hosts of every app, in the spoken label', () => {
-    const machine = 'janics-mac-mini-2:7443';
+    const machine = 'mini-a-2:7443';
     const hosted: SimState = {
       udid: '',
       name: 'hosted',
@@ -134,14 +134,14 @@ describe('worktreeRowSummary', () => {
         expectedMs: null,
         expectedPhaseMs: null,
         basis: 0,
-        placement: { host: 'janics-mac-mini:7869', phase: 'pods', startedAt: ago(1000), phaseStartedAt: ago(1000) },
+        placement: { host: 'mini-a:7869', phase: 'pods', startedAt: ago(1000), phaseStartedAt: ago(1000) },
       },
       stage: stage('building', 'ios'),
     });
     const summary = worktreeRowSummary([item(building), item(desktop({ ios: hosted }))], NOW, null);
-    expect(summary.hosts).toEqual({ build: 'janics-mac-mini:7869', devices: ['janics-mac-mini-2'] });
+    expect(summary.hosts).toEqual({ build: 'mini-a:7869', devices: ['mini-a-2'] });
     expect(worktreeRowLabel('feat/x', summary, null)).toMatch(
-      /^feat\/x, Building iOS on janics-mac-mini:7869, .*running on janics-mac-mini-2/,
+      /^feat\/x, Building iOS on mini-a:7869, .*running on mini-a-2/,
     );
   });
 
