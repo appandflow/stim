@@ -150,10 +150,13 @@ export async function measureCargoTargets(
   {
     lowPriority = false,
     between,
+    pressure = 'normal',
   }: {
     lowPriority?: boolean;
     /** Runs before each walk: a unit boundary of the stim-daemon's disk owner. */
     between?: () => Promise<void>;
+    /** Under high or critical pressure, lift the 6-per-scan cap on discovered targets. */
+    pressure?: PressureLevel;
   } = {},
 ): Promise<MaintenanceSize[]> {
   const sizes: MaintenanceSize[] = [];
@@ -163,11 +166,8 @@ export async function measureCargoTargets(
   const cap = Math.floor(resolveMaintenanceSettings().cargoTargetMaxGb * GIB);
   if (cap === 0) return sizes;
   const registered = Object.keys(loadConfig()?.projects ?? {});
-  const { measured, unlisted } = selectCargoTargets(
-    await cargoTargetCandidates(registered, operation),
-    MAX_DISCOVERED_TARGETS,
-    now,
-  );
+  const limit = pressure === 'normal' ? MAX_DISCOVERED_TARGETS : Infinity;
+  const { measured, unlisted } = selectCargoTargets(await cargoTargetCandidates(registered, operation), limit, now);
   scan.unlisted = unlisted.map(({ dir }) => dir);
   for (const { root, dir } of measured) {
     lastMeasured.set(dir, now);

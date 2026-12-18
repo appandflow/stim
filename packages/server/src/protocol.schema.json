@@ -12599,6 +12599,9 @@
               },
               "freeMb": {
                 "type": "number"
+              },
+              "totalMb": {
+                "type": "number"
               }
             },
             "required": [
@@ -12979,6 +12982,7 @@
         "would-delete-eas-sessions",
         "would-delete-archives",
         "would-delete-runtime",
+        "would-delete-system-image",
         "would-delete-unavailable-sim"
       ]
     },

@@ -1,8 +1,8 @@
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import type { MaintenanceAction } from '@stim-cli/core/state';
+import type { MaintenanceAction, PressureLevel } from '@stim-cli/core/state';
 import { parseSimRuntimeList, unlistedRuntimes, type SimRuntimeRecord } from '../../commands/gc/inventory.ts';
-import { readdirSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isStimOwnedSim } from '../../devices/device-ownership.ts';
@@ -20,6 +20,7 @@ import { runOperationFile } from '../../engine/operation-exec.ts';
 import type { ActionOutcome } from './act.ts';
 import type { MaintenancePlan } from './plan.ts';
 import { resolveMaintenanceSettings } from './settings.ts';
+import { runtimeStalenessDays } from '../../policy/staleness.ts';
 import { machineCleanupRefusal } from './unowned.ts';
 
 const SIMCTL_TIMEOUT_MS = 60_000;
@@ -162,17 +163,30 @@ function newer(a: SimRuntimeRecord, b: SimRuntimeRecord): number {
   return 0;
 }
 
+/** Fallback age timestamp when simctl omits `lastUsedAt`: newest birthtime/mtime of the runtime disk image on disk. */
+function runtimeFilesystemUsedAt(runtime: SimRuntimeRecord): number | null {
+  for (const path of runtime.imagePaths ?? []) {
+    try {
+      const info = statSync(path);
+      const at = Math.max(info.birthtimeMs > 0 ? info.birthtimeMs : 0, info.mtimeMs);
+      if (Number.isFinite(at) && at > 0) return at;
+    } catch {}
+  }
+  return null;
+}
+
 /**
  * Which installed iOS simulator runtime images to delete: those simctl marks deletable, no simulator on the machine
  * uses, owned or not, available or not, and no registered project pins with `ios.runtime`. The only installed runtime
  * is never deleted, and when no remaining runtime would be used the newest stays, so the machine always keeps one.
- * Under disk pressure (`recent.pressure`) a runtime simctl records no use of is no longer kept for that alone.
+ * When simctl omits `lastUsedAt`, the runtime disk image's filesystem birthtime/mtime stands in for its age; an
+ * unreadable image with unknown age stays at normal and goes under disk pressure (`recent.pressure`).
  */
 export function selectUnusedRuntimes(
   runtimes: readonly SimRuntimeRecord[],
   sims: readonly Pick<IosSimRecord, 'runtime'>[],
   pinned: readonly string[] = [],
-  recent?: { sdk: string; since: number; pressure?: boolean },
+  recent?: { sdk: string; since: number; days?: number; pressure?: boolean },
 ): {
   take: SimRuntimeRecord[];
   kept: { runtime: SimRuntimeRecord; reason: string }[];
@@ -186,9 +200,13 @@ export function selectUnusedRuntimes(
         reason: 'it is the only installed simulator runtime',
       })),
     };
+  const ageWindow =
+    recent?.days !== undefined ? `${recent.days} ${recent.days === 1 ? 'day' : 'days'}` : 'maintenance.olderThanDays';
   const take: SimRuntimeRecord[] = [];
   for (const runtime of runtimes) {
     const users = sims.filter((sim) => sim.runtime === runtime.runtimeIdentifier).length;
+    const recordedMs = runtime.lastUsedAt ? Date.parse(runtime.lastUsedAt) : Number.NaN;
+    const usedMs = Number.isFinite(recordedMs) ? recordedMs : runtimeFilesystemUsedAt(runtime);
     if (!runtime.runtimeIdentifier)
       kept.push({
         runtime,
@@ -203,10 +221,15 @@ export function selectUnusedRuntimes(
       kept.push({ runtime, reason: 'a registered project pins it with ios.runtime' });
     else if (recent && majorOf(runtime.version) === majorOf(recent.sdk))
       kept.push({ runtime, reason: `it matches the active Xcode's iOS ${recent.sdk} simulator SDK` });
-    else if (runtime.lastUsedAt && recent && !(Date.parse(runtime.lastUsedAt) < recent.since))
-      kept.push({ runtime, reason: `simctl records a use at ${runtime.lastUsedAt}, within maintenance.olderThanDays` });
+    else if (usedMs !== null && recent && !(usedMs < recent.since))
+      kept.push({
+        runtime,
+        reason: Number.isFinite(recordedMs)
+          ? `simctl records a use at ${runtime.lastUsedAt}, within ${ageWindow}`
+          : `its runtime image was modified at ${new Date(usedMs).toISOString()}, within ${ageWindow}`,
+      });
     // @ref LLP 0002#runtimes-the-one-exception-to-ownership -- an unknown age keeps a runtime only at normal
-    else if (!runtime.lastUsedAt && recent && !recent.pressure)
+    else if (usedMs === null && recent && !recent.pressure)
       kept.push({ runtime, reason: 'simctl records no use of it, so its age is unknown' });
     else if (!runtime.deletable) kept.push({ runtime, reason: 'simctl does not mark it deletable' });
     else take.push(runtime);
@@ -281,13 +304,17 @@ async function reportOnlyRuntimes(
   ];
 }
 
-/** A runtime simctl records as used this recently stays whatever `maintenance.olderThanDays` is: a re-download is network-bound. */
-const MIN_RUNTIME_KEEP_DAYS = 7;
+function pressureLevelOf(level?: 2 | 3): PressureLevel {
+  return level === 3 ? 'critical' : level === 2 ? 'high' : 'normal';
+}
 
-/** The start of the runtime recency window: `maintenance.olderThanDays`, at least 7 days, or null when it is 0, which turns age removals off. */
-function recentSince(operation?: StimContext): number | null {
-  const days = resolveMaintenanceSettings(loadConfig(), operation?.env ?? process.env).olderThanDays;
-  return days > 0 ? Date.now() - Math.max(days, MIN_RUNTIME_KEEP_DAYS) * 86_400_000 : null;
+/** The runtime recency window scaled by disk pressure: normal >= 14d, high 3d, critical 1d, or null when olderThanDays is 0. */
+function recentSince(operation?: StimContext, level: PressureLevel = 'normal'): { since: number; days: number } | null {
+  const days = runtimeStalenessDays(
+    level,
+    resolveMaintenanceSettings(loadConfig(), operation?.env ?? process.env).olderThanDays,
+  );
+  return days !== null ? { since: Date.now() - days * 86_400_000, days } : null;
 }
 
 const label = (runtime: SimRuntimeRecord) => `iOS ${runtime.version ?? '?'} simulator runtime (${runtime.identifier})`;
@@ -330,12 +357,17 @@ export async function planRuntimes(
     blocked.push(`Simulator runtimes stay until these projects' settings can be read: ${unresolved.join('; ')}`);
   const sdk = await simulatorSdk(operation);
   if (!sdk) blocked.push("Simulator runtimes stay: the active Xcode's simulator SDK version cannot be read");
-  const since = recentSince(operation);
-  if (since === null) skips.push({ target: 'simulator runtimes', reason: 'maintenance.olderThanDays is 0' });
+  const recency = recentSince(operation, pressureLevelOf(pressure));
+  if (recency === null) skips.push({ target: 'simulator runtimes', reason: 'maintenance.olderThanDays is 0' });
   const { take, kept } =
-    unresolved.length || !sdk || since === null
+    unresolved.length || !sdk || recency === null
       ? { take: [], kept: [] }
-      : selectUnusedRuntimes(runtimes, sims, pins, { sdk, since, pressure: pressure !== undefined });
+      : selectUnusedRuntimes(runtimes, sims, pins, {
+          sdk,
+          since: recency.since,
+          days: recency.days,
+          pressure: pressure !== undefined,
+        });
   for (const runtime of take)
     actions.push({
       kind: 'would-delete-runtime',
@@ -373,11 +405,12 @@ export async function deleteRuntimeAction(action: MaintenanceAction, operation?:
       return { status: 'kept', bytes: 0, detail: `project settings cannot be read: ${unresolved.join('; ')}` };
     const sdk = await simulatorSdk(operation);
     if (!sdk) return { status: 'kept', bytes: 0, detail: "the active Xcode's simulator SDK version cannot be read" };
-    const since = recentSince(operation);
-    if (since === null) return { status: 'kept', bytes: 0, detail: 'maintenance.olderThanDays is 0' };
+    const recency = recentSince(operation, pressureLevelOf(action.level));
+    if (recency === null) return { status: 'kept', bytes: 0, detail: 'maintenance.olderThanDays is 0' };
     const { take, kept } = selectUnusedRuntimes(runtimes, sims, pins, {
       sdk,
-      since,
+      since: recency.since,
+      days: recency.days,
       pressure: action.level !== undefined,
     });
     const runtime = take.find((entry) => entry.identifier === action.target);

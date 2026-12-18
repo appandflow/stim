@@ -33,13 +33,17 @@ export function recordSourceDependencies(
   now: Date = new Date(),
 ): void {
   for (const key of withWorkspace(keys))
-    updateWorkspaceState(key, (state) => {
-      const kept = currentSourceDependencies(state)?.dirs ?? [];
-      return {
-        ...state,
-        [SOURCE_DEPENDENCIES_KEY]: { at: now.toISOString(), dirs: [...new Set([...kept, ...[dirs].flat()])] },
-      };
-    });
+    updateWorkspaceState(
+      key,
+      (state) => {
+        const kept = currentSourceDependencies(state)?.dirs ?? [];
+        return {
+          ...state,
+          [SOURCE_DEPENDENCIES_KEY]: { at: now.toISOString(), dirs: [...new Set([...kept, ...[dirs].flat()])] },
+        };
+      },
+      { preserveMtime: true },
+    );
 }
 
 const WARMED_FROM_KEY = 'warmedFromAt';

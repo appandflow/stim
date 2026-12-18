@@ -367,10 +367,17 @@ normal), since a retry would hit the same limit.
 Every source (main) checkout, registered or discovered (siblings and
 `maintenance.managedFolders` children), follows the existing dormant rule and
 loses `node_modules` and Pods after `idle.sourceDormantDays` (7), or sooner
-at critical pressure when a tree is large (LLP 0001, Only critical takes linked
-worktree dependencies), a linked worktree's after `idle.dormantDays` (1) (`daemon/dependencies.ts`
+under disk pressure when a tree is large (`min(5 days, idle.sourceDormantDays)`
+at high, `min(1 day, idle.sourceDormantDays)` at critical; LLP 0001), a linked
+worktree's after `idle.dormantDays` (1) (`daemon/dependencies.ts`
 `takeIdleDependencies`, over `idleStageCandidates`' discovered list), as
 "Dependencies of auto-found checkouts stay unless turned on" allows.
+
+Background `git fetch` writes (`.git/FETCH_HEAD`, `.git/refs/remotes/*`,
+`.git/objects/*`) and Stim's own maintenance/cleanup log and workspace-state
+writes never count as checkout or worktree activity (#7508). A registered
+workspace with no recorded Stim activity falls back to full checkout evidence
+instead of failing closed as active.
 
 The decisions the scan and the tool folders were built under follow; the
 2026-11-29 decision above makes their finds report-only.

@@ -13,7 +13,13 @@ import { isTimeoutError, type ExecOptions } from '../../exec.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { gitQuiet } from '../../workspace/git.ts';
 import { childEnvironment } from '../../workspace/git-read.ts';
-import { MAINTENANCE_LOG_NAME, settingDefinition, type GcWorktreeObservation } from '@stim-cli/core/state';
+import {
+  isMetroLogName,
+  MAINTENANCE_LOG_NAME,
+  metroLogActivityAt,
+  settingDefinition,
+  type GcWorktreeObservation,
+} from '@stim-cli/core/state';
 import { getProject, loadConfig } from '../../workspace/config.ts';
 import { workspaceLogsDir, workspaceStateFile } from '../../workspace/paths.ts';
 import { workspaceInUseAsync } from '../../workspace/in-use.ts';
@@ -543,12 +549,16 @@ function newestMtime(paths: readonly { path: string; basis: string }[]): Worktre
   return newest;
 }
 
-function logFiles(key: string): { path: string; basis: string }[] | null {
+function logFiles(key: string): { path: string; basis: string; metro: boolean }[] | null {
   const dir = workspaceLogsDir(key);
   try {
     return readdirSync(dir)
       .filter((name) => !name.startsWith(MAINTENANCE_LOG_NAME))
-      .map((name) => ({ path: join(dir, name), basis: 'a Stim log write' }));
+      .map((name) => ({
+        path: join(dir, name),
+        basis: 'a Stim log write',
+        metro: isMetroLogName(name),
+      }));
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null;
   }
@@ -584,18 +594,33 @@ function reflogActivity(gitDir: string): WorktreeActivity | null | 'unreadable' 
 
 function activityFromGitDir(gitDir: string | undefined, keys: readonly string[]): WorktreeActivity | null {
   if (!gitDir) return null;
-  const paths = [
+  const paths: { path: string; basis: string }[] = [
     { path: join(gitDir, 'index'), basis: 'a git index write' },
     { path: join(gitDir, 'HEAD'), basis: 'a git HEAD change' },
   ];
+  const metroLogs: { path: string; basis: string }[] = [];
   for (const key of keys) {
     const logs = logFiles(key);
     if (logs === null) return null;
-    paths.push({ path: workspaceStateFile(key), basis: 'a Stim workspace state write' }, ...logs);
+    paths.push({ path: workspaceStateFile(key), basis: 'a Stim workspace state write' });
+    for (const log of logs) {
+      if (log.metro) metroLogs.push(log);
+      else paths.push(log);
+    }
   }
-  const newest = newestMtime(paths);
+  let newest = newestMtime(paths);
+  if (newest === 'unreadable') return null;
+  for (const { path, basis } of metroLogs) {
+    let at: number | null;
+    try {
+      at = metroLogActivityAt(path);
+    } catch {
+      return null;
+    }
+    if (at !== null && (!newest || at > newest.at)) newest = { at, basis };
+  }
   const reflog = reflogActivity(gitDir);
-  if (newest === 'unreadable' || reflog === 'unreadable') return null;
+  if (reflog === 'unreadable') return null;
   return reflog && (!newest || reflog.at > newest.at) ? reflog : newest;
 }
 

@@ -150,10 +150,10 @@ In on mode a pass runs, cheapest to rebuild first:
      trimmed only), in a registered workspace or
      a discovered checkout, over maintenance.cargoTargetMaxGb
      (default 25, 0 no cap; one du walk per target/, at most 6 discovered
-     ones per size scan, least recently measured first; each is
-     reached within a few scans; one that times out
-     records no size, only its stale profiles are trimmed, and it is reported
-     as needing a person). Only directories with Cargo's profile shape
+     ones per size scan at normal, unlimited at high or critical, least
+     recently measured first; each is reached within a few scans; one that
+     times out records no size, only its stale profiles are trimmed, and it is
+     reported as needing a person). Only directories with Cargo's profile shape
      (.fingerprint) are profiles; other directories in target/, and a nested
      target/ inside it, are never removed, though they count in its size. A
      target triple directory holding anything besides Cargo's CACHEDIR.TAG and
@@ -226,9 +226,9 @@ In on mode a pass runs, cheapest to rebuild first:
      parallel-testing simulator clones (xcrun simctl --set testing delete
      <udid>) shut down and unused for maintenance.olderThanDays, and Xcode
      DerivedData project folders whose workspace is gone, unused that long;
-     under disk pressure, every DerivedData project folder unused for
-     idle.dormantDays. Neither while an Xcode build or test runs; Xcode being
-     open does not count.
+     under disk pressure, every DerivedData project folder unused for 2 hours
+     at high or 2 minutes at critical. Neither while an Xcode build or test
+     runs; Xcode being open does not count.
   9. the age sweep also prunes what outlived the thing it describes, by the
      rules gc applies: status cache files (disk-usage, pull-request,
      git-merge) of folders and worktrees that are provably gone, process lock
@@ -245,10 +245,12 @@ In on mode a pass runs, cheapest to rebuild first:
      newest stays. Also kept: a runtime a project's ios.runtime pins, every
      runtime with the major version of the active Xcode's simulator SDK
      (xcrun --sdk iphonesimulator --show-sdk-version), and every runtime
-     whose simctl lastUsedAt is within the larger of maintenance.olderThanDays
-     and 7 days or that
-     simctl records no use of (Stim keeps no record of its own); at high and
-     critical, ladder rung 6 deletes one with no recorded use too. A runtime
+     whose simctl lastUsedAt (or disk image birthtime/mtime when simctl omits
+     lastUsedAt) is within the pressure-scaled staleness window: at least 14
+     days at normal (or maintenance.olderThanDays when larger), 3 days at high,
+     1 day at critical. An image whose age is still unknown on disk stays at
+     normal and goes at high or critical. Unused Android system images follow
+     the same 14d/3d/1d staleness rule. A runtime
      \`xcrun simctl list runtimes\` shows that is not a registered image, and
      the root-owned dyld caches of runtimes no longer installed, are only
      reported. When the SDK
@@ -285,11 +287,12 @@ DISK PRESSURE
   ladder (stim guide lifecycle budget), not maintenance levels. The ladder
   reuses maintenance's removal code for parked devices, the Swift compilation
   cache and Gradle daemons and versions. No rung deletes a whole worktree.
-  Rung 9 removes unused toolchains at high and cleans other tools' caches,
-  Xcode's CompilationCache.noindex included, at critical, only while the
-  earlier rungs left the disk short. Rung 10 can then delete large dependency
-  trees of idle linked worktrees, then of idle main checkouts
-  (\`stim guide cleanup gc\`); the rest of
+  Rung 9 removes unused toolchains, cleans other tools' caches (Xcode's
+  CompilationCache.noindex included) and removes unused Android system images
+  at high (stopping once high clears) and critical, only while the earlier
+  rungs left the disk short. Rung 10 can then delete large stale dependency
+  trees of idle linked worktrees, then of idle main checkouts at high and
+  critical (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
 
@@ -639,9 +642,10 @@ After updating Stim Host, unregister and register the helper again.`,
     maintenance sweep, N. Kept: any simulator on the machine uses it, simctl
     does not mark it deletable, it is the only installed runtime, it is the
     newest when none is used, a project's ios.runtime pins it, it has the
-    major version of the active Xcode's simulator SDK, simctl's lastUsedAt
-    for it is within the larger of maintenance.olderThanDays and 7 days or
-    absent (at N only; H takes it); an unreadable SDK
+    major version of the active Xcode's simulator SDK, simctl's lastUsedAt (or
+    runtime disk image birthtime/mtime when absent) is within 14 days at N
+    (or maintenance.olderThanDays when larger), 3 days at H, or 1 day at C, or
+    age is unreadable on disk (at N only; H/C take it); an unreadable SDK
     version, an unreachable project path or an unparsable .stim.json (reported
     under "Needs a person"); a scoped STIM_HOME; a failed listing.
   Owned simulators whose runtime is gone
@@ -685,10 +689,10 @@ After updating Stim Host, unregister and register the helper again.`,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers (idle 2 minutes) and outputs on a short volume
     idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
-    At H only registered workspaces lose a whole Cargo target/. At C a
-    linked worktree can lose its marked root target/ and apps/*/.build
-    beside Package.swift even during worktree grace. Pins, active sessions,
-    builds and locks still protect it. Unmarked outputs wait.
+    A linked worktree can lose its marked root target/ and apps/*/.build beside
+    Package.swift after 2 idle hours at H or 2 idle minutes at C, even during
+    worktree grace or while held unpushed. Pins, active sessions, builds and
+    locks still protect it. Unmarked outputs wait.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
   User data of an owned workspace AVD not booted for maintenance.olderThanDays
@@ -697,7 +701,7 @@ After updating Stim Host, unregister and register the helper again.`,
     maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
   all unpinned), TMPDIR leftovers, old temp folder entries (C: 1 day), worktree
-  trash, Xcode test clones and DerivedData (H: any unused for idle.dormantDays)
+  trash, Xcode test clones and DerivedData (H: unused 2 hours; C: 2 minutes)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
     hours, Xcode builds or tests.
   Every device recording and archived logs, recordings and agent actions
@@ -714,12 +718,13 @@ After updating Stim Host, unregister and register the helper again.`,
   registry/src and git/checkouts under CARGO_HOME, sccache's local cache,
   React Native's downloads in ~/Library/Caches/ReactNative except
   spm-artifacts
-    rung 9, C only, never in a STIM_HOME-scoped home or in the in-process
+    rung 9, H and C, never in a STIM_HOME-scoped home or in the in-process
     ladder a build runs at disk.hardFloorGb; only the stim-daemon (at most
-    hourly, while the disk is still short) and stim gc run it. stim gc with
-    no --pressure that measures critical measures free disk again after the
-    earlier rungs and runs it only if the disk is still under the critical
-    level; stim gc --pressure critical always runs it. Each through the
+    hourly per level on separate clocks, while the disk is still short) and
+    stim gc run it, stopping at H once the high target clears. stim gc with
+    no --pressure that measures H or C measures free disk again after the
+    earlier rungs and runs it only if the disk is still short; stim gc
+    --pressure high|critical always runs it. Each through the
     tool's own command, listed with its size before and after. Kept: the tool
     is not installed, a process of that tool runs, processes cannot be
     listed. npx folders also stay while their Stim runs from them or an npm
@@ -745,18 +750,22 @@ After updating Stim Host, unregister and register the helper again.`,
     tool while a pin cannot be read. At most hourly in the daemon. Through rustup toolchain
     uninstall; a Node or NDK directory is deleted while no Stim build runs.
   Android system images no AVD uses
-    rung 9, C only, with sdkmanager --uninstall (else the directory is
-    deleted). Kept: an emulator or SDK tool runs, an AVD cannot be read.
+    maintenance sweep at N (14 days) and rung 9 at H (3 days) and C (1 day),
+    with sdkmanager --uninstall (else the directory is deleted). Kept:
+    modified within the staleness window, an emulator or SDK tool runs,
+    maintenance.olderThanDays is 0, or an AVD cannot be read.
   ~/.cache/exact,
   Bun's cache while its global store is used, a .pnpm-store beside known
   projects, React Native's spm-artifacts and
   ~/Library/Caches/sentry-react-native, which app builds link into
-    rung 9, reported only, with the command, never deleted.
+    rung 9, C only, reported only, with the command, never deleted.
   Idle node_modules and ios/Pods
-    rung 10, C only, on a still-critical volume: linked worktrees dormant
-    (idle.dormantDays) first, then idle 2 minutes, then main checkouts idle
-    2 minutes (not with idle.sourceDormantDays 0), largest private size first
-    in each tier. Kept: in use, idle under 2 minutes, no safe dependency mark after the rung refreshed it,
+    rung 10, H and C, on a still-short volume: linked worktrees (dormant for
+    idle.dormantDays first; at H min(2 days, idle.dormantDays), at C 2
+    minutes), then main checkouts (at H min(5 days, idle.sourceDormantDays),
+    at C min(1 day, idle.sourceDormantDays); off when idle.sourceDormantDays
+    is 0), largest private size first in each tier. Kept: in use, idle under
+    the staleness window, no safe dependency mark after the rung refreshed it,
     or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
     Setting idle.dormantDays to 0 turns off rung 10 entirely (every tier,

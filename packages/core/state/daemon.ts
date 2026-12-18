@@ -13,7 +13,7 @@ export interface GcHistoryStatus {
 /** One tick's measurement of the machine. A null field is one the tick could not read. */
 export interface DaemonMeasurement {
   appleServices?: AppleServicesStatus;
-  disk: { volume: string; freeMb: number; device?: number }[];
+  disk: { volume: string; freeMb: number; totalMb?: number; device?: number }[];
   memory: {
     level: 'normal' | 'warning' | 'critical' | null;
     availableBytes: number | null;

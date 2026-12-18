@@ -190,8 +190,9 @@ async function idleVerdict(
   const now = Date.now();
   const pressured = setting === PRESSURE_THRESHOLD;
   const stim = await idleStopEvidence(path, [], { now, idleMs: thresholdMs, locked, pressured, operation });
+  const registered = Boolean(getProject(path) || existsSync(workspaceMetadataFile(path)));
   const evidence =
-    !full && (getProject(path) || existsSync(workspaceMetadataFile(path)))
+    !full && registered && (!pressured || stim.activity.length > 0 || stim.keep.length > 0)
       ? stim
       : mergeEvidence(stim, await discoveredEvidence(checkout, { now, idleMs: thresholdMs, reads, operation }));
   const decision = decideIdleStop(evidence, { idleMs: thresholdMs, now, setting, pressured });
@@ -603,7 +604,11 @@ export async function clearStoppedOutputs(
   });
   if (backedOff.length && backedOff.every(Boolean)) return { outcome: 'kept', bytes: 0, detail: backedOff.join('; ') };
   const recentMs =
-    reading?.level === undefined ? undefined : reading.level === 'critical' ? PRESSURE_IDLE_MS : HIGH_RECENT_WRITE_MS;
+    reading?.level === undefined
+      ? undefined
+      : reading.level === 'critical'
+        ? PRESSURE_IDLE_MS
+        : Math.max(HIGH_RECENT_WRITE_MS, candidate.criticalBuild ? thresholdMs : 0);
   const safetyFailure = (error: unknown): StageResult => {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     operation?.signal.throwIfAborted();
@@ -721,6 +726,7 @@ export async function clearStoppedOutputs(
       targets: outputs.targets,
       kept: outputs.kept,
       removed,
+      ...(candidate.criticalBuild && reading?.level === 'high' ? { cargoIdleMs: thresholdMs } : {}),
     });
     if (!removed.length && !freed.partial && outputs.kept.length)
       return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
@@ -937,7 +943,9 @@ export async function enterDormantStage(
         deletedDevices: deleted,
         archived,
       };
-      await updateWorkspaceStateAsync(path, (state) => ({ ...state, [DORMANT_STAGE_KEY]: record }));
+      await updateWorkspaceStateAsync(path, (state) => ({ ...state, [DORMANT_STAGE_KEY]: record }), undefined, {
+        preserveMtime: true,
+      });
       const restore = dormantRestore(path, deleted);
       const detail = `no activity for ${Math.floor(idleMs / MINUTE_MS)} minutes (${action.reason}): ${deleted.length ? `deleted ${deleted.join(', ')}` : 'no owned device to delete'}${unmeasured.length ? ` (freed size not counted for ${unmeasured.join(', ')}: its data directory could not be measured)` : ''}${failures ? `; ${failures} could not be deleted and stay recorded` : ''}; ${archived ? 'archived its logs' : 'kept its logs (archiving is off, refused or had nothing to move)'}; node_modules and Pods that are copy-on-write clones stay. ${deleted.length ? 'The next stim ios or stim android creates a device.' : `${restore} resumes it.`}`;
       writeWorkspaceEvent(path, failures ? 'warn' : 'info', 'workspace_dormant', detail, {

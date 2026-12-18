@@ -43,6 +43,7 @@ import type { MaintenancePlan } from './plan.ts';
 import { planPrune } from './prune.ts';
 import { planRecords } from './records.ts';
 import { planRuntimes } from './runtimes.ts';
+import { planSystemImages } from './system-images.ts';
 import type { MaintenanceSettings } from './settings.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { endedPullRequest } from '../../workspace/pull-request.ts';
@@ -189,6 +190,15 @@ export async function planSweep({
   );
   skips.push(...runtimes.skips);
   blocked.push(...runtimes.blocked);
+  const systemImages = devices ? await planSystemImages(operation, { now }) : { actions: [], skips: [], blocked: [] };
+  actions.push(
+    ...systemImages.actions.map((action) => ({
+      ...action,
+      check: 'sweep' as const,
+    })),
+  );
+  skips.push(...systemImages.skips);
+  blocked.push(...systemImages.blocked);
   const sweep = await planRung6(settings, { operation });
   actions.push(...sweep.actions.map((action) => ({ ...action, check: 'sweep' as const })));
   skips.push(...sweep.skips);
@@ -359,7 +369,7 @@ export async function planRung6(
       bytes: trashed.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0),
       reason: 'worktree removals finished moving these entries out of their worktrees',
     });
-  const level: 2 | undefined = pressureIdleDays === null ? undefined : 2;
+  const level: 2 | 3 | undefined = pressureIdleDays === null ? undefined : critical ? 3 : 2;
   const xcode = async (
     kind: 'would-delete-derived-data' | 'would-delete-test-clones',
     found: XcodeLeftovers | null,

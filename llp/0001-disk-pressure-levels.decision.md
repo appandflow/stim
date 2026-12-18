@@ -152,11 +152,26 @@ merge target or idle days.
 
 Free disk on any volume Stim writes to sets the level:
 
-| Level    | Free disk under                       | Setting               | Default |
-| -------- | ------------------------------------- | --------------------- | ------- |
-| high     | the high level                        | `disk.minFreeGb`      | 40 GB   |
-| critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 20 GB   |
-| refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB    |
+| Level    | Free disk under                       | Setting               | Default                                      |
+| -------- | ------------------------------------- | --------------------- | -------------------------------------------- |
+| high     | the high level                        | `disk.minFreeGb`      | 15% of volume total, clamped to 40 to 200 GB |
+| critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 5% of volume total, clamped to 15 to 60 GB   |
+| refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB                                         |
+
+Unset thresholds scale per volume (`256 GB -> 40 GB / 15 GB`, `512 GB -> 77 GB / 26 GB`,
+`1 TB -> 150 GB / 50 GB`, `2 TB+ -> 200 GB / 60 GB`); setting an explicit number (or `0` to turn a
+level off) overrides scaling for every volume. When a volume's total size is unavailable, the
+minimum clamp (`40 GB` high, `15 GB` critical) applies.
+
+Maintainer decision: "Also I wonder if our default disk tresholds should be based on disk size",
+2026-12-18, quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "maybe with a min / max", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "Lets focus on these stim issues, implement it, release and see if it
+improves our space to our ~200gb target", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
 
 Of these levels, only the hard floor refuses a command (`start`, `ios` and
 `android` with `STIM_LOW_DISK`). High and critical only reclaim. The separate
@@ -219,24 +234,59 @@ adds no timeout, refusal or setting.
 
 ## What each level deletes
 
-Each level includes the ones below it.
+Each level includes the ones below it. Cleanup follows a two-bucket rule (#7508):
+
+1. **Age-trackable regenerable artifacts** tighten their staleness age threshold smoothly with disk
+   pressure (`normal -> high -> critical`) while keeping all hard safety guards (in-use processes,
+   active sessions, active Xcode SDK, pins, locks, uncommitted/unpushed user source files):
+   - Build outputs (`target/`, SwiftPM `.build/`, Gradle `build/`, `.cxx`, `.next`, DerivedData),
+     including idle non-in-use linked worktrees held for unpushed/unmerged commits: `normal: 3d`,
+     `high: 2h`, `critical: 2m` (0m target with a 2-minute active-write safety floor).
+   - Linked worktree `node_modules` and `Pods` (including un-warmed discovered linked worktrees):
+     `normal: idle.dormantDays` (restorable only), `high: min(2d, idle.dormantDays)` (rung 10,
+     above `disk.criticalDependencyMinGb`), `critical: 2m`.
+   - Source (main) checkout `node_modules` and `Pods`: `normal: idle.sourceDormantDays`,
+     `high: min(5d, idle.sourceDormantDays)` (rung 10), `critical: min(1d, idle.sourceDormantDays)`.
+   - Unused iOS Simulator runtimes and unused Android system images (0 devices/AVDs attached,
+     keeping active Xcode SDK): `normal: max(olderThanDays, 14d)`, `high: 3d`, `critical: 1d`.
+2. **Global shared / external caches** (non-age-trackable or cap-based) use pressure-based cap/LRU
+   trimming and rung 9 cleaning at both `high` (stopping once the high target clears) and
+   `critical`.
+
+No rung removes a whole worktree.
+
+Maintainer decision: "Can we try moving more things to high pressure instead of waiting for
+critical", 2026-12-18, quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "I wonder if we should simplify some rules where disk pressure just changes
+how recently used things that are going to be deleted can be. So if we take old runtimes for
+example, lets say at normal pressure we delete after 14 days, high 3, and critical 1", 2026-12-18,
+quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "Basically stuff that we cant track age, or age doesnt make sense can stay
+pressure based only", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "But generally everything stim tracks should be subject to deletion",
+2026-12-18, quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Earlier history:
 
 - normal: the automatic maintenance plan (caps, the age sweep, orphans, stale
   records, finished linked worktrees after `gc.worktreeGraceMinutes`, unused
-  simulator runtimes), and every workspace idle `idle.dormantDays` reduced to
-  its minimal size.
-- high: the pressure ladder, rungs 0 to 6; every Cargo `target/` on the
-  volume loses its stale profiles and `incremental/` data (LLP 0005); then
-  the toolchain versions no known project uses (rung 9, LLP 0003).
-- critical: shorter idle times, device recordings and archives, other tools'
-  caches (LLP 0003), then large dependency trees in idle linked worktrees,
-  then in idle main checkouts.
-
-High never takes `node_modules` or Pods. No rung removes a whole worktree.
+  simulator runtimes and Android system images), and every workspace idle `idle.dormantDays`
+  reduced to its minimal size.
+- high: the pressure ladder, rungs 0 to 6, 9 and 10 (with pressure-scaled staleness ages); every
+  Cargo `target/` on the volume loses its stale profiles and `incremental/` data (LLP 0005), idle
+  linked worktree build outputs go after 2 hours, unused toolchains and external caches/system
+  images run in rung 9 while short, and large stale dependency trees go in rung 10.
+- critical: shorter staleness ages, device recordings and archives (rung 8), and full rung 9/10
+  reclamation.
 
 Maintainer decision: "make sure all things we can delete are actually deleted
-at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, and #7189
-restores only the critical dependency case below.
+at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, #7189 restored
+critical dependencies, and #7508 generalizes reclamation across high and critical via
+pressure-scaled staleness ages.
 
 ## The user's temp folders are disposable
 
@@ -300,15 +350,13 @@ volume again and skips the target once its volume is no longer short, since a
 larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
-At high, rung 1 skips a discovered checkout whose only output is a Cargo
-`target/`. If the volume is still critical after trimming, a linked worktree's
-marked root Cargo target and Swift package builds under `apps/*/.build` qualify
-after two idle minutes (#7335). The sweep takes the workspace locks and checks
-activity and pins across the checkout, including registered nested apps.
-The grace period still gates removal of the worktree itself.
-A registered workspace whose only output is its
-`target/` stays a candidate, so `stim gc --dry-run` lists what the acting pass
-deletes.
+At high and critical, rung 1 takes a linked worktree's marked root Cargo target
+and Swift package builds under `apps/*/.build` using the pressure-scaled build
+output staleness age: 2 hours at high, 2 minutes at critical (#7335, #7508). The
+sweep takes the workspace locks and checks activity and pins across the checkout,
+including registered nested apps. The grace period still gates removal of the
+worktree itself. A registered workspace whose only output is its `target/` stays
+a candidate, so `stim gc --dry-run` lists what the acting pass deletes.
 
 Reason: on 2026-11-19 a pass at high spent 327 s and then 132 s in rung 1's
 evidence reads of 174 checkouts and took nothing. Rung 3 then spent 622 of its
@@ -513,20 +561,30 @@ that Stim does not keep.
 
 ## Only critical takes linked worktree dependencies
 
-Rung 10 takes `node_modules` and `ios/Pods` in linked worktrees dormant for
-`idle.dormantDays` first, then those in linked worktrees idle for the pressure
-idle threshold (`PRESSURE_IDLE_MS`, 2 minutes) but not yet dormant, largest
-private size first in each tier. When `idle.dormantDays` is 0 (the dormant
-stage is disabled), rung 10 returns early and deletes no dependencies at all.
-It requires a current dependency mark with no keep reason and rechecks
-worktree identity, idle evidence at the tier's threshold, in-use protections
-and regenerability. Both the Git worktree root and every registered workspace
-inside it must be idle by the full evidence, including when warm recorded the
-root but only a nested app is registered. Merely reading files in an editor is
-not activity. High never takes dependencies, no rung removes a whole
-worktree, and the ordinary dormant and worktree removal rules stay unchanged,
-including `idle.sourceDormantDays` for the main checkout. Rung 8 still holds only device recordings and archived
-history.
+Update (#7508): Rung 10 now runs at both **high** and **critical** disk pressure using
+pressure-scaled staleness ages (heading kept for `@ref` link stability):
+
+- Linked worktree `node_modules` and `ios/Pods` (including un-warmed discovered linked worktrees):
+  `min(2 days, idle.dormantDays)` at `high`, `min(2 minutes, idle.dormantDays)` at `critical`.
+- Source (main) checkout `node_modules` and `ios/Pods` (last tier, only when linked trees do not
+  clear the level): `min(5 days, idle.sourceDormantDays)` at `high`,
+  `min(1 day, idle.sourceDormantDays)` at `critical`.
+- At `high`, rung 10 stops as soon as the volume clears the `high` free-space target; at `critical`,
+  it stops once `critical` clears. All hard guards remain unchanged (`idle.dormantDays: 0` disables
+  rung 10, `idle.sourceDormantDays: 0` disables the main checkout tier, `disk.criticalDependencyMinGb`
+  minimum private size, safe dependency mark, in-use/lock/pin/warm-copy/clone-group checks).
+
+Historical context (#7189, #7222, #7458):
+Rung 10 originally ran at critical only, taking `node_modules` and `ios/Pods` in linked worktrees
+dormant for `idle.dormantDays` first, then those idle for `PRESSURE_IDLE_MS` (2 minutes), largest
+private size first in each tier. When `idle.dormantDays` is 0 (the dormant stage is disabled), rung
+10 returns early and deletes no dependencies at all. It requires a current dependency mark with no
+keep reason and rechecks worktree identity, idle evidence at the tier's threshold, in-use
+protections and regenerability. Both the Git worktree root and every registered workspace inside it
+must be idle by the full evidence, including when warm recorded the root but only a nested app is
+registered. Merely reading files in an editor is not activity. No rung removes a whole worktree, and
+the ordinary dormant and worktree removal rules stay unchanged, including `idle.sourceDormantDays`
+for the main checkout. Rung 8 still holds only device recordings and archived history.
 
 The rung runs last to avoid reinstalling dependencies if earlier cleanup is
 enough. It checks each candidate's volume again and stops when no volume is

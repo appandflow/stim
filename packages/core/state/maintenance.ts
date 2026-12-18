@@ -40,6 +40,7 @@ export type MaintenanceActionKind =
   | 'would-delete-eas-sessions'
   | 'would-delete-archives'
   | 'would-delete-runtime'
+  | 'would-delete-system-image'
   | 'would-delete-unavailable-sim';
 
 /** Disk pressure: 0 above every threshold, 1 under the budget floor, 2 under the urgent threshold, 3 under the critical threshold or the hard floor. */
@@ -93,7 +94,7 @@ export interface MemoryCulprit {
 }
 
 export interface MaintenancePressure {
-  disk: { volume: string; freeMb: number }[];
+  disk: { volume: string; freeMb: number; totalMb?: number }[];
   memory: {
     level: 'normal' | 'warning' | 'critical' | null;
     availableBytes: number | null;
@@ -219,6 +220,7 @@ const KINDS: readonly string[] = [
   'would-delete-eas-sessions',
   'would-delete-archives',
   'would-delete-runtime',
+  'would-delete-system-image',
   'would-delete-unavailable-sim',
 ];
 
@@ -334,7 +336,13 @@ export function parseMaintenanceState(value: unknown): MaintenanceState | null {
     if (
       !isJsonObject(pressure) ||
       !Array.isArray(pressure.disk) ||
-      !pressure.disk.every((disk) => isJsonObject(disk) && typeof disk.volume === 'string' && finite(disk.freeMb)) ||
+      !pressure.disk.every(
+        (disk) =>
+          isJsonObject(disk) &&
+          typeof disk.volume === 'string' &&
+          finite(disk.freeMb) &&
+          (disk.totalMb === undefined || finite(disk.totalMb)),
+      ) ||
       !nullableNumber(pressure.warningSince) ||
       (pressure.diskLevel !== undefined && ![0, 1, 2, 3].some((level) => level === pressure.diskLevel)) ||
       !isJsonObject(pressure.memory) ||

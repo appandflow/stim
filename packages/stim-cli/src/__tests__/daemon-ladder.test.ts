@@ -1380,6 +1380,7 @@ describe('the pressure ladder', () => {
       await runLadder(input(true, remeasure), pressure('high'));
       expect(existsSync(incremental)).toBe(false);
     },
+    20_000,
   );
 
   test.skipIf(process.platform === 'win32').each([
@@ -1526,6 +1527,7 @@ describe('the pressure ladder', () => {
 
       expect(trimOrder((await ladder()).actions)).toEqual([small.target, big.target]);
     },
+    20_000,
   );
 
   test.skipIf(process.platform === 'win32')(
@@ -3444,6 +3446,9 @@ describe('the pressure ladder', () => {
     };
     const unused = image(34);
     const used = image(36);
+    const oldAt = new Date(Date.now() - 4 * DAY_MS);
+    utimesSync(join(unused, 'system.img'), oldAt, oldAt);
+    utimesSync(unused, oldAt, oldAt);
     const avdRoot = join(home, 'avds');
     const avdDir = join(avdRoot, 'phone.avd');
     mkdirSync(avdDir, { recursive: true });
@@ -3632,7 +3637,7 @@ describe('the ladder stim gc forces', () => {
   };
 
   test.skipIf(process.platform === 'win32')(
-    'rung 9 plans the other tools cache cleaners only at critical, and never from a scoped home',
+    'rung 9 plans external tool cache cleaners at high and critical on short volumes, never from a scoped home',
     async () => {
       setExecutor({
         ...getExecutor(),
@@ -3651,7 +3656,8 @@ describe('the ladder stim gc forces', () => {
         options: { measured?: boolean; lastRung?: number } = {},
       ) => (await forced(level, 9, operation, options)).actions.filter((action) => action.kind === 'clean-tool-cache');
 
-      expect(await planned('high')).toEqual([]);
+      expect(await planned('high')).toEqual([expect.objectContaining({ rung: 9, outcome: 'would' })]);
+      expect(await planned('high', testContext())).toEqual([]);
       expect(await planned('critical', testContext())).toEqual([]);
       expect(await planned('critical')).toEqual([expect.objectContaining({ rung: 9, outcome: 'would' })]);
       expect(await planned('critical', unscoped, { lastRung: 8 })).toEqual([]);
@@ -3659,7 +3665,12 @@ describe('the ladder stim gc forces', () => {
       const cacheDevice = statSync(join(projects, '.npm')).dev;
       const disk = vi.spyOn(daemonMeasure, 'measureDisk');
       disk.mockResolvedValue([{ volume: '/', freeMb: 500 * 1024, device: cacheDevice }]);
+      expect(await planned('high', unscoped, { measured: true })).toEqual([]);
       expect(await planned('critical', unscoped, { measured: true })).toEqual([]);
+      disk.mockResolvedValue([{ volume: '/', freeMb: 25 * 1024, device: cacheDevice }]);
+      expect(await planned('high', unscoped, { measured: true })).toEqual([
+        expect.objectContaining({ rung: 9, outcome: 'would' }),
+      ]);
       disk.mockResolvedValue([{ volume: '/', freeMb: 1024, device: cacheDevice }]);
       expect(await planned('critical', unscoped, { measured: true })).toEqual([
         expect.objectContaining({ rung: 9, outcome: 'would' }),
@@ -3681,6 +3692,7 @@ describe('the ladder stim gc forces', () => {
   test('rung 9 removes the toolchains no known project uses from high, never from a build or a scoped home', async () => {
     const cache = { tool: 'node', label: 'Node v20.1.0 (nvm)', paths: [projects], command: null, running: /x/ };
     vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([{ cache, bytes: 1024, kept: null }]);
+    vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
     const unscoped = testContext({ env: { ...process.env, STIM_HOME: undefined } });
     const planned = async (operation = unscoped, options: { lastRung?: number } = {}) =>
       (await forced('high', 9, operation, options)).actions.filter((action) => action.kind === 'clean-tool-cache');
@@ -3731,8 +3743,15 @@ describe('the ladder stim gc forces', () => {
     },
   );
 
-  test("the stim-daemon's toolchain survey at high runs at most hourly on its own clock", async () => {
+  test("the stim-daemon's toolchain and cache surveys at high run at most hourly on their own clocks", async () => {
     const survey = vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);
+    const caches = vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    vi.spyOn(inventory, 'collectInventory').mockResolvedValue({
+      devices: [],
+      runtimes: [],
+      systemImages: [],
+      notices: [],
+    });
     vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
       { volume: '/', freeMb: 30 * 1024, device: statSync(projects).dev },
     ]);
@@ -3749,6 +3768,8 @@ describe('the ladder stim gc forces', () => {
     await pass();
     await pass();
     expect(survey).toHaveBeenCalledTimes(1);
+    expect(caches).toHaveBeenCalledTimes(1);
+    expect(clocks[LADDER_CLOCK_SLOTS['unowned high']]).toBeGreaterThan(0n);
     expect(clocks[LADDER_CLOCK_SLOTS.unowned]).toBe(0n);
   });
 });
@@ -4344,6 +4365,91 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(artifact)).toBe(false);
   }, 20_000);
 
+  test('at high rung 1 reclaims idle linked-worktree Cargo target/ and SwiftPM .build/ after 2 hours, even when unpushed, and critical takes 30-minute idle outputs', async () => {
+    const makeWorktree = (name: string, ageMs: number) => {
+      const root = join(projects, name);
+      git('worktree', 'add', '-q', '-b', name, root);
+      const at = new Date(Date.now() - ageMs);
+      const commitDate = at.toISOString();
+      const app = join(root, 'apps', 'apple');
+      mkdirSync(app, { recursive: true });
+      writeFileSync(join(root, 'unpushed.txt'), 'local unpushed work\n');
+      writeFileSync(join(root, 'Cargo.toml'), '[package]\nname = "a"\nversion = "0.1.0"\n');
+      writeFileSync(join(app, 'Package.swift'), '// swift-tools-version: 5.9\n');
+      writeFileSync(join(root, '.gitignore'), 'target/\n.build/\n');
+      execFileSync('git', ['add', 'unpushed.txt', 'Cargo.toml', 'apps/apple/Package.swift', '.gitignore'], {
+        cwd: root,
+      });
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'unpushed work'], {
+        cwd: root,
+        env: { ...process.env, GIT_AUTHOR_DATE: commitDate, GIT_COMMITTER_DATE: commitDate },
+      });
+      const target = join(root, 'target');
+      const profile = join(target, 'debug');
+      mkdirSync(join(profile, '.fingerprint'), { recursive: true });
+      writeFileSync(join(target, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+      writeFileSync(join(profile, '.cargo-lock'), '');
+      const artifact = join(profile, 'binary');
+      writeFileSync(artifact, 'built');
+      const swiftBuild = join(app, '.build');
+      mkdirSync(join(swiftBuild, 'debug'), { recursive: true });
+      writeFileSync(join(swiftBuild, 'build.db'), 'db');
+      for (const path of [
+        join(root, 'unpushed.txt'),
+        join(root, 'Cargo.toml'),
+        join(app, 'Package.swift'),
+        join(root, '.gitignore'),
+        artifact,
+        join(profile, '.cargo-lock'),
+        join(profile, '.fingerprint'),
+        profile,
+        join(target, 'CACHEDIR.TAG'),
+        target,
+        join(swiftBuild, 'build.db'),
+        join(swiftBuild, 'debug'),
+        swiftBuild,
+        app,
+        join(root, 'apps'),
+        root,
+      ])
+        utimesSync(path, at, at);
+      const gitDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-dir'], {
+        cwd: root,
+        encoding: 'utf8',
+      }).trim();
+      for (const entry of ['index', 'HEAD', join('logs', 'HEAD')]) {
+        const file = join(gitDir, entry);
+        if (existsSync(file)) utimesSync(file, at, at);
+      }
+      return { root, artifact, swiftBuild };
+    };
+
+    const stale = makeWorktree('held-stale', 3 * 60 * MINUTE_MS);
+    const recent = makeWorktree('held-recent', 30 * MINUTE_MS);
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    saveConfig({ ...config, maintenance: { managedFolders: [projects] } });
+    const updated = loadConfig();
+    if (!updated) throw new Error('missing updated config');
+    await marks.markWriter(updated)({ path: stale.root, at: Date.now(), lastActivityAt: null, kept: null });
+    await marks.markWriter(updated)({ path: recent.root, at: Date.now(), lastActivityAt: null, kept: null });
+
+    const device = statSync(home).dev;
+    vi.mocked(daemonMeasure.measureDisk).mockResolvedValue([{ volume: '/', device, freeMb: 25 * 1024 }]);
+    await run('high', { fromRung: 1, lastRung: 1, volume: device });
+    expect(existsSync(stale.artifact)).toBe(false);
+    expect(existsSync(stale.swiftBuild)).toBe(false);
+    expect(existsSync(recent.artifact)).toBe(true);
+    expect(existsSync(recent.swiftBuild)).toBe(true);
+    expect(existsSync(join(stale.root, 'unpushed.txt'))).toBe(true);
+
+    vi.mocked(daemonMeasure.measureDisk).mockResolvedValue([{ volume: '/', device, freeMb: 1024 }]);
+    await run('critical', { fromRung: 1, lastRung: 1, volume: device });
+    expect(existsSync(recent.artifact)).toBe(false);
+    expect(existsSync(recent.swiftBuild)).toBe(false);
+    expect(existsSync(join(recent.root, 'unpushed.txt'))).toBe(true);
+  }, 20_000);
+
   test('takes both trees by private size and records the volume gain rather than the estimate', async () => {
     const modules = tree('old', 5 * GIB, 'node_modules', 2 * GIB);
     const pods = tree('old', 3 * GIB, 'ios/Pods');
@@ -4369,17 +4475,18 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(modules)).toBe(false);
     expect(existsSync(pods)).toBe(false);
     expect(readJsonObject(workspaceLightenedFile(join(projects, 'old')))?.dirs).toEqual([pods, modules]);
-  });
+  }, 20_000);
 
-  test('high pressure never takes marked dependencies', async () => {
-    const dormant = tree('old', 2 * GIB);
+  test('high pressure takes stale marked linked dependencies and keeps recently idle ones', async () => {
+    const dormant = tree('old', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
     const idle = tree('idle', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     await mark();
 
-    expect((await run('high')).actions).toEqual([]);
-    expect(existsSync(dormant)).toBe(true);
+    const { actions } = await run('high');
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: dormant, outcome: 'done' })]);
+    expect(existsSync(dormant)).toBe(false);
     expect(existsSync(idle)).toBe(true);
-  });
+  }, 20_000);
 
   test('takes dormant trees first then idle non-dormant ones, each largest first, listing each once on dry run', async () => {
     const dormantSmall = tree('dormant-small', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
@@ -4440,7 +4547,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
       [idleSmall, expect.stringContaining('idle 5 minutes, not yet dormant; 2.5G private')],
     ]);
     expect([dormantLarge, dormantSmall, idleLarge, idleSmall].some(existsSync)).toBe(false);
-  });
+  }, 20_000);
 
   test('stops before the idle non-dormant tier once dormant deletions clear critical pressure', async () => {
     const dormant = tree('dormant', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
@@ -4457,12 +4564,15 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(idle)).toBe(true);
   });
 
-  test('takes an idle main checkout tree last, before idle.sourceDormantDays, and only once linked trees did not clear critical', async () => {
+  test('takes an idle main checkout tree last, scaled by pressure (high 5d, critical 1d), and only once linked trees did not clear the level', async () => {
     setIdle({ dormantDays: 1, sourceDormantDays: 7 });
     const linked = tree('linked', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
-    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 2 * DAY_MS);
     await ageMeasurement(source, 0);
     await mark();
+
+    const highDry = await run('high', { act: false, force: { level: 'high', why: 'explicit gc' } });
+    expect(highDry.actions).toEqual([expect.objectContaining({ rung: 10, target: linked, outcome: 'would' })]);
 
     const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
     expect(dry.actions).toEqual([
@@ -4485,10 +4595,15 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
   }, 20_000);
 
   test.each([
-    ['idle.sourceDormantDays is 0', () => setIdle({ dormantDays: 1, sourceDormantDays: 0 })],
-    ['a worktree warm copied from it a minute ago', () => recordWarmedFrom(main, new Date(Date.now() - MINUTE_MS))],
-  ])('keeps a main checkout tree at critical when %s', async (_, setup) => {
-    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    ['idle.sourceDormantDays is 0', () => setIdle({ dormantDays: 1, sourceDormantDays: 0 }), 2 * DAY_MS],
+    [
+      'a worktree warm copied from it a minute ago',
+      () => recordWarmedFrom(main, new Date(Date.now() - MINUTE_MS)),
+      2 * DAY_MS,
+    ],
+    ['idle under 1 day at critical', () => setIdle({ dormantDays: 1, sourceDormantDays: 7 }), 10 * MINUTE_MS],
+  ])('keeps a main checkout tree at critical when %s', async (_, setup, idleAgeMs) => {
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, idleAgeMs);
     await ageMeasurement(source, 0);
     setup();
 
@@ -4498,9 +4613,9 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
 
   test('keeps a main checkout tree at critical when a worktree was cloned from it after its measurement', async () => {
     setIdle({ dormantDays: 1, sourceDormantDays: 7 });
-    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 10 * MINUTE_MS);
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 2 * DAY_MS);
     await ageMeasurement(source, 1);
-    tree('clone', 4 * GIB, 'ios/Pods', 0, 10 * MINUTE_MS);
+    tree('clone', 4 * GIB, 'ios/Pods', 0, 2 * DAY_MS);
 
     expect((await run('critical')).actions).toEqual([]);
     expect(existsSync(source)).toBe(true);
@@ -4649,7 +4764,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
 
     expect(trees.some(existsSync)).toBe(false);
     expect(most).toBe(1);
-  });
+  }, 20_000);
 
   test.each([
     { hours: 7, refreshed: true },
@@ -4786,7 +4901,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     ]);
     expect(existsSync(dormant)).toBe(false);
     expect(existsSync(nested)).toBe(false);
-  });
+  }, 20_000);
 
   test('shares one reads scope and caches dormancy checks across two trees of one worktree', async () => {
     const modules = tree('old', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);

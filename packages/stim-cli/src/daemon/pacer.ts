@@ -44,7 +44,7 @@ export interface DiskPacer {
   recordPredictive(device: number, freeMb: number, targetFreeMb: number, admittedAt: number, checkedAt?: number): void;
   endPredictive(device?: number): void;
   status(): Omit<DiskPacerVolume, 'volume'>[];
-  targets(minFreeMb: number, tickMs: number): PacerTarget[];
+  targets(minFreeMb: number | ((device: number) => number), tickMs: number): PacerTarget[];
 }
 
 export function createDiskPacer(): DiskPacer {
@@ -118,14 +118,15 @@ export function createDiskPacer(): DiskPacer {
         ];
       });
     },
-    targets(minFreeMb: number, tickMs: number): PacerTarget[] {
-      if (minFreeMb <= 0) {
+    targets(minFreeMb: number | ((device: number) => number), tickMs: number): PacerTarget[] {
+      if (typeof minFreeMb === 'number' && minFreeMb <= 0) {
         for (const volume of volumes.values()) delete volume.predictive;
         return [];
       }
       const targets: PacerTarget[] = [];
       for (const [device, volume] of volumes) {
-        if (volume.level !== 'normal') {
+        const floorMb = typeof minFreeMb === 'function' ? minFreeMb(device) : minFreeMb;
+        if (floorMb <= 0 || volume.level !== 'normal') {
           delete volume.predictive;
           continue;
         }
@@ -136,7 +137,7 @@ export function createDiskPacer(): DiskPacer {
           continue;
         }
         const leadTimeMs = (volume.firstFreeMs ?? 0) + tickMs;
-        const freeMb = minFreeMb + rate * leadTimeMs;
+        const freeMb = floorMb + rate * leadTimeMs;
         if (sample.freeMb < freeMb) targets.push({ device, fillMbPerMs: rate, leadTimeMs, freeMb });
         else delete volume.predictive;
       }

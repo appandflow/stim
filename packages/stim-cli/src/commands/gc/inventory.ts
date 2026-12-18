@@ -86,6 +86,8 @@ export interface SimRuntimeRecord {
   sizeBytes: number | null;
   deletable: boolean;
   lastUsedAt: string | null;
+  /** Paths of the runtime disk image or bundle on disk, used to infer age when `lastUsedAt` is absent. */
+  imagePaths?: string[];
   /** A runtime `simctl list runtimes` shows that is not a registered image, so `simctl runtime delete` cannot name it. */
   unregistered?: true;
 }
@@ -106,6 +108,12 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
     if (!isJsonObject(value)) continue;
     const entry = value;
     if (entry.platformIdentifier !== IOS_SIMULATOR_PLATFORM) continue;
+    const imagePaths = [
+      text(entry.parentImagePath),
+      text(entry.path),
+      text(entry.runtimeBundlePath),
+      text(entry.mountPath),
+    ].filter((path): path is string => path !== null);
     runtimes.push({
       identifier: text(entry.identifier) ?? key,
       runtimeIdentifier: text(entry.runtimeIdentifier),
@@ -114,6 +122,7 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
       sizeBytes: typeof entry.sizeBytes === 'number' && Number.isFinite(entry.sizeBytes) ? entry.sizeBytes : null,
       deletable: entry.deletable === true,
       lastUsedAt: text(entry.lastUsedAt),
+      ...(imagePaths.length ? { imagePaths } : {}),
     });
   }
   return runtimes;
@@ -374,6 +383,38 @@ function simctl(args: string[], env: Record<string, string>, operation?: StimCon
     env,
     cwd: operation?.cwd,
   });
+}
+
+/** Fast Android-only inventory for system image sweeps without invoking `simctl` or sizing AVD directories. */
+export function collectAndroidInventory(config: Config | null, env: NodeJS.ProcessEnv = process.env): GcInventory {
+  const notices: string[] = [];
+  const imagesRoot = join(androidHome(env), 'system-images');
+  const installedByStim = readCreatedDevices().systemImages;
+  const images = listInstalledSystemImages(
+    (error) => notices.push(unreadableNotice('Android system images', error, env)),
+    env,
+    { includePartial: true },
+  ).map((image) => {
+    const directory = join(imagesRoot, `android-${image.api}`, image.tag, image.arch);
+    let canonical = directory;
+    try {
+      canonical = realpathSync(directory);
+    } catch {}
+    return { pkg: image.pkg, directory, stimInstalled: installedByStim.has(canonical) };
+  });
+  const avds = listAvdRecords(notices, env);
+  return {
+    ...buildInventory({
+      sims: [],
+      avds,
+      runtimes: [],
+      systemImages: images,
+      config,
+      deadProjects: [],
+      env,
+    }),
+    notices,
+  };
 }
 
 export async function collectInventory(

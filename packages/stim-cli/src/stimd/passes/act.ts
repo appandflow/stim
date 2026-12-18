@@ -74,6 +74,8 @@ import { forgetGitReads } from '../../workspace/git-reads.ts';
 import type { FirstFreeObserver } from '../../daemon/pacer.ts';
 
 import { deleteRuntimeAction, deleteUnavailableSimAction } from './runtimes.ts';
+import { deleteSystemImageAction } from './system-images.ts';
+import { buildOutputStalenessMs } from '../../policy/staleness.ts';
 
 export interface ActionOutcome {
   status: 'done' | 'kept' | 'failed';
@@ -552,10 +554,16 @@ async function deleteTempFoldersAction(action: MaintenanceAction, context: ActCo
 }
 
 function deleteDerivedDataAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  const dormantMs = dormantAfterMs(loadConfig(), context.operation?.env);
+  const pressureIdleDays =
+    action.level && dormantMs > 0
+      ? buildOutputStalenessMs(action.level === 3 ? 'critical' : 'high', context.settings.olderThanDays || 3) /
+        86_400_000
+      : null;
   return deleteDerivedData({
     now: Date.now(),
     olderThanDays: context.settings.olderThanDays,
-    pressureIdleDays: action.level ? dormantAfterMs(loadConfig(), context.operation?.env) / 86_400_000 : null,
+    pressureIdleDays,
     operation: context.operation,
   });
 }
@@ -687,6 +695,8 @@ export async function executeAction(action: MaintenanceAction, context: ActConte
       return enterDormantStage(action, context.operation, context.deletable, context.skipCompletedDormant);
     case 'would-delete-runtime':
       return deleteRuntimeAction(action, context.operation);
+    case 'would-delete-system-image':
+      return deleteSystemImageAction(action, context.operation);
     case 'would-delete-unavailable-sim':
       return deleteUnavailableSimAction(action, context.operation);
     case 'would-prune-project':

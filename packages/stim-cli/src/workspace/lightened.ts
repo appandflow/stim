@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { podLockHash, readLockHashes } from './lightened-pod-locks.ts';
 import type { StimContext } from '@stim-cli/core';
@@ -117,12 +127,23 @@ export async function restoreProblem(
 function writeRecord(key: string, update: (record: LightenedRecord) => LightenedRecord): void {
   withWorkspaceStateLock(key, () => {
     const file = workspaceLightenedFile(key);
-    mkdirSync(dirname(file), { recursive: true });
+    const dir = dirname(file);
+    mkdirSync(dir, { recursive: true });
+    let beforeDir: { atime: Date; mtime: Date } | null = null;
+    try {
+      const info = statSync(dir);
+      beforeDir = { atime: info.atime, mtime: info.mtime };
+    } catch {}
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync(tmp, `${JSON.stringify({ at: new Date().toISOString(), ...update(readRecord(key)) }, null, 2)}\n`, {
       mode: 0o600,
     });
     renameSync(tmp, file);
+    if (beforeDir) {
+      try {
+        utimesSync(dir, beforeDir.atime, beforeDir.mtime);
+      } catch {}
+    }
   });
 }
 
