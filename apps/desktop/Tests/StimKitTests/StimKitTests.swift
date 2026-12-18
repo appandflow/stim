@@ -1042,11 +1042,21 @@ import Testing
     #expect(outcome.kept.isEmpty)
   }
 
-  @Test func onlyActingGcJsonRunsHaveAnOutcome() {
+  @Test func onlyActingGcJsonRunsHaveAnOutcome() throws {
     #expect(GcOutcome.describes(["gc", "--json"]))
     #expect(GcOutcome.describes(GcItem.watchman.arguments))
+    #expect(GcOutcome.describes(GcItem.runtime(id: "R18").arguments))
+    #expect(GcOutcome.describes(GcItem.systemImage(package: "system-images;android-34;google_apis;arm64-v8a").arguments))
     #expect(!GcOutcome.describes(["gc", "--dry-run", "--json"]))
     #expect(!GcOutcome.describes(["gc"]))
+    let runtimeJson = """
+      {"mode":"delete","failures":0,"results":[
+        {"kind":"runtime","status":"done","label":"iOS 18.3.1 simulator runtime (R18)","id":"R18","bytes":8000000000}
+      ]}
+      """
+    let runtimeOutcome = try GcOutcome(json: Data(runtimeJson.utf8))
+    #expect(runtimeOutcome.freedBytes == 8_000_000_000)
+    #expect(runtimeOutcome.headline.contains("Deleted 1 runtime"))
   }
 }
 

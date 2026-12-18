@@ -718,6 +718,42 @@
                       "properties": {
                         "kind": {
                           "type": "string",
+                          "const": "runtime"
+                        },
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][\\w.-]{0,199}$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "system-image"
+                        },
+                        "package": {
+                          "type": "string",
+                          "pattern": "^system-images;android-\\d+;[\\w.-]{1,100};[\\w.-]{1,50}$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "package"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
                           "enum": [
                             "workspace-outputs",
                             "watchman",

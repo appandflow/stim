@@ -100,8 +100,12 @@ import Testing
       report.runtimes.map(\.title) == [
         "iOS 18.3.1", "Android 30 \u{00B7} google_apis", "iOS 27.0", "Android 36 \u{00B7} google_apis",
       ])
+    #expect(report.runtimes[0].deleteItem == .runtime(id: "R18"))
     #expect(report.runtimes[1].size == .size(Int64(3 * 1024)) && report.runtimes[1].unused)
+    #expect(report.runtimes[1].deleteItem == .systemImage(package: "system-images;android-30;google_apis;arm64-v8a"))
+    #expect(report.runtimes[2].deleteItem == nil)
     #expect(report.runtimes[3].size == .notMeasured)
+    #expect(report.runtimes[3].deleteItem == nil)
 
     let unmanaged: [String: Int64] = Dictionary(
       report.unmanaged.compactMap { location in location.size.bytes.map { (location.title, $0) } },

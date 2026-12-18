@@ -119,6 +119,7 @@ public struct GcOutcome: Hashable, Sendable {
       (["workspaceOutputs", "workspaceBuildOutputs"], { "Cleared build outputs of \(count($0, "workspace"))" }),
       (["workspaceDirectory", "orphanedWorkspaces"], { "Removed \(count($0, "workspace directory", "workspace directories"))" }),
       (["cache", "caches"], { "Cleaned \(count($0, "cache"))" }),
+      (["runtime"], { "Deleted \(count($0, "runtime"))" }),
       (["recording", "recordings"], { "Deleted the device recordings of \(count($0, "workspace"))" }),
       (["easSession", "orphanedEasSessions"], { "Stopped \(count($0, "EAS session"))" }),
       (["watchman", "gradleDaemon", "kotlinDaemon"], { "Stopped \(count($0, "helper process", "helper processes"))" }),

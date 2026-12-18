@@ -858,10 +858,15 @@ remove` in it, with what that frees: its `node_modules`, build outputs and
 - **Runtimes and System Images**: iOS simulator runtimes with the size simctl
   reports, and Android system images sized with `du` of the SDK's
   `system-images`, each with the number of devices that use it. Unused ones
-  come first and are marked. **Copy** copies the `xcrun simctl runtime delete`
-  or `sdkmanager --uninstall` command the CLI reports. `stim gc` itself runs the
-  runtime command for a runtime no simulator uses, at every level, and the
-  `sdkmanager` command for a system image no AVD uses, at critical only.
+  come first and are marked. Unused deletable runtimes and system images offer
+  a direct **Delete** button (behind confirmation, running
+  `desktop.gc.item.subscribe` with `{ kind: "runtime", id }` or
+  `{ kind: "system-image", package }`, which re-verifies zero devices use it
+  before running `xcrun simctl runtime delete` or `sdkmanager --uninstall`)
+  alongside **Copy** for the vendor command; in-use rows keep **Copy**.
+  `stim gc` itself runs the runtime command for a runtime no simulator uses,
+  at every level, and the `sdkmanager` command for a system image no AVD uses,
+  at critical only.
 - **Other tools**: Xcode DerivedData, Gradle caches and `~/Library/Caches`,
   measured with `du` for information, with **Reveal**. A Stim cache inside one
   of them is subtracted and counted under Stim instead.

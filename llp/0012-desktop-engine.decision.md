@@ -169,7 +169,16 @@ on its polls, every 15 seconds while a sweep runs or no report exists (backing
 off to 5 minutes after failures) and every 5 minutes otherwise, and asks for
 fresh only from its Refresh button and after an action that changes storage.
 Nothing deletes from this report: a gc pass and `deleteGarbageItem` read their
-candidates again before they act.
+candidates again before they act. Desktop's **Runtimes and System Images**
+section also deletes an unused iOS simulator runtime (`{kind: "runtime", id}`)
+or Android system image (`{kind: "system-image", package}`) directly through
+`desktop.gc.item.subscribe` after confirmation: `deleteGarbageItem` re-reads
+live simulators or AVDs and refuses (fails closed) if any simulator or AVD
+uses it, if listings are incomplete, or in a scoped `STIM_HOME` (LLP 0002),
+then runs `xcrun simctl runtime delete <id>` or `sdkmanager --uninstall <package>`
+with a 10 minute budget.
+
+Maintainer decision: "idk why it shows copy? Can we give option to delete instead", 2026-12-18, quoted on [#7509](https://github.com/appandflow/stim/issues/7509#issuecomment-7850352273).
 
 A sweep stim-server runs streams its parts as it reads them: the maintenance
 plan, the storage sections, then the device inventory. While it runs, the

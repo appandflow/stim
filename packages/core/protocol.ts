@@ -2766,6 +2766,16 @@ export interface Methods {
             id: string;
             part?: 'logs' | 'recordings' | 'agentActions';
           }
+        | {
+            kind: 'runtime';
+            /** @pattern ^[A-Za-z0-9][\w.-]{0,199}$ */
+            id: string;
+          }
+        | {
+            kind: 'system-image';
+            /** @pattern ^system-images;android-\d+;[\w.-]{1,100};[\w.-]{1,50}$ */
+            package: string;
+          }
         | { kind: 'workspace-outputs' | 'watchman' | 'gradle-daemons' };
     };
     result: SubscribeResult;

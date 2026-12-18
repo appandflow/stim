@@ -1758,6 +1758,12 @@
 [*] type GcItem = { @branch3 @@1 kind: "watchman";
 [*] type GcItem = { @branch4 @@0 } | {
 [*] type GcItem = { @branch4 @@1 kind: "gradle-daemons";
+[*] type GcItem = { @branch5 @@0 } | {
+[*] type GcItem = { @branch5 @@1 id: string;
+[*] type GcItem = { @branch5 @@1 kind: "runtime";
+[*] type GcItem = { @branch6 @@0 } | {
+[*] type GcItem = { @branch6 @@1 kind: "system-image";
+[*] type GcItem = { @branch6 @@1 package: string;
 [*] type GcPayload = GcRunPayload | GcRefusal;
 [*] type GcReadOptions = Pick<GcOptions, "pressure" | "measureBuildState">;
 [*] type GcReportPart = "plan" | "sections" | "inventory";
