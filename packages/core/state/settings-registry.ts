@@ -553,7 +553,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: 7,
     description:
-      "Days without activity before a source (main) checkout's node_modules and Pods are deleted, at any pressure level. No activity means no Stim command, source file write, git write or commit in the checkout or in any workspace in it, and no process or agent session working in it; a stim worktree warm copying from it counts as activity when the warmed app has a Stim workspace in the source. Linked worktrees follow idle.dormantDays and go first. Fractions of a day are allowed; 0 never",
+      "Days without activity before a source (main) checkout's node_modules and Pods are deleted, at any pressure level. No activity means no Stim command, source file write, git write or commit in the checkout or in any workspace in it, and no process or agent session working in it; a stim worktree warm copying from it counts as activity when the warmed app has a Stim workspace in the source. Linked worktrees follow idle.dormantDays and go first. At critical disk pressure the ladder can take large ones after 2 idle minutes. Fractions of a day are allowed; 0 never, at critical too",
   },
   {
     key: 'macos.product',
@@ -982,7 +982,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 20,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical. If earlier cleanup leaves it short, the ladder can delete large dependency trees in idle linked worktrees, never the main checkout. 0 turns the critical disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical. If earlier cleanup leaves it short, the ladder can delete large dependency trees in idle linked worktrees, then in idle main checkouts. 0 turns the critical disk level off',
   },
   {
     key: 'disk.criticalDependencyMinGb',
@@ -991,7 +991,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 1,
     env: 'STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB',
     description:
-      'Private size, in GiB, that an idle linked worktree node_modules or Pods tree must exceed for deletion by the critical disk-pressure ladder',
+      'Private size, in GiB, that an idle node_modules or Pods tree, in a linked worktree or a main checkout, must exceed for deletion by the critical disk-pressure ladder',
   },
   {
     key: 'maintenance.logMaxMb',

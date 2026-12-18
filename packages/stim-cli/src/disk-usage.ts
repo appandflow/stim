@@ -220,6 +220,18 @@ export async function freshDependencyPrivateBytes(path: string, signal?: AbortSi
   return freshMeasure(path, { cloneGroup: cloneGroup ?? undefined })?.privateBytes ?? null;
 }
 
+/**
+ * A dependency tree's cached private bytes only while its recorded clone-group stamp matches the current one, at any
+ * age under the one-day backstop, so a clone made from the tree since it was measured reads as unknown.
+ */
+export async function cloneCheckedPrivateBytes(path: string, signal?: AbortSignal): Promise<number | null> {
+  const measure = trustedMeasure(path);
+  const recorded = readDiskUsageCloneGroup(path);
+  if (!measure || recorded === null || Date.now() - Date.parse(measure.measuredAt) >= DEPENDENCY_BACKSTOP_MS)
+    return null;
+  return (await dependencyCloneGroup(path, signal)) === recorded ? (measure.privateBytes ?? null) : null;
+}
+
 function holdOn(claim: ClaimHandle): (child: ChildProcess) => void {
   return (child) => {
     if (child.pid === undefined) return;

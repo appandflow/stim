@@ -229,10 +229,10 @@ Each level includes the ones below it.
   volume loses its stale profiles and `incremental/` data (LLP 0005); then
   the toolchain versions no known project uses (rung 9, LLP 0003).
 - critical: shorter idle times, device recordings and archives, other tools'
-  caches (LLP 0003), then large dependency trees in idle linked worktrees.
+  caches (LLP 0003), then large dependency trees in idle linked worktrees,
+  then in idle main checkouts.
 
-High never takes `node_modules` or Pods. No rung takes the main checkout's
-dependencies or removes a whole worktree.
+High never takes `node_modules` or Pods. No rung removes a whole worktree.
 
 Maintainer decision: "make sure all things we can delete are actually deleted
 at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, and #7189
@@ -506,10 +506,9 @@ worktree identity, idle evidence at the tier's threshold, in-use protections
 and regenerability. Both the Git worktree root and every registered workspace
 inside it must be idle by the full evidence, including when warm recorded the
 root but only a nested app is registered. Merely reading files in an editor is
-not activity. High never takes dependencies, no rung takes the main checkout's
-dependencies or removes a whole worktree, and the ordinary dormant and
-worktree removal rules stay unchanged, including `idle.sourceDormantDays` for
-the main checkout. Rung 8 still holds only device recordings and archived
+not activity. High never takes dependencies, no rung removes a whole
+worktree, and the ordinary dormant and worktree removal rules stay unchanged,
+including `idle.sourceDormantDays` for the main checkout. Rung 8 still holds only device recordings and archived
 history.
 
 The rung runs last to avoid reinstalling dependencies if earlier cleanup is
@@ -578,6 +577,31 @@ yield yet.
 
 Chosen by the implementer of #6962, not the maintainer: the remaining rungs
 keep their numbers, and 5 and 7 are not reused.
+
+When both linked tiers leave a volume critical, rung 10 takes the same trees
+of source (main) checkouts, registered or discovered, as its last tier: idle
+for the pressure idle threshold and above `disk.criticalDependencyMinGb` by a
+private size whose recorded clone-group stamp still matches, one checkout at a
+time, the checkout with the largest tree first, while the volume stays
+critical. It selects and deletes through the `idle.sourceDormantDays` path
+(The main checkout goes last): the full idle evidence of the checkout and of
+every workspace in it, a `stim worktree warm` that copied from it within the
+threshold or is copying from it now, the same-path link check, and the warm
+claim held exclusively during deletion. `idle.sourceDormantDays` 0 turns this
+tier off, and `idle.dormantDays` 0 turns off the whole rung.
+`maintenance.cleanAutoDiscoveredDependencies` still keeps the trees of
+auto-found checkouts (LLP 0004). Its dependency inventory reads only main
+checkout trees whose cached private size already exceeds the minimum, after
+listing the worktrees and discovered checkouts as the linked tiers do.
+
+Chosen by the coordinator of #7458, not the maintainer, after the maintainer
+asked on 2026-12-17: "Also I wonder if we should clean regenerable stuff from
+the main checkouts on critital / long idle period like 7+ days". The long idle
+part was already in force through `idle.sourceDormantDays`. This tier brings
+back the 2026-11-12 decision quoted in The main checkout goes last. #6025 and
+#6962 had removed the rungs that took main checkout dependencies because their
+evidence walk over every checkout cost much and freed little; this tier reads
+only the trees whose cached size already qualifies, and runs last.
 
 ## One task runs every gc deletion
 
@@ -1370,9 +1394,11 @@ checkout's dependencies are deleted, `stim worktree warm` in a linked worktree
 says on stderr that the source has no installed dependencies to copy, and
 `stim status` shows the same, until they are installed again.
 
-A main checkout's `node_modules` and Pods go in one case only, after those of
-every linked worktree: no activity for `idle.sourceDormantDays` (default 7, 0
-for never), at any level.
+A main checkout's `node_modules` and Pods go only after those of every linked
+worktree: after no activity for `idle.sourceDormantDays` (default 7, 0 for
+never), at any level, or, for a tree above `disk.criticalDependencyMinGb`, at
+critical after the pressure idle threshold (Only critical takes linked
+worktree dependencies).
 
 Activity is the newest of a Stim command, a source file write, a git index,
 HEAD or reflog write and the last commit, in the checkout and in every Stim
@@ -1411,8 +1437,9 @@ worktree are created from, ideally it will also be clear that when a main
 checkout is cleaned it should be rebuilt first", 2026-11-12.
 
 Maintainer decision: "I think we should consider deleting main checkout deps
-and pods on critical", 2026-11-12. Superseded by #6025 and #6962: no rung
-takes the main checkout's dependencies (Only critical takes linked worktree dependencies).
+and pods on critical", 2026-11-12. #6025 and #6962 superseded it; #7458
+brings it back as rung 10's last tier (Only critical takes linked worktree
+dependencies).
 
 Maintainer decision: "I think a main checkout could also be considered idle but
 with maybe like 7 d", 2026-11-12. Maintainer decision: "I meant deps yes",
@@ -1484,11 +1511,18 @@ sibling clone is removed or reinstalled. Each of those changes a member's
 signature or existence, so an unchanged stamp means nothing Stim can relate
 changed. Removals and reinstalls make a cached private size read too small,
 which under-reports what deleting frees and deletes nothing wrongly. The only
-case that reads too large is the source checkout right after a warm clones
-from it; the ordinary dormant stage uses that private size for up to 6 hours.
-Rung 10 also requires private bytes for eligibility and counts the volume's
-gain after deletion. The day bounds clones made outside Stim that no member
-records.
+case that reads too large is the source checkout right after `stim worktree
+add` or a warm clones from it. The ordinary dormant stage uses that private
+size for up to 6 hours, which mattered little while a main checkout needed 7
+idle days. Rung 10's main checkout tier acts after 2 idle minutes, when such a
+clone is likely, so it uses a private size only while the recorded stamp still
+matches, whatever the measurement's age. A sibling removed since the
+measurement, including by rung 10's linked tiers in the same pass, also
+changes the stamp, so that tree waits until the daemon walks it again once the
+measurement is 6 hours old. Its size then reads too small, not too large, but
+the stamp cannot tell a removal from a clone, so the tier keeps it. Rung 10
+also requires private bytes for eligibility and counts the volume's gain after
+deletion. The day bounds clones made outside Stim that no member records.
 
 Maintainer decision: "can we avoid remesuring when we know smt didnt change
 tho?", 2026-11-25 (#6378).

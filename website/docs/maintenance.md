@@ -107,10 +107,12 @@ remove an idle linked worktree's `node_modules` or `ios/Pods`, taking dormant
 worktrees first and then worktrees idle for 2 minutes. The tree needs a safe
 dependency mark, which the rung refreshes when it runs, and a measured private size above `disk.criticalDependencyMinGb`
 (1 GiB). It takes the largest first in each tier and stops once no volume is
-critical. High pressure never runs this rung, and it never takes the main
-checkout's dependencies. Freed bytes reflect the volume's gain. Clones of the
+critical. If the volume is still critical after that, it takes the same
+large trees from main checkouts idle for 2 minutes, unless
+`idle.sourceDormantDays` is `0`. High pressure never runs this rung. Freed
+bytes reflect the volume's gain. Clones of the
 main checkout stay when their private size is at or below the cutoff. Setting
-`idle.dormantDays` to `0` turns off rung 10 entirely (both tiers, including
+`idle.dormantDays` to `0` turns off rung 10 entirely (every tier, including
 `stim gc --pressure critical`).
 
 **Never touched:**

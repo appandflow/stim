@@ -283,11 +283,12 @@ DISK PRESSURE
   Disk and memory pressure are the stim-daemon's: one level per tick and one
   ladder (stim guide lifecycle budget), not maintenance levels. The ladder
   reuses maintenance's removal code for parked devices, the Swift compilation
-  cache and Gradle daemons and versions. No rung deletes a whole worktree or
-  a main checkout's dependencies. Rung 9 removes unused toolchains at high
-  and cleans other tools' caches, Xcode's CompilationCache.noindex included,
-  at critical, only while the earlier rungs left the disk short. Rung 10 can then delete large dependency
-  trees of idle linked worktrees (\`stim guide cleanup gc\`); the rest of
+  cache and Gradle daemons and versions. No rung deletes a whole worktree.
+  Rung 9 removes unused toolchains at high and cleans other tools' caches,
+  Xcode's CompilationCache.noindex included, at critical, only while the
+  earlier rungs left the disk short. Rung 10 can then delete large dependency
+  trees of idle linked worktrees, then of idle main checkouts
+  (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
 
@@ -619,7 +620,8 @@ After updating Stim Host, unregister and register the helper again.`,
             every unpinned Gradle version,
             every device recording not being written, archived logs,
             recordings and agent actions, other tools' caches, and large
-            dependency trees in idle linked worktrees
+            dependency trees in idle linked worktrees, then main
+            checkouts
   Never: anything building, driven, leased, hosted or pinned by
   maintenance.keep; source, tracked or unignored files; uncommitted or
   unpushed work; user-created simulators or emulators; what Stim only reports.
@@ -748,13 +750,14 @@ After updating Stim Host, unregister and register the helper again.`,
   projects, React Native's spm-artifacts and
   ~/Library/Caches/sentry-react-native, which app builds link into
     rung 9, reported only, with the command, never deleted.
-  Idle linked worktrees' node_modules and ios/Pods
-    rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)
-    first, then idle 2 minutes, largest private size first in each tier.
-    Kept: main checkout, in use, idle under 2 minutes, no safe dependency mark after the rung refreshed it,
+  Idle node_modules and ios/Pods
+    rung 10, C only, on a still-critical volume: linked worktrees dormant
+    (idle.dormantDays) first, then idle 2 minutes, then main checkouts idle
+    2 minutes (not with idle.sourceDormantDays 0), largest private size first
+    in each tier. Kept: in use, idle under 2 minutes, no safe dependency mark after the rung refreshed it,
     or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
-    Setting idle.dormantDays to 0 turns off rung 10 entirely (both tiers,
+    Setting idle.dormantDays to 0 turns off rung 10 entirely (every tier,
     including stim gc --pressure critical).
 
   At idle.dormantDays the dormant reduction and stage are the same work: a workspace
