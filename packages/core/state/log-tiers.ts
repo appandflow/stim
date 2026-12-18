@@ -16,7 +16,10 @@ const SHORT_TERM_EVENTS = new Map<string, TierRule>([
   [
     'pressure_action',
     (record) =>
-      record.outcome === 'failed' || (typeof record.bytes === 'number' && record.bytes > 0) ? 'long' : 'short',
+      !(typeof record.bytes === 'number' && record.bytes > 0) &&
+      (record.outcome === 'would' || (record.outcome === 'done' && record.kind === 'delete-build-outputs'))
+        ? 'short'
+        : 'long',
   ],
 ]);
 

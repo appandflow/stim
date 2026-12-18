@@ -575,19 +575,20 @@ file beside it. `core/state/log-tiers.ts` routes every record by its event. An
 event not in its table goes to the long-term file, so a new event is long-term
 unless it is added there. The long-term files hold what happened and why, sized
 to keep weeks: `daemon/daemon.ndjson` keeps starts, exits, warnings, errors,
-each ladder rung's `daemon_step` and every `pressure_action` that freed bytes or
-failed; `logs/debug/cli.ndjson` keeps runs and requests to other machines. The
+each ladder rung's `daemon_step` and every `pressure_action` that acted; `logs/debug/cli.ndjson` keeps runs and requests to other machines. The
 short-term files, `daemon-recent.ndjson` and `cli-recent.ndjson`, hold
 per-event debugging and keep hours to days: ticks, step timings, engine
-pin and drain records, `pressure_action` records that freed nothing, and child
-processes. Each file rotates at 8 MiB and keeps one older generation.
+pin and drain records, build-output deletions that freed nothing, report-mode
+previews that measured nothing, and child processes. Other actions that report
+0 bytes, such as stopping Gradle, Kotlin or watchman daemons or a dormant stage
+that archived logs, did act, so they stay long-term. Each file rotates at 8 MiB and keeps one older generation.
 
 Records with no debugging value are not written at all. A child that ended
 in under a second with success writes nothing; a failed or slow one writes
 its `exec` record. An async child still running after 1 s writes `exec.start`
 then, and a synchronous child whose budget is 60 s or more, or unbounded,
 writes it before it runs (no timer fires during a synchronous call), so a child
-that outlives its caller's deadline is still named (#3087). A `pressure_action` that freed nothing is not
+that outlives its caller's deadline is still named (#3087). A short-term `pressure_action` is not
 written again for the same target until its message changes apart from its
 numbers, or until the target frees something.
 
