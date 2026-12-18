@@ -83,6 +83,33 @@ test('sensitive writes mask returned values and refuse committed literals', asyn
   expect(existsSync(join(project, '.stim.json'))).toBe(false);
 });
 
+test('each effective change appends one settings log record with its source, and secrets stay out', async () => {
+  const home = join(directory, 'home');
+  const stim = client(home);
+  await stim.setSetting('concurrency.maxBuilds', '2', { source: 'desktop' });
+  await stim.setSetting('concurrency.maxBuilds', '2');
+  await stim.unsetSetting('concurrency.maxBuilds');
+  await stim.setSetting('android.keystorePassword', 'hunter2-secret', { scope: 'workspace' });
+  const text = readFileSync(join(home, 'logs', 'settings.ndjson'), 'utf8');
+  expect(text).not.toContain('hunter2-secret');
+  const records = text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(records).toMatchObject([
+    { event: 'setting_changed', key: 'concurrency.maxBuilds', scope: 'machine', new: 2, source: 'desktop' },
+    { event: 'setting_changed', key: 'concurrency.maxBuilds', scope: 'machine', old: 2, source: 'cli' },
+    {
+      event: 'setting_changed',
+      key: 'android.keystorePassword',
+      scope: 'workspace',
+      target: project,
+      new: '[redacted]',
+    },
+  ]);
+  expect(records[1]).not.toHaveProperty('new');
+});
+
 test('a settings admission keeps its resolved project when registered monorepo apps change', async () => {
   getExecutor().runFile('git', ['init'], { cwd: project, timeoutMs: 5000 });
   const first = join(project, 'first');

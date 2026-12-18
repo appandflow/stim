@@ -17,6 +17,7 @@ import {
 import {
   coerceSettingText,
   setSettingValueAt,
+  settingValueAt,
   isJsonObject,
   isSensitiveReference,
   SETTING_SCOPES,
@@ -29,6 +30,7 @@ import {
 } from '@stim-cli/core/state';
 import { stimDesktopInstalledAsync } from '../devices/stim-desktop.ts';
 import { deleteTurnedOffRecordings, recordingLayers } from './recordings.ts';
+import { recordSettingChange, withSettingSource } from './settings-log.ts';
 
 export function requireSetting(key: string): SettingDefinition {
   // compat C35 permanent
@@ -130,6 +132,7 @@ function writeCommitted(file: string, key: string, value: unknown, signal?: Abor
         `Repair ${file}, then run the command again.`,
       );
     }
+    const before = settingValueAt(parsed, key);
     if (!setSettingValueAt(parsed, key, value)) return false;
     const indent = /\n([ \t]+)"/.exec(text)?.[1] ?? 2;
     const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
@@ -142,6 +145,7 @@ function writeCommitted(file: string, key: string, value: unknown, signal?: Abor
       } catch {}
       throw error;
     }
+    recordSettingChange({ key, scope: 'committed', target: file, before, after: value });
     return true;
   }, signal);
 }
@@ -170,12 +174,14 @@ export async function mutateSetting(
     note = () => {},
     signal,
     beforeWrite,
+    source: requestedBy,
   }: {
     cwd: string;
     env: NodeJS.ProcessEnv;
     note?: (line: string) => void;
     signal?: AbortSignal;
     beforeWrite?: (workspace: string | null) => void;
+    source?: string;
   },
 ): Promise<SettingWriteResult> {
   signal?.throwIfAborted();
@@ -212,7 +218,9 @@ export async function mutateSetting(
   beforeWrite?.(context.projectPath);
   const apply = async (): Promise<SettingWriteResult> => {
     const recording = setting.key === 'recording.enabled' ? recordingLayers() : null;
-    const changed = await writeSetting(context, setting, scope, value, signal, key);
+    const changed = await withSettingSource(requestedBy ?? (env.STIM_DESKTOP_APP ? 'desktop' : 'cli'), () =>
+      writeSetting(context, setting, scope, value, signal, key),
+    );
     const updated = await readSettingsContext(cwd, env, undefined, undefined, context.projectPath);
     const recordingsDeleted = recording ? await deleteTurnedOffRecordings(recording) : undefined;
     let entry = settingEntry({ ...updated, desktopInstalled: () => false }, setting);

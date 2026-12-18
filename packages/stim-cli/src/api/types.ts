@@ -311,6 +311,8 @@ export interface StimSettingWriteOptions extends StimReadOptions {
   scope?: SettingScope;
   /** Runs once with the resolved workspace before mutation; throwing refuses the write. */
   beforeWrite?: (workspace: string | null) => void;
+  /** @internal For stim-server: who asked for the write, as the settings log records it. */
+  source?: string;
 }
 
 export type StimStats = StatsReport;
