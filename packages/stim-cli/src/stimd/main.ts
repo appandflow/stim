@@ -1,4 +1,5 @@
 import { packagedHistoryHelper, startHistoryFeed } from '../fsevents-helper.ts';
+import { isDiskFull, reportDiskFull } from '../disk-full.ts';
 import { validGcItem } from '../commands/gc/item.ts';
 import { pendingItemTrash } from '../workspace/item-trash.ts';
 import { runDirRemoved } from './run-dir.ts';
@@ -963,8 +964,19 @@ async function runStimdInner(
   const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
   const daemonRunId = currentRunId();
   const inDaemonContext = AsyncLocalStorage.snapshot();
-  const log = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) =>
+  const writeLog = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) =>
     writer.write({ src: 'stimd', level, event, msg, ...fields });
+  const log = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) => {
+    const written = writeLog(level, event, msg, fields);
+    const full = !written && isDiskFull(writer.lastError);
+    if (event !== 'disk_full' && (full || isDiskFull(msg)))
+      reportDiskFull(
+        full ? 'appending to daemon.ndjson' : event,
+        full ? daemonNdjsonFile() : (/'(\/[^']+)'/.exec(msg)?.[1] ?? getConfigDir()),
+        (text, extra) => writeLog('warn', 'disk_full', text, extra),
+      );
+    return written;
+  };
   toolchainErrors.forEach((message) => log('warn', 'toolchain_discovery_failed', message));
   setReportChildLog(log);
   const path = stimdSocket();
