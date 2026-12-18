@@ -580,7 +580,8 @@ After updating Stim Host, unregister and register the helper again.`,
   unmeasured. An acting \`stim gc\` never reads the cache: it reads every
   candidate fresh before it deletes. The CLI cannot pick one item to delete. Single
   items (one cache, the build outputs of idle workspaces, one archive or one
-  part of it, watchman, Gradle daemons) are deleted from Stim Desktop, which
+  part of it, watchman, Gradle daemons, or an unused simulator runtime or
+  Android system image) are deleted from Stim Desktop, which
   asks stim-server for them (desktop.gc.item.subscribe on its Unix-socket
   connection); the library API has deleteGarbageItem({ item }) (\`guide api\`).
   Items queue separately after pressure, before the lane.

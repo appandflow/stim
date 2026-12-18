@@ -28,9 +28,15 @@ struct MachineView: View {
   @State private var selection: Set<FreeAction>?
   @State private var confirming: (commands: [StimCommand], items: [String])?
   @State private var removing: WorkspaceStorage?
+  @State private var deletingRuntime: RuntimeStorage?
+  @State private var deletingRuntimeID: String?
+  @State private var runtimeDeleteError: String?
   @State private var expanded: Set<String> = []
   @State private var width: CGFloat = 1000
   @State private var reportCache = StorageReportCache()
+  #if DEBUG
+    var fixtureStorageSections: StorageReport? = nil
+  #endif
 
   private static let sizeWidth: CGFloat = 84
   private var compact: Bool { width < 860 }
@@ -48,6 +54,27 @@ struct MachineView: View {
   }
 
   var body: some View {
+    #if DEBUG
+      if let fixtureReport = fixtureStorageSections {
+        VStack(alignment: .leading, spacing: Space.xxl) {
+          devices(fixtureReport)
+          runtimes(fixtureReport)
+        }
+        .padding(Space.xl)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          width = $0
+        }
+      } else {
+        mainBody
+      }
+    #else
+      mainBody
+    #endif
+  }
+
+  @ViewBuilder private var mainBody: some View {
     let report = reportCache.value(
       for: StorageReportInputs(
         environments: status.payload?.environments ?? [],
@@ -180,6 +207,20 @@ struct MachineView: View {
     } message: { workspace in
       Text(
         "Stim reclaims its build outputs, owned devices and Metro port, then removes a linked worktree's checkout\(workspace.branch.map { " of \($0)" } ?? ""); a source checkout keeps its tree. It refuses when the worktree has uncommitted or unpushed work.\n\nCommand: stim worktree remove"
+      )
+    }
+    .confirmationDialog(
+      deletingRuntime.map { "Delete \($0.title)?" } ?? "Delete runtime?",
+      isPresented: Binding(get: { deletingRuntime != nil }, set: { if !$0 { deletingRuntime = nil } }),
+      titleVisibility: .visible, presenting: deletingRuntime
+    ) { runtime in
+      Button("Delete", role: .destructive) { deleteRuntime(runtime) }
+    } message: { runtime in
+      let noun = runtime.kind == .iosRuntime ? "iOS simulator runtime" : "Android system image"
+      let sizeNote = runtime.size.bytes.map { $0 > 0 ? " (\(Format.fileSize($0)))" : "" } ?? ""
+      let commandNote = runtime.command.map { "\n\nCommand: \($0)" } ?? ""
+      Text(
+        "Stim checks again that no simulator or AVD uses this \(noun)\(sizeNote), then removes it. You can re-download it later if needed.\(commandNote)"
       )
     }
   }
@@ -945,11 +986,13 @@ struct MachineView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .help(device.directory.map { abbreviatingHome($0) } ?? device.id)
-      owner(entry).frame(width: compact ? 150 : 200, alignment: .leading)
+      owner(entry).frame(width: compact ? 150 : 220, alignment: .leading)
       if !compact {
         Text(entry.lastUsed.map(lastUsed) ?? "\u{2014}")
           .foregroundStyle(Palette.tertiary)
+          .lineLimit(1)
           .frame(width: 90, alignment: .trailing)
+          .layoutPriority(1)
           .help(entry.lastUsed == nil ? "Never booted, or its last use is not recorded" : "Last used")
       }
       size(entry.size, reason: sizeReason(entry))
@@ -972,22 +1015,23 @@ struct MachineView: View {
     switch device.owner {
     case .workspace:
       let name = device.project.map { status.names(ofPath: $0).title } ?? "a workspace"
-      Pill(tone: .brand) {
-        Text("Stim \u{00B7} \(name)" + (device.slot.map { $0 == "default" ? "" : " (\($0))" } ?? ""))
-          .lineLimit(1).truncationMode(.middle)
+      let badge = "Stim \u{00B7} \(name)" + (device.slot.map { $0 == "default" ? "" : " (\($0))" } ?? "")
+      let pathNote = device.project.map { "\n\(abbreviatingHome($0))" } ?? ""
+      Pill(tone: .brand, truncates: true) {
+        Text(badge).lineLimit(1).truncationMode(.middle)
       }
-      .help(device.project.map { abbreviatingHome($0) } ?? "")
+      .help("\(badge)\(pathNote)")
     case .parked:
-      Pill(tone: .brand) { Text("Stim \u{00B7} parked") }
+      Pill(tone: .brand, truncates: true) { Text("Stim \u{00B7} parked").lineLimit(1) }
         .help("Kept for reuse by the next workspace; stim gc deletes it")
     case .orphaned:
-      Pill(tone: .warning) { Text("Stim \u{00B7} no workspace") }
+      Pill(tone: .warning, truncates: true) { Text("Stim \u{00B7} no workspace").lineLimit(1) }
         .help("This Stim home created it and no workspace uses it; stim gc deletes it")
     case .otherStimHome:
-      Pill(tone: .neutral) { Text("Another Stim home") }
+      Pill(tone: .neutral, truncates: true) { Text("Another Stim home").lineLimit(1) }
         .help("A stim- device this Stim home has no record of creating. Stim lists it and never acts on it.")
     case .user:
-      Pill(tone: .neutral) { Text("Yours") }
+      Pill(tone: .neutral, truncates: true) { Text("Yours").lineLimit(1) }
         .help("Not created by Stim. Stim never changes it; manage it in Xcode or Android Studio.")
     }
   }
@@ -1011,9 +1055,20 @@ struct MachineView: View {
         }
       }
     } content: { shown in
-      Text("Stim never deletes these. Copy the vendor command to remove one no device uses.")
+      Text("Delete an unused runtime or system image directly, or copy the vendor command to run it yourself.")
         .font(.stim(.footnote))
         .foregroundStyle(Palette.tertiary)
+      if let error = runtimeDeleteError {
+        HStack(spacing: Space.sm) {
+          Label(error, systemImage: "exclamationmark.triangle")
+            .font(.stim(.footnote))
+            .foregroundStyle(Palette.warning)
+            .textSelection(.enabled)
+          Spacer()
+          Button("Dismiss") { runtimeDeleteError = nil }
+            .buttonStyle(.stim(.plain))
+        }
+      }
       if !report.hasInventory {
         inventoryMissing("runtime and system image")
       } else if report.runtimes.isEmpty {
@@ -1033,8 +1088,10 @@ struct MachineView: View {
   }
 
   private func runtimeRow(_ runtime: RuntimeStorage) -> some View {
-    HStack(spacing: Space.lg) {
-      Image(systemName: runtime.id.hasPrefix("system-images;") ? "square.stack.3d.up" : "cpu")
+    let machineBusy = actions.active(for: ActionCenter.machineKey) != nil
+    let deletingThis = deletingRuntimeID == runtime.id
+    return HStack(spacing: Space.lg) {
+      Image(systemName: runtime.kind == .androidSystemImage ? "square.stack.3d.up" : "cpu")
         .foregroundStyle(runtime.unused ? Palette.warning : Palette.tertiary)
         .frame(width: 16)
         .accessibilityHidden(true)
@@ -1049,17 +1106,62 @@ struct MachineView: View {
         Text(runtime.deviceCount == 1 ? "1 device" : "\(runtime.deviceCount) devices").foregroundStyle(Palette.secondary)
       }
       size(runtime.size, reason: runtime.size == .notMeasured ? "simctl does not report its size" : nil)
-      Group {
-        if let command = runtime.command {
-          CopyButton(command, variant: runtime.unused ? .primary : .secondary, help: "Copies: \(command)")
+      HStack(spacing: Space.sm) {
+        if runtime.deleteItem != nil {
+          if let command = runtime.command {
+            CopyButton(
+              command, variant: .secondary, showsTitle: false, help: "Copies: \(command)",
+              accessibilityLabel: "Copy delete command for \(runtime.title)")
+          }
+          if deletingThis {
+            Button {
+            } label: {
+              HStack(spacing: Space.xs) {
+                ProgressView().controlSize(.mini)
+                Text("Deleting")
+              }
+            }
+            .buttonStyle(.stim(.secondary))
+            .disabled(true)
+          } else {
+            Button("Delete") { deletingRuntime = runtime }
+              .buttonStyle(.stim(.destructive))
+              .disabled(machineBusy || deletingRuntimeID != nil)
+              .help(runtime.command.map { "Delete unused runtime (\($0))" } ?? "Delete unused runtime")
+          }
+        } else if let command = runtime.command {
+          CopyButton(command, variant: .secondary, help: "Copies: \(command)")
         } else {
           Text("\u{2014}").foregroundStyle(Palette.tertiary).help("simctl reports no delete command for it")
         }
       }
-      .frame(width: 80, alignment: .trailing)
+      .frame(width: 124, alignment: .trailing)
     }
     .padding(.horizontal, Space.xl)
     .padding(.vertical, Space.md)
+  }
+
+  private func deleteRuntime(_ runtime: RuntimeStorage) {
+    guard let item = runtime.deleteItem else { return }
+    runtimeDeleteError = nil
+    deletingRuntimeID = runtime.id
+    let started = actions.run(
+      "Delete \(runtime.title)",
+      steps: [item.command(cwd: NSHomeDirectory())],
+      key: ActionCenter.machineKey,
+      present: false
+    ) { [deletingRuntimeID = $deletingRuntimeID, runtimeDeleteError = $runtimeDeleteError, storage, gc, weak actions] run in
+      deletingRuntimeID.wrappedValue = nil
+      if run.exitStatus == 0 && !run.needsAttention {
+        runtimeDeleteError.wrappedValue = nil
+        storage.refresh(force: true)
+        gc.refresh()
+      } else {
+        runtimeDeleteError.wrappedValue = run.summary ?? "Could not delete \(runtime.title)."
+        actions?.presented = run
+      }
+    }
+    if started == nil { deletingRuntimeID = nil }
   }
 
   // MARK: Other tools

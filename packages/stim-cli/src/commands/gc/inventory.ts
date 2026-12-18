@@ -319,7 +319,7 @@ function unreadableNotice(what: string, error: unknown, env: NodeJS.ProcessEnv):
   return `${notice}. macOS privacy protection blocked the read; allow ${app} under System Settings > Privacy & Security > Files and Folders (Removable Volumes for an external disk) or Full Disk Access`;
 }
 
-function listAvdRecords(notices: string[], env: NodeJS.ProcessEnv): AvdRecord[] {
+export function listAvdRecords(notices: string[], env: NodeJS.ProcessEnv): AvdRecord[] {
   const records = new Map<string, AvdRecord>();
   for (const root of avdStorageRoots(env)) {
     let names: string[];

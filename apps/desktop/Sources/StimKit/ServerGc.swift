@@ -129,6 +129,8 @@ public enum GcItem: Hashable, Sendable {
   case archive(id: String, part: RetainedKind?)
   case watchman
   case gradleDaemons
+  case runtime(id: String)
+  case systemImage(package: String)
 
   public var arguments: [String] {
     let tail: [String]
@@ -138,6 +140,8 @@ public enum GcItem: Hashable, Sendable {
     case .archive(let id, let part): tail = ["archive", id] + (part.map { [$0.rawValue] } ?? [])
     case .watchman: tail = ["watchman"]
     case .gradleDaemons: tail = ["gradle-daemons"]
+    case .runtime(let id): tail = ["runtime", id]
+    case .systemImage(let pkg): tail = ["system-image", pkg]
     }
     return ["gc", "--json", "--item"] + tail
   }
@@ -156,6 +160,8 @@ public enum GcItem: Hashable, Sendable {
       self = .archive(id: rest[0], part: part)
     case ("watchman", 0): self = .watchman
     case ("gradle-daemons", 0): self = .gradleDaemons
+    case ("runtime", 1) where !rest[0].isEmpty: self = .runtime(id: rest[0])
+    case ("system-image", 1) where !rest[0].isEmpty: self = .systemImage(package: rest[0])
     default: return nil
     }
   }
@@ -170,6 +176,8 @@ public enum GcItem: Hashable, Sendable {
       return .object(item)
     case .watchman: return .object(["kind": .string("watchman")])
     case .gradleDaemons: return .object(["kind": .string("gradle-daemons")])
+    case .runtime(let id): return .object(["kind": .string("runtime"), "id": .string(id)])
+    case .systemImage(let pkg): return .object(["kind": .string("system-image"), "package": .string(pkg)])
     }
   }
 }

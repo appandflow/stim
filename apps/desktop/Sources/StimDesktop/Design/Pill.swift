@@ -12,6 +12,7 @@ struct Pill<Content: View>: View {
   var tone: Tone = .neutral
   var size: Size = .regular
   var outlined = false
+  var truncates = false
   @Environment(\.colorSchemeContrast) private var contrast
   @ViewBuilder var content: Content
 
@@ -24,7 +25,7 @@ struct Pill<Content: View>: View {
       .padding(.vertical, size == .small ? Space.xxs : Space.xs)
       .background(shape.fill(fill))
       .overlay(shape.strokeBorder(outlined ? Palette.border : .clear))
-      .fixedSize()
+      .fixedSize(horizontal: !truncates, vertical: true)
   }
 
   private var shape: RoundedRectangle {

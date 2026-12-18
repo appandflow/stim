@@ -37,7 +37,7 @@ import {
 import { recordDoctorCheck } from '../guide-status.ts';
 import { executeGc, readGcReport, saveGcReportCache, sweepGcReport } from '../commands/gc.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
-import { validGcItem } from '../commands/gc/item.ts';
+import { gcItemTimeoutMs, validGcItem } from '../commands/gc/item.ts';
 import { addWorktreeTarget, removeWorktreeTarget, warmWorktreeTarget } from '../commands/worktree.ts';
 import { runReport, trackReportResource } from '../report-runtime.ts';
 import { readWorkspaceLogs, followWorkspaceLogs } from '../engine/logs.ts';
@@ -475,18 +475,21 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
             code: 'STIM_BAD_ARG',
             message: 'item names no cleanup item.',
             remedy:
-              'Pass a cache dir, workspace-outputs, an archive id with an optional part, watchman or gradle-daemons.',
+              'Pass a cache dir, workspace-outputs, an archive id with an optional part, watchman, gradle-daemons, a runtime id or a system-image package.',
           }),
         );
       const operation = beginReport('deleteGarbageItem', signal);
       return lifecycle(operation, (context) =>
-        runReport(context, (bounded) =>
-          withAmbientContext({ ...bounded }, () =>
-            runGcThroughStimd({ item, client: 'desktop' }, bounded).then((result) => {
-              if (result.refusal) throw new StimError(result.refusal);
-              return { results: result.results, exitCode: result.failures ? (1 as const) : (0 as const) };
-            }),
-          ),
+        runReport(
+          context,
+          (bounded) =>
+            withAmbientContext({ ...bounded }, () =>
+              runGcThroughStimd({ item, client: 'desktop' }, bounded).then((result) => {
+                if (result.refusal) throw new StimError(result.refusal);
+                return { results: result.results, exitCode: result.failures ? (1 as const) : (0 as const) };
+              }),
+            ),
+          gcItemTimeoutMs(item),
         ),
       );
     },

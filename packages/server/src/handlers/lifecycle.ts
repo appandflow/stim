@@ -1062,6 +1062,19 @@ function gcItemOf(value: unknown): StimGcItem | null {
             ...(archivePart(value.part) ? { part: archivePart(value.part) } : {}),
           }
         : null;
+    case 'runtime':
+      return only('id') &&
+        typeof value.id === 'string' &&
+        value.id !== 'all' &&
+        /^[A-Za-z0-9][\w.-]{0,199}$/.test(value.id)
+        ? { kind: 'runtime', id: value.id }
+        : null;
+    case 'system-image':
+      return only('package') &&
+        typeof value.package === 'string' &&
+        /^system-images;android-\d+;[\w.-]{1,100};[\w.-]{1,50}$/.test(value.package)
+        ? { kind: 'system-image', package: value.package }
+        : null;
     case 'workspace-outputs':
     case 'watchman':
     case 'gradle-daemons':
@@ -1083,10 +1096,14 @@ export function subscribeGcItem(ctx: ConnectionContext, id: RequestId, params: u
     return ctx.error(
       id,
       'bad-request',
-      'GC item requires an absolute cwd and an item: a cache dir, workspace-outputs, an archive id with an optional part, watchman or gradle-daemons.',
+      'GC item requires an absolute cwd and an item: a cache dir, workspace-outputs, an archive id with an optional part, watchman, gradle-daemons, a runtime id or a system-image package.',
     );
+  const limits =
+    item.kind === 'runtime' || item.kind === 'system-image'
+      ? { ...ctx.actionLimits, timeoutMs: ctx.options.actionLimits?.timeoutMs ?? 10 * 60_000 }
+      : ctx.actionLimits;
   subscribeLifecycle(ctx, id, params.cwd, owner, 'gc', (cwd, _admit, onProgress) =>
-    gcItemAction(cwd, ctx.options.env, ctx.actionLimits, item, onProgress),
+    gcItemAction(cwd, ctx.options.env, limits, item, onProgress),
   );
 }
 
