@@ -2690,6 +2690,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   the command that brings back what it removed. A kept target is not logged each tick; the
   daemon snapshot and \`stim gc --dry-run\` list it with its reason. daemon.mode report logs each
   action it would take and acts on nothing; daemon.mode off runs no rung.
+  Each pass also writes a pressure_pass record: per volume, the free bytes
+  the ladder measured first and last and freeDeltaBytes, the volume's net
+  change, which other writers move too, so it can be negative. bytes counts
+  clones in full and rebuilt outputs again on each pass.
   \`stim gc --dry-run\` shows what a run would do now, with
   sizes; \`stim gc\` runs the ladder at the measured level,
   \`stim gc --pressure high\` at high whatever the level,

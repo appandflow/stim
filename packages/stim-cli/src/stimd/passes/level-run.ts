@@ -9,6 +9,7 @@ import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../../workspace/config.ts';
 import { measureDisk, measureMemory } from '../../daemon/measure.ts';
 import { classifyPressure, diskThresholds } from '../../daemon/pressure.ts';
+import type { FreeDiskChange } from '../../daemon/free-disk.ts';
 import { previewIdleStage, runDormantReduction, runForcedLadder } from '../../daemon/passes.ts';
 import { discoveredKeepReason, dormantAfterMs } from '../../daemon/stages.ts';
 import { PRESSURE_IDLE_MS } from '../../daemon/idle.ts';
@@ -69,6 +70,8 @@ export interface LevelRun {
   cachePaths: string[];
   /** @internal Carries no compatibility: the folders and files of every cache the run discovered, did not measure, and sweeps by entry. */
   sweptCachePaths: string[];
+  /** On an acting `stim gc` pass, each volume's free disk before and after it. */
+  freeDisk?: FreeDiskChange[];
 }
 
 /** Measures disk and memory once and classifies them as the daemon would. */

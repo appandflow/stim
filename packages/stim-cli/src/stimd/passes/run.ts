@@ -710,7 +710,7 @@ export async function runMaintenance(
         record(
           'maintenance_pass',
           state.lastPass.blocked.length ? 'warn' : 'info',
-          `Pass: ${done.length} actions, ${formatSize(freed)} freed${state.lastPass.blocked.length ? `; ${state.lastPass.blocked.join('; ')}` : ''}`,
+          `Pass: ${done.length} actions, ${formatSize(freed)} removed${state.lastPass.blocked.length ? `; ${state.lastPass.blocked.join('; ')}` : ''}`,
           { ...state.lastPass },
         );
     } else {
