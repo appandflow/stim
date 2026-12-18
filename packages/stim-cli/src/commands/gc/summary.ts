@@ -38,6 +38,8 @@ const CATEGORIES: Record<string, string> = {
   'delete-gradle-version': 'Unpinned Gradle versions',
   'delete-temp-leftovers': 'Temporary leftovers and trash',
   'delete-temp-folders': 'Old temporary folders',
+  'delete-derived-data': 'Xcode DerivedData',
+  'delete-test-clones': 'Xcode test clones',
   'delete-trash': 'Temporary leftovers and trash',
   'delete-runtime': 'Unused simulator runtimes',
   'delete-unavailable-sim': 'Owned simulators whose runtime is gone',

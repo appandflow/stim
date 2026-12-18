@@ -40,6 +40,7 @@ import { executedActionName } from '../maintenance-kind.ts';
 import { measuredDiskLevel, planCargoTargetsAtPressure, keepCargoTarget } from '../stimd/passes/cargo-target.ts';
 import { resolveMaintenanceSettings, type MaintenanceSettings } from '../stimd/passes/settings.ts';
 import { planRung6 } from '../stimd/passes/sweep.ts';
+import { planRuntimes } from '../stimd/passes/runtimes.ts';
 import { planHistory } from '../stimd/passes/records.ts';
 import { planCacheEmptying } from '../commands/gc/caches.ts';
 import { isInsideWorkspaces } from '../commands/gc/workspaces.ts';
@@ -1079,8 +1080,8 @@ function canonicalOrNull(path: string): string | null {
 }
 
 /**
- * Rung 6 now: idle Gradle and Kotlin daemons, an unused watchman over its threshold, and for disk the unpinned Gradle versions, TMPDIR leftovers and the
- * worktree trash. At normal the daily sweep runs the same plan.
+ * Rung 6 now: idle Gradle and Kotlin daemons, an unused watchman over its threshold, and for disk the unpinned Gradle versions, TMPDIR leftovers,
+ * the worktree trash and unused simulator runtimes, including those simctl records no use of. At normal the daily sweep runs the same plan.
  */
 async function sweepRung(context: RungContext, causes: readonly Cause[]): Promise<void> {
   const plan = await timedStep(
@@ -1092,11 +1093,20 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
         memory: causes.includes('memory'),
         everyGradleVersion: context.level === 'critical',
         critical: context.level === 'critical',
+        pressureIdleDays: dormantAfterMs(context.config, context.operation?.env) / 86_400_000,
         operation: context.operation,
       }),
     { signal: context.operation?.signal, items: (planned) => planned?.actions.length },
   );
-  for (const action of plan.actions) {
+  const runtimes = causes.includes('disk')
+    ? await timedStep(
+        context.log,
+        'plan_runtimes',
+        () => planRuntimes(context.operation, { pressure: context.level === 'critical' ? 3 : 2 }),
+        { signal: context.operation?.signal, items: (planned) => planned?.actions.length },
+      )
+    : null;
+  for (const action of [...plan.actions, ...(runtimes?.actions ?? [])]) {
     await actionBoundary(context);
     const memory = action.kind === 'would-stop-gradle-daemons' || action.kind === 'would-stop-watchman';
     if (!memory && !onShort(context, [action.dir ?? action.target])) continue;

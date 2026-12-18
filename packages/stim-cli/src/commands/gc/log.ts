@@ -108,6 +108,8 @@ const MAINTENANCE_KINDS: Record<string, string> = {
   'shutdown-device': 'idleDevice',
   'delete-temp-leftovers': 'tempLeftover',
   'delete-temp-folders': 'tempFolder',
+  'delete-derived-data': 'cache',
+  'delete-test-clones': 'device',
   'delete-status-caches': 'statusCache',
   'delete-process-locks': 'homeEntry',
   'delete-device-lease': 'deviceLease',

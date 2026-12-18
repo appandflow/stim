@@ -136,6 +136,29 @@ An owned simulator whose runtime is gone and that no registered workspace
 records is deleted through centralized teardown. Stim leaves user-created
 unavailable simulators alone and never runs `simctl delete unavailable`.
 
+## Xcode test clones
+
+The simulators in simctl's `testing` device set
+(`~/Library/Developer/XCTestDevices`) are clones Xcode makes for parallel
+testing. Xcode owns them, not Stim, and a clone an interrupted run leaves
+behind holds about 4 GB until a person deletes it. Ladder rung 6, in the age
+sweep and under disk pressure, deletes a clone that is shut down and whose
+`device.plist` is unmodified for `maintenance.olderThanDays`, with `xcrun
+simctl --set testing delete <udid>` through `teardown.ts`. It deletes none
+while an Xcode build or test runs (LLP 0003; the Xcode app being open does not
+count), lists the set again before each deletion, and does nothing in a scoped home. A
+folder in the set that simctl does not list is left alone.
+
+`device.plist` is the use signal because simctl rewrites it on every boot and
+shutdown. A clone's `data/` folder changes whenever the set is listed, and
+simctl records no `lastBootedAt` for clones.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17, on #7446. It approves the
+work; the age setting and the per-clone delete were chosen by the implementer
+of #7446. Which processes hold the deletion follows the maintainer decision in
+LLP 0003.
+
 ## Wipe owned emulators unused for days
 
 At high or critical disk pressure, rung 4 of the pressure ladder, after the

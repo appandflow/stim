@@ -221,7 +221,13 @@ In on mode a pass runs, cheapest to rebuild first:
   8. the age sweep also runs pressure ladder rung 6: idle Gradle and Kotlin
      daemons, an unused watchman over 2 GiB (\`guide cleanup memory\`), unpinned Gradle versions unmodified for
      maintenance.gradleVersionIdleDays, Stim TMPDIR leftovers unmodified for 24
-     hours, old temp folder entries (TEMP FOLDERS), and the worktree trash.
+     hours, old temp folder entries (TEMP FOLDERS), the worktree trash, Xcode's
+     parallel-testing simulator clones (xcrun simctl --set testing delete
+     <udid>) shut down and unused for maintenance.olderThanDays, and Xcode
+     DerivedData project folders whose workspace is gone, unused that long;
+     under disk pressure, every DerivedData project folder unused for
+     idle.dormantDays. Neither while an Xcode build or test runs; Xcode being
+     open does not count.
   9. the age sweep also prunes what outlived the thing it describes, by the
      rules gc applies: status cache files (disk-usage, pull-request,
      git-merge) of folders and worktrees that are provably gone, process lock
@@ -240,7 +246,11 @@ In on mode a pass runs, cheapest to rebuild first:
      (xcrun --sdk iphonesimulator --show-sdk-version), and every runtime
      whose simctl lastUsedAt is within the larger of maintenance.olderThanDays
      and 7 days or that
-     simctl records no use of (Stim keeps no record of its own). When the SDK
+     simctl records no use of (Stim keeps no record of its own); at high and
+     critical, ladder rung 6 deletes one with no recorded use too. A runtime
+     \`xcrun simctl list runtimes\` shows that is not a registered image, and
+     the root-owned dyld caches of runtimes no longer installed, are only
+     reported. When the SDK
      version cannot be read, a registered project's path cannot be reached or
      its .stim.json cannot be parsed, no runtime is deleted and the run
      reports why under "Needs a person". Owned simulators whose runtime is
@@ -626,7 +636,8 @@ After updating Stim Host, unregister and register the helper again.`,
     does not mark it deletable, it is the only installed runtime, it is the
     newest when none is used, a project's ios.runtime pins it, it has the
     major version of the active Xcode's simulator SDK, simctl's lastUsedAt
-    for it is within the larger of maintenance.olderThanDays and 7 days or absent; an unreadable SDK
+    for it is within the larger of maintenance.olderThanDays and 7 days or
+    absent (at N only; H takes it); an unreadable SDK
     version, an unreachable project path or an unparsable .stim.json (reported
     under "Needs a person"); a scoped STIM_HOME; a failed listing.
   Owned simulators whose runtime is gone
@@ -682,9 +693,9 @@ After updating Stim Host, unregister and register the helper again.`,
     maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
   all unpinned), TMPDIR leftovers, old temp folder entries (C: 1 day), worktree
-  trash
+  trash, Xcode test clones and DerivedData (H: any unused for idle.dormantDays)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
-    hours.
+    hours, Xcode builds or tests.
   Every device recording and archived logs, recordings and agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
@@ -927,14 +938,17 @@ other entry here is report only:
   transforms of a version a registered project pins are not listed.
 - iOS simulator runtimes with their simulator count. Only a deletable
   runtime no simulator uses gets xcrun simctl runtime delete <id>, which gc
-  runs at every level; the only installed runtime stays.
+  runs at every level; the only installed runtime stays. A runtime simctl
+  lists without a registered image is sized from its MobileAsset and has no
+  remedy, since simctl cannot delete it.
 - Xcode device support entries under ~/Library/Developer/Xcode/*DeviceSupport.
   Xcode copies an entry again when that device next connects.
 - Xcode DerivedData directories (~/Library/Developer/Xcode/DerivedData) whose
   info.plist WorkspacePath is gone from a mounted volume, with the size, the
   recorded path and the remedy rm -rf <dir>; Xcode builds the project again if
   it returns. A directory without a readable WorkspacePath, with a relative
-  path, or whose path is on a volume that is not mounted is not listed.
+  path, or whose path is on a volume that is not mounted is not listed. The
+  age sweep (rung 6) deletes a listed one unused for maintenance.olderThanDays.
 - agent-device runner builds grouped by agent-device and Xcode build version,
   compared with the installed agent-device and Xcode. agent-device has no
   prune command; remove an entry not in use by hand.
@@ -1237,7 +1251,8 @@ THE PRESSURE LADDER
        workspaces idle 10 minutes (high) or 2 minutes (critical)
     6  idle Gradle and Kotlin daemons, an unused watchman, unpinned Gradle
        versions (critical: all unpinned), TMPDIR leftovers, old temp folder
-       entries (critical: 1 day), the worktree trash
+       entries (critical: 1 day), the worktree trash, Xcode test clones and
+       DerivedData, unused simulator runtimes
     8  critical only: device recordings not being written, and archived logs,
        recordings and agent actions
     9  toolchains no known project uses; critical only: caches Stim does not

@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { teardownUnavailableOwnedIosSim } from '../devices/teardown.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
-import type { SimRuntimeRecord } from '../commands/gc/inventory.ts';
+import { runtimeAssetBytes, type SimRuntimeRecord } from '../commands/gc/inventory.ts';
 import { collectsEngineStore } from '../commands/gc.ts';
 import { testContext } from './_context.ts';
 import {
   deleteRuntimeAction,
   deleteUnavailableSimAction,
+  goneRuntimeDyldCaches,
   planRuntimes,
   selectUnusedRuntimes,
 } from '../stimd/passes/runtimes.ts';
@@ -60,6 +61,13 @@ test.each([
     take: [],
   },
   {
+    name: 'under disk pressure a runtime simctl records no use of goes, and a recently used one stays',
+    runtimes: [runtime('26.2', { lastUsedAt: '2026-06-01T00:00:00Z' }), runtime('26.1'), runtime('27.0')],
+    sims: [sim('27.0')],
+    recent: { sdk: '27.0', since: Date.parse('2026-01-01T00:00:00Z'), pressure: true },
+    take: ['IMG-26.1'],
+  },
+  {
     name: 'a runtime a project pins with ios.runtime stays though no simulator uses it',
     runtimes: [runtime('26.2'), runtime('27.0')],
     sims: [sim('27.0')],
@@ -89,7 +97,7 @@ describe('deleting a runtime', () => {
     lastUsedAt: '2020-01-01T00:00:00Z',
     platformIdentifier: 'com.apple.platform.iphonesimulator',
   });
-  const runtimesJson = JSON.stringify({ 'IMG-26.2': image('26.2'), 'IMG-27.0': image('27.0') });
+  let runtimesJson = '';
   const device = (runtimeId: string, isAvailable = true) =>
     JSON.stringify({
       devices: {
@@ -97,10 +105,14 @@ describe('deleting a runtime', () => {
       },
     });
   const unscoped = () => testContext({ env: { ...process.env, STIM_HOME: undefined } });
-  const remove = (operation = unscoped()) =>
-    deleteRuntimeAction({ kind: 'would-delete-runtime', target: 'IMG-26.2', bytes: 0, reason: '' }, operation);
+  const remove = (operation = unscoped(), level?: 2) =>
+    deleteRuntimeAction(
+      { kind: 'would-delete-runtime', target: 'IMG-26.2', bytes: 0, reason: '', ...(level ? { level } : {}) },
+      operation,
+    );
 
   beforeEach(() => {
+    runtimesJson = JSON.stringify({ 'IMG-26.2': image('26.2'), 'IMG-27.0': image('27.0') });
     home = mkdtempSync(join(tmpdir(), 'stim-runtime-delete-'));
     vi.stubEnv('STIM_HOME', home);
     calls.length = 0;
@@ -125,6 +137,18 @@ describe('deleting a runtime', () => {
     simsJson = device('com.apple.CoreSimulator.SimRuntime.iOS-27-0');
     expect((await remove()).status).toBe('done');
     expect(calls).toContainEqual(['xcrun', 'simctl', 'runtime', 'delete', 'IMG-26.2']);
+  });
+
+  test.each<{ name: string; level?: 2; status: string }>([
+    { name: 'keeps it outside disk pressure', status: 'kept' },
+    { name: 'deletes it when disk pressure planned the deletion', level: 2, status: 'done' },
+  ])('for an image simctl records no use of, $name', async ({ level, status }) => {
+    runtimesJson = JSON.stringify({
+      'IMG-26.2': { ...image('26.2'), lastUsedAt: undefined },
+      'IMG-27.0': image('27.0'),
+    });
+    simsJson = device('com.apple.CoreSimulator.SimRuntime.iOS-27-0');
+    expect((await remove(unscoped(), level)).status).toBe(status);
   });
 
   test.each([
@@ -318,5 +342,49 @@ describe('the shared engine store', () => {
     mkdirSync(store, { recursive: true });
     mkdirSync(home, { recursive: true });
     expect(collectsEngineStore(scoped ? { STIM_HOME: home } : {}, store, home)).toBe(collects);
+  });
+});
+
+describe('runtimes simctl cannot delete', () => {
+  let root = '';
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-runtime-assets-')));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test('an unregistered runtime is sized from the MobileAsset that names its build', () => {
+    for (const [hash, build] of [
+      ['a1', '22G86'],
+      ['b2', '23F77'],
+    ]) {
+      mkdirSync(join(root, `${hash}.asset`, 'AssetData'), { recursive: true });
+      writeFileSync(
+        join(root, `${hash}.asset`, 'Info.plist'),
+        `<plist><dict><key>MobileAssetProperties</key><dict><key>Build</key>\n<string>${build}</string></dict></dict></plist>`,
+      );
+      writeFileSync(
+        join(root, `${hash}.asset`, 'AssetData', 'runtime.dmg'),
+        Buffer.alloc(build === '22G86' ? 65_536 : 1),
+      );
+    }
+    expect(runtimeAssetBytes('22G86', root)).toBeGreaterThanOrEqual(65_536);
+    expect(runtimeAssetBytes('21A1', root)).toBeNull();
+  });
+
+  test('reports the dyld caches of runtimes that are no longer installed', () => {
+    const host = join(root, '26A428');
+    for (const name of [
+      'com.apple.CoreSimulator.SimRuntime.iOS-18-6.22G86',
+      'com.apple.CoreSimulator.SimRuntime.iOS-17-5.21F79',
+      'inc',
+    ])
+      mkdirSync(join(host, name), { recursive: true });
+    const installed = runtime('18.6', {
+      runtimeIdentifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-6',
+      build: '22G86',
+    });
+    expect(goneRuntimeDyldCaches([installed], root)).toEqual([
+      join(host, 'com.apple.CoreSimulator.SimRuntime.iOS-17-5.21F79'),
+    ]);
   });
 });

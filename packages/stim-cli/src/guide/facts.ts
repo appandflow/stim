@@ -956,6 +956,8 @@ RULES
                   dormant-stage, delete-dependencies, stop-gradle-daemons,
                   stop-watchman, delete-gradle-version,
                   delete-temp-leftovers, delete-temp-folders,
+                  delete-derived-data (Xcode DerivedData),
+                  delete-test-clones (Xcode test clones),
                   delete-trash, remove-worktree,
                   delete-runtime (an unused iOS simulator runtime),
                   delete-unavailable-sim (an owned simulator whose runtime

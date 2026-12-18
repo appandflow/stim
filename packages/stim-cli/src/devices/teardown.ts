@@ -34,6 +34,7 @@ import {
 } from '../web/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { findAgentDevice, getExecutor } from '../exec.ts';
+import { runOperationFile } from '../engine/operation-exec.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
   deleteParkedIosSim,
@@ -228,6 +229,7 @@ const ADB_RELEASE_WAIT_MS = 3_000;
 // `adb devices` unanswered for bursts of usually 5-10 s, occasionally past 15 s:
 // https://github.com/appandflow/stim/issues/3086
 const AVD_INVENTORY_TIMEOUT_MS = 15_000;
+const TEST_CLONE_DELETE_TIMEOUT_MS = 120_000;
 
 // A deleted workspace has no git to name the repository above it, so sessions claimed from that repository's root stay
 // open; the close before shutdown still ends the sessions claimed inside the workspace.
@@ -522,6 +524,16 @@ export async function teardownUnavailableOwnedIosSim(
     operation?.signal.throwIfAborted();
     return { status: 'failed', reason: String((e as Error)?.message || e) };
   }
+}
+
+// @ref LLP 0013#xcode-test-clones -- Xcode's parallel-testing set, which Stim deletes from but does not own
+/** Deletes one of Xcode's parallel-testing clones from simctl's `testing` device set. */
+export async function deleteXcodeTestClone(udid: string, operation?: StimContext): Promise<void> {
+  await runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', '--set', 'testing', 'delete', udid], {
+    timeoutMs: TEST_CLONE_DELETE_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    cwd: operation?.cwd,
+  });
 }
 
 type AvdOwner = { projectPath: string; slot?: string; expectedRecord?: object } | { pool: true };

@@ -40,8 +40,8 @@ own: Stim's builds compile with Stim's shared compilation cache under
 `$STIM_HOME` (LLP 0028), and this folder fills only from Xcode builds outside
 Stim. So rung 3, which empties the caches Stim registered, lists it as
 report-only and never empties it. Rung 9 removes it whole, under the rules
-below and only while no `xcodebuild`, Xcode build service, `swift-frontend` or
-Xcode app process runs.
+below and only while no Xcode build or test runs (see "Only an Xcode build or
+test holds Xcode cleanup").
 
 Reason: rung 3 emptied it with no check for an Xcode build in flight, since
 only Stim's own builds take the claim that guards a cache it empties (#6461).
@@ -50,6 +50,60 @@ idle, which still frees it at critical as LLP 0001 asks of everything Stim can
 delete.
 
 Chosen by the implementer of #6461, not the maintainer.
+
+## Xcode DerivedData goes by age
+
+A project folder in Xcode's DerivedData (`<Name>-<28 letters>`) is regenerable
+build data, and Stim's own builds never write there. Ladder rung 6 deletes one
+whose `info.plist` names a workspace gone from a mounted volume, the folders
+the Storage report already lists, once unused for `maintenance.olderThanDays`.
+Under disk pressure it deletes any project folder unused for
+`idle.dormantDays`, the same idle time after which a workspace loses its own
+build outputs. Use is the newest change to the folder, its `info.plist`, which
+Xcode rewrites when it opens or builds the project, and `Logs/Build`. Nothing
+goes while an Xcode build or test runs (next section).
+Right before each folder goes, Stim lists the processes and reads its use
+marks again, since measuring the folders first can take minutes; it stops at an
+Xcode build or test and keeps a folder used since planning.
+Each folder is renamed aside on its volume and then removed, so Xcode never
+sees a half-deleted folder; a folder left aside by an interrupted removal goes
+on the next run. Shared folders such as `ModuleCache.noindex` keep their rung 9
+rules.
+
+Reason: on the audited Mac DerivedData held 941 project folders, 11.6 GB
+private, mostly of agent worktrees long removed (#7401, #7437). An aged folder
+of a project that still exists is not clearly stale, so it waits for disk
+pressure rather than going in the daily sweep.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17, on #7401. It approves the
+work; the two thresholds and the high level for live projects were chosen by
+the implementer of #7401.
+
+## Only an Xcode build or test holds Xcode cleanup
+
+DerivedData project folders, Xcode's test clones (LLP 0013) and Xcode's
+compilation cache go only while no Xcode build or test runs. That is an
+`xcodebuild`, a `swift-frontend`, `clang` or `ld` whose command line writes into
+a DerivedData folder (what a build in the Xcode app runs), or an `xctest`. The
+`xcodebuild -license check` that Xcode's `git` and `xcrun` shims run on every
+call, which `ps` lists as `(xcodebuild)` while it exits, does not count. The
+Xcode app, its build service (`XCBBuildService`, `SWBBuildService`) and
+`SourceKitService` stay up while a project is open, and index jobs
+(`-index-file`) run while nothing builds, so none of them holds cleanup.
+
+A project open in Xcode keeps its DerivedData through its use marks: Xcode
+rewrites `info.plist` when it opens or builds the project, and a folder goes
+only once unused for `idle.dormantDays` or longer, checked again right before
+it goes. A clone a test run uses is booted, so it never qualifies.
+
+Reason: every folder Stim deletes here sits under
+`~/Library/Developer/Xcode/DerivedData`, so a compiler that writes elsewhere
+cannot be using it. Requiring that path keeps Cargo, node-gyp and `clangd`
+from holding Xcode cleanup.
+
+Maintainer decision: "dont block anything if xcode is opened", 2026-12-17,
+recorded on #7463. The process set was chosen by the implementer of #7463.
 
 ## npx packages
 

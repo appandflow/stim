@@ -274,6 +274,26 @@ test.each([30, 61])('private machine size after %i minutes', async (minutes) => 
   expect(walk).toHaveBeenCalledTimes(minutes < 60 ? 0 : 1);
 });
 
+test('a runtime simctl lists but has no registered image is reported with no remedy', async () => {
+  tools['xcrun simctl list runtimes -j'] = JSON.stringify({
+    runtimes: [
+      { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-0', version: '27.0', buildversion: '24A434' },
+      { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-17-5', version: '17.5', buildversion: '99Z999' },
+    ],
+  });
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+
+  const { runtimes } = (await getMachineCacheReport(null)).simRuntimes;
+
+  expect(runtimes.filter((runtime) => runtime.runtimeIdentifier.endsWith('27-0'))).toHaveLength(1);
+  expect(runtimes.find((runtime) => runtime.runtimeIdentifier.endsWith('17-5'))).toMatchObject({
+    version: '17.5',
+    deletable: false,
+    devices: 0,
+    remedy: null,
+  });
+});
+
 test('an unused Gradle version lists its transforms with their own size and a manual remedy, and a pinned one does not', async () => {
   const caches = join(gradle, 'caches');
   writeDirs(join(caches, '9.3.1'), join(caches, '9.3.1', 'transforms'), join(caches, '9.4.1', 'transforms'));

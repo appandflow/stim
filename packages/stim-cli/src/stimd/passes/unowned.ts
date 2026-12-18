@@ -272,6 +272,15 @@ function presentOrStaged(path: string): string[] {
   return [...(existsSync(path) ? [path] : []), ...stagedLeftovers(dirname(path), [basename(path)])];
 }
 
+/**
+ * An Xcode build or test in progress: `xcodebuild`, a compiler or linker writing into a DerivedData folder (what an
+ * Xcode.app build runs), or `xctest`. The Xcode app, its build service and SourceKit stay up while a project is open,
+ * and index jobs (`-index-file`) run while nothing builds, so none of them counts. Xcode's `git` and `xcrun` shims run
+ * `xcodebuild -license check` on every call, which `ps` lists as `(xcodebuild)` while it exits; neither counts.
+ */
+export const XCODE_RUNNING: RegExp =
+  /^(?!.*\s-index-file(?:\s|$)).*(?:(?<!\()xcodebuild(?! -license check)|(?:^|\/)(?:swift-frontend|clang(?:\+\+)?|ld)\s.*\/DerivedData\/|(?:^|\/)xctest(?:\s|$))/;
+
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
 function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): ToolCache[] {
   const exec = getExecutor();
@@ -376,7 +385,7 @@ function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): Tool
       label: "Xcode's compilation cache",
       paths: xcodePaths,
       command: null,
-      running: /xcodebuild|XCBBuildService|SWBBuildService|swift-frontend|Contents\/MacOS\/Xcode(\s|$)/,
+      running: XCODE_RUNNING,
     });
   const gradle = gradleSharedCaches(env);
   if (gradle.length)

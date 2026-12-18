@@ -12,10 +12,11 @@ import { deleteGradleVersion, waitForGradleExit } from '../../commands/gc/gradle
 import { stopIdleGradleDaemons, stopUnusedWatchman } from '../../commands/gc/memory.ts';
 import { deleteTempLeftovers } from '../../commands/gc/temp-leftovers.ts';
 import { deleteTempFolders } from '../../commands/gc/temp-folders.ts';
+import { deleteDerivedData, deleteTestClones } from '../../commands/gc/xcode-leftovers.ts';
 import { deleteTrash } from '../../commands/gc/trash.ts';
 import { collectStaleStatusCachesAsync, deleteStaleStatusCaches } from '../../commands/gc/status-caches.ts';
 import { archivesPastRetention, enforceArchiveRetention } from '../../archive.ts';
-import { enterDormantStage } from '../../daemon/stages.ts';
+import { dormantAfterMs, enterDormantStage } from '../../daemon/stages.ts';
 import { removeExpiredLeaseAsync } from '../../engine/device-lease.ts';
 import { pruneEmptyProcessLockDirs } from '../../engine/tunnel.ts';
 import { plural } from '../../command-output.ts';
@@ -550,6 +551,15 @@ async function deleteTempFoldersAction(action: MaintenanceAction, context: ActCo
     : kept('none is untouched and unused now');
 }
 
+function deleteDerivedDataAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  return deleteDerivedData({
+    now: Date.now(),
+    olderThanDays: context.settings.olderThanDays,
+    pressureIdleDays: action.level ? dormantAfterMs(loadConfig(), context.operation?.env) / 86_400_000 : null,
+    operation: context.operation,
+  });
+}
+
 async function deleteStatusCachesAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   const signal = context.operation?.signal;
   const { stale } = await collectStaleStatusCachesAsync(listMountedVolumes(), signal);
@@ -655,6 +665,14 @@ export async function executeAction(action: MaintenanceAction, context: ActConte
       return deleteTempLeftoversAction(context);
     case 'would-delete-temp-folders':
       return deleteTempFoldersAction(action, context);
+    case 'would-delete-derived-data':
+      return deleteDerivedDataAction(action, context);
+    case 'would-delete-test-clones':
+      return deleteTestClones({
+        now: Date.now(),
+        olderThanDays: context.settings.olderThanDays,
+        operation: context.operation,
+      });
     case 'would-delete-trash':
       return deleteTrashAction(context);
     case 'would-delete-status-caches':

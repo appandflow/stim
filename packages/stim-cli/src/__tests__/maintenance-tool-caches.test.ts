@@ -247,14 +247,20 @@ describe('removing a cache directory Stim deletes itself', () => {
     }
   });
 
-  test("removes Xcode's compilation cache only while no Xcode build runs", async () => {
+  test("removes Xcode's compilation cache only while no Xcode build runs, Xcode app open or not", async () => {
     const cache = join(root, 'Library', 'Developer', 'Xcode', 'DerivedData', 'CompilationCache.noindex');
     mkdirSync(join(cache, 'aa'), { recursive: true });
     vi.stubEnv('HOME', root);
     try {
       const plan = (await surveyToolCaches()).find((entry) => entry.cache.paths.includes(cache));
       assert(plan);
-      const running = [`/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -scheme App`];
+      const open = [
+        '/Applications/Xcode.app/Contents/MacOS/Xcode',
+        '/Applications/Xcode.app/Contents/SharedFrameworks/XCBuild.framework/Versions/A/PlugIns/XCBBuildService.bundle/Contents/MacOS/XCBBuildService',
+        '/Applications/Xcode.app/Contents/SharedFrameworks/SourceKit.framework/Versions/A/XPCServices/SourceKitService.xpc/Contents/MacOS/SourceKitService',
+      ];
+      expect(planToolCaches([plan.cache], open, new Map())[0]?.kept).toBeNull();
+      const running = [...open, `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -scheme App`];
       expect(planToolCaches([plan.cache], running, new Map())[0]?.kept).toContain('xcodebuild');
       expect((await cleanToolCache(plan, true)).outcome).toBe('done');
       expect(existsSync(cache)).toBe(false);

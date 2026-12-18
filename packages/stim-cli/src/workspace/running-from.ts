@@ -159,6 +159,14 @@ export async function readOpenExecutablesAsync(
   return lsof === null ? null : lsof.split('\n').flatMap((line) => (line.startsWith('n') ? [line.slice(1)] : []));
 }
 
+/** The command line of each process this user runs, from `ps` alone, or null when `ps` cannot list this process. */
+export async function readCommandLinesAsync(signal?: AbortSignal): Promise<RunningProcesses['commands'] | null> {
+  const ps = await getExecutor().runFileQuietAsync('ps', PS_ARGS, { timeoutMs: LIST_TIMEOUT_MS, signal });
+  if (ps === null) return null;
+  const commands = parsePs(ps);
+  return listsSelf(commands) ? commands : null;
+}
+
 /** The process table once for a pass, which every checkout then reads instead of running `ps` and `lsof` again. */
 export function processReader(signal?: AbortSignal): () => Promise<RunningProcesses | null> {
   let table: Promise<RunningProcesses | null> | undefined;
