@@ -150,7 +150,11 @@ export function lastBuildRecord({
   message = null,
   remedy = null,
   deviceSerial = null,
+  compilerCache,
+  gradleTasks,
 }: {
+  compilerCache?: BuildLedgerExtras['compilerCache'];
+  gradleTasks?: BuildLedgerExtras['gradleTasks'];
   deviceSerial?: string | null;
   message?: string | null;
   remedy?: string | null;
@@ -206,6 +210,8 @@ export function lastBuildRecord({
     ...(device && device !== deviceSerial ? { device: { name: device } } : {}),
     ...(message ? { message } : {}),
     ...(remedy ? { remedy } : {}),
+    ...(compilerCache ? { compilerCache } : {}),
+    ...(gradleTasks ? { gradleTasks } : {}),
   };
   if (Object.keys(ledger).length) record.ledger = ledger;
   return record;

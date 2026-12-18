@@ -128,7 +128,7 @@ import {
   simulatorBuildArch,
 } from './ios/support.ts';
 import { iosLedgerDevice, lastBuildRecord, writeLastBuild } from './ios/result.ts';
-import type { BuildLedgerExtras } from '../engine/build-ledger.ts';
+import { ledgerCompilerCache, type BuildLedgerExtras } from '../engine/build-ledger.ts';
 import { finishIosRun, iosProcessRuntime, type IosRunCompletion } from './ios/launch.ts';
 import { planIos } from './ios/next-build.ts';
 
@@ -638,7 +638,13 @@ async function runIos(
     writeLastBuild(
       root,
       lastBuildRecord({
-        ledger: { scheme: builtScheme, device: builtDevice, message: why.message, remedy: why.remedy },
+        ledger: {
+          scheme: builtScheme,
+          device: builtDevice,
+          message: why.message,
+          remedy: why.remedy,
+          compilerCache: ledgerCompilerCache(compilationCache),
+        },
         devicePlacement,
         buildMachine,
         ...build,

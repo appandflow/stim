@@ -34,6 +34,7 @@ import {
 } from '../../engine/acquire-artifact.ts';
 import type { ReadyArtifact } from '../../engine/artifact-lifecycle.ts';
 import { CCACHE_NOT_RUN, CCACHE_UNAVAILABLE, ccacheActivityLine } from '../../engine/ccache.ts';
+import { ledgerCompilerCache } from '../../engine/build-ledger.ts';
 import type { EasBuildResult } from '../../engine/eas-build.ts';
 import { admitOrBuildOnEas } from '../../engine/eas-build-fallback.ts';
 import { formatDiagnostic } from '../../engine/errors-gradle.ts';
@@ -810,6 +811,7 @@ export async function acquireAndroidArtifact(
       buildMs: timings.totalMs,
     });
     ccacheActivity = outcome.ccache;
+    record.compilerCache = ledgerCompilerCache(ccacheActivity);
     phase(
       'build',
       `${outcome.cacheHit ? 'reused from' : 'built on'} ${outcome.machine} in ${formatDuration(timings.totalMs)}: offer ${formatDuration(timings.offerMs)}, ` +
@@ -924,6 +926,8 @@ export async function acquireAndroidArtifact(
     phase('build', `compiling ${variant || 'debug'} with ${recipe.compiler ?? 'Gradle'}`);
     const built = await recipe.compile();
     ccacheActivity = built.ccache ?? CCACHE_UNAVAILABLE;
+    record.compilerCache = ledgerCompilerCache(ccacheActivity);
+    record.gradleTasks = built.gradleTasks;
     phase('cache', `compilation cache ${ccacheActivityLine(ccacheActivity)}`);
     if (!built.ok) {
       const diagnostics = built.diagnostics;

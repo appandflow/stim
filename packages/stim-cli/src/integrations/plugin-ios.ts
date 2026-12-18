@@ -23,7 +23,12 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import { withSccache } from '../engine/sccache.ts';
 import { runCaptured } from '../engine/deps.ts';
 import { statsProjectKey } from '../engine/stats.ts';
-import { COMPILATION_CACHE_UNAVAILABLE, HEARTBEAT_INTERVAL_MS, readBundleId } from '../engine/xcode.ts';
+import {
+  COMPILATION_CACHE_UNAVAILABLE,
+  HEARTBEAT_INTERVAL_MS,
+  parseCompilationCacheActivity,
+  readBundleId,
+} from '../engine/xcode.ts';
 import { iosToolchainAsync, type BuildTarget } from '../engine/toolchain.ts';
 import { planHostedDevice } from '../device-host/plan-placement.ts';
 import { getExecutor } from '../exec.ts';
@@ -239,7 +244,9 @@ export async function runPluginIosBuild(
   const common = {
     durationMs: run.durationMs,
     transcriptLines: run.transcript.length,
-    compilationCache: COMPILATION_CACHE_UNAVAILABLE,
+    compilationCache:
+      run.transcript.map(parseCompilationCacheActivity).findLast((each) => each !== null) ??
+      COMPILATION_CACHE_UNAVAILABLE,
   };
   const { app, diagnostics: errors } = await ios.result({
     lines: run.transcript,

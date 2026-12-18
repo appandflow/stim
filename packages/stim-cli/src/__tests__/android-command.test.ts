@@ -2131,11 +2131,16 @@ describe('a cache miss', () => {
           durationMs: 161000,
           lastLines: [],
           ccache: { status: 'reported' as const, hits: 176, misses: 204, hitRatePercent: 46.3 },
+          gradleTasks: { total: 1034, executed: 526, fromCache: 508, upToDate: 0 },
         });
       },
     });
     const result = await h.run();
     expect(result.ok).toBe(true);
+    expect(readBuildLedger().at(-1)).toMatchObject({
+      compilerCache: { kind: 'ccache', hits: 176, total: 380 },
+      gradleTasks: { total: 1034, executed: 526, fromCache: 508, upToDate: 0 },
+    });
     expect(options[0]?.ccache).toBe(setup);
     assert(result.facts);
     expect(result.facts.ccache).toEqual({ status: 'reported', hits: 176, misses: 204, hitRatePercent: 46.3 });
@@ -7430,6 +7435,7 @@ describe('run statistics', () => {
     expect((await h.run()).ok).toBe(true);
     expect(runs[0]?.run).not.toHaveProperty('coldBuildMs');
     expect(runs[0]?.run).not.toHaveProperty('podsMs');
+    expect(readBuildLedger().at(-1)).not.toHaveProperty('compilerCache');
   });
 
   test("the heartbeat is sized by this project's last cold build", async () => {

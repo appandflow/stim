@@ -6,9 +6,12 @@ import {
   BUILD_LEDGER_CAP,
   buildLedgerFile,
   buildLedgerLock,
+  type BuildLedgerCompilerCache,
+  type BuildLedgerGradleTasks,
   type BuildLedgerOutcome,
   type BuildLedgerRecord,
 } from '@stim-cli/core/state';
+import type { CcacheActivity, CompilationCacheActivity } from './build-facts.ts';
 import { formatElapsed } from '../command-output.ts';
 import { STIM_VERSION } from '../stim-version.ts';
 import { gitQuiet } from '../workspace/git.ts';
@@ -22,6 +25,19 @@ export interface BuildLedgerExtras {
   remedy?: string | null;
   /** The device's display name and runtime; never its serial or UDID. */
   device?: { name: string; runtime?: string | null } | null;
+  compilerCache?: BuildLedgerCompilerCache;
+  gradleTasks?: BuildLedgerGradleTasks;
+}
+
+/** The ledger's counts for a compiler cache that reported; absent when it did not run or reported nothing. */
+export function ledgerCompilerCache(
+  activity: CompilationCacheActivity | CcacheActivity,
+): BuildLedgerCompilerCache | undefined {
+  if (activity.status !== 'reported') return undefined;
+  const hits = activity.hits ?? 0;
+  return 'misses' in activity
+    ? { kind: 'ccache', hits, total: hits + (activity.misses ?? 0) }
+    : { kind: 'xcode', hits, total: activity.cacheableTasks ?? 0 };
 }
 
 const LOCK_WAIT_MS = 2_000;
@@ -143,6 +159,8 @@ export function buildLedgerRecord(run: BuildLedgerRun): BuildLedgerRecord {
     cache,
     durationMs,
     ...(run.bytesWritten === undefined ? {} : { bytesWritten: Math.round(run.bytesWritten) }),
+    ...(extras.compilerCache ? { compilerCache: extras.compilerCache } : {}),
+    ...(extras.gradleTasks ? { gradleTasks: extras.gradleTasks } : {}),
     phases: wholePhaseMs(run.phases),
     ...(Object.keys(offloadPhases).length ? { offloadPhases } : {}),
     outcome,

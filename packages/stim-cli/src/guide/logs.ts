@@ -453,6 +453,10 @@ msg and
                   directory walk. Writes of other processes in that time
                   count, and a drop that is not positive records nothing.
                   Absent for a cache hit, an offloaded or failed build.
+  compilerCache   { kind: xcode | ccache, hits, total } of a compile whose
+                  compiler cache reported; absent for a cache hit
+  gradleTasks     { total, executed, fromCache, upToDate } from Gradle's
+                  "N actionable tasks" line of a local Android build
   offloadPhases   milliseconds on the build machine: sync, deps, prebuild,
                   pods, build, fetch
   outcome         succeeded, failed or cancelled
@@ -467,8 +471,8 @@ msg and
                   and the load per core then. Absent when the run booted
                   nothing.
   stimVersion     the stim that ran the build
-Records written before these fields existed lack loadPerCore, boot, projectKey and
-bytesWritten.
+Records written before these fields existed lack loadPerCore, boot, projectKey,
+bytesWritten, compilerCache and gradleTasks.
 A run that stopped before it had an app to build (a refused flag, a missing
 project) writes no record. Writing the record never changes the run's result.
 
