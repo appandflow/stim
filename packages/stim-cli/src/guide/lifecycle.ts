@@ -2655,7 +2655,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        itself because the tool has no command, npx folders no running process
        names, Yarn 2+'s global cache, Gradle's shared caches
        (caches/modules-2, caches/transforms-N, caches/<version>/transforms and
-       caches/build-cache-N under GRADLE_USER_HOME), SwiftPM's cache, Cargo's
+       caches/build-cache-N under GRADLE_USER_HOME), SwiftPM's cache, Xcode's
+       CompilationCache.noindex, Cargo's
        registry/src and git/checkouts, sccache's local cache and React
        Native's downloads except spm-artifacts, those only while no Stim build lock
        or build slot is live or unresolved and no matching tool process runs,
@@ -2694,7 +2695,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
 
   Every action that was taken, planned or failed goes to $STIM_HOME/daemon/daemon.ndjson and to the workspace's
   metro.ndjson as a pressure_action record with its reason, bytes freed and
-  the command that brings back what it removed; a build output deletion that freed nothing goes to daemon-recent.ndjson. A kept target is not logged each tick; the
+  the command that brings back what it removed; a build output deletion that freed nothing and a planned action that measured nothing go to daemon-recent.ndjson instead of daemon.ndjson. A kept target is not logged each tick; the
   daemon snapshot and \`stim gc --dry-run\` list it with its reason. daemon.mode report logs each
   action it would take and acts on nothing; daemon.mode off runs no rung.
   Each pass also writes a pressure_pass record: per volume, the free bytes

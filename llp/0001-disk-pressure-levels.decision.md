@@ -390,7 +390,8 @@ trim runs on every pass, with no 10-minute wait. On 2026-12-16 free space fell
 from 38.4 GB to 18.5 GB within 10 minutes of a trim at high while the wait held
 the next one. The wait stays at high, where a rebuild of a checkout in use
 rewrites its `incremental/` data with no net fill, so a waiver keyed on lost
-free space would trim that checkout on nearly every pass. A rise to critical
+free space would trim that checkout on nearly every pass; the next paragraph
+keys the waiver on the free space recorded before the trim instead. A rise to critical
 restarts the pass into rung 3 (The ladder runs by yield), so the trim follows
 at once.
 
@@ -712,7 +713,8 @@ so none ever runs beside another.
   that child, which stimd watches as it does one of the tick's. An abort of
   the passes thread reaches a disk pass as well as the lane's job.
 - The ladder's clocks live as long as stimd, like the dormant step's: rung 9's
-  hourly limit and each level's 10-minute Cargo trim limit. A new passes thread does not run them again early.
+  hourly limit, each level's 10-minute Cargo trim limit and the free space
+  recorded before a Cargo trim at high (`'cargo high free mb'`). A new passes thread does not run them again early.
 
 The fingerprint precompute deletes nothing and runs beside a disk pass. The
 idle stage's output deletion and the dormant stage's device and archive work

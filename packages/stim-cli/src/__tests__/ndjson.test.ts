@@ -64,7 +64,7 @@ describe('createNdjsonWriter', () => {
   });
 });
 
-test('a tiered log keeps actions taken long-term and drops a zero-byte build output deletion that repeats its target', () => {
+test('a tiered log keeps actions taken long-term and drops a zero-byte build output deletion that repeats its target, unless its size walk timed out', () => {
   const file = join(dir, 'daemon.ndjson');
   const writer = createTieredNdjsonWriter(file);
   const action = (bytes: number, minutes: number, why = 'a cleaner kept it') => ({
@@ -93,6 +93,7 @@ test('a tiered log keeps actions taken long-term and drops a zero-byte build out
   writer.write(action(0, 870, 'in use by a build'));
   writer.write(action(4096, 871));
   writer.write(action(0, 872));
+  writer.write({ ...action(0, 873), partial: true });
   writer.write(dormant);
   writer.write(dormant);
   writer.write({ src: 'stimd', level: 'info', event: 'daemon_started', msg: 'started' });
@@ -102,8 +103,11 @@ test('a tiered log keeps actions taken long-term and drops a zero-byte build out
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-  expect(read(file).map((record) => `${record.event} ${record.bytes ?? ''}`)).toEqual([
+  expect(
+    read(file).map((record) => `${record.event} ${record.bytes ?? ''}${record.partial ? ' partial' : ''}`),
+  ).toEqual([
     'pressure_action 4096',
+    'pressure_action 0 partial',
     'pressure_action 0',
     'pressure_action 0',
     'daemon_started ',

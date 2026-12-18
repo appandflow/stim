@@ -352,9 +352,9 @@ Records of one run share runId. See stim guide cleanup, WHAT WAS CLEARED.
 DAEMON LOG TIMING
 $STIM_HOME/daemon/daemon.ndjson keeps weeks: starts, exits, warnings, errors,
 rung steps and pressure_action records of actions taken or failed.
-daemon-recent.ndjson keeps days: ticks, other steps, engine pins, and build
-output deletions that freed nothing, once per target until the message
-changes. Each rotates at 8 MiB, keeping one .1 file. Each timed step writes
+daemon-recent.ndjson keeps days: ticks, other steps, engine pins, build
+output deletions that freed nothing and planned actions that measured
+nothing, once per target until the message changes. Each rotates at 8 MiB, keeping one .1 file. Each timed step writes
 one debug record, event daemon_step, when it ends, whether it finished, threw
 or was aborted, so a step that took hours shows where the time went. Fields: step,
 startedAt (ISO time), durationMs, items (when the step counts any), outcome

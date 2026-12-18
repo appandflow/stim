@@ -29,9 +29,11 @@ process.env.npm_config_cache = join(home, '.npm');
 // gc never sweeps the real TMPDIR from a test, even one that mocks the STIM_HOME scope away.
 process.env[TEMP_LEFTOVERS_TEST_GUARD_ENV] = realpathSync(tmpdir());
 // Simulator runtimes and other tools' caches are never deleted for real from a test: machine-wide cleanup acts only
-// inside the run's private TMPDIR, and Gradle's user home resolves there too.
+// inside the run's private TMPDIR, and Gradle's user home and the other tools' cache folders resolve there too.
 process.env[MACHINE_CLEANUP_TEST_GUARD_ENV] = realpathSync(tmpdir());
 process.env.GRADLE_USER_HOME = join(home, '.gradle');
+for (const key of ['CARGO_HOME', 'CCACHE_DIR', 'SCCACHE_DIR', 'HOMEBREW_CACHE', 'XDG_CACHE_HOME'])
+  delete process.env[key];
 // A test never registers or removes a job in the developer's launchd domain: a `launchctl` that always fails comes
 // first on PATH, and a test of the launchd path puts its own stub before it.
 installRefusingLaunchctl(tmpdir());
