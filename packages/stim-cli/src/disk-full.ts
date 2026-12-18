@@ -1,4 +1,5 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
 import { daemonNdjsonFile } from '@stim-cli/core/state';
 import { createNdjsonWriter } from './ndjson.ts';
@@ -9,9 +10,11 @@ const DISK_FULL_TEXT = /\bENOSPC\b|\bEDQUOT\b|no space left on device|disk quota
 const WATCH_LIMIT = /file watchers|inotify/i;
 const REPORT_EVERY_MS = 10 * 60_000;
 const TAIL_BYTES = 256 * 1024;
-const reported = new Map<string, number>();
+const attempted = new Map<number | string, number>();
 
 type Write = (msg: string, fields: Record<string, unknown>) => boolean;
+
+let pending: { msg: string; fields: Record<string, unknown>; write: Write } | null = null;
 
 /**
  * Whether `failure`, an error or a failed tool's output, says the disk or the user's quota is full. Linux reports the
@@ -62,30 +65,45 @@ function appendToDaemonLog(msg: string, fields: Record<string, unknown>): boolea
   return written;
 }
 
+function deviceOf(path: string): number | string {
+  let existing = path;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  try {
+    return statSync(existing).dev;
+  } catch {
+    return path;
+  }
+}
+
 /**
  * Logs one warn `disk_full` record naming the volume that holds `path` and the `operation` that failed: through
  * `write`, the caller's own log, or else appended to `daemon.ndjson`. At most once per volume every 10 minutes, across
  * the processes of this Stim home, which find the last record in the tail of `daemon.ndjson`. A record that cannot be
- * written does not count, so the next failure tries again. Never throws.
+ * written is held for `flushDiskFull`. Never throws.
  */
 // @ref LLP 0021#the-logs-name-who-switched-the-engine-or-changed-a-setting -- once per volume every 10 minutes
 export function reportDiskFull(operation: string, path: string, write: Write = appendToDaemonLog): void {
   try {
+    const now = Date.now();
+    const device = deviceOf(path);
+    if (now - (attempted.get(device) ?? Number.NEGATIVE_INFINITY) < REPORT_EVERY_MS) return;
+    attempted.set(device, now);
     const space = readVolumeSpace([path])[0];
     const volume = space?.volume ?? path;
-    const now = Date.now();
-    if (now - (reported.get(volume) ?? Number.NEGATIVE_INFINITY) < REPORT_EVERY_MS) return;
-    if (loggedSince(volume, now - REPORT_EVERY_MS)) {
-      reported.set(volume, now);
-      return;
-    }
+    if (loggedSince(volume, now - REPORT_EVERY_MS)) return;
     const freeMb = space ? Math.round(space.freeMb) : null;
-    const written = write(`${volume} is full: ${operation} failed${freeMb === null ? '' : ` with ${freeMb} MB free`}`, {
-      volume,
-      operation,
-      path,
-      ...(freeMb === null ? {} : { freeMb }),
-    });
-    if (written) reported.set(volume, now);
+    const msg = `${volume} is full: ${operation} failed${freeMb === null ? '' : ` with ${freeMb} MB free`}`;
+    const fields = { ts: now, volume, operation, path, ...(freeMb === null ? {} : { freeMb }) };
+    if (!write(msg, fields)) pending = { msg, fields, write };
+  } catch {}
+}
+
+/** Writes the `disk_full` record that could not be written when the disk filled; call after a write succeeds. */
+export function flushDiskFull(): void {
+  const held = pending;
+  if (!held) return;
+  pending = null;
+  try {
+    if (!held.write(held.msg, held.fields)) pending = held;
   } catch {}
 }

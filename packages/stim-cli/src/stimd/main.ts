@@ -1,5 +1,5 @@
 import { packagedHistoryHelper, startHistoryFeed } from '../fsevents-helper.ts';
-import { isDiskFull, reportDiskFull } from '../disk-full.ts';
+import { flushDiskFull, isDiskFull, reportDiskFull } from '../disk-full.ts';
 import { validGcItem } from '../commands/gc/item.ts';
 import { pendingItemTrash } from '../workspace/item-trash.ts';
 import { runDirRemoved } from './run-dir.ts';
@@ -968,6 +968,7 @@ async function runStimdInner(
     writer.write({ src: 'stimd', level, event, msg, ...fields });
   const log = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) => {
     const written = writeLog(level, event, msg, fields);
+    if (written) flushDiskFull();
     const full = !written && isDiskFull(writer.lastError);
     if (event !== 'disk_full' && (full || isDiskFull(msg)))
       reportDiskFull(

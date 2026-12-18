@@ -107,6 +107,7 @@ test('a request logs who asked from which copy, and a move to an older version i
       level: 'warn',
       event: 'engine_switch_requested',
       setBy: 'use',
+      request: { dir: join(root, BUILD) },
       from: { version: '2.6.0-next.1', build: 'aaaaaaaaaaaa' },
       to: { version: '2.5.0', build: BUILD },
       downgrade: true,

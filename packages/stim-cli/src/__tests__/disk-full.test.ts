@@ -22,9 +22,8 @@ const fullRecords = () =>
     .map((line) => JSON.parse(line))
     .filter((record) => record.event === 'disk_full');
 
-test('disk_full is written once per volume every 10 minutes across processes, retried when it could not be written', async () => {
+test('disk_full is written once per volume every 10 minutes across the processes of a home', async () => {
   const first = await import('../disk-full.ts');
-  first.reportDiskFull('appending to daemon.ndjson', home, () => false);
   first.reportDiskFull('gc_history_fallback', home);
   first.reportDiskFull('stim ios', home);
   vi.resetModules();
@@ -37,6 +36,28 @@ test('disk_full is written once per volume every 10 minutes across processes, re
   vi.advanceTimersByTime(10 * 60_000);
   another.reportDiskFull('stim android', home);
   expect(fullRecords().map((record) => record.operation)).toEqual(['gc_history_fallback', 'stim android']);
+});
+
+test('a disk_full record the full disk refused is tried once and written when writes recover', async () => {
+  const { flushDiskFull, reportDiskFull } = await import('../disk-full.ts');
+  const written: unknown[] = [];
+  let attempts = 0;
+  let full = true;
+  const write = (_msg: string, fields: Record<string, unknown>) => {
+    attempts += 1;
+    if (full) return false;
+    written.push(fields.operation);
+    return true;
+  };
+  reportDiskFull('appending to daemon.ndjson', home, write);
+  reportDiskFull('gc_history_fallback', home, write);
+  flushDiskFull();
+  expect({ attempts, written }).toEqual({ attempts: 2, written: [] });
+
+  full = false;
+  flushDiskFull();
+  flushDiskFull();
+  expect(written).toEqual(['appending to daemon.ndjson']);
 });
 
 test('the inotify watch limit, which Linux also reports as ENOSPC, is not a full disk', async () => {

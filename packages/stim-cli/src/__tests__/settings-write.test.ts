@@ -90,8 +90,12 @@ test('each effective change appends one settings log record with its source, and
   await stim.setSetting('concurrency.maxBuilds', '2');
   await stim.unsetSetting('concurrency.maxBuilds');
   await stim.setSetting('android.keystorePassword', 'hunter2-secret', { scope: 'workspace' });
+  await stim.setSetting('cache.options', '{"bucket":"b","env":{"AWS_SECRET_ACCESS_KEY":"env-secret"}}', {
+    scope: 'workspace',
+  });
   const text = readFileSync(join(home, 'logs', 'settings.ndjson'), 'utf8');
   expect(text).not.toContain('hunter2-secret');
+  expect(text).not.toContain('env-secret');
   const records = text
     .trim()
     .split('\n')
@@ -106,6 +110,7 @@ test('each effective change appends one settings log record with its source, and
       target: project,
       new: '[redacted]',
     },
+    { key: 'cache.options', new: { bucket: 'b', env: { AWS_SECRET_ACCESS_KEY: '[redacted]' } } },
   ]);
   expect(records[1]).not.toHaveProperty('new');
 });
