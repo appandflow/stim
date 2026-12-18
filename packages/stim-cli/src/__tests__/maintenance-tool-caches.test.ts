@@ -303,7 +303,7 @@ describe('removing a cache directory Stim deletes itself', () => {
         ).toContain('pod install');
         expect((await cleanToolCache(plan, true)).outcome).toBe('done');
         expect(readdirSync(cache)).toEqual(['spm-artifacts']);
-        expect(reportedCaches(process.env).map(({ path }) => path)).toContain(artifacts);
+        expect(reportedCaches(process.env, []).map(({ path }) => path)).toContain(artifacts);
       } finally {
         vi.unstubAllEnvs();
       }
