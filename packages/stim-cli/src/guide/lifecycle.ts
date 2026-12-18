@@ -2655,7 +2655,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        itself because the tool has no command, npx folders no running process
        names, Yarn 2+'s global cache, Gradle's shared caches
        (caches/modules-2, caches/transforms-N, caches/<version>/transforms and
-       caches/build-cache-N under GRADLE_USER_HOME), SwiftPM's cache, Cargo's
+       caches/build-cache-N under GRADLE_USER_HOME), SwiftPM's cache, Xcode's
+       CompilationCache.noindex, Cargo's
        registry/src and git/checkouts, sccache's local cache and React
        Native's downloads except spm-artifacts, those only while no Stim build lock
        or build slot is live or unresolved and no matching tool process runs,
