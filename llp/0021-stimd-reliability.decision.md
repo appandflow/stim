@@ -535,7 +535,7 @@ setting, and a full disk left only a debug line (#7480).
 
 - **Engine requests** are logged by the process that asks (`promote` when it is
   not a step another process handed it), as `engine_switch_requested` in that
-  home's `daemon.ndjson`, with `setBy`, the requesting copy's path and version,
+  home's `daemon.ndjson`, with `setBy`, the requested source, the requesting copy's path and version,
   and Stim Desktop's bundle when it ran the request. The record is written on
   the requesting side because the pointer is written by the target build, which
   can be older than this logging and would drop new fields. stimd adds

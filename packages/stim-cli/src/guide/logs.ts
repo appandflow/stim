@@ -409,8 +409,8 @@ disk_full (warn): stimd, a stim command or a native build ran out of disk
 (ENOSPC, EDQUOT); once per volume every 10 minutes across the home. Fields:
 volume, operation (the event or command that failed), path, freeMb.
 engine_switch_requested (warn for an older version): an engine request, in
-the requesting home's log. Fields: setBy, from, to, outcome (flipped, staged,
-refused, busy), downgrade, pinReason, requester (path and version of the copy
+the requesting home's log. Fields: setBy, request (dir, version or packages),
+from, to, outcome (flipped, staged, refused, busy), downgrade, pinReason, requester (path and version of the copy
 that asked, ppid, desktopApp and desktopVersion).
 engine_switched (warn for a downgrade): stimd saw the engine switch. Fields:
 from, to, build, and the pointer's setBy and pinReason.
