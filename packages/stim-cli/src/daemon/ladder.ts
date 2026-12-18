@@ -1403,7 +1403,7 @@ async function criticalSourceDependencies(
     const checkout = entry.dependency.candidate.worktree;
     groups.set(checkout, [...(groups.get(checkout) ?? []), entry]);
   }
-  const worktrees = act && groups.size ? await artifactWorktreesFor(operation) : [];
+  const worktrees = act && groups.size ? await artifactWorktreesFor(operation, between) : [];
   for (const group of groups.values()) {
     await between();
     if (!(await stillCritical())) return;

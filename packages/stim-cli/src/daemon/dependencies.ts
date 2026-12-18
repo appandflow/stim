@@ -381,6 +381,7 @@ export async function planCriticalSourceDependencies(
       pinned: maintenancePinnedReader(operation),
       source: true,
       discovered,
+      between,
       dependencyPaths: async ({ path, keys }) =>
         [...new Set([path, ...keys])]
           .flatMap((base) => ARTIFACT_DIRS.dependencies.map((dir) => join(base, dir)))
