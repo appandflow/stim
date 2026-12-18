@@ -178,7 +178,8 @@ import {
   updateBoot,
 } from './crash-hold.ts';
 import { ASKED_MS, autoUpdateOn, checkForUpdate, lastUpdateCheck, updateCheckMs, updateDue } from './auto-update.ts';
-import { ownStoreEngine, requireCurrentEngine, type StoreEngine } from '../daemon/engine-switch.ts';
+import { compareVersions } from '../../bin/route.mjs';
+import { engineSetBy, ownStoreEngine, requireCurrentEngine, type StoreEngine } from '../daemon/engine-switch.ts';
 import { readRecords } from '../engine-store/store.ts';
 import {
   ATTACHED_ARG,
@@ -1630,6 +1631,7 @@ async function runStimdInner(
       return;
     }
     if (!next || switchedTo || closing) return;
+    if (!heldSwitch) logEngineSwitch(follower.engine, next);
     if (!pinned()) {
       relaunchDone = relaunch(next, join(follower.engine.root, next.build, 'dist', 'cli.mjs')).catch(relaunchFailed);
     } else if (!heldSwitch) {
@@ -1641,6 +1643,23 @@ async function runStimdInner(
         `the engine switched to ${next.version} under pinned work; relaunching after it`,
       );
     }
+  };
+  const logEngineSwitch = (engine: StoreEngine, next: { build: string; version: string }) => {
+    const { setBy, pinReason } = engineSetBy(engine);
+    const downgrade = (compareVersions(next.version, identity.version) ?? 0) < 0;
+    log(
+      downgrade ? 'warn' : 'info',
+      'engine_switched',
+      `the engine switched from ${identity.version} to ${next.version} (${next.build}), set by ${setBy ?? 'an unrecorded request'}${pinReason ? ` (${pinReason})` : ''}${downgrade ? '; a downgrade' : ''}`,
+      {
+        from: identity.version,
+        to: next.version,
+        build: next.build,
+        setBy,
+        ...(pinReason ? { pinReason } : {}),
+        downgrade,
+      },
+    );
   };
   // @ref LLP 0021#a-handover-with-no-successor -- log it and leave the marker a client starts a stimd for
   const successorMissing = (next: { build: string; version: string }, reason: string, level: Level = 'error') => {
