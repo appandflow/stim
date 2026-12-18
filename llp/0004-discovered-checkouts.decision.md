@@ -727,6 +727,12 @@ leaving the temporary directory out, and changing nothing with
 by the maintainer; the issue's fix idea names "another tool's folder under the
 home directory".
 
+Maintainer decision: "yes", 2026-12-17
+([#7479](https://github.com/appandflow/stim/pull/7479#issuecomment-7824730436)),
+answering whether, with `maintenance.autoDiscover` on, cleanup may delete
+regenerable files (dependencies, build outputs) inside other tools' worktrees in
+the home directory, as #7479 does.
+
 ## Removing a discovered worktree
 
 A discovered linked worktree follows the registered-workspace rules for build
