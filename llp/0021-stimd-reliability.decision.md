@@ -586,4 +586,10 @@ another claim holder. The maintainer's "Work on all those and lmk tomorrow",
 2026-11-15, made #5774 part of the 2.0 work; it did not choose these. The
 socket-presence check that fix 1 of #5579 names is not part of this change.
 
+Maintainer decision: "Start work on all those, as well as any bugs that causes disk space that should be reclaimable", 2026-12-17.
+
+That decision made the logging items of issue #7480 work to do. It did not choose how the
+section on naming who switched the engine or changed a setting is built; see the paragraph
+that closes that section.
+
 Related: #5579, #7480.
