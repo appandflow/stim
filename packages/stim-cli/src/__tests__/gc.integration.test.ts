@@ -3092,6 +3092,7 @@ describe('gc --json', () => {
       'swiftpmCache',
       'machineCaches',
       'tempLeftovers',
+      'tempFolders',
       'trash',
       'gradleVersions',
       'memory',

@@ -931,6 +931,23 @@ export async function unpushedCommitsAsync(
     .filter(Boolean);
 }
 
+/**
+ * Whether any ref but a tag, HEAD and the stash included, holds a commit no remote-tracking ref contains, for a whole
+ * repository whose `.git` goes with it. Tags are left out because a clone fetches them from its remote. Null when git
+ * cannot answer.
+ */
+export async function repositoryHasUnpushedWorkAsync(
+  dir: string,
+  options: AsyncReadOptions = {},
+): Promise<boolean | null> {
+  const out = await removalCheckAsync(
+    dir,
+    ['rev-list', '-n', '1', '--exclude=refs/tags/*', '--all', '--not', '--remotes'],
+    options,
+  );
+  return out === null ? null : out.trim().length > 0;
+}
+
 export function resolveFullRef(cwd: string, ref: string, opts: ReadOptions = {}): string | null {
   const out = gitRead(cwd, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], opts);
   return out && out.trim() ? out.trim() : null;

@@ -32,6 +32,7 @@ import {
   watchmanStopBytes,
 } from '../../commands/gc/memory.ts';
 import { collectTempLeftovers } from '../../commands/gc/temp-leftovers.ts';
+import { collectTempFolders, tempFolderBytes } from '../../commands/gc/temp-folders.ts';
 import { collectTrash } from '../../commands/gc/trash.ts';
 import { listBuildLocks } from '../../engine/build-lock.ts';
 import { listBuildSlots } from '../../engine/build-slots.ts';
@@ -215,18 +216,27 @@ async function planGradleDaemonStop(
  * Pressure ladder rung 6, which the daily sweep also runs: stop the idle Gradle and Kotlin daemons, shut down an
  * unused watchman whose footprint is over its threshold (a lower one with `memory` pressure), and with `disk`
  * delete the unpinned Gradle versions unmodified for `maintenance.gradleVersionIdleDays`, the recognized TMPDIR
- * leftovers unmodified for 24 hours, and the worktree trash. Gradle and TMPDIR are machine-global, so a scoped
- * Stim home leaves them alone.
+ * leftovers unmodified for 24 hours, the user's temp folder entries untouched for `maintenance.olderThanDays` (at most
+ * one day at critical), and the worktree trash. Gradle and TMPDIR are machine-global, so a scoped Stim home leaves them
+ * alone.
  */
 export async function planRung6(
-  settings: Pick<MaintenanceSettings, 'gradleVersionIdleDays'>,
+  settings: Pick<MaintenanceSettings, 'gradleVersionIdleDays' | 'olderThanDays'>,
   {
     disk = true,
     memory = false,
     everyGradleVersion = false,
+    critical = false,
     now = Date.now(),
     operation,
-  }: { disk?: boolean; memory?: boolean; everyGradleVersion?: boolean; now?: number; operation?: StimContext } = {},
+  }: {
+    disk?: boolean;
+    memory?: boolean;
+    everyGradleVersion?: boolean;
+    critical?: boolean;
+    now?: number;
+    operation?: StimContext;
+  } = {},
 ): Promise<MaintenancePlan> {
   const actions: MaintenanceAction[] = [];
   const skips: MaintenancePlan['skips'] = [];
@@ -316,6 +326,25 @@ export async function planRung6(
       reason:
         "Stim temp directories, stopped hosted agent-device launches, xctrace recordings, SwiftPM temp and scratch directories and Metro's default cache unmodified for 24 hours",
     });
+  // @ref LLP 0001#the-users-temp-folders-are-disposable -- untouched for maintenance.olderThanDays, one day at critical
+  const tempDays = critical ? Math.min(settings.olderThanDays, 1) : settings.olderThanDays;
+  const folders = await collectTempFolders({
+    olderThanDays: tempDays,
+    now,
+    env: operation?.env,
+    signal: operation?.signal,
+    operation,
+  });
+  for (const root of folders?.roots ?? []) {
+    if (!folders?.entries.some((entry) => entry.root === root && entry.willDelete)) continue;
+    actions.push({
+      kind: 'would-delete-temp-folders',
+      target: root,
+      bytes: tempFolderBytes(folders, root),
+      olderThanDays: tempDays,
+      reason: `your own entries untouched for ${tempDays} ${tempDays === 1 ? 'day' : 'days'}, with nothing in them open or in use`,
+    });
+  }
   const trash = await collectTrash({ signal: operation?.signal, operation });
   const trashed = trash?.entries.filter((entry) => entry.willDelete) ?? [];
   if (trash && trashed.length)

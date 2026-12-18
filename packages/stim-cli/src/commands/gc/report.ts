@@ -34,6 +34,7 @@ import type { EasSessionSweep } from './eas-sessions.ts';
 import type { FinishedDevice, OwnedDeviceDisk } from './finished-devices.ts';
 import type { RecordingKeptCode, WorkspaceRecordings } from './recordings.ts';
 import { tempLeftoverSection, type TempLeftoverReport } from './temp-leftovers.ts';
+import { tempFolderSection, type TempFolderReport } from './temp-folders.ts';
 import type { OtherHome } from './other-homes.ts';
 import type { TrashReport } from './trash.ts';
 import type { MemoryProcess, MemoryReport, WatchmanRoot } from './memory.ts';
@@ -69,6 +70,7 @@ export interface GcReport {
   swiftpmCacheUsage?: SwiftpmCacheUsage | null;
   machineCaches?: MachineCacheReport | null;
   tempLeftovers?: TempLeftoverReport | null;
+  tempFolders?: TempFolderReport | null;
   trash?: TrashReport | null;
   gradleVersions?: GradleVersionSweep | null;
   caches: GcCache[];
@@ -230,6 +232,7 @@ export interface GcJsonSections {
   swiftpmCache: SwiftpmCacheUsage | null;
   machineCaches: MachineCacheReport | null;
   tempLeftovers: ReturnType<typeof tempLeftoverSection>;
+  tempFolders: ReturnType<typeof tempFolderSection>;
   trash: TrashReport | null;
   gradleVersions: GradleVersionSweep | null;
   caches: {
@@ -281,6 +284,7 @@ export function gcReportSections({
   swiftpmCacheUsage = null,
   machineCaches = null,
   tempLeftovers = null,
+  tempFolders = null,
   trash = null,
   gradleVersions = null,
   caches = [],
@@ -445,6 +449,7 @@ export function gcReportSections({
     swiftpmCache: swiftpmCacheUsage,
     machineCaches,
     tempLeftovers: tempLeftoverSection(tempLeftovers),
+    tempFolders: tempFolderSection(tempFolders),
     trash,
     gradleVersions,
     memory: memory?.processes ?? [],

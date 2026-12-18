@@ -36,6 +36,7 @@ const CATEGORIES: Record<string, string> = {
   'stop-watchman': 'Idle daemons',
   'delete-gradle-version': 'Unpinned Gradle versions',
   'delete-temp-leftovers': 'Temporary leftovers and trash',
+  'delete-temp-folders': 'Old temporary folders',
   'delete-trash': 'Temporary leftovers and trash',
   'delete-runtime': 'Unused simulator runtimes',
   'delete-unavailable-sim': 'Owned simulators whose runtime is gone',

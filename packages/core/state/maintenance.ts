@@ -22,6 +22,7 @@ export type MaintenanceActionKind =
   | 'would-stop-watchman'
   | 'would-delete-gradle-version'
   | 'would-delete-temp-leftovers'
+  | 'would-delete-temp-folders'
   | 'would-delete-trash'
   | 'would-delete-status-caches'
   | 'would-delete-process-locks'
@@ -198,6 +199,7 @@ const KINDS: readonly string[] = [
   'would-stop-watchman',
   'would-delete-gradle-version',
   'would-delete-temp-leftovers',
+  'would-delete-temp-folders',
   'would-delete-trash',
   'would-delete-status-caches',
   'would-delete-process-locks',

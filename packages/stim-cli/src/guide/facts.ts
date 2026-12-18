@@ -955,7 +955,8 @@ RULES
                   delete-parked-device, trim-cache, empty-cache,
                   dormant-stage, delete-dependencies, stop-gradle-daemons,
                   stop-watchman, delete-gradle-version,
-                  delete-temp-leftovers, delete-trash, remove-worktree,
+                  delete-temp-leftovers, delete-temp-folders,
+                  delete-trash, remove-worktree,
                   delete-runtime (an unused iOS simulator runtime),
                   delete-unavailable-sim (an owned simulator whose runtime
                   is gone), clean-tool-cache (rung 9: another tool's cache,
@@ -977,7 +978,8 @@ RULES
                   workspaceOutputs, worktreeDependencies, recording,
                   workspaceDirectory, project,
                   buildLock, buildSlot, deviceLease, easSession, worktree,
-                  cache, gradleVersion, tempLeftover, trash, archive,
+                  cache, gradleVersion, tempLeftover, tempFolder, trash,
+                  archive,
                   runtime, toolCache, watchman, workspaceLogs, ledgerEntry, statusCache and
                   homeEntry.
                   label is a device, path or cache name; id is the UDID,
@@ -1263,6 +1265,13 @@ RULES
                               for 2.0.0-rc.3 daemon state. deleteCount
                               is what a run removes. null with STIM_HOME
                               set
+    tempFolders             { roots, olderThanDays, count, deleteCount,
+                              deleteBytes, kept: [{ reason, count }] } |
+                              null  your top-level TMPDIR and /tmp
+                              entries untouched for olderThanDays
+                              (maintenance.olderThanDays); deleteBytes is
+                              what deleting them frees. null with
+                              STIM_HOME set, on Windows, or at 0 days
     trash                   { root, entries: [{ path, worktree, removedAt,
                               bytes, willDelete, kept }] } | null  ignored
                               directories worktree remove moved out of a

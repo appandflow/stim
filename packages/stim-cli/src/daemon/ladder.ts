@@ -1091,6 +1091,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
         disk: causes.includes('disk'),
         memory: causes.includes('memory'),
         everyGradleVersion: context.level === 'critical',
+        critical: context.level === 'critical',
         operation: context.operation,
       }),
     { signal: context.operation?.signal, items: (planned) => planned?.actions.length },
