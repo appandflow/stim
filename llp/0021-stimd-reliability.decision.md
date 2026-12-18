@@ -578,7 +578,8 @@ to keep weeks: `daemon/daemon.ndjson` keeps starts, exits, warnings, errors,
 each ladder rung's `daemon_step` and every `pressure_action` that acted; `logs/debug/cli.ndjson` keeps runs and requests to other machines. The
 short-term files, `daemon-recent.ndjson` and `cli-recent.ndjson`, hold
 per-event debugging and keep hours to days: ticks, step timings, engine
-pin and drain records, build-output deletions that freed nothing, report-mode
+pin and drain records, build-output deletions that freed nothing (not a
+partial one, whose size walk timed out), report-mode
 previews that measured nothing, and child processes. Other actions that report
 0 bytes, such as stopping Gradle, Kotlin or watchman daemons or a dormant stage
 that archived logs, did act, so they stay long-term. Each file rotates at 8 MiB and keeps one older generation.
