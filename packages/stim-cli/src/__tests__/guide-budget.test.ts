@@ -23,7 +23,8 @@ const SKILL = readFileSync(new URL('../../skill/SKILL.md', import.meta.url));
 
 const VERSION = '2.0.0-next.20261115140758.gfa6f21c';
 
-const HINT = 'Cut text, or raise the number in packages/stim-cli/src/__tests__/guide-budget.json in this pull request.';
+const HINT =
+  'Cut text, or raise the number in packages/stim-cli/src/__tests__/guide-budget.json in this pull request to the rendered size plus 8% (at least 512 bytes), rounded up to a multiple of 256.';
 
 function invalidBudgets(): string[] {
   const values: [string, unknown][] = [

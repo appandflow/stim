@@ -429,9 +429,11 @@ source section changes.
 
 Rendered guide and skill sizes are budgeted in bytes in
 `packages/stim-cli/src/__tests__/guide-budget.json`, checked by
-`guide-budget.test.ts`. A change that crosses a budget cuts text elsewhere or
-raises the number deliberately in the same pull request. Lower a budget only
-when a change already shrinks that guide.
+`guide-budget.test.ts`. Each budget keeps headroom so most pull requests do
+not touch the file. A change that crosses a budget cuts text elsewhere or
+raises the number deliberately in the same pull request, to the rendered size
+plus 8% (at least 512 bytes), rounded up to a multiple of 256. Lower a budget
+only when a change already shrinks that guide.
 
 A pull request that changes `guide agent`, the skill or a printed remedy agents
 act on runs the affected `packages/agent-eval` cases with `--agent claude
