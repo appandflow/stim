@@ -7,7 +7,16 @@ import { agentDeviceLines } from '../devices/agent-device-usage-output.ts';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { formatLongDuration } from '../command-output.ts';
-import { archivedUsage, readArchives } from '@stim-cli/core/state';
+import {
+  archivedUsage,
+  buildWindow,
+  emptyBuildDaily,
+  localDayBefore,
+  readArchives,
+  readBuildDaily,
+  readBuildLedger,
+  type BuildWindow,
+} from '@stim-cli/core/state';
 import type { OffloadSummary, StatsBucket, StatsPlatform } from '../engine/stats.ts';
 import { findProjectRoot } from '../workspace/project.ts';
 import { readProjectStats } from '../engine/stats-report.ts';
@@ -20,9 +29,22 @@ const statsOp: Op = defineOp({
   name: 'stats',
   description:
     'Show how many `ios` and `android` runs this project and this machine have recorded, how many hit the build ' +
-    'cache, and an estimate of the time that cache saved.',
-  options: { json: { flags: '--json', description: 'print the aggregates as JSON' } },
+    'cache, and an estimate of the time that cache saved. With --since, the builds of every platform over a period.',
+  options: {
+    json: { flags: '--json', description: 'print the aggregates as JSON' },
+    since: {
+      flags: '--since <period>',
+      description: 'show the builds of every platform from this period instead: 7d, 30d or a date (YYYY-MM-DD)',
+      parse: parseSinceDay,
+    },
+  },
   async run({ options: opts }) {
+    if (opts.since !== undefined) {
+      const window = buildWindow(readBuildDaily() ?? emptyBuildDaily(), readBuildLedger(), opts.since);
+      if (opts.json) console.log(JSON.stringify({ version: 1, ...window }));
+      else for (const line of windowLines(window)) console.log(line);
+      return;
+    }
     const rustCache = sccacheDescriptor();
     const sccache = rustCache ? (await sizeCaches([rustCache]))[0] : undefined;
     const agentDevice = await getAgentDeviceUsage();
@@ -125,6 +147,62 @@ function bucketLine(platform: string, bucket: StatsBucket): string {
     `since ${bucket.firstRunAt.slice(0, 10)}`,
   ];
   return `  ${platform.padEnd(PLATFORM_WIDTH)}${cells.join('   ')}`;
+}
+
+function parseSinceDay(value: string): string {
+  const days = /^(\d+)d$/.exec(value);
+  if (days && Number(days[1]) > 0) return localDayBefore(Date.now(), Number(days[1]) - 1);
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (date && new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])).getDate() === Number(date[3]))
+    return value;
+  throw new Error('use a number of days such as 7d or 30d, or a date such as 2026-12-01');
+}
+
+function windowLines(window: BuildWindow): string[] {
+  const covers = window.earliest && window.earliest > window.since ? ` (records start ${window.earliest})` : '';
+  const lines = [`builds since ${window.since}${covers}`];
+  const platforms = Object.entries(window.platforms);
+  if (!platforms.length) return [...lines, chalk.dim('  no builds recorded')];
+  for (const [platform, totals] of platforms) {
+    if (!totals) continue;
+    const finished = totals.hits + totals.misses;
+    const cells = [
+      `${totals.builds} builds${totals.failed > 0 ? ` (${totals.failed} failed)` : ''}`,
+      `${totals.hits} hits (${finished > 0 ? `${Math.round((totals.hits / finished) * 100)}%` : '-'})`,
+      `${totals.misses} misses`,
+      ...(totals.bypassed ? [`${totals.bypassed} bypassed`] : []),
+      `cold run ${average(totals.coldRunMs, totals.coldRuns)} avg`,
+      `hit run ${average(totals.hitRunMs, totals.hits)} avg`,
+      ...(Math.round(totals.timeSavedMs / 1000) > 0
+        ? [`saved ~${formatLongDuration(totals.timeSavedMs)} (estimated)`]
+        : []),
+    ];
+    lines.push(`  ${platform.padEnd(PLATFORM_WIDTH)}${cells.join('   ')}`);
+    for (const [kind, { hits, total }] of Object.entries(totals.compilerCache ?? {})) {
+      lines.push(`  ${''.padEnd(PLATFORM_WIDTH)}${kind} compiler cache ${hits} of ${total} hits`);
+    }
+    if (totals.gradleTasks) {
+      const { total, fromCache, upToDate, executed } = totals.gradleTasks;
+      lines.push(
+        `  ${''.padEnd(PLATFORM_WIDTH)}gradle tasks ${fromCache} of ${total} from cache, ${upToDate} up to date, ${executed} executed`,
+      );
+    }
+  }
+  const all = Object.values(window.platforms).filter((each) => each !== undefined);
+  const fellBack = all.reduce((total, each) => total + each.fellBack, 0);
+  const machines: Record<string, number> = {};
+  for (const totals of all) {
+    for (const [machine, builds] of Object.entries(totals.offloaded))
+      machines[machine] = (machines[machine] ?? 0) + builds;
+  }
+  const offloaded = Object.values(machines).reduce((total, builds) => total + builds, 0);
+  const byMachine = Object.entries(machines).map(([machine, builds]) => `${machine} ${builds}`);
+  lines.push(
+    'build placement',
+    `  ${all.reduce((total, each) => total + each.local, 0)} here${fellBack ? ` (${fellBack} fell back)` : ''}, ` +
+      `${offloaded} offloaded${byMachine.length ? ` (${byMachine.join(', ')})` : ''}`,
+  );
+  return lines;
 }
 
 function average(totalMs: number, runs: number): string {

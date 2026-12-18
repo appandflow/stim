@@ -386,10 +386,17 @@ including when only one has it set, the caller reads status itself. See
 
 ```bash
 stim stats
+stim stats --since 7d
 ```
 
 Shows how many `ios` and `android` runs this project and this machine recorded,
 how many hit the build cache, and an estimate of the time saved.
+
+`--since 7d`, `--since 30d` or `--since 2026-12-01` instead shows the native
+builds of every platform from that local day on: hits, misses, cache bypasses,
+time saved, where they were built and, when recorded, compiler-cache counts.
+Stim keeps a year of builds per day in `~/.stim/builds/daily.json`. See
+`stim guide facts stats`.
 
 ## Devices
 

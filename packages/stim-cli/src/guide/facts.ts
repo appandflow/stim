@@ -2282,6 +2282,24 @@ RULES
   carry the cleanup within those raw totals; comparison averages and cache
   credit subtract it.
 
+BY DAY
+  stim stats --since 7d|30d|YYYY-MM-DD [--json]
+
+  { "version": 1, "since": "<first day>", "earliest": "<day>" | null,
+    "days": { "<YYYY-MM-DD>": { "<platform>": <day bucket> } },
+    "platforms": { "<platform>": <day bucket> + timeSavedMs } }
+
+  Native builds of every platform from that local day on (7d is today and
+  the six days before). Days come from $STIM_HOME/builds/daily.json, a year
+  of buckets folded from build-ledger lines as the ledger evicts them, plus
+  the live ledger; a build is in one or the other. A day bucket carries
+  builds, failed, hits, remoteHits, misses, bypassed (cache results of
+  succeeded builds), hitRunMs, coldRuns, coldRunMs (succeeded local misses),
+  local, fellBack, offloaded { "<machine>": n }, and compilerCache
+  { xcode|ccache: { hits, total } } and gradleTasks when recorded.
+  timeSavedMs is hits times the mean cold run over every kept day, less
+  hitRunMs, pooled across projects. earliest is the first day on record.
+
 CAPACITY REFUSALS
   capacityRefusals?: [{ at, kind: "device", platform: "ios" | "android",
                        max, workspace }]
