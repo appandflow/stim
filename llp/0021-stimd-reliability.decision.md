@@ -525,6 +525,40 @@ empty tick, wall time across sleep, holding for disk pressure and not memory,
 the 5-minute cadence after a ladder pass that freed nothing, and the same hold
 in report mode.
 
+## The logs name who switched the engine or changed a setting
+
+An engine switch, a setting change and a full disk each leave a record that says
+what happened and who asked, so an incident can be read from the logs instead of
+reconstructed from code. Reason: on 2026-12-17 the engine moved to an older
+version and back within 15 s, a machine setting held a value nobody remembered
+setting, and a full disk left only a debug line (#7480).
+
+- **Engine requests** are logged by the process that asks (`promote` when it is
+  not a step another process handed it), as `engine_switch_requested` in that
+  home's `daemon.ndjson`, with `setBy`, the requesting copy's path and version,
+  and Stim Desktop's bundle when it ran the request. The record is written on
+  the requesting side because the pointer is written by the target build, which
+  can be older than this logging and would drop new fields. stimd adds
+  `engine_switched` when it sees the pointer move, with the pointer's `setBy`.
+  Both are warn records when the engine moves to an older version.
+- **Setting changes** are recorded where a config layer is written
+  (`applyConfigSetting` for `config.json`, the committed `.stim.json` writer), so
+  every surface is covered: `stim settings`, Stim Desktop, another machine or a
+  phone through stim-server, and Stim's own writes. One record per effective
+  change goes to `$STIM_HOME/logs/settings.ndjson`, which grows only when a
+  setting changes. A sensitive setting, or a key the registry does not define,
+  records `[redacted]` for its values. A file edited by hand is not seen.
+- **A full disk** (ENOSPC or EDQUOT) seen by stimd's logger, a command's
+  top-level error or a failed native build's transcript is logged once per
+  volume every 10 minutes as `disk_full`. The limit holds across the home's
+  processes by reading the tail of `daemon.ndjson`, so it needs no state file
+  that the full disk could refuse; a record that cannot be written does not
+  count.
+
+Chosen by the implementing agent, not the maintainer: the event names, the
+settings log file and its fields, the source labels, the 10 minute limit, and
+logging engine requests on the requesting side.
+
 ## Provenance
 
 Maintainer decision: "I approve of all fixes", 2026-11-12.
@@ -552,4 +586,4 @@ another claim holder. The maintainer's "Work on all those and lmk tomorrow",
 2026-11-15, made #5774 part of the 2.0 work; it did not choose these. The
 socket-presence check that fix 1 of #5579 names is not part of this change.
 
-Related: #5579.
+Related: #5579, #7480.
