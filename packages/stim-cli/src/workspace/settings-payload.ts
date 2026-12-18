@@ -17,7 +17,7 @@ import {
   type SettingsPayload,
 } from '@stim-cli/core/state';
 import { getConfigDir, getConfigPath, getProjectSettings, getRepoSettings, loadConfig, type Config } from './config.ts';
-import { readVolumeSpace } from '../stimd/passes/budget.ts';
+import { readVolumeSpace } from '../stimd/passes/volume-space.ts';
 import { gitPath, killOnAbort } from './git-read.ts';
 import { findCommandWorkspaceAsync } from './project.ts';
 import {
