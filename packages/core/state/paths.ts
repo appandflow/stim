@@ -326,6 +326,11 @@ export function buildLedgerFile(): string {
   return join(buildLedgerDir(), 'builds.ndjson');
 }
 
+/** The per-day rollup of the builds the ledger evicted. */
+export function buildDailyFile(): string {
+  return join(buildLedgerDir(), 'daily.json');
+}
+
 export function buildLedgerLock(): string {
   return join(buildLedgerDir(), 'builds.lock');
 }

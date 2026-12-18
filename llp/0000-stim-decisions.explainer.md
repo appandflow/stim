@@ -137,3 +137,4 @@ govern the workflow.
 - [LLP 0036](./0036-windows-apps.decision.md) covers `stim windows`, owned Windows app staging, Job Object supervision, and `windows.*` project settings.
 - [LLP 0037](./0037-linux-apps.decision.md) covers `stim linux`, owned Linux app staging, POSIX process-group supervision, and `linux.*` project settings.
 - [LLP 0038](./0038-devicerouter.decision.md) covers the opt-in Callstack DeviceRouter remote backend (`--remote devicerouter`), its spend/duration caps, session isolation, and teardown.
+- [LLP 0039](./0039-build-history.decision.md) covers `$STIM_HOME/builds/daily.json`, the per-day build rollup folded on ledger eviction, and `stim stats --since`.
