@@ -263,6 +263,53 @@ describe('removing a cache directory Stim deletes itself', () => {
     }
   });
 
+  test("removes Cargo's extracted sources and git checkouts, never the downloads they come from", async () => {
+    for (const dir of [
+      'registry/src/index-a/serde-1.0.0',
+      'registry/cache/index-a',
+      'git/checkouts/dep-a',
+      'git/db/dep-a',
+    ])
+      mkdirSync(join(root, dir), { recursive: true });
+    vi.stubEnv('CARGO_HOME', root);
+    try {
+      const plan = (await surveyToolCaches()).find((entry) => entry.cache.tool === 'cargo');
+      expect(plan?.cache.paths).toEqual([join(root, 'registry', 'src'), join(root, 'git', 'checkouts')]);
+      assert(plan);
+      expect(planToolCaches([plan.cache], ['/Users/me/.cargo/bin/cargo build'], new Map())[0]?.kept).toContain('cargo');
+      expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+      expect([readdirSync(join(root, 'registry')), readdirSync(join(root, 'git'))]).toEqual([['cache'], ['db']]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test.skipIf(process.platform !== 'darwin')(
+    "removes React Native's downloads and only reports the SwiftPM xcframeworks builds link into",
+    async () => {
+      const cache = join(root, 'Library', 'Caches', 'ReactNative');
+      const artifacts = join(cache, 'spm-artifacts');
+      mkdirSync(join(artifacts, '0.88.2', 'debug', 'React.xcframework'), { recursive: true });
+      writeFileSync(join(cache, 'hermes-ios-0.14.1-debug.tar.gz'), 'x');
+      vi.stubEnv('HOME', root);
+      try {
+        const plan = (await surveyToolCaches()).find((entry) =>
+          entry.cache.paths.some((path) => path.startsWith(cache)),
+        );
+        expect(plan?.cache.paths).toEqual([join(cache, 'hermes-ios-0.14.1-debug.tar.gz')]);
+        assert(plan);
+        expect(
+          planToolCaches([plan.cache], ['/usr/bin/ruby /usr/local/bin/pod install'], new Map())[0]?.kept,
+        ).toContain('pod install');
+        expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+        expect(readdirSync(cache)).toEqual(['spm-artifacts']);
+        expect(reportedCaches(process.env, []).map(({ path }) => path)).toContain(artifacts);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   test('keeps a cache directory that is a link, and what it points to', async () => {
     const target = join(root, 'external-modules');
     mkdirSync(target);
@@ -409,4 +456,68 @@ test("the survey never lists Exact's shared cache, with every tool present", asy
       .flatMap(({ cache }) => cache.paths)
       .filter((path) => path === exact || path.startsWith(`${exact}${sep}`) || exact.startsWith(`${path}${sep}`)),
   ).toEqual([]);
+});
+
+test.each([
+  { tool: 'cargo', line: '/Users/me/.cargo/bin/cargo build --release', kept: true },
+  { tool: 'cargo', line: '/Users/me/.cargo/bin/rust-analyzer', kept: false },
+  { tool: 'sccache', line: '/opt/homebrew/bin/sccache', kept: true },
+  { tool: 'ccache', line: '/opt/homebrew/bin/ccache /usr/bin/clang -c a.c', kept: true },
+  {
+    tool: 'brew',
+    line: '/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -W1 /opt/homebrew/Library/Homebrew/brew.rb install jq',
+    kept: true,
+  },
+  { tool: 'brew', line: '/opt/homebrew/bin/adb track-devices', kept: false },
+])('a $tool cache is kept while this runs ($kept): $line', async ({ tool, line, kept }) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-tool-running-')));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  for (const dir of ['cargo/registry/src', 'ccache', 'sccache', 'Homebrew'])
+    mkdirSync(join(home, dir), { recursive: true });
+  for (const [name, value] of Object.entries({
+    CARGO_HOME: join(home, 'cargo'),
+    CCACHE_DIR: join(home, 'ccache'),
+    SCCACHE_DIR: join(home, 'sccache'),
+    HOMEBREW_CACHE: join(home, 'Homebrew'),
+  }))
+    vi.stubEnv(name, value);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  setExecutor({
+    ...getExecutor(),
+    findExecutable: (name) => join('/usr/local/bin', name),
+    runFileQuietAsync: async (file) => (file === 'ps' ? `${process.pid} node vitest\n` : null),
+  });
+  onTestFinished(resetExecutor);
+
+  const cache = (await surveyToolCaches()).find((plan) => plan.cache.tool === tool)?.cache;
+  assert(cache);
+  expect(planToolCaches([cache], [line], new Map())[0]?.kept !== null).toBe(kept);
+});
+
+test('clears ccache through its own command, on exactly the directory Stim measured', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-ccache-')));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  vi.stubEnv('CCACHE_DIR', dir);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const calls: string[][] = [];
+  setExecutor({
+    ...getExecutor(),
+    findExecutable: (name) => (name === 'ccache' ? '/usr/local/bin/ccache' : null),
+    runFileAsync: async (file, args) => {
+      calls.push([file, ...args]);
+      return '';
+    },
+    runFileQuietAsync: async (file) =>
+      file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
+  });
+  onTestFinished(resetExecutor);
+
+  const plan = (await surveyToolCaches()).find((entry) => entry.cache.tool === 'ccache');
+  assert(plan);
+  expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+  expect(calls.filter(([file]) => file === 'ccache')).toEqual([['ccache', '--dir', dir, '--clear']]);
 });

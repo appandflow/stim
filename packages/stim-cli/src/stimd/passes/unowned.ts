@@ -30,6 +30,8 @@ export interface ToolCache {
   paths: string[];
   /** The folder a report shows in place of `paths` when they are entries inside it. */
   folder?: string;
+  /** What a report names in place of `paths`, when they are too many to list. */
+  where?: string;
   /** The argv that empties it, or null when Stim removes `paths` itself because the tool has no command for it. */
   command: readonly string[] | null;
   /** Matches a command line of a running process of the tool. */
@@ -69,12 +71,14 @@ const commandText = (argv: readonly string[]): string => argv.join(' ');
 
 /**
  * The child environment for a tool command: run from the home directory, never prompting, and with a UTF-8 locale
- * CocoaPods requires. Corepack would otherwise ask before it downloads a package manager.
+ * CocoaPods requires. Corepack would otherwise ask before it downloads a package manager, and `brew cleanup` would
+ * uninstall formulae installed only as dependencies that nothing needs now.
  */
 function toolEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return {
     ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     COREPACK_ENABLE_NETWORK: '0',
+    HOMEBREW_NO_AUTOREMOVE: '1',
     LANG: 'en_US.UTF-8',
     LC_ALL: 'en_US.UTF-8',
   };
@@ -246,6 +250,27 @@ function gradleSharedCaches(env: NodeJS.ProcessEnv): string[] {
 }
 
 const XCODE_COMPILATION_CACHE = 'CompilationCache.noindex';
+const REACT_NATIVE_SPM_ARTIFACTS = 'spm-artifacts';
+
+/** A tool's per-user cache folder: under `~/Library/Caches` on macOS, else under the XDG cache home. */
+function userCacheDir(env: NodeJS.ProcessEnv, macName: string, xdgName: string): string {
+  return process.platform === 'darwin'
+    ? join(homedir(), 'Library', 'Caches', macName)
+    : join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), xdgName);
+}
+
+function childrenOf(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+/** `path` when it exists, and the staged copies of it an earlier removal left. */
+function presentOrStaged(path: string): string[] {
+  return [...(existsSync(path) ? [path] : []), ...stagedLeftovers(dirname(path), [basename(path)])];
+}
 
 /** The caches of the package managers and build tools installed on this machine, with where each keeps its data. */
 function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): ToolCache[] {
@@ -361,6 +386,59 @@ function discoverToolCaches(env: NodeJS.ProcessEnv, npx: ToolCache | null): Tool
       paths: gradle,
       command: null,
       running: /GradleDaemon|GradleWrapperMain|org\.gradle\.launcher|KotlinCompileDaemon/,
+    });
+  const cargo = env.CARGO_HOME || join(homedir(), '.cargo');
+  const cargoPaths = [join(cargo, 'registry', 'src'), join(cargo, 'git', 'checkouts')].flatMap(presentOrStaged);
+  if (cargoPaths.length)
+    found.push({
+      tool: 'cargo',
+      label: "Cargo's extracted sources and git checkouts",
+      paths: cargoPaths,
+      command: null,
+      running: /(^|[\s/])(cargo|rustc)(\s|$)/,
+    });
+  const reactNative = join(homedir(), 'Library', 'Caches', 'ReactNative');
+  const reactNativePaths =
+    process.platform === 'darwin'
+      ? childrenOf(reactNative)
+          .filter((name) => name !== REACT_NATIVE_SPM_ARTIFACTS)
+          .map((name) => join(reactNative, name))
+      : [];
+  if (reactNativePaths.length)
+    found.push({
+      tool: 'pod',
+      label: "React Native's prebuilt Hermes and core downloads",
+      paths: reactNativePaths,
+      where: `${reactNative}, except ${REACT_NATIVE_SPM_ARTIFACTS}`,
+      command: null,
+      running: /(^|[\s/])pod(\s|$)|xcodebuild|swift-build|setup-apple-spm|download-spm-artifacts/,
+    });
+  const ccache = env.CCACHE_DIR || userCacheDir(env, 'ccache', 'ccache');
+  if (present('ccache') && existsSync(ccache))
+    found.push({
+      tool: 'ccache',
+      label: 'ccache cache',
+      paths: [ccache],
+      command: ['ccache', '--dir', ccache, '--clear'],
+      running: /(^|[\s/])ccache(\s|$)/,
+    });
+  const sccachePaths = presentOrStaged(env.SCCACHE_DIR || userCacheDir(env, 'Mozilla.sccache', 'sccache'));
+  if (sccachePaths.length)
+    found.push({
+      tool: 'sccache',
+      label: "sccache's local cache",
+      paths: sccachePaths,
+      command: null,
+      running: /(^|[\s/])sccache(\s|$)/,
+    });
+  const homebrew = env.HOMEBREW_CACHE || userCacheDir(env, 'Homebrew', 'Homebrew');
+  if (present('brew') && existsSync(homebrew))
+    found.push({
+      tool: 'brew',
+      label: "Homebrew's downloads and outdated versions",
+      paths: [homebrew],
+      command: ['brew', 'cleanup', '--prune=all'],
+      running: /(^|[\s/])brew(\.rb|\.sh)?(\s|$)/,
     });
   return found;
 }
@@ -495,9 +573,11 @@ export async function cleanToolCache(
   const { cache } = plan;
   const how = cache.command
     ? commandText(cache.command)
-    : cache.folder
-      ? `remove ${cache.paths.length} folders in ${cache.folder}`
-      : `remove ${cache.paths.join(', ')}`;
+    : cache.where
+      ? `remove ${cache.where}`
+      : cache.folder
+        ? `remove ${cache.paths.length} folders in ${cache.folder}`
+        : `remove ${cache.paths.join(', ')}`;
   if (plan.kept)
     return {
       outcome: 'kept',
@@ -585,11 +665,23 @@ export async function cleanToolCache(
 }
 
 /**
- * What rung 9 only reports: the caches project types declare, Bun's cache while its global store is used, and a
- * `.pnpm-store` beside the known `projects`, each with the command to run.
+ * What rung 9 only reports: the download caches app builds link into, the caches project types declare, Bun's cache
+ * while its global store is used, and a `.pnpm-store` beside the known `projects`, each with the command to run.
  */
 export function reportedCaches(env: NodeJS.ProcessEnv, projects: readonly string[]): ReportedCache[] {
   const reported: ReportedCache[] = [];
+  if (process.platform === 'darwin')
+    for (const { label, path } of [
+      {
+        label: "React Native's SwiftPM xcframeworks, which SwiftPM app builds link into",
+        path: join(homedir(), 'Library', 'Caches', 'ReactNative', REACT_NATIVE_SPM_ARTIFACTS),
+      },
+      {
+        label: "Sentry's React Native xcframeworks, which installed Pods link into",
+        path: join(homedir(), 'Library', 'Caches', 'sentry-react-native'),
+      },
+    ])
+      if (existsSync(path)) reported.push({ label, path, command: `rm -rf ${shellQuoted(path)}` });
   for (const cache of projectOutputs().flatMap(({ caches }) => caches)) {
     const path = join(homedir(), ...cache.inHome);
     if (existsSync(path) && !reported.some((each) => each.path === path))

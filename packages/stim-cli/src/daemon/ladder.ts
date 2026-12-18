@@ -1149,7 +1149,7 @@ async function cleanOnShortVolume(
     {
       rung: 9,
       kind: 'clean-tool-cache',
-      target: `${plan.cache.label} (${plan.cache.folder ?? plan.cache.paths.join(', ')})`,
+      target: `${plan.cache.label} (${plan.cache.where ?? plan.cache.folder ?? plan.cache.paths.join(', ')})`,
       outcome: result.outcome,
       bytes: result.outcome === 'kept' ? 0 : freed,
       detail:

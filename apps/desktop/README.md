@@ -860,8 +860,8 @@ remove` in it, with what that frees: its `node_modules`, build outputs and
   `system-images`, each with the number of devices that use it. Unused ones
   come first and are marked. **Copy** copies the `xcrun simctl runtime delete`
   or `sdkmanager --uninstall` command the CLI reports. `stim gc` itself runs the
-  runtime command for a runtime no simulator uses, at every level; Stim never
-  runs the `sdkmanager` command.
+  runtime command for a runtime no simulator uses, at every level, and the
+  `sdkmanager` command for a system image no AVD uses, at critical only.
 - **Other tools**: Xcode DerivedData, Gradle caches and `~/Library/Caches`,
   measured with `du` for information, with **Reveal**. A Stim cache inside one
   of them is subtracted and counted under Stim instead.
