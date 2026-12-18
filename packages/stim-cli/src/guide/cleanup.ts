@@ -1241,7 +1241,7 @@ THE PRESSURE LADDER
     8  critical only: device recordings not being written, and archived logs,
        recordings and agent actions
     9  toolchains no known project uses; critical only: caches Stim does not
-       own, unused system images, and ~/.cache/exact, which it only reports
+       own and unused system images; ~/.cache/exact is only reported
    10  critical only: measured dependency trees above the minimum in idle
        linked worktrees (dormant first, then idle 2 minutes), while their
        volume is still critical
