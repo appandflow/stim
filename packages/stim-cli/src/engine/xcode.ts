@@ -643,9 +643,9 @@ export const COMPILATION_CACHE_NOT_RUN: CompilationCacheActivity = {
   hitRatePercent: null,
 };
 
-function parseCompilationCacheActivity(line: unknown): CompilationCacheActivity | null {
+export function parseCompilationCacheActivity(line: unknown): CompilationCacheActivity | null {
   if (typeof line !== 'string') return null;
-  const match = line.match(/(?:note:\s*)?(\d+) hits \/ (\d+) cacheable tasks \((\d+(?:\.\d+)?)%\)/);
+  const match = line.match(/(?:note:\s*)?(\d+) hits? \/ (\d+) cacheable tasks? \((\d+(?:\.\d+)?)%\)/);
   if (!match) return null;
   return {
     status: 'reported',

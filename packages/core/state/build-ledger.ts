@@ -37,6 +37,21 @@ export interface BuildLedgerFailure {
   phase: string | null;
 }
 
+/** Compile steps the run's compiler cache served (`hits`) out of those it could serve (`total`). */
+export interface BuildLedgerCompilerCache {
+  kind: 'xcode' | 'ccache';
+  hits: number;
+  total: number;
+}
+
+/** Gradle's `N actionable tasks: ...` summary; only `fromCache` came from the Gradle build cache. */
+export interface BuildLedgerGradleTasks {
+  total: number;
+  executed: number;
+  fromCache: number;
+  upToDate: number;
+}
+
 /** The simulator, emulator or device the run targeted. Never a serial or UDID. */
 export interface BuildLedgerDevice {
   name: string;
@@ -71,6 +86,10 @@ export interface BuildLedgerRecord extends NdjsonRecord {
    * the run did not compile here, failed, or could not measure within its time limit.
    */
   bytesWritten?: number;
+  /** What the compiler cache reported for a run that compiled; absent when it reported nothing. */
+  compilerCache?: BuildLedgerCompilerCache;
+  /** Gradle's task outcomes for an Android run that ran Gradle here. */
+  gradleTasks?: BuildLedgerGradleTasks;
   /** Milliseconds in each local phase of the run. */
   phases: Record<string, number>;
   /** Milliseconds in each phase on the build machine (`sync`, `deps`, `prebuild`, `pods`, `build`, `fetch`). */

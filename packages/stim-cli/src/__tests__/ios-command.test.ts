@@ -3671,6 +3671,7 @@ describe('success output', () => {
       phaseLine('cache', 'compilation cache 1394/1520 hits (91.7%)'),
     ]);
     expect(logs[0]).not.toContain('compilation cache');
+    expect(readBuildLedger().at(-1)).toMatchObject({ compilerCache: { kind: 'xcode', hits: 1394, total: 1520 } });
     expect(logs[0]).toContain(phaseLine('logs', workspaceLogsDir(root)));
     const text = errs.join('\n');
     expect(text).toMatch(/^  device {6}stim-fixture \(BF2A\.\.\) booted \(\d+ms\)$/m);

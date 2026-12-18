@@ -23,6 +23,7 @@ import {
   buildXcode,
   compilationCacheActivityLine,
   parseBundleExecutable,
+  parseCompilationCacheActivity,
   parseSchemeList,
   pickAppBundle,
   pickScheme,
@@ -97,6 +98,13 @@ function stubProject(root: string, { workspace = false, project = true, name = '
   if (workspace) mkdirSync(join(ios, `${name}.xcworkspace`));
   return ios;
 }
+
+test.each([
+  ['note: 1394 hits / 1520 cacheable tasks (91.7%)', 1394, 1520, 91.7],
+  ['note: 1 hit / 1 cacheable task (100%)', 1, 1, 100],
+])('reads the compilation cache note %s', (line, hits, cacheableTasks, hitRatePercent) => {
+  expect(parseCompilationCacheActivity(line)).toEqual({ status: 'reported', hits, cacheableTasks, hitRatePercent });
+});
 
 describe('pickXcodeProject', () => {
   test('among several workspaces, the one named after a project beside it wins', () => {
