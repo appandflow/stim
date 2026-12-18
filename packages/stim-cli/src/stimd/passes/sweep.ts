@@ -369,7 +369,7 @@ export async function planRung6(
       bytes: trashed.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0),
       reason: 'worktree removals finished moving these entries out of their worktrees',
     });
-  const level: 2 | undefined = pressureIdleDays === null ? undefined : 2;
+  const level: 2 | 3 | undefined = pressureIdleDays === null ? undefined : critical ? 3 : 2;
   const xcode = async (
     kind: 'would-delete-derived-data' | 'would-delete-test-clones',
     found: XcodeLeftovers | null,

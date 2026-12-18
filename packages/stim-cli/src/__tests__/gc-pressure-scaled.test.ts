@@ -19,7 +19,11 @@ import {
   runtimeStalenessDays,
   sourceDependencyStalenessMs,
 } from '../policy/staleness.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { executeAction } from '../stimd/passes/act.ts';
 import { measureCargoTargets } from '../stimd/passes/cargo-target.ts';
+import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
+import { planRung6 } from '../stimd/passes/sweep.ts';
 import { planSystemImages, surveySystemImages } from '../stimd/passes/system-images.ts';
 import { loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
 import { discoveredEvidence } from '../workspace/discovered-activity.ts';
@@ -315,4 +319,88 @@ describe('idle-age false-active fixes', () => {
     expect(result).toMatchObject({ outcome: 'done' });
     expect(existsSync(cxx)).toBe(false);
   });
+});
+
+describe('DerivedData critical staleness (planRung6 -> deleteDerivedDataAction)', () => {
+  let root = '';
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-derived-data-critical-')));
+    vi.stubEnv('HOME', root);
+    vi.stubEnv('STIM_HOME', undefined);
+    setExecutor({
+      ...getExecutor(),
+      runFileAsync: async () => '',
+      runFileQuietAsync: async (file) => (file === 'ps' ? `${process.pid} node vitest\n` : null),
+    });
+    saveConfig({ version: 2, projects: {}, repos: {} });
+    vi.spyOn(runningFrom, 'readRunningProcessesAsync').mockResolvedValue({
+      commands: [{ pid: process.pid, line: 'node vitest' }],
+      cwds: [],
+    });
+  });
+
+  afterEach(() => {
+    resetExecutor();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test.skipIf(process.platform !== 'darwin')(
+    'plans level 3 at critical and deletes DerivedData idle between 2 minutes and 2 hours, while keeping it at high',
+    async () => {
+      const ddRoot = join(root, 'Library', 'Developer', 'Xcode', 'DerivedData');
+      const projectDir = join(ddRoot, 'DemoApp-aaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      const buildFile = join(projectDir, 'Build', 'Products', 'app');
+      const infoPlist = join(projectDir, 'info.plist');
+      mkdirSync(join(projectDir, 'Build', 'Products'), { recursive: true });
+      writeFileSync(infoPlist, '<plist></plist>');
+      writeFileSync(buildFile, 'built');
+      const idle30m = new Date(Date.now() - 30 * MINUTE_MS);
+      for (const path of [
+        buildFile,
+        join(projectDir, 'Build', 'Products'),
+        join(projectDir, 'Build'),
+        infoPlist,
+        projectDir,
+      ])
+        ageTree(path, idle30m);
+
+      const operation = testContext({ env: { ...process.env, HOME: root, STIM_HOME: undefined } });
+      const settings = resolveMaintenanceSettings(loadConfig(), operation.env);
+
+      const highPlan = await planRung6(settings, {
+        disk: true,
+        memory: false,
+        critical: false,
+        pressureIdleDays: buildOutputStalenessMs('high', 3) / DAY_MS,
+        operation,
+      });
+      expect(highPlan.actions.filter((action) => action.kind === 'would-delete-derived-data')).toEqual([]);
+      expect(existsSync(projectDir)).toBe(true);
+
+      const criticalPlan = await planRung6(settings, {
+        disk: true,
+        memory: false,
+        critical: true,
+        pressureIdleDays: buildOutputStalenessMs('critical', 3) / DAY_MS,
+        operation,
+      });
+      const ddAction = criticalPlan.actions.find((action) => action.kind === 'would-delete-derived-data');
+      expect(ddAction).toMatchObject({ kind: 'would-delete-derived-data', target: ddRoot, level: 3 });
+      if (!ddAction) throw new Error('expected would-delete-derived-data action');
+
+      const outcome = await executeAction(ddAction, {
+        settings,
+        background: false,
+        critical: true,
+        throttleOutputs: false,
+        protectedRoot: '',
+        operation,
+      });
+      expect(outcome.status).toBe('done');
+      expect(existsSync(projectDir)).toBe(false);
+    },
+  );
 });

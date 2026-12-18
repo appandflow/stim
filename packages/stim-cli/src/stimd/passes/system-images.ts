@@ -21,13 +21,12 @@ import {
 
 const DAY_MS = 86_400_000;
 
-/** Newest filesystem timestamp (`birthtime`/`mtime`) of an Android system image directory or its SDK metadata files. */
+/** Newest modification time (`mtime`) of an Android system image directory or its SDK metadata files. */
 function systemImageAgeAt(directory: string): number | null {
   let newest: number | null = null;
   for (const path of [directory, join(directory, 'package.xml'), join(directory, 'source.properties')]) {
     try {
-      const info = statSync(path);
-      const at = Math.max(info.birthtimeMs > 0 ? info.birthtimeMs : 0, info.mtimeMs);
+      const at = statSync(path).mtimeMs;
       if (Number.isFinite(at) && at > 0 && (newest === null || at > newest)) newest = at;
     } catch {}
   }
