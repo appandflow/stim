@@ -113,9 +113,11 @@ export async function withSccache<T>(
   const cargoIncremental = cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL');
   const cargoBuildIncrementalEnv = cargoConfigEnvValue(cwd, env, 'CARGO_BUILD_INCREMENTAL');
   const buildIncremental = cargoBuildIncremental(cwd, env);
-  const explicitIncremental = cargoIncremental ?? cargoBuildIncrementalEnv;
+  const cargoOwnIncremental = env.CARGO_INCREMENTAL ?? env.CARGO_BUILD_INCREMENTAL;
   const incrementalRequested =
-    explicitIncremental !== undefined ? envEnabled(explicitIncremental) : buildIncremental === true;
+    envEnabled(cargoIncremental) ||
+    envEnabled(cargoBuildIncrementalEnv) ||
+    (cargoOwnIncremental === undefined && buildIncremental === true);
   const allowIncremental = sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'));
   if (
     cargoConfigEnvValue(cwd, env, 'SCCACHE_NO_DAEMON') === '1' ||
@@ -147,9 +149,9 @@ export async function withSccache<T>(
       if (!claim) return await run(env);
     }
     // Cargo defaults dev/test profiles to incremental compilation, which sccache treats as non-cacheable.
-    // Disable Cargo's implicit incremental mode when wrapping unless the caller explicitly configured it.
+    // Disable Cargo's implicit incremental mode when wrapping unless Cargo's own incoming env or [build] set it.
     const disableDefaultIncremental =
-      !allowIncremental && explicitIncremental === undefined && buildIncremental === undefined;
+      !allowIncremental && cargoOwnIncremental === undefined && buildIncremental === undefined;
     const configured: NodeJS.ProcessEnv = {
       ...env,
       ...(disableDefaultIncremental ? { CARGO_INCREMENTAL: '0' } : {}),

@@ -157,8 +157,20 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   const disabled = { ...env, CARGO_INCREMENTAL: '0' };
   expect(await withSccache(cwd, disabled, received)).toMatchObject({ CARGO_INCREMENTAL: '0', RUSTC_WRAPPER: bin });
 
-  const overrideBuildInc = { ...env, CARGO_INCREMENTAL: '0', CARGO_BUILD_INCREMENTAL: '1' };
-  expect(await withSccache(cwd, overrideBuildInc, received)).toMatchObject({
+  const mixedEnvInc = { ...env, CARGO_INCREMENTAL: '0', CARGO_BUILD_INCREMENTAL: '1' };
+  expect(await withSccache(cwd, mixedEnvInc, received)).toEqual(mixedEnvInc);
+
+  const mixedConfigIncDir = join(cwd, 'cargo-mixed-env-inc');
+  mkdirSync(join(mixedConfigIncDir, '.cargo'), { recursive: true });
+  writeFileSync(join(mixedConfigIncDir, '.cargo', 'config.toml'), '[env]\nCARGO_BUILD_INCREMENTAL = "1"\n');
+  const mixedConfigEnv = { ...env, CARGO_INCREMENTAL: '0' };
+  expect(await withSccache(mixedConfigIncDir, mixedConfigEnv, received)).toEqual(mixedConfigEnv);
+
+  // Child-only [env] CARGO_INCREMENTAL = "0" does not affect invoking Cargo, so Stim still disables default incremental.
+  const childOnlyOffDir = join(cwd, 'cargo-child-only-inc-off');
+  mkdirSync(join(childOnlyOffDir, '.cargo'), { recursive: true });
+  writeFileSync(join(childOnlyOffDir, '.cargo', 'config.toml'), '[env]\nCARGO_INCREMENTAL = "0"\n');
+  expect(await withSccache(childOnlyOffDir, env, received)).toMatchObject({
     CARGO_INCREMENTAL: '0',
     RUSTC_WRAPPER: bin,
   });
