@@ -157,6 +157,39 @@ export function cargoConfigEnvValue(cwd: string, env: NodeJS.ProcessEnv, key: st
   return resolveCargoConfigEnv(cwd, env, key);
 }
 
+export function cargoBuildIncremental(cwd: string, env: NodeJS.ProcessEnv): boolean | undefined {
+  const seen = new Set<string>();
+  const findIncremental = (file: string, doc: ReturnType<typeof parseToml>): boolean | undefined => {
+    let real: string;
+    try {
+      real = realpathSync(file);
+    } catch {
+      return undefined;
+    }
+    if (seen.has(real)) return undefined;
+    seen.add(real);
+    if (isTomlTable(doc.build) && typeof doc.build.incremental === 'boolean') return doc.build.incremental;
+    const includes = Array.isArray(doc.include) ? doc.include : [doc.include];
+    // Cargo gives later includes precedence over earlier ones.
+    for (let i = includes.length - 1; i >= 0; i -= 1) {
+      const entry = includes[i];
+      const path = isTomlTable(entry) ? entry.path : entry;
+      if (typeof path !== 'string') continue;
+      const included = resolve(dirname(file), path);
+      try {
+        const found = findIncremental(included, parseToml(readFileSync(included, 'utf8')));
+        if (found !== undefined) return found;
+      } catch {}
+    }
+    return undefined;
+  };
+  for (const { file, doc } of cargoConfigs(cwd, env)) {
+    const found = findIncremental(file, doc);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 export function cargoConfigEnvMatching(cwd: string, env: NodeJS.ProcessEnv, pattern: RegExp): Record<string, string> {
   const keys = new Set<string>();
   const seen = new Set<string>();
