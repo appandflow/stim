@@ -521,7 +521,13 @@ the lane of #6025, not by the maintainer.
 
 `stim test` and the Exact plugin can use `sccache` on the host that executes
 the run (#7270). Stim skips the optimization when a Cargo wrapper is already
-configured or when it cannot start the sccache server. It preserves explicit
+configured, when incremental compilation is explicitly enabled without
+`SCCACHE_ALLOW_INCREMENTAL`, or when it cannot start the sccache server. When
+Stim enables `sccache` and incremental compilation is neither explicitly
+configured (`CARGO_INCREMENTAL`, `CARGO_BUILD_INCREMENTAL`, or
+`[build] incremental`) nor allowed via `SCCACHE_ALLOW_INCREMENTAL`, Stim sets
+`CARGO_INCREMENTAL=0` so Cargo's default dev/test incremental builds do not
+bypass `sccache` (#7512). It preserves explicit
 sccache storage and server settings. For default local storage it uses the
 Stim home cache (LLP 0028) and a separate endpoint so a server using ordinary
 sccache defaults does not take precedence over the Stim cache. Before

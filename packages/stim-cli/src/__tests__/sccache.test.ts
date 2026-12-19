@@ -105,7 +105,7 @@ test.each([
   { SCCACHE_MULTILEVEL_CHAIN: 'disk,s3' },
 ])('preserves explicit sccache storage and endpoint configuration (%j)', async (custom) => {
   const configured = await withSccache(cwd, { ...env, ...custom }, received);
-  expect(configured).toEqual({ ...env, ...custom, RUSTC_WRAPPER: bin });
+  expect(configured).toEqual({ ...env, ...custom, CARGO_INCREMENTAL: '0', RUSTC_WRAPPER: bin });
 });
 
 test.each([undefined, '4567'])('does not reuse another project cache at port %s', async (port) => {
@@ -144,13 +144,40 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   expect(await withSccache(cwd, paddedAllow, received)).toEqual(paddedAllow);
 
   const allowedOne = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: '1' };
-  expect(await withSccache(cwd, allowedOne, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(await withSccache(cwd, allowedOne, received)).toMatchObject({ CARGO_INCREMENTAL: '1', RUSTC_WRAPPER: bin });
 
   const allowedCache = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: 'cache' };
-  expect(await withSccache(cwd, allowedCache, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(await withSccache(cwd, allowedCache, received)).toMatchObject({ CARGO_INCREMENTAL: '1', RUSTC_WRAPPER: bin });
+
+  const allowedImplicit = { ...env, SCCACHE_ALLOW_INCREMENTAL: '1' };
+  const allowedImplicitResult = await withSccache(cwd, allowedImplicit, received);
+  expect(allowedImplicitResult).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(allowedImplicitResult.CARGO_INCREMENTAL).toBeUndefined();
 
   const disabled = { ...env, CARGO_INCREMENTAL: '0' };
-  expect(await withSccache(cwd, disabled, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(await withSccache(cwd, disabled, received)).toMatchObject({ CARGO_INCREMENTAL: '0', RUSTC_WRAPPER: bin });
+
+  const overrideBuildInc = { ...env, CARGO_INCREMENTAL: '0', CARGO_BUILD_INCREMENTAL: '1' };
+  expect(await withSccache(cwd, overrideBuildInc, received)).toMatchObject({
+    CARGO_INCREMENTAL: '0',
+    RUSTC_WRAPPER: bin,
+  });
+
+  const buildTableIncDir = join(cwd, 'cargo-build-table-inc');
+  mkdirSync(join(buildTableIncDir, '.cargo'), { recursive: true });
+  writeFileSync(join(buildTableIncDir, '.cargo', 'config.toml'), '[build]\nincremental = true\n');
+  expect(await withSccache(buildTableIncDir, env, received)).toEqual(env);
+  expect(await withSccache(buildTableIncDir, { ...env, CARGO_INCREMENTAL: '0' }, received)).toMatchObject({
+    CARGO_INCREMENTAL: '0',
+    RUSTC_WRAPPER: bin,
+  });
+
+  const buildTableDisabledDir = join(cwd, 'cargo-build-table-inc-off');
+  mkdirSync(join(buildTableDisabledDir, '.cargo'), { recursive: true });
+  writeFileSync(join(buildTableDisabledDir, '.cargo', 'config.toml'), '[build]\nincremental = false\n');
+  const buildTableDisabledResult = await withSccache(buildTableDisabledDir, env, received);
+  expect(buildTableDisabledResult).toMatchObject({ RUSTC_WRAPPER: bin });
+  expect(buildTableDisabledResult.CARGO_INCREMENTAL).toBeUndefined();
 
   const projectDir = join(cwd, 'cargo-inc-config');
   mkdirSync(join(projectDir, '.cargo'), { recursive: true });
@@ -177,7 +204,11 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   writeFileSync(join(configStorageDir, '.cargo', 'config.toml'), '[env]\nSCCACHE_DIR = "/custom/sccache"\n');
   exec.mockClear();
   exec.mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }));
-  expect(await withSccache(configStorageDir, env, received)).toEqual({ ...env, RUSTC_WRAPPER: bin });
+  expect(await withSccache(configStorageDir, env, received)).toEqual({
+    ...env,
+    CARGO_INCREMENTAL: '0',
+    RUSTC_WRAPPER: bin,
+  });
   expect(exec).toHaveBeenNthCalledWith(
     2,
     bin,
@@ -223,7 +254,11 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   );
   exec.mockClear();
   exec.mockResolvedValueOnce(JSON.stringify({ stats: { compile_requests: 0 }, effective_cache_mode: null }));
-  expect(await withSccache(relSubdir, env, received)).toEqual({ ...env, RUSTC_WRAPPER: bin });
+  expect(await withSccache(relSubdir, env, received)).toEqual({
+    ...env,
+    CARGO_INCREMENTAL: '0',
+    RUSTC_WRAPPER: bin,
+  });
   expect(exec).toHaveBeenNthCalledWith(
     2,
     bin,
@@ -249,6 +284,7 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   const ambientProfile = { ...env, AWS_PROFILE: 'ambient-default' };
   expect(await withSccache(symProjectDir, ambientProfile, received)).toEqual({
     ...ambientProfile,
+    CARGO_INCREMENTAL: '0',
     RUSTC_WRAPPER: bin,
   });
   expect(exec).toHaveBeenNthCalledWith(
@@ -281,7 +317,11 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
     APPDATA: join(customHome, 'AppData', 'Roaming'),
     XDG_CONFIG_HOME: join(customHome, '.config'),
   };
-  expect(await withSccache(cwd, stdConfigEnv, received)).toEqual({ ...stdConfigEnv, RUSTC_WRAPPER: bin });
+  expect(await withSccache(cwd, stdConfigEnv, received)).toEqual({
+    ...stdConfigEnv,
+    CARGO_INCREMENTAL: '0',
+    RUSTC_WRAPPER: bin,
+  });
 });
 
 test('a cold daemon starts without the runner group or pipes and prevents cleanup during the run', async () => {
@@ -367,10 +407,14 @@ test('honors the effective foreground setting from layered Cargo config', async 
 test.skipIf(process.platform !== 'darwin')('preserves storage from the macOS sccache Preferences config', async () => {
   write('Library/Preferences/Mozilla.sccache/config', '[cache.disk]\ndir = "/user/sccache"\n');
   const customHome = { ...env, HOME: home };
-  expect(await withSccache(cwd, customHome, received)).toEqual({ ...customHome, RUSTC_WRAPPER: bin });
+  expect(await withSccache(cwd, customHome, received)).toEqual({
+    ...customHome,
+    CARGO_INCREMENTAL: '0',
+    RUSTC_WRAPPER: bin,
+  });
   expect(exec).toHaveBeenCalledWith(
     bin,
     ['--show-stats', '--stats-format=json'],
-    expect.objectContaining({ env: { ...customHome, RUSTC_WRAPPER: bin } }),
+    expect.objectContaining({ env: { ...customHome, CARGO_INCREMENTAL: '0', RUSTC_WRAPPER: bin } }),
   );
 });
