@@ -246,6 +246,7 @@ export interface ControlLimits {
 }
 
 export type ServerSocket = WebSocket | NoiseSocket;
+export type SendSocket = Pick<ServerSocket, 'OPEN' | 'readyState' | 'send'>;
 
 export interface RequestLimits {
   connection: number;
@@ -267,9 +268,9 @@ export function auditSafely(record: AuditRecord): void {
   }
 }
 
-export const trackers: WeakMap<ServerSocket, RequestTracker> = new WeakMap<ServerSocket, RequestTracker>();
+export const trackers: WeakMap<SendSocket, RequestTracker> = new WeakMap<SendSocket, RequestTracker>();
 
-export function send(socket: ServerSocket, message: ServerMessage | string): void {
+export function send(socket: SendSocket, message: ServerMessage | string): void {
   if (typeof message !== 'string') trackers.get(socket)?.reply(message);
   if (socket.readyState === socket.OPEN) socket.send(typeof message === 'string' ? message : JSON.stringify(message));
 }

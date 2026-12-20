@@ -418,6 +418,8 @@ export class ShareHub {
   private next = 1;
   private nextViewer = 1;
   private starting = 0;
+  private busy = 0;
+  private deferredIdle = false;
   private retrying: NodeJS.Timeout | null = null;
 
   constructor(deps: ShareDeps) {
@@ -467,6 +469,19 @@ export class ShareHub {
     }
   }
 
+  async runBusy<T>(work: () => Promise<T>): Promise<T> {
+    this.busy++;
+    try {
+      return await work();
+    } finally {
+      this.busy--;
+      if (!this.busy && this.deferredIdle) {
+        this.deferredIdle = false;
+        void this.closingRoute.then(() => this.checkIdle());
+      }
+    }
+  }
+
   /**
    * Whether nothing is shared, starting or still public: no share, no listener, no start in progress and no route
    * that could not be removed.
@@ -478,12 +493,17 @@ export class ShareHub {
       !this.listener &&
       !this.starting &&
       !this.opening &&
+      !this.busy &&
       this.deps.route.stranded() === null
     );
   }
 
-  private checkIdle(): void {
+  checkIdle(): void {
     if (this.closed) return;
+    if (this.busy) {
+      this.deferredIdle = true;
+      return;
+    }
     if (this.isIdle()) {
       if (this.idleReported) return;
       this.idleReported = true;
@@ -586,6 +606,7 @@ export class ShareHub {
     try {
       base = await this.open(false, origin);
     } catch (cause) {
+      source?.close();
       return { code: 'action-failed', message: cause instanceof Error ? cause.message : String(cause) };
     }
     if (this.closed || this.base !== base) {
@@ -826,6 +847,23 @@ export class ShareHub {
 
   liveLinkDigest(workspace: string, id: string): string | undefined {
     return this.shareById(workspace, id)?.key;
+  }
+
+  hasLiveLink(workspace: string, key: string, linkDigest: string): boolean {
+    const share = this.shares.get(linkDigest);
+    return (
+      share !== undefined &&
+      !share.restored &&
+      share.request.workspace === workspace &&
+      shareLinkKey(share.request) === key
+    );
+  }
+
+  async endRestoredLink(workspace: string, key: string, linkDigest: string): Promise<void> {
+    const share = this.shares.get(linkDigest);
+    if (!share || !share.restored || share.request.workspace !== workspace || shareLinkKey(share.request) !== key)
+      return;
+    await this.end(share, 'The share was stopped.');
   }
 
   private shareById(workspace: string, id: string): Share | undefined {
