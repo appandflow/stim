@@ -165,7 +165,9 @@ export class OffloadJobs {
     const upload = this.uploads.get(socket);
     if (!upload) return;
     this.uploads.delete(socket);
-    rmSync(upload.dir, { recursive: true, force: true });
+    try {
+      rmSync(upload.dir, { recursive: true, force: true });
+    } catch {}
   }
 
   /**
