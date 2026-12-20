@@ -161,14 +161,21 @@ export class OffloadJobs {
     return true;
   }
 
+  private clearUpload(socket: object): void {
+    const upload = this.uploads.get(socket);
+    if (!upload) return;
+    this.uploads.delete(socket);
+    try {
+      rmSync(upload.dir, { recursive: true, force: true });
+    } catch {}
+  }
+
   /**
    * Ends the job of a closed connection: its stdin ends, or after `detachGraceMs` when the connection of a job that can
    * reattach dropped. A test client never reattaches.
    */
   disconnected(socket: object, code: number): void {
-    const upload = this.uploads.get(socket);
-    if (upload) rmSync(upload.dir, { recursive: true, force: true });
-    this.uploads.delete(socket);
+    this.clearUpload(socket);
     if (this.starting.delete(socket)) this.count();
     const job = this.spliced.get(socket);
     if (!job) return;
@@ -330,8 +337,7 @@ export class OffloadJobs {
         'bad-request',
         `A package is a .tgz name, a size up to ${MAX_PACKAGE_BYTES} bytes and its sha256.`,
       );
-    const previous = this.uploads.get(socket);
-    if (previous) rmSync(previous.dir, { recursive: true, force: true });
+    this.clearUpload(socket);
     const id = randomUUID();
     const dir = join(this.root(), `.tmp-${process.pid}-upload-${id}`);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -435,6 +441,7 @@ export class OffloadJobs {
   // compat end
 
   private attachSocket(job: Job, socket: NoiseSocket): void {
+    this.clearUpload(socket);
     if (job.grace) clearTimeout(job.grace);
     job.grace = null;
     job.socket = socket;
