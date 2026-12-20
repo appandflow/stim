@@ -1,11 +1,12 @@
 import assert from 'node:assert';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { readLiveShareLinks, readShareLinks, type StatusPayload } from '@stim-cli/core/state';
+import { dirname, join } from 'node:path';
+import { readLiveShareLinks, readShareLinks, workspaceMetadataFile, type StatusPayload } from '@stim-cli/core/state';
 import * as shareLinks from 'stim/internal/share-links';
 import { shareMethod, type ShareMethodContext } from '../src/handlers/share.ts';
 import type { ErrorCode, RequestId } from '../src/protocol.ts';
+import { restoreSavedShares } from '../src/share-restore.ts';
 import { ShareHub } from '../src/share.ts';
 
 vi.mock('stim/internal/share-links', async (importOriginal) => ({
@@ -20,7 +21,7 @@ function gate() {
   return { promise, open };
 }
 
-function makeHub(workspace: string): ShareHub {
+function makeHub(workspace: string, options: { idle?: () => void } = {}): ShareHub {
   const status: StatusPayload = {
     environments: [
       {
@@ -70,10 +71,11 @@ function makeHub(workspace: string): ShareHub {
       stranded: () => null,
       removeStranded: async () => {},
     },
+    ...(options.idle ? { idle: options.idle } : {}),
   });
 }
 
-function makeContext(shares: ShareHub) {
+function makeContext(shares: ShareHub, onSend?: () => void) {
   const replies: unknown[] = [];
   const ctx: ShareMethodContext = {
     local: true,
@@ -83,6 +85,7 @@ function makeContext(shares: ShareHub) {
       readyState: 1,
       send: (raw: unknown) => {
         if (typeof raw === 'string') replies.push(JSON.parse(raw));
+        onSend?.();
       },
     },
     error: (id: RequestId, code: ErrorCode, message: string) => {
@@ -107,6 +110,8 @@ describe('shareMethod concurrent start and stop', () => {
     mkdirSync(workspace, { recursive: true });
     process.env.STIM_HOME = home;
     writeFileSync(join(home, 'config.json'), JSON.stringify({ projects: { [workspace]: {} } }));
+    mkdirSync(dirname(workspaceMetadataFile(workspace)), { recursive: true });
+    writeFileSync(workspaceMetadataFile(workspace), JSON.stringify({ projectRoot: workspace }));
     hub = makeHub(workspace);
   });
 
@@ -237,11 +242,17 @@ describe('shareMethod concurrent start and stop', () => {
 
     const postPauseEntered = gate();
     const allowPostPause = gate();
+    let stoppedInHub = false;
+    const realStopOne = hub.stopOne.bind(hub);
+    vi.spyOn(hub, 'stopOne').mockImplementationOnce(async (...args) => {
+      const result = await realStopOne(...args);
+      stoppedInHub = true;
+      return result;
+    });
     const realPause = shareLinks.pauseShareLinkAsync;
-    let pauseCalls = 0;
     vi.spyOn(shareLinks, 'pauseShareLinkAsync').mockImplementation(async (...args) => {
-      pauseCalls++;
-      if (pauseCalls === 2) {
+      if (stoppedInHub) {
+        stoppedInHub = false;
         postPauseEntered.open();
         await allowPostPause.promise;
       }
@@ -254,12 +265,14 @@ describe('shareMethod concurrent start and stop', () => {
     await shareMethod(client.ctx, 3, 'share.start', { workspace, platform: 'ios', token, password });
     expect(hub.list()).toHaveLength(1);
     expect(readShareLinks(workspace).ios?.state).toBe('live');
+    expect(readLiveShareLinks()).toHaveLength(1);
 
     allowPostPause.open();
     await stopping;
 
     expect(hub.list()).toHaveLength(1);
     expect(readShareLinks(workspace).ios?.state).toBe('live');
+    expect(readLiveShareLinks()).toHaveLength(1);
   });
 
   it('does not pause a newer live share when an older workspace-wide share.stop finishes after stop()', async () => {
@@ -326,5 +339,330 @@ describe('shareMethod concurrent start and stop', () => {
     expect(hub.list()).toHaveLength(1);
     expect(readShareLinks(workspace).ios?.token).toBe(secondToken);
     expect(readShareLinks(workspace).ios?.state).toBe('live');
+  });
+
+  it('stops a concurrent restore that slips in after share.stop removes a raced share', async () => {
+    const token = 'R'.repeat(43);
+    const password = 'restore-password-1';
+    const saveEntered = gate();
+    const allowSave = gate();
+    const pauseFinished = gate();
+    const allowStopOne = gate();
+    const postPauseEntered = gate();
+    const allowPostPause = gate();
+    let stoppedInHub = false;
+
+    const realSave = shareLinks.saveShareLinkAsync;
+    vi.spyOn(shareLinks, 'saveShareLinkAsync').mockImplementationOnce(async (...args) => {
+      saveEntered.open();
+      await allowSave.promise;
+      await realSave(...args);
+    });
+
+    const realPause = shareLinks.pauseShareLinkAsync;
+    vi.spyOn(shareLinks, 'pauseShareLinkAsync').mockImplementation(async (...args) => {
+      if (!stoppedInHub) {
+        await realPause(...args);
+        pauseFinished.open();
+        return;
+      }
+      stoppedInHub = false;
+      postPauseEntered.open();
+      await allowPostPause.promise;
+      await realPause(...args);
+    });
+
+    const realStopOne = hub.stopOne.bind(hub);
+    vi.spyOn(hub, 'stopOne').mockImplementationOnce(async (...args) => {
+      await allowStopOne.promise;
+      const result = await realStopOne(...args);
+      stoppedInHub = true;
+      return result;
+    });
+
+    const client = makeContext(hub);
+    const starting = shareMethod(client.ctx, 1, 'share.start', { workspace, platform: 'ios', token, password });
+    await saveEntered.promise;
+
+    const first = hub.list()[0];
+    assert(first);
+    const stopping = shareMethod(client.ctx, 2, 'share.stop', { workspace, id: first.id });
+    await pauseFinished.promise;
+
+    allowSave.open();
+    await starting;
+    const liveLinks = readLiveShareLinks();
+    expect(liveLinks).toHaveLength(1);
+
+    allowStopOne.open();
+    await postPauseEntered.promise;
+
+    await restoreSavedShares(
+      {
+        start: async (params, origin) => {
+          const started = await hub.start(
+            {
+              workspace,
+              platform: 'ios',
+              control: false,
+              expiresMinutes: 60,
+              token: typeof params.token === 'string' ? params.token : token,
+              password,
+              expiresAt: typeof params.expiresAt === 'string' ? Date.parse(params.expiresAt) : Date.now() + 3_600_000,
+            },
+            { restore: true, origin },
+          );
+          return 'code' in started ? started : { started: true, id: started.id };
+        },
+        wanted: ({ workspace: dir, key, share }) => {
+          const saved = readShareLinks(dir)[key];
+          return saved?.state === 'live' && saved.token === share.token && saved.expiresAt === share.expiresAt;
+        },
+        refused: async () => null,
+        leave: async () => false,
+        end: async ({ workspace: dir }, shareId) => {
+          await hub.stopOne(dir, shareId);
+        },
+        wait: async () => {},
+        closed: () => false,
+        log: () => {},
+      },
+      liveLinks,
+    );
+    expect(hub.list()).toHaveLength(1);
+
+    allowPostPause.open();
+    await stopping;
+
+    expect(hub.list()).toEqual([]);
+    expect(readShareLinks(workspace).ios?.state).toBe('stopped');
+    expect(readLiveShareLinks()).toEqual([]);
+  });
+
+  it('pauses the stopped target even when another target in the same workspace starts the same slug', async () => {
+    const slug = 'shared-demo';
+    const password = 'slug-password-1';
+    const saveEntered = gate();
+    const allowSave = gate();
+    const pauseFinished = gate();
+    const allowStopOne = gate();
+    const postPauseEntered = gate();
+    const allowPostPause = gate();
+    let stoppedInHub = false;
+
+    const realSave = shareLinks.saveShareLinkAsync;
+    vi.spyOn(shareLinks, 'saveShareLinkAsync').mockImplementationOnce(async (...args) => {
+      saveEntered.open();
+      await allowSave.promise;
+      await realSave(...args);
+    });
+
+    const realPause = shareLinks.pauseShareLinkAsync;
+    vi.spyOn(shareLinks, 'pauseShareLinkAsync').mockImplementation(async (...args) => {
+      if (!stoppedInHub) {
+        await realPause(...args);
+        pauseFinished.open();
+        return;
+      }
+      stoppedInHub = false;
+      postPauseEntered.open();
+      await allowPostPause.promise;
+      await realPause(...args);
+    });
+
+    const realStopOne = hub.stopOne.bind(hub);
+    vi.spyOn(hub, 'stopOne').mockImplementationOnce(async (...args) => {
+      await allowStopOne.promise;
+      const result = await realStopOne(...args);
+      stoppedInHub = true;
+      return result;
+    });
+
+    const client = makeContext(hub);
+    const starting = shareMethod(client.ctx, 1, 'share.start', { workspace, platform: 'ios', slug, password });
+    await saveEntered.promise;
+
+    const first = hub.list()[0];
+    assert(first);
+    const stopping = shareMethod(client.ctx, 2, 'share.stop', { workspace, id: first.id });
+    await pauseFinished.promise;
+
+    allowSave.open();
+    await starting;
+
+    allowStopOne.open();
+    await postPauseEntered.promise;
+
+    await shareMethod(client.ctx, 3, 'share.start', { workspace, platform: 'ios', slot: 'tablet', slug, password });
+    expect(readShareLinks(workspace)['ios@tablet']?.state).toBe('live');
+
+    allowPostPause.open();
+    await stopping;
+
+    expect(readShareLinks(workspace).ios?.state).toBe('stopped');
+    expect(readShareLinks(workspace)['ios@tablet']?.state).toBe('live');
+
+    const tablet = hub.list()[0];
+    assert(tablet);
+    await shareMethod(client.ctx, 4, 'share.stop', { workspace, id: tablet.id });
+
+    expect(hub.list()).toEqual([]);
+    expect(readShareLinks(workspace).ios?.state).toBe('stopped');
+    expect(readShareLinks(workspace)['ios@tablet']?.state).toBe('stopped');
+    expect(readLiveShareLinks()).toEqual([]);
+  });
+
+  it('keeps a share-only hub busy through share.stop persistence and reply before reporting idle', async () => {
+    const events: string[] = [];
+    const idleHub = makeHub(workspace, { idle: () => events.push('idle') });
+    const postPauseEntered = gate();
+    const allowPostPause = gate();
+    let stoppedInHub = false;
+
+    const realStopOne = idleHub.stopOne.bind(idleHub);
+    vi.spyOn(idleHub, 'stopOne').mockImplementationOnce(async (...args) => {
+      const result = await realStopOne(...args);
+      stoppedInHub = true;
+      return result;
+    });
+    const realPause = shareLinks.pauseShareLinkAsync;
+    vi.spyOn(shareLinks, 'pauseShareLinkAsync').mockImplementation(async (...args) => {
+      if (stoppedInHub) {
+        stoppedInHub = false;
+        postPauseEntered.open();
+        await allowPostPause.promise;
+      }
+      await realPause(...args);
+    });
+
+    const client = makeContext(idleHub, () => events.push('reply'));
+
+    try {
+      await shareMethod(client.ctx, 1, 'share.start', { workspace, platform: 'ios' });
+      const first = idleHub.list()[0];
+      assert(first);
+      events.length = 0;
+
+      const stopping = shareMethod(client.ctx, 2, 'share.stop', { workspace, id: first.id });
+      await postPauseEntered.promise;
+      await Promise.resolve();
+      expect(idleHub.isIdle()).toBe(false);
+      expect(events).toEqual([]);
+
+      allowPostPause.open();
+      await stopping;
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(idleHub.isIdle()).toBe(true);
+      expect(events).toEqual(['reply', 'idle']);
+    } finally {
+      await idleHub.close();
+    }
+  });
+
+  it('preserves an unrelated live saved link when a concurrently started share is stopped before saving', async () => {
+    const pendingToken = 'P'.repeat(43);
+    const newToken = 'N'.repeat(43);
+    await shareLinks.saveShareLinkAsync(workspace, 'ios', () => ({
+      platform: 'ios',
+      slot: 'default',
+      physical: false,
+      control: false,
+      token: pendingToken,
+      password: 'pending-password-1',
+      auth: 'set',
+      viewAuth: null,
+      origin: 'https://mac.tail.ts.net:10000',
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      state: 'live',
+    }));
+
+    const saveEntered = gate();
+    const allowSave = gate();
+    const realSave = shareLinks.saveShareLinkAsync;
+    vi.spyOn(shareLinks, 'saveShareLinkAsync').mockImplementationOnce(async (...args) => {
+      saveEntered.open();
+      await allowSave.promise;
+      await realSave(...args);
+    });
+
+    const client = makeContext(hub);
+    const starting = shareMethod(client.ctx, 1, 'share.start', { workspace, platform: 'ios', token: newToken });
+    await saveEntered.promise;
+
+    const first = hub.list()[0];
+    assert(first);
+    await shareMethod(client.ctx, 2, 'share.stop', { workspace, id: first.id });
+    expect(hub.list()).toEqual([]);
+
+    allowSave.open();
+    await starting;
+
+    expect(readShareLinks(workspace).ios?.token).toBe(pendingToken);
+    expect(readShareLinks(workspace).ios?.state).toBe('live');
+    expect(readLiveShareLinks()).toHaveLength(1);
+  });
+
+  it('still ends a replaced restored share when the replacement is stopped after saving', async () => {
+    const restoredToken = 'O'.repeat(43);
+    const replacementToken = 'M'.repeat(43);
+    const restored = await hub.start(
+      {
+        workspace,
+        platform: 'ios',
+        control: false,
+        expiresMinutes: 60,
+        token: restoredToken,
+        password: 'old-password-1',
+      },
+      { restore: true },
+    );
+    assert(!('code' in restored));
+    await shareLinks.saveShareLinkAsync(workspace, 'ios', () => ({
+      platform: 'ios',
+      slot: 'default',
+      physical: false,
+      control: false,
+      token: restoredToken,
+      password: 'old-password-1',
+      auth: 'set',
+      viewAuth: null,
+      origin: 'https://mac.tail.ts.net:10000',
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      state: 'live',
+    }));
+
+    const saveDone = gate();
+    const allowContinue = gate();
+    const realSave = shareLinks.saveShareLinkAsync;
+    vi.spyOn(shareLinks, 'saveShareLinkAsync').mockImplementationOnce(async (...args) => {
+      await realSave(...args);
+      saveDone.open();
+      await allowContinue.promise;
+    });
+
+    const client = makeContext(hub);
+    const starting = shareMethod(client.ctx, 1, 'share.start', {
+      workspace,
+      platform: 'ios',
+      token: replacementToken,
+      password: 'new-password-1',
+    });
+    await saveDone.promise;
+
+    const replacement = hub.list().find((row) => row.id !== restored.id);
+    assert(replacement);
+    await shareMethod(client.ctx, 2, 'share.stop', { workspace, id: replacement.id });
+
+    allowContinue.open();
+    await starting;
+
+    expect(hub.list()).toEqual([]);
+    expect(readShareLinks(workspace).ios?.token).toBe(replacementToken);
+    expect(readShareLinks(workspace).ios?.state).toBe('stopped');
+    expect(readLiveShareLinks()).toEqual([]);
   });
 });
