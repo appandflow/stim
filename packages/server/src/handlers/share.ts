@@ -1,6 +1,6 @@
 import { type ShareRequest, type StartedShare, SHARE_EXPIRY } from '../share.ts';
 import { saveShareLinkAsync, pauseShareLinkAsync, pauseShareLinksAsync } from 'stim/internal/share-links';
-import { shareLinkKey, isJsonObject, SHARE_TOKEN, type SavedShare } from '@stim-cli/core/state';
+import { shareLinkKey, isJsonObject, SHARE_TOKEN } from '@stim-cli/core/state';
 import { savedLinkDigest, savedLinkIs, savedShareFor } from '../share-save.ts';
 import { SHARE_SLUG_PATTERN, RESERVED_SHARE_SLUGS, type RequestId } from '../protocol.ts';
 import { SLOT_NAME } from '../control.ts';
@@ -10,39 +10,31 @@ export type ShareMethodContext = Pick<ConnectionContext, 'local' | 'shares' | 'e
   readonly socket: SendSocket;
 };
 
-function isSavedLive(ctx: ShareMethodContext, workspace: string, key: string, saved: SavedShare): boolean {
-  const link = savedLinkDigest(saved);
-  return link !== undefined && ctx.shares.hasLiveLink(workspace, key, link);
-}
+class ShareStoppedDuringSave extends Error {}
 
-/** Saves a started share through the CLI's share-links module; null when it could not (nothing logs a password). */
+type SaveStartedResult = { stopped: true } | { stopped: false; digest: string } | null;
+
 async function saveStartedShare(
   ctx: ShareMethodContext,
   request: ShareRequest,
   started: StartedShare,
-): Promise<{ digest: string; live: boolean } | null> {
+): Promise<SaveStartedResult> {
+  if (!ctx.shares.list().some((row) => row.id === started.id)) return { stopped: true };
   try {
     const key = shareLinkKey(request);
-    let result: { digest: string; live: boolean } | null = null;
+    let digest: string | null = null;
     await saveShareLinkAsync(request.workspace, key, (existing) => {
+      if (!ctx.shares.list().some((row) => row.id === started.id)) throw new ShareStoppedDuringSave();
       const entry = savedShareFor(request, started, existing);
       if (!entry) throw new Error('its link or a password is not known');
       const link = savedLinkDigest(entry);
       if (!link) throw new Error('its link or a password is not known');
-      const live = ctx.shares.list().some((row) => row.id === started.id);
-      if (
-        !live &&
-        existing?.state === 'live' &&
-        (!savedLinkIs(existing, link) || isSavedLive(ctx, request.workspace, key, existing))
-      ) {
-        result = { digest: link, live: false };
-        return existing;
-      }
-      result = { digest: link, live };
-      return live ? entry : { ...entry, state: 'stopped' };
+      digest = link;
+      return entry;
     });
-    return result;
+    return digest === null ? null : { stopped: false, digest };
   } catch (cause) {
+    if (cause instanceof ShareStoppedDuringSave) return { stopped: true };
     console.error(
       `stim-server: could not save the web share ${started.id} for reuse and restart: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
@@ -233,7 +225,10 @@ export async function shareMethod(
     if ('code' in started) return send(ctx.socket, { id, error: started });
     const key = shareLinkKey(request);
     const saved = await saveStartedShare(ctx, request, started);
-    if (saved?.live && !ctx.shares.list().some((row) => row.id === started.id)) {
+    if (saved?.stopped) {
+      return ctx.error(id, 'action-failed', 'The share was stopped while starting.');
+    }
+    if (saved && !ctx.shares.list().some((row) => row.id === started.id)) {
       await markSavedStopped(() =>
         pauseShareLinkAsync(
           request.workspace,
@@ -245,7 +240,7 @@ export async function shareMethod(
         await ctx.shares.endRestoredLink(request.workspace, key, saved.digest);
       }
     }
-    if (saved?.live) {
+    if (saved) {
       await ctx.shares.endReplaced(request, started.id);
     }
     return send(ctx.socket, { id, result: saved ? { ...started, saved: true } : started });

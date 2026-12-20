@@ -498,7 +498,7 @@ export class ShareHub {
     );
   }
 
-  private checkIdle(): void {
+  checkIdle(): void {
     if (this.closed) return;
     if (this.busy) {
       this.deferredIdle = true;

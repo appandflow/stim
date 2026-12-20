@@ -2248,9 +2248,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       startup = { state: 'ready' };
       pruneSetup();
       if (options.shareServer && !shareServerGrace) {
-        const { idle, graceMs = SHARE_SERVER_GRACE_MS } = options.shareServer;
+        const { graceMs = SHARE_SERVER_GRACE_MS } = options.shareServer;
         const idleWhenRestored = () => {
-          void (restoredShares ?? Promise.resolve()).then(() => (shares.isIdle() ? idle() : undefined));
+          void (restoredShares ?? Promise.resolve()).then(() => shares.checkIdle());
         };
         shareServerGrace = setTimeout(idleWhenRestored, graceMs);
         shareServerGrace.unref?.();
