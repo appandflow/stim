@@ -38,6 +38,7 @@ class FakeSocket extends EventEmitter implements RawSocket {
   sent: { data: Buffer; isBinary: boolean }[] = [];
   /** Rewrites each outgoing message; tests use it to play a man in the middle. */
   tamper: ((data: Buffer, index: number) => Buffer) | null = null;
+  synchronous = false;
 
   send(data: Buffer | string): void {
     if (typeof data === 'string') this.sendRaw(Buffer.from(data), false);
@@ -48,7 +49,8 @@ class FakeSocket extends EventEmitter implements RawSocket {
     if (this.readyState !== 1) return;
     const out = this.tamper ? this.tamper(Buffer.from(data), this.sent.length) : data;
     this.sent.push({ data: out, isBinary });
-    setImmediate(() => this.peer.emit('message', out, isBinary));
+    if (this.synchronous) this.peer.emit('message', out, isBinary);
+    else setImmediate(() => this.peer.emit('message', out, isBinary));
   }
 
   close(code = 1000, reason = ''): void {
@@ -257,6 +259,78 @@ describe('authenticated socket', () => {
     const reason = closeReason(serverRaw);
     for (let i = 0; i < 70; i++) socket.send(`m${i}`);
     expect(await reason).toBe('too many messages');
+  });
+
+  it('drops buffered messages when the socket closes before a message listener attaches', async () => {
+    {
+      const { clientRaw, serverRaw, socket, server: wrapper } = await pair();
+      clientRaw.synchronous = true;
+      socket.send('before-close');
+      const closed = new Promise<void>((resolve) => wrapper.once('close', () => resolve()));
+      serverRaw.close(1000);
+      await closed;
+      const received: string[] = [];
+      wrapper.on('message', (data: Buffer) => received.push(data.toString()));
+      await Promise.resolve();
+      expect(received).toEqual([]);
+    }
+
+    {
+      const { clientRaw, serverRaw, socket, server: wrapper } = await pair();
+      clientRaw.synchronous = true;
+      socket.send('before-close');
+      serverRaw.close(1000);
+      const received: string[] = [];
+      wrapper.on('message', (data: Buffer) => received.push(data.toString()));
+      await Promise.resolve();
+      expect(received).toEqual([]);
+    }
+  });
+
+  it('drops remaining buffered messages when the socket closes before or during the flush microtask', async () => {
+    {
+      const { clientRaw, serverRaw, socket, server: wrapper } = await pair();
+      clientRaw.synchronous = true;
+      socket.send('before-close');
+      const received: string[] = [];
+      wrapper.on('message', (data: Buffer) => received.push(data.toString()));
+      serverRaw.close(1000);
+      await Promise.resolve();
+      expect(received).toEqual([]);
+    }
+
+    {
+      const { clientRaw, socket, server: wrapper } = await pair();
+      clientRaw.synchronous = true;
+      socket.send('first');
+      socket.send('second');
+      const received: string[] = [];
+      wrapper.on('message', (data: Buffer) => {
+        received.push(data.toString());
+        wrapper.close(1000);
+      });
+      await Promise.resolve();
+      expect(received).toEqual(['first']);
+    }
+  });
+
+  it('flushes buffered and in-flight messages in FIFO order without duplicating across listeners', async () => {
+    const { clientRaw, socket, server: wrapper } = await pair();
+    clientRaw.synchronous = true;
+    socket.send('first');
+    const receivedA: string[] = [];
+    const receivedB: string[] = [];
+    wrapper.on('message', (data: Buffer) => {
+      const text = data.toString();
+      receivedA.push(text);
+      if (text === 'first') socket.send('third');
+    });
+    wrapper.on('message', (data: Buffer) => receivedB.push(data.toString()));
+    socket.send('second');
+    await Promise.resolve();
+    socket.send('fourth');
+    expect(receivedA).toEqual(['first', 'second', 'third', 'fourth']);
+    expect(receivedB).toEqual(['first', 'second', 'third', 'fourth']);
   });
 
   it('refuses a message 1 that carries a payload, which the protocol keeps empty', async () => {
