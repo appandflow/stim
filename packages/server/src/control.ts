@@ -1589,7 +1589,6 @@ export class ControlHub {
   ): Promise<Lease | Refusal | null> {
     if (device.platform === 'web' || 'app' in device) return null;
     const id = device.platform === 'ios' ? device.udid : device.serial;
-    const slot = target.slot && target.slot !== 'default' ? ['--slot', target.slot] : [];
     const args = [
       'device',
       'lock',
@@ -1600,7 +1599,8 @@ export class ControlHub {
       '--wait',
       '0',
       '--json',
-      ...slot,
+      '--slot',
+      target.slot ?? 'default',
     ];
     const outcome = await runStim(this.options.stimCli, this.options.env, args, cwd, this.options.lockLimits).outcome;
     const printed = actionOutcome(outcome);

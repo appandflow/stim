@@ -513,3 +513,60 @@ it('does not acquire a lease when status resolves after close()', async () => {
     await localHub.close();
   }
 });
+
+it('passes --slot default explicitly when acquiring and renewing a default-slot lease', async () => {
+  const localHub = new ControlHub({
+    frameHelper: () => null,
+    env: process.env,
+    stimCli: join(home, 'unused-cli.mjs'),
+    frames,
+    subscribeStatus: (listener) => {
+      const payload = {
+        environments: [
+          {
+            path: '/client/app',
+            android: { serial: 'emulator-5554', name: 'Pixel_9', owned: true, state: 'detected' },
+          },
+        ],
+      };
+      listener.item(payload, JSON.stringify(payload));
+      return () => {};
+    },
+    audit: () => {},
+    lockLimits: { timeoutMs: 1000, maxOutputBytes: 1024 },
+    idleMs: 300_000,
+    renewMs: 60_000,
+    leaseFor: '2m',
+    foldHelper: async () => join(home, 'sim-fold'),
+    foldTimeoutMs: 5000,
+    conflict: () => {},
+  });
+
+  const lockArgs: string[][] = [];
+  vi.spyOn(stimCommand, 'runStim').mockImplementation((_cli, _env, args) => {
+    lockArgs.push([...args]);
+    return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+  });
+  const originalStim = stimSelf.createLocalStim;
+  vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
+    ...originalStim(options),
+    unlockDevice: async () => [],
+  }));
+
+  try {
+    const desktop = controller('desktop');
+    const begun = await localHub.begin(desktop, { workspace: '/client/app', platform: 'android' }, home, () => true);
+    expect(begun).not.toHaveProperty('code');
+    if ('code' in begun) throw new Error(begun.message);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lockArgs).toHaveLength(2);
+    for (const args of lockArgs) {
+      const slotIndex = args.indexOf('--slot');
+      expect(slotIndex).toBeGreaterThan(-1);
+      expect(args[slotIndex + 1]).toBe('default');
+    }
+  } finally {
+    await localHub.close();
+  }
+});
