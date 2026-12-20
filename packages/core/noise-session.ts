@@ -196,6 +196,8 @@ export class NoiseSocket extends EventEmitter {
   readonly #transport: NoiseTransport;
   /** Messages that arrive before the first `message` listener, such as a hello sent right after message 3. */
   #held: [Buffer, boolean][] | null = [];
+  #flushing = false;
+  #closed = false;
 
   constructor(raw: RawSocket, transport: NoiseTransport, remoteKey: Buffer) {
     super();
@@ -203,6 +205,7 @@ export class NoiseSocket extends EventEmitter {
     this.#transport = transport;
     this.remoteKey = remoteKey;
     raw.on('message', (data, isBinary) => {
+      if (this.#closed || this.#raw.readyState !== this.OPEN) return;
       if (!isBinary) return void raw.close(CLOSE_BAD_REQUEST, 'handshake-failed');
       let message;
       try {
@@ -217,18 +220,46 @@ export class NoiseSocket extends EventEmitter {
       this.#held.push(event);
     });
     this.on('newListener', (event: string) => {
-      if (event !== 'message' || !this.#held) return;
-      const held = this.#held;
-      this.#held = null;
-      queueMicrotask(() => {
-        for (const each of held) this.emit('message', ...each);
-      });
+      if (event !== 'message' || !this.#held || this.#flushing) return;
+      if (this.#closed || this.#raw.readyState !== this.OPEN || this.#held.length === 0) {
+        this.#held = null;
+        return;
+      }
+      this.#flushing = true;
+      queueMicrotask(() => this.#flushHeld());
     });
-    raw.on('close', (code, reason) => this.emit('close', code, reason));
+    raw.on('close', (code, reason) => {
+      this.#closed = true;
+      this.#held = null;
+      this.#flushing = false;
+      this.emit('close', code, reason);
+    });
     raw.on('error', (error) => {
       if (this.listenerCount('error')) this.emit('error', error);
     });
     raw.on('pong', () => this.emit('pong'));
+  }
+
+  #flushHeld(): void {
+    const held = this.#held;
+    if (!held) {
+      this.#flushing = false;
+      return;
+    }
+    try {
+      while (this.#held === held) {
+        if (this.#closed || this.#raw.readyState !== this.OPEN) {
+          this.#held = null;
+          return;
+        }
+        const next = held.shift();
+        if (!next) break;
+        this.emit('message', ...next);
+      }
+    } finally {
+      if (this.#held === held) this.#held = null;
+      this.#flushing = false;
+    }
   }
 
   get readyState(): number {
