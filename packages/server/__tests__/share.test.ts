@@ -2384,6 +2384,17 @@ describe('a web share', () => {
       expect((await http(url, { cookie })).status).toBe(200);
       socket.close();
     });
+
+    it('closes the opened source when opening the share route fails', async () => {
+      f.status(hostedPayload());
+      f.failRoute.open = true;
+      expect(await f.hub.start(shareRequest())).toMatchObject({
+        code: 'action-failed',
+        message: expect.stringContaining('tailscale is not running'),
+      });
+      expect(f.hostedSources).toHaveLength(1);
+      expect(f.hostedSources[0]?.closed).toBe(1);
+    });
   });
 });
 

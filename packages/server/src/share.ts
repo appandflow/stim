@@ -586,6 +586,7 @@ export class ShareHub {
     try {
       base = await this.open(false, origin);
     } catch (cause) {
+      source?.close();
       return { code: 'action-failed', message: cause instanceof Error ? cause.message : String(cause) };
     }
     if (this.closed || this.base !== base) {
@@ -826,6 +827,11 @@ export class ShareHub {
 
   liveLinkDigest(workspace: string, id: string): string | undefined {
     return this.shareById(workspace, id)?.key;
+  }
+
+  hasLiveLink(workspace: string, linkDigest: string): boolean {
+    const share = this.shares.get(linkDigest);
+    return share !== undefined && share.request.workspace === workspace;
   }
 
   private shareById(workspace: string, id: string): Share | undefined {

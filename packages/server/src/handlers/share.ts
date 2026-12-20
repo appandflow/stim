@@ -1,27 +1,47 @@
 import { type ShareRequest, type StartedShare, SHARE_EXPIRY } from '../share.ts';
 import { saveShareLinkAsync, pauseShareLinkAsync, pauseShareLinksAsync } from 'stim/internal/share-links';
-import { shareLinkKey, isJsonObject, SHARE_TOKEN } from '@stim-cli/core/state';
-import { savedLinkIs, savedShareFor } from '../share-save.ts';
+import { shareLinkKey, isJsonObject, SHARE_TOKEN, type SavedShare } from '@stim-cli/core/state';
+import { savedLinkDigest, savedLinkIs, savedShareFor } from '../share-save.ts';
 import { SHARE_SLUG_PATTERN, RESERVED_SHARE_SLUGS, type RequestId } from '../protocol.ts';
 import { SLOT_NAME } from '../control.ts';
-import { send, registeredWorkspace, type ConnectionContext } from './context.ts';
+import { send, registeredWorkspace, type ConnectionContext, type SendSocket } from './context.ts';
 
-/** Saves a started share through the CLI's share-links module; false when it could not (nothing logs a password). */
-async function saveStartedShare(request: ShareRequest, started: StartedShare): Promise<boolean> {
+export type ShareMethodContext = Pick<ConnectionContext, 'local' | 'shares' | 'error'> & {
+  readonly socket: SendSocket;
+};
+
+function isSavedLive(ctx: ShareMethodContext, workspace: string, saved: SavedShare): boolean {
+  const link = savedLinkDigest(saved);
+  return link !== undefined && ctx.shares.hasLiveLink(workspace, link);
+}
+
+/** Saves a started share through the CLI's share-links module; null when it could not (nothing logs a password). */
+async function saveStartedShare(
+  ctx: ShareMethodContext,
+  request: ShareRequest,
+  started: StartedShare,
+): Promise<{ digest: string; live: boolean } | null> {
   try {
-    let saved = false;
+    let result: { digest: string; live: boolean } | null = null;
     await saveShareLinkAsync(request.workspace, shareLinkKey(request), (existing) => {
       const entry = savedShareFor(request, started, existing);
       if (!entry) throw new Error('its link or a password is not known');
-      saved = true;
-      return entry;
+      const link = savedLinkDigest(entry);
+      if (!link) throw new Error('its link or a password is not known');
+      const live = ctx.shares.list().some((row) => row.id === started.id);
+      if (!live && existing?.state === 'live' && isSavedLive(ctx, request.workspace, existing)) {
+        result = { digest: link, live: false };
+        return existing;
+      }
+      result = { digest: link, live };
+      return live ? entry : { ...entry, state: 'stopped' };
     });
-    return saved;
+    return result;
   } catch (cause) {
     console.error(
       `stim-server: could not save the web share ${started.id} for reuse and restart: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
-    return false;
+    return null;
   }
 }
 
@@ -117,7 +137,7 @@ export function parseShareStart(params: unknown): (Omit<ShareRequest, 'workspace
 }
 
 export async function shareMethod(
-  ctx: ConnectionContext,
+  ctx: ShareMethodContext,
   id: RequestId,
   method: 'share.start' | 'share.stop' | 'share.list',
   params: unknown,
@@ -148,7 +168,7 @@ export async function shareMethod(
     const row = params.id === undefined ? undefined : ctx.shares.list().find((each) => each.id === params.id);
     if (params.id !== undefined && (!row || row.workspace !== workspace))
       return ctx.error(id, 'bad-request', `No share ${params.id} in this workspace.`);
-    const unsaved = await markSavedStopped(() =>
+    const preUnsaved = await markSavedStopped(() =>
       row
         ? pauseShareLinkAsync(workspace, shareLinkKey(row), (saved) => {
             const digest = ctx.shares.liveLinkDigest(workspace, row.id);
@@ -156,9 +176,33 @@ export async function shareMethod(
           })
         : pauseShareLinksAsync(workspace, slot),
     );
+    const stopping = row
+      ? (() => {
+          const digest = ctx.shares.liveLinkDigest(workspace, row.id);
+          return digest === undefined ? [] : [{ key: shareLinkKey(row), digest }];
+        })()
+      : ctx.shares
+          .list()
+          .filter((each) => each.workspace === workspace && (slot === undefined || each.slot === slot))
+          .flatMap((each) => {
+            const digest = ctx.shares.liveLinkDigest(workspace, each.id);
+            return digest === undefined ? [] : [{ key: shareLinkKey(each), digest }];
+          });
     const stopped = row
       ? [await ctx.shares.stopOne(workspace, row.id)]
       : await ctx.shares.stop(workspace, undefined, slot);
+    const postUnsaved = stopping.length
+      ? await markSavedStopped(async () => {
+          for (const { key, digest } of stopping) {
+            await pauseShareLinkAsync(
+              workspace,
+              key,
+              (saved) => savedLinkIs(saved, digest) && !ctx.shares.hasLiveLink(workspace, digest),
+            );
+          }
+        })
+      : null;
+    const unsaved = preUnsaved ?? postUnsaved;
     if (unsaved)
       return ctx.error(
         id,
@@ -174,10 +218,18 @@ export async function shareMethod(
   const request = { ...parsed, workspace: resolved.dir };
   const started = await ctx.shares.start(request);
   if ('code' in started) return send(ctx.socket, { id, error: started });
-  const saved = await saveStartedShare(request, started);
-  if (saved && !ctx.shares.list().some((row) => row.id === started.id)) {
-    await markSavedStopped(() => pauseShareLinkAsync(request.workspace, shareLinkKey(request)));
+  const saved = await saveStartedShare(ctx, request, started);
+  if (saved?.live && !ctx.shares.list().some((row) => row.id === started.id)) {
+    await markSavedStopped(() =>
+      pauseShareLinkAsync(
+        request.workspace,
+        shareLinkKey(request),
+        (entry) => savedLinkIs(entry, saved.digest) && !ctx.shares.hasLiveLink(request.workspace, saved.digest),
+      ),
+    );
   }
-  if (saved) await ctx.shares.endReplaced(request, started.id);
+  if (saved && ctx.shares.list().some((row) => row.id === started.id)) {
+    await ctx.shares.endReplaced(request, started.id);
+  }
   return send(ctx.socket, { id, result: saved ? { ...started, saved: true } : started });
 }
