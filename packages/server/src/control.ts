@@ -747,6 +747,7 @@ interface DeviceControl {
   renew: NodeJS.Timeout;
   unwatch: () => void;
   renewing: Promise<void>;
+  renewInFlight: boolean;
   adb: Promise<void>;
   pasteTimer: NodeJS.Timeout | null;
   pasteTypingUntil: number;
@@ -924,7 +925,9 @@ export class ControlHub {
     }
     const attempt = this.pending.track(
       (async () => {
-        await this.releasing.get(key);
+        let releasing = this.releasing.get(key);
+        await releasing;
+        while ((releasing = this.releasing.get(key))) await releasing;
         return open();
       })(),
     );
@@ -958,7 +961,7 @@ export class ControlHub {
     const opened = this.open(device, target, cwd, beganAt, postures, granted, simulator, this.options.frames);
     if (!('code' in opened) && lease !== null && 'code' in lease) opened.control.leaseRefused = lease;
     if ('code' in opened) {
-      if (granted?.mine) void this.pending.track(this.unlock(target, cwd));
+      if (granted?.mine) void this.releaseLease(deviceKey(device), target, cwd);
       return opened;
     }
     const control = opened.control;
@@ -1022,6 +1025,7 @@ export class ControlHub {
       renew: setInterval(() => this.renew(control), this.options.renewMs),
       unwatch: () => {},
       renewing: Promise.resolve(),
+      renewInFlight: false,
       adb: Promise.resolve(),
       pasteTimer: null,
       pasteTypingUntil: 0,
@@ -1092,13 +1096,18 @@ export class ControlHub {
   }
 
   private renew(control: DeviceControl): void {
-    if (control.closed || !control.lease?.mine) return;
+    if (control.closed || !control.lease?.mine || control.renewInFlight) return;
+    control.renewInFlight = true;
     control.renewing = this.pending.track(
       (async () => {
-        const renewed = await this.lock(control.device, control.target, control.cwd, control.beganAt);
-        if (renewed === null) return;
-        if ('code' in renewed) console.error(`stim-server: could not renew the device lease: ${renewed.message}`);
-        else if (control.lease) control.lease.expiresAt = renewed.expiresAt;
+        try {
+          const renewed = await this.lock(control.device, control.target, control.cwd, control.beganAt);
+          if (renewed === null) return;
+          if ('code' in renewed) console.error(`stim-server: could not renew the device lease: ${renewed.message}`);
+          else if (control.lease) control.lease.expiresAt = renewed.expiresAt;
+        } finally {
+          control.renewInFlight = false;
+        }
       })(),
     );
   }
@@ -1492,14 +1501,23 @@ export class ControlHub {
     control.input.detach();
     if (this.byDevice.get(control.key) === control) this.byDevice.delete(control.key);
     if (!control.lease?.mine) return Promise.resolve();
+    return this.releaseLease(control.key, control.target, control.cwd, control.renewing);
+  }
+
+  private releaseLease(key: string, target: ControlBeginParams, cwd: string, after?: Promise<void>): Promise<void> {
+    const previous = this.releasing.get(key);
+    const wait =
+      previous && after
+        ? Promise.allSettled([previous, after])
+        : (previous ?? after ?? Promise.resolve()).catch(() => undefined);
     const released: Promise<void> = this.pending.track(
-      control.renewing
-        .then(() => this.unlock(control.target, control.cwd))
+      wait
+        .then(() => this.unlock(target, cwd))
         .finally(() => {
-          if (this.releasing.get(control.key) === released) this.releasing.delete(control.key);
+          if (this.releasing.get(key) === released) this.releasing.delete(key);
         }),
     );
-    this.releasing.set(control.key, released);
+    this.releasing.set(key, released);
     return released;
   }
 
