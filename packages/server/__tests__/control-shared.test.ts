@@ -2,10 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '@stim-cli/core/ownership-claim';
+import * as stimSelf from 'stim/internal/api-self';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ControlHub, type Controller, type InputCommand } from '../src/control.ts';
 import { FramePool, type Device } from '../src/frames.ts';
 import type { PresenceParticipant, ServerMessage } from '../src/protocol.ts';
+import * as stimCommand from '../src/stim-command.ts';
 
 const device: Device = { platform: 'ios', udid: 'SIM-UDID', foldable: false };
 
@@ -153,4 +155,418 @@ it('turns the device keyboard off again when the session that turned it on ends,
   const before = sent.length;
   hub.endById(phone, next);
   expect(sent).toHaveLength(before);
+});
+
+function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+function localControlHub(framesPool: FramePool): ControlHub {
+  const status = {
+    environments: [
+      {
+        path: '/client/app',
+        ios: { udid: 'SIM-UDID', name: 'iPhone 16', owned: true, state: 'Booted' },
+      },
+    ],
+  };
+  return new ControlHub({
+    frameHelper: () => null,
+    env: process.env,
+    stimCli: join(home, 'unused-cli.mjs'),
+    frames: framesPool,
+    subscribeStatus: (listener) => {
+      listener.item(status, JSON.stringify(status));
+      return () => {};
+    },
+    audit: () => {},
+    lockLimits: { timeoutMs: 1000, maxOutputBytes: 1024 },
+    idleMs: 300_000,
+    renewMs: 60_000,
+    leaseFor: '2m',
+    foldHelper: async () => join(home, 'sim-fold'),
+    foldTimeoutMs: 5000,
+    conflict: () => {},
+  });
+}
+
+function grantedLockOutcome(): stimCommand.CommandOutcome {
+  return {
+    ok: true,
+    stdout: JSON.stringify({
+      grantedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    }),
+  };
+}
+
+it('awaits a failed openDevice rollback unlock before a subsequent begin acquires a new lease', async () => {
+  const localHub = localControlHub(frames);
+  let leaseHeld = false;
+  const events: string[] = [];
+  const rollbackUnlock = deferred();
+  let lockCount = 0;
+  let unlockCount = 0;
+
+  vi.spyOn(frames, 'control').mockImplementationOnce(() => null);
+  vi.spyOn(stimCommand, 'runStim').mockImplementation(() => {
+    const id = ++lockCount;
+    events.push(`lock:${id}`);
+    leaseHeld = true;
+    return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+  });
+  const originalStim = stimSelf.createLocalStim;
+  vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
+    ...originalStim(options),
+    unlockDevice: async () => {
+      const id = ++unlockCount;
+      events.push(`unlock:${id}:start`);
+      if (id === 1) await rollbackUnlock.promise;
+      leaseHeld = false;
+      events.push(`unlock:${id}:done`);
+      return [];
+    },
+  }));
+
+  try {
+    const first = await localHub.begin(
+      controller('desktop'),
+      { workspace: '/client/app', platform: 'ios' },
+      home,
+      () => true,
+    );
+    expect(first).toMatchObject({ code: 'action-failed' });
+    expect(events).toEqual(['lock:1', 'unlock:1:start']);
+
+    const phone = controller('phone');
+    const secondAttempt = localHub.begin(phone, { workspace: '/client/app', platform: 'ios' }, home, () => true);
+    await flushMicrotasks();
+    expect(lockCount).toBe(1);
+
+    rollbackUnlock.resolve();
+    const second = await secondAttempt;
+    expect(second).not.toHaveProperty('code');
+    if ('code' in second) throw new Error(second.message);
+    expect(events).toEqual(['lock:1', 'unlock:1:start', 'unlock:1:done', 'lock:2']);
+    expect(leaseHeld).toBe(true);
+
+    localHub.endById(phone, second.session);
+    await localHub.close();
+    expect(leaseHeld).toBe(false);
+  } finally {
+    rollbackUnlock.resolve();
+    await localHub.close();
+  }
+});
+
+it('skips overlapping lease renewals so closeIfUnused waits for the in-flight renew before unlocking', async () => {
+  const localHub = localControlHub(frames);
+  let leaseHeld = false;
+  const events: string[] = [];
+  const renew1 = deferred<stimCommand.CommandOutcome>();
+  const renew2 = deferred<stimCommand.CommandOutcome>();
+  let lockCount = 0;
+
+  vi.spyOn(stimCommand, 'runStim').mockImplementation(() => {
+    const id = ++lockCount;
+    events.push(`lock:${id}:start`);
+    if (id === 1) {
+      leaseHeld = true;
+      events.push('lock:1:done');
+      return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+    }
+    const gate = id === 2 ? renew1 : id === 3 ? renew2 : null;
+    if (!gate) {
+      leaseHeld = true;
+      events.push(`lock:${id}:done`);
+      return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+    }
+    return {
+      outcome: gate.promise.then((result) => {
+        leaseHeld = true;
+        events.push(`lock:${id}:done`);
+        return result;
+      }),
+      cancel: async () => {},
+    };
+  });
+  const originalStim = stimSelf.createLocalStim;
+  vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
+    ...originalStim(options),
+    unlockDevice: async () => {
+      events.push('unlock');
+      leaseHeld = false;
+      return [];
+    },
+  }));
+
+  try {
+    const desktop = controller('desktop');
+    const begun = await localHub.begin(desktop, { workspace: '/client/app', platform: 'ios' }, home, () => true);
+    expect(begun).not.toHaveProperty('code');
+    if ('code' in begun) throw new Error(begun.message);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lockCount).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lockCount).toBe(2);
+
+    renew1.resolve(grantedLockOutcome());
+    await flushMicrotasks();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lockCount).toBe(3);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lockCount).toBe(3);
+
+    localHub.endById(desktop, begun.session);
+    const closed = localHub.close();
+    await flushMicrotasks();
+    expect(events).not.toContain('unlock');
+
+    renew2.resolve(grantedLockOutcome());
+    await closed;
+    expect(events).toEqual([
+      'lock:1:start',
+      'lock:1:done',
+      'lock:2:start',
+      'lock:2:done',
+      'lock:3:start',
+      'lock:3:done',
+      'unlock',
+    ]);
+    expect(leaseHeld).toBe(false);
+  } finally {
+    renew1.resolve(grantedLockOutcome());
+    renew2.resolve(grantedLockOutcome());
+    await localHub.close();
+  }
+});
+
+it('scopes default-slot unlock to default and serializes replacement simulator lock behind prior slot rollback', async () => {
+  let currentUdid = 'SIM-OLD';
+  const localHub = new ControlHub({
+    frameHelper: () => null,
+    env: process.env,
+    stimCli: join(home, 'unused-cli.mjs'),
+    frames,
+    subscribeStatus: (listener) => {
+      const status = {
+        environments: [
+          {
+            path: '/client/app',
+            ios: { udid: currentUdid, name: 'iPhone 16', owned: true, state: 'Booted' },
+          },
+        ],
+      };
+      listener.item(status, JSON.stringify(status));
+      return () => {};
+    },
+    audit: () => {},
+    lockLimits: { timeoutMs: 1000, maxOutputBytes: 1024 },
+    idleMs: 300_000,
+    renewMs: 60_000,
+    leaseFor: '2m',
+    foldHelper: async () => join(home, 'sim-fold'),
+    foldTimeoutMs: 5000,
+    conflict: () => {},
+  });
+
+  const events: string[] = [];
+  const unlockOptions: Array<{ platform?: string; slot?: string }> = [];
+  const rollbackUnlock = deferred();
+  let lockCount = 0;
+  let unlockCount = 0;
+
+  vi.spyOn(frames, 'control').mockImplementationOnce(() => null);
+  vi.spyOn(stimCommand, 'runStim').mockImplementation(() => {
+    const id = ++lockCount;
+    events.push(`lock:${id}`);
+    return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+  });
+  const originalStim = stimSelf.createLocalStim;
+  vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
+    ...originalStim(options),
+    unlockDevice: async (unlock) => {
+      const id = ++unlockCount;
+      unlockOptions.push({ platform: unlock?.platform, slot: unlock?.slot });
+      events.push(`unlock:${id}:start`);
+      if (id === 1) await rollbackUnlock.promise;
+      events.push(`unlock:${id}:done`);
+      return [];
+    },
+  }));
+
+  try {
+    const first = await localHub.begin(
+      controller('desktop'),
+      { workspace: '/client/app', platform: 'ios' },
+      home,
+      () => true,
+    );
+    expect(first).toMatchObject({ code: 'action-failed' });
+    expect(unlockOptions).toEqual([{ platform: 'ios', slot: 'default' }]);
+
+    currentUdid = 'SIM-NEW';
+    const phone = controller('phone');
+    const secondAttempt = localHub.begin(phone, { workspace: '/client/app', platform: 'ios' }, home, () => true);
+    await flushMicrotasks();
+    expect(lockCount).toBe(1);
+
+    rollbackUnlock.resolve();
+    const second = await secondAttempt;
+    expect(second).not.toHaveProperty('code');
+    expect(events).toEqual(['lock:1', 'unlock:1:start', 'unlock:1:done', 'lock:2']);
+  } finally {
+    rollbackUnlock.resolve();
+    await localHub.close();
+  }
+});
+
+it('rolls back an acquired lease when frames.control throws synchronously', async () => {
+  const localHub = localControlHub(frames);
+  let leaseHeld = false;
+
+  vi.spyOn(frames, 'control').mockImplementationOnce(() => {
+    throw new Error('helper spawn failed');
+  });
+  vi.spyOn(stimCommand, 'runStim').mockImplementation(() => {
+    leaseHeld = true;
+    return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+  });
+  const originalStim = stimSelf.createLocalStim;
+  vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
+    ...originalStim(options),
+    unlockDevice: async () => {
+      leaseHeld = false;
+      return [];
+    },
+  }));
+
+  try {
+    await expect(
+      localHub.begin(controller('desktop'), { workspace: '/client/app', platform: 'ios' }, home, () => true),
+    ).rejects.toThrow('helper spawn failed');
+    await localHub.close();
+    expect(leaseHeld).toBe(false);
+  } finally {
+    await localHub.close();
+  }
+});
+
+it('does not acquire a lease when status resolves after close()', async () => {
+  let emitStatus!: (payload: Record<string, unknown>) => void;
+  const localHub = new ControlHub({
+    frameHelper: () => null,
+    env: process.env,
+    stimCli: join(home, 'unused-cli.mjs'),
+    frames,
+    subscribeStatus: (listener) => {
+      emitStatus = (payload) => listener.item(payload, JSON.stringify(payload));
+      return () => {};
+    },
+    audit: () => {},
+    lockLimits: { timeoutMs: 1000, maxOutputBytes: 1024 },
+    idleMs: 300_000,
+    renewMs: 60_000,
+    leaseFor: '2m',
+    foldHelper: async () => join(home, 'sim-fold'),
+    foldTimeoutMs: 5000,
+    conflict: () => {},
+  });
+
+  const lockSpy = vi.spyOn(stimCommand, 'runStim').mockImplementation(() => ({
+    outcome: Promise.resolve(grantedLockOutcome()),
+    cancel: async () => {},
+  }));
+
+  try {
+    const pending = localHub.begin(
+      controller('desktop'),
+      { workspace: '/client/app', platform: 'ios' },
+      home,
+      () => true,
+    );
+    await localHub.close();
+    emitStatus({
+      environments: [
+        {
+          path: '/client/app',
+          ios: { udid: 'SIM-UDID', name: 'iPhone 16', owned: true, state: 'Booted' },
+        },
+      ],
+    });
+    const result = await pending;
+    expect(result).toMatchObject({ code: 'action-failed', message: 'stim-server is stopping.' });
+    expect(lockSpy).not.toHaveBeenCalled();
+  } finally {
+    await localHub.close();
+  }
+});
+
+it('passes --slot default explicitly when acquiring and renewing a default-slot lease', async () => {
+  const localHub = new ControlHub({
+    frameHelper: () => null,
+    env: process.env,
+    stimCli: join(home, 'unused-cli.mjs'),
+    frames,
+    subscribeStatus: (listener) => {
+      const payload = {
+        environments: [
+          {
+            path: '/client/app',
+            android: { serial: 'emulator-5554', name: 'Pixel_9', owned: true, state: 'detected' },
+          },
+        ],
+      };
+      listener.item(payload, JSON.stringify(payload));
+      return () => {};
+    },
+    audit: () => {},
+    lockLimits: { timeoutMs: 1000, maxOutputBytes: 1024 },
+    idleMs: 300_000,
+    renewMs: 60_000,
+    leaseFor: '2m',
+    foldHelper: async () => join(home, 'sim-fold'),
+    foldTimeoutMs: 5000,
+    conflict: () => {},
+  });
+
+  const lockArgs: string[][] = [];
+  vi.spyOn(stimCommand, 'runStim').mockImplementation((_cli, _env, args) => {
+    lockArgs.push([...args]);
+    return { outcome: Promise.resolve(grantedLockOutcome()), cancel: async () => {} };
+  });
+  const originalStim = stimSelf.createLocalStim;
+  vi.spyOn(stimSelf, 'createLocalStim').mockImplementation((options) => ({
+    ...originalStim(options),
+    unlockDevice: async () => [],
+  }));
+
+  try {
+    const desktop = controller('desktop');
+    const begun = await localHub.begin(desktop, { workspace: '/client/app', platform: 'android' }, home, () => true);
+    expect(begun).not.toHaveProperty('code');
+    if ('code' in begun) throw new Error(begun.message);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lockArgs).toHaveLength(2);
+    for (const args of lockArgs) {
+      const slotIndex = args.indexOf('--slot');
+      expect(slotIndex).toBeGreaterThan(-1);
+      expect(args[slotIndex + 1]).toBe('default');
+    }
+  } finally {
+    await localHub.close();
+  }
 });
