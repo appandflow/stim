@@ -1387,9 +1387,7 @@ export async function finishAndroidRun({
 
   const remoteRelease = Boolean(remoteDevice && release);
   let deviceStreamId: string | null = null;
-  if (apkSimWait) {
-    phase('logs', 'capturing APKSim output in device.ndjson');
-  } else if (remoteDevice) {
+  const stopPrevious = async () => {
     const previous = await stopPreviousDeviceLog(root, {
       slot,
       kill,
@@ -1400,6 +1398,12 @@ export async function finishAndroidRun({
     });
     if (previous.error)
       out(phaseLine('logs', chalk.yellow(`could not stop the previous device log stream: ${previous.error}`)));
+  };
+  if (apkSimWait) {
+    await stopPrevious();
+    phase('logs', 'capturing APKSim output in device.ndjson');
+  } else if (remoteDevice) {
+    await stopPrevious();
     writer.write({
       src: 'build',
       level: 'info',
