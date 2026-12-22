@@ -1,4 +1,3 @@
-import type { RuntimeReadiness } from '../commands/native-runtime.ts';
 import { compareVersions } from '../../bin/route.mjs';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,12 +18,14 @@ import { inspectProcessIdentity } from '../process-identity.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 import { getProject, upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
-import { apkSimDirectory, apkSimSocket, assertOwnedApkSim } from './state.ts';
+import { apkSimDirectory, apkSimSocket, apkSimHomeProblem, assertOwnedApkSim } from './state.ts';
 
 export const apkSimRemedy = 'Set android.runtime to emulator in the project settings to use the Android emulator.';
 
 export function apkSimPreflight(): string | null {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') return 'APKSim requires Apple Silicon macOS.';
+  const problem = apkSimHomeProblem();
+  if (problem) return problem;
   const name = 'stim-000000000000';
   if (Buffer.byteLength(apkSimSocket(name)) > 103)
     return 'The APKSim Unix socket path exceeds 103 bytes. Use a shorter home directory.';
@@ -39,6 +40,8 @@ export function apkSimName(root: string): string {
 }
 
 async function prepareInstance(root: string, name: string, appId: string, out: (line: string) => void) {
+  const problem = apkSimHomeProblem();
+  if (problem) throw new Error(problem);
   const existing = getProject(root)?.apksim;
   if (existing) {
     if (existing.name !== name) throw new Error('APKSim workspace record changed. Retry stim android.');
@@ -82,7 +85,6 @@ export async function launchApkSim({
   scheme,
   operation,
   wait,
-  verify,
   retry,
   out,
 }: {
@@ -94,10 +96,9 @@ export async function launchApkSim({
   scheme?: string | null;
   operation: StimContext;
   wait: DeviceSlotWaitPolicy;
-  verify: () => Promise<RuntimeReadiness>;
-  retry: (signal: number) => void;
+  retry: (attempt: number) => void;
   out: (line: string) => void;
-}): Promise<RuntimeReadiness> {
+}): Promise<void> {
   if (!/^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/.test(appId)) throw new Error('Invalid APKSim package name.');
   return withDeviceBootAdmission(
     { platform: 'android', key: 'apksim:' + name, root },
@@ -157,6 +158,7 @@ export async function launchApkSim({
         instance.supervisor = { pid: supervisor.pid, processToken: supervisor.processToken };
         await withConfigLockAsync(() => upsertProject(root, { apksim: instance }));
         for (const claim of declare) clearClaimChild(claim);
+        let linkSent = false;
         const deadline = Date.now() + 60000;
         for (;;) {
           const current = getProject(root)?.apksim;
@@ -166,43 +168,41 @@ export async function launchApkSim({
             inspectProcessIdentity(supervisor) !== 'same'
           )
             throw new Error('APKSim exited during launch. Run stim logs --source device for its output.');
-          if (
-            (current.resumed || (scheme && port !== null)) &&
-            current.engine &&
-            inspectProcessIdentity(current.engine) === 'same' &&
-            existsSync(apkSimSocket(name))
-          )
-            break;
+          if (current.engine && inspectProcessIdentity(current.engine) === 'same' && existsSync(apkSimSocket(name))) {
+            if (current.resumed) return;
+            if (scheme && port !== null && !linkSent) {
+              const url = devClientUrl(scheme, port, '127.0.0.1');
+              const result = await android([
+                'am',
+                '--instance',
+                name,
+                'start',
+                '-W',
+                '-a',
+                'android.intent.action.VIEW',
+                '-d',
+                url,
+                '-p',
+                appId,
+              ]);
+              if (!result.includes('Status: ok'))
+                throw new Error('APKSim could not open the Expo development client URL.');
+              linkSent = true;
+            }
+          }
           if (Date.now() >= deadline)
             throw new Error('APKSim did not start within 60 seconds. Run stim logs --source device.');
           await cancellableSleep(100, { signal: wait.signal });
         }
-        if (scheme && port !== null) {
-          const url = devClientUrl(scheme, port, '127.0.0.1');
-          const result = await android([
-            'am',
-            '--instance',
-            name,
-            'start',
-            '-W',
-            '-a',
-            'android.intent.action.VIEW',
-            '-d',
-            url,
-            '-p',
-            appId,
-          ]);
-          if (!result.includes('Status: ok')) throw new Error('APKSim could not open the Expo development client URL.');
-        }
       };
-      return await runApkSimStartup({
+      await runApkSimStartup({
         start,
-        verify,
         retry,
         signal: wait.signal,
-        exit: () => {
+        windowed: viewer !== 'stim-desktop',
+        read: () => {
           const current = getProject(root)?.apksim;
-          return current?.supervisor?.pid === instance.supervisor?.pid ? current?.exit : undefined;
+          return current?.supervisor?.pid === instance.supervisor?.pid ? current : undefined;
         },
         stop: () => teardownApkSim(root, false),
       });
@@ -211,49 +211,55 @@ export async function launchApkSim({
   );
 }
 
+export class ApkSimStartupCrash extends Error {
+  readonly windowed: boolean;
+  constructor(windowed: boolean, exit: NonNullable<ApkSimRecord['exit']>) {
+    const cause = exit.engineSignal ? 'signal ' + exit.engineSignal : (exit.signal ?? 'exit code ' + exit.code);
+    super('APKSim crashed during startup (' + cause + '). Run stim logs --source device for its output.');
+    this.windowed = windowed;
+  }
+}
+
 export async function runApkSimStartup({
   start,
-  verify,
   retry,
   signal,
-  exit,
+  read,
   stop,
+  windowed,
 }: {
   start: () => Promise<void>;
-  verify: () => Promise<RuntimeReadiness>;
-  retry: (signal: number) => void;
+  retry: (attempt: number) => void;
   signal?: AbortSignal;
-  exit: () => ApkSimRecord['exit'];
+  read: () => Pick<ApkSimRecord, 'exit' | 'resumed'> | undefined;
   stop: () => Promise<boolean>;
-}): Promise<RuntimeReadiness> {
+  windowed: boolean;
+}): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
-    let result: RuntimeReadiness | undefined;
-    let failure: unknown;
     try {
       await start();
-      result = await verify();
-      if (result.state === true) return result;
+      return;
     } catch (error) {
-      failure = error;
-    }
-    const death = exit();
-    const native = death?.engineSignal;
-    if (
-      !signal?.aborted &&
-      attempt === 0 &&
-      native &&
-      [4, 5, 6, 7, 8, 10, 11].includes(native) &&
-      death.code === 1 &&
-      !death.signal
-    ) {
+      // Android CLI 1.1.17205650 can fail am start -W before the run process closes its output.
+      let current = read();
+      for (let i = 0; i < 10 && current && !current.exit; i++) {
+        if (signal?.aborted) break;
+        await cancellableSleep(50);
+        current = read();
+      }
+      if (!current) throw error;
+      const death = current.exit;
+      if (!death) {
+        await stop();
+        throw error;
+      }
+      if (signal?.aborted || death.code === 0) throw error;
+      if (current.resumed || attempt >= 2 || death.engineSignal !== 11 || death.code !== 1 || death.signal)
+        throw new ApkSimStartupCrash(windowed, death);
       await stop();
-      signal?.throwIfAborted();
-      retry(native);
-      continue;
+      await cancellableSleep(500, { signal });
+      retry(attempt + 1);
     }
-    if (result) return result;
-    if (!death) await stop();
-    throw failure;
   }
 }

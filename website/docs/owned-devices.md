@@ -52,11 +52,15 @@ captures stdout, stderr and the exit code. agent-device cannot attach to
 an instance Stim launched. Use `stim logs` for inspection or switch back
 to `emulator` for agent control.
 
-The preview engine sometimes crashes on startup. As a workaround, Stim
-retries once if the engine reports a native signal before verification.
-It logs the retry. Idle cleanup leaves running apps alone. Changing the
-package ID clears the previous app data. Use `stim android` to relaunch.
-APKSim does not support `stim reload`, `stim revive` or `stim device`.
+The preview engine crashes more often on startup with a window than
+headless. Use `stim settings set androidEmulatorApp stim-desktop` for
+headless launches. Stim retries only a SIGSEGV before the activity
+resumes, at most twice. Each retry preserves app data and starts 500 ms
+after the engine exits. Stim logs each retry.
+
+Idle cleanup leaves running apps alone. Changing the package ID clears
+the previous app data. Use `stim android` to relaunch. APKSim does not
+support `stim reload`, `stim revive` or `stim device`.
 
 This preview supports API 37 and one process per app. It lacks Google Play
 Services, Desktop and phone frames, sharing, remote builds, hosted devices

@@ -90,7 +90,7 @@ import { workspaceLinks } from '../../devices/stim-desktop.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { DeviceAdmissionRefusal, type DeviceSlotWaitPolicy } from '../../engine/device-capacity.ts';
-import { launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
+import { ApkSimStartupCrash, launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
 import { apkSimState } from '../../apksim/state.ts';
 import {
   getProject,
@@ -925,9 +925,22 @@ function launchedIdentity(
   };
 }
 
+function readinessFailureMessage(root: string, serial: string) {
+  const exit = serial.startsWith('apksim:') && getProject(root)?.apksim?.exit;
+  return exit && exit.code !== 0
+    ? 'APKSim crashed during launch verification.'
+    : 'The app failed its launch readiness check.';
+}
+
 function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
   if (error instanceof WorkspaceProcessCleanupError || cancelled) throw error;
   if (error instanceof DeviceAdmissionRefusal) return error;
+  if (error instanceof ApkSimStartupCrash && error.windowed)
+    return {
+      code: LAUNCH_FAILED,
+      message: error.message,
+      remedy: 'Run `stim settings set androidEmulatorApp stim-desktop` for headless APKSim, then retry `stim android`.',
+    };
   return { code: LAUNCH_FAILED, message: error instanceof Error ? error.message : String(error), remedy: apkSimRemedy };
 }
 
@@ -1237,31 +1250,6 @@ export async function finishAndroidRun({
     physical,
     msg: `launching ${androidPackage} on ${serial}`,
   });
-  const verifyRun = (component: string | null | undefined, deviceStreamId: string | null, report: typeof phase) =>
-    runtime.verify(runtimePreparation, {
-      operation,
-      root,
-      slot,
-      remoteDevice: Boolean(remoteDevice),
-      verifyReleaseLaunched,
-      verifyLaunched,
-      serial,
-      androidPackage,
-      variant,
-      metroCheck,
-      logsDir,
-      launchedAt,
-      metroPort,
-      physical,
-      device,
-      scheme,
-      component: component ?? null,
-      phase: report,
-      enterActivity,
-      deviceStreamId,
-    });
-  const pending: Parameters<typeof phase>[] = [];
-  let apkSimReadiness: RuntimeReadiness | undefined;
   let launched: LaunchResultLike;
   if (apkSimWait) {
     if (!operation || !apkPath || unsupportedApkSimRuntime(runtime))
@@ -1271,7 +1259,7 @@ export async function finishAndroidRun({
         apkSimRemedy,
       );
     try {
-      apkSimReadiness = await launchApkSim({
+      await launchApkSim({
         root,
         name: serial.slice(7),
         appId: androidPackage,
@@ -1281,11 +1269,9 @@ export async function finishAndroidRun({
         operation,
         wait: apkSimWait,
         out,
-        verify: () => verifyRun(null, null, (...args) => pending.push(args)),
-        retry: (nativeSignal) => {
-          pending.length = 0;
+        retry: (attempt) => {
           launchedAt = now();
-          const msg = 'APKSim engine crashed during startup (signal ' + nativeSignal + '). Retrying once.';
+          const msg = 'APKSim crashed before resume (signal 11). Relaunch ' + attempt + ' of 2.';
           phase('launch', msg);
           writer.write({ src: 'build', level: 'warn', event: 'apksim_retry', msg });
         },
@@ -1403,7 +1389,6 @@ export async function finishAndroidRun({
   let deviceStreamId: string | null = null;
   if (apkSimWait) {
     phase('logs', 'capturing APKSim output in device.ndjson');
-    pending.forEach((args) => phase(...args));
   } else if (remoteDevice) {
     const previous = await stopPreviousDeviceLog(root, {
       slot,
@@ -1443,11 +1428,32 @@ export async function finishAndroidRun({
     state: launchState,
     warning: launchWarning,
     unattributed,
-  } = apkSimReadiness ?? (await verifyRun(launched.component, deviceStreamId, phase));
+  } = await runtime.verify(runtimePreparation, {
+    operation,
+    root,
+    slot,
+    remoteDevice: Boolean(remoteDevice),
+    verifyReleaseLaunched,
+    verifyLaunched,
+    serial,
+    androidPackage,
+    variant,
+    metroCheck,
+    logsDir,
+    launchedAt,
+    metroPort,
+    physical,
+    device,
+    scheme,
+    component: launched.component ?? null,
+    phase,
+    enterActivity,
+    deviceStreamId,
+  });
   if (launchState === LAUNCH_FATAL) {
     return fail(
       LAUNCH_FAILED,
-      'The app failed its launch readiness check.',
+      readinessFailureMessage(root, serial),
       `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
       { lastBuildStatus: !installedApp, logPath: displayPath(root, logsDir) },
     );

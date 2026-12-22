@@ -39,11 +39,13 @@ retains app data. Reclaim removes the directory only after verified exit.
 
 ## Preview workaround
 
-Retrying once is an implementation choice for this prototype. The preview
-engine can exit on a native signal during startup. Stim waits for the
-first process group to exit and retries in the same slot only when the
-engine reports a native crash before verification. App exceptions,
-cancellation, stop and later crashes do not trigger a retry.
+The preview engine crashes more often on startup with a window than
+headless. Set `androidEmulatorApp` to `stim-desktop` for headless use.
+As an implementation choice, Stim relaunches at most twice on SIGSEGV
+before the first activity resumes. It waits 500 ms after confirming exit
+of the process group and keeps the slot and app data. Once the activity
+resumes, Stim releases the boot marker before Metro verification. App
+exceptions, cancellation, stop and later crashes do not trigger a retry.
 
 The user must initialize the pack before launch. Idle cleanup leaves a
 running instance alone. Reload, revive and stim device are unsupported.

@@ -1108,7 +1108,9 @@ export async function teardownApkSim(root: string, remove: boolean): Promise<boo
   if (supervisor) {
     await waitForProcessExit(supervisor, 5000);
     if (!(await stopOwnedProcess(supervisor)))
-      throw new Error('Cannot confirm APKSim supervisor and children stopped. Retry stim stop.');
+      throw new Error(
+        `Cannot confirm APKSim process group ${supervisor.pid} stopped. Inspect it with ps -axo pid,pgid,command and retry stim stop after it exits.`,
+      );
   }
   if (engine && !(await waitForProcessExit(engine, 5000)))
     throw new Error('Could not confirm APKSim stopped. Inspect ' + directory + ' and retry stim stop.');

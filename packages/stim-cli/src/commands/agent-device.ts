@@ -459,7 +459,9 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   let devices = await resolveWorkspaceDevices(root, project, state);
   const sim = project?.apksim;
   if (sim && settingValueAt(resolveProjectSettings(root).settings, 'android.runtime') === 'apksim') {
-    devices = devices.filter((device) => device.platform !== 'android' || device.slot !== 'default');
+    devices = devices.filter(
+      (device) => device.platform !== 'android' || device.slot !== 'default' || device.kind !== 'owned',
+    );
     devices.push({ platform: 'android', slot: 'default', kind: 'owned', name: sim.name, id: 'apksim:' + sim.name });
   }
   let plan = planAgentDevice(devices, argv);

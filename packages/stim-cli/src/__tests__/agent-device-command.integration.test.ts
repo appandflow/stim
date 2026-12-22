@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { deviceLeasePath } from '../engine/device-lease.ts';
 import { workspaceId, workspaceStateDir } from '@stim-cli/core';
 import { captureProcessIdentity, captureProcessToken } from '@stim-cli/core/process-identity';
 import {
@@ -163,6 +164,20 @@ test('APKSim refuses open and close before calling agent-device', () => {
   }
   rmSync(join(app, '.stim.json'));
   expect(run(['snapshot']).status).toBe(0);
+});
+
+test('a leased Android phone stays selectable with APKSim in the default slot', () => {
+  addApkSim();
+  const lease = { id: 'PHONE', token: 'fixture' };
+  mkdirSync(join(home, 'device-locks'), { recursive: true });
+  writeFileSync(
+    deviceLeasePath('android', lease.id),
+    JSON.stringify({ ...lease, version: 1, platform: 'android', holder: app, expiresAt: '2099-01-01T00:00:00.000Z' }),
+  );
+  mkdirSync(workspaceStateDir(app), { recursive: true });
+  writeFileSync(join(workspaceStateDir(app), 'state.json'), JSON.stringify({ deviceLeases: { android: lease } }));
+  const result = run(['snapshot', '--platform', 'android', '--serial', 'PHONE']);
+  expect(result.status).toBe(0);
 });
 
 test('agent-device --help needs no workspace', () => {

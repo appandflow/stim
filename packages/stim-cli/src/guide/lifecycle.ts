@@ -2916,11 +2916,11 @@ EXPERIMENTAL ANDROID APKSIM
     stim logs --source device
     stim stop
 
-  Local arm64, default slot, one device. androidEmulatorApp emulator
-  shows a window, stim-desktop runs headless. Reruns replace the app.
-  As a preview workaround Stim retries one native startup crash. This
-  implementation choice may change. Idle cleanup leaves live apps alone.
-  Stop keeps data. Removal, gc or changing package ID clears it.
+  Local arm64, default slot. Windowed launches crash more often.
+  androidEmulatorApp=stim-desktop runs headless. As a preview workaround,
+  Stim retries only SIGSEGV before resume, twice at most, 500 ms after
+  exit. Idle cleanup leaves apps running. Stop keeps data. Removal, gc
+  or changing package ID clears it.
 
   API 37, one process, no Play Services, frames, sharing, remote or
   physical devices, reload, revive or stim device. For agent control,
