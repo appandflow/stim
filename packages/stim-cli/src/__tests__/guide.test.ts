@@ -850,7 +850,6 @@ test('the cleanup guide tells the agent to ask the user before adopting a discov
 
 test('the device tools guide lists the viewer commands and their selectors', () => {
   const tools = renderSection('lifecycle', 'tools');
-  expect(tools).toMatch(/APKSim[^]*PNG/);
   for (const command of deviceCommand.commands.filter((item) => 'platform' in item.options)) {
     expect(tools).toContain(`stim device ${command.name}`);
     for (const option of Object.values(command.options)) expect(tools).toContain(option.flags.split(' ')[0]);

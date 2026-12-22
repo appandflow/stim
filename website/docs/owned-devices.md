@@ -68,7 +68,15 @@ after the engine exits. Stim logs each retry.
 Idle cleanup stops the instance and keeps its app data. Run `stim revive`
 to resume the installed app. Changing the package ID clears the previous
 app data. `stim reload android` asks Metro to reload JavaScript. Verify the
-result with a screenshot. If the preview engine exits, run `stim revive`.
+result with a screenshot.
+
+Recent input in the focused APKSim window counts as activity. A live APKSim
+viewer or controller also keeps the workspace awake.
+The preview engine crashed on 4 of about 95 reloads, all more than about
+40 seconds after launch or the previous reload. At 75 seconds, 2 of 9
+reloads crashed. The logs showed SIGPIPE, then a JNI environment error
+and SIGABRT. Stim checks the engine for one second after the request.
+If it exits, run `stim revive` to restart the app.
 
 Use `stim device screenshot` for a PNG, then `click` and `scroll` at its
 pixel coordinates. Focus an editor before `type`. Use `key` for keys such as

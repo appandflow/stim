@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { apkSimRequest } from '@stim-cli/core';
+import { apkSimRequest, apkSimRequests } from '@stim-cli/core';
 import { verifiedApkSimSocket, type ApkSimRecord } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { assertOwnedApkSim } from './state.ts';
@@ -29,14 +29,18 @@ export function apkSimControl(
   command: string,
   timeoutMs?: number,
 ): Promise<Buffer> {
-  return apkSimRequest(
-    async () =>
-      (
-        await verifiedApkSimSocket(root, instance, async (path) =>
-          Number(await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 })),
-        )
-      ).path,
-    command,
-    timeoutMs,
-  );
+  return apkSimRequest(ownedSocket(root, instance), command, timeoutMs);
+}
+
+export function apkSimDoubleTap(root: string, instance: ApkSimRecord, command: string): Promise<Buffer[]> {
+  return apkSimRequests(ownedSocket(root, instance), [command, command]);
+}
+
+function ownedSocket(root: string, instance: ApkSimRecord) {
+  return async () =>
+    (
+      await verifiedApkSimSocket(root, instance, async (path) =>
+        Number(await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 })),
+      )
+    ).path;
 }

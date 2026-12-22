@@ -346,5 +346,8 @@ test('APKSim refuses permission and network changes even when an old emulator is
     expect(failure.message).toContain(limit);
     expect(failure.remedy).toContain('emulator');
   }
+  const push = failed(await runDeviceTool(parsePushRequest('android', {}), {}, deps));
+  expect(push.message).toContain('cannot receive push');
+  expect(push.remedy).not.toContain('adb');
   expect(calls).toEqual([]);
 });

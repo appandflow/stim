@@ -622,6 +622,7 @@ function connect(codec) {
     } else if (message.type === 'stopped') {
       dropUndrawn();
       away = true;
+      document.getElementById('away').textContent = message.message;
       resuming = false;
       live = false;
       releaseInput();

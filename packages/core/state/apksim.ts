@@ -98,5 +98,7 @@ export async function verifiedApkSimSocket(
       return { path, inode: socket.ino };
     }
   }
-  throw new Error('Cannot verify the running APKSim socket. Run stim status and retry stim android.');
+  throw Object.assign(new Error('Cannot verify the running APKSim socket.'), {
+    remedy: 'Check stim status. If the app stopped, run stim revive.',
+  });
 }

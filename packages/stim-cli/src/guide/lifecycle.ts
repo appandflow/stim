@@ -2916,7 +2916,7 @@ EXPERIMENTAL ANDROID APKSIM
     stim logs --source device
     stim stop
 
-  Local arm64, default slot. Windowed apps crash more often. With
+  arm64, default slot. Windowed mode crashes more. With
   androidEmulatorApp=stim-desktop, APKSim runs headless at 720x1600,
   280 dpi. Desktop, paired phones and stim share android support one
   finger, Back, text, keys and rotation. No Home, Recents, Power,
@@ -2924,10 +2924,10 @@ EXPERIMENTAL ANDROID APKSIM
   500 ms after exit. Stop and idle cleanup keep data. Removal, gc
   and package ID changes clear it.
 
-  stim reload android reloads Metro. After idle, stim revive reruns
-  the APK. See stim guide lifecycle tools for input, screenshots and
-  location. API 37, one app, no Play Services or remote devices.
-  For agent-device set android.runtime back to emulator.
+  stim reload android uses Metro and may crash APKSim after ~40s.
+  Run stim revive after crashes or idle stops. See stim guide lifecycle
+  tools for input, screenshots and location. API 37, one app, no Play
+  Services or remote devices. agent-device needs an emulator.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators
@@ -3579,7 +3579,8 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   recorded hosted session. Phones and EAS Simulator are excluded.
 
   APKSim uses its own control socket. Screenshot saves a PNG. Click
-  sends a tap. Scroll accepts pixel deltas. Type commits Unicode to the
+  sends a tap or two with --double. Scroll reports delivery even at a
+  list boundary and accepts pixel deltas. Type commits Unicode to the
   focused editor. Use device location android --set to set a position.
   Permissions are always granted. No network toggle, push, clipboard,
   second app, Home, Recents, Power or free multitouch.

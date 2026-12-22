@@ -381,9 +381,9 @@ stage, whether or not anyone watches; with no stim-daemon, the dev server's
 supervisor keeps it up too. The daemon never shuts its device down for a run
 waiting for a device slot; that run keeps waiting and its progress line names
 the share. Automatic maintenance and stim gc keep the devices of its finished
-worktree. Frames streamed to viewers are not activity, so the share alone
-holds it. The stage line of stim status and the daemon's workspace_kept log
-name the share. stim share stop or the share's expiry lets the idle stage
+worktree. Watching APKSim also counts as activity. The stage line of stim
+status and the daemon's workspace_kept log name the share. stim share stop
+or the share's expiry lets the idle stage
 proceed: a workspace with no activity for idle.minutes goes idle on the next
 tick. When stim-server cannot list its shares, the workspace stays up (guide
 lifecycle budget).

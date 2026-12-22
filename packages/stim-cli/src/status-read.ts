@@ -422,7 +422,7 @@ function applyApkSimStatus(
     };
     state.live ||= ['running', 'unverified', 'orphaned'].includes(runtime);
     if (runtime === 'crashed') state.warnings.push('APKSim crashed. See stim logs --source device.');
-    if (runtime === 'orphaned' || runtime === 'unverified')
+    if (runtime === 'orphaned')
       state.warnings.push('APKSim supervision was interrupted. Run stim stop before retrying.');
   }
 }

@@ -229,7 +229,7 @@ export function ownedDevice(
   }
   const apk = environment.apksim;
   if (slot === 'default' && apk?.selected) {
-    if (apk.state !== 'running' || !apk.enginePid) return 'APKSim is ' + apk.state + '. Run stim android.';
+    if (apk.state !== 'running' || !apk.enginePid) return 'APKSim is ' + apk.state + '. Run stim revive.';
     return {
       platform: 'android',
       serial: apk.serial,
@@ -1032,7 +1032,8 @@ export class FramePool {
       null,
     );
     const apk = source.apk;
-    if (apk)
+    if (apk) {
+      const unview = this.viewers?.add(device);
       return {
         confirm: (command) => apk.input(command).then(() => null),
         send: (command) => {
@@ -1042,8 +1043,12 @@ export class FramePool {
         clipboard: async () => {
           throw new Error('APKSim has no clipboard.');
         },
-        detach,
+        detach: () => {
+          unview?.();
+          detach();
+        },
       };
+    }
     if (controlSession) source.send({ control: { session: controlSession, enabled: true } });
     return {
       confirm: (command) => source.request(controlSession ? { ...command, controlSession } : command),

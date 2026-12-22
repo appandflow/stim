@@ -1580,8 +1580,7 @@ RULES
                    device-log, metro-bundle, workspace-use, supervisor-start,
                    page-log or viewer, each rounded down to the minute.
                    device-log is shown but is not activity. viewer is the
-                   last input a stim-server client sent the device; frames it
-                   only streams leave it out
+                   last input from stim-server or an active APKSim viewer
   unknown          for "driven" only: the checks that could not be read, in
                    basis's vocabulary, plus agent-device-undated for a live
                    agent-device claim, lease or runner whose last command

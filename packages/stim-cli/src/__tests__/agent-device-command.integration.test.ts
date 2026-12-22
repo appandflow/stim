@@ -158,7 +158,7 @@ test('APKSim refuses open and close before calling agent-device', () => {
     expect(JSON.parse(result.stdout)).toMatchObject({
       code: 'STIM_NO_DEVICE',
       message: expect.stringContaining('cannot attach'),
-      remedy: expect.stringMatching(/stim logs.*emulator/),
+      remedy: expect.stringMatching(/stim device.*stim revive/),
     });
     expect(result.stderr).not.toContain('agent-device stderr');
   }

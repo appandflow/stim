@@ -2,12 +2,12 @@ import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.
 import * as helperState from '@stim-cli/core/state';
 import { isRpcEvent } from '@stim-cli/core/receive-protocol';
 import { writeHostedNative } from '../workspace/placement-state.ts';
-import type { HostedIosPlacement, HostedAndroidPlacement } from '@stim-cli/core/state';
+import type { ApkSimRecord, HostedIosPlacement, HostedAndroidPlacement } from '@stim-cli/core/state';
 import * as hostedClient from '../device-host/hosted-client.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { writeWorkspaceLaunchAsync } from '../stimd/metro/state.ts';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { availableParallelism, loadavg, tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { daemonSnapshotFile } from '@stim-cli/core/state';
@@ -17,7 +17,7 @@ import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { admissionLimits, saveConfig, loadConfig, type ProjectRecord } from '../workspace/config.ts';
 import type { AddressInfo } from 'node:net';
 import assert from 'node:assert';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { captureProcessToken } from '../process-identity.ts';
 import { makeConfig } from './_factories.ts';
 import { holdDaemonClaim, serveStimdSocket } from './_stimd-socket.ts';
@@ -859,6 +859,44 @@ test('status reports a supervisor whose port answers as this project as healthy'
     await new Promise((resolve) => server.close(resolve));
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('status warns about interrupted APKSim supervision only when the supervisor is gone', async () => {
+  const identify = (pid: number | undefined) => {
+    assert(pid);
+    const processToken = captureProcessToken(pid);
+    assert(processToken);
+    return { pid, processToken };
+  };
+  const alive = identify(process.pid);
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  onTestFinished(() => {
+    child.kill('SIGKILL');
+  });
+  const gone = identify(child.pid);
+  const closed = once(child, 'exit');
+  child.kill('SIGKILL');
+  await closed;
+  const read = async (record: Pick<ApkSimRecord, 'supervisor' | 'engine'>) => {
+    const apksim = {
+      owned: true as const,
+      name: 'stim-012345abcdef',
+      directory: '/sandbox',
+      inode: 1,
+      appId: 'dev.fixture',
+    };
+    saveConfig(makeConfig({ version: 2, projects: { '/proj/apksim': { apksim: { ...apksim, ...record } } } }));
+    const [environment] = (await runStatusJson(process.platform)).environments;
+    return { live: environment.live, warnings: environment.warnings.filter((text: string) => /APKSim/.test(text)) };
+  };
+
+  expect(await read({ supervisor: alive })).toEqual({ live: true, warnings: [] });
+  expect(await read({ supervisor: alive, engine: alive })).toEqual({ live: true, warnings: [] });
+  expect(await read({ supervisor: alive, engine: gone })).toEqual({ live: true, warnings: [] });
+  expect(await read({ supervisor: gone, engine: alive })).toEqual({
+    live: true,
+    warnings: [expect.stringContaining('stim stop')],
+  });
 });
 
 test('status counts a device-only noise storm as zero errors', async () => {

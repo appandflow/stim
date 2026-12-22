@@ -477,6 +477,17 @@ async function recheckTarget(root: string, target: LiveTarget, d: ReloadDeps) {
   return state === 'unknown' ? null : processFailure(target.platform, target.record, state, target.slot);
 }
 
+async function checkReloadedEngine(target: LiveTarget, project: ProjectRecord, d: ReloadDeps, signal?: AbortSignal) {
+  if (!target.record.deviceId.startsWith('apksim:')) return null;
+  for (let poll = 0; poll < 5; poll++) {
+    await d.sleep(200);
+    throwIfCancelled(signal, 'reload');
+    if (!project.apksim || apkSimState(project.apksim) !== 'running')
+      return failure('STIM_RELOAD_STOPPED', 'The APKSim engine exited during reload.', REVIVE_REMEDY);
+  }
+  return null;
+}
+
 export async function runReload({
   root,
   platform = null,
@@ -763,6 +774,8 @@ export async function runReload({
   }
   throwIfCancelled(signal, 'reload');
   const reloaded = await d.reloadMetro(port, request);
+  const engineFailure = await checkReloadedEngine(target, project, d, signal);
+  if (engineFailure) return { ok: false, error: engineFailure };
   if (!reloaded.ok) {
     if (target.record.deviceId.startsWith('apksim:'))
       return {
@@ -770,7 +783,7 @@ export async function runReload({
         error: failure(
           'STIM_RELOAD_FAILED',
           reloaded.reason,
-          'Check `stim device screenshot --platform android`, then retry `stim reload android` or run `stim android`.',
+          'Check `stim device screenshot --platform android`, then retry `stim reload android` or run `stim revive`.',
         ),
       };
     const stoppedAfterMetro = target.hosted

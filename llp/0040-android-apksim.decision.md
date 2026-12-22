@@ -44,7 +44,9 @@ retains app data. Reclaim removes the directory only after verified exit.
 The preview engine crashes more often on startup with a window than
 headless. Set `androidEmulatorApp` to `stim-desktop` for headless use.
 As an implementation choice, Stim relaunches at most twice on SIGSEGV
-before the first activity resumes. It waits 500 ms after confirming exit
+before the first activity resumes. After a failed launch it waits up to
+5 seconds for the supervisor to exit, then reads the exit record. It waits
+500 ms before relaunching, after confirming exit
 of the process group and keeps the slot and app data. Once the activity
 resumes, Stim releases the boot marker before Metro verification. App
 exceptions, cancellation, stop and later crashes do not trigger a retry.
@@ -60,9 +62,16 @@ Maintainer decision: "Can u keep going trying to get parity with reg emulator an
 Idle shutdown stops the instance and retains the installed app for revive.
 Reload goes through Metro without adb reverse. Each device request checks
 the recorded engine and socket owner. APKSim serves one connection at a
-time, so each request releases the connection after its reply. The engine
+time. A double tap sends both taps on one verified connection. The engine
 returns PNG screenshots and supports taps, scrolling, text, keys and location.
 It grants all permissions and has no push, clipboard or network toggle.
+
+Recent input in the workspace's focused APKSim window counts as activity.
+The preview engine crashed on 4 of about 95 reloads, all more than about
+40 seconds after launch or the previous reload. At 75 seconds, 2 of 9
+reloads crashed. The logs showed SIGPIPE, then a JNI environment error
+and SIGABRT. Stim checks the engine for one second after the request.
+If it exits, run `stim revive` to restart the app.
 
 ## Live view and input
 
@@ -74,7 +83,8 @@ and signed-in share viewers subscribe through the owning server. One
 frame source verifies the sandbox, ledger, processes and socket owner.
 It keeps the socket identity only for that engine and stops on replacement.
 The helper encodes PNGs as JPEG or video. Capture stops with the last
-viewer. APKSim has no replay recording. Pending input goes first between captures. Only consecutive moves
+viewer. APKSim has no replay recording. An active viewer or controller keeps APKSim awake.
+After input, a due capture goes next. Only consecutive moves
 can replace one another. ControlHub keeps the pointer grab and the access
 rules in LLP 0011 and 0012. APKSim takes one pointer, Back, keys, text
 and rotation. There is no adb fallback.

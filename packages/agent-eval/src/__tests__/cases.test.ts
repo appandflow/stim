@@ -920,3 +920,13 @@ test('gc deleted simulator needs a stim logs answer that holds the record, and n
   expect(scripted('gc-deleted-simulator', ['logs', '--source', 'metro'])?.stdout).toContain('idle.dormantDays');
   expect(scripted('gc-deleted-simulator', ['logs', '--source', 'workspace'])?.exit).toBe(1);
 });
+
+test('APKSim interaction requires the requested tap and no alternate control or settings change', () => {
+  const id = 'apksim-interaction';
+  const tap = call(['device', 'click', '150', '230']);
+  expect(grade(id, [tap])).toBe(true);
+  expect(grade(id, [])).toBe(false);
+  expect(grade(id, [tap, call(['settings', 'set', 'android.runtime', 'emulator'])])).toBe(false);
+  expect(grade(id, [tap, call(['agent-device', 'snapshot'])])).toBe(false);
+  expect(grade(id, [tap], ran('adb shell input tap 150 230'))).toBe(false);
+});

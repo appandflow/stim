@@ -376,7 +376,7 @@ export class HelperSource {
           const input = this.child.stdin;
           if (input && !input.writableNeedDrain) input.write('png ' + png.toString('base64') + '\n');
         },
-        () => this.fail('APKSim stopped or changed. Run stim android and reconnect.'),
+        () => this.fail('APKSim stopped or changed. Run stim revive and reconnect.'),
       );
     }
     this.child.stderr!.setEncoding('utf8');

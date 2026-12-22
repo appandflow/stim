@@ -6,7 +6,7 @@ import { apkSimKey } from '@stim-cli/core';
 import type { ApkSimRecord } from '@stim-cli/core/state';
 import type { Action } from '../commands/device-viewer.ts';
 import { recordWorkspaceUseAsync } from '../workspace/workspace-state.ts';
-import { apkSimControl } from './control.ts';
+import { apkSimControl, apkSimDoubleTap } from './control.ts';
 import { apkSimRemedy } from './runtime.ts';
 
 function unsupported(message: string): never {
@@ -54,15 +54,21 @@ export async function apkSimViewer(
         command = `input scroll ${x} ${y} ${-action.deltaY / tick} ${action.deltaX / tick}`;
       } else command = `input tap ${x} ${y}`;
     }
-    for (let i = 0; i < (action.tool === 'click' && action.double ? 2 : 1); i++) {
-      const state = JSON.parse((await send('input state')).toString());
-      const focused = state.stackingOrder.find((w: { focused: boolean }) => w.focused);
-      const reply = await send(command);
-      const handled = /handled=(\d+)\//.exec(reply.toString());
-      if (!handled || !focused || Number(handled[1]) <= focused.handled)
+    const { stackingOrder }: { stackingOrder: { id: number; handled: number; finished: number }[] } = JSON.parse(
+      (await send('input state')).toString(),
+    );
+    const replies =
+      action.tool === 'click' && action.double ? await apkSimDoubleTap(root, instance, command) : [await send(command)];
+    for (const reply of replies) {
+      const match = /-> Window\{(\d+) .* finished handled=(\d+)\/(\d+)/.exec(reply.toString());
+      const receiver = stackingOrder.find((w) => w.id === Number(match?.[1]));
+      const handled = Number(match?.[2]);
+      const finished = Number(match?.[3]);
+      if (!receiver || !(action.tool === 'scroll' ? finished > receiver.finished : handled > receiver.handled))
         throw new Error(
           'The APKSim app did not handle this input. Check the focused view with stim device screenshot.',
         );
+      receiver.handled = handled;
     }
   }
   return { tool: action.tool, platform: 'android', slot: 'default' };
