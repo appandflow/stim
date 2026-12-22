@@ -86,6 +86,13 @@ describe('workspaceTitle', () => {
 });
 
 describe('devicesOf', () => {
+  it('shows a selected APKSim launch as the owned Android tile until it exits', () => {
+    const apk = { selected: true, serial: 'apksim:demo', appId: 'dev.demo', state: 'running' as const };
+    const workspace = env('/demo', { apksim: apk });
+    expect(devicesOf(workspace)).toMatchObject([{ id: apk.serial, physical: false, owned: true, running: true }]);
+    expect(livePlatforms(workspace)).toEqual(['android']);
+    expect(livePlatforms({ ...workspace, apksim: { ...apk, state: 'crashed' } })).toEqual([]);
+  });
   it('lists slot devices and reads the model from the owned simulator name', () => {
     const devices = devicesOf(
       env('/w', {

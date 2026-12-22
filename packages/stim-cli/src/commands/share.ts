@@ -1,4 +1,3 @@
-import { resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, refuseNoProject } from '../command-output.ts';
@@ -413,8 +412,6 @@ export async function runShare(
       ),
     };
   }
-  if (action === 'android' && settingValueAt(resolveProjectSettings(root).settings, 'android.runtime') === 'apksim')
-    return badArg('APKSim does not support sharing.', 'Set android.runtime to emulator and run stim android first.');
   if (opts.slot !== undefined && !SLOT.test(opts.slot)) {
     return {
       ok: false,

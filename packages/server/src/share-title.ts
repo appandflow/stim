@@ -57,6 +57,7 @@ export function titleFacts(
     return { appId: ios?.app?.state === 'running' ? (ios.app.id ?? null) : null, model: deviceModel(ios?.name) };
   }
   if (request.platform === 'android') {
+    if (slot === 'default' && environment?.apksim?.selected) return { appId: null, model: 'APKSim' };
     const android = devices?.android;
     return { appId: null, model: androidModel(android?.deviceProfile) };
   }

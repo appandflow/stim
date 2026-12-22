@@ -53,6 +53,7 @@ export function viewerPage(options: {
   /** A view-only viewer is offered the control password. */
   upgrade: boolean;
   platform: string;
+  apksim?: boolean;
   buttons: readonly string[];
   rotate: boolean;
 }): string {
@@ -62,6 +63,7 @@ export function viewerPage(options: {
     viewOnly: String(options.viewOnly),
     upgrade: String(options.upgrade),
     platform: options.platform,
+    apksim: String(options.apksim === true),
     buttons: options.buttons.join(' '),
     rotate: String(options.rotate),
     // compat C19 permanent

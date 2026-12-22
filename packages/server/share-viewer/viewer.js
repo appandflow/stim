@@ -3,6 +3,7 @@
 const body = document.body;
 const stats = window.stimStats;
 const control = body.dataset.control === 'true';
+const apksim = body.dataset.apksim === 'true';
 const allowedButtons = (body.dataset.buttons || '').split(' ').filter(Boolean);
 const canRotate = control && body.dataset.canRotate === 'true';
 const viewOnly = body.dataset.viewOnly === 'true';
@@ -788,7 +789,7 @@ function setOptionsOpen(open, restoreFocus) {
   else if (restoreFocus) optionsButton.focus();
 }
 
-if (!control || !['ios', 'android'].includes(body.dataset.platform)) options.remove();
+if (!control || apksim || !['ios', 'android'].includes(body.dataset.platform)) options.remove();
 else {
   const sync = globalThis.stimClipboard.createClipboardSync();
   const pasteKey = /Mac/.test(navigator.userAgent) ? 'Command' : 'Control';
@@ -1081,9 +1082,10 @@ if (control) {
     event.preventDefault();
     if (!live) return;
     if (event.pointerType === 'touch') {
+      if (apksim && !event.isPrimary) return;
       emit(touches.down(event.pointerId, at(event)));
       touched();
-    } else if (event.altKey) {
+    } else if (!apksim && event.altKey) {
       emit(mirror.down(at(event), event.shiftKey));
       drawMarkers();
     } else {
@@ -1102,7 +1104,7 @@ if (control) {
       emit(mirror.move(at(event), event.shiftKey, event.altKey));
       if (!event.altKey) emit(mirror.release());
     } else if (down) emit([{ type: 'touch', phase: 'move', ...at(event) }]);
-    else if (event.altKey) mirror.hover(at(event), event.shiftKey);
+    else if (!apksim && event.altKey) mirror.hover(at(event), event.shiftKey);
     else emit(mirror.release());
     drawMarkers();
   });
@@ -1136,7 +1138,7 @@ if (control) {
     drawMarkers();
   });
   document.addEventListener('paste', (event) => {
-    if (document.activeElement !== screen || !['ios', 'android'].includes(body.dataset.platform)) return;
+    if (document.activeElement !== screen || apksim || !['ios', 'android'].includes(body.dataset.platform)) return;
     event.preventDefault();
     const request = globalThis.stimClipboard.pasteRequest(event.clipboardData.getData('text/plain'));
     if (request && request.message) send(request.message);

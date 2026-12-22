@@ -1,4 +1,5 @@
 import { createConnection } from 'node:net';
+import type { InputKey, KeyModifier } from './protocol.ts';
 
 /** Resolve the owned socket afresh for each request. APKSim serves one connection at a time. */
 export async function apkSimRequest(
@@ -39,4 +40,20 @@ export async function apkSimRequest(
     clearTimeout(timeout);
     socket.destroy();
   }
+}
+
+const keys: Partial<Record<InputKey, string>> = {
+  left: 'DPAD_LEFT',
+  right: 'DPAD_RIGHT',
+  up: 'DPAD_UP',
+  down: 'DPAD_DOWN',
+  return: 'ENTER',
+  backspace: 'DEL',
+};
+const modifiers = { command: 'CTRL', control: 'CTRL', shift: 'SHIFT', option: 'ALT' };
+
+export function apkSimKey(key: InputKey, pressed: readonly KeyModifier[]): string | null {
+  const mods = pressed.map((m) => modifiers[m]);
+  if (mods.includes('CTRL') && ['c', 'x', 'v'].includes(key)) return null;
+  return 'input key ' + [...new Set(mods), 'KEYCODE_' + (keys[key] ?? key.toUpperCase())].join('+');
 }

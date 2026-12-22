@@ -1280,6 +1280,7 @@ export class ShareHub {
       if (admitted) {
         const { platform, control, physical } = share.request;
         const access = this.accessOf(share, admitted.login);
+        const apksim = platform === 'android' && share.device?.platform === 'android' && !!share.device.apksim;
         const rotate = !physical && !(share.hosted && platform === 'android');
         return this.respond(
           response,
@@ -1290,7 +1291,8 @@ export class ShareHub {
             viewOnly: control && access === 'view',
             upgrade: control && access === 'view' && share.viewDigest !== null,
             platform,
-            buttons: BUTTONS[platform],
+            apksim,
+            buttons: apksim ? ['back'] : BUTTONS[platform],
             rotate,
           }),
         );

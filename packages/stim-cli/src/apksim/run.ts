@@ -1,6 +1,8 @@
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
-import { workspaceLogsDir, type ApkSimRecord } from '@stim-cli/core/state';
+import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
+import type { ApkSimRecord } from '@stim-cli/core/state';
 import { cancellableSleep } from '../cancellation.ts';
 import { getExecutor } from '../exec.ts';
 import { createNdjsonWriter, logLines } from '../ndjson.ts';
@@ -27,6 +29,14 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
     maxBytes: LOG_ROTATE_BYTES,
     fields: { src: 'device', platform: 'android', deviceId: 'apksim:' + name, appId },
   });
+  const profile = join(workspaceDir(root), 'apksim-phone.json');
+  if (visibility === '--headless') {
+    const phone = await getExecutor().runFileAsync('android', ['--no-metrics', 'apksim', '--', 'profiles', 'phone'], {
+      timeoutMs: 10000,
+    });
+    const defaults = JSON.parse(phone.slice(phone.indexOf('{')));
+    writeFileSync(profile, JSON.stringify({ ...defaults, width: 720, height: 1600, densityDpi: 280 }));
+  }
   const child = getExecutor().spawn(
     'android',
     [
@@ -38,6 +48,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       '--instance',
       name,
       visibility,
+      ...(visibility === '--headless' ? ['--profile', profile] : []),
       ...(deepLink ? ['--no-activity'] : []),
     ],
     {

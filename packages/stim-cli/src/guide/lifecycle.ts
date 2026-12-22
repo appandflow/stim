@@ -2916,17 +2916,18 @@ EXPERIMENTAL ANDROID APKSIM
     stim logs --source device
     stim stop
 
-  Local arm64, default slot. Windowed launches crash more often.
-  androidEmulatorApp=stim-desktop runs headless. As a preview workaround,
-  Stim retries only SIGSEGV before resume, twice at most, 500 ms after
-  exit. Idle cleanup and stop keep app data. Removal, gc
-  or changing package ID clears it.
+  Local arm64, default slot. Windowed apps crash more often. With
+  androidEmulatorApp=stim-desktop, APKSim runs headless at 720x1600,
+  280 dpi. Desktop, paired phones and stim share android support one
+  finger, Back, text, keys and rotation. No Home, Recents, Power,
+  clipboard or multitouch. Stim retries pre-resume SIGSEGV twice,
+  500 ms after exit. Stop and idle cleanup keep data. Removal, gc
+  and package ID changes clear it.
 
-  stim reload android requests a Metro reload. After idle shutdown,
-  stim revive runs the installed APK again. See stim guide lifecycle tools
-  for screenshots, input and location. API 37, one app, no Play Services,
-  live frames, sharing, remote or physical devices. agent-device cannot
-  attach. Set android.runtime back to emulator for agent-device.
+  stim reload android reloads Metro. After idle, stim revive reruns
+  the APK. See stim guide lifecycle tools for input, screenshots and
+  location. API 37, one app, no Play Services or remote devices.
+  For agent-device set android.runtime back to emulator.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators

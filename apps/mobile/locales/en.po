@@ -946,6 +946,10 @@ msgstr "Another Stim home"
 msgid "Antigravity"
 msgstr "Antigravity"
 
+#: src/lib/workspaces.ts
+msgid "APKSim"
+msgstr "APKSim"
+
 #: src/lib/logs.ts
 msgid "App"
 msgstr "App"

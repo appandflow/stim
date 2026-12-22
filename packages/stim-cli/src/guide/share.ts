@@ -4,7 +4,9 @@ export default {
 
 The link is public: share only when the user asks for it. Viewers open, in any
 browser, the app already running on this workspace's Stim-owned simulator or
-emulator, or on the physical device it leases. With no booted device it refuses
+emulator, a local APKSim app or the physical device it leases. APKSim
+accepts one pointer, Back, text, keys and rotation, without clipboard,
+Home, Recents or Power. With no running target it refuses
 with STIM_SHARE_REFUSED; stim ios or stim android boots one.
 
   stim share ios        # or stim share android

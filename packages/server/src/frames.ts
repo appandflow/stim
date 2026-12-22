@@ -16,6 +16,7 @@ import { serverDir } from './registry.ts';
 import { DEFAULT_FRAME_HINT, HelperSource, RECORD_HINT, type FrameHint } from './frame-helper.ts';
 import { Pending, terminate } from './stim-command.ts';
 import type { AccessUnit } from './video.ts';
+import type { InputCommand } from './control.ts';
 import type { DeviceViewers } from './viewers.ts';
 import { connectOwnedPage, type OwnedPage } from './web-page.ts';
 
@@ -27,7 +28,13 @@ import { connectOwnedPage, type OwnedPage } from './web-page.ts';
  */
 export type Device =
   | { platform: 'ios'; udid: string; foldable: boolean; physical?: true; name?: string }
-  | { platform: 'android'; serial: string; physical?: true; avdName?: string }
+  | {
+      platform: 'android';
+      serial: string;
+      physical?: true;
+      avdName?: string;
+      apksim?: { root: string; pid: number; appId: string };
+    }
   | { platform: 'web'; endpoint: string; pid: number; targetId: string }
   | { platform: 'linux'; app: LinuxAppState & { app: NonNullable<LinuxAppState['app']> } }
   | { platform: 'windows'; app: WindowsAppState & { app: NonNullable<WindowsAppState['app']> } }
@@ -46,8 +53,8 @@ export interface Frame {
 }
 
 export interface DeviceInput {
-  confirm?: (command: Record<string, unknown>) => Promise<string | null>;
-  send: (command: Record<string, unknown>) => void;
+  confirm?: (command: InputCommand) => Promise<string | null>;
+  send: (command: InputCommand | { clipboard: 'paste' } | { input: 'deviceKeyboard'; enabled: boolean }) => void;
   /** Whether the helper can type and press buttons on an emulator: once it reports a hardware keyboard. */
   keys: () => boolean;
   clipboard: (request: { text: string; paste: boolean } | null) => Promise<string | null>;
@@ -110,6 +117,7 @@ export function deviceKey(device: Device): string {
   if ('app' in device) return `${device.platform}:${device.app.launchId}:${device.app.app.pid}`;
   if (device.platform === 'web') return `web:${device.pid}:${device.targetId}`;
   if (device.platform === 'ios') return `ios:${device.udid}`;
+  if (device.apksim) return device.serial + ':' + device.apksim.pid;
   return device.physical ? `android-device:${device.serial}` : `android:${device.serial}`;
 }
 
@@ -218,6 +226,15 @@ export function ownedDevice(
     if (!sim?.owned) return `No simulator Stim owns runs ${where}.`;
     if (sim.state !== 'Booted') return `The simulator for ${where} is ${sim.state}, not booted.`;
     return { platform: 'ios', udid: sim.udid, foldable: /\bDuo\b/.test(sim.name ?? '') };
+  }
+  const apk = environment.apksim;
+  if (slot === 'default' && apk?.selected) {
+    if (apk.state !== 'running' || !apk.enginePid) return 'APKSim is ' + apk.state + '. Run stim android.';
+    return {
+      platform: 'android',
+      serial: apk.serial,
+      apksim: { root: environment.path, pid: apk.enginePid, appId: apk.appId },
+    };
   }
   const emulator = devices?.android;
   if (!emulator?.owned || emulator.physical) return `No emulator Stim owns runs ${where}.`;
@@ -610,7 +627,7 @@ export async function devicePostures(
 ): Promise<DevicePosture[]> {
   if (device.platform === 'web' || 'app' in device) return [];
   if (device.platform === 'ios') return device.foldable ? ['folded', 'unfolded'] : [];
-  if (device.physical) return [];
+  if (device.physical || device.apksim) return [];
   const endpoint = emulatorEndpoint(env, device.serial);
   if (!endpoint) return [];
   const session = grpcSession(endpoint);
@@ -865,7 +882,7 @@ export class FramePool {
   private attach(device: Device, listener: FrameListener, hint: FrameHint): () => void {
     const helper = this.helper(device.platform);
     const physical = (device.platform === 'ios' || device.platform === 'android') && device.physical === true;
-    const helperOnly = physical || 'app' in device;
+    const helperOnly = physical || (device.platform === 'android' && !!device.apksim) || 'app' in device;
     if (helper === null && helperOnly) {
       queueMicrotask(() =>
         listener.failed(
@@ -1014,6 +1031,19 @@ export class FramePool {
       },
       null,
     );
+    const apk = source.apk;
+    if (apk)
+      return {
+        confirm: (command) => apk.input(command).then(() => null),
+        send: (command) => {
+          if ('input' in command && command.input !== 'deviceKeyboard') void apk.input(command).catch(() => {});
+        },
+        keys: () => true,
+        clipboard: async () => {
+          throw new Error('APKSim has no clipboard.');
+        },
+        detach,
+      };
     if (controlSession) source.send({ control: { session: controlSession, enabled: true } });
     return {
       confirm: (command) => source.request(controlSession ? { ...command, controlSession } : command),

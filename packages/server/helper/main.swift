@@ -833,8 +833,7 @@ final class WebSource: @unchecked Sendable {
   private let recorder = recordEncoder()
   private let recordGate = RecordGate()
   private let jpegGate = JpegGate()
-  private var pixels: CVPixelBufferPool?
-  private var pixelSize = (width: 0, height: 0)
+  private let buffers = FrameBuffers()
   private var encodedAt: Double?
   private var waiting: [(Command, Int?)] = []
 
@@ -911,7 +910,7 @@ final class WebSource: @unchecked Sendable {
     guard let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil) else { return }
     let record = recordGate.admit(config, pacer: pacer)
     if config.video || record, let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-      let buffer = pixelBuffer(image)
+      let buffer = buffers.pixelBuffer(image)
     {
       let repeated = frame.capturedAt == encodedAt
       encodedAt = frame.capturedAt
@@ -926,8 +925,13 @@ final class WebSource: @unchecked Sendable {
     else { return }
     Output.frame(jpeg: frame.jpeg, width: width, height: height)
   }
+}
 
-  private func pixelBuffer(_ image: CGImage) -> CVPixelBuffer? {
+final class FrameBuffers {
+  private var pixels: CVPixelBufferPool?
+  private var pixelSize = (width: 0, height: 0)
+
+  func pixelBuffer(_ image: CGImage) -> CVPixelBuffer? {
     let size = (width: image.width, height: image.height)
     if pixels == nil || pixelSize != size {
       let attributes: [CFString: Any] = [
@@ -1418,13 +1422,49 @@ setvbuf(stdout, nil, _IONBF, 0)
 signal(SIGPIPE, SIG_IGN)
 let arguments = CommandLine.arguments
 let usage =
-  "usage: stim-frames ios <udid> | android <serial> | android-device <serial> <adb> <scrcpy-server> | web <cdpEndpoint> <chromePid> <targetId> | iphone <udid> [name]"
+  "usage: stim-frames apksim | ios <udid> | android <serial> | android-device <serial> <adb> <scrcpy-server> | web <cdpEndpoint> <chromePid> <targetId> | iphone <udid> [name]"
 let terminated = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
 let counts = [
-  "simulator-options": [4, 5], "hinge-monitor": [4], "web": [5], "iphone": [3, 4], "android-device": [5], "android": [3, 4],
+  "apksim": [2], "simulator-options": [4, 5], "hinge-monitor": [4], "web": [5], "iphone": [3, 4], "android-device": [5], "android": [3, 4],
 ]
 guard arguments.count > 1, (counts[arguments[1]] ?? [3]).contains(arguments.count) else { fail(usage) }
 switch arguments[1] {
+case "apksim":
+  let video = videoEncoder()
+  let buffers = FrameBuffers()
+  var config = Config()
+  var lastJPEG = 0.0
+  Output.requestKeyframe = video.requestKeyframe
+  while let line = readLine() {
+    if line.hasPrefix("png ") {
+      autoreleasepool {
+        guard config.fps > 0, let data = Data(base64Encoded: String(line.dropFirst(4))),
+          let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return }
+        let capturedAt = now()
+        if config.video, let buffer = buffers.pixelBuffer(image) {
+          video.encode(buffer, quarterTurns: 0, capturedAt: capturedAt)
+        }
+        let time = CFAbsoluteTimeGetCurrent()
+        if config.jpeg, time - lastJPEG >= 1 / (config.jpegFps ?? config.fps),
+          let (jpegData, width, height) = jpeg(CIImage(cgImage: image), config: config)
+        {
+          lastJPEG = time
+          Output.frame(jpeg: jpegData, width: width, height: height)
+        }
+      }
+    } else if let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] {
+      switch parseCommand(object, base: config) {
+      case .config(let parsed)?:
+        config = parsed
+        video.configure(enabled: config.video, maxEdge: config.maxEdge, fps: Int(config.fps), bitrate: config.bitrate)
+      case .keyframe?: video.requestKeyframe()
+      default: break
+      }
+    }
+  }
+  exit(0)
 case "hinge-monitor":
   guard let directory = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] else { exit(1) }
   CoreSimulator.developerDir = directory

@@ -2,22 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { InputKey } from '@stim-cli/core/protocol';
+import { apkSimKey } from '@stim-cli/core';
 import type { ApkSimRecord } from '@stim-cli/core/state';
 import type { Action } from '../commands/device-viewer.ts';
 import { recordWorkspaceUseAsync } from '../workspace/workspace-state.ts';
 import { apkSimControl } from './control.ts';
 import { apkSimRemedy } from './runtime.ts';
-
-const keys: Partial<Record<InputKey, string>> = {
-  left: 'DPAD_LEFT',
-  right: 'DPAD_RIGHT',
-  up: 'DPAD_UP',
-  down: 'DPAD_DOWN',
-  return: 'ENTER',
-  backspace: 'DEL',
-};
-const modifiers = { command: 'CTRL', control: 'CTRL', shift: 'SHIFT', option: 'ALT' };
 
 function unsupported(message: string): never {
   throw Object.assign(new Error(message), { code: 'STIM_DEVICE_TOOL_UNSUPPORTED', remedy: apkSimRemedy });
@@ -50,10 +40,7 @@ export async function apkSimViewer(
   } else {
     let command: string;
     if (action.tool === 'key') {
-      const mods = action.modifiers.map((m) => modifiers[m]);
-      if (mods.includes('CTRL') && ['c', 'x', 'v'].includes(action.key)) unsupported('APKSim has no clipboard.');
-      const key = keys[action.key] ?? action.key.toUpperCase();
-      command = 'input key ' + [...new Set(mods), 'KEYCODE_' + key].join('+');
+      command = apkSimKey(action.key, action.modifiers) ?? unsupported('APKSim has no clipboard.');
     } else {
       if (action.tool === 'click' && action.button !== 'left') unsupported('APKSim accepts taps only.');
       const { width, height, densityDpi } = JSON.parse((await send('display')).toString());

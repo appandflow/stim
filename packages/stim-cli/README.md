@@ -47,7 +47,8 @@ On Apple Silicon Macs, `stim settings set android.runtime apksim --scope workspa
 opts into [experimental APKSim](https://stim.appandflow.com/docs/owned-devices#experimental-android-apksim).
 It requires Android CLI 1.1.17205650+. For agent-device use the default
 `emulator`. APKSim runs one process per app on API 37 without Google Play
-Services or Desktop and phone frames.
+Services. Watch it in Stim Desktop, on a paired phone or with
+`stim share android`. Control supports one pointer, Back, text, keys and rotation.
 
 ## Inspect and control a running app
 

@@ -1,10 +1,9 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { apkSimRequest } from '@stim-cli/core';
-import type { ApkSimRecord } from '@stim-cli/core/state';
+import { verifiedApkSimSocket, type ApkSimRecord } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
-import { getProject } from '../workspace/config.ts';
-import { apkSimSocket, apkSimState, assertOwnedApkSim } from './state.ts';
+import { assertOwnedApkSim } from './state.ts';
 
 export function recordedApkSim(
   instance: ApkSimRecord | undefined,
@@ -31,29 +30,12 @@ export function apkSimControl(
   timeoutMs?: number,
 ): Promise<Buffer> {
   return apkSimRequest(
-    async () => {
-      assertOwnedApkSim(instance);
-      const path = apkSimSocket(instance.name);
-      const socket = lstatSync(path, { throwIfNoEntry: false });
-      if (socket?.isSocket() && apkSimState(instance) === 'running') {
-        const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 });
-        const current = getProject(root)?.apksim;
-        if (
-          current &&
-          current.name === instance.name &&
-          current.inode === instance.inode &&
-          current.appId === instance.appId &&
-          current.engine?.processToken === instance.engine?.processToken &&
-          current.engine?.pid === Number(pid) &&
-          apkSimState(current) === 'running' &&
-          lstatSync(path, { throwIfNoEntry: false })?.ino === socket.ino
-        ) {
-          assertOwnedApkSim(current);
-          return path;
-        }
-      }
-      throw new Error('Cannot verify the running APKSim socket. Run stim status and retry stim android.');
-    },
+    async () =>
+      (
+        await verifiedApkSimSocket(root, instance, async (path) =>
+          Number(await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 })),
+        )
+      ).path,
     command,
     timeoutMs,
   );

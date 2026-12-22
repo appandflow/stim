@@ -1,3 +1,4 @@
+import { supportsApkSim } from './apksim.ts';
 import { spawn } from 'node:child_process';
 import { createLocalStim } from 'stim/internal/api-self';
 import {
@@ -1157,6 +1158,12 @@ export class ControlHub {
       void this.end(session, 'device-gone', 'The hosted session is no longer available.');
       return Promise.resolve({ code: 'forbidden', message: 'The hosted session is no longer available.' });
     }
+    const apk = control.device.platform === 'android' && control.device.apksim;
+    if (apk && !supportsApkSim(command))
+      return Promise.resolve({
+        code: 'bad-request',
+        message: 'APKSim supports one pointer, Back, rotation, text and keys without clipboard shortcuts.',
+      });
     const reads = command.input === 'clipboard-get';
     if (!reads) session.idle.refresh();
     if (control.target.physical && control.lease && Date.parse(control.lease.expiresAt) <= Date.now()) {
@@ -1185,6 +1192,7 @@ export class ControlHub {
       return folded;
     }
     if (
+      apk ||
       control.device.platform !== 'android' ||
       control.device.physical ||
       command.input === 'touch' ||
@@ -1196,7 +1204,7 @@ export class ControlHub {
         command.input === 'touch' && command.display === undefined && command.duoRevision === undefined
           ? { ...command, display: control.frames.litDisplay(control.device) }
           : command;
-      if (confirm && control.input.confirm) {
+      if ((apk || confirm) && control.input.confirm) {
         return control.input.confirm(input).then(
           () => null,
           (cause: Error) => ({ code: 'action-failed' as const, message: cause.message }),
@@ -1587,7 +1595,7 @@ export class ControlHub {
     cwd: string,
     beganAt: number,
   ): Promise<Lease | Refusal | null> {
-    if (device.platform === 'web' || 'app' in device) return null;
+    if (device.platform === 'web' || 'app' in device || (device.platform === 'android' && device.apksim)) return null;
     const id = device.platform === 'ios' ? device.udid : device.serial;
     const args = [
       'device',

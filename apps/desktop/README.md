@@ -5,6 +5,10 @@ grouped by project, with its Metro port, supervisor health, errors, build cache
 stats, live frames from its iOS simulators and Android emulators, and its CPU
 and memory (the physical footprint `stim status` measures).
 
+A local APKSim tile streams through the matching Stim server, including
+when the app runs headless. It accepts clicks, drags, text, keys, Back
+and rotation. It does not use emulator discovery, adb or the clipboard.
+
 It reads live status and explicit refreshes only through the matching local server's workspace, machine and archive views. Refresh requests fresh subscriptions and coalesces repeated requests; connection or view errors retain the last good display and report the error until fresh data arrives. It never starts a CLI status child. Build and cleanup history use the local report service's `builds` and `gc-history` targets, requiring `desktop-machine-history` support. Other reads use `stats.get`,
 `logs.query` / `logs.subscribe` / `desktop.logs.subscribe`, `desktop.settings.get` / `desktop.settings.schema`, `desktop.plan.get`, `desktop.machine-access.subscribe`, and the local server's `desktop.reports` doctor and GC dry runs, and never reads or writes `$STIM_HOME`.
 Project stats and build-machine placements use fresh `stats.get` requests when the existing loopback
