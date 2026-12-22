@@ -19438,6 +19438,12 @@
         "apksim": {
           "type": "object",
           "properties": {
+            "selected": {
+              "type": "boolean"
+            },
+            "enginePid": {
+              "type": "number"
+            },
             "serial": {
               "type": "string"
             },
@@ -22361,6 +22367,12 @@
         "apksim": {
           "type": "object",
           "properties": {
+            "selected": {
+              "type": "boolean"
+            },
+            "enginePid": {
+              "type": "number"
+            },
             "serial": {
               "type": "string"
             },

@@ -1280,7 +1280,7 @@ export class ShareHub {
       if (admitted) {
         const { platform, control, physical } = share.request;
         const access = this.accessOf(share, admitted.login);
-        const apksim = platform === 'android' && share.device?.platform === 'android' && !!share.device.apksim;
+        const apksim = share.facts.apksim === true;
         const rotate = !physical && !(share.hosted && platform === 'android');
         return this.respond(
           response,

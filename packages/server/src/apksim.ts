@@ -27,6 +27,7 @@ export class ApkSimSource {
   private next = 0;
   private timer?: NodeJS.Timeout;
   private busy = false;
+  private lastWasInput = false;
   private stopped = false;
   private pending: Pending[] = [];
   private width = 0;
@@ -88,7 +89,8 @@ export class ApkSimSource {
   private pump() {
     clearTimeout(this.timer);
     if (this.busy || this.stopped) return;
-    const item = this.pending.shift();
+    const captureDue = this.fps > 0 && Date.now() >= this.next;
+    const item = this.lastWasInput && captureDue ? undefined : this.pending.shift();
     if (!item) {
       if (!this.fps) return;
       const delay = this.next - Date.now();
@@ -98,6 +100,7 @@ export class ApkSimSource {
       }
       this.next = Date.now() + 1000 / this.fps;
     }
+    this.lastWasInput = !!item;
     this.busy = true;
     void this.run(item?.command)
       .then(

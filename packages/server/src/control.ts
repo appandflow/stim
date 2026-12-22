@@ -667,6 +667,7 @@ function activityOf(payload: StatusPayload, target: ControlBeginParams): DeviceA
   const environment = payload.environments?.find((candidate) => candidate.path === target.workspace);
   const slot = target.slot ?? 'default';
   const devices = slot === 'default' ? environment : environment?.slots?.find((candidate) => candidate.slot === slot);
+  if (target.platform === 'android' && slot === 'default' && environment?.apksim?.selected) return undefined;
   if (target.platform === 'web') return slot === 'default' ? environment?.web?.activity : undefined;
   return target.platform === 'ios' ? devices?.ios?.activity : devices?.android?.activity;
 }

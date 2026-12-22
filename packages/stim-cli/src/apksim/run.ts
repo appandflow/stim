@@ -1,4 +1,3 @@
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
@@ -30,13 +29,6 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
     fields: { src: 'device', platform: 'android', deviceId: 'apksim:' + name, appId },
   });
   const profile = join(workspaceDir(root), 'apksim-phone.json');
-  if (visibility === '--headless') {
-    const phone = await getExecutor().runFileAsync('android', ['--no-metrics', 'apksim', '--', 'profiles', 'phone'], {
-      timeoutMs: 10000,
-    });
-    const defaults = JSON.parse(phone.slice(phone.indexOf('{')));
-    writeFileSync(profile, JSON.stringify({ ...defaults, width: 720, height: 1600, densityDpi: 280 }));
-  }
   const child = getExecutor().spawn(
     'android',
     [

@@ -2,7 +2,16 @@ import { clearDeviceIdleShutdown } from '../devices/idle-shutdown.ts';
 import { apkSimControl, installedApk } from './control.ts';
 import { compareVersions } from '../../bin/route.mjs';
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { configuredAndroidEmulatorApp } from '../devices/android-emulator-viewer.ts';
 import { cancellableSleep } from '../cancellation.ts';
@@ -78,6 +87,23 @@ function configureMetro(data: string, appId: string, port: number) {
   writeFileSync(path, updated.replace('</map>', pref + '</map>'));
 }
 
+async function preparePhoneProfile(root: string) {
+  const profile = join(workspaceDir(root), 'apksim-phone.json');
+  const temp = profile + '.tmp';
+  try {
+    const phone = await getExecutor().runFileAsync('android', ['--no-metrics', 'apksim', '--', 'profiles', 'phone'], {
+      env: { ANDROID_CLI_APKSIM: '1' },
+      timeoutMs: 10000,
+    });
+    const defaults = JSON.parse(phone.slice(phone.indexOf('{')));
+    writeFileSync(temp, JSON.stringify({ ...defaults, width: 720, height: 1600, densityDpi: 280 }));
+    renameSync(temp, profile);
+  } catch (cause) {
+    rmSync(temp, { force: true });
+    throw new Error('Could not prepare the APKSim phone profile. Check android apksim -- profiles phone.', { cause });
+  }
+}
+
 export async function launchApkSim({
   root,
   name,
@@ -137,6 +163,7 @@ export async function launchApkSim({
       }
       if (port !== null) configureMetro(data, appId, port);
       const viewer = await configuredAndroidEmulatorApp(process.platform, operation.env);
+      if (viewer === 'stim-desktop') await preparePhoneProfile(root);
       const log = join(workspaceLogsDir(root), 'apksim.log');
       const declare = [...operationState(operation).declaring];
       const start = async () => {
