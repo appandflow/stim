@@ -682,9 +682,9 @@ syncBuiltinESMExports();`,
         .map((line) => JSON.parse(line));
       const runId = records.find((entry) => entry.event === 'daemon_started')?.runId;
       expect(runId).toEqual(expect.any(String));
-      const diagnostics = records.filter((entry) =>
-        ['device_lease_acquire', 'log_writer_dropped'].includes(entry.event),
-      );
+      const diagnostics = records
+        .filter((entry) => ['device_lease_acquire', 'log_writer_dropped'].includes(entry.event))
+        .toSorted((a, b) => a.event.localeCompare(b.event));
       expect(diagnostics).toMatchObject([
         { event: 'device_lease_acquire', runId, operation: 'lease.acquire', waitMs: 0, outcome: 'refused' },
         { event: 'log_writer_dropped', runId, dropped: 1, lastError: 'fixture daemon write failed' },

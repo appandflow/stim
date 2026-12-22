@@ -304,7 +304,7 @@ describe('frames.subscribe', () => {
         ['control.end', true],
       ]);
       await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(lockCalls()).toEqual(['device lock ios SIM-1 --for 2m --wait 0 --json']);
+      expect(lockCalls()).toEqual(['device lock ios SIM-1 --for 2m --wait 0 --json --slot default']);
     },
     10_000,
   );

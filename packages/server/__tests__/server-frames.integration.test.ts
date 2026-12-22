@@ -1687,7 +1687,7 @@ describe('frames.subscribe', () => {
     'sends input to the helper under a device lease and releases the lease when the session ends',
     async () => {
       const leaseFile = controlLease(workspace, 'SIM-1');
-      const samePlatform = controlLease(workspace, 'SIM-2', 'ios', 'tablet');
+      const otherSlot = controlLease(workspace, 'SIM-2', 'ios', 'tablet');
       const otherPlatform = controlLease(workspace, 'EMULATOR', 'android');
       const foreign = controlLease(join(root, 'other'), 'FOREIGN');
       const port = await startControl({}, { shapeChangesPerSecond: 1 });
@@ -1734,11 +1734,11 @@ describe('frames.subscribe', () => {
         { input: 'touch', phase: 'up', x: 0.25, y: 0.75, display: 0 },
       ]);
       await until(() => !existsSync(leaseFile.path));
-      expect(existsSync(samePlatform.path)).toBe(false);
+      expect(existsSync(otherSlot.path)).toBe(true);
       expect(existsSync(otherPlatform.path)).toBe(true);
       expect(existsSync(foreign.path)).toBe(true);
       expect(readWorkspaceState(workspace)?.deviceLeases).toMatchObject({ android: { id: 'EMULATOR' } });
-      expect(lockCalls()).toEqual(['device lock ios SIM-1 --for 2m --wait 0 --json']);
+      expect(lockCalls()).toEqual(['device lock ios SIM-1 --for 2m --wait 0 --json --slot default']);
       expect(readAudit().map((record) => record.action)).toEqual(['control.begin', 'control.end']);
     },
     10_000,
