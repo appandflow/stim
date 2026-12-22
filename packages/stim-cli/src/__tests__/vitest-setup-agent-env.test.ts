@@ -8,5 +8,5 @@ const AGENT_SESSION_ENV = [
 ];
 
 it('runs with no agent session variable from the ambient environment', () => {
-  for (const name of AGENT_SESSION_ENV) expect(process.env[name], name).toBeUndefined();
+  expect(AGENT_SESSION_ENV.filter((name) => process.env[name] !== undefined)).toEqual([]);
 });
