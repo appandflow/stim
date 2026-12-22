@@ -31,13 +31,13 @@ test('the probe reads the HID idle time, the frontmost app and an emulator windo
   expect(parseAvdName('/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 @stim-app -no-snapshot')).toBe('stim-app');
 });
 
-function frontmost(bundleId: string, currentUdid: string | null) {
+function frontmost(bundleId: string, currentUdid: string | null, executable = '') {
   return {
     ...getExecutor(),
     async runFileAsync(file: string, args: string[] = []) {
       if (file === 'ioreg') return '    | | |   "HIDIdleTime" = 4682113625\n';
       if (file === 'lsappinfo' && args[0] === 'front') return 'ASN:0x0-0x1565063b:\n';
-      if (file === 'lsappinfo') return `bundleID="${bundleId}"\npid = 24393\n`;
+      if (file === 'lsappinfo') return `executable path="${executable}"\nbundleID="${bundleId}"\npid = 24393\n`;
       if (file === 'defaults' && currentUdid) return `${currentUdid}\n`;
       throw new Error(`${file} failed`);
     },
@@ -181,4 +181,10 @@ test.each([
   ['idle.minutes', { idle: { minutes: 45 }, metro: { idleStopMinutes: 5 } }, 45],
 ])('idle.minutes resolves to %s', (_, settings, minutes) => {
   expect(idleMinutesSetting(settings)).toBe(minutes);
+});
+
+test('a recently used APKSim window reports its engine pid', async () => {
+  expect(
+    await probeFocusedDeviceUse({ platform: 'darwin', exec: frontmost('', null, '/pack/bin/apksim_engine') }),
+  ).toMatchObject({ platform: 'android', enginePid: 24393 });
 });

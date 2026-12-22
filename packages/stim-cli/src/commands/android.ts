@@ -1093,7 +1093,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         'Use its local Android build recipe.',
       );
     if (plan.apksim) {
-      if (installedApp || cleanAppState)
+      if (cleanAppState)
         return runPlanRefusal('APKSim requires a normal Android install with persistent app data.', apkSimRemedy);
       record.buildMachine = 'local';
     }
@@ -1765,6 +1765,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     try {
       return await finishAndroidRun({
         apkSimWait: plan.apksim ? deviceSlotWait : undefined,
+        reviveApkSim: !!plan.apksim && !!expectedDevice,
         operation: context,
         runtime,
         runtimePreparation,

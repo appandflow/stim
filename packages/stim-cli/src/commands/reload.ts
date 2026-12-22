@@ -1,3 +1,5 @@
+import { recordedApkSim } from '../apksim/control.ts';
+import { apkSimState, ownedApkSimExists } from '../apksim/state.ts';
 import { reopenHostedAndroidMetro } from '../device-host/hosted-android.ts';
 import {
   hostedNativeRecords,
@@ -268,6 +270,20 @@ async function inspectTarget(
     return { platform, slot, record, deviceName: resolved.sim.name, processUnknown: state === 'unknown' };
   }
 
+  if (record.deviceId.startsWith('apksim:')) {
+    const instance = project.apksim;
+    try {
+      if (slot === 'default' && recordedApkSim(instance, record) && ownedApkSimExists(instance)) {
+        if (apkSimState(instance) === 'running' && instance.resumed)
+          return { platform, slot, record, deviceName: instance.name };
+        return { platform, error: failure('STIM_RELOAD_STOPPED', 'The APKSim app is not running.', REVIVE_REMEDY) };
+      }
+    } catch {}
+    return {
+      platform,
+      error: failure('STIM_RELOAD_UNOWNED', 'Cannot verify the recorded APKSim app.', 'Run `stim android` again.'),
+    };
+  }
   const configured = project.platforms?.android;
   if (!configured?.owned || !configured.avdName) {
     return {
@@ -275,9 +291,7 @@ async function inspectTarget(
       error: failure(
         'STIM_RELOAD_UNOWNED',
         `The recorded Android launch on ${record.deviceId} is not this workspace's current owned emulator.`,
-        record.deviceId.startsWith('apksim:')
-          ? 'APKSim does not support reload. Run `stim android` again.'
-          : `Run \`${runCommand}\` to launch the app on this workspace's owned emulator.`,
+        `Run \`${runCommand}\` to launch the app on this workspace's owned emulator.`,
       ),
     };
   }
@@ -450,6 +464,28 @@ function pluginServerReload(
   signal?: AbortSignal,
 ): Promise<ReloadResult> | ReloadResult {
   return browser ? reloadBrowser(browser, project.metroPort ?? null, d, signal) : PLUGIN_SERVER_RELOAD;
+}
+
+async function recheckTarget(root: string, target: LiveTarget, d: ReloadDeps) {
+  if (target.hosted || target.processUnknown) return null;
+  if (target.record.deviceId.startsWith('apksim:')) {
+    const instance = d.getProject(root)?.apksim;
+    if (recordedApkSim(instance, target.record) && apkSimState(instance) === 'running' && instance.resumed) return null;
+    return failure('STIM_RELOAD_STOPPED', 'The APKSim app is no longer running.', REVIVE_REMEDY);
+  }
+  const state = await appProcessState(target.platform, target.record, d);
+  return state === 'unknown' ? null : processFailure(target.platform, target.record, state, target.slot);
+}
+
+async function checkReloadedEngine(target: LiveTarget, project: ProjectRecord, d: ReloadDeps, signal?: AbortSignal) {
+  if (!target.record.deviceId.startsWith('apksim:')) return null;
+  for (let poll = 0; poll < 5; poll++) {
+    await d.sleep(200);
+    throwIfCancelled(signal, 'reload');
+    if (!project.apksim || apkSimState(project.apksim) !== 'running')
+      return failure('STIM_RELOAD_STOPPED', 'The APKSim engine exited during reload.', REVIVE_REMEDY);
+  }
+  return null;
 }
 
 export async function runReload({
@@ -675,11 +711,8 @@ export async function runReload({
       ),
     };
   }
-  const rechecked =
-    target.hosted || target.processUnknown ? 'running' : await appProcessState(target.platform, target.record, d);
+  const stopped = await recheckTarget(root, target, d);
   throwIfCancelled(signal, 'reload');
-  const stopped =
-    rechecked === 'unknown' ? null : processFailure(target.platform, target.record, rechecked, target.slot);
   if (stopped) return { ok: false, error: stopped };
 
   const reverseRestored: string[] = [];
@@ -709,6 +742,7 @@ export async function runReload({
       continue;
     }
     const serial = candidate.record.deviceId;
+    if (serial.startsWith('apksim:')) continue;
     for (const each of [port, ...reversePorts(readWorkspaceState(root)).filter((p) => p !== port)]) {
       const ensured = await d.ensureReverse(serial, each);
       throwIfCancelled(signal, 'reload');
@@ -740,7 +774,18 @@ export async function runReload({
   }
   throwIfCancelled(signal, 'reload');
   const reloaded = await d.reloadMetro(port, request);
+  const engineFailure = await checkReloadedEngine(target, project, d, signal);
+  if (engineFailure) return { ok: false, error: engineFailure };
   if (!reloaded.ok) {
+    if (target.record.deviceId.startsWith('apksim:'))
+      return {
+        ok: false,
+        error: failure(
+          'STIM_RELOAD_FAILED',
+          reloaded.reason,
+          'Check `stim device screenshot --platform android`, then retry `stim reload android` or run `stim revive`.',
+        ),
+      };
     const stoppedAfterMetro = target.hosted
       ? null
       : processFailure(

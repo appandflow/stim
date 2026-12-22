@@ -383,10 +383,8 @@ async function verifyAndroidProcessRun({
   return { state: LAUNCH_FATAL };
 }
 
-function reloadRemedy(apksim: boolean, runCommand: string) {
-  return apksim
-    ? 'run `stim android` again.'
-    : `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
+function reloadRemedy(runCommand: string) {
+  return `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
 }
 
 export async function verifyAndroidMetroRun({
@@ -551,7 +549,7 @@ export async function verifyAndroidMetroRun({
       phase(
         'remedy',
         chalk.yellow(
-          `The native app is still running. ${deliveryFailed ? 'Check the Metro logs and device connection, then' : 'Fix the JavaScript or TypeScript error, then'} ${reloadRemedy(apksim, runCommand)}`,
+          `The native app is still running. ${deliveryFailed ? 'Check the Metro logs and device connection, then' : 'Fix the JavaScript or TypeScript error, then'} ${reloadRemedy(runCommand)}`,
         ),
       );
     }
@@ -576,7 +574,7 @@ export async function verifyAndroidMetroRun({
       phase(
         'remedy',
         chalk.yellow(
-          `The native app is still running. Fix the JavaScript or TypeScript error; Fast Refresh should apply the edit. If the error screen remains, ${reloadRemedy(apksim, runCommand)}`,
+          `The native app is still running. Fix the JavaScript or TypeScript error; Fast Refresh should apply the edit. If the error screen remains, ${reloadRemedy(runCommand)}`,
         ),
       );
     }
@@ -670,6 +668,7 @@ function unverifiedDeviceLogs(
 
 interface FinishAndroidRunArgs {
   apkSimWait?: DeviceSlotWaitPolicy;
+  reviveApkSim?: boolean;
   operation?: StimContext;
   runtime: AndroidRuntimePlan;
   runtimePreparation: MobileRuntimePreparation;
@@ -944,12 +943,13 @@ function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
   return { code: LAUNCH_FAILED, message: error instanceof Error ? error.message : String(error), remedy: apkSimRemedy };
 }
 
-function unsupportedApkSimRuntime(runtime: AndroidRuntimePlan) {
-  return runtime.devServer || Object.keys(runtime.launchExtras).length;
+function unsupportedApkSimRuntime(runtime: AndroidRuntimePlan, apk: string | null, revive?: boolean) {
+  return (!apk && !revive) || runtime.devServer || Object.keys(runtime.launchExtras).length;
 }
 
 export async function finishAndroidRun({
   apkSimWait,
+  reviveApkSim,
   operation,
   runtime,
   runtimePreparation,
@@ -1217,7 +1217,7 @@ export async function finishAndroidRun({
     return fail(LAUNCH_FAILED, androidPackageProblem, packageRemedy, { lastBuildStatus: true });
   }
 
-  const installation = apkSimWait ? { installSkipped: false } : await prepareInstall();
+  const installation = apkSimWait ? { installSkipped: !!reviveApkSim } : await prepareInstall();
   if ('ok' in installation) return installation;
   const { installSkipped } = installation;
 
@@ -1252,7 +1252,7 @@ export async function finishAndroidRun({
   });
   let launched: LaunchResultLike;
   if (apkSimWait) {
-    if (!operation || !apkPath || unsupportedApkSimRuntime(runtime))
+    if (!operation || unsupportedApkSimRuntime(runtime, apkPath, reviveApkSim))
       return fail(
         LAUNCH_FAILED,
         'APKSim needs a local APK without plugin launch extras or reverse ports.',
@@ -1263,7 +1263,7 @@ export async function finishAndroidRun({
         root,
         name: serial.slice(7),
         appId: androidPackage,
-        apk: apkPath,
+        apk: reviveApkSim ? null : apkPath,
         port: metroPort,
         scheme,
         operation,

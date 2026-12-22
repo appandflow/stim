@@ -1,3 +1,5 @@
+import * as control from '../apksim/control.ts';
+import { apkSimViewer } from '../apksim/viewer.ts';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,4 +159,59 @@ test('cancellation never relaunches APKSim', async () => {
     }),
   ).rejects.toThrow('cancelled');
   expect(retry).not.toHaveBeenCalled();
+});
+
+test('APKSim quotes text as one IME request and refuses unhandled input', async ({ onTestFinished }) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'apk-input-')));
+  vi.stubEnv('STIM_HOME', join(root, 'stim'));
+  const send = vi.spyOn(control, 'apkSimControl');
+  onTestFinished(() => {
+    send.mockRestore();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const instance = { owned: true as const, name: 'stim-012345abcdef', inode: 1, directory: root, appId: 'dev.example' };
+  const text = 'line one\nquit "quoted"';
+  send
+    .mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x1"}'))
+    .mockResolvedValueOnce(Buffer.from('commitText ok'));
+  await apkSimViewer(root, root, instance, { tool: 'type', text });
+  expect(send.mock.calls[1]?.[2]).toBe('input text "line one\\nquit \\"quoted\\""');
+  send.mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x0"}'));
+  await expect(apkSimViewer(root, root, instance, { tool: 'type', text })).rejects.toThrow('editable field');
+  send
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"id":1,"focused":true,"handled":15}]}'))
+    .mockResolvedValueOnce(Buffer.from('key ESCAPE -> Window{1 app} finished handled=15/18'));
+  await expect(apkSimViewer(root, root, instance, { tool: 'key', key: 'escape', modifiers: [] })).rejects.toThrow(
+    'did not handle',
+  );
+
+  const click = { tool: 'click', x: 1, y: 1, button: 'left', double: false } as const;
+  function popupTap(focused: number, popup: number, after: number) {
+    send
+      .mockResolvedValueOnce(Buffer.from('{"width":100,"height":100}'))
+      .mockResolvedValueOnce(
+        Buffer.from(
+          JSON.stringify({
+            stackingOrder: [
+              { id: 1, focused: true, handled: focused },
+              { id: 2, focused: false, handled: popup },
+            ],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        Buffer.from('tap (1,1) -> Window{2 PopupWindow} at (1,1) finished handled=' + after + '/52'),
+      );
+    return apkSimViewer(root, root, instance, click);
+  }
+  await expect(popupTap(50, 0, 2)).resolves.toMatchObject({ tool: 'click' });
+  await expect(popupTap(0, 50, 50)).rejects.toThrow('did not handle');
+  send
+    .mockResolvedValueOnce(Buffer.from('{"width":100,"height":100,"densityDpi":420}'))
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"id":1,"finished":50,"handled":50}]}'))
+    .mockResolvedValueOnce(Buffer.from('scroll -> Window{1 app} finished handled=50/51'));
+  await expect(
+    apkSimViewer(root, root, instance, { tool: 'scroll', x: 1, y: 1, deltaX: 0, deltaY: 100 }),
+  ).resolves.toMatchObject({ tool: 'scroll' });
 });

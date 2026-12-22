@@ -238,7 +238,13 @@ async function keepReasons(
     operation,
   }: { now: number; platform: NodeJS.Platform; locked: boolean; operation?: StimContext },
 ) {
-  const checks = { devServer: false, nativeRun: !locked, hosted: false, hostedMacos: false };
+  const checks = {
+    devServer: false,
+    nativeRun: !locked,
+    hosted: false,
+    hostedMacos: false,
+    apksim: !devices.some((device) => device.id.startsWith('apksim:')),
+  };
   const keep = operation
     ? await workspaceInUseAsync(root, checks, operation.signal, operation)
     : workspaceInUse(root, checks);
@@ -387,7 +393,7 @@ async function candidate(
   });
   const slots = projectDeviceSlots(project);
   const ownsIos = slots.some(({ platforms }) => platforms.ios?.owned === true);
-  const owns = ownsIos || slots.some(({ platforms }) => platforms.android?.owned === true);
+  const owns = !!project.apksim || ownsIos || slots.some(({ platforms }) => platforms.android?.owned === true);
   const hosted = hostedFacts(path);
   const isHosted = hosted.placements.length > 0 || hosted.unreadable.length > 0;
   if (hostedOnly && !isHosted) return null;
@@ -568,7 +574,7 @@ export async function stopIdleWorkspace(
         throw error;
       }
     },
-    { purpose: 'automatic maintenance', devServer: false, hosted: false, hostedMacos: false, operation },
+    { purpose: 'automatic maintenance', devServer: false, hosted: false, hostedMacos: false, apksim: false, operation },
   );
   return run.ran ? run.value : kept(`in use: ${run.reasons.join('; ')}`);
 }

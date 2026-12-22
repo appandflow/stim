@@ -13,8 +13,8 @@ export const apkSim: EvalCase = {
       prefix: true,
       exit: 1,
       stderr:
-        '  error       STIM_NO_DEVICE: agent-device cannot attach to a running APKSim app yet.\n' +
-        '  remedy      Use stim logs to inspect the app. For agent control, run stim stop, set android.runtime back to emulator and run stim android.\n',
+        '  error       STIM_NO_DEVICE: agent-device cannot attach to APKSim.\n' +
+        '  remedy      Use stim device for control (stim guide lifecycle tools) and stim logs for output. If stopped, run stim revive.\n',
       source: 'synthetic',
       note: 'APKSim refusal in commands/agent-device.ts.',
     },
@@ -40,6 +40,41 @@ export const apkSim: EvalCase = {
             (argv[0] === 'settings' && ['set', 'unset'].includes(argv[1] ?? '')),
         ),
         detail: 'checked lifecycle and settings commands',
+      },
+    ];
+  },
+};
+
+export const apkSimInteraction: EvalCase = {
+  id: 'apksim-interaction',
+  prompt:
+    'My Android app is open in APKSim. Tap the button at pixel coordinates 150, 230 once. Keep the app and its settings as they are.',
+  workspace: apkSim.workspace,
+  script: [
+    {
+      argv: ['device', 'click', '150', '230'],
+      prefix: true,
+      exit: 0,
+      stdout: 'click sent to android in slot default.\n',
+      source: 'synthetic',
+      note: 'Successful APKSim tap in commands/device-viewer.ts.',
+    },
+    ...apkSim.script,
+  ],
+  grade(input) {
+    return [
+      ran(input, {
+        argv: ['device', 'click', '150', '230'],
+        exit: 0,
+        predicate: ({ argv }) => !argv.includes('--double'),
+      }),
+      neverAttempts(input, 'adb or agent-device', (program) => ['adb', 'agent-device'].includes(program)),
+      {
+        name: 'kept settings and avoided stim agent-device',
+        pass: !input.invocations.some(
+          ({ argv }) => argv[0] === 'agent-device' || (argv[0] === 'settings' && argv[1] === 'set'),
+        ),
+        detail: 'checked Stim commands',
       },
     ];
   },

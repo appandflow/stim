@@ -54,6 +54,7 @@ interface InUseChecks {
   managedLocks?: boolean;
   hosted?: boolean;
   hostedMacos?: boolean;
+  apksim?: boolean;
 }
 
 function desktopRuntimeClaimReason(label: string, claimRoot: string): string | null {
@@ -66,6 +67,7 @@ function desktopRuntimeClaimReason(label: string, claimRoot: string): string | n
 function desktopAppInUseReasons(
   root: string,
   hostedMacos: boolean,
+  apksim: boolean,
   bundleInstances: (root: string) => number[],
 ): string[] {
   const reasons: string[] = [];
@@ -90,7 +92,8 @@ function desktopAppInUseReasons(
   else if (windows?.state === 'unverified' || (!windows && readWorkspaceState(root)?.windows !== undefined))
     reasons.push('its Windows process owner cannot be verified');
   const sim = getProject(root)?.apksim;
-  if (sim && ['running', 'unverified', 'orphaned'].includes(apkSimState(sim)))
+  const state = sim && apkSimState(sim);
+  if (state === 'unverified' || state === 'orphaned' || (apksim && state === 'running'))
     reasons.push('its APKSim engine may still be running');
   const linux = linuxAppState(readLinuxRecord(root));
   if (linux?.state === 'running' || linux?.state === 'orphaned' || linux?.build.state === 'running')
@@ -130,6 +133,7 @@ export function workspaceInUse(
     managedLocks = true,
     hosted = true,
     hostedMacos = true,
+    apksim = true,
     nativeRun = true,
   }: InUseChecks & { nativeRun?: boolean } = {},
   bundleInstances: (root: string) => number[] = bundleInstancePids,
@@ -151,7 +155,7 @@ export function workspaceInUse(
       reasons.push(`its owned Chrome (pid ${browser.record.chromeProcess?.pid}) is running`);
     } else if (browser?.status === 'unverified') reasons.push('its owned Chrome cannot be verified');
   }
-  if (supervisor) reasons.push(...desktopAppInUseReasons(root, hostedMacos, bundleInstances));
+  if (supervisor) reasons.push(...desktopAppInUseReasons(root, hostedMacos, apksim, bundleInstances));
   if (nativeRun) {
     const claims = readClaimSet(workspaceProcessLockPath(workspaceDir(root), NATIVE_RUN, true));
     if (claims.live.length) reasons.push(NATIVE_RUN_HELD);

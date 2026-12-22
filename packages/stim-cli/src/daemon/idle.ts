@@ -1,3 +1,4 @@
+import { ownedApkSimExists } from '../apksim/state.ts';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,6 +120,14 @@ function onDiskVolumes(path: string, volumes: ReadonlySet<number>): boolean {
 
 /** Whether this Stim home owns the device: config records alone do not prove it in a scoped home. */
 export function ownedHere(device: OwnedDeviceActivity): boolean {
+  if (device.id.startsWith('apksim:')) {
+    const instance = getProject(device.project)?.apksim;
+    try {
+      return !!instance && device.id === 'apksim:' + instance.name && ownedApkSimExists(instance);
+    } catch {
+      return false;
+    }
+  }
   return device.kind === 'ios' ? isStimOwnedSim({ udid: device.id, name: device.name }) : isStimOwnedAvd(device.id);
 }
 
@@ -491,6 +500,8 @@ async function enterIdleStage(
             });
             if (!stopped.ok) return { outcome: 'failed' as const, detail: stopped.summary };
             const shutDown = Object.entries(stopped.outcomes.device).flatMap(([key, outcome]) => {
+              if (key === 'apksim')
+                return outcome?.status === 'shut-down' && booted.has('android:default') ? ['android'] : [];
               const [kind, slot = 'default'] = key.split(':');
               return outcome?.status === 'shut-down' && booted.has(`${kind}:${slot}`) ? [key] : [];
             });
@@ -525,7 +536,14 @@ async function enterIdleStage(
         throw error;
       }
     },
-    { purpose: 'idle stage', devServer: false, hosted: false, hostedMacos: false, operation: input.operation },
+    {
+      purpose: 'idle stage',
+      devServer: false,
+      hosted: false,
+      hostedMacos: false,
+      apksim: false,
+      operation: input.operation,
+    },
   );
   return run.ran ? run.value : { outcome: 'kept', detail: `in use: ${run.reasons.join('; ')}` };
 }

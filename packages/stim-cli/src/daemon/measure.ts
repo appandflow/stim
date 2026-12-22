@@ -1,3 +1,4 @@
+import { apkSimState } from '../apksim/state.ts';
 import { readHostProcessTableAsync } from '../devices/activity.ts';
 import { appleServicesStatus, helperStatus } from '../apple-services.ts';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
@@ -106,9 +107,15 @@ export function focusedSlots(
   config: Config | null,
   devices: readonly OwnedDeviceActivity[],
 ): { root: string; key: string; id: string }[] {
+  if ('enginePid' in use)
+    return Object.entries(config?.projects ?? {}).flatMap(([root, { apksim }]) =>
+      apksim?.engine?.pid === use.enginePid && apkSimState(apksim) === 'running'
+        ? [{ root, key: 'android', id: 'apksim:' + apksim.name }]
+        : [],
+    );
   if ((use.platform === 'ios' ? use.udid : use.avdName) === null)
     return devices
-      .filter((device) => device.kind === use.platform && ownedHere(device))
+      .filter((device) => device.kind === use.platform && !device.id.startsWith('apksim:') && ownedHere(device))
       .map((device) => ({ root: device.project, key: deviceSlotKey(use.platform, device.slot), id: device.id }));
   return Object.entries(config?.projects ?? {}).flatMap(([root, project]) =>
     projectDeviceSlots(project).flatMap(({ slot, platforms }) => {

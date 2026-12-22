@@ -49,9 +49,27 @@ of the process group and keeps the slot and app data. Once the activity
 resumes, Stim releases the boot marker before Metro verification. App
 exceptions, cancellation, stop and later crashes do not trigger a retry.
 
-The user must initialize the pack before launch. Idle cleanup leaves a
-running instance alone. Reload, revive and stim device are unsupported.
-Changing the package ID replaces the sandbox and clears the old app data.
+The user must initialize the pack before launch. Changing the package ID
+replaces the sandbox and clears the old app data.
+
+## Device control and idle shutdown
+
+Maintainer decision: "Can u keep going trying to get parity with reg emulator and open agent device prs if needed", 2026-12-22,
+[issue 7526](https://github.com/appandflow/stim/issues/7526).
+
+Idle shutdown stops the instance and retains the installed app for revive.
+Reload goes through Metro without adb reverse. Each device request checks
+the recorded engine and socket owner. APKSim serves one connection at a
+time. A double tap sends both taps on one verified connection. The engine
+returns PNG screenshots and supports taps, scrolling, text, keys and location.
+It grants all permissions and has no push, clipboard or network toggle.
+
+Recent input in the workspace's focused APKSim window counts as activity.
+The preview engine crashed on 4 of about 95 reloads, all more than about
+40 seconds after launch or the previous reload. At 75 seconds, 2 of 9
+reloads crashed. The logs showed SIGPIPE, then a JNI environment error
+and SIGABRT. Stim checks the engine for one second after the request.
+If it exits, run `stim revive` to restart the app.
 
 ## Readiness
 

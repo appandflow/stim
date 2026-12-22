@@ -451,11 +451,20 @@ export async function resolveAndroidRunPlan(
   const machine = remoteTarget?.kind === 'machine' ? remoteTarget.machine : null;
   const remoteBackend = !physical && remoteTarget?.kind === 'backend' ? remoteTarget.backend : null;
   const apksim = settingValueAt(settings, 'android.runtime') === 'apksim';
+  if (
+    expectedDevice?.startsWith('apksim:') &&
+    (!apksim || expectedDevice !== 'apksim:' + getProject(root)?.apksim?.name)
+  )
+    return fail(
+      'STIM_DEVICE_LOST',
+      'The recorded APKSim device or Android runtime changed.',
+      'Run `stim android` again.',
+    );
   if (apksim) {
     if (
       physical ||
       remoteTarget ||
-      expectedDevice ||
+      (expectedDevice && !expectedDevice.startsWith('apksim:')) ||
       systemImageFlag ||
       deviceProfileFlag ||
       slot !== 'default' ||

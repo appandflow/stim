@@ -1,5 +1,7 @@
+import { apkSimDirectory } from '../apksim/state.ts';
+import { recordCreatedDevice } from '../devices/created-devices.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { lstatSync, realpathSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ambientContext } from '@stim-cli/core';
@@ -597,4 +599,39 @@ test('an idle-stopped Metro restarts without devices after the older launch is c
   expect(calls).toEqual(['metro']);
   expect(result.facts.revived.devices).toEqual([]);
   expect(result.facts.revived.metro?.restarted).toBe(true);
+});
+
+test('APKSim revive requires the original installed package and never depends on a build cache hit', async ({
+  onTestFinished,
+}) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'apk-revive-')));
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  vi.stubEnv('STIM_HOME', join(home, 'stim'));
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const name = 'stim-012345abcdef';
+  const directory = apkSimDirectory(name);
+  const appId = 'dev.example';
+  const deviceId = 'apksim:' + name;
+  const folder = join(directory, 'data', 'app', appId + '-installed');
+  mkdirSync(folder, { recursive: true });
+  recordCreatedDevice('apksim', directory);
+  const { deps, calls, runs } = harness({
+    getProject: () => ({
+      metroPort: 8082,
+      apksim: { owned: true, name, directory, inode: lstatSync(directory).ino, appId },
+    }),
+    readLaunches: () => ({ android: { ...iosLaunch, deviceId, appId, artifact: undefined } }),
+  });
+  const revive = () => runRevive({ root: home, note: () => {}, deps });
+  await expect(revive()).resolves.toMatchObject({ ok: false, error: { code: 'STIM_DEVICE_LOST' } });
+  expect(calls).toEqual([]);
+  const appPath = join(folder, 'base.apk');
+  writeFileSync(appPath, 'apk');
+  await expect(revive()).resolves.toMatchObject({ ok: true });
+  expect(calls).toEqual(['metro', 'android']);
+  expect(runs).toMatchObject([{ expectedDevice: deviceId, recordedBuild: { appPath, bundleId: appId } }]);
 });

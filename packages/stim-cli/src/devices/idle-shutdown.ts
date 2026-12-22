@@ -25,7 +25,7 @@ import { activityWindowMs } from '../policy/idle.ts';
 import { drivenOnlyByAgentDevice, driversKeepDevice, workspaceDeviceLastUseAt } from './activity.ts';
 import { deviceSlotKey } from './device-slots.ts';
 import { listAllIosSimsAsync, type IosSimRecord } from './ios.ts';
-import { teardownOwnedAvd, teardownOwnedIosSim } from './teardown.ts';
+import { type TeardownOutcome, teardownApkSim, teardownOwnedAvd, teardownOwnedIosSim } from './teardown.ts';
 
 const SIM_LIST_TIMEOUT_MS = 10_000;
 const MINUTE_MS = 60_000;
@@ -193,19 +193,27 @@ export async function shutDownIdleDevices(
         device.slot !== only.slot)
     )
       continue;
-    const what = `${device.kind === 'ios' ? 'simulator' : 'emulator'} ${device.name}`;
+    const apksim = device.id.startsWith('apksim:');
+    const what = apksim
+      ? 'APKSim ' + device.name
+      : `${device.kind === 'ios' ? 'simulator' : 'emulator'} ${device.name}`;
     if (idleForMs === null) {
       kept?.(`kept ${what} up: ${keptBecause()}`);
       continue;
     }
-    const outcome =
+    const outcome: TeardownOutcome =
       device.kind === 'ios'
         ? await teardownOwnedIosSim(device.id, { label: device.name, workspace: root, operation })
-        : await teardownOwnedAvd(device.id, {
-            owner: { projectPath: device.project, slot: device.slot },
-            workspace: root,
-            operation,
-          });
+        : apksim
+          ? await teardownApkSim(root, false).then(
+              (stopped) => ({ status: stopped ? ('torn-down' as const) : ('missing' as const) }),
+              (error: Error) => ({ status: 'failed' as const, reason: error.message }),
+            )
+          : await teardownOwnedAvd(device.id, {
+              owner: { projectPath: device.project, slot: device.slot },
+              workspace: root,
+              operation,
+            });
     if (outcome.status === 'torn-down') {
       shutDown++;
       const idleMinutes = Math.floor(idleForMs / MINUTE_MS);

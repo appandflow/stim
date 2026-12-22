@@ -1,3 +1,5 @@
+import { clearDeviceIdleShutdown } from '../devices/idle-shutdown.ts';
+import { apkSimControl, installedApk } from './control.ts';
 import { compareVersions } from '../../bin/route.mjs';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -91,7 +93,7 @@ export async function launchApkSim({
   root: string;
   name: string;
   appId: string;
-  apk: string;
+  apk: string | null;
   port: number | null;
   scheme?: string | null;
   operation: StimContext;
@@ -103,23 +105,23 @@ export async function launchApkSim({
   return withDeviceBootAdmission(
     { platform: 'android', key: 'apksim:' + name, root },
     async () => {
+      if (!apk) {
+        const existing = getProject(root)?.apksim;
+        if (!existing || existing.name !== name || existing.appId !== appId)
+          throw new Error('APKSim app changed. Run stim android.');
+        installedApk(existing);
+      }
       const instance = await prepareInstance(root, name, appId, out);
       const exec = getExecutor();
-      const android = (args: string[]) =>
-        exec.runFileAsync('android', ['--no-metrics', 'apksim', '--', ...args], {
+      if (apk)
+        await exec.runFileAsync('android', ['--no-metrics', 'apksim', '--', 'install', '--instance', name, apk], {
           env: { ANDROID_CLI_APKSIM: '1' },
           timeoutMs: 120000,
           declareFor: operation,
           signal: wait.signal,
         });
-      await android(['install', '--instance', name, apk]);
-      assertOwnedApkSim(instance);
       const data = join(instance.directory, 'data');
-      const apps = join(data, 'app');
-      const installed = readdirSync(apps).filter((entry) => entry.startsWith(appId + '-'));
-      const [entry] = installed;
-      if (!entry || installed.length !== 1) throw new Error('Cannot identify the installed APKSim package.');
-      const base = join(apps, entry);
+      const base = dirname(installedApk(instance));
       const lib = join(base, 'lib', 'arm64');
       if (!existsSync(lib) || !readdirSync(lib).some((file) => file.endsWith('.so'))) {
         const contents = await exec.runFileAsync('/usr/bin/unzip', ['-Z1', join(base, 'base.apk')], {
@@ -172,19 +174,13 @@ export async function launchApkSim({
             if (current.resumed) return;
             if (scheme && port !== null && !linkSent) {
               const url = devClientUrl(scheme, port, '127.0.0.1');
-              const result = await android([
-                'am',
-                '--instance',
-                name,
-                'start',
-                '-W',
-                '-a',
-                'android.intent.action.VIEW',
-                '-d',
-                url,
-                '-p',
-                appId,
-              ]);
+              if (!/^[a-zA-Z][a-zA-Z0-9+.-]*$/.test(scheme)) throw new Error('Invalid Expo URI scheme.');
+              const result = await apkSimControl(
+                root,
+                current,
+                `am start -W -a android.intent.action.VIEW -d ${url} -p ${appId}`,
+                60000,
+              );
               if (!result.includes('Status: ok'))
                 throw new Error('APKSim could not open the Expo development client URL.');
               linkSent = true;
@@ -206,6 +202,7 @@ export async function launchApkSim({
         },
         stop: () => teardownApkSim(root, false),
       });
+      await clearDeviceIdleShutdown(root, 'android');
     },
     { ...wait, root, out },
   );

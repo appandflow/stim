@@ -608,7 +608,7 @@ export function createActivityReaderAsync(
         : Promise.resolve(options.hostProcesses);
     hostValue = await host;
     options.signal?.throwIfAborted();
-    if (target.platform === 'android') {
+    if (target.platform === 'android' && !target.id.startsWith('apksim:')) {
       let pending = android.get(target.id);
       if (!pending) {
         pending = runOperationFileQuiet(
@@ -738,7 +738,7 @@ export function createActivityReader({
       } else if (tool) evidence.drivers.push({ basis: 'driver-process', tool, pid: row.pid, since: row.startedAt });
     }
 
-    if (target.platform === 'android') {
+    if (target.platform === 'android' && !target.id.startsWith('apksim:')) {
       const output = tables.android(target.id);
       if (output === null) evidence.unknown.push('instrumentation');
       const claimed = agentDevice.some(
