@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runApkSimStartup } from '../apksim/runtime.ts';
@@ -63,15 +63,22 @@ test.skipIf(process.platform === 'win32')(
 test('a relaunch waits for a supervisor that takes over a second to exit after a failed am command', async ({
   onTestFinished,
 }) => {
-  const child = spawn(process.execPath, ['-e', "setTimeout(() => {}, 1200); console.log('ready')"], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const directory = mkdtempSync(join(tmpdir(), 'apk-'));
+  const exitFile = join(directory, 'exit.json');
+  const exit = { code: 1, signal: null, engineSignal: 11 };
+  const child = spawn(
+    process.execPath,
+    [
+      '-e',
+      "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], process.argv[2]), 1200); console.log('ready')",
+      exitFile,
+      JSON.stringify(exit),
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  );
   onTestFinished(() => {
     child.kill('SIGKILL');
-  });
-  let exit: { code: number; signal: null; engineSignal: number } | undefined;
-  child.once('exit', () => {
-    exit = { code: 1, signal: null, engineSignal: 11 };
+    rmSync(directory, { recursive: true, force: true });
   });
   await once(child.stdout, 'data');
   const pid = child.pid;
@@ -85,7 +92,10 @@ test('a relaunch waits for a supervisor that takes over a second to exit after a
       events.push('start');
       if (events.length === 1) throw new Error('am start failed');
     },
-    read: () => ({ supervisor: { pid, processToken: id.token }, exit }),
+    read: () => ({
+      supervisor: { pid, processToken: id.token },
+      exit: existsSync(exitFile) ? JSON.parse(readFileSync(exitFile, 'utf8')) : undefined,
+    }),
     stop: async () => {
       events.push('stop');
       return false;
