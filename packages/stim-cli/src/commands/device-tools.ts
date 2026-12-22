@@ -1,7 +1,7 @@
 import { apkSimControl, recordedApkSim } from '../apksim/control.ts';
 import { apkSimRemedy } from '../apksim/runtime.ts';
 import chalk from 'chalk';
-import { CliUsageError, defineOp, type Op } from '../cli/define-op.ts';
+import { defineOp, type Op } from '../cli/define-op.ts';
 import { hostedNativeRecords, type ApkSimRecord } from '@stim-cli/core/state';
 import { getExecutor, type ExecOptions } from '../exec.ts';
 import { androidToolCwd, androidToolPath, resolveOwnedAvdSerialAsync } from '../devices/android.ts';
@@ -698,18 +698,13 @@ export function deviceToolOps(deps: Partial<ToolDeps> = {}): Op[] {
         payload: {
           flags: '--payload <json>',
           description: 'the APNs payload: a JSON object with an "aps" key, at most 4096 bytes',
+          mandatory: true,
         },
         slot: { flags: '--slot <name>', description: 'Use this workspace device slot', parse: parseDeviceSlotOption },
         json: { flags: '--json', description: 'print the result as JSON on stdout' },
       },
-      run: async ({ args: [platform], options: opts }) => {
-        if (
-          opts.payload === undefined &&
-          !(platform === 'android' && isApkSimLaunch(opts, { ...DEFAULT_DEPS, ...deps }))
-        )
-          throw new CliUsageError("error: required option '--payload <json>' not specified");
-        finish(await runDeviceTool(parsePushRequest(platform, opts), opts, deps));
-      },
+      run: async ({ args: [platform], options: opts }) =>
+        finish(await runDeviceTool(parsePushRequest(platform, opts), opts, deps)),
     }),
     defineOp({
       name: 'network',
