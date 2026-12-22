@@ -1,3 +1,4 @@
+import { apkSimState } from '../apksim/state.ts';
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { deviceSlotPlatforms, projectDeviceSlots } from '../devices/device-slots.ts';
@@ -196,6 +197,12 @@ function liveOwnedDeviceKeys({
   }
   const livePorts = new Set(adbEmulators.map((e) => e.consolePort));
   for (const proj of Object.values(config?.projects || {})) {
+    if (
+      proj.apksim &&
+      !exclude.some((device) => device.platform === 'android' && device.key === 'apksim:' + proj.apksim?.name) &&
+      ['running', 'unverified', 'orphaned'].includes(apkSimState(proj.apksim))
+    )
+      keys.add(deviceKey('android', 'apksim:' + proj.apksim.name));
     for (const { platforms } of projectDeviceSlots(proj)) {
       const android = platforms.android;
       if (
@@ -660,6 +667,8 @@ function slotHolders(inventory: DeviceInventory, keys: Set<string>): StatusDevic
   const labels = workspaceLabels(projects.map(([root, project]) => ({ root, label: project.label })));
   for (const [root, project] of projects) {
     const label = labels.get(root) ?? basename(root);
+    if (project.apksim)
+      owners.set(deviceKey('android', 'apksim:' + project.apksim.name), { label, workspace: root, slot: 'default' });
     for (const { slot, platforms } of projectDeviceSlots(project)) {
       if (platforms.ios?.deviceUdid)
         owners.set(deviceKey('ios', platforms.ios.deviceUdid), { label, workspace: root, slot });

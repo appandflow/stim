@@ -59,6 +59,12 @@ Stim needs no project initialization. Runtime state stays under `~/.stim` by
 default. [Getting started](https://stim.appandflow.com/docs/getting-started)
 covers terms, parallel worktrees, and what to do when a run fails.
 
+On Apple Silicon Macs, `stim settings set android.runtime apksim --scope workspace`
+opts into [experimental APKSim](https://stim.appandflow.com/docs/owned-devices#experimental-android-apksim).
+It requires Android CLI 1.1.17205650+. For agent control use the default
+`emulator`. APKSim runs one process per app on API 37 without Google Play
+Services or Desktop and phone frames.
+
 ## Documentation
 
 Read the [Stim documentation](https://stim.appandflow.com/) for the

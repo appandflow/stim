@@ -1,3 +1,5 @@
+import { stopOwnedProcess } from '../engine/spawn-owned.ts';
+import { apkSimSocket, assertOwnedApkSim } from '../apksim/state.ts';
 import type { StimContext } from '@stim-cli/core';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from '../engine/spawn-claims.ts';
 import { rm } from 'node:fs/promises';
@@ -17,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, lstatSync, realpathSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { getConfigDir, getProject, loadConfig, withConfigLockAsync } from '../workspace/config.ts';
+import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { pidExists, signalProcessTreeAsync } from '../metro.ts';
 import { releaseBrowserPort } from '../named-ports.ts';
@@ -1057,4 +1059,40 @@ export async function teardownBrowserHeld(
     signal?.throwIfAborted();
     return { status: 'failed', reason: String((error as Error)?.message || error) };
   }
+}
+
+export async function teardownApkSim(root: string, remove: boolean): Promise<void> {
+  const instance = getProject(root)?.apksim;
+  if (!instance) return;
+  assertOwnedApkSim(instance);
+  const { name, directory, engine, supervisor } = instance;
+  if (engine && inspectProcessIdentity(engine) === 'same') {
+    const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', apkSimSocket(name)], {
+      timeoutMs: 5000,
+    });
+    if (Number(pid) === engine.pid && inspectProcessIdentity(engine) === 'same') {
+      assertOwnedApkSim(instance);
+      await getExecutor().runFileQuietAsync('android', ['--no-metrics', 'apksim', '--', 'ctl', name, 'quit'], {
+        timeoutMs: 5000,
+        env: { ANDROID_CLI_APKSIM: '1' },
+      });
+    }
+  }
+  if (supervisor) {
+    await waitForProcessExit(supervisor, 5000);
+    if (!(await stopOwnedProcess(supervisor)))
+      throw new Error('Cannot confirm APKSim supervisor and children stopped. Retry stim stop.');
+  }
+  if ((engine && !(await waitForProcessExit(engine, 5000))) || existsSync(apkSimSocket(name)))
+    throw new Error('Could not confirm APKSim stopped. Inspect ' + directory + ' and retry stim stop.');
+  assertOwnedApkSim(instance);
+  if (remove) {
+    await rm(directory, { recursive: true });
+    await forgetCreatedDeviceAsync('apksim', directory);
+  }
+  await withConfigLockAsync(() =>
+    upsertProject(root, {
+      apksim: remove ? undefined : { ...instance, engine: undefined, supervisor: undefined, exit: undefined },
+    }),
+  );
 }

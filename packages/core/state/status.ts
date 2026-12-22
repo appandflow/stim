@@ -831,6 +831,13 @@ export interface EnvironmentState {
   macos?: MacosAppState | null;
   windows?: WindowsAppState | null;
   linux?: LinuxAppState | null;
+  apksim?: {
+    serial: string;
+    appId: string;
+    state: 'running' | 'stopped' | 'unverified' | 'exited' | 'crashed' | 'orphaned';
+    exitCode?: number | null;
+    signal?: string | null;
+  };
   supervisor?: { pid: number | null; mode: string | null; startedAt: string | null; healthy: boolean } | null;
   logs?: { dir: string; errorsSinceMarker: number } | null;
   /** `installed` is whether the agent-device executable is on the PATH of the process that ran status. */

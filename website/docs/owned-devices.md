@@ -28,6 +28,35 @@ With Stim Desktop installed, devices open in its viewer. To use the platform's
 own window instead, set `iosSimulatorApp` to `xcode` or `androidEmulatorApp` to
 `emulator`.
 
+## Experimental Android APKSim
+
+On Apple Silicon macOS, put
+Google's Android CLI 1.1.17205650 or later on PATH. Initialize APKSim yourself
+and review any terms before running Stim. Stim uses the regular local arm64
+APK build and cache. Set the existing machine preference
+`androidEmulatorApp` to `emulator` for a standalone window. With
+`stim-desktop`, APKSim runs headless.
+
+<StimTabs
+code={`stim settings set android.runtime apksim --scope workspace
+stim android
+stim logs --source device
+stim stop
+stim settings unset android.runtime --scope workspace`}
+/>
+
+Each workspace has one instance in the default slot. It counts against
+`concurrency.maxDevices`. Stop keeps app data. Removing the workspace
+reclaims the sandbox. Running `stim android` again replaces the app. Stim
+captures stdout, stderr and the exit code. agent-device cannot attach to
+an instance Stim launched. Use `stim logs` for inspection or switch back
+to `emulator` for agent control.
+
+This preview supports API 37 and one process per app. It lacks Google Play
+Services, Desktop and phone frames, sharing, remote builds, hosted devices
+and physical devices. The undocumented control protocol can change with
+Android CLI updates. Choose `emulator` (the default) for ordinary AVD support.
+
 ## Several devices in one workspace
 
 A slot is a named device in the same workspace. Slots share one Metro server

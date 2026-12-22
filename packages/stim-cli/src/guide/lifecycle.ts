@@ -2907,6 +2907,28 @@ THE OPTION SURFACE
   Worktree add and warm, including the warm lock line: stim guide lifecycle
   worktrees.
 
+EXPERIMENTAL ANDROID APKSIM
+  Initialize Google's Android CLI 1.1.17205650+ with APKSim on Apple
+  Silicon macOS. Put android on PATH. Stim does not install the CLI or
+  accept terms. The default runtime is emulator.
+
+    stim settings set android.runtime apksim --scope workspace
+    stim android
+    stim logs --source device
+    stim stop
+    stim settings unset android.runtime --scope workspace
+
+  Stim runs the local arm64 APK in the default slot. androidEmulatorApp
+  emulator shows the APKSim window. stim-desktop runs it headless because
+  there are no Desktop or phone frames. A rerun replaces the app. Stop
+  keeps app data. Worktree removal and gc reclaim the sandbox. A running
+  instance counts toward concurrency.maxDevices.
+
+  API 37 only, one process per app, no Google Play Services, physical
+  devices, remote builds, hosting, sharing or pooling. The undocumented
+  protocol can change with Android CLI updates. agent-device cannot attach
+  to an already running instance. Use the emulator for agent control.
+
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators
   or physical devices in the same workspace. A name is a reusable identity, not a

@@ -36,6 +36,7 @@ import {
 import {
   DEFAULT_METRO_PORT,
   androidDevClientUrl,
+  devClientUrl,
   androidAppProcess,
   installAndroidApp,
   launchAndroidApp,
@@ -86,7 +87,18 @@ import { type RunLease, DEBUG_VERIFY_STEP_MS, lostLine, lostRefusal } from '../.
 import type { LoadProjectProviderResult } from '../../engine/remote-cache.ts';
 import { type ReportAndroidResultArgs, finishAndroidUpload, reportAndroidResult, persistLastBuild } from './result.ts';
 import { workspaceLinks } from '../../devices/stim-desktop.ts';
-import { loadConfig, saveConfig, setDevice, withConfigLockAsync, upsertProject } from '../../workspace/config.ts';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { DeviceSlotWaitPolicy } from '../../engine/device-capacity.ts';
+import { launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
+import { apkSimState } from '../../apksim/state.ts';
+import {
+  getProject,
+  loadConfig,
+  saveConfig,
+  setDevice,
+  withConfigLockAsync,
+  upsertProject,
+} from '../../workspace/config.ts';
 import { providerUploadOutcome } from '../../cache/build-cache.ts';
 import { settleFingerprintCheck, type FingerprintCheck } from '../../fingerprint/operation.ts';
 import {
@@ -270,6 +282,12 @@ async function reportAnrKill({
   return true;
 }
 
+function apkSimAlive(root: string) {
+  const instance = getProject(root)?.apksim;
+  const state = instance && apkSimState(instance);
+  return state === 'unverified' ? null : state === 'running';
+}
+
 async function verifyAndroidProcessRun({
   operation,
   root,
@@ -285,6 +303,12 @@ async function verifyAndroidProcessRun({
   embeddedJavaScript,
   physical,
 }: VerifyAndroidRunArgs & { embeddedJavaScript: boolean }): Promise<RuntimeReadiness> {
+  if (serial.startsWith('apksim:')) {
+    await delay(1500, undefined, { signal: operation?.signal });
+    const alive = apkSimAlive(root);
+    phase('verify', alive ? 'APKSim engine alive after launch' : 'APKSim engine could not be confirmed alive.');
+    return { state: alive === null ? LAUNCH_UNVERIFIED : alive ? true : LAUNCH_FATAL };
+  }
   const readNativeCrashes = () =>
     remoteDevice
       ? []
@@ -386,7 +410,9 @@ export async function verifyAndroidMetroRun({
 }> {
   const runCommand = hostedRunCommand ?? nativeRunCommand('android', slot, { physical, deviceId: serial });
   let clockOffsetMs: number | undefined;
+  const apksim = serial.startsWith('apksim:');
   const readNativeCrashes = async () => {
+    if (apksim) return [];
     if (hostedLogs) return hostedLogs.readNativeCrashes();
     if (remoteDevice) return [];
     // One verification keeps one clock offset; a guest clock step during it is not re-measured.
@@ -442,14 +468,15 @@ export async function verifyAndroidMetroRun({
           mode: workspaceDevServerMode(root),
           readNativeCrashes,
           readDeviceRecords: hostedLogs?.readDeviceRecords,
-          ...(hostedLogs || remoteDevice ? {} : { deviceStreamId }),
+          ...(apksim || hostedLogs || remoteDevice ? {} : { deviceStreamId }),
           deviceLogsThrough: hostedLogs?.deviceLogsThrough,
-          processAlive: hostedLogs
-            ? hostedLogs.processAlive
-            : async () => {
-                const running = await androidAppProcess(serial, androidPackage);
-                return running.state === 'unknown' ? null : running.state === 'running';
-              },
+          processAlive:
+            hostedLogs?.processAlive ??
+            (async () => {
+              if (apksim) return apkSimAlive(root);
+              const running = await androidAppProcess(serial, androidPackage);
+              return running.state === 'unknown' ? null : running.state === 'running';
+            }),
         }),
       )
     : { verified: false, skipped: true };
@@ -471,6 +498,7 @@ export async function verifyAndroidMetroRun({
     const nativeFatal = verification.errors?.some((record) => record.event === 'native_crash');
     if (
       !nativeFatal &&
+      !apksim &&
       verification.processAlive === false &&
       (await reportAnrKill({
         operation,
@@ -507,7 +535,7 @@ export async function verifyAndroidMetroRun({
       phase(
         'remedy',
         chalk.yellow(
-          hostedRunCommand
+          hostedRunCommand || apksim
             ? `Fix the crash, then run \`${runCommand}\` again. Metro reload cannot recover it.`
             : `Fix the crash, then run \`${runCommand}\` again; it force-stops a crashed process that remains alive behind the system crash dialog. Metro reload cannot recover it.`,
         ),
@@ -588,22 +616,13 @@ export async function verifyAndroidMetroRun({
     return { state: LAUNCH_UNVERIFIED, warning: 'Re.Pack compile errors; inspect the error above' };
   }
 
-  if (verification?.record) {
-    phase('verify', chalk.yellow('UNVERIFIED: bundle delivered, but device log evidence is unavailable'));
-    const report = launchErrorReport(verification.errors ?? [], root);
-    if (report.summary) phase('launch', chalk.dim(report.summary));
-    for (const line of report.lines) phase('launch', chalk.yellow(line));
-    phase(
-      'remedy',
-      chalk.yellow('Run `stim status`; when it reports android-reverse-missing, run `stim reload android`.'),
-    );
-    return {
-      state: LAUNCH_UNVERIFIED,
-      warning: report.lines.length ? 'app errors detected; inspect the error above' : undefined,
-    };
-  }
+  if (verification?.record) return unverifiedDeviceLogs(verification, root, phase, apksim);
 
   phase('verify', chalk.yellow("UNVERIFIED: no bundle request reached this workspace's Metro"));
+  if (apksim) {
+    phase('', chalk.yellow('Check stim logs --source device and retry stim android.'));
+    return { state: LAUNCH_UNVERIFIED };
+  }
   for (const line of unverifiedLaunchLines({
     platform: PLATFORM,
     metroPort: metroPort ?? DEFAULT_METRO_PORT,
@@ -620,7 +639,32 @@ export async function verifyAndroidMetroRun({
   return { state: LAUNCH_UNVERIFIED };
 }
 
+function unverifiedDeviceLogs(
+  verification: VerifyLaunchResultLike,
+  root: string,
+  phase: VerifyAndroidRunArgs['phase'],
+  apksim: boolean,
+) {
+  phase('verify', chalk.yellow('UNVERIFIED: bundle delivered, but device log evidence is unavailable'));
+  const report = launchErrorReport(verification.errors ?? [], root);
+  if (report.summary) phase('launch', chalk.dim(report.summary));
+  for (const line of report.lines) phase('launch', chalk.yellow(line));
+  phase(
+    'remedy',
+    chalk.yellow(
+      apksim
+        ? 'Check stim logs --source device and retry stim android.'
+        : 'Run `stim status`; when it reports android-reverse-missing, run `stim reload android`.',
+    ),
+  );
+  return {
+    state: LAUNCH_UNVERIFIED,
+    warning: report.lines.length ? 'app errors detected; inspect the error above' : undefined,
+  };
+}
+
 interface FinishAndroidRunArgs {
+  apkSimWait?: DeviceSlotWaitPolicy;
   operation?: StimContext;
   runtime: AndroidRuntimePlan;
   runtimePreparation: MobileRuntimePreparation;
@@ -876,7 +920,12 @@ function launchedIdentity(
   };
 }
 
+function unsupportedApkSimRuntime(runtime: AndroidRuntimePlan) {
+  return runtime.devServer || Object.keys(runtime.launchExtras).length;
+}
+
 export async function finishAndroidRun({
+  apkSimWait,
   operation,
   runtime,
   runtimePreparation,
@@ -1001,9 +1050,11 @@ export async function finishAndroidRun({
   }
   phase(
     'device',
-    physical
-      ? `${device.deviceName || serial} (${serial}) connected, not owned by Stim`
-      : `${device.avdName || serial} (${serial}) ${device.adopted || device.adoptionPending ? 'adopted' : 'booted'} ${bootDuration()}`,
+    apkSimWait
+      ? 'experimental APKSim ' + serial
+      : physical
+        ? `${device.deviceName || serial} (${serial}) connected, not owned by Stim`
+        : `${device.avdName || serial} (${serial}) ${device.adopted || device.adoptionPending ? 'adopted' : 'booted'} ${bootDuration()}`,
   );
 
   async function verifyInstalledApp(packageName: string) {
@@ -1142,7 +1193,7 @@ export async function finishAndroidRun({
     return fail(LAUNCH_FAILED, androidPackageProblem, packageRemedy, { lastBuildStatus: true });
   }
 
-  const installation = await prepareInstall();
+  const installation = apkSimWait ? { installSkipped: false } : await prepareInstall();
   if ('ok' in installation) return installation;
   const { installSkipped } = installation;
 
@@ -1175,21 +1226,50 @@ export async function finishAndroidRun({
     physical,
     msg: `launching ${androidPackage} on ${serial}`,
   });
-  await notePhoneReverse({ root, slot, serial, metroPort, physical, remoteDevice, runtimeKind: runtime.kind }, out);
-  await applyRecordedReverses(
-    root,
-    { slot: slot ?? 'default', serial, physical, remote: Boolean(remoteDevice) },
-    (line) => out(phaseLine('reverse', chalk.yellow(line))),
-  );
-  const launched = await runtime.launch(runtimePreparation, {
-    serial,
-    androidPackage,
-    scheme,
-    physical,
-    remoteDevice,
-    launch,
-    launchRelease,
-  });
+  let launched: LaunchResultLike;
+  if (apkSimWait) {
+    if (!operation || !apkPath || unsupportedApkSimRuntime(runtime))
+      return fail(
+        LAUNCH_FAILED,
+        'APKSim needs a local APK without plugin launch extras or reverse ports.',
+        apkSimRemedy,
+      );
+    try {
+      await launchApkSim({
+        root,
+        name: serial.slice(7),
+        appId: androidPackage,
+        apk: apkPath,
+        port: metroPort,
+        scheme,
+        operation,
+        wait: apkSimWait,
+        out,
+      });
+    } catch (error) {
+      return fail(LAUNCH_FAILED, error instanceof Error ? error.message : String(error), apkSimRemedy);
+    }
+    launched = {
+      debugHttpHost: metroPort ? 'localhost:' + metroPort : null,
+      devClientUrl: scheme && metroPort ? devClientUrl(scheme, metroPort, '127.0.0.1') : undefined,
+    };
+  } else {
+    await notePhoneReverse({ root, slot, serial, metroPort, physical, remoteDevice, runtimeKind: runtime.kind }, out);
+    await applyRecordedReverses(
+      root,
+      { slot: slot ?? 'default', serial, physical, remote: Boolean(remoteDevice) },
+      (line) => out(phaseLine('reverse', chalk.yellow(line))),
+    );
+    launched = await runtime.launch(runtimePreparation, {
+      serial,
+      androidPackage,
+      scheme,
+      physical,
+      remoteDevice,
+      launch,
+      launchRelease,
+    });
+  }
   if (launched.failed) {
     await printNativeCrashReport(
       { root, slot, platform: 'android', deviceId: serial, appId: androidPackage, since: launchedAt },
@@ -1253,7 +1333,7 @@ export async function finishAndroidRun({
     }
   }
 
-  if (runtime.kind === 'metro')
+  if (!apkSimWait && runtime.kind === 'metro')
     reportMetroRoute({ launched, remote: Boolean(remoteDevice), metroPort, androidPackage, serial, phase, writer });
   if (launched.devClientNote) {
     phase('metro', chalk.yellow(launched.devClientNote));
@@ -1276,7 +1356,9 @@ export async function finishAndroidRun({
 
   const remoteRelease = Boolean(remoteDevice && release);
   let deviceStreamId: string | null = null;
-  if (remoteDevice) {
+  if (apkSimWait) {
+    phase('logs', 'capturing APKSim output in device.ndjson');
+  } else if (remoteDevice) {
     const previous = await stopPreviousDeviceLog(root, {
       slot,
       kill,
@@ -1390,7 +1472,7 @@ export async function finishAndroidRun({
     lease: physical ? leaseFacts : undefined,
     recordRun,
     devServer,
-    links: await workspaceLinks(root, { platform: 'android', slot }),
+    links: apkSimWait ? undefined : await workspaceLinks(root, { platform: 'android', slot }),
   });
   return { ok: true, facts, uploadsAbandoned: remoteWasAbandoned || uploadWasAbandoned };
 }

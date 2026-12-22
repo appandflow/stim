@@ -186,7 +186,7 @@ export async function planReactNativeAndroid(
     },
   );
   if (!planned.ok) return refuse(planned, planned.lines);
-  const { build, target, isExpo, cacheProviderConfig } = planned.plan;
+  const { build, target, isExpo, cacheProviderConfig, apksim } = planned.plan;
   const planTarget = {
     platform: PLATFORM,
     slot,
@@ -238,24 +238,25 @@ export async function planReactNativeAndroid(
     });
   }
   const replacement =
-    target.kind === 'emulator' || target.kind === 'hosted'
+    !apksim && (target.kind === 'emulator' || target.kind === 'hosted')
       ? imageReplacement(root, slot, opts.systemImage?.trim() || undefined, deps)
       : { replaces: false, refusal: null };
   if (target.kind === 'emulator' && replacement.refusal) return refuse(replacement.refusal);
   const abiKeyed = build.targetAbiOnly && !build.release;
   let localImageRead: Promise<EmulatorImage> | undefined;
   const localImage = () =>
-    (localImageRead ??= abiKeyed
-      ? emulatorImage(
-          root,
-          slot,
-          target.systemImage,
-          replacement.replaces,
-          androidImageInstallPolicy(settings),
-          deps,
-          operation.signal,
-        )
-      : Promise.resolve({ systemImage: null }));
+    (localImageRead ??=
+      !apksim && abiKeyed
+        ? emulatorImage(
+            root,
+            slot,
+            target.systemImage,
+            replacement.replaces,
+            androidImageInstallPolicy(settings),
+            deps,
+            operation.signal,
+          )
+        : Promise.resolve({ systemImage: null }));
   let image: EmulatorImage;
   let hostedAbi: string | null = null;
   let placement: string | undefined;
@@ -321,6 +322,7 @@ export async function planReactNativeAndroid(
   } else image = await localImage();
   if ('refusal' in image) return refuse(image.refusal);
   const { abi, runOptions, remoteRunOptions } = await androidBuildOptions({
+    apksim,
     release: build.release,
     physical: false,
     device: { systemImage: image.systemImage },

@@ -32,6 +32,7 @@ import {
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { publishPresence } from '../daemon/client.ts';
+import { resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
 import { deviceSlotKey } from '../devices/device-slots.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
@@ -415,6 +416,19 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   const root = await findCommandWorkspaceAsync(process.cwd(), repoRootAsync, (line) => console.error(line));
   if (!root) return refuseNoProject({ json });
 
+  if (
+    getProject(root)?.apksim?.engine ||
+    settingValueAt(resolveProjectSettings(root).settings, 'android.runtime') === 'apksim'
+  )
+    return refuse(
+      {
+        code: 'STIM_NO_DEVICE',
+        message: 'agent-device cannot attach to a running APKSim app yet.',
+        remedy:
+          'Use stim logs to inspect the app. For agent control, run stim stop, set android.runtime back to emulator and run stim android.',
+      },
+      json,
+    );
   const unselected = unselectedArgs(argv);
   if (unselected) {
     const local = resolveLocalAgentDevice();

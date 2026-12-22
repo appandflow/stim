@@ -173,6 +173,7 @@ import {
 import { lookupRecordedBuild, type RecordedBuildRequest } from '../engine/recorded-build.ts';
 import { logPostBuildFailure, persistLastBuild, persistThrownBuild } from './android/result.ts';
 import { settleArtifactCleanup, unresolvedCleanup } from '../engine/acquire-artifact.ts';
+import { apkSimName, apkSimRemedy } from '../apksim/runtime.ts';
 import { finishAndroidRun, androidProcessRuntime, type AndroidRuntimePlan } from './android/launch.ts';
 import { androidDeviceSelectorRefusal, resolveAndroidRunPlan } from './android/plan.ts';
 import { planAndroid } from './android/next-build.ts';
@@ -700,6 +701,20 @@ function resolveRunAndroidOptions(
   };
 }
 
+const runPlanRefusal = (message: string, remedy: string) => ({
+  ok: false as const,
+  code: 'STIM_BAD_ARG',
+  message,
+  remedy,
+  lines: [],
+});
+
+function androidTargetOffloadRefusal(apksim: boolean | undefined, physical: boolean, remote: boolean) {
+  if (apksim) return 'APKSim requires a local build';
+  if (physical) return 'device builds build here';
+  return remote ? 'remote device builds build here' : null;
+}
+
 function runtimeRelease(installedApp: InstalledLaunch | undefined, buildRelease: boolean): boolean {
   return installedApp?.kind === 'embedded-js' || buildRelease;
 }
@@ -1032,8 +1047,8 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     const { code, message, remedy } = placement.failure;
     return fail(code, message, remedy, { setup: true });
   }
-  function planRun() {
-    return resolveAndroidRunPlan(
+  async function planRun() {
+    const result = await resolveAndroidRunPlan(
       {
         settings,
         settingsContext,
@@ -1064,22 +1079,28 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         warn: (label, message) => out(phaseLine(label, chalk.yellow(message))),
       },
     );
+    if (!result.ok) return result;
+    const { plan } = result;
+    if (!integration.targets.includes(plan.target.kind))
+      return runPlanRefusal(
+        `This project integration does not support the ${plan.target.kind} Android target.`,
+        'Use a local Android emulator for this integration.',
+      );
+    if (easProfile !== undefined && !integration.eas)
+      return runPlanRefusal(
+        'This project integration does not support EAS builds.',
+        'Use its local Android build recipe.',
+      );
+    if (plan.apksim) {
+      if (installedApp || cleanAppState)
+        return runPlanRefusal('APKSim requires a normal Android install with persistent app data.', apkSimRemedy);
+      record.buildMachine = 'local';
+    }
+    return result;
   }
   const planned = await planRun();
   if (!planned.ok) return fail(planned.code, planned.message, planned.remedy, { lines: planned.lines });
   const { plan } = planned;
-  if (!integration.targets.includes(plan.target.kind))
-    return fail(
-      'STIM_BAD_ARG',
-      `This project integration does not support the ${plan.target.kind} Android target.`,
-      'Use a local Android emulator for this integration.',
-    );
-  if (easProfile !== undefined && !integration.eas)
-    return fail(
-      'STIM_BAD_ARG',
-      'This project integration does not support EAS builds.',
-      'Use its local Android build recipe.',
-    );
   const deviceSlotWait = {
     automatic: plan.target.kind === 'hosted' && plan.target.machine === 'auto',
     signal: runCancellationSignal(context),
@@ -1102,7 +1123,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   const runtimeKind = installedApp?.kind ?? integration.runtimeKind(buildPlan);
   const appMode = runtimeKind === 'process' ? 'process' : runtimeKind === 'metro' ? 'development' : 'release';
   record.configuration = variant ?? 'debug';
-  const allowEasFallback = () => !installedApp && integration.eas && remoteEasFallbackSetting(settings);
+  const allowEasFallback = () => !plan.apksim && !installedApp && integration.eas && remoteEasFallbackSetting(settings);
   const localSelectors = (target: { systemImage: string | null; deviceProfile: string | null }) =>
     androidDeviceSelectorRefusal(
       {
@@ -1179,7 +1200,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   const localRefusal = await localRunRefusal(
     budget.refusal,
     target,
-    () => Boolean(expectedDevice) || slotKeepsAvd(root, slot),
+    () => Boolean(plan.apksim || expectedDevice) || slotKeepsAvd(root, slot),
     () =>
       (options.ensureImage ?? ensureSystemImage)({
         requested: target.kind === 'emulator' ? target.systemImage : null,
@@ -1352,7 +1373,11 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   let bootPromise!: Promise<AndroidBootLike>;
   let startRemoteBoot: (() => Promise<AndroidBootLike>) | null = null;
 
-  if (hostedTarget) {
+  if (plan.apksim) {
+    const name = apkSimName(root);
+    device = { owned: true, deviceName: name, serial: 'apksim:' + name };
+    bootPromise = Promise.resolve({ ok: true, serial: device.serial });
+  } else if (hostedTarget) {
     device = {
       owned: false,
       systemImage: hostedTarget.choice.systemImage,
@@ -1519,6 +1544,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               settings,
               buildPlan,
               target: await androidBuildOptions({
+                apksim: plan.apksim,
                 release,
                 physical,
                 device,
@@ -1532,26 +1558,24 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               step: progress.step,
               estimates,
             }),
-            targetOffloadRefusal: physical
-              ? 'device builds build here'
-              : remoteDevice
-                ? 'remote device builds build here'
-                : null,
+            targetOffloadRefusal: androidTargetOffloadRefusal(plan.apksim, physical, Boolean(remoteDevice)),
             buildPlan,
             cacheProviderConfig,
             requestedBuildCache,
             easBuild: eas,
-            easFallbackProfile: easBuildFallbackProfile({
-              profile: remoteEasBuildFallbackSetting(settings),
-              buildMachine: record.buildMachine ?? 'auto',
-              easProfile,
-              eas: integration.eas,
-              isExpo,
-              release,
-              physical,
-              selectors: [variant],
-              buildCache: requestedBuildCache,
-            }),
+            easFallbackProfile: plan.apksim
+              ? null
+              : easBuildFallbackProfile({
+                  profile: remoteEasBuildFallbackSetting(settings),
+                  buildMachine: record.buildMachine ?? 'auto',
+                  easProfile,
+                  eas: integration.eas,
+                  isExpo,
+                  release,
+                  physical,
+                  selectors: [variant],
+                  buildCache: requestedBuildCache,
+                }),
             androidPackage,
             record,
             maxBuilds: limits.maxBuilds,
@@ -1736,6 +1760,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
 
     try {
       return await finishAndroidRun({
+        apkSimWait: plan.apksim ? deviceSlotWait : undefined,
         operation: context,
         runtime,
         runtimePreparation,

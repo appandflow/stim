@@ -12,6 +12,7 @@ import {
 } from '@stim-cli/core/state';
 import { macosRuntimeClaim } from '../macos/state.ts';
 import { windowsRuntimeClaim } from '../windows/state.ts';
+import { apkSimState } from '../apksim/state.ts';
 import { linuxRuntimeClaim } from '../linux/state.ts';
 import { bundleInstancePids, bundleInstancePidsAsync } from '../macos/instances.ts';
 import { existsSync, lstatSync, rmdirSync } from 'node:fs';
@@ -88,6 +89,9 @@ function desktopAppInUseReasons(
     reasons.push('its Windows app or build is running');
   else if (windows?.state === 'unverified' || (!windows && readWorkspaceState(root)?.windows !== undefined))
     reasons.push('its Windows process owner cannot be verified');
+  const sim = getProject(root)?.apksim;
+  if (sim && ['running', 'unverified', 'orphaned'].includes(apkSimState(sim)))
+    reasons.push('its APKSim engine may still be running');
   const linux = linuxAppState(readLinuxRecord(root));
   if (linux?.state === 'running' || linux?.state === 'orphaned' || linux?.build.state === 'running')
     reasons.push('its Linux app or build is running');

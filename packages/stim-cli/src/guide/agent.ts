@@ -304,6 +304,10 @@ host admits. Follow the placement reason and the reported device.
 
 DRIVING THE DEVICE
 
+Experimental android.runtime apksim runs under Stim. agent-device cannot
+attach to that running instance. Use stim logs, or stop the app and set
+android.runtime back to emulator for agent control.
+
 Use the UI command Stim prints after launch: stim agent-device (never
 agent-device directly), or stim argent (never argent run directly) per WITH
 ARGENT below. For other commands,

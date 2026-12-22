@@ -139,6 +139,20 @@ test('refuses boot and a foreign device with one JSON payload, without running a
   expect(existsSync(join(workspaceAgentDeviceDir(app), 'sessions'))).toBe(false);
 });
 
+test('APKSim refuses open and close before calling agent-device', () => {
+  writeFileSync(join(app, '.stim.json'), JSON.stringify({ android: { runtime: 'apksim' } }));
+  for (const command of ['open', 'close']) {
+    const result = run([command, 'dev.fixture', '--json']);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      code: 'STIM_NO_DEVICE',
+      message: expect.stringContaining('cannot attach'),
+      remedy: expect.stringMatching(/stim logs.*emulator/),
+    });
+    expect(result.stderr).not.toContain('agent-device stderr');
+  }
+});
+
 test('agent-device --help needs no workspace', () => {
   const result = run(['--help'], home);
   expect(result.status).toBe(3);

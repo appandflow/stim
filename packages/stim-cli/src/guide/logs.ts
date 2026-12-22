@@ -622,7 +622,10 @@ WHAT WRITES WHAT
                        there.
   device.ndjson        the device-log collector uses \`simctl log stream\`
                        predicated on the app, or \`adb logcat\` filtered to
-                       the app's pid. Local iOS simulator capture starts
+                       the app's pid. Experimental APKSim captures
+                       stdout and stderr through the supervisor, including
+                       the exit code or signal after both streams close.
+                       Local iOS simulator capture starts
                        before launch; Android attaches once the pid is known
                        and reads buffered logcat records. This
                        is where a native crash that never reached JS shows up

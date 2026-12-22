@@ -40,7 +40,19 @@ export interface PlatformRecords {
   [platform: string]: DeviceRecord | undefined;
 }
 
+export interface ApkSimRecord {
+  owned: true;
+  name: string;
+  directory: string;
+  inode: number;
+  appId: string;
+  engine?: { pid: number; processToken: string };
+  supervisor?: { pid: number; processToken: string };
+  exit?: { code: number | null; signal: string | null };
+}
+
 export interface ProjectRecord {
+  apksim?: ApkSimRecord;
   ports?: Record<string, number>;
   metroPort?: number | null;
   platforms?: PlatformRecords;

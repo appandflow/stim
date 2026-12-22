@@ -81,7 +81,7 @@ import {
 } from '../workspace/workspace-state.ts';
 import { verifyCollectorOwnership } from '../stimd/logs/ownership.ts';
 import { sameCollectorRecord } from '../stimd/logs/state.ts';
-import { teardownOwnedBrowser, teardownOwnedIosSim, teardownOwnedAvd } from '../devices/teardown.ts';
+import { teardownApkSim, teardownOwnedBrowser, teardownOwnedIosSim, teardownOwnedAvd } from '../devices/teardown.ts';
 import { readBootedParkDeadline } from '../devices/booted-park.ts';
 import { clearDeferredShutdown } from '../devices/deferred-shutdown.ts';
 import {
@@ -581,6 +581,26 @@ async function stopWorkspaceLinux(
   }
 }
 
+async function stopWorkspaceApkSim(
+  root: string,
+  proj: ProjectRecord | null | undefined,
+  hostedSlot: string | undefined,
+  report: (line: string) => void,
+) {
+  if (proj?.apksim && (!hostedSlot || hostedSlot === 'default')) {
+    try {
+      await teardownApkSim(root, false);
+      report(phaseLine('device', 'APKSim stopped'));
+      return { status: 'shut-down', label: 'APKSim ' + proj.apksim.name };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      report(phaseLine('device', reason));
+      return { status: 'failed', reason };
+    }
+  }
+  return undefined;
+}
+
 async function stopWorkspace({
   root,
   operation,
@@ -891,6 +911,8 @@ async function stopWorkspace({
 
   outcomes.device.web = await closeBrowser(root, teardownBrowser, report);
   if (outcomes.device.web && outcomes.device.web.status !== 'shut-down') ok = false;
+  outcomes.device.apksim = await stopWorkspaceApkSim(root, proj, hostedSlot, report);
+  if (outcomes.device.apksim?.status === 'failed') ok = false;
   outcomes.macos = await stopWorkspaceMacos(
     root,
     (reason) => {

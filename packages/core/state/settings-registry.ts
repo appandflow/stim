@@ -418,6 +418,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: PROJECT,
     description: "Address a phone uses to reach this workspace's Metro",
   },
+  {
+    key: 'android.runtime',
+    type: { kind: 'choice', choices: ['emulator', 'apksim'] },
+    scopes: PROJECT,
+    default: 'emulator',
+    description: 'Android runtime for local launches (apksim is experimental on Apple Silicon Macs)',
+  },
   { key: 'android.systemImage', type: STRING, scopes: EVERY, description: 'SDK system image for owned AVDs' },
   {
     key: 'android.installImages',
