@@ -1,3 +1,4 @@
+import { apkSimState } from './apksim/state.ts';
 import { readAppleServicesStatus } from './apple-services.ts';
 import type { readHostedAndroidStatus } from './device-host/hosted-android-status.ts';
 import { pendingItemTrash } from './workspace/item-trash.ts';
@@ -401,6 +402,23 @@ async function readLinuxAppState(path: string): Promise<ReturnType<typeof linuxA
   return linuxAppState(linuxRecord);
 }
 
+function applyApkSimStatus(state: EnvironmentState, proj: ProjectRecord) {
+  if (proj.apksim) {
+    const runtime = apkSimState(proj.apksim);
+    state.apksim = {
+      serial: 'apksim:' + proj.apksim.name,
+      appId: proj.apksim.appId,
+      state: runtime,
+      exitCode: proj.apksim.exit?.code,
+      signal: proj.apksim.exit?.signal,
+    };
+    state.live ||= ['running', 'unverified', 'orphaned'].includes(runtime);
+    if (runtime === 'crashed') state.warnings.push('APKSim crashed. See stim logs --source device.');
+    if (runtime === 'orphaned' || runtime === 'unverified')
+      state.warnings.push('APKSim supervision was interrupted. Run stim stop before retrying.');
+  }
+}
+
 async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: string): Promise<StatusSnapshot> {
   const cfg = loadConfig();
   const projects = Object.entries(cfg?.projects || {});
@@ -548,6 +566,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
     );
     const state = states[states.length - 1];
     if (state) {
+      applyApkSimStatus(state, proj);
       applyCheckout(state, checkouts.get(path), verifiedCheckouts);
       const settingsContext = {
         projectPath: path,

@@ -1,6 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { captureProcessIdentity } from '../process-identity.ts';
 import { readStatsReport } from '@stim-cli/core/state';
 import { workspaceId } from '@stim-cli/core';
 import {
@@ -70,6 +71,30 @@ test('local device counts split by platform and sum to the total, with a booting
     ios: 2,
     android: 0,
   });
+});
+
+test('a live APKSim engine occupies one Android slot across boot and releases it after stop', () => {
+  const identity = captureProcessIdentity(process.pid);
+  if (!identity.ok) throw new Error(identity.reason);
+  const instance = { owned: true as const, name: 'stim-abcdef123456', directory: root, inode: 1, appId: 'dev.test' };
+  const config = makeConfig({
+    projects: {
+      [root]: {
+        apksim: {
+          ...instance,
+          supervisor: { pid: process.pid, processToken: identity.token },
+          engine: { pid: process.pid, processToken: identity.token },
+        },
+      },
+    },
+  });
+  const inventory = { ...empty, config };
+  const marker = { platform: 'android', key: 'apksim:' + instance.name };
+  expect(countLiveOwnedDevicesByPlatform({ ...inventory, booting: [marker] })).toEqual({ ios: 0, android: 1 });
+  expect(countLiveOwnedDevices(inventory)).toBe(1);
+  expect(countLiveOwnedDevicesByPlatform(inventory, { exclude: [marker] })).toEqual({ ios: 0, android: 0 });
+  config.projects[root] = { apksim: instance };
+  expect(countLiveOwnedDevices(inventory)).toBe(0);
 });
 
 test('a boot that rekeys to the device it created counts that device once', async () => {

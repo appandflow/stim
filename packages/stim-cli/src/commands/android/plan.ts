@@ -1,3 +1,4 @@
+import { apkSimPreflight, apkSimRemedy } from '../../apksim/runtime.ts';
 import { productFlavorRefusal, readProductFlavors } from '../../integrations/react-native-build.ts';
 import { lookupRecordedBuild, type RecordedBuildRequest } from '../../engine/recorded-build.ts';
 import type { CacheProviderConfig } from '@stim-cli/cache';
@@ -41,6 +42,7 @@ import {
   parseAndroidRemote,
   resolveCacheProviderConfig,
   SETTING_SHAPE_REMEDY,
+  settingValueAt,
   settingFile,
   settingOriginScope,
   settingShapeErrors,
@@ -130,6 +132,7 @@ export interface AndroidBuildPlan {
 }
 
 export interface AndroidRunPlan extends AndroidBuildPlan {
+  readonly apksim?: boolean;
   readonly target: AndroidTargetPlan;
   /** An explicit `--wait` in milliseconds, 0 for `--no-wait`; absent, the queue's liveness ceiling applies. */
   readonly deviceSlotWaitMs: number | undefined;
@@ -447,7 +450,27 @@ export async function resolveAndroidRunPlan(
         : remoteAndroidSetting(settings);
   const machine = remoteTarget?.kind === 'machine' ? remoteTarget.machine : null;
   const remoteBackend = !physical && remoteTarget?.kind === 'backend' ? remoteTarget.backend : null;
-  if (!machine && !expectedDevice) {
+  const apksim = settingValueAt(settings, 'android.runtime') === 'apksim';
+  if (apksim) {
+    if (
+      physical ||
+      remoteTarget ||
+      expectedDevice ||
+      systemImageFlag ||
+      deviceProfileFlag ||
+      slot !== 'default' ||
+      easProfile ||
+      (buildMachine && !['auto', 'local'].includes(buildMachine))
+    )
+      return fail(
+        'STIM_BAD_ARG',
+        'Experimental APKSim only supports a local build and the default local slot without device or AVD selectors.',
+        apkSimRemedy,
+      );
+    const reason = apkSimPreflight();
+    if (reason) return fail('STIM_BAD_ARG', reason, apkSimRemedy);
+  }
+  if (!apksim && !machine && !expectedDevice) {
     const refusal = await androidDeviceSelectorRefusal(
       {
         settingsContext,
@@ -487,6 +510,7 @@ export async function resolveAndroidRunPlan(
     ok: true,
     plan: {
       ...plannedBuild.plan,
+      ...(apksim ? { apksim } : {}),
       target,
       deviceSlotWaitMs: noWait ? 0 : waitFlag === undefined && !physical ? undefined : waitSeconds * 1000,
       isExpo,

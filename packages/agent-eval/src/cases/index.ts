@@ -1,3 +1,4 @@
+import { apkSim } from './apksim.ts';
 import type { EvalCase } from '../types.ts';
 import { androidFirstLaunch } from './android-first-launch.ts';
 import { cacheMiss } from './cache-miss.ts';
@@ -32,6 +33,7 @@ export const CASES: EvalCase[] = [
   runtimeError,
   deviceSigning,
   ownDevice,
+  apkSim,
   webDrive,
   verifyAndStop,
   removeWorktree,

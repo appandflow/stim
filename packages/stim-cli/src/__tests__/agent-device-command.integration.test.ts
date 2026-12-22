@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { deviceLeasePath } from '../engine/device-lease.ts';
 import { workspaceId, workspaceStateDir } from '@stim-cli/core';
 import { captureProcessIdentity, captureProcessToken } from '@stim-cli/core/process-identity';
 import {
@@ -139,6 +140,46 @@ test('refuses boot and a foreign device with one JSON payload, without running a
   expect(existsSync(join(workspaceAgentDeviceDir(app), 'sessions'))).toBe(false);
 });
 
+function addApkSim() {
+  writeFileSync(join(app, '.stim.json'), JSON.stringify({ android: { runtime: 'apksim' } }));
+  const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+  config.projects[app].apksim = { name: 'stim-012345abcdef', owned: true, appId: 'dev.fixture' };
+  writeFileSync(join(home, 'config.json'), JSON.stringify(config));
+}
+
+test('APKSim refuses open and close before calling agent-device', () => {
+  addApkSim();
+  const setup = run(['web', 'setup', '--json']);
+  expect(setup.stdout + setup.stderr).not.toContain('cannot attach');
+  expect(run(['snapshot', '--platform', 'ios']).status).toBe(0);
+  for (const command of ['open', 'close']) {
+    const result = run([command, 'dev.fixture', '--platform', 'android', '--json']);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      code: 'STIM_NO_DEVICE',
+      message: expect.stringContaining('cannot attach'),
+      remedy: expect.stringMatching(/stim logs.*emulator/),
+    });
+    expect(result.stderr).not.toContain('agent-device stderr');
+  }
+  rmSync(join(app, '.stim.json'));
+  expect(run(['snapshot']).status).toBe(0);
+});
+
+test('a leased Android phone stays selectable with APKSim in the default slot', () => {
+  addApkSim();
+  const lease = { id: 'PHONE', token: 'fixture' };
+  mkdirSync(join(home, 'device-locks'), { recursive: true });
+  writeFileSync(
+    deviceLeasePath('android', lease.id),
+    JSON.stringify({ ...lease, version: 1, platform: 'android', holder: app, expiresAt: '2099-01-01T00:00:00.000Z' }),
+  );
+  mkdirSync(workspaceStateDir(app), { recursive: true });
+  writeFileSync(join(workspaceStateDir(app), 'state.json'), JSON.stringify({ deviceLeases: { android: lease } }));
+  const result = run(['snapshot', '--platform', 'android', '--serial', 'PHONE']);
+  expect(result.status).toBe(0);
+});
+
 test('agent-device --help needs no workspace', () => {
   const result = run(['--help'], home);
   expect(result.status).toBe(3);
@@ -174,6 +215,7 @@ test.skipIf(process.platform === 'win32')(
       }),
     );
 
+    addApkSim();
     const openRes = run(['--platform', 'macos', 'open']);
     expect(openRes.status).toBe(0);
     expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
@@ -339,6 +381,7 @@ test.skipIf(process.platform === 'win32')(
       return JSON.parse(stdout);
     };
     const dir = workspaceAgentDeviceWebDir(app);
+    addApkSim();
     const page = ['click', '@e4', '--platform', 'web', '--json'];
     expect(await runAsync(page)).toMatchObject({ code: 'STIM_NO_DEVICE' });
     mkdirSync(join(dir, 'tools', 'agent-browser', '0.39.0'), { recursive: true });

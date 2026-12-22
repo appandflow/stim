@@ -77,6 +77,10 @@ review a committed value the way you review a build script.
 
 ## Settings worth knowing
 
+`android.runtime` defaults to `emulator`. The [experimental APKSim
+runtime](./owned-devices.md#experimental-android-apksim) requires Apple
+Silicon macOS and Android CLI 1.1.17205650+. Use the emulator for agent control.
+
 ### Cost
 
 - `remote.easMaxDurationMinutes` (default `30`): EAS stops each EAS Simulator

@@ -488,6 +488,7 @@ export function renderStatus(
     if (state.macos) out.push(...macosStatusLines(state.macos));
     if (state.windows) out.push(windowsStatusLine(state.windows));
     if (state.linux) out.push(linuxStatusLine(state.linux));
+    if (state.apksim) out.push(`  APKSim ${state.apksim.serial} ${state.apksim.appId}: ${state.apksim.state}`);
     if (state.web) {
       const browser = state.web.running
         ? chalk.green(`running (pid ${state.web.pid}, DevTools ${state.web.cdpEndpoint})`)

@@ -235,6 +235,7 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'ios.signingIdentity': { valid: 'Apple Development: Jane', invalid: [], expected: 'a string' },
   'ios.signingIdentitySha1': { valid: 'A'.repeat(40), invalid: 42, expected: 'a string' },
   'ios.lanHost': { valid: '192.168.1.42', invalid: {}, expected: 'a string' },
+  'android.runtime': { valid: 'apksim', invalid: 'device', expected: 'one of: emulator, apksim' },
   'android.systemImage': { valid: 'system-images;android-36;google_apis;arm64-v8a', invalid: {}, expected: 'a string' },
   'android.deviceProfile': { valid: 'pixel_fold', invalid: 7, expected: 'a string' },
   'android.installImages': { valid: 'never', invalid: 'always', expected: 'one of: auto, never' },

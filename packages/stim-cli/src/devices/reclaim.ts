@@ -26,6 +26,7 @@ import {
 import { readBootedParkDeadline } from './booted-park.ts';
 import {
   BROWSER_LOCK,
+  teardownApkSim,
   teardownOwnedBrowser,
   teardownOwnedIosSim,
   teardownOwnedAvd,
@@ -277,6 +278,7 @@ interface SkippedDevice {
 
 export function describeDereferenced(project: ProjectRecord | null): string[] {
   const devices: string[] = Object.entries(project?.ports ?? {}).map(([label, port]) => `port ${label} (${port})`);
+  if (project?.apksim) devices.push('APKSim ' + project.apksim.name);
   for (const { platforms } of projectDeviceSlots(project)) {
     const ios = platforms.ios;
     if (ios?.deviceUdid) devices.push(`ios sim ${ios.deviceUdid}`);
@@ -455,6 +457,15 @@ async function reclaimOwnedDesktopApps(
   failedDevices: SkippedDevice[],
 ): Promise<void> {
   const signal = operation?.signal;
+  if (getProject(path)?.apksim) {
+    try {
+      await teardownApkSim(path, true);
+    } catch (error) {
+      const failed = { name: 'APKSim', reason: error instanceof Error ? error.message : String(error) };
+      skippedDevices.push(failed);
+      failedDevices.push(failed);
+    }
+  }
   if (macosAppPresent(path)) {
     signal?.throwIfAborted();
     const hosted = readMacosRecord(path)?.host;

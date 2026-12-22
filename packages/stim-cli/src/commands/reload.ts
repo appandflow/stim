@@ -275,7 +275,9 @@ async function inspectTarget(
       error: failure(
         'STIM_RELOAD_UNOWNED',
         `The recorded Android launch on ${record.deviceId} is not this workspace's current owned emulator.`,
-        `Run \`${runCommand}\` to launch the app on this workspace's owned emulator.`,
+        record.deviceId.startsWith('apksim:')
+          ? 'APKSim does not support reload. Run `stim android` again.'
+          : `Run \`${runCommand}\` to launch the app on this workspace's owned emulator.`,
       ),
     };
   }

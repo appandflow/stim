@@ -32,6 +32,7 @@ import {
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { publishPresence } from '../daemon/client.ts';
+import { resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
 import { deviceSlotKey } from '../devices/device-slots.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
@@ -455,8 +456,26 @@ async function runAgentDevice(argv: string[]): Promise<void> {
 
   let project = getProject(root);
   let state = readWorkspaceState(root);
-  let plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
+  let devices = await resolveWorkspaceDevices(root, project, state);
+  const sim = project?.apksim;
+  if (sim && settingValueAt(resolveProjectSettings(root).settings, 'android.runtime') === 'apksim') {
+    devices = devices.filter(
+      (device) => device.platform !== 'android' || device.slot !== 'default' || device.kind !== 'owned',
+    );
+    devices.push({ platform: 'android', slot: 'default', kind: 'owned', name: sim.name, id: 'apksim:' + sim.name });
+  }
+  let plan = planAgentDevice(devices, argv);
   if ('refusal' in plan) return refuse(plan.refusal, json);
+  if (plan.device.platform === 'android' && plan.device.slot === 'default' && plan.device.id?.startsWith('apksim:'))
+    return refuse(
+      {
+        code: 'STIM_NO_DEVICE',
+        message: 'agent-device cannot attach to a running APKSim app yet.',
+        remedy:
+          'Use stim logs to inspect the app. For agent control, run stim stop, set android.runtime back to emulator and run stim android.',
+      },
+      json,
+    );
 
   if (plan.device.kind === 'hosted') {
     return runHostedAgentDevice(root, plan, json, AGENT_DEVICE_COMMANDS);

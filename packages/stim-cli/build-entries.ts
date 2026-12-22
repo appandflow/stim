@@ -20,6 +20,7 @@ export const buildEntries: Record<string, string> = {
   'kit-worker': 'src/kit-worker.ts',
   'macos-run': 'src/macos/run.ts',
   'windows-run': 'src/windows/run.ts',
+  'apksim-run': 'src/apksim/run.ts',
   'linux-run': 'src/linux/run.ts',
   'metro-run': 'src/stimd/metro/run.ts',
   'console-run': 'src/stimd/logs/console-run.ts',
