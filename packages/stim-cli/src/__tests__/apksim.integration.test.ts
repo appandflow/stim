@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runApkSimStartup } from '../apksim/runtime.ts';
 import { apkSimDirectory, apkSimSocket, apkSimState } from '../apksim/state.ts';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { teardownApkSim } from '../devices/teardown.ts';
@@ -58,3 +59,40 @@ test.skipIf(process.platform === 'win32')(
     expect(existsSync(directory)).toBe(true);
   },
 );
+
+test('a relaunch waits for a supervisor that takes over a second to exit after a failed am command', async ({
+  onTestFinished,
+}) => {
+  const child = spawn(process.execPath, ['-e', "setTimeout(() => {}, 1200); console.log('ready')"], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  onTestFinished(() => {
+    child.kill('SIGKILL');
+  });
+  let exit: { code: number; signal: null; engineSignal: number } | undefined;
+  child.once('exit', () => {
+    exit = { code: 1, signal: null, engineSignal: 11 };
+  });
+  await once(child.stdout, 'data');
+  const pid = child.pid;
+  if (!pid) throw new Error('Supervisor process did not start.');
+  const id = captureProcessIdentity(pid);
+  if (!id.ok) throw new Error(id.reason);
+  const events: string[] = [];
+  await runApkSimStartup({
+    windowed: false,
+    start: async () => {
+      events.push('start');
+      if (events.length === 1) throw new Error('am start failed');
+    },
+    read: () => ({ supervisor: { pid, processToken: id.token }, exit }),
+    stop: async () => {
+      events.push('stop');
+      return false;
+    },
+    retry: () => {
+      events.push('retry');
+    },
+  });
+  expect(events).toEqual(['start', 'stop', 'retry', 'start']);
+});
