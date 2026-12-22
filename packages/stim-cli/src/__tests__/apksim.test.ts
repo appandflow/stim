@@ -7,6 +7,7 @@ import { pruneDeadProjects } from '../commands/gc/records.ts';
 import { createGcResults, GC_OUTPUT } from '../commands/gc/results.ts';
 import { recordCreatedDevice, readCreatedDevices } from '../devices/created-devices.ts';
 import { teardownApkSim } from '../devices/teardown.ts';
+import { captureProcessToken } from '../process-identity.ts';
 import { getProject, upsertProject } from '../workspace/config.ts';
 
 test('stop keeps the APKSim sandbox, GC requires both the creation ledger and the original directory', async ({
@@ -89,34 +90,26 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('a failed Expo am command can precede the engine exit record by 35ms', async () => {
-  const events: string[] = [];
-  let exited = false;
+test('a failed launch whose supervisor never exits stops it after 5 seconds and does not relaunch', async () => {
+  const processToken = captureProcessToken(process.pid);
+  if (!processToken) throw new Error('Cannot identify the test process.');
+  const stop = vi.fn<() => Promise<boolean>>(async () => true);
+  const retry = vi.fn<(attempt: number) => void>();
   const run = runApkSimStartup({
     windowed: false,
     start: async () => {
-      events.push('start');
-      if (events.length === 1) {
-        setTimeout(() => {
-          exited = true;
-        }, 35);
-        throw new Error('am start failed');
-      }
+      throw new Error('am start failed');
     },
-    read: () => (exited ? { exit: { code: 1, signal: null, engineSignal: 11 } } : {}),
-    stop: async () => {
-      events.push('stop');
-      return false;
-    },
-    retry: () => {
-      events.push('retry');
-    },
-  });
-  await vi.advanceTimersByTimeAsync(549);
-  expect(events).toEqual(['start', 'stop']);
-  await vi.advanceTimersByTimeAsync(1);
-  await run;
-  expect(events).toEqual(['start', 'stop', 'retry', 'start']);
+    read: () => ({ supervisor: { pid: process.pid, processToken } }),
+    stop,
+    retry,
+  }).catch((error: Error) => error);
+  await vi.advanceTimersByTimeAsync(4900);
+  expect(stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(await run).toMatchObject({ message: 'am start failed' });
+  expect(stop).toHaveBeenCalledOnce();
+  expect(retry).not.toHaveBeenCalled();
 });
 
 test.each([
