@@ -40,6 +40,9 @@ APK build and cache. Set the existing machine preference
 <StimTabs
 code={`stim settings set android.runtime apksim --scope workspace
 stim android
+stim device screenshot screen.png --platform android
+stim device location android --set 45.5,-73.6
+stim reload android
 stim logs --source device
 stim stop
 stim settings unset android.runtime --scope workspace`}
@@ -49,8 +52,8 @@ Each workspace has one instance in the default slot. It counts against
 `concurrency.maxDevices`. Stop keeps app data. Removing the workspace
 reclaims the sandbox. Running `stim android` again replaces the app. Stim
 captures stdout, stderr and the exit code. agent-device cannot attach to
-an instance Stim launched. Use `stim logs` for inspection or switch back
-to `emulator` for agent control.
+an instance Stim launched. Use `stim logs` and `stim device` for inspection or switch
+back to `emulator` for agent-device.
 
 The preview engine crashes more often on startup with a window than
 headless. Use `stim settings set androidEmulatorApp stim-desktop` for
@@ -58,9 +61,16 @@ headless launches. Stim retries only a SIGSEGV before the activity
 resumes, at most twice. Each retry preserves app data and starts 500 ms
 after the engine exits. Stim logs each retry.
 
-Idle cleanup leaves running apps alone. Changing the package ID clears
-the previous app data. Use `stim android` to relaunch. APKSim does not
-support `stim reload`, `stim revive` or `stim device`.
+Idle cleanup stops the instance and keeps its app data. Run `stim revive`
+to resume the installed app. Changing the package ID clears the previous
+app data. `stim reload android` asks Metro to reload JavaScript. Verify the
+result with a screenshot. If the preview engine exits, run `stim revive`.
+
+Use `stim device screenshot` for a PNG, then `click` and `scroll` at its
+pixel coordinates. Focus an editor before `type`. Use `key` for keys such as
+`backspace`. APKSim accepts location updates and grants every permission.
+It has no permission changes, push, network toggle, clipboard, second app,
+Home, Recents, Power or free multitouch.
 
 This preview supports API 37 and one process per app. It lacks Google Play
 Services, Desktop and phone frames, sharing, remote builds, hosted devices

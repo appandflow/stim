@@ -1,3 +1,7 @@
+import { apkSimControl } from '../apksim/control.ts';
+import { collectOwnedDeviceActivityAsync } from '../commands/gc/idle.ts';
+import { ownedHere } from '../daemon/idle.ts';
+import { runReload } from '../commands/reload.ts';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -7,7 +11,7 @@ import { apkSimDirectory, apkSimSocket, apkSimState } from '../apksim/state.ts';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { teardownApkSim } from '../devices/teardown.ts';
 import { captureProcessIdentity } from '../process-identity.ts';
-import { upsertProject } from '../workspace/config.ts';
+import { loadConfig, upsertProject } from '../workspace/config.ts';
 
 test.skipIf(process.platform === 'win32')(
   'a killed APKSim group leaves an unused socket and releases its slot',
@@ -47,12 +51,53 @@ test.skipIf(process.platform === 'win32')(
       supervisor: owner,
       engine: owner,
     };
-    upsertProject(home, { apksim: record });
+    upsertProject(home, { apksim: { ...record, resumed: true }, metroPort: 8082 });
+    const [live] = await collectOwnedDeviceActivityAsync(
+      loadConfig(),
+      [],
+      Date.now(),
+      undefined,
+      undefined,
+      undefined,
+      [],
+    );
+    if (!live) throw new Error('Missing live APKSim');
+    expect(ownedHere(live)).toBe(true);
+    expect(live.activity.basis).not.toContain('instrumentation');
+    const reload = () =>
+      runReload({
+        root: home,
+        platform: 'android',
+        deps: {
+          readLaunches: () => ({
+            android: {
+              appId: record.appId,
+              deviceId: 'apksim:' + name,
+              metroPort: 8082,
+              release: false,
+              launchedAt: new Date().toISOString(),
+            },
+          }),
+          resolveMetro: async () => ({ metro: { pid: 1, leader: 1, cwd: home } }),
+          reloadMetro: async () => ({ ok: true, peers: 1, targets: 1 }),
+          androidProcess: async () => {
+            throw new Error('Unexpected adb process probe');
+          },
+          ensureReverse: async () => {
+            throw new Error('Unexpected adb reverse');
+          },
+        },
+      });
+    await expect(reload()).resolves.toMatchObject({ ok: true, facts: { reverseRestored: [] } });
+    await expect(apkSimControl(join(home, 'foreign'), record, 'ping')).rejects.toThrow('Cannot verify');
+
     const closed = once(child, 'exit');
     process.kill(-pid, 'SIGKILL');
     await closed;
     expect(existsSync(socket)).toBe(true);
     expect(apkSimState(record)).toBe('stopped');
+    await expect(reload()).resolves.toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_STOPPED' } });
+    expect(await collectOwnedDeviceActivityAsync(loadConfig(), [])).toEqual([]);
     expect(await teardownApkSim(home, false)).toBe(false);
     expect(existsSync(socket)).toBe(false);
     expect(existsSync(directory)).toBe(true);

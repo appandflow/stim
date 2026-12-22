@@ -45,7 +45,7 @@ so run them only in a checkout you trust.
 
 On Apple Silicon Macs, `stim settings set android.runtime apksim --scope workspace`
 opts into [experimental APKSim](https://stim.appandflow.com/docs/owned-devices#experimental-android-apksim).
-It requires Android CLI 1.1.17205650+. For agent control use the default
+It requires Android CLI 1.1.17205650+. For agent-device use the default
 `emulator`. APKSim runs one process per app on API 37 without Google Play
 Services or Desktop and phone frames.
 

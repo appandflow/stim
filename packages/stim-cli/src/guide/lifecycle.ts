@@ -2919,12 +2919,14 @@ EXPERIMENTAL ANDROID APKSIM
   Local arm64, default slot. Windowed launches crash more often.
   androidEmulatorApp=stim-desktop runs headless. As a preview workaround,
   Stim retries only SIGSEGV before resume, twice at most, 500 ms after
-  exit. Idle cleanup leaves apps running. Stop keeps data. Removal, gc
+  exit. Idle cleanup and stop keep app data. Removal, gc
   or changing package ID clears it.
 
-  API 37, one process, no Play Services, frames, sharing, remote or
-  physical devices, reload, revive or stim device. For agent control,
-  set android.runtime back to emulator. agent-device cannot attach.
+  stim reload android requests a Metro reload. After idle shutdown,
+  stim revive runs the installed APK again. See stim guide lifecycle tools
+  for screenshots, input and location. API 37, one app, no Play Services,
+  live frames, sharing, remote or physical devices. agent-device cannot
+  attach. Set android.runtime back to emulator for agent-device.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators
@@ -3575,12 +3577,18 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   targets. Run from the app directory. Stim uses the local viewer or the
   recorded hosted session. Phones and EAS Simulator are excluded.
 
-  Screenshot saves a JPEG (a temporary .jpg by default) and prints path,
+  APKSim uses its own control socket. Screenshot saves a PNG. Click
+  sends a tap. Scroll accepts pixel deltas. Type commits Unicode to the
+  focused editor. Use device location android --set to set a position.
+  Permissions are always granted. No network toggle, push, clipboard,
+  second app, Home, Recents, Power or free multitouch.
+
+  Otherwise screenshot saves a JPEG (a temporary .jpg by default) and prints path,
   width, height and format. Measure x and y in those pixels from the top
   left. Capture again after resizing, rotating or switching windows.
 
-  Click sends a left click or tap. Right and middle buttons and scroll
-  require a desktop app. Both scroll deltas are pixels from -1000 to 1000.
+  Click sends a left click or tap. Right and middle buttons require a
+  desktop app. Scroll works on desktop and APKSim. Both scroll deltas are pixels from -1000 to 1000.
   Type sends up to 256 UTF-16 units, ASCII on simulators and emulators.
   Key takes a lowercase letter, digit, arrow (left/right/up/down), escape,
   tab, return or backspace. Separate command, shift, option and control with

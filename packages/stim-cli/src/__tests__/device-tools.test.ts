@@ -331,3 +331,20 @@ describe('Android read-back', () => {
     expect(result).toMatchObject({ latitude: 45.5, longitude: -73.6, readBack: null });
   });
 });
+
+test('APKSim refuses permission and network changes even when an old emulator is still registered', async () => {
+  const name = 'stim-012345abcdef';
+  const { deps, calls } = harness({
+    getProject: () => ({ ...project, apksim: { owned: true, name, directory: '/unused', inode: 1, appId: PACKAGE } }),
+    readLaunch: () => ({ appId: PACKAGE, deviceId: 'apksim:' + name }),
+  });
+  for (const [request, limit] of [
+    [parsePermissionRequest('android', 'grant', 'camera'), 'grants all permissions'],
+    [parseNetworkRequest('android', 'off'), 'no network toggle'],
+  ] as const) {
+    const failure = failed(await runDeviceTool(request, {}, deps));
+    expect(failure.message).toContain(limit);
+    expect(failure.remedy).toContain('emulator');
+  }
+  expect(calls).toEqual([]);
+});

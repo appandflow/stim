@@ -1,3 +1,6 @@
+import { recordedApkSim } from '../apksim/control.ts';
+import { apkSimViewer } from '../apksim/viewer.ts';
+import { readWorkspaceLaunches } from '../stimd/metro/state.ts';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,7 +26,7 @@ import { liveWebRecord, readWebRecord } from '../web/state.ts';
 import { workspaceDevices } from './workspace-device.ts';
 import { withViewer, type Viewer } from '../device-viewer.ts';
 
-type Action =
+export type Action =
   | { tool: 'screenshot'; path?: string }
   | { tool: 'click'; x: number; y: number; button: 'left' | 'right' | 'middle'; double: boolean }
   | { tool: 'scroll'; x: number; y: number; deltaX: number; deltaY: number }
@@ -47,7 +50,7 @@ function pixels(x: string, y: string) {
   return { x: number(x, 'x', 0, Number.MAX_SAFE_INTEGER), y: number(y, 'y', 0, Number.MAX_SAFE_INTEGER) };
 }
 
-function selectPlatform(workspace: string, slot: string, requested?: string): Platform {
+function selectPlatform(workspace: string, slot: string, apksim: boolean, requested?: string): Platform {
   if (requested !== undefined && !PLATFORMS.some((p) => p === requested))
     throw new CliUsageError(`Use --platform with one of ${PLATFORMS.join(', ')}.`);
   const state = readWorkspaceState(workspace);
@@ -55,6 +58,7 @@ function selectPlatform(workspace: string, slot: string, requested?: string): Pl
     .filter((d) => d.slot === slot && (d.kind === 'hosted' || (d.kind === 'owned' && (d.platform !== 'macos' || d.id))))
     .map((d) => d.platform);
   if (slot === 'default') {
+    if (apksim && !available.includes('android')) available.push('android');
     const windows = parseWindowsRecord(state?.windows);
     if (windows?.host || windows?.app) available.push('windows');
     const linux = parseLinuxRecord(state?.linux);
@@ -123,24 +127,36 @@ async function run(options: { platform?: string; slot?: string; json?: boolean }
     const workspace = findProjectRoot(cwd);
     if (!workspace) throw noProjectRefusal(cwd);
     const slot = options.slot ?? 'default';
-    const platform = selectPlatform(workspace, slot, options.platform);
+    const launch = slot === 'default' ? readWorkspaceLaunches(workspace).android : undefined;
+    const apksim = !!launch?.deviceId.startsWith('apksim:');
+    const platform = selectPlatform(workspace, slot, apksim, options.platform);
     const target = { workspace, platform, slot };
-    if (!hostedDesktop(platform) && (action.tool === 'scroll' || (action.tool === 'click' && action.button !== 'left')))
+    const local = platform === 'android' && apksim;
+    const instance = local ? getProject(workspace)?.apksim : undefined;
+    if (local && (!launch || !recordedApkSim(instance, launch)))
+      throw new Error('The recorded APKSim app changed. Run stim android.');
+    if (
+      !local &&
+      !hostedDesktop(platform) &&
+      (action.tool === 'scroll' || (action.tool === 'click' && action.button !== 'left'))
+    )
       throw new CliUsageError('Scrolling and secondary mouse buttons require a Windows, Linux or macOS app.');
-    const result = await withViewer(target, async (viewer, frame) => {
-      if (action.tool === 'screenshot')
-        return screenshot(frame, action.path === undefined ? undefined : resolve(cwd, action.path));
-      const sendInput = inputFor(viewer, platform, frame, action);
-      const { session, mouseButtons } = await viewer.call('control.begin', target);
-      try {
-        if (action.tool === 'click' && action.button !== 'left' && !mouseButtons)
-          throw new Error('Update Stim on the host to use right and middle clicks.');
-        await sendInput(session);
-      } finally {
-        await viewer.call('control.end', { session }).catch(() => {});
-      }
-      return { tool: action.tool, platform, slot };
-    });
+    const result = instance
+      ? await apkSimViewer(workspace, cwd, instance, action)
+      : await withViewer(target, async (viewer, frame) => {
+          if (action.tool === 'screenshot')
+            return screenshot(frame, action.path === undefined ? undefined : resolve(cwd, action.path));
+          const sendInput = inputFor(viewer, platform, frame, action);
+          const { session, mouseButtons } = await viewer.call('control.begin', target);
+          try {
+            if (action.tool === 'click' && action.button !== 'left' && !mouseButtons)
+              throw new Error('Update Stim on the host to use right and middle clicks.');
+            await sendInput(session);
+          } finally {
+            await viewer.call('control.end', { session }).catch(() => {});
+          }
+          return { tool: action.tool, platform, slot };
+        });
     const line = options.json
       ? JSON.stringify(result)
       : 'path' in result
@@ -170,7 +186,7 @@ export function deviceViewerOps(): Op[] {
     defineOp({
       name: 'screenshot',
       arguments: '[path]',
-      description: 'Save one JPEG frame from the owned app or device.',
+      description: 'Save one frame from the owned app or device.',
       options: common,
       run: ({ args: [path], options }) => run(options, () => ({ tool: 'screenshot', path })),
     }),
@@ -228,7 +244,7 @@ export function deviceViewerOps(): Op[] {
     defineOp({
       name: 'scroll',
       arguments: '<x> <y>',
-      description: 'Scroll at screenshot pixel coordinates in a desktop app.',
+      description: 'Scroll at screenshot pixel coordinates in a desktop app or APKSim.',
       options: {
         ...common,
         dx: { flags: '--dx <n>', description: 'Horizontal pixels (-1000 to 1000)', mandatory: true },

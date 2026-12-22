@@ -1,3 +1,5 @@
+import * as control from '../apksim/control.ts';
+import { apkSimViewer } from '../apksim/viewer.ts';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -164,4 +166,30 @@ test('cancellation never relaunches APKSim', async () => {
     }),
   ).rejects.toThrow('cancelled');
   expect(retry).not.toHaveBeenCalled();
+});
+
+test('APKSim quotes text as one IME request and refuses unhandled input', async ({ onTestFinished }) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'apk-input-')));
+  vi.stubEnv('STIM_HOME', join(root, 'stim'));
+  const send = vi.spyOn(control, 'apkSimControl');
+  onTestFinished(() => {
+    send.mockRestore();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const instance = { owned: true as const, name: 'stim-012345abcdef', inode: 1, directory: root, appId: 'dev.example' };
+  const text = 'line one\nquit "quoted"';
+  send
+    .mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x1"}'))
+    .mockResolvedValueOnce(Buffer.from('commitText ok'));
+  await apkSimViewer(root, root, instance, { tool: 'type', text });
+  expect(send.mock.calls[1]?.[2]).toBe('input text "line one\\nquit \\"quoted\\""');
+  send.mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x0"}'));
+  await expect(apkSimViewer(root, root, instance, { tool: 'type', text })).rejects.toThrow('editable field');
+  send
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"focused":true,"handled":15}]}'))
+    .mockResolvedValueOnce(Buffer.from('key ESCAPE finished handled=15/18'));
+  await expect(apkSimViewer(root, root, instance, { tool: 'key', key: 'escape', modifiers: [] })).rejects.toThrow(
+    'did not handle',
+  );
 });
