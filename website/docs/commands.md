@@ -419,7 +419,9 @@ Stim hosts. It excludes physical phones and EAS Simulator.
 
 On [APKSim](./owned-devices.md#experimental-android-apksim), use
 `stim device screenshot screen.png --platform android`. It saves a PNG and
-supports taps, scrolling, keys and Unicode text in a focused editor.
+supports taps, double taps with `--double`, scrolling, keys and Unicode text in a focused editor.
+A scroll can reach the app without moving a list at its boundary.
+If the app stopped, run `stim revive`.
 
 On other targets, `screenshot [path]` writes a JPEG and reports its path, width, height and
 format. Omit the path for a temporary `.jpg`. Use the image's pixels from the

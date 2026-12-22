@@ -12,6 +12,7 @@ const SDK_EMULATOR = /\/emulator\/qemu\/[^/]+\/qemu-system-[^/]*$/;
  */
 export type FocusedDeviceUse =
   | { platform: 'ios'; udid: string | null; idleMs: number }
+  | { platform: 'android'; enginePid: number; idleMs: number }
   | { platform: 'android'; avdName: string | null; idleMs: number };
 
 /** Milliseconds since the last keyboard, mouse or trackpad input, from `ioreg`'s IOHIDSystem `HIDIdleTime` (ns). */
@@ -84,6 +85,8 @@ export async function probeFocusedDeviceUse({
     )?.trim();
     return { platform: 'ios', udid: udid || null, idleMs: since() };
   }
+  if (front.pid !== null && /(?:^|\/)apksim_engine$/.test(front.executable ?? ''))
+    return { platform: 'android', enginePid: front.pid, idleMs: since() };
   if (front.pid !== null && /(?:^|\/)qemu-system-[^/]*$/.test(front.executable ?? '')) {
     const avdName = parseAvdName((await read(exec, 'ps', ['-o', 'args=', '-p', String(front.pid)], signal)) ?? '');
     if (avdName || SDK_EMULATOR.test(front.executable ?? '')) return { platform: 'android', avdName, idleMs: since() };

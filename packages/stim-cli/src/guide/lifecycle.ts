@@ -2922,8 +2922,8 @@ EXPERIMENTAL ANDROID APKSIM
   exit. Idle cleanup and stop keep app data. Removal, gc
   or changing package ID clears it.
 
-  stim reload android requests a Metro reload. After idle shutdown,
-  stim revive runs the installed APK again. See stim guide lifecycle tools
+  stim reload android uses Metro. Reload can crash APKSim after ~40s.
+  After a crash or idle stop, run stim revive. See stim guide lifecycle tools
   for screenshots, input and location. API 37, one app, no Play Services,
   live frames, sharing, remote or physical devices. agent-device cannot
   attach. Set android.runtime back to emulator for agent-device.
@@ -3578,7 +3578,8 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   recorded hosted session. Phones and EAS Simulator are excluded.
 
   APKSim uses its own control socket. Screenshot saves a PNG. Click
-  sends a tap. Scroll accepts pixel deltas. Type commits Unicode to the
+  sends a tap or two with --double. Scroll reports delivery even at a
+  list boundary and accepts pixel deltas. Type commits Unicode to the
   focused editor. Use device location android --set to set a position.
   Permissions are always granted. No network toggle, push, clipboard,
   second app, Home, Recents, Power or free multitouch.

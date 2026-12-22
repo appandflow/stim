@@ -180,9 +180,38 @@ test('APKSim quotes text as one IME request and refuses unhandled input', async 
   send.mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x0"}'));
   await expect(apkSimViewer(root, root, instance, { tool: 'type', text })).rejects.toThrow('editable field');
   send
-    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"focused":true,"handled":15}]}'))
-    .mockResolvedValueOnce(Buffer.from('key ESCAPE finished handled=15/18'));
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"id":1,"focused":true,"handled":15}]}'))
+    .mockResolvedValueOnce(Buffer.from('key ESCAPE -> Window{1 app} finished handled=15/18'));
   await expect(apkSimViewer(root, root, instance, { tool: 'key', key: 'escape', modifiers: [] })).rejects.toThrow(
     'did not handle',
   );
+
+  const click = { tool: 'click', x: 1, y: 1, button: 'left', double: false } as const;
+  function popupTap(focused: number, popup: number, after: number) {
+    send
+      .mockResolvedValueOnce(Buffer.from('{"width":100,"height":100}'))
+      .mockResolvedValueOnce(
+        Buffer.from(
+          JSON.stringify({
+            stackingOrder: [
+              { id: 1, focused: true, handled: focused },
+              { id: 2, focused: false, handled: popup },
+            ],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        Buffer.from('tap (1,1) -> Window{2 PopupWindow} at (1,1) finished handled=' + after + '/52'),
+      );
+    return apkSimViewer(root, root, instance, click);
+  }
+  await expect(popupTap(50, 0, 2)).resolves.toMatchObject({ tool: 'click' });
+  await expect(popupTap(0, 50, 50)).rejects.toThrow('did not handle');
+  send
+    .mockResolvedValueOnce(Buffer.from('{"width":100,"height":100,"densityDpi":420}'))
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"id":1,"finished":50,"handled":50}]}'))
+    .mockResolvedValueOnce(Buffer.from('scroll -> Window{1 app} finished handled=50/51'));
+  await expect(
+    apkSimViewer(root, root, instance, { tool: 'scroll', x: 1, y: 1, deltaX: 0, deltaY: 100 }),
+  ).resolves.toMatchObject({ tool: 'scroll' });
 });

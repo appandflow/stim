@@ -60,9 +60,16 @@ Maintainer decision: "Can u keep going trying to get parity with reg emulator an
 Idle shutdown stops the instance and retains the installed app for revive.
 Reload goes through Metro without adb reverse. Each device request checks
 the recorded engine and socket owner. APKSim serves one connection at a
-time, so each request releases the connection after its reply. The engine
+time. A double tap sends both taps on one verified connection. The engine
 returns PNG screenshots and supports taps, scrolling, text, keys and location.
 It grants all permissions and has no push, clipboard or network toggle.
+
+Recent input in the workspace's focused APKSim window counts as activity.
+The preview engine crashed on 4 of about 95 reloads, all more than about
+40 seconds after launch or the previous reload. At 75 seconds, 2 of 9
+reloads crashed. The logs showed SIGPIPE, then a JNI environment error
+and SIGABRT. Stim checks the engine for one second after the request.
+If it exits, run `stim revive` to restart the app.
 
 ## Readiness
 

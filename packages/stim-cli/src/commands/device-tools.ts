@@ -1,7 +1,7 @@
 import { apkSimControl, recordedApkSim } from '../apksim/control.ts';
 import { apkSimRemedy } from '../apksim/runtime.ts';
 import chalk from 'chalk';
-import { defineOp, type Op } from '../cli/define-op.ts';
+import { CliUsageError, defineOp, type Op } from '../cli/define-op.ts';
 import { hostedNativeRecords, type ApkSimRecord } from '@stim-cli/core/state';
 import { getExecutor, type ExecOptions } from '../exec.ts';
 import { androidToolCwd, androidToolPath, resolveOwnedAvdSerialAsync } from '../devices/android.ts';
@@ -203,6 +203,12 @@ export function parsePermissionRequest(
   return { tool: 'permission', platform, action: actionArg, service: serviceArg };
 }
 
+const androidPushUnsupported = failure(
+  UNSUPPORTED,
+  'Android has no simulated push: the emulator does not deliver notifications from the host.',
+  "Send the notification through the app's own push provider, or use `adb shell cmd notification post` for a local one.",
+);
+
 export function parsePushRequest(platformArg: string, opts: ToolOptions): ToolRequest | ToolFailure {
   const platform = readPlatform(platformArg);
   if (!platform) {
@@ -211,13 +217,7 @@ export function parsePushRequest(platformArg: string, opts: ToolOptions): ToolRe
       'Run `stim device push ios --payload \'{"aps":{"alert":"Hello"}}\'`.',
     );
   }
-  if (platform === 'android') {
-    return failure(
-      UNSUPPORTED,
-      'Android has no simulated push: the emulator does not deliver notifications from the host.',
-      "Send the notification through the app's own push provider, or use `adb shell cmd notification post` for a local one.",
-    );
-  }
+  if (platform === 'android') return androidPushUnsupported;
   let parsed: unknown;
   try {
     parsed = JSON.parse(opts.payload ?? '');
@@ -557,6 +557,12 @@ function summary(result: ToolResult): string {
   }
 }
 
+function isApkSimLaunch(opts: ToolOptions, d: ToolDeps) {
+  if (opts.slot && opts.slot !== 'default') return false;
+  const root = d.findProjectRoot(opts.cwd ?? process.cwd());
+  return root && d.readLaunch(root, 'android', 'default')?.deviceId.startsWith('apksim:');
+}
+
 export async function runDeviceTool(
   request: ToolRequest | ToolFailure,
   opts: ToolOptions = {},
@@ -570,22 +576,16 @@ export async function runDeviceTool(
     return problem;
   };
   if ('code' in request) {
-    if (
-      request.code === UNSUPPORTED &&
-      (opts.clear || opts.payload !== undefined) &&
-      (!opts.slot || opts.slot === 'default')
-    ) {
-      const root = d.findProjectRoot(opts.cwd ?? process.cwd());
-      if (root && d.readLaunch(root, 'android', 'default')?.deviceId.startsWith('apksim:'))
-        return report(
-          failure(
-            UNSUPPORTED,
-            opts.clear ? 'APKSim cannot clear a location.' : 'APKSim cannot receive push notifications.',
-            opts.clear
-              ? 'Set a different coordinate with stim device location android --set <lat,lng>.'
-              : 'Use an iOS simulator with stim device push ios.',
-          ),
-        );
+    if (request.code === UNSUPPORTED && (opts.clear || request === androidPushUnsupported) && isApkSimLaunch(opts, d)) {
+      return report(
+        failure(
+          UNSUPPORTED,
+          opts.clear ? 'APKSim cannot clear a location.' : 'APKSim cannot receive push notifications.',
+          opts.clear
+            ? 'Set a different coordinate with stim device location android --set <lat,lng>.'
+            : 'Use an iOS simulator with stim device push ios.',
+        ),
+      );
     }
     return report(request);
   }
@@ -632,7 +632,8 @@ export async function runDeviceTool(
       result = request.platform === 'ios' ? await runIos(request, target, d) : await runAndroid(request, target, d);
   } catch (error) {
     const reason = describeError(error);
-    if (target.apksim) return report(failure(FAILED, reason, 'Run stim status and retry stim android.'));
+    if (target.apksim)
+      return report(failure(FAILED, reason, 'Check stim status. If the app stopped, run stim revive.'));
     result = failure(
       FAILED,
       `${request.platform === 'ios' ? 'simctl' : 'adb'} did not complete the ${request.tool} change on ${target.deviceName}: ${reason}`,
@@ -697,13 +698,18 @@ export function deviceToolOps(deps: Partial<ToolDeps> = {}): Op[] {
         payload: {
           flags: '--payload <json>',
           description: 'the APNs payload: a JSON object with an "aps" key, at most 4096 bytes',
-          mandatory: true,
         },
         slot: { flags: '--slot <name>', description: 'Use this workspace device slot', parse: parseDeviceSlotOption },
         json: { flags: '--json', description: 'print the result as JSON on stdout' },
       },
-      run: async ({ args: [platform], options: opts }) =>
-        finish(await runDeviceTool(parsePushRequest(platform, opts), opts, deps)),
+      run: async ({ args: [platform], options: opts }) => {
+        if (
+          opts.payload === undefined &&
+          !(platform === 'android' && isApkSimLaunch(opts, { ...DEFAULT_DEPS, ...deps }))
+        )
+          throw new CliUsageError("error: required option '--payload <json>' not specified");
+        finish(await runDeviceTool(parsePushRequest(platform, opts), opts, deps));
+      },
     }),
     defineOp({
       name: 'network',

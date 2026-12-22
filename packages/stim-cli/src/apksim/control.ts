@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { apkSimRequest } from '@stim-cli/core';
+import { apkSimRequest, apkSimRequests } from '@stim-cli/core';
 import type { ApkSimRecord } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { getProject } from '../workspace/config.ts';
@@ -30,31 +30,37 @@ export function apkSimControl(
   command: string,
   timeoutMs?: number,
 ): Promise<Buffer> {
-  return apkSimRequest(
-    async () => {
-      assertOwnedApkSim(instance);
-      const path = apkSimSocket(instance.name);
-      const socket = lstatSync(path, { throwIfNoEntry: false });
-      if (socket?.isSocket() && apkSimState(instance) === 'running') {
-        const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 });
-        const current = getProject(root)?.apksim;
-        if (
-          current &&
-          current.name === instance.name &&
-          current.inode === instance.inode &&
-          current.appId === instance.appId &&
-          current.engine?.processToken === instance.engine?.processToken &&
-          current.engine?.pid === Number(pid) &&
-          apkSimState(current) === 'running' &&
-          lstatSync(path, { throwIfNoEntry: false })?.ino === socket.ino
-        ) {
-          assertOwnedApkSim(current);
-          return path;
-        }
+  return apkSimRequest(ownedSocket(root, instance), command, timeoutMs);
+}
+
+export function apkSimDoubleTap(root: string, instance: ApkSimRecord, command: string): Promise<Buffer[]> {
+  return apkSimRequests(ownedSocket(root, instance), [command, command]);
+}
+
+function ownedSocket(root: string, instance: ApkSimRecord) {
+  return async () => {
+    assertOwnedApkSim(instance);
+    const path = apkSimSocket(instance.name);
+    const socket = lstatSync(path, { throwIfNoEntry: false });
+    if (socket?.isSocket() && apkSimState(instance) === 'running') {
+      const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 });
+      const current = getProject(root)?.apksim;
+      if (
+        current &&
+        current.name === instance.name &&
+        current.inode === instance.inode &&
+        current.appId === instance.appId &&
+        current.engine?.processToken === instance.engine?.processToken &&
+        current.engine?.pid === Number(pid) &&
+        apkSimState(current) === 'running' &&
+        lstatSync(path, { throwIfNoEntry: false })?.ino === socket.ino
+      ) {
+        assertOwnedApkSim(current);
+        return path;
       }
-      throw new Error('Cannot verify the running APKSim socket. Run stim status and retry stim android.');
-    },
-    command,
-    timeoutMs,
-  );
+    }
+    throw Object.assign(new Error('Cannot verify the running APKSim socket.'), {
+      remedy: 'Check stim status. If the app stopped, run stim revive.',
+    });
+  };
 }

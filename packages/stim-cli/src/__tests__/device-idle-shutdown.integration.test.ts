@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEVICE_IDLE_SHUTDOWN_KEY, readDeviceIdleShutdowns, type DeviceActivity } from '@stim-cli/core/state';
 import { clearDeviceIdleShutdown, idleShutdownDueMs, shutDownIdleDevices } from '../devices/idle-shutdown.ts';
-import { teardownOwnedIosSim } from '../devices/teardown.ts';
+import * as apkSim from '../apksim/state.ts';
+import { teardownApkSim, teardownOwnedIosSim } from '../devices/teardown.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { upsertProject } from '../workspace/config.ts';
 
 vi.mock('../devices/teardown.ts', () => ({
+  teardownApkSim: vi.fn<typeof import('../devices/teardown.ts').teardownApkSim>(),
   teardownOwnedIosSim: vi.fn<typeof import('../devices/teardown.ts').teardownOwnedIosSim>(),
   teardownOwnedAvd: vi.fn<typeof import('../devices/teardown.ts').teardownOwnedAvd>(),
 }));
@@ -166,6 +168,22 @@ describe('shutDownIdleDevices', () => {
     for (const root of [mine, other]) writeWorkspaceState(root, { lastUsedAt: at(10 * MINUTE) });
     return mine;
   }
+
+  test('idle shutdown stops the APKSim engine and retains its sandbox', async ({ onTestFinished }) => {
+    const root = join(stimHome, 'apk');
+    const state = vi.spyOn(apkSim, 'apkSimState').mockReturnValue('running');
+    onTestFinished(() => {
+      state.mockRestore();
+    });
+    upsertProject(root, {
+      apksim: { name: 'stim-012345abcdef', appId: 'dev.example', owned: true, directory: root, inode: 1 },
+    });
+    writeWorkspaceState(root, { lastUsedAt: at(10 * MINUTE) });
+    vi.mocked(teardownApkSim).mockResolvedValue(true);
+    expect(await shutDownIdleDevices(root, 2 * MINUTE, vi.fn(), NOW)).toBe(1);
+    expect(teardownApkSim).toHaveBeenCalledWith(root, false);
+    expect(readDeviceIdleShutdowns(readWorkspaceState(root))).toEqual({ android: { at: at(0), idleMinutes: 10 } });
+  });
 
   test("shuts down only its own workspace's idle device, without deleting it, and records why", async () => {
     const mine = setup();

@@ -470,9 +470,9 @@ async function runAgentDevice(argv: string[]): Promise<void> {
     return refuse(
       {
         code: 'STIM_NO_DEVICE',
-        message: 'agent-device cannot attach to a running APKSim app yet.',
+        message: 'agent-device cannot attach to APKSim.',
         remedy:
-          'Use stim logs to inspect the app. For agent control, run stim stop, set android.runtime back to emulator and run stim android.',
+          'Use stim device for control (stim guide lifecycle tools) and stim logs for output. If stopped, run stim revive.',
       },
       json,
     );

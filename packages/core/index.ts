@@ -399,4 +399,4 @@ function matchesCache(cache: Record<string, unknown>, match: CacheRegistrationMa
 }
 export { reactNativeArtifactQuery, reactNativeArtifactIdentity } from './react-native-artifact.ts';
 export { swiftpmArtifactQuery } from './swiftpm-artifact.ts';
-export { apkSimRequest } from './apksim.ts';
+export { apkSimRequest, apkSimRequests } from './apksim.ts';

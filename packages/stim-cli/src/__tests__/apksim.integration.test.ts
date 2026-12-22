@@ -1,3 +1,6 @@
+import { workspaceInUse } from '../workspace/in-use.ts';
+import { focusedSlots } from '../daemon/measure.ts';
+import { getExecutor } from '../exec.ts';
 import { apkSimControl } from '../apksim/control.ts';
 import { collectOwnedDeviceActivityAsync } from '../commands/gc/idle.ts';
 import { ownedHere } from '../daemon/idle.ts';
@@ -31,7 +34,11 @@ test.skipIf(process.platform === 'win32')(
     recordCreatedDevice('apksim', directory);
     const child = spawn(
       process.execPath,
-      ['-e', "require('node:net').createServer().listen(process.argv[1], () => console.log('ready'))", socket],
+      [
+        '-e',
+        "require('node:net').createServer(s => s.once('data', () => s.end('OK 4\\npong'))).listen(process.argv[1], () => console.log('ready'))",
+        socket,
+      ],
       { detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
     );
     onTestFinished(() => {
@@ -65,7 +72,18 @@ test.skipIf(process.platform === 'win32')(
     if (!live) throw new Error('Missing live APKSim');
     expect(ownedHere(live)).toBe(true);
     expect(live.activity.basis).not.toContain('instrumentation');
-    const reload = () =>
+    const focus = { platform: 'android' as const, enginePid: pid, idleMs: 0 };
+    expect(focusedSlots(focus, loadConfig(), [live])).toEqual([{ root: home, key: 'android', id: live.id }]);
+    expect(focusedSlots({ ...focus, enginePid: process.pid }, loadConfig(), [live])).toEqual([]);
+    expect(workspaceInUse(home)).toContain('its APKSim engine may still be running');
+    expect(workspaceInUse(home, { apksim: false })).not.toContain('its APKSim engine may still be running');
+    const lsof = vi.spyOn(getExecutor(), 'runFileQuietAsync').mockResolvedValueOnce(String(pid));
+    try {
+      await expect(apkSimControl(home, record, 'ping')).resolves.toEqual(Buffer.from('pong'));
+    } finally {
+      lsof.mockRestore();
+    }
+    const reload = (afterBroadcast = async () => {}) =>
       runReload({
         root: home,
         platform: 'android',
@@ -80,7 +98,11 @@ test.skipIf(process.platform === 'win32')(
             },
           }),
           resolveMetro: async () => ({ metro: { pid: 1, leader: 1, cwd: home } }),
-          reloadMetro: async () => ({ ok: true, peers: 1, targets: 1 }),
+          sleep: async () => {},
+          reloadMetro: async () => {
+            await afterBroadcast();
+            return { ok: true, peers: 1, targets: 1 };
+          },
           androidProcess: async () => {
             throw new Error('Unexpected adb process probe');
           },
@@ -93,8 +115,16 @@ test.skipIf(process.platform === 'win32')(
     await expect(apkSimControl(join(home, 'foreign'), record, 'ping')).rejects.toThrow('Cannot verify');
 
     const closed = once(child, 'exit');
-    process.kill(-pid, 'SIGKILL');
-    await closed;
+    await expect(
+      reload(async () => {
+        process.kill(-pid, 'SIGKILL');
+        await closed;
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'STIM_RELOAD_STOPPED', remedy: expect.stringContaining('stim revive') },
+    });
+    expect(focusedSlots(focus, loadConfig(), [live])).toEqual([]);
     expect(existsSync(socket)).toBe(true);
     expect(apkSimState(record)).toBe('stopped');
     await expect(reload()).resolves.toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_STOPPED' } });
