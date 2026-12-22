@@ -19435,6 +19435,46 @@
             }
           ]
         },
+        "apksim": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string"
+            },
+            "appId": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "running",
+                "stopped",
+                "unverified",
+                "exited",
+                "crashed",
+                "orphaned"
+              ]
+            },
+            "exitCode": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "signal": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "serial",
+            "appId",
+            "state"
+          ],
+          "additionalProperties": false
+        },
         "supervisor": {
           "anyOf": [
             {
@@ -22317,6 +22357,46 @@
               "type": "null"
             }
           ]
+        },
+        "apksim": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string"
+            },
+            "appId": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "running",
+                "stopped",
+                "unverified",
+                "exited",
+                "crashed",
+                "orphaned"
+              ]
+            },
+            "exitCode": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "signal": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "serial",
+            "appId",
+            "state"
+          ],
+          "additionalProperties": false
         },
         "supervisor": {
           "anyOf": [
