@@ -37,6 +37,18 @@ consumes one device slot. Stim checks the directory identity before reuse
 or removal and the socket owner before asking the engine to quit. Stop
 retains app data. Reclaim removes the directory only after verified exit.
 
+## Preview workaround
+
+Retrying once is an implementation choice for this prototype. The preview
+engine can exit on a native signal during startup. Stim waits for the
+first process group to exit and retries in the same slot only when the
+engine reports a native crash before verification. App exceptions,
+cancellation, stop and later crashes do not trigger a retry.
+
+The user must initialize the pack before launch. Idle cleanup leaves a
+running instance alone. Reload, revive and stim device are unsupported.
+Changing the package ID replaces the sandbox and clears the old app data.
+
 ## Readiness
 
 The ordinary Android build and cache supply the arm64 APK. Stim extracts

@@ -1,5 +1,6 @@
 import { stopOwnedProcess } from '../engine/spawn-owned.ts';
-import { apkSimSocket, assertOwnedApkSim } from '../apksim/state.ts';
+import { createConnection } from 'node:net';
+import { apkSimSocket, assertOwnedApkSim, ownedApkSimExists } from '../apksim/state.ts';
 import type { StimContext } from '@stim-cli/core';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from '../engine/spawn-claims.ts';
 import { rm } from 'node:fs/promises';
@@ -24,7 +25,7 @@ import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engin
 import { pidExists, signalProcessTreeAsync } from '../metro.ts';
 import { releaseBrowserPort } from '../named-ports.ts';
 import { inspectProcessIdentity, waitForProcessExit } from '../process-identity.ts';
-import { waitForGroupExit } from '../process-group-exit.ts';
+import { waitForGroupExit, waitForTreeExit } from '../process-group-exit.ts';
 import { chromeProcessStateAsync, liveProfileHolder, removeSingletonFiles } from '../web/profile.ts';
 import {
   CDP_PORT_LABEL,
@@ -1061,11 +1062,37 @@ export async function teardownBrowserHeld(
   }
 }
 
-export async function teardownApkSim(root: string, remove: boolean): Promise<void> {
+async function staleApkSimSocket(path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection(path);
+    const finish = (stale: boolean) => {
+      socket.destroy();
+      resolve(stale);
+    };
+    socket.once('connect', () => finish(false));
+    socket.once('error', (error: NodeJS.ErrnoException) => finish(error.code === 'ECONNREFUSED'));
+    socket.setTimeout(1000, () => finish(false));
+  });
+}
+
+export async function teardownApkSim(root: string, remove: boolean): Promise<boolean> {
   const instance = getProject(root)?.apksim;
-  if (!instance) return;
-  assertOwnedApkSim(instance);
+  if (!instance) return false;
   const { name, directory, engine, supervisor } = instance;
+  if (!ownedApkSimExists(instance)) {
+    if (
+      (engine && !(await waitForProcessExit(engine, 0))) ||
+      (supervisor && !(await waitForTreeExit(supervisor, 0))) ||
+      ownedApkSimExists(instance)
+    )
+      throw new Error(
+        'APKSim sandbox missing while processes may still be running. Restore the directory and retry stim stop.',
+      );
+    await forgetCreatedDeviceAsync('apksim', directory);
+    await withConfigLockAsync(() => upsertProject(root, { apksim: undefined }));
+    return false;
+  }
+  const live = [engine, supervisor].some((process) => process && inspectProcessIdentity(process) === 'same');
   if (engine && inspectProcessIdentity(engine) === 'same') {
     const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', apkSimSocket(name)], {
       timeoutMs: 5000,
@@ -1083,16 +1110,27 @@ export async function teardownApkSim(root: string, remove: boolean): Promise<voi
     if (!(await stopOwnedProcess(supervisor)))
       throw new Error('Cannot confirm APKSim supervisor and children stopped. Retry stim stop.');
   }
-  if ((engine && !(await waitForProcessExit(engine, 5000))) || existsSync(apkSimSocket(name)))
+  if (engine && !(await waitForProcessExit(engine, 5000)))
     throw new Error('Could not confirm APKSim stopped. Inspect ' + directory + ' and retry stim stop.');
   assertOwnedApkSim(instance);
+  const path = apkSimSocket(name);
+  const socket = lstatSync(path, { throwIfNoEntry: false });
+  if (socket) {
+    if (!socket.isSocket() || !(await staleApkSimSocket(path)) || lstatSync(path).ino !== socket.ino)
+      throw new Error('Cannot confirm APKSim socket is unused. Inspect ' + path + ' and retry stim stop.');
+    assertOwnedApkSim(instance);
+    await rm(path);
+  }
   if (remove) {
     await rm(directory, { recursive: true });
     await forgetCreatedDeviceAsync('apksim', directory);
   }
   await withConfigLockAsync(() =>
     upsertProject(root, {
-      apksim: remove ? undefined : { ...instance, engine: undefined, supervisor: undefined, exit: undefined },
+      apksim: remove
+        ? undefined
+        : { ...instance, engine: undefined, supervisor: undefined, exit: undefined, resumed: undefined },
     }),
   );
+  return live;
 }

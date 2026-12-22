@@ -589,7 +589,7 @@ async function stopWorkspaceApkSim(
 ) {
   if (proj?.apksim && (!hostedSlot || hostedSlot === 'default')) {
     try {
-      await teardownApkSim(root, false);
+      if (!(await teardownApkSim(root, false))) return undefined;
       report(phaseLine('device', 'APKSim stopped'));
       return { status: 'shut-down', label: 'APKSim ' + proj.apksim.name };
     } catch (error) {

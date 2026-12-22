@@ -173,6 +173,7 @@ import {
 import { lookupRecordedBuild, type RecordedBuildRequest } from '../engine/recorded-build.ts';
 import { logPostBuildFailure, persistLastBuild, persistThrownBuild } from './android/result.ts';
 import { settleArtifactCleanup, unresolvedCleanup } from '../engine/acquire-artifact.ts';
+import { apkSimState } from '../apksim/state.ts';
 import { apkSimName, apkSimRemedy } from '../apksim/runtime.ts';
 import { finishAndroidRun, androidProcessRuntime, type AndroidRuntimePlan } from './android/launch.ts';
 import { androidDeviceSelectorRefusal, resolveAndroidRunPlan } from './android/plan.ts';
@@ -1373,7 +1374,22 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   let bootPromise!: Promise<AndroidBootLike>;
   let startRemoteBoot: (() => Promise<AndroidBootLike>) | null = null;
 
+  const capacityRefusal = async () => {
+    if (plan.deviceSlotWaitMs !== 0) return null;
+    if (plan.apksim && project?.apksim && ['running', 'orphaned'].includes(apkSimState(project.apksim))) return null;
+    const capacity = await checkCapacity({
+      platform: PLATFORM,
+      project: plan.apksim ? null : project,
+      max: limits.maxDevices,
+    });
+    if (capacity?.code === 'STIM_AT_CAPACITY')
+      recordRefusal({ platform: PLATFORM, max: capacity.max, workspace: workspaceId(root) }, now());
+    return capacity;
+  };
+
   if (plan.apksim) {
+    const capacity = await capacityRefusal();
+    if (capacity) return fail(capacity.code, capacity.message, capacity.remedy);
     const name = apkSimName(root);
     device = { owned: true, deviceName: name, serial: 'apksim:' + name };
     bootPromise = Promise.resolve({ ok: true, serial: device.serial });
@@ -1423,20 +1439,8 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         );
       }
     }
-    const capacity =
-      plan.deviceSlotWaitMs === 0
-        ? await checkCapacity({
-            platform: PLATFORM,
-            project,
-            max: limits.maxDevices,
-          })
-        : null;
-    if (capacity) {
-      if (capacity.code === 'STIM_AT_CAPACITY') {
-        recordRefusal({ platform: PLATFORM, max: capacity.max, workspace: workspaceId(root) }, now());
-      }
-      return fail(capacity.code, capacity.message, capacity.remedy);
-    }
+    const capacity = await capacityRefusal();
+    if (capacity) return fail(capacity.code, capacity.message, capacity.remedy);
 
     const prepare = stepClock(now);
     try {

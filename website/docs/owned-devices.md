@@ -31,7 +31,7 @@ own window instead, set `iosSimulatorApp` to `xcode` or `androidEmulatorApp` to
 ## Experimental Android APKSim
 
 On Apple Silicon macOS, put
-Google's Android CLI 1.1.17205650 or later on PATH. Initialize APKSim yourself
+Google's Android CLI 1.1.17205650 or later on PATH. Initialize the APKSim pack yourself
 and review any terms before running Stim. Stim uses the regular local arm64
 APK build and cache. Set the existing machine preference
 `androidEmulatorApp` to `emulator` for a standalone window. With
@@ -51,6 +51,12 @@ reclaims the sandbox. Running `stim android` again replaces the app. Stim
 captures stdout, stderr and the exit code. agent-device cannot attach to
 an instance Stim launched. Use `stim logs` for inspection or switch back
 to `emulator` for agent control.
+
+The preview engine sometimes crashes on startup. As a workaround, Stim
+retries once if the engine reports a native signal before verification.
+It logs the retry. Idle cleanup leaves running apps alone. Changing the
+package ID clears the previous app data. Use `stim android` to relaunch.
+APKSim does not support `stim reload`, `stim revive` or `stim device`.
 
 This preview supports API 37 and one process per app. It lacks Google Play
 Services, Desktop and phone frames, sharing, remote builds, hosted devices

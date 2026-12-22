@@ -88,7 +88,8 @@ import type { LoadProjectProviderResult } from '../../engine/remote-cache.ts';
 import { type ReportAndroidResultArgs, finishAndroidUpload, reportAndroidResult, persistLastBuild } from './result.ts';
 import { workspaceLinks } from '../../devices/stim-desktop.ts';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { DeviceSlotWaitPolicy } from '../../engine/device-capacity.ts';
+import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
+import { DeviceAdmissionRefusal, type DeviceSlotWaitPolicy } from '../../engine/device-capacity.ts';
 import { launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
 import { apkSimState } from '../../apksim/state.ts';
 import {
@@ -382,6 +383,12 @@ async function verifyAndroidProcessRun({
   return { state: LAUNCH_FATAL };
 }
 
+function reloadRemedy(apksim: boolean, runCommand: string) {
+  return apksim
+    ? 'run `stim android` again.'
+    : `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
+}
+
 export async function verifyAndroidMetroRun({
   operation,
   root,
@@ -541,11 +548,10 @@ export async function verifyAndroidMetroRun({
         ),
       );
     } else if (verification.processAlive === true && metroPort !== null) {
-      const reloadRemedy = 'run `stim reload android`.';
       phase(
         'remedy',
         chalk.yellow(
-          `The native app is still running. ${deliveryFailed ? 'Check the Metro logs and device connection, then' : 'Fix the JavaScript or TypeScript error, then'} ${reloadRemedy} Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`,
+          `The native app is still running. ${deliveryFailed ? 'Check the Metro logs and device connection, then' : 'Fix the JavaScript or TypeScript error, then'} ${reloadRemedy(apksim, runCommand)}`,
         ),
       );
     }
@@ -567,11 +573,10 @@ export async function verifyAndroidMetroRun({
     if (report.summary) phase('launch', chalk.dim(report.summary));
     for (const line of report.lines) phase('launch', chalk.yellow(line));
     if (report.lines.length > 0 && verification.processAlive === true && metroPort !== null) {
-      const reloadRemedy = 'run `stim reload android`.';
       phase(
         'remedy',
         chalk.yellow(
-          `The native app is still running. Fix the JavaScript or TypeScript error; Fast Refresh should apply the edit. If the error screen remains, ${reloadRemedy} Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`,
+          `The native app is still running. Fix the JavaScript or TypeScript error; Fast Refresh should apply the edit. If the error screen remains, ${reloadRemedy(apksim, runCommand)}`,
         ),
       );
     }
@@ -920,6 +925,12 @@ function launchedIdentity(
   };
 }
 
+function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
+  if (error instanceof WorkspaceProcessCleanupError || cancelled) throw error;
+  if (error instanceof DeviceAdmissionRefusal) return error;
+  return { code: LAUNCH_FAILED, message: error instanceof Error ? error.message : String(error), remedy: apkSimRemedy };
+}
+
 function unsupportedApkSimRuntime(runtime: AndroidRuntimePlan) {
   return runtime.devServer || Object.keys(runtime.launchExtras).length;
 }
@@ -1212,7 +1223,7 @@ export async function finishAndroidRun({
   const scheme = await runtime.scheme(root, apkPath, resolveDevClientScheme);
   enterPhase('launch');
   const launchTimer = stepTimer(now);
-  const launchedAt = now();
+  let launchedAt = now();
   writer.write({
     src: 'build',
     level: 'info',
@@ -1226,6 +1237,31 @@ export async function finishAndroidRun({
     physical,
     msg: `launching ${androidPackage} on ${serial}`,
   });
+  const verifyRun = (component: string | null | undefined, deviceStreamId: string | null, report: typeof phase) =>
+    runtime.verify(runtimePreparation, {
+      operation,
+      root,
+      slot,
+      remoteDevice: Boolean(remoteDevice),
+      verifyReleaseLaunched,
+      verifyLaunched,
+      serial,
+      androidPackage,
+      variant,
+      metroCheck,
+      logsDir,
+      launchedAt,
+      metroPort,
+      physical,
+      device,
+      scheme,
+      component: component ?? null,
+      phase: report,
+      enterActivity,
+      deviceStreamId,
+    });
+  const pending: Parameters<typeof phase>[] = [];
+  let apkSimReadiness: RuntimeReadiness | undefined;
   let launched: LaunchResultLike;
   if (apkSimWait) {
     if (!operation || !apkPath || unsupportedApkSimRuntime(runtime))
@@ -1235,7 +1271,7 @@ export async function finishAndroidRun({
         apkSimRemedy,
       );
     try {
-      await launchApkSim({
+      apkSimReadiness = await launchApkSim({
         root,
         name: serial.slice(7),
         appId: androidPackage,
@@ -1245,9 +1281,18 @@ export async function finishAndroidRun({
         operation,
         wait: apkSimWait,
         out,
+        verify: () => verifyRun(null, null, (...args) => pending.push(args)),
+        retry: (nativeSignal) => {
+          pending.length = 0;
+          launchedAt = now();
+          const msg = 'APKSim engine crashed during startup (signal ' + nativeSignal + '). Retrying once.';
+          phase('launch', msg);
+          writer.write({ src: 'build', level: 'warn', event: 'apksim_retry', msg });
+        },
       });
     } catch (error) {
-      return fail(LAUNCH_FAILED, error instanceof Error ? error.message : String(error), apkSimRemedy);
+      const failure = apkSimLaunchFailure(error, operation.signal.aborted);
+      return fail(failure.code, failure.message, failure.remedy);
     }
     launched = {
       debugHttpHost: metroPort ? 'localhost:' + metroPort : null,
@@ -1358,6 +1403,7 @@ export async function finishAndroidRun({
   let deviceStreamId: string | null = null;
   if (apkSimWait) {
     phase('logs', 'capturing APKSim output in device.ndjson');
+    pending.forEach((args) => phase(...args));
   } else if (remoteDevice) {
     const previous = await stopPreviousDeviceLog(root, {
       slot,
@@ -1397,28 +1443,7 @@ export async function finishAndroidRun({
     state: launchState,
     warning: launchWarning,
     unattributed,
-  } = await runtime.verify(runtimePreparation, {
-    operation,
-    root,
-    slot,
-    remoteDevice: Boolean(remoteDevice),
-    verifyReleaseLaunched,
-    verifyLaunched,
-    serial,
-    androidPackage,
-    variant,
-    metroCheck,
-    logsDir,
-    launchedAt,
-    metroPort,
-    physical,
-    device,
-    scheme,
-    component: launched.component ?? null,
-    phase,
-    enterActivity,
-    deviceStreamId,
-  });
+  } = apkSimReadiness ?? (await verifyRun(launched.component, deviceStreamId, phase));
   if (launchState === LAUNCH_FATAL) {
     return fail(
       LAUNCH_FAILED,

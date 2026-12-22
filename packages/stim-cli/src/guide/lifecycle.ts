@@ -2908,26 +2908,23 @@ THE OPTION SURFACE
   worktrees.
 
 EXPERIMENTAL ANDROID APKSIM
-  Initialize Google's Android CLI 1.1.17205650+ with APKSim on Apple
-  Silicon macOS. Put android on PATH. Stim does not install the CLI or
-  accept terms. The default runtime is emulator.
+  Apple Silicon macOS, Android CLI 1.1.17205650+ on PATH. Initialize the
+  APKSim pack yourself first. Stim never installs or accepts terms.
 
     stim settings set android.runtime apksim --scope workspace
     stim android
     stim logs --source device
     stim stop
-    stim settings unset android.runtime --scope workspace
 
-  Stim runs the local arm64 APK in the default slot. androidEmulatorApp
-  emulator shows the APKSim window. stim-desktop runs it headless because
-  there are no Desktop or phone frames. A rerun replaces the app. Stop
-  keeps app data. Worktree removal and gc reclaim the sandbox. A running
-  instance counts toward concurrency.maxDevices.
+  Local arm64, default slot, one device. androidEmulatorApp emulator
+  shows a window, stim-desktop runs headless. Reruns replace the app.
+  As a preview workaround Stim retries one native startup crash. This
+  implementation choice may change. Idle cleanup leaves live apps alone.
+  Stop keeps data. Removal, gc or changing package ID clears it.
 
-  API 37 only, one process per app, no Google Play Services, physical
-  devices, remote builds, hosting, sharing or pooling. The undocumented
-  protocol can change with Android CLI updates. agent-device cannot attach
-  to an already running instance. Use the emulator for agent control.
+  API 37, one process, no Play Services, frames, sharing, remote or
+  physical devices, reload, revive or stim device. For agent control,
+  set android.runtime back to emulator. agent-device cannot attach.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators

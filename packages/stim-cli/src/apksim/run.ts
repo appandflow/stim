@@ -45,7 +45,8 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
-  let pid: number | undefined;
+  let engineSignal: number | undefined;
+  let exception = false;
   function line(text: string) {
     if (/\s(droidsim-ctl|droidsim-ime)\s*:/.test(text)) return;
     const entry = parseLogcatLine(
@@ -53,12 +54,16 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
     );
     writer.write(entry ?? { level: 'info', msg: text });
     // Android CLI 1.1.17205650 prints the engine pid at bind and the activity component on resume.
-    if (text.startsWith('DROIDSIM-RUN bound pkg=' + appId + ' ')) pid = Number(/\bpid=(\d+)/.exec(text)?.[1]);
-    if (pid && (deepLink || text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/'))) {
+    if (text.startsWith('DROIDSIM-RUN bound pkg=' + appId + ' ')) {
+      const pid = Number(/\bpid=(\d+)/.exec(text)?.[1]);
+      if (!pid) return;
       const identity = captureProcessIdentity(pid);
       if (identity.ok) update({ engine: { pid, processToken: identity.token } });
-      pid = undefined;
     }
+    if (text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/')) update({ resumed: true });
+    if (/FATAL EXCEPTION:|JavascriptException|ReactNativeJS\s*:\s*(?:\[Error|.*Error:)/.test(text)) exception = true;
+    const crash = /^DROIDSIM-RUN crash signal=(\d+)$/.exec(text);
+    if (crash) engineSignal = Number(crash[1]);
   }
   if (child.stdout) logLines(child.stdout, line);
   if (child.stderr) logLines(child.stderr, line);
@@ -72,7 +77,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       signal,
     });
     writer.close();
-    update({ exit: { code, signal } });
+    update({ exit: { code, signal, engineSignal: exception ? undefined : engineSignal } });
   });
 }
 
