@@ -16,7 +16,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { spawnOwned } from '../engine/spawn-owned.ts';
 import { getExecutor } from '../exec.ts';
 import { clearClaimChild } from '../ownership-claim.ts';
-import { inspectProcessIdentity } from '../process-identity.ts';
+import { inspectProcessIdentity, waitForProcessExit } from '../process-identity.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 import { getProject, upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
@@ -228,7 +228,7 @@ export async function runApkSimStartup({
   start: () => Promise<void>;
   retry: (attempt: number) => void;
   signal?: AbortSignal;
-  read: () => Pick<ApkSimRecord, 'exit' | 'resumed'> | undefined;
+  read: () => Pick<ApkSimRecord, 'exit' | 'resumed' | 'supervisor'> | undefined;
   stop: () => Promise<boolean>;
   windowed: boolean;
 }): Promise<void> {
@@ -240,9 +240,8 @@ export async function runApkSimStartup({
     } catch (error) {
       // Android CLI 1.1.17205650 can fail am start -W before the run process closes its output.
       let current = read();
-      for (let i = 0; i < 10 && current && !current.exit; i++) {
-        if (signal?.aborted) break;
-        await cancellableSleep(50);
+      if (current?.supervisor && !current.exit && !signal?.aborted) {
+        await waitForProcessExit(current.supervisor, 5000, signal).catch(() => {});
         current = read();
       }
       if (!current) throw error;

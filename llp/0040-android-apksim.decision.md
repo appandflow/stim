@@ -42,7 +42,9 @@ retains app data. Reclaim removes the directory only after verified exit.
 The preview engine crashes more often on startup with a window than
 headless. Set `androidEmulatorApp` to `stim-desktop` for headless use.
 As an implementation choice, Stim relaunches at most twice on SIGSEGV
-before the first activity resumes. It waits 500 ms after confirming exit
+before the first activity resumes. After a failed launch it waits up to
+5 seconds for the supervisor to exit, then reads the exit record. It waits
+500 ms before relaunching, after confirming exit
 of the process group and keeps the slot and app data. Once the activity
 resumes, Stim releases the boot marker before Metro verification. App
 exceptions, cancellation, stop and later crashes do not trigger a retry.
