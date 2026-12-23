@@ -293,6 +293,16 @@ describe('planAndroid', () => {
     expect(errors.join('\n')).toContain('config failed: ***');
   });
 
+  test('APKSim plans a local build and device with automatic placement', async () => {
+    writeFileSync(join(app, '.stim.json'), JSON.stringify({ android: { runtime: 'apksim', remote: 'auto' } }));
+    const preflight = vi.spyOn(await import('../apksim/runtime.ts'), 'apkSimPreflight').mockReturnValue(null);
+    onTestFinished(() => {
+      preflight.mockRestore();
+    });
+    const { payload } = await plan({});
+    expect(payload).toMatchObject({ placement: 'this machine', buildPlacement: { preference: 'local' } });
+  });
+
   test('plan honors explicit local device and build flags over remote settings without starting a runtime', async () => {
     saveConfig({ version: 2, projects: {}, repos: {}, remote: { build: 'remote-only' } });
     writeFileSync(join(app, '.stim.json'), JSON.stringify({ android: { remote: 'unreachable-mini' } }));

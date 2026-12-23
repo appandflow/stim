@@ -25,6 +25,8 @@ With `androidEmulatorApp` set to `emulator` it opens a window. The
 and 280 dpi. It keeps the default 411x914 dp layout and reduces the time
 input waits for a PNG. Windowed launches keep their original profile.
 Remote builds, hosting, physical devices and pooling remain unavailable.
+For APKSim, `auto` selects the local machine for both build and device
+placement. An explicit remote request fails and names its source.
 
 Stim supervises `android apksim run` in its own process group. It captures
 both output streams and records the exit code or signal on close. A clean

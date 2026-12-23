@@ -99,8 +99,10 @@ It has no permission changes, push, network toggle, clipboard, second app,
 Home, Recents, Power or free multitouch.
 
 This preview supports API 37 and one process per app. It lacks Google Play
-Services, remote builds, hosted devices
-and physical devices. The undocumented control protocol can change with
+Services and physical device support. APKSim builds and runs locally.
+With `android.remote` or `remote.build` set to `auto`, Stim uses this Mac.
+Stim refuses explicit remote targets, including named machines.
+The undocumented control protocol can change with
 Android CLI updates. Choose `emulator` (the default) for ordinary AVD support.
 
 ## Several devices in one workspace

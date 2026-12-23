@@ -82,7 +82,7 @@ import { claimFailure } from '../ownership-claim.ts';
 import { acquireBuildSlot, releaseBuildSlot } from '../engine/build-slots.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
 import { setRemoteLogSink } from '../remote-log.ts';
-import { resolveBuildPlacement, resolveBuildMachine } from '../build-placement.ts';
+import { resolveBuildMachine } from '../build-placement.ts';
 import { pidExists, resolveProjectMetro } from '../metro.ts';
 import { warmMetro } from '../engine/metro-warmup.ts';
 import {
@@ -176,7 +176,7 @@ import { settleArtifactCleanup, unresolvedCleanup } from '../engine/acquire-arti
 import { apkSimState } from '../apksim/state.ts';
 import { apkSimName, apkSimRemedy } from '../apksim/runtime.ts';
 import { finishAndroidRun, androidProcessRuntime, type AndroidRuntimePlan } from './android/launch.ts';
-import { androidDeviceSelectorRefusal, resolveAndroidRunPlan } from './android/plan.ts';
+import { androidDeviceSelectorRefusal, androidRunBuildPlacement, resolveAndroidRunPlan } from './android/plan.ts';
 import { planAndroid } from './android/next-build.ts';
 import { androidImageInstallPolicy, ensureSystemImage } from '../devices/android-image.ts';
 import {
@@ -1042,7 +1042,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   );
   if ('refusal' in loaded) return fail(...loaded.refusal, { setup: true });
   const integration = loaded;
-  const placement = resolveBuildPlacement(options.buildMachine);
+  const placement = androidRunBuildPlacement(settings, options.buildMachine, context.env);
   record.buildMachine = placement.selected;
   if (placement.failure) {
     const { code, message, remedy } = placement.failure;
@@ -1095,7 +1095,6 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     if (plan.apksim) {
       if (cleanAppState)
         return runPlanRefusal('APKSim requires a normal Android install with persistent app data.', apkSimRemedy);
-      record.buildMachine = 'local';
     }
     return result;
   }

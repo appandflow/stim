@@ -2320,6 +2320,54 @@ describe('a cache miss', () => {
   });
 });
 
+describe('APKSim placement', () => {
+  beforeEach(() => {
+    writeConfigSetting({ scope: 'workspace', projectPath: root }, 'android.runtime', 'apksim');
+  });
+
+  test('automatic placement builds locally without looking for a host', async () => {
+    writeConfigSetting({ scope: 'workspace', projectPath: root }, 'android.remote', 'auto');
+    writeConfigSetting({ scope: 'machine' }, 'remote.build', 'auto');
+    const preflight = vi.spyOn(await import('../apksim/runtime.ts'), 'apkSimPreflight').mockReturnValue(null);
+    onTestFinished(() => {
+      preflight.mockRestore();
+    });
+    const build = vi.fn<() => Promise<AndroidBuildFailure>>(async () =>
+      makeAndroidBuildFailure({ code: BUILD_ERROR, reason: 'Gradle failed.', durationMs: 1, lastLines: [] }),
+    );
+    const h = harness({
+      build,
+      automaticDevicePlacement: never('automatic device placement'),
+      prepareHostedAndroid: never('hosting prepare'),
+      ensureDevice: never('AVD creation'),
+    });
+    expect(await h.run()).toMatchObject({ ok: false, error: { code: BUILD_ERROR } });
+    expect(build).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ['android.remote', {}],
+    ['--remote', { remoteDevice: 'mini' }],
+    ['remote.build', {}],
+    ['--remote-build', { buildMachine: 'mini' }],
+    ['STIM_REMOTE_BUILD', {}],
+  ] as const)('refuses the machine named by %s', async (source, options) => {
+    if (source === 'android.remote' || source === 'remote.build')
+      writeConfigSetting({ scope: 'machine' }, source, 'mini');
+    if (source === 'STIM_REMOTE_BUILD') {
+      vi.stubEnv(source, 'mini');
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+    }
+    const h = harness({ ...options, prepareHostedAndroid: never('hosting prepare') });
+    expect(await h.run()).toMatchObject({
+      ok: false,
+      error: { code: 'STIM_BAD_ARG', message: expect.stringContaining(source + ' selects mini') },
+    });
+  });
+});
+
 describe('owned AVD identity after the build', () => {
   test('an unchanged serial refuses when the workspace AVD assignment changes during the build', async () => {
     const replacement = { avdName: 'stim-replacement', consolePort: 5586, owned: true };
