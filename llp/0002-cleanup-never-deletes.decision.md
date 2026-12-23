@@ -22,7 +22,8 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
   worktree's marked root Cargo `target/` or `apps/*/.build` in rung 1 at high or
   critical. The app runs there from its own copy. The session, its placement and
   the worktree stay, and a placement that cannot be read keeps everything.
-  Proposed by the implementing agent on #7576; the maintainer has not decided;
+  Maintainer decision: "sounds good lets go with that", 2026-12-23, on the
+  recommendation to accept this exception (#7576);
 - simulators and emulators a person created (`AGENTS.md`, invariant 2);
 - the dependencies (`node_modules` and Pods) of a source (main) checkout,
   except after `idle.sourceDormantDays` without activity or, for a large tree,
