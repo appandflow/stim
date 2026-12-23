@@ -79,7 +79,7 @@ review a committed value the way you review a build script.
 
 `android.runtime` defaults to `emulator`. The [experimental APKSim
 runtime](./owned-devices.md#experimental-android-apksim) requires Apple
-Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim requires an unreleased build.
+Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim requires agent-device 0.22.11 or later.
 
 ### Cost
 

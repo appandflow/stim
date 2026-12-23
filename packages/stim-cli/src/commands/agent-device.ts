@@ -411,8 +411,7 @@ async function checkApkSimAttach(
     return {
       code: 'STIM_NO_DEVICE',
       message: 'This agent-device build cannot attach to APKSim.',
-      remedy:
-        'Set STIM_AGENT_DEVICE_BIN to a build with APKSim attach support or use stim device. If stopped, run stim android.',
+      remedy: 'Update agent-device to 0.22.11 or later, or use stim device. If stopped, run stim android.',
     };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, key);
