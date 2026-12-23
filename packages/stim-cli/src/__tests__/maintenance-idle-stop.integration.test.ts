@@ -224,6 +224,15 @@ test.each<[string, (root: string) => void]>([
     (root) => appendLog(root, 'metro.ndjson', [{ ts: recent, src: 'metro', event: 'hmr_update', msg: 'HMR update' }]),
   ],
   [
+    'a journal command without a surviving claim',
+    (root) => {
+      const dir = join(workspaceAgentDeviceDir(root), 'session-journals', 'lifetime');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'events.ndjson'), '{"version":1,"session":"qa"}\n');
+      utimesSync(join(dir, 'events.ndjson'), new Date(recent), new Date(recent));
+    },
+  ],
+  [
     'an agent-device command in the workspace',
     (root) => {
       const dir = join(workspaceAgentDeviceDir(root), 'sessions', 'cwd_1234_default');

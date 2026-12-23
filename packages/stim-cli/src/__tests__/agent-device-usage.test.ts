@@ -73,6 +73,8 @@ test('the fixture tree reports platforms, shared builds, small entries, locks, o
   entry('macos', 'cache-mac', 200_000);
   directory(join(state, 'sessions'), 100_000);
   directory(join(state, 'sessions', 'one'), 90_000);
+  directory(join(state, 'session-journals'), 1_000);
+  directory(join(state, 'session-journals', 'journal'), 900);
   directory(join(state, 'logs'), 14_000);
   directory(join(state, 'ios-runner'), 119_000);
   for (let i = 1; i <= 6; i++) directory(join(state, `other-${i}`), i);
@@ -99,7 +101,7 @@ test('the fixture tree reports platforms, shared builds, small entries, locks, o
     lastUsedAt: '2026-09-28T12:00:00.000Z',
     inUse: false,
   });
-  expect(report.stateDir.other.bytes).toBe(86_000 * 1024);
+  expect(report.stateDir.other.bytes).toBe(85_000 * 1024);
   expect(report.stateDir.other.largest.map((child) => child.name)).toEqual([
     'ios-runner',
     'other-6',
@@ -107,7 +109,7 @@ test('the fixture tree reports platforms, shared builds, small entries, locks, o
     'other-4',
     'other-3',
   ]);
-  expect(report.stateDir.sessions.count).toBe(1);
+  expect(report.stateDir.sessions).toMatchObject({ count: 2, bytes: 101_000 * 1024 });
   expect(report.workspaces).toEqual([{ dir: workspace, projectRoot: project, bytes: 8192 }]);
   expect(report.hosted).toEqual({ dir: hosted, bytes: 9216, sessions: 1 });
   expect(du.mock.calls.map((call) => call[1])).toEqual([

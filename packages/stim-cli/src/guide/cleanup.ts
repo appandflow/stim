@@ -502,7 +502,8 @@ After updating Stim Host, unregister and register the helper again.`,
   Worktree removal, including the environment reclaim of a source checkout, and
   gc pruning a registered root that is gone keep
   state, ended agents, the error index, logs, closed recording segments and
-  workspace-local agent-device sessions under $STIM_HOME/archive.
+  remaining workspace agent-device sessions and journals under $STIM_HOME/archive.
+  agent-device 0.22.5 deletes journals on close, including during stim stop.
   Build outputs and open recording segments are deleted with the workspace.
   Archives have no checkout, devices, ports or running processes. A recreated
   path starts fresh; status links its earlier archives with replacedBy.
@@ -528,7 +529,7 @@ After updating Stim Host, unregister and register the helper again.`,
   exists, and in automatic maintenance's daily age sweep, so archives that
   outlive their limits go without another removal (a worktree archive that a
   claim holds stays). It deletes records past their age or count limit first, then expires
-  recordings, agent actions and logs by age from removedAt; trims per-workspace
+  recordings, retained agent actions and logs by age from removedAt; trims per-workspace
   logs (oldest rotated generations, then build logs, then oldest other files);
   and removes the largest kind of the oldest archive while over total caps.
   Archives with expired artifacts keep their record until the record limit. recording.enabled false at machine scope deletes archived
@@ -704,7 +705,7 @@ After updating Stim Host, unregister and register the helper again.`,
   trash, Xcode test clones and DerivedData (H: unused 2 hours; C: 2 minutes)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
     hours, Xcode builds or tests.
-  Every device recording and archived logs, recordings and agent actions
+  Every device recording and archived logs, recordings and retained agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
     native-run claim); worktree archives and archive records.

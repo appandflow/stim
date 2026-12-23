@@ -20,6 +20,7 @@ import type { AgentDevicePlan, AgentDeviceRefusal } from '@stim-cli/agent-driver
 import { LOG_ROTATE_BYTES, withDirLockTransaction, workspaceId } from '@stim-cli/core';
 import type { PresencePublishParams } from '@stim-cli/core/protocol';
 import {
+  agentEventFiles,
   agentActionGesture,
   agentSnapshotFile,
   macosAppState,
@@ -65,14 +66,6 @@ interface EventsCursor {
   [path: string]: number;
 }
 
-function eventsFiles(sessionsDir: string): string[] {
-  try {
-    return readdirSync(sessionsDir).map((name) => join(sessionsDir, name, 'events.ndjson'));
-  } catch {
-    return [];
-  }
-}
-
 function sizeOf(path: string): number {
   let fd: number | undefined;
   try {
@@ -85,18 +78,18 @@ function sizeOf(path: string): number {
   }
 }
 
-function eventsCursor(sessionsDir: string): EventsCursor {
-  return Object.fromEntries(eventsFiles(sessionsDir).map((path) => [path, sizeOf(path)]));
+function eventsCursor(stateDir: string): EventsCursor {
+  return Object.fromEntries(agentEventFiles(stateDir).map((path) => [path, sizeOf(path)]));
 }
 
 /** The `action.recorded` details agent-device appended for `session` since `cursor`. */
 export function recordedSince(
-  sessionsDir: string,
+  stateDir: string,
   cursor: EventsCursor,
   session: string,
 ): { command: string; details: unknown }[] {
   const found: { command: string; details: unknown }[] = [];
-  for (const path of eventsFiles(sessionsDir)) {
+  for (const path of agentEventFiles(stateDir)) {
     const start = cursor[path] ?? 0;
     const size = sizeOf(path);
     if (size <= start) continue;
@@ -1012,16 +1005,13 @@ async function execute(
     const refusal = await prepareRemoteDeviceEnv(invocation, root, remote.plan.device, env);
     if (refusal) return refuse(refusal, argv.includes('--json'));
   }
-  const sessionsDir =
-    local && env.AGENT_DEVICE_STATE_DIR
-      ? join(env.AGENT_DEVICE_STATE_DIR, run?.plan.device.id?.startsWith('apksim:') ? 'session-journals' : 'sessions')
-      : null;
+  const stateDir = local ? env.AGENT_DEVICE_STATE_DIR : null;
   const command = run?.plan.command ?? null;
   const tracked =
-    local && root && run?.session && sessionsDir && command && COMMAND_NAME.test(command)
-      ? { root, session: run.session, sessionsDir, command, device: run.plan.device }
+    local && root && run?.session && stateDir && command && COMMAND_NAME.test(command)
+      ? { root, session: run.session, stateDir, command, device: run.plan.device }
       : null;
-  const cursor = tracked ? eventsCursor(tracked.sessionsDir) : {};
+  const cursor = tracked ? eventsCursor(tracked.stateDir) : {};
   const eas =
     root && remote && command && COMMAND_NAME.test(command) ? { root, device: remote.plan.device, command } : null;
   const shown = tracked ?? eas;
@@ -1084,10 +1074,10 @@ async function execute(
   if (!tracked || !target || !run) return;
   if (tee && bytes <= MAX_SNAPSHOT_BYTES)
     writeSnapshot(tracked.root, tracked.session, Buffer.concat(chunks).toString('utf8'));
-  let records = recordedSince(tracked.sessionsDir, cursor, tracked.session);
+  let records = recordedSince(tracked.stateDir, cursor, tracked.session);
   if (!records.length && exit.code === 0 && sets.pointCommands.has(tracked.command)) {
     await new Promise((resolveWait) => setTimeout(resolveWait, RECORD_WAIT_MS));
-    records = recordedSince(tracked.sessionsDir, cursor, tracked.session);
+    records = recordedSince(tracked.stateDir, cursor, tracked.session);
   }
   const tree = records.length ? readAgentSnapshot(tracked.root, tracked.session) : null;
   const ended = records.flatMap(({ command: recorded, details }) => {
