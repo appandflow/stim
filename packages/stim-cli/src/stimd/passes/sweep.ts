@@ -1,3 +1,4 @@
+import { storageBlocked } from '@stim-cli/core/state';
 import type { StimContext } from '@stim-cli/core';
 import { normalWorktreeSelection } from '../../daemon/normal-worktree-marks.ts';
 import { existsSync } from 'node:fs';
@@ -163,7 +164,13 @@ export async function planSweep({
       }
   const mounted = listMountedVolumes();
   for (const cache of readManifest().caches) {
-    if (!isAbsolute(cache.dir) || existsSync(cache.dir) || !isOnMountedVolume(cache.dir, mounted)) continue;
+    if (
+      !isAbsolute(cache.dir) ||
+      storageBlocked(cache.dir) ||
+      existsSync(cache.dir) ||
+      !isOnMountedVolume(cache.dir, mounted)
+    )
+      continue;
     actions.push({
       kind: 'would-unregister-cache',
       target: cache.dir,

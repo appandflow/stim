@@ -3,7 +3,7 @@ import { LAST_BUILD_KEYS, readBuildHistory } from '@stim-cli/core/state';
 import { listBuildLocks } from '../../engine/build-lock.ts';
 import { ACTIVE_BUILD_KEY, activeBuildState, parseActiveBuild } from '../../engine/build-progress.ts';
 import { readParked } from '../../devices/sim-pool.ts';
-import { metroStoreRoot } from '../../stimd/metro/metro-store.ts';
+import { usableMetroStore } from '../../stimd/metro/metro-store.ts';
 import { readWorkspaceLaunches } from '../../stimd/metro/state.ts';
 import { canonicalPath } from '../../commands/gc/paths.ts';
 import { loadConfig, type Config } from '../../workspace/config.ts';
@@ -48,17 +48,22 @@ function protectedCacheKeys(config: Config | null = loadConfig()): Set<string> {
 
 const STORE_CHECKS = { managedLocks: false, hosted: false, nativeRun: false } as const;
 
+function sharedStore(root: string): string[] {
+  const store = usableMetroStore(root);
+  return store === null ? [] : [canonicalPath(store)];
+}
+
 function liveMetroStores(config: Config | null = loadConfig()): string[] {
   return Object.keys(config?.projects ?? {})
     .filter((root) => workspaceInUse(root, STORE_CHECKS).length > 0)
-    .map((root) => canonicalPath(metroStoreRoot(root)));
+    .flatMap(sharedStore);
 }
 
 async function liveMetroStoresAsync(config: Config | null, operation: StimContext): Promise<string[]> {
   const stores: string[] = [];
   for (const root of Object.keys(config?.projects ?? {}))
     if ((await workspaceInUseAsync(root, STORE_CHECKS, operation.signal, operation)).length > 0)
-      stores.push(canonicalPath(metroStoreRoot(root)));
+      stores.push(...sharedStore(root));
   return stores;
 }
 

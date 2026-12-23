@@ -1,3 +1,4 @@
+import { ifStorage } from '@stim-cli/core/state';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,16 @@ function metroStoreName(root: string): string {
 /** `base` is the Metro cache root, `metroCacheRoot()`, which reads Stim's config when the environment does not set it. */
 export function metroStoreRoot(root: string, base: string = metroCacheRoot()): string {
   return join(base, cacheNameSegment(metroStoreName(root)));
+}
+
+/** Throws `STIM_STORAGE_UNAVAILABLE` while the storage directory that holds the Metro cache cannot be used. */
+export function requireMetroCache(): void {
+  metroCacheRoot();
+}
+
+/** `metroStoreRoot`, or null while the storage directory that holds it cannot be used. */
+export function usableMetroStore(root: string): string | null {
+  return ifStorage(() => metroStoreRoot(root));
 }
 
 export function registerMetroStore(storeRoot: string): void {

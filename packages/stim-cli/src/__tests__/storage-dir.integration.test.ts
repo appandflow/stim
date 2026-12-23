@@ -11,6 +11,16 @@ import { register } from '../cache/cache-manifest.ts';
 import { storageDirectoryFindings } from '../diagnostics/doctor-storage.ts';
 import { withNativeBuildRun } from '../engine/native-run.ts';
 import { diskPressurePaths, measureSizes } from '../stimd/passes/measure.ts';
+import { reviveDeps } from '../commands/revive.ts';
+import { withSccache } from '../engine/sccache.ts';
+import { resolveCcache } from '../engine/ccache.ts';
+import { temporaryRoot } from '../temporary.ts';
+import { executeAction } from '../stimd/passes/act.ts';
+import { planSweep } from '../stimd/passes/sweep.ts';
+import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
+import { planCachedBuild } from '../commands/build-plan.ts';
 import { testContext } from './_context.ts';
 import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 
@@ -61,7 +71,7 @@ test('settings set prepares the directory, and refuses one that is not there wit
 });
 
 test('cleanup and disk pressure leave the directory alone while it is unavailable, and use it again after', async () => {
-  await settings().setSetting('storage.dir', disk);
+  await createStim({ projectRoot: app, home, env: process.env }).setSetting('storage.dir', disk);
   const cache = join(root, 'compilation-cache.noindex');
   for (const dir of [cache, join(root, 'cache', 'sccache.noindex'), join(root, 'build-cache')]) {
     mkdirSync(dir, { recursive: true });
@@ -74,27 +84,54 @@ test('cleanup and disk pressure leave the directory alone while it is unavailabl
     sizes: (await measureSizes(Date.now(), () => {})).map(({ dir }) => dir).filter((dir) => dir.startsWith(root)),
     findings: (await storageDirectoryFindings()).map(({ code }) => code),
   });
+  const maintenance = resolveMaintenanceSettings();
+  const saved = async () =>
+    (
+      await planSweep({
+        settings: maintenance,
+        sizes: [],
+        protectedRoot: app,
+        pinned: () => false,
+        now: Date.now(),
+        devices: false,
+      })
+    ).actions
+      .filter(({ kind }) => kind === 'would-unregister-cache')
+      .map(({ dir }) => dir);
+  const unregister = { kind: 'would-unregister-cache', target: cache, dir: cache, bytes: 0, reason: '' } as const;
   await checkStorage({ fresh: true });
+  expect(await saved()).toEqual([]);
   const available = await seen();
   expect(available).toMatchObject({
-    pressure: [join(root, 'build-worker'), join(root, 'metro-cache.noindex')],
+    pressure: [root, join(root, 'metro-cache.noindex')],
     caches: [cache, join(root, 'cache', 'sccache.noindex')],
     findings: [],
   });
-  expect(available.sizes).toEqual(expect.arrayContaining([cache, join(root, 'build-cache')]));
+  expect(available.sizes).toEqual(
+    expect.arrayContaining([cache, join(root, 'cache', 'sccache.noindex'), join(root, 'build-cache')]),
+  );
 
   const marker = join(root, 'stim-storage.json');
   rmSync(marker);
   await checkStorage({ fresh: true });
   expect(await seen()).toEqual({ pressure: [], caches: [], sizes: [], findings: ['storage-unavailable'] });
+  rmSync(cache, { recursive: true });
+  expect(await saved()).toEqual([]);
+  expect(await executeAction(unregister, { settings: maintenance, protectedRoot: app })).toMatchObject({
+    status: 'kept',
+  });
 
   writeFileSync(marker, '{}');
   await checkStorage({ fresh: true });
+  expect(await saved()).toEqual([cache]);
+  mkdirSync(cache);
+  writeFileSync(join(cache, 'entry'), 'cached');
   expect(await seen()).toEqual(available);
 });
 
 test.each([
   ['start', '--json'],
+  ['start', '--reset-cache', '--json'],
   ['ios', '--json'],
   ['android', '--json'],
 ])(
@@ -115,6 +152,27 @@ test.each([
   60_000,
 );
 
+test('a build plan reports the directory instead of a cache miss', async () => {
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
+  const lookup = {
+    root: app,
+    platform: 'ios',
+    slot: 'default',
+    projectKey: app,
+    isExpo: false,
+    fingerprint: 'f',
+    sources: [],
+    cacheKey: 'key',
+    cachePolicy: { read: true, remote: false },
+    expoRemote: null,
+    providerConfig: null,
+  } as const;
+  await checkStorage();
+  await expect(
+    planCachedBuild({ ...lookup, sources: [] }, { ...DEFAULT_DEPS, note: () => {}, planPrebuild: () => 'none' }),
+  ).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE', remedy: expect.any(String) });
+});
+
 test('any other native build refuses before it starts', async () => {
   writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
   const build = vi.fn<() => Promise<void>>(async () => {});
@@ -124,3 +182,40 @@ test('any other native build refuses before it starts', async () => {
   ).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE' });
   expect(build).not.toHaveBeenCalled();
 });
+
+test('work that keeps nothing in the directory goes on without it', async () => {
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
+  await checkStorage();
+  const run = async (env: NodeJS.ProcessEnv) => env;
+  const cargo = { CARGO_HOME: join(home, 'cargo') };
+  const bucket = { ...cargo, SCCACHE_BUCKET: 'cache' };
+  setExecutor({ ...getExecutor(), findExecutable: () => '/bin/sccache', runFileQuietAsync: async () => null });
+  try {
+    await expect(withSccache(app, cargo, run)).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE' });
+    await expect(withSccache(app, { ...cargo, RUSTC_WRAPPER: '' }, run)).resolves.toBeDefined();
+    await expect(withSccache(app, bucket, run)).resolves.toMatchObject(bucket);
+  } finally {
+    resetExecutor();
+  }
+  expect(resolveCcache({ root: app, lookup: () => null, onNote: () => {} })).toBeNull();
+  expect(existsSync(temporaryRoot(app))).toBe(true);
+});
+
+test.each(process.platform === 'darwin' ? (['ios', 'android'] as const) : (['android'] as const))(
+  'a relaunch of an installed %s app is not refused',
+  async (platform) => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
+    const context = testContext({ home, projectRoot: app, cwd: app, env: process.env });
+    const run = (installedApp: { appId: string; kind: 'embedded-js' } | null) =>
+      reviveDeps(context).run(platform, app, {
+        slot: 'default',
+        expectedDevice: 'gone',
+        configuration: null,
+        installedApp,
+        recordedBuild: null,
+      });
+    expect(await run(null)).toMatchObject({ ok: false, error: { code: 'STIM_STORAGE_UNAVAILABLE' } });
+    const relaunch = await run({ appId: 'com.example.app', kind: 'embedded-js' });
+    expect(relaunch).toMatchObject({ ok: false, error: { code: expect.not.stringContaining('STORAGE') } });
+  },
+);

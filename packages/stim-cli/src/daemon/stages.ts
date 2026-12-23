@@ -19,7 +19,6 @@ import {
   type GcMark,
   type GcMarkCandidate,
   type PressureLevel,
-  storageBlocked,
 } from '@stim-cli/core/state';
 import { archiveWorkspace } from '../archive.ts';
 import { canonicalPath, realpathAsync } from '../commands/gc/paths.ts';
@@ -39,7 +38,7 @@ import {
   survivingServer,
   unseenEmulatorError,
 } from '../stimd/passes/idle-stop.ts';
-import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
+import { usableMetroStore } from '../stimd/metro/metro-store.ts';
 import { linkedFirst, type CheckoutRole } from '../policy/checkout-order.ts';
 import { dormantAction, dormantThresholdMs, longestIdleFirst } from '../policy/pressure.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
@@ -415,8 +414,8 @@ function recordedOnly(config: Config): [string, ProjectRecord][] {
 
 /** Whether the checkout holds an output rung 1 deletes, a Cargo `target/` only in a registered workspace. */
 async function hasOutputs(path: string, config: Config): Promise<boolean> {
-  const store = metroStoreRoot(path);
-  if (workspaceOutputPaths(workspaceDir(path)).length > 0 || (!storageBlocked(store) && existsSync(store))) return true;
+  const store = usableMetroStore(path);
+  if (workspaceOutputPaths(workspaceDir(path)).length > 0 || (store && existsSync(store))) return true;
   const { dirs, cargo } = await existingBuildDirKindsAsync(path);
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, path)) return dirs.length > 0;

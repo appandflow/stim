@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { configDir, NOINDEX_SUFFIX, noindexDir, storageRoot, workspaceStateDir as workspaceDir } from '../index.ts';
-import { storagePath } from './storage.ts';
+import { configDir, NOINDEX_SUFFIX, noindexDir, storedCache, workspaceStateDir as workspaceDir } from '../index.ts';
+import { storageRoot } from './storage.ts';
 
 export function getConfigPath(): string {
   return join(configDir(), 'config.json');
@@ -133,22 +133,16 @@ export function sharedNoindexCaches(): [compilationCache: string, ccache: string
   return [join(configDir(), `compilation-cache${NOINDEX_SUFFIX}`), join(configDir(), `ccache${NOINDEX_SUFFIX}`)];
 }
 
-// @ref LLP 0041#the-layout -- the storage directory never held the old names, so nothing there is read to resolve one
-function storedCache(homeDir: string): string {
-  const storage = storageRoot();
-  return storage === null ? noindexDir(homeDir) : join(storage, basename(homeDir));
-}
-
 export function sharedCompilationCache(): string {
-  return storedCache(sharedNoindexCaches()[0]);
+  return storedCache(basename(sharedNoindexCaches()[0]));
 }
 
 export function sharedCcache(): string {
-  return storedCache(sharedNoindexCaches()[1]);
+  return storedCache(basename(sharedNoindexCaches()[1]));
 }
 
 export function sharedSccache(): string {
-  return storagePath('cache', `sccache${NOINDEX_SUFFIX}`);
+  return join(storageRoot() ?? configDir(), 'cache', `sccache${NOINDEX_SUFFIX}`);
 }
 
 export function sharedGradle(): string {

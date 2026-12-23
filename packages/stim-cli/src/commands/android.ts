@@ -362,9 +362,9 @@ export function runAndroidOperation(
     root,
     { command: 'android', platform: PLATFORM, slot: opts.slot ?? 'default' },
     async (claim) => {
-      const refusal =
-        (await checkStorage({ fresh: true })) ??
-        (opts.installedApp ? null : await restoreLightenedDependencies(root, context));
+      const refusal = opts.installedApp
+        ? null
+        : ((await checkStorage({ fresh: true })) ?? (await restoreLightenedDependencies(root, context)));
       if (refusal) {
         printLightenedFailure(context, refusal, Boolean(opts.json));
         return { ok: false, error: refusal };

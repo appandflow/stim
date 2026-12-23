@@ -3,17 +3,17 @@ import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os';
 import { configDir, metroCacheRoot, buildCacheRoot, type StimContext } from '@stim-cli/core';
 import {
   buildWorkerRoot,
-  checkStorage,
   loadConfig,
   readDiskUsage,
   readDiskUsagePartial,
   readDaemonSnapshot,
   sharedCcache,
   sharedCompilationCache,
-  storageBlocked,
   type MaintenancePressure,
   type DiskMeasure,
   type MaintenanceSize,
+  ifStorage,
+  storageRoot,
 } from '@stim-cli/core/state';
 import { readVolumeSpace, readVolumeSpaceAsync, type VolumeSpace } from './budget.ts';
 import { memoryPressure } from '../../daemon/pressure.ts';
@@ -29,8 +29,8 @@ import { inMacosHomePrivacyFolder } from '../../workspace/git-summary.ts';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 
 /**
- * The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root and every registered
- * project, without those in a storage directory that does not answer.
+ * The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root, every registered
+ * project, and the storage directory while it can be used.
  */
 export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string[] {
   const home = process.platform === 'darwin' ? homedir() : null;
@@ -41,17 +41,15 @@ export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string
       ? home
       : path,
   );
-  return [...new Set([configDir(), buildWorkerRoot(config), metroCacheRoot(), ...projects])].filter(
-    (path) => !storageBlocked(path),
-  );
+  const stored = [ifStorage(storageRoot), ifStorage(metroCacheRoot)].filter((path) => path !== null);
+  return [...new Set([configDir(), buildWorkerRoot(config), ...stored, ...projects])];
 }
 
 export function measureDisk(): MaintenancePressure['disk'] {
   return readVolumeSpace(diskPressurePaths(loadConfig()));
 }
 
-export async function measureDiskAsync(operation: StimContext): Promise<MaintenancePressure['disk']> {
-  await checkStorage();
+export function measureDiskAsync(operation: StimContext): Promise<MaintenancePressure['disk']> {
   return readVolumeSpaceAsync(diskPressurePaths(loadConfig()), operation.signal);
 }
 
@@ -148,7 +146,6 @@ export async function measureSizes(
   discovered?: CacheDescriptor[],
   between?: () => Promise<void>,
 ): Promise<MaintenanceSize[]> {
-  await checkStorage();
   const sizes: MaintenanceSize[] = [];
   const outputs = await collectWorkspaceOutputs({
     olderThan: null,
@@ -178,33 +175,37 @@ export async function measureSizes(
     dir: string;
     category: MaintenanceSize['category'];
     blocked?: string;
-  }[] = [
+  }[] = [];
+  for (const { name, read, category } of [
     {
       name: 'shared build cache',
-      dir: buildCacheRoot(),
+      read: buildCacheRoot,
       category: 'build-cache',
     },
     {
       name: 'Metro transform caches',
-      dir: metroCacheRoot(),
+      read: metroCacheRoot,
       category: 'metro-cache',
     },
-    { name: 'ccache', dir: sharedCcache(), category: 'ccache' },
+    { name: 'ccache', read: sharedCcache, category: 'ccache' },
     {
       name: 'Swift compilation cache',
-      dir: sharedCompilationCache(),
+      read: sharedCompilationCache,
       category: 'compilation-cache',
     },
-  ];
+  ] as const) {
+    const dir = ifStorage(read);
+    if (dir !== null) known.push({ name, dir, category });
+  }
   for (const leftover of leftoverNoindexCaches())
     known.push({
       name: known.find((entry) => entry.category === leftover.category)?.name ?? leftover.dir,
       ...leftover,
     });
   const caches = discovered ?? (await discoverCachesAsync());
+  const own = [configDir(), ifStorage(storageRoot)].flatMap((dir) => (dir === null ? [] : [`${canonicalPath(dir)}/`]));
   for (const cache of caches) {
-    if (cache.source !== 'registered' && !canonicalPath(cache.dir).startsWith(`${canonicalPath(configDir())}/`))
-      continue;
+    if (cache.source !== 'registered' && !own.some((dir) => canonicalPath(cache.dir).startsWith(dir))) continue;
     if (cache.prune === 'report-only') continue;
     const dir = canonicalPath(cache.dir);
     if (known.some((item) => dir === canonicalPath(item.dir) || dir.startsWith(`${canonicalPath(item.dir)}/`)))
@@ -226,7 +227,7 @@ export async function measureSizes(
   ] as const) {
     if (capGb === 0) continue;
     const dirs = known
-      .filter((entry) => entry.category === category && !storageBlocked(entry.dir) && existsSync(entry.dir))
+      .filter((entry) => entry.category === category && existsSync(entry.dir))
       .map((entry) => entry.dir);
     const current = dirs.flatMap((dir) => {
       const measure = readDiskUsagePartial(dir) ? null : readDiskUsage(dir);
@@ -240,7 +241,7 @@ export async function measureSizes(
     else for (const dir of dirs) fresh.add(dir);
   }
   for (const entry of known) {
-    if (storageBlocked(entry.dir) || !existsSync(entry.dir)) continue;
+    if (!existsSync(entry.dir)) continue;
     await between?.();
     const { measure, partial } = reused.has(entry.dir)
       ? { measure: reused.get(entry.dir) ?? null, partial: false }

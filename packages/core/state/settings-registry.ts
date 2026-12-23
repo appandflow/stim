@@ -1479,7 +1479,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     gate: true,
     description:
-      'Directory where stim-server keeps the checkouts, dependencies and build state of the machines that build here; default build-worker in storage.dir or $STIM_HOME',
+      'Directory where stim-server keeps the checkouts, dependencies and build state of the machines that build here; default $STIM_HOME/build-worker',
   },
   {
     key: 'server.workerAreaMaxAgeDays',
@@ -1495,7 +1495,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     gate: true,
     description:
-      'Existing directory, usually on another disk, where Stim keeps the build cache, Metro cache, compilation caches and build worker root in a stim-storage folder; unset keeps them in the Stim home. caches.buildCache, caches.metroCache and server.workerRoot take precedence for their folder',
+      'Existing directory, usually on another disk, where Stim keeps the build cache, Metro cache and compilation caches in a stim-storage folder; unset keeps them in the Stim home. caches.buildCache and caches.metroCache take precedence for their folder',
   },
   {
     key: 'caches.buildCache',

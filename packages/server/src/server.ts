@@ -33,7 +33,7 @@ import {
   readGcReportCache,
   gcReportCacheFile,
   type GcReportPartial,
-  checkStorage,
+  watchStorage,
   storageStatus,
 } from '@stim-cli/core/state';
 import { createRequestLog } from './request-log.ts';
@@ -1155,7 +1155,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     watcher = created;
   };
   const becomeReady = () => {
-    void checkStorage();
+    watchStorage();
     mkdirSync(serverDir(), { recursive: true, mode: 0o700 });
     watchServerDir();
     // Node's macOS watcher can miss changes before it is ready: https://github.com/nodejs/node/issues/52601.
@@ -1984,7 +1984,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
   const answerHealth = async (response: ServerResponse) => {
     const { state, route } = await tailnet.health(addresses[0]!.port, HEALTH_ROUTE_TIMEOUT_MS);
-    if (startup.state === 'ready') void checkStorage();
     const storage = storageStatus();
     const body: ServerHealth = {
       ...health,

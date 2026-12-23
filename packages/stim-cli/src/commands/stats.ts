@@ -17,7 +17,6 @@ import {
   readBuildDaily,
   readBuildLedger,
   type BuildWindow,
-  checkStorage,
 } from '@stim-cli/core/state';
 import type { OffloadSummary, StatsBucket, StatsPlatform } from '../engine/stats.ts';
 import { findProjectRoot } from '../workspace/project.ts';
@@ -47,7 +46,6 @@ const statsOp: Op = defineOp({
       else for (const line of windowLines(window)) console.log(line);
       return;
     }
-    await checkStorage();
     const rustCache = sccacheDescriptor();
     const sccache = rustCache ? (await sizeCaches([rustCache]))[0] : undefined;
     const agentDevice = await getAgentDeviceUsage();

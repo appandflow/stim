@@ -1,5 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
-import { checkStorage, isJsonObject } from '@stim-cli/core/state';
+import { isJsonObject } from '@stim-cli/core/state';
 import { discoverCaches, sizeCaches } from '../../cache/caches.ts';
 import { canonicalPath } from './paths.ts';
 import { emptyCaches, planCacheEmptying } from './caches.ts';
@@ -99,7 +99,6 @@ export async function deleteGcItem(
   let failures = 0;
   switch (item.kind) {
     case 'cache': {
-      await checkStorage();
       const dir = canonicalPath(item.dir);
       const caches = discoverCaches(env, operation?.cwd).filter(
         (cache) => !isInsideWorkspaces(cache.dir) && canonicalPath(cache.dir) === dir,

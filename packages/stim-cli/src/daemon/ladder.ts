@@ -13,7 +13,7 @@ import {
   type MaintenanceAction,
   type GcMark,
   type PressureLevel,
-  storageBlocked,
+  ifStorage,
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
 import { machineNumber } from '../machine-number.ts';
@@ -839,6 +839,8 @@ async function cachesRung(context: RungContext): Promise<void> {
   await cargoTargetsStep(context);
 }
 
+const usable = (read: () => string): string[] => ifStorage(() => [read()]) ?? [];
+
 /**
  * Rung 3's shared caches: at high, each trimmed least recently used first to half its cap (the compilation cache,
  * which can only be emptied whole, emptied once over half its cap); at critical, the Metro cache and the compilation
@@ -850,20 +852,18 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
   const recentDays = critical ? 0 : context.settings.protectRecentHours / 24;
   const leftovers = leftoverNoindexCaches();
   const entries = [
-    { cache: rootCache('Build cache', buildCacheRoot(), 2), capGb: context.settings.buildCacheMaxGb },
-    ...[metroCacheRoot(), ...leftovers.filter((each) => each.category === 'metro-cache').map((each) => each.dir)].map(
-      (dir) => ({ cache: rootCache('Metro transform caches', dir, 3), capGb: context.settings.metroCacheMaxGb }),
-    ),
+    ...usable(buildCacheRoot).map((dir) => ({
+      cache: rootCache('Build cache', dir, 2),
+      capGb: context.settings.buildCacheMaxGb,
+    })),
+    ...[
+      ...usable(metroCacheRoot),
+      ...leftovers.filter((each) => each.category === 'metro-cache').map((each) => each.dir),
+    ].map((dir) => ({ cache: rootCache('Metro transform caches', dir, 3), capGb: context.settings.metroCacheMaxGb })),
   ];
   for (const { cache, capGb } of entries) {
     await actionBoundary(context);
-    if (
-      storageBlocked(cache.dir) ||
-      !existsSync(cache.dir) ||
-      !onShort(context, [cache.dir]) ||
-      !(await context.stillShort())
-    )
-      continue;
+    if (!existsSync(cache.dir) || !onShort(context, [cache.dir]) || !(await context.stillShort())) continue;
     let evict = Infinity;
     if (!critical) {
       if (capGb === 0) continue;
@@ -897,17 +897,12 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
     );
   }
   const compilations = [
-    sharedCompilationCache(),
+    ...usable(sharedCompilationCache),
     ...leftovers.filter((each) => each.category === 'compilation-cache').map((each) => each.dir),
   ];
   for (const compilation of compilations) {
     await actionBoundary(context);
-    if (
-      !storageBlocked(compilation) &&
-      existsSync(compilation) &&
-      onShort(context, [compilation]) &&
-      (await context.stillShort())
-    ) {
+    if (existsSync(compilation) && onShort(context, [compilation]) && (await context.stillShort())) {
       const capGb = context.settings.swiftCompilationCacheMaxGb;
       const bytes = critical
         ? 0

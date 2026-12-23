@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir } from '@stim-cli/core';
-import { checkStorage, externalHome } from '@stim-cli/core/state';
+import { checkStorage, externalHome, ifStorage } from '@stim-cli/core/state';
 import type { DoctorContext, DoctorPlatform, Finding } from './doctor.ts';
 
 import { sharedBuildCache, workspaceDerivedData } from '../workspace/paths.ts';
@@ -43,7 +43,7 @@ function storageFailure(error: unknown): Finding {
 /** Whether `storage.dir` answers, and whether the Stim home is on another volume, where macOS can hold every read of it. */
 export async function storageDirectoryFindings(): Promise<Finding[]> {
   const findings: Finding[] = [];
-  const problem = await checkStorage({ fresh: true });
+  const problem = await checkStorage();
   if (problem)
     findings.push({
       level: 'cost',
@@ -110,7 +110,8 @@ export function checkStorageLayout(
     if (finding) findings.push(finding);
   };
   try {
-    const cache = sharedBuildCache();
+    const cache = ifStorage(sharedBuildCache);
+    if (cache === null) return findings;
     if (scope !== 'native') {
       check('Cached app/APK staging', [cache, stagingRoot(join(cache, 'artifact.app'))], temporaryFix);
     }

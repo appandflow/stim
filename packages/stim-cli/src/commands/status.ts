@@ -61,6 +61,7 @@ import {
   DEVICE_RECLAIM_REASON,
   loadPerCore,
   maxLoadPerCore,
+  storageStatus,
 } from '@stim-cli/core/state';
 import { type DeviceActivity } from '../devices/activity.ts';
 import {
@@ -330,6 +331,11 @@ function macosStatusLines(macos: NonNullable<EnvironmentState['macos']>): string
   return lines;
 }
 
+function storageLines(): string[] {
+  const storage = storageStatus();
+  return storage?.problem ? [chalk.yellow(`storage: ${storage.problem} (${storage.dir})`)] : [];
+}
+
 export function renderStatus(
   {
     archived,
@@ -391,6 +397,7 @@ export function renderStatus(
       maintenance,
       appleServices,
       daemon,
+      storage: storageStatus() ?? undefined,
     } satisfies StatusPayload;
     out.push(JSON.stringify(settle(current ? currentOnly(full) : full)));
     return out;
@@ -400,6 +407,7 @@ export function renderStatus(
   const now = Date.now();
   const snapshot = daemon.running ? readDaemonSnapshot() : null;
   out.push(chalk.dim(daemonLine(daemon, now)));
+  out.push(...storageLines());
   const remedy = stuckStimdRemedy(daemon, now);
   if (remedy) out.push(chalk.yellow(remedy));
   out.push(...sandboxLines(daemon).map((line) => chalk.yellow(line)));

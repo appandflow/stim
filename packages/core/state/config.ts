@@ -7,7 +7,6 @@ import type { Config, ConcurrencyLimits, PlatformDeviceLimits, ProjectRecord } f
 import { machineSettingValue } from './settings-registry.ts';
 import { isJsonObject, readJsonFile } from './json-file.ts';
 import { configLockPath, getConfigPath } from './paths.ts';
-import { storagePath } from './storage.ts';
 
 export function withConfigLock<T>(fn: () => T): T {
   return withDirLock(configLockPath(), fn, {
@@ -38,10 +37,10 @@ function configCorrupt(reason: string, path: string = getConfigPath()): Error {
   return Object.assign(corrupt, { repair });
 }
 
-/** The build worker root: `server.workerRoot` when it is absolute, else `build-worker` in `storage.dir` or the Stim home. */
+/** The build worker root: `server.workerRoot` when it is absolute, else `$STIM_HOME/build-worker`. */
 export function buildWorkerRoot(config: Config | null = loadConfig()): string {
   const configured = config?.server?.workerRoot;
-  return typeof configured === 'string' && isAbsolute(configured) ? configured : storagePath('build-worker');
+  return typeof configured === 'string' && isAbsolute(configured) ? configured : join(configDir(), 'build-worker');
 }
 
 /**

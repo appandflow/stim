@@ -1,18 +1,31 @@
+import assert from 'node:assert/strict';
 import * as childProcess from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCacheRoot, metroCacheRoot } from '../index.ts';
 import {
-  buildWorkerRoot,
   checkStorage,
   externalHome,
-  probeStorage,
+  GC_MARK_VERSION,
+  prepareStorage,
+  parseGcMark,
   requireStorage,
   sharedCcache,
   sharedCompilationCache,
   sharedSccache,
   storageBlocked,
+  storageStatus,
+  StorageUnavailableError,
 } from '../state/index.ts';
 
 vi.mock('node:child_process', async (original) => {
@@ -47,63 +60,125 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-const roots = () => ({
-  build: buildCacheRoot(),
-  metro: metroCacheRoot(),
-  compilation: sharedCompilationCache(),
-  ccache: sharedCcache(),
-  sccache: sharedSccache(),
-  worker: buildWorkerRoot(),
-});
+const roots = {
+  build: () => buildCacheRoot(),
+  metro: () => metroCacheRoot(),
+  compilation: sharedCompilationCache,
+  ccache: sharedCcache,
+  sccache: sharedSccache,
+};
+const resolved = () => Object.fromEntries(Object.entries(roots).map(([name, read]) => [name, read()]));
 const layout = (dir: string) => ({
   build: join(dir, 'build-cache'),
   metro: join(dir, 'metro-cache.noindex'),
   compilation: join(dir, 'compilation-cache.noindex'),
   ccache: join(dir, 'ccache.noindex'),
   sccache: join(dir, 'cache', 'sccache.noindex'),
-  worker: join(dir, 'build-worker'),
 });
+const refused = () =>
+  Object.values(roots).filter((read) => {
+    try {
+      read();
+      return false;
+    } catch (error) {
+      return error instanceof StorageUnavailableError;
+    }
+  }).length;
+const ALL = Object.keys(roots).length;
 
 test('without storage.dir every folder stays in the home and a check starts no process', async () => {
-  expect(roots()).toEqual(layout(home));
+  expect(resolved()).toEqual(layout(home));
   expect(await checkStorage({ fresh: true })).toBeNull();
+  expect(storageStatus()).toBeNull();
   await expect(requireStorage()).resolves.toBeUndefined();
   expect(spawned).not.toHaveBeenCalled();
 });
 
-test('storage.dir moves the shared folders, and a setting for one folder wins', () => {
+test('no default path is given out before a check of the directory passed, nor after one failed', async () => {
   configure({ storage: { dir: disk } });
   mkdirSync(join(home, 'compilation-cache'));
-  expect(roots()).toEqual(layout(root));
-  configure({ storage: { dir: disk }, caches: { buildCache: '/b', metroCache: '/m' }, server: { workerRoot: '/w' } });
-  expect(roots()).toEqual({ ...layout(root), build: '/b', metro: '/m', worker: '/w' });
-});
-
-test('only a create makes the folder, and never the directory itself', async () => {
-  expect(await probeStorage(disk)).toMatchObject({
-    code: 'STIM_STORAGE_UNAVAILABLE',
-    message: expect.stringContaining(`${disk} (storage.dir) is missing or has no stim-storage folder`),
-  });
-  expect(existsSync(root)).toBe(false);
-  expect(await probeStorage(disk, { create: true })).toBeNull();
-  expect(await probeStorage(disk)).toBeNull();
-  const unmounted = join(scratch, 'unmounted');
-  expect(await probeStorage(unmounted, { create: true })).not.toBeNull();
-  expect(existsSync(unmounted)).toBe(false);
-});
-
-test('an unmounted directory blocks its paths and recovers with the next check', async () => {
-  configure({ storage: { dir: disk } });
+  expect(refused()).toBe(ALL);
+  expect(storageStatus()).toEqual({ dir: disk, problem: 'checking' });
+  expect(await checkStorage()).toMatchObject({ remedy: expect.stringContaining('Ask the user before you change') });
+  expect(refused()).toBe(ALL);
+  await prepareStorage(disk);
+  await requireStorage();
+  expect(resolved()).toEqual(layout(root));
+  rmSync(marker);
   await expect(requireStorage()).rejects.toMatchObject({
     code: 'STIM_STORAGE_UNAVAILABLE',
     remedy: expect.stringContaining('Connect the disk'),
   });
+  expect(refused()).toBe(ALL);
+});
+
+test('a setting for one folder wins, and is given out without a check', () => {
+  configure({ storage: { dir: disk }, caches: { buildCache: '/b', metroCache: '/m' } });
+  expect(buildCacheRoot()).toBe('/b');
+  expect(metroCacheRoot()).toBe('/m');
+  expect(sharedCcache).toThrow(StorageUnavailableError);
+});
+
+test('a pass of one directory does not cover the next one', async () => {
+  const other = join(scratch, 'other');
+  mkdirSync(other);
+  await prepareStorage(disk);
+  configure({ storage: { dir: disk } });
+  await requireStorage();
+  configure({ storage: { dir: other } });
+  expect(refused()).toBe(ALL);
   expect(storageBlocked(join(root, 'build-cache'))).toBe(true);
-  expect(storageBlocked(home)).toBe(false);
-  expect(storageBlocked(`${root}-other`)).toBe(false);
-  await probeStorage(disk, { create: true });
-  await expect(requireStorage()).resolves.toBeUndefined();
-  expect(storageBlocked(join(root, 'build-cache'))).toBe(false);
+  expect(await checkStorage()).not.toBeNull();
+  await prepareStorage(other);
+  await requireStorage();
+  expect(resolved()).toEqual(layout(join(other, 'stim-storage')));
+  expect(storageBlocked(join(root, 'build-cache'))).toBe(true);
+});
+
+test.each([{ storage: { dir: 'relative' } }, { storage: { dir: 3 } }, { storage: 'disk' }])(
+  'an invalid setting is refused, never replaced by the home: %j',
+  async (config) => {
+    configure(config);
+    expect(refused()).toBe(ALL);
+    expect(await checkStorage()).toMatchObject({ message: expect.stringContaining('storage.dir cannot be used') });
+    expect(spawned).not.toHaveBeenCalled();
+  },
+);
+
+test('only a prepare makes the folder, and never the directory itself', async () => {
+  configure({ storage: { dir: disk } });
+  await checkStorage();
+  expect(existsSync(root)).toBe(false);
+  expect(await prepareStorage(disk)).toBeNull();
+  expect(existsSync(marker)).toBe(true);
+  const unmounted = join(scratch, 'unmounted');
+  expect(await prepareStorage(unmounted)).not.toBeNull();
+  expect(existsSync(unmounted)).toBe(false);
+});
+
+test('a saved path is blocked by its text alone, and its canonical form is usable too', async () => {
+  const link = join(scratch, 'link');
+  symlinkSync(disk, link, 'junction');
+  await prepareStorage(disk);
+  configure({ storage: { dir: link } });
+  const saved = [join(link, 'stim-storage', 'build-cache'), join(root, 'build-cache')];
+  expect(saved.map(storageBlocked)).toEqual([true, true]);
+  await requireStorage();
+  expect(saved.map(storageBlocked)).toEqual([false, false]);
+  const outputs = { kind: 'outputs', path: saved[0], device: 1, bytes: 1, measuredAt: null };
+  const mark = {
+    v: GC_MARK_VERSION,
+    root: home,
+    device: 1,
+    markedAt: 'now',
+    lastActivityAt: null,
+    candidates: [outputs],
+  };
+  expect(parseGcMark(home, mark)?.candidates).toHaveLength(1);
+  rmSync(marker);
+  await checkStorage({ fresh: true });
+  expect(parseGcMark(home, mark)?.candidates).toEqual([]);
+  expect([home, `${root}-other`].map(storageBlocked)).toEqual([false, false]);
 });
 
 describe.skipIf(process.platform === 'win32')('a read that never returns (POSIX fifo)', () => {
@@ -116,39 +191,55 @@ describe.skipIf(process.platform === 'win32')('a read that never returns (POSIX 
     writeFileSync(marker, '{}');
   };
 
-  test('is ended at the limit, blocks the paths while it is out, and recovers', async () => {
+  test('is ended at the limit with its pipe, and the directory recovers', async () => {
     hold();
     configure({ storage: { dir: disk } });
-    const first = checkStorage({ timeoutMs: 1000 });
-    expect(storageBlocked(root)).toBe(true);
-    expect(await first).toMatchObject({ message: expect.stringContaining('did not answer within 1 s') });
+    expect(await checkStorage({ timeoutMs: 1000 })).toMatchObject({
+      message: expect.stringContaining('did not answer within 1 s'),
+    });
     expect(spawned.mock.results).toEqual([
-      expect.objectContaining({ value: expect.objectContaining({ signalCode: 'SIGKILL' }) }),
+      expect.objectContaining({ value: expect.objectContaining({ killed: true }) }),
     ]);
+    const child = spawned.mock.results[0]?.value;
+    assert(child instanceof childProcess.ChildProcess);
+    expect(child.stdout?.destroyed).toBe(true);
     release();
     expect(await checkStorage({ fresh: true })).toBeNull();
-    expect(storageBlocked(root)).toBe(false);
+    expect(refused()).toBe(0);
   });
 
-  test('a known result answers at once while one new check runs in the background', async () => {
-    await probeStorage(disk, { create: true });
+  test('a pass holds while a newer check is out, and the check runs by itself', async () => {
+    await prepareStorage(disk);
     configure({ storage: { dir: disk } });
-    expect(await checkStorage()).toBeNull();
+    await requireStorage();
     rmSync(marker);
     hold();
     spawned.mockClear();
-    expect(await checkStorage()).toBeNull();
-    expect(spawned).not.toHaveBeenCalled();
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31_000 });
-    expect(await checkStorage({ timeoutMs: 500 })).toBeNull();
+    expect(refused()).toBe(0);
     expect(await checkStorage()).toBeNull();
     expect(spawned).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(storageBlocked(root)).toBe(true), 5000);
+    expect(await checkStorage({ fresh: true })).not.toBeNull();
+    expect(refused()).toBe(ALL);
     release();
     vi.setSystemTime(Date.now() + 31_000);
-    expect(await checkStorage()).not.toBeNull();
-    await vi.waitFor(() => expect(storageBlocked(root)).toBe(false), 5000);
-  });
+    expect(refused()).toBe(ALL);
+    await vi.waitFor(() => expect(refused()).toBe(0), 5000);
+  }, 20_000);
+});
+
+test('only the storage module reads storage.dir or names its folder', () => {
+  const repository = join(import.meta.dirname, '../../..');
+  const readers = childProcess
+    .execFileSync('git', ['ls-files', 'packages'], { cwd: repository, encoding: 'utf8' })
+    .split('\n')
+    .filter((file) => /\.[cm]?tsx?$/.test(file) && !/\/__tests__\//.test(file))
+    .filter((file) =>
+      /['"`]stim-storage['"`]|\bstorage\??\.dir\b(?=\s*[;,)?!=&|])|\(\s*['"`]storage\.dir['"`]/.test(
+        readFileSync(join(repository, file), 'utf8'),
+      ),
+    );
+  expect(readers).toEqual(['packages/core/state/storage.ts']);
 });
 
 test('a home that is or links to another macOS volume is external', () => {

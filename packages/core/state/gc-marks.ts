@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { basename, join, isAbsolute } from 'node:path';
 import { isJsonObject, readJsonObject } from './json-file.ts';
 import { gcLogDir, gcMarkFile } from './paths.ts';
+import { storageBlocked } from './storage.ts';
 
 export const GC_MARK_VERSION = 2;
 
@@ -176,7 +177,10 @@ function isWorktreeObservation(value: unknown): value is GcWorktreeObservation {
   );
 }
 
-/** Validates one saved mark against its canonical root without reading the filesystem. */
+/**
+ * Validates one saved mark against its canonical root without reading the checkout. A candidate in a storage directory
+ * that cannot be used is left out.
+ */
 export function parseGcMark(root: string, entry: unknown): GcMark | null {
   if (!isJsonObject(entry) || entry.v !== GC_MARK_VERSION || entry.root !== root) return null;
   const { device, markedAt, dirtyAt, lastActivityAt, candidates } = entry;
@@ -205,7 +209,7 @@ export function parseGcMark(root: string, entry: unknown): GcMark | null {
     markedAt,
     ...(dirtyAt === undefined ? {} : { dirtyAt }),
     lastActivityAt,
-    candidates: parsed,
+    candidates: parsed.filter(({ path }) => !storageBlocked(path)),
     ...(swiftBuilds.length ? { swiftBuilds } : {}),
     ...(dependencies === undefined ? {} : { dependencies }),
     ...(isWorktreeObservation(entry.worktree) ? { worktree: entry.worktree } : {}),

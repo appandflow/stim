@@ -27,7 +27,7 @@ import {
   type SettingDefinition,
   type SettingWriteResult,
   type SettingScope,
-  probeStorage,
+  prepareStorage,
 } from '@stim-cli/core/state';
 import { stimDesktopInstalledAsync } from '../devices/stim-desktop.ts';
 import { deleteTurnedOffRecordings, recordingLayers } from './recordings.ts';
@@ -217,7 +217,7 @@ export async function mutateSetting(
       );
   }
   if (key === 'storage.dir' && typeof value === 'string') {
-    const problem = await probeStorage(value, { create: true });
+    const problem = await prepareStorage(value);
     if (problem)
       throw new SettingsRefusal(
         problem.code,

@@ -6,7 +6,10 @@ import { createHash } from 'node:crypto';
 import { withDirLock } from './dir-lock.ts';
 import { isJsonObject } from './state/json-file.ts';
 import { machineSettingValue } from './state/settings-registry.ts';
+import { storageConfigured, storageRoot } from './state/storage.ts';
+import { absoluteEnvPath, configDir } from './config-dir.ts';
 import { ambientContext, ambientEnv } from './context.ts';
+export { configDir } from './config-dir.ts';
 export { withDirLock, withDirLockAsync, withDirLockTransaction, type DirLockOptions } from './dir-lock.ts';
 export {
   ambientContext,
@@ -30,26 +33,6 @@ export {
   type MetroLink,
   type MetroLinks,
 } from './metro-bridge.ts';
-
-const warnedRelative = new Set<string>();
-
-function absoluteEnvPath(
-  name: 'STIM_HOME' | 'STIM_BUILD_CACHE' | 'STIM_METRO_CACHE',
-  env = ambientEnv(),
-): string | null {
-  const value = env[name];
-  if (!value) return null;
-  if (path.isAbsolute(value)) return value;
-  if (!warnedRelative.has(name)) {
-    warnedRelative.add(name);
-    process.emitWarning(`${name}=${value} is not an absolute path and is ignored.`, { code: 'STIM_RELATIVE_PATH' });
-  }
-  return null;
-}
-
-export function configDir(): string {
-  return ambientContext()?.home ?? (absoluteEnvPath('STIM_HOME') || path.join(os.homedir(), '.stim'));
-}
 
 /**
  * Whether `STIM_HOME` scopes this Stim home, whatever path it names, `~/.stim` included. A scoped home owns only the
@@ -121,37 +104,14 @@ function logSize(file: string): number {
   }
 }
 
-type PathSetting = 'caches.buildCache' | 'caches.metroCache' | 'storage.dir';
-
-/** The first of the machine path settings `keys` that is set and valid, from one read of the config. */
-function firstPathSetting(keys: readonly PathSetting[], home?: string): { key: PathSetting; path: string } | null {
-  try {
-    const config: unknown = JSON.parse(fs.readFileSync(path.join(home ?? configDir(), 'config.json'), 'utf-8'));
-    for (const key of keys) {
-      const { value, error } = machineSettingValue(key, { config, env: {} });
-      if (!error && typeof value === 'string') return { key, path: value };
-    }
-  } catch {}
-  return null;
-}
-
 export function cachePathSetting(key: 'buildCache' | 'metroCache', home?: string): string | null {
-  return firstPathSetting([`caches.${key}`], home)?.path ?? null;
-}
-
-export const STORAGE_FOLDER = 'stim-storage';
-
-/** The folder in `storage.dir` that holds Stim's large data, or null while that setting is unset. */
-export function storageRoot(home?: string): string | null {
-  const dir = firstPathSetting(['storage.dir'], home)?.path;
-  return dir === undefined ? null : path.join(path.resolve(dir), STORAGE_FOLDER);
-}
-
-/** The cache root a setting names: `caches.<key>` itself, else `name` in the storage directory. */
-function configuredCacheRoot(key: 'buildCache' | 'metroCache', name: string, home?: string): string | null {
-  const setting = firstPathSetting([`caches.${key}`, 'storage.dir'], home);
-  if (!setting) return null;
-  return setting.key === 'storage.dir' ? path.join(path.resolve(setting.path), STORAGE_FOLDER, name) : setting.path;
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(path.join(home ?? configDir(), 'config.json'), 'utf-8'));
+    const { value, error } = machineSettingValue(`caches.${key}`, { config: parsed, env: {} });
+    return error ? null : ((value as string | undefined) ?? null);
+  } catch {
+    return null;
+  }
 }
 
 export function cacheNameSegment(name: string | null | undefined): string {
@@ -165,8 +125,8 @@ export function cacheNameSegment(name: string | null | undefined): string {
 export function buildCacheRoot(home?: string, env?: NodeJS.ProcessEnv): string {
   return (
     absoluteEnvPath('STIM_BUILD_CACHE', env) ||
-    configuredCacheRoot('buildCache', 'build-cache', home) ||
-    path.join(home ?? configDir(), 'build-cache')
+    cachePathSetting('buildCache', home) ||
+    path.join(storageRoot(home) ?? home ?? configDir(), 'build-cache')
   );
 }
 
@@ -204,11 +164,20 @@ export function isNoindexLink(legacy: string, dir: string): boolean {
   }
 }
 
-const METRO_CACHE_DIR = `metro-cache${NOINDEX_SUFFIX}`;
+/**
+ * The `*.noindex` folder `name` of the storage directory, or of the Stim home while `storage.dir` is unset. The storage
+ * directory never held the names from before the rename, so nothing there is read to resolve one.
+ */
+export function storedCache(name: string): string {
+  const storage = storageRoot();
+  return storage === null ? noindexDir(path.join(configDir(), name)) : path.join(storage, name);
+}
 
 function configuredMetroCacheRoot(): string | null {
-  return absoluteEnvPath('STIM_METRO_CACHE') || configuredCacheRoot('metroCache', METRO_CACHE_DIR);
+  return absoluteEnvPath('STIM_METRO_CACHE') || cachePathSetting('metroCache');
 }
+
+const METRO_CACHE_DIR = `metro-cache${NOINDEX_SUFFIX}`;
 
 const homeMetroCacheRoot = () => path.join(configDir(), METRO_CACHE_DIR);
 
@@ -217,11 +186,11 @@ const homeMetroCacheRoot = () => path.join(configDir(), METRO_CACHE_DIR);
  * `storage.dir` names the root instead.
  */
 export function defaultMetroCacheRoot(): string | null {
-  return configuredMetroCacheRoot() === null ? homeMetroCacheRoot() : null;
+  return configuredMetroCacheRoot() === null && !storageConfigured() ? homeMetroCacheRoot() : null;
 }
 
 export function metroCacheRoot(name?: string | null): string {
-  const root = configuredMetroCacheRoot() ?? noindexDir(homeMetroCacheRoot());
+  const root = configuredMetroCacheRoot() ?? storedCache(METRO_CACHE_DIR);
   return name === undefined || name === null || name === '' ? root : path.join(root, cacheNameSegment(name));
 }
 

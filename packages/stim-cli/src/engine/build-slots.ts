@@ -6,7 +6,6 @@ import {
   requireAutomaticMachine,
   type BuildWaitingFor,
   type StatusBuildSlots,
-  storageBlocked,
 } from '@stim-cli/core/state';
 import {
   claimFilesRemoveCommand,
@@ -125,9 +124,7 @@ export function unresolvedBuildSlotClaims(
         { slot: index, unresolved: claimProblemText(problem), removeCommand: claimFilesRemoveCommand(problem.path) },
       ];
     const area = join(buildWorkerRoot(), client, 'repos', repo);
-    const repoClaims = storageBlocked(area)
-      ? []
-      : readClaimSet(`${area}.claims`).unresolved.filter((other) => sameOwner(other, problem));
+    const repoClaims = readClaimSet(`${area}.claims`).unresolved.filter((other) => sameOwner(other, problem));
     const engineClaims = readBuildClaims(engineRoot(env)).flatMap(({ survey }) =>
       survey.unresolved.filter((other) => sameOwner(other, problem)),
     );
