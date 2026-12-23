@@ -416,7 +416,7 @@ async function checkApkSimAttach(
       code: 'STIM_NO_DEVICE',
       message: 'This agent-device build cannot attach to APKSim.',
       remedy:
-        'Set STIM_AGENT_DEVICE_BIN to a build with APKSim attach support or use stim device. If stopped, run stim revive.',
+        'Set STIM_AGENT_DEVICE_BIN to a build with APKSim attach support or use stim device. If stopped, run stim android.',
     };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, key);
@@ -533,17 +533,8 @@ async function runAgentDevice(argv: string[]): Promise<void> {
         json,
       );
     }
-    if (!(await launchedAppRunning(root, plan.device, apkSim.appId))) {
-      return refuse(
-        {
-          code: 'STIM_NO_DEVICE',
-          message: 'Cannot verify the running Stim-owned APKSim app.',
-          remedy: 'Run stim revive or stim android, then retry.',
-        },
-        json,
-      );
-    }
-  } else if (needsRevive(project, state, plan.device)) {
+  }
+  if (needsRevive(project, state, plan.device)) {
     const failed = await reviveWorkspaceDevice(root, plan.device, {
       commandName: 'stim agent-device',
       binaryName: 'agent-device',
@@ -551,10 +542,22 @@ async function runAgentDevice(argv: string[]): Promise<void> {
       note: (line) => console.error(line),
     });
     if (failed) return refuse(failed.refusal, json, failed.exitCode);
-    project = getProject(root);
-    state = readWorkspaceState(root);
-    plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
-    if ('refusal' in plan) return refuse(plan.refusal, json);
+    if (!apkSim) {
+      project = getProject(root);
+      state = readWorkspaceState(root);
+      plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
+      if ('refusal' in plan) return refuse(plan.refusal, json);
+    }
+  }
+  if (apkSim && !(await launchedAppRunning(root, plan.device, apkSim.appId))) {
+    return refuse(
+      {
+        code: 'STIM_NO_DEVICE',
+        message: 'Cannot verify the running Stim-owned APKSim app.',
+        remedy: 'Run stim android, then retry.',
+      },
+      json,
+    );
   }
 
   const built = localAgentDeviceArgs(plan, defaultSessionName(root, plan.device), remoteProfilePath(root));

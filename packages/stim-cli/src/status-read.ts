@@ -420,6 +420,7 @@ function applyApkSimStatus(
       exitCode: proj.apksim.exit?.code,
       signal: proj.apksim.exit?.signal,
     };
+    if (configured && state.agentDevice) state.agentDevice.stateDir = join(proj.apksim.directory, 'agent-device');
     state.live ||= ['running', 'unverified', 'orphaned'].includes(runtime);
     if (runtime === 'crashed') state.warnings.push('APKSim crashed. See stim logs --source device.');
     if (runtime === 'orphaned')

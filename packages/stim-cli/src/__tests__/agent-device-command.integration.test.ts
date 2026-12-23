@@ -179,6 +179,37 @@ function addApkSim(fields = {}) {
   writeFileSync(join(home, 'config.json'), JSON.stringify(config));
 }
 
+test('status reports the APKSim daemon directory for direct calls', { timeout: 30000 }, () => {
+  const directory = join(home, '.apksim', 'run', 'stim-012345abcdef');
+  addApkSim({ directory });
+  const status = runCli(['status', '--current', '--json'], app, { HOME: home });
+  expect(JSON.parse(status.stdout).environments[0].agentDevice.stateDir).toBe(join(directory, 'agent-device'));
+});
+
+test('an idle APKSim session goes through revive before dispatch', { timeout: 30000 }, () => {
+  addApkSim({ directory: join(home, '.apksim', 'run', 'stim-012345abcdef') });
+  mkdirSync(workspaceStateDir(app), { recursive: true });
+  const at = new Date().toISOString();
+  writeFileSync(
+    join(workspaceStateDir(app), 'state.json'),
+    JSON.stringify({
+      devServerStop: { at, reason: 'idle', idleMinutes: 15 },
+      launches: {
+        android: {
+          deviceId: 'apksim:stim-012345abcdef',
+          appId: 'dev.fixture',
+          metroPort: 8082,
+          release: false,
+          launchedAt: at,
+        },
+      },
+    }),
+  );
+  const result = run(['snapshot', '--platform', 'android', '--json'], app, { ATTACH: '1', HOME: home });
+  expect(JSON.parse(result.stdout).code).toBe('STIM_DEVICE_LOST');
+  expect(existsSync(join(home, 'opens'))).toBe(false);
+});
+
 test('APKSim refuses open and close with stock agent-device', { timeout: 30000 }, () => {
   addApkSim();
   expect(run(['open', '--help']).stdout).toBe('open <package>');
@@ -193,7 +224,7 @@ test('APKSim refuses open and close with stock agent-device', { timeout: 30000 }
     expect(JSON.parse(result.stdout)).toMatchObject({
       code: 'STIM_NO_DEVICE',
       message: expect.stringContaining('cannot attach'),
-      remedy: expect.stringMatching(/stim device.*stim revive/),
+      remedy: expect.stringMatching(/stim device.*stim android/),
     });
     expect(result.stderr).not.toContain('agent-device stderr');
   }
@@ -218,7 +249,7 @@ test('APKSim refuses lifecycle changes and an unverified app even with attach su
   }
   expect(JSON.parse(android('open', 'dev.fixture').stdout)).toMatchObject({
     code: 'STIM_NO_DEVICE',
-    remedy: expect.stringContaining('stim revive'),
+    remedy: 'Run stim android, then retry.',
   });
   expect(existsSync(join(home, 'opens'))).toBe(false);
 });
@@ -315,6 +346,8 @@ test.skipIf(process.platform !== 'darwin')(
       stdio: 'ignore',
     });
     expect(await once(stop, 'exit')).toEqual([0, null]);
+    const stopped = run(['snapshot', '--platform', 'android', '--json'], app, env);
+    expect(JSON.parse(stopped.stdout).remedy).toBe('Run stim android, then retry.');
     expect(JSON.parse(readFileSync(join(home, 'stops'), 'utf8'))).toEqual([
       'daemon',
       'stop',
