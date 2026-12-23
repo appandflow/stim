@@ -13,7 +13,7 @@ import { getConfigDir, loadConfig } from '../workspace/config.ts';
 import { sharedBuildCache } from '../workspace/paths.ts';
 import { requestDaemonTick } from './client.ts';
 import { diskThresholds } from './pressure.ts';
-import { lowDiskRefusalLogFile, userHome } from '@stim-cli/core/state';
+import { lowDiskRefusalLogFile, storageBlocked, userHome } from '@stim-cli/core/state';
 import { createNdjsonWriter } from '../ndjson.ts';
 
 const USAGE_TIMEOUT_MS = 10_000;
@@ -45,7 +45,7 @@ async function spaceUsers(
   const measured = new Set<string>();
   const targets: [string, string][] = [];
   for (const [label, path] of candidates) {
-    if (!existsSync(path) || !onShortVolume([path], shortDevices)) continue;
+    if (storageBlocked(path) || !existsSync(path) || !onShortVolume([path], shortDevices)) continue;
     const canonical = canonicalPath(path);
     if (measured.has(canonical) || [...measured].some((dir) => canonical.startsWith(`${dir}${sep}`))) continue;
     measured.add(canonical);

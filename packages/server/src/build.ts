@@ -30,6 +30,8 @@ import {
   windowsShortDir,
   windowsShortDirKey,
   workerAreaMaxAgeDays,
+  checkStorage,
+  storageBlocked,
 } from '@stim-cli/core/state';
 import { readAvailableMemory } from './machine.ts';
 import { listCommandLines } from './processes.ts';
@@ -391,7 +393,7 @@ export class BuildWorkerRoot {
     this.options = options;
     this.limits = { ...DEFAULT_BUILD_LIMITS, ...options.limits };
     this.sweeper = setInterval(() => {
-      if (this.options.ready?.() ?? true) void this.sweepDaemons();
+      if (this.readable()) void this.sweepDaemons();
       this.maintainAreas();
     }, this.limits.daemonSweepMs);
     this.sweeper.unref();
@@ -404,7 +406,19 @@ export class BuildWorkerRoot {
 
   /** Why this machine takes no new offload job now, or null. */
   get drained(): string | null {
-    return this.draining;
+    return this.draining ?? this.unavailable();
+  }
+
+  /** Why the worker root cannot be read now, when it is in a storage directory that does not answer. */
+  private unavailable(): string | null {
+    void checkStorage();
+    const root = this.root();
+    return storageBlocked(root) ? `Its worker root ${root} is in a storage directory that does not answer` : null;
+  }
+
+  /** Whether this process may read the Stim home and the worker root. */
+  private readable(): boolean {
+    return (this.options.ready?.() ?? true) && this.unavailable() === null;
   }
 
   /** Whether `client`'s areas are being removed, so it takes no new job. */
@@ -506,6 +520,7 @@ export class BuildWorkerRoot {
 
   /** Deletes the blobs of `client` that no `mirror.json` of its repositories references, unless a job of that client runs. */
   pruneBlobs(client: string): void {
+    if (this.unavailable() !== null) return;
     if ([...this.options.jobs()].some((job) => job.client === client)) return;
     const keep = new Set<string>();
     try {
@@ -569,6 +584,11 @@ export class BuildWorkerRoot {
   /** Whether it deleted a folder of `client` that was there. */
   private async removeClient(client: string, note: (line: string) => void): Promise<boolean> {
     await this.options.stopJobs(client);
+    const unavailable = this.unavailable();
+    if (unavailable) {
+      note(`stim-server: retaining the build area of ${client}: ${unavailable}.`);
+      return false;
+    }
     const clientDir = this.clientDir(client);
     for (const token of handoffTokens(clientDir)) dropHandoff(clientDir, token);
     // @ref LLP 0009#repository-ownership-and-cleanup -- a folder goes only once the approvals, read whole, omit its id
@@ -675,7 +695,7 @@ export class BuildWorkerRoot {
   /** Starts an eviction pass when one is due, sooner while the volume is low; stimd calls it as each job starts. */
   maintainAreas(): void {
     try {
-      if (this.closed || !(this.options.ready?.() ?? true)) return;
+      if (this.closed || !this.readable()) return;
       const interval = this.diskSpace() === 'ok' ? this.limits.areaSweepMs : this.limits.daemonSweepMs;
       this.dropExpiredHandoffs();
       if (Date.now() - this.lastEviction >= interval) void this.evictAreas();
@@ -711,7 +731,7 @@ export class BuildWorkerRoot {
   }
 
   workerRootUsage(): WorkerRootUsage | null {
-    if (this.options.ready?.() ?? true) {
+    if (this.readable()) {
       try {
         const path = this.root();
         if (this.rootUsage && (this.rootUsage.path !== path || !existsSync(path))) {
@@ -821,7 +841,7 @@ export class BuildWorkerRoot {
     const repos = join(this.clientDir(client), 'repos');
     const check = (): string | boolean => {
       if (this.closed) return 'this machine is stopping';
-      if (!(this.options.ready?.() ?? true)) return 'this machine is not ready';
+      if (!this.readable()) return 'this machine is not ready';
       if (this.removals.has(client)) return "this client's areas are being removed";
       if (notRealDirectory(this.clientDir(client)) || notRealDirectory(repos))
         return `${repos} is not a real directory`;
@@ -865,7 +885,7 @@ export class BuildWorkerRoot {
 
   private removeRecorded(): Promise<void>[] {
     // @ref LLP 0009#repository-ownership-and-cleanup -- only a recorded removal the approvals confirm deletes a folder
-    if (this.closed || !(this.options.ready?.() ?? true)) return [];
+    if (this.closed || !this.readable()) return [];
     const recorded = new Set(this.options.removed?.() ?? []);
     if (recorded.size === 0) return [];
     return this.workerClients(true)
@@ -1181,6 +1201,8 @@ export class BuildWorkerRoot {
     sha256: string,
     accept: (client: string) => boolean,
   ): { bundle: string; release: () => void } | string {
+    const unavailable = this.unavailable();
+    if (unavailable) return `${unavailable}.`;
     const client = HANDOFF_TOKEN.test(token)
       ? this.workerClients().find((each) => existsSync(handoffRecord(this.clientDir(each), token)))
       : undefined;
@@ -1210,7 +1232,7 @@ export class BuildWorkerRoot {
    * of each such client a job ran for in this process is deleted once its jobs end.
    */
   abandonDetached(allowed: (client: string) => boolean, deleteAreas = false): void {
-    for (const client of this.workerClients(true)) {
+    for (const client of this.unavailable() === null ? this.workerClients(true) : []) {
       if (allowed(client)) continue;
       const clientDir = this.clientDir(client);
       for (const token of handoffTokens(clientDir)) dropHandoff(clientDir, token);

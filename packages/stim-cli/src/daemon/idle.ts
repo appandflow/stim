@@ -14,6 +14,7 @@ import {
   readIdleStop,
   type DaemonWorkspaceDecision,
   type IdleStageRecord,
+  storageBlocked,
 } from '@stim-cli/core/state';
 import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import { removeTree } from '../engine/remove-tree.ts';
@@ -295,7 +296,7 @@ export async function idleOutputs(
     }
   }
   const store = metroStoreRoot(path, metroCache);
-  if (existsSync(store)) {
+  if (!storageBlocked(store) && existsSync(store)) {
     const sharer =
       inUse !== false &&
       Object.entries(config.projects).find(

@@ -268,7 +268,7 @@ The worker refuses gate settings, which decide what other machines may do there,
 or name code and folders Stim runs, writes or cleans there
 (`server.acceptClientBuilds`, `share.*`, `server.lanAddresses`,
 `server.workerRoot`, `remote.machines`, `plugins`, `hosting.agentDriver`,
-`caches.buildCache`, `caches.metroCache`, `tempDir`,
+`caches.buildCache`, `caches.metroCache`, `storage.dir`, `tempDir`,
 `maintenance.managedFolders`, `maintenance.autoDiscover`,
 `maintenance.cleanAutoDiscoveredDependencies` and
 `optimizations.android.casToolchain`),

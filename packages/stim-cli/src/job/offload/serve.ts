@@ -1,7 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { OFFLOAD_JOB_METHODS, type OffloadJobKind, type ProtocolError } from '@stim-cli/core/protocol';
-import { isJsonObject } from '@stim-cli/core/state';
+import { isJsonObject, requireStorage } from '@stim-cli/core/state';
 import { appendAudit, type BuildLimits } from '@stim-cli/server/build';
 import { BuildHost } from './host.ts';
 import type { CancelReason } from './job-record.ts';
@@ -37,6 +37,7 @@ export async function serveOffloadJob(
   stop: AbortSignal,
   worker: readonly string[],
 ): Promise<number> {
+  await requireStorage();
   const host = new BuildHost({
     worker: worker[0]!,
     workerArgs: worker.slice(1),

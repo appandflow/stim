@@ -69,6 +69,7 @@ import {
   type GcMarkHealth,
   type PressureLevel,
   type BuildEndMarker,
+  checkStorage,
 } from '@stim-cli/core/state';
 import { startBuildEndTimer } from './build-end-timer.ts';
 import {
@@ -985,6 +986,7 @@ async function runStimdInner(
   };
   toolchainErrors.forEach((message) => log('warn', 'toolchain_discovery_failed', message));
   setReportChildLog(log);
+  void checkStorage();
   const path = stimdSocket();
   const bootAt = Date.now();
   const leftover = readClaimSet(stimdClaimRoot()).dead;

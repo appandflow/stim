@@ -3,12 +3,14 @@ import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os';
 import { configDir, metroCacheRoot, buildCacheRoot, type StimContext } from '@stim-cli/core';
 import {
   buildWorkerRoot,
+  checkStorage,
   loadConfig,
   readDiskUsage,
   readDiskUsagePartial,
   readDaemonSnapshot,
   sharedCcache,
   sharedCompilationCache,
+  storageBlocked,
   type MaintenancePressure,
   type DiskMeasure,
   type MaintenanceSize,
@@ -26,7 +28,10 @@ import { cacheUser } from '../../cache/cache-claim.ts';
 import { inMacosHomePrivacyFolder } from '../../workspace/git-summary.ts';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 
-/** The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root and every registered project. */
+/**
+ * The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root and every registered
+ * project, without those in a storage directory that does not answer.
+ */
 export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string[] {
   const home = process.platform === 'darwin' ? homedir() : null;
   const canonicalHome = home ? canonicalPath(home) : null;
@@ -36,14 +41,17 @@ export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string
       ? home
       : path,
   );
-  return [...new Set([configDir(), buildWorkerRoot(config), metroCacheRoot(), ...projects])];
+  return [...new Set([configDir(), buildWorkerRoot(config), metroCacheRoot(), ...projects])].filter(
+    (path) => !storageBlocked(path),
+  );
 }
 
 export function measureDisk(): MaintenancePressure['disk'] {
   return readVolumeSpace(diskPressurePaths(loadConfig()));
 }
 
-export function measureDiskAsync(operation: StimContext): Promise<MaintenancePressure['disk']> {
+export async function measureDiskAsync(operation: StimContext): Promise<MaintenancePressure['disk']> {
+  await checkStorage();
   return readVolumeSpaceAsync(diskPressurePaths(loadConfig()), operation.signal);
 }
 
@@ -140,6 +148,7 @@ export async function measureSizes(
   discovered?: CacheDescriptor[],
   between?: () => Promise<void>,
 ): Promise<MaintenanceSize[]> {
+  await checkStorage();
   const sizes: MaintenanceSize[] = [];
   const outputs = await collectWorkspaceOutputs({
     olderThan: null,
@@ -217,7 +226,7 @@ export async function measureSizes(
   ] as const) {
     if (capGb === 0) continue;
     const dirs = known
-      .filter((entry) => entry.category === category && existsSync(entry.dir))
+      .filter((entry) => entry.category === category && !storageBlocked(entry.dir) && existsSync(entry.dir))
       .map((entry) => entry.dir);
     const current = dirs.flatMap((dir) => {
       const measure = readDiskUsagePartial(dir) ? null : readDiskUsage(dir);
@@ -231,7 +240,7 @@ export async function measureSizes(
     else for (const dir of dirs) fresh.add(dir);
   }
   for (const entry of known) {
-    if (!existsSync(entry.dir)) continue;
+    if (storageBlocked(entry.dir) || !existsSync(entry.dir)) continue;
     await between?.();
     const { measure, partial } = reused.has(entry.dir)
       ? { measure: reused.get(entry.dir) ?? null, partial: false }

@@ -38,7 +38,7 @@ import { defineOp, type Op } from '../cli/define-op.ts';
 import chalk from 'chalk';
 import { phaseLine, stepClock, stepTimer } from '../command-output.ts';
 import { waitFlagConflict, leaseExpiryText, type RunLease } from '../engine/device-lease-run.ts';
-import { parseMachine, readWorkspaceState, reversePorts } from '@stim-cli/core/state';
+import { parseMachine, readWorkspaceState, reversePorts, checkStorage } from '@stim-cli/core/state';
 import {
   connectIosBackend,
   deviceRemoteConflict,
@@ -307,10 +307,12 @@ export function runIosOperation(
         root,
         { command: 'ios', platform: PLATFORM, slot: opts.slot ?? 'default' },
         async (claim) => {
-          const lightened = opts.installedApp ? null : await restoreLightenedDependencies(root, context);
-          if (lightened) {
-            printLightenedFailure(context, lightened, Boolean(opts.json));
-            onFailure(lightened);
+          const refusal =
+            (await checkStorage({ fresh: true })) ??
+            (opts.installedApp ? null : await restoreLightenedDependencies(root, context));
+          if (refusal) {
+            printLightenedFailure(context, refusal, Boolean(opts.json));
+            onFailure(refusal);
             return null;
           }
           await recordWorkspaceUseAsync(root, new Date(), context.env, context.cwd, context.signal);

@@ -1,8 +1,10 @@
 import { realpath, realpathSync } from 'fs';
 import { promisify } from 'node:util';
 import { resolve } from 'path';
+import { storageBlocked } from '@stim-cli/core/state';
 
 export function canonicalPath(p: string): string {
+  if (storageBlocked(p)) return resolve(p);
   try {
     return realpathSync(p);
   } catch {

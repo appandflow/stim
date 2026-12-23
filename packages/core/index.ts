@@ -121,14 +121,37 @@ function logSize(file: string): number {
   }
 }
 
-export function cachePathSetting(key: 'buildCache' | 'metroCache', home?: string): string | null {
+type PathSetting = 'caches.buildCache' | 'caches.metroCache' | 'storage.dir';
+
+/** The first of the machine path settings `keys` that is set and valid, from one read of the config. */
+function firstPathSetting(keys: readonly PathSetting[], home?: string): { key: PathSetting; path: string } | null {
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(path.join(home ?? configDir(), 'config.json'), 'utf-8'));
-    const { value, error } = machineSettingValue(`caches.${key}`, { config: parsed, env: {} });
-    return error ? null : ((value as string | undefined) ?? null);
-  } catch {
-    return null;
-  }
+    const config: unknown = JSON.parse(fs.readFileSync(path.join(home ?? configDir(), 'config.json'), 'utf-8'));
+    for (const key of keys) {
+      const { value, error } = machineSettingValue(key, { config, env: {} });
+      if (!error && typeof value === 'string') return { key, path: value };
+    }
+  } catch {}
+  return null;
+}
+
+export function cachePathSetting(key: 'buildCache' | 'metroCache', home?: string): string | null {
+  return firstPathSetting([`caches.${key}`], home)?.path ?? null;
+}
+
+export const STORAGE_FOLDER = 'stim-storage';
+
+/** The folder in `storage.dir` that holds Stim's large data, or null while that setting is unset. */
+export function storageRoot(home?: string): string | null {
+  const dir = firstPathSetting(['storage.dir'], home)?.path;
+  return dir === undefined ? null : path.join(path.resolve(dir), STORAGE_FOLDER);
+}
+
+/** The cache root a setting names: `caches.<key>` itself, else `name` in the storage directory. */
+function configuredCacheRoot(key: 'buildCache' | 'metroCache', name: string, home?: string): string | null {
+  const setting = firstPathSetting([`caches.${key}`, 'storage.dir'], home);
+  if (!setting) return null;
+  return setting.key === 'storage.dir' ? path.join(path.resolve(setting.path), STORAGE_FOLDER, name) : setting.path;
 }
 
 export function cacheNameSegment(name: string | null | undefined): string {
@@ -142,7 +165,7 @@ export function cacheNameSegment(name: string | null | undefined): string {
 export function buildCacheRoot(home?: string, env?: NodeJS.ProcessEnv): string {
   return (
     absoluteEnvPath('STIM_BUILD_CACHE', env) ||
-    cachePathSetting('buildCache', home) ||
+    configuredCacheRoot('buildCache', 'build-cache', home) ||
     path.join(home ?? configDir(), 'build-cache')
   );
 }
@@ -181,15 +204,17 @@ export function isNoindexLink(legacy: string, dir: string): boolean {
   }
 }
 
+const METRO_CACHE_DIR = `metro-cache${NOINDEX_SUFFIX}`;
+
 function configuredMetroCacheRoot(): string | null {
-  return absoluteEnvPath('STIM_METRO_CACHE') || cachePathSetting('metroCache');
+  return absoluteEnvPath('STIM_METRO_CACHE') || configuredCacheRoot('metroCache', METRO_CACHE_DIR);
 }
 
-const homeMetroCacheRoot = () => path.join(configDir(), `metro-cache${NOINDEX_SUFFIX}`);
+const homeMetroCacheRoot = () => path.join(configDir(), METRO_CACHE_DIR);
 
 /**
- * The home's own Metro cache root at its `*.noindex` path, or null when `STIM_METRO_CACHE` or `caches.metroCache` names
- * the root instead.
+ * The home's own Metro cache root at its `*.noindex` path, or null when `STIM_METRO_CACHE`, `caches.metroCache` or
+ * `storage.dir` names the root instead.
  */
 export function defaultMetroCacheRoot(): string | null {
   return configuredMetroCacheRoot() === null ? homeMetroCacheRoot() : null;

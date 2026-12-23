@@ -139,3 +139,4 @@ govern the workflow.
 - [LLP 0038](./0038-devicerouter.decision.md) covers the opt-in Callstack DeviceRouter remote backend (`--remote devicerouter`), its spend/duration caps, session isolation, and teardown.
 - [LLP 0039](./0039-build-history.decision.md) covers `$STIM_HOME/builds/daily.json`, the per-day build rollup folded on ledger eviction, and `stim stats --since`.
 - [LLP 0040](./0040-android-apksim.decision.md) covers the experimental Android APKSim runtime, its supervisor and sandbox ownership.
+- [LLP 0041](./0041-storage-directory.decision.md) covers `storage.dir`: what moves to another disk, the check that cannot block, and why there is no fallback.

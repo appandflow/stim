@@ -20,6 +20,7 @@ import {
   type GcReportPartial,
   type PressureLevel,
   type RescuedCopy,
+  checkStorage,
 } from '@stim-cli/core/state';
 import { getSwiftpmCacheUsage } from '../devices/swiftpm-cache-usage.ts';
 import { getAgentDeviceUsage } from '../devices/agent-device-usage.ts';
@@ -162,6 +163,7 @@ async function collectGcReport(
 ): Promise<GcReport> {
   const operation = deps.operation;
   const env = operation?.env ?? process.env;
+  await checkStorage();
   const caches = await sizeCaches(
     discoverCaches(env, operation?.cwd).filter((cache) => !isInsideWorkspaces(cache.dir)),
     operation,

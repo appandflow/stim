@@ -14,6 +14,7 @@ import { chmod, lstat, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ambientEnv, buildCacheRoot, type StimContext } from '@stim-cli/core';
+import { storageBlocked } from '@stim-cli/core/state';
 import { getConfigDir, loadConfig } from './workspace/config.ts';
 
 function existingPath(path: string): { existing: string; resolved: string } {
@@ -66,7 +67,8 @@ export function temporaryRoot(near: string, context?: StimContext): string {
   }
 
   const { existing } = reference;
-  const cache = existingPath(buildCacheRoot(context?.home, context?.env)).resolved;
+  const cacheRoot = buildCacheRoot(context?.home, context?.env);
+  const cache = storageBlocked(cacheRoot) ? cacheRoot : existingPath(cacheRoot).resolved;
   const device = statSync(existing).dev;
   const candidates = [tmpdir()];
   let current = existing === reference.resolved || !statSync(existing).isDirectory() ? dirname(existing) : existing;

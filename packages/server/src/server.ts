@@ -33,6 +33,8 @@ import {
   readGcReportCache,
   gcReportCacheFile,
   type GcReportPartial,
+  checkStorage,
+  storageStatus,
 } from '@stim-cli/core/state';
 import { createRequestLog } from './request-log.ts';
 import { loadAudit } from './actions.ts';
@@ -213,6 +215,8 @@ interface ServerHealth {
   keepAwake: KeepAwakeStatus;
   /** The last measurement of `server.workerRoot`; null before the first, and on Windows. */
   workerRoot: WorkerRootUsage | null;
+  /** The `storage.dir` directory and why this machine cannot use it now; absent while the setting is unset. */
+  storage?: { dir: string; problem: string | null };
 }
 
 function healthTailscale(tailscale: TailscaleState): ServerHealth['tailscale'] {
@@ -1151,6 +1155,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     watcher = created;
   };
   const becomeReady = () => {
+    void checkStorage();
     mkdirSync(serverDir(), { recursive: true, mode: 0o700 });
     watchServerDir();
     // Node's macOS watcher can miss changes before it is ready: https://github.com/nodejs/node/issues/52601.
@@ -1979,6 +1984,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
   const answerHealth = async (response: ServerResponse) => {
     const { state, route } = await tailnet.health(addresses[0]!.port, HEALTH_ROUTE_TIMEOUT_MS);
+    if (startup.state === 'ready') void checkStorage();
+    const storage = storageStatus();
     const body: ServerHealth = {
       ...health,
       name: await serverName(),
@@ -1999,6 +2006,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       ...lanHealth(),
       keepAwake: keepAwake.status(),
       workerRoot: builds.workerRootUsage(),
+      ...(storage ? { storage } : {}),
     };
     response
       .writeHead(startup.state === 'ready' ? 200 : 503, { 'content-type': 'application/json' })

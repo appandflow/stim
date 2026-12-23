@@ -1,5 +1,6 @@
 import type { StimContext } from '@stim-cli/core';
 import { formatElapsed } from '../command-output.ts';
+import { requireStorage } from '@stim-cli/core/state';
 import type { ClaimHandle, ClaimHolder } from '../ownership-claim.ts';
 import type { ProcessIdentityStatus } from '../process-identity.ts';
 import { workspaceDir } from '../workspace/paths.ts';
@@ -269,6 +270,7 @@ export function withNativeBuildRun<T>(
       state.runSignal = controller.signal;
       const dispose = cancelOnAbort({ context, root, claim, write, controller });
       try {
+        if (details.command !== 'ios' && details.command !== 'android') await requireStorage();
         return await fn(claim);
       } finally {
         await dispose();

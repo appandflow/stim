@@ -3,7 +3,7 @@ import { constants, availableParallelism, loadavg } from 'node:os';
 import { basename } from 'node:path';
 import chalk from 'chalk';
 import type { StimContext } from '@stim-cli/core';
-import { parseMachine, placementWord, testSlotLimit, testWorkersSetting } from '@stim-cli/core/state';
+import { parseMachine, placementWord, testSlotLimit, testWorkersSetting, requireStorage } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { formatElapsed, phaseLine } from '../command-output.ts';
@@ -787,7 +787,9 @@ async function runResolvedTest(
     const buildEnv = { ...runnerEnv, ...plan.env };
     const runCargoOrTest = (childEnv: NodeJS.ProcessEnv) =>
       runCommand(context, plan.argv, dir, childEnv, slot !== undefined);
-    const result = allowsTestSccache(plan.argv)
+    const sccache = allowsTestSccache(plan.argv);
+    if (sccache) await requireStorage();
+    const result = sccache
       ? await withSccache(dir, buildEnv, runCargoOrTest, { context })
       : await runCargoOrTest(buildEnv);
     retain = result.survivors;

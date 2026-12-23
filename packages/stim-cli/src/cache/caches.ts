@@ -8,7 +8,7 @@ import { directorySize, measuredDirectorySizeAsync } from '../fs-util.ts';
 import { getExecutor } from '../exec.ts';
 import { registeredCaches } from './cache-manifest.ts';
 import { mapLimited, sizeConcurrency } from '../commands/gc/limited.ts';
-import { sharedSccache, userHome } from '@stim-cli/core/state';
+import { checkStorage, sharedSccache, storageBlocked, userHome } from '@stim-cli/core/state';
 
 export interface CacheDescriptor {
   name: string;
@@ -32,6 +32,7 @@ export interface CacheDescriptor {
 
 export function sccacheDescriptor(): CacheDescriptor | null {
   const dir = sharedSccache();
+  if (storageBlocked(dir)) return null;
   try {
     if (!lstatSync(dirname(dir)).isDirectory() || !lstatSync(dir).isDirectory()) return null;
   } catch {
@@ -255,6 +256,7 @@ export async function discoverCachesAsync(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): Promise<CacheDescriptor[]> {
+  await checkStorage();
   return cachesWith(env, cwd, await metroFileMapsAsync(), await jestCacheAsync());
 }
 

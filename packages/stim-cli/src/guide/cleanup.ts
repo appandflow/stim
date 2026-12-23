@@ -2099,8 +2099,8 @@ SHARED BUILD CACHES
   (daemon.mode on), once no build, dev server or agent-device daemon holds
   it. An old folder left beside its new name stays, and gc measures and
   trims it like the cache.
-  A path that caches.metroCache, STIM_METRO_CACHE or server.workerRoot
-  names never moves; set server.workerRoot to a *.noindex path to keep
+  A path that caches.metroCache, STIM_METRO_CACHE, storage.dir or
+  server.workerRoot names never moves; set server.workerRoot to a *.noindex path to keep
   worker checkouts out of Spotlight.
 
   The Gradle build cache under GRADLE_USER_HOME (default ~/.gradle) is

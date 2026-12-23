@@ -13,6 +13,7 @@ import {
   type MaintenanceAction,
   type GcMark,
   type PressureLevel,
+  storageBlocked,
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
 import { machineNumber } from '../machine-number.ts';
@@ -856,7 +857,13 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
   ];
   for (const { cache, capGb } of entries) {
     await actionBoundary(context);
-    if (!existsSync(cache.dir) || !onShort(context, [cache.dir]) || !(await context.stillShort())) continue;
+    if (
+      storageBlocked(cache.dir) ||
+      !existsSync(cache.dir) ||
+      !onShort(context, [cache.dir]) ||
+      !(await context.stillShort())
+    )
+      continue;
     let evict = Infinity;
     if (!critical) {
       if (capGb === 0) continue;
@@ -895,7 +902,12 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
   ];
   for (const compilation of compilations) {
     await actionBoundary(context);
-    if (existsSync(compilation) && onShort(context, [compilation]) && (await context.stillShort())) {
+    if (
+      !storageBlocked(compilation) &&
+      existsSync(compilation) &&
+      onShort(context, [compilation]) &&
+      (await context.stillShort())
+    ) {
       const capGb = context.settings.swiftCompilationCacheMaxGb;
       const bytes = critical
         ? 0
