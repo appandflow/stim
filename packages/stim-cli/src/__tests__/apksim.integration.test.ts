@@ -19,10 +19,11 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { launchApkSim, runApkSimStartup } from '../apksim/runtime.ts';
 import { apkSimDirectory, apkSimSocket, apkSimState } from '../apksim/state.ts';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
@@ -263,6 +264,7 @@ test.skipIf(process.platform === 'win32')(
     const first = await launch(await buildApk('first'));
     expect(first).toMatchObject({ content: 'first', writable: false });
     chmodSync(first.library, 0o644);
+    symlinkSync(join(home, 'missing'), join(dirname(first.library), 'libdangling.so'));
     expect(await launch(null)).toEqual(first);
     expect(await launch(await buildApk('second'))).toMatchObject({ content: 'second', writable: false });
     await teardownApkSim(home, true);
