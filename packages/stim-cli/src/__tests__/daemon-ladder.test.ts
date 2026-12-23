@@ -4796,6 +4796,25 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     },
   );
 
+  test('authorizes the saved mark of only the worktrees whose tree can qualify, and times both tiers', async () => {
+    const large = tree('large-tree', 2 * GIB);
+    const small = tree('small-tree', 0.5 * GIB);
+    await mark();
+    const authorize = vi.spyOn(marks, 'outputMark');
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: large, outcome: 'done' })]);
+    expect(existsSync(small)).toBe(true);
+    expect(new Set(authorize.mock.calls.map(([, root]) => root))).toEqual(new Set([join(projects, 'large-tree')]));
+    expect(log).toHaveBeenCalledWith(
+      'debug',
+      'daemon_step',
+      expect.any(String),
+      expect.objectContaining({ rung: 10, planMs: expect.any(Number), sourceMs: expect.any(Number) }),
+    );
+  }, 20_000);
+
   test('keeps a still-busy worktree and rewrites its dependency mark with the fresh keep reason', async () => {
     const modules = tree('still-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const root = join(projects, 'still-busy');
