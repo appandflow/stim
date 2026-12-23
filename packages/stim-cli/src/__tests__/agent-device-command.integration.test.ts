@@ -34,10 +34,24 @@ import { dirname, join } from 'node:path';
 const args = process.argv.slice(2);
 const log = (name, value) => appendFileSync(join(process.env.STIM_HOME, name), value + '\\n');
 if (args[0] === 'open' && args[1] === '--help') {
+  log('probes', 'probe');
+  if (process.env.PROBE_FAIL) process.exit(1);
   process.stdout.write(process.env.ATTACH ? 'a plain open attaches without a restart' : 'open <package>');
   process.exit(0);
 }
+if (args[0] === 'daemon' && process.env.ENGINE_PID) {
+  process.kill(Number(process.env.ENGINE_PID),0);
+  log('stops',JSON.stringify(args));
+  process.exit(0);
+}
 if (args[0] === 'open') {
+  if (process.env.ATTACH) log('routing',JSON.stringify({
+    state:process.env.AGENT_DEVICE_STATE_DIR,
+    url:process.env.AGENT_DEVICE_DAEMON_BASE_URL,
+    token:process.env.AGENT_DEVICE_DAEMON_AUTH_TOKEN,
+    launch:process.env.AGENT_DEVICE_LAUNCH_URL,
+    config:process.env.AGENT_DEVICE_CONFIG,
+  }));
   log('opens', JSON.stringify(process.env.AGENT_DEVICE_RELAUNCH === 'false' ? args : [...args, 'relaunch from config']));
   writeFileSync(join(process.env.STIM_HOME, 'opened'), '');
   process.stdout.write('opened: a snapshot of the app\\n');
@@ -167,6 +181,9 @@ function addApkSim(fields = {}) {
 
 test('APKSim refuses open and close with stock agent-device', { timeout: 30000 }, () => {
   addApkSim();
+  expect(run(['open', '--help']).stdout).toBe('open <package>');
+  const failed = run(['open', 'dev.fixture', '--platform', 'android', '--json'], app, { PROBE_FAIL: '1' });
+  expect(JSON.parse(failed.stdout).message).toContain('Could not check');
   const setup = run(['web', 'setup', '--json']);
   expect(setup.stdout + setup.stderr).not.toContain('cannot attach');
   expect(run(['snapshot', '--platform', 'ios']).status).toBe(0);
@@ -208,6 +225,7 @@ test('APKSim refuses lifecycle changes and an unverified app even with attach su
 
 test.skipIf(process.platform !== 'darwin')(
   'APKSim verifies the engine and reattaches to the same serial after replacement',
+  { timeout: 30000 },
   async ({ onTestFinished }) => {
     const short = mkdtempSync('/private/tmp/stim-ad-');
     const name = 'stim-012345abcdef';
@@ -221,7 +239,7 @@ test.skipIf(process.platform !== 'darwin')(
         "require('node:net').createServer().listen(process.argv[1], () => console.log('ready'))",
         join(directory, 'control.sock'),
       ],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
+      { detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
     );
     onTestFinished(() => {
       child.kill();
@@ -233,7 +251,23 @@ test.skipIf(process.platform !== 'darwin')(
     const identity = captureProcessIdentity(pid);
     if (!identity.ok) throw new Error(identity.reason);
     const owner = { pid, processToken: identity.token };
-    addApkSim({ directory, inode: lstatSync(directory).ino, engine: owner, supervisor: owner, resumed: true });
+    const env = {
+      HOME: short,
+      ATTACH: '1',
+      AGENT_DEVICE_DAEMON_BASE_URL: 'https://example.invalid',
+      AGENT_DEVICE_DAEMON_AUTH_TOKEN: 'fixture',
+      AGENT_DEVICE_LAUNCH_URL: 'exp://localhost',
+      AGENT_DEVICE_CONFIG: 'foreign.json',
+    };
+    const record = { directory, inode: lstatSync(directory).ino, engine: owner, supervisor: owner, resumed: true };
+    const other = captureProcessIdentity(process.pid);
+    if (!other.ok) throw new Error(other.reason);
+    addApkSim({ ...record, engine: { pid: process.pid, processToken: other.token } });
+    expect(JSON.parse(run(['open', 'dev.fixture', '--platform', 'android', '--json'], app, env).stdout)).toMatchObject({
+      code: 'STIM_NO_DEVICE',
+      message: expect.stringContaining('Cannot verify'),
+    });
+    addApkSim(record);
     mkdirSync(workspaceStateDir(app), { recursive: true });
     writeFileSync(
       join(workspaceStateDir(app), 'state.json'),
@@ -249,8 +283,14 @@ test.skipIf(process.platform !== 'darwin')(
         },
       }),
     );
-    const result = run(['snapshot', '--platform', 'android', '--json'], app, { HOME: short, ATTACH: '1', STALE: '1' });
+    const result = run(['snapshot', '--platform', 'android', '--json'], app, { ...env, STALE: '1' });
     expect(result.status).toBe(0);
+    const state = join(directory, 'agent-device');
+    expect(JSON.parse(readFileSync(join(home, 'routing'), 'utf8'))).toEqual({
+      state,
+      config: join(workspaceAgentDeviceDir(app), 'stim-config.json'),
+    });
+    expect(readFileSync(join(home, 'probes'), 'utf8').trim()).toBe('probe');
     expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
       'open',
       'dev.fixture',
@@ -260,6 +300,27 @@ test.skipIf(process.platform !== 'darwin')(
       'apksim:' + name,
       '--session',
       'stim-default-android',
+    ]);
+    writeFileSync(bin, FAKE_AGENT_DEVICE);
+    const stock = run(['snapshot', '--platform', 'android', '--json'], app, { HOME: short });
+    expect(JSON.parse(stock.stdout).message).toContain('cannot attach');
+    mkdirSync(state, { recursive: true });
+    writeFileSync(join(state, 'daemon.json'), '{}');
+    const config = join(home, 'config.json');
+    const project = JSON.parse(readFileSync(config, 'utf8')).projects[app];
+    writeFileSync(config, JSON.stringify({ version: 2, projects: { [app]: { apksim: project.apksim } }, repos: {} }));
+    const stop = spawn(process.execPath, [cli, 'stop'], {
+      cwd: app,
+      env: { ...process.env, HOME: short, STIM_AGENT_DEVICE_BIN: bin, STIM_DAEMON: 'off', ENGINE_PID: String(pid) },
+      stdio: 'ignore',
+    });
+    expect(await once(stop, 'exit')).toEqual([0, null]);
+    expect(JSON.parse(readFileSync(join(home, 'stops'), 'utf8'))).toEqual([
+      'daemon',
+      'stop',
+      '--state-dir',
+      state,
+      '--clean',
     ]);
   },
 );

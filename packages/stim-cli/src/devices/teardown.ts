@@ -1092,7 +1092,7 @@ export async function teardownApkSim(root: string, remove: boolean, operation?: 
     await withConfigLockAsync(() => upsertProject(root, { apksim: undefined }));
     return false;
   }
-  await stopAgentDeviceDaemon(join(directory, 'agent-device'), operation);
+  await stopAgentDeviceDaemon(join(directory, 'agent-device'), operation, !remove);
   const live = [engine, supervisor].some((process) => process && inspectProcessIdentity(process) === 'same');
   if (engine && inspectProcessIdentity(engine) === 'same') {
     const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', apkSimSocket(name)], {

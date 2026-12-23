@@ -268,11 +268,21 @@ export async function closeOwnedDeviceSessions(
   }
 }
 
-export async function stopAgentDeviceDaemon(stateDir: string, operation?: StimContext): Promise<void> {
-  if (agentDeviceDaemon(stateDir) === 'none') return;
+export async function stopAgentDeviceDaemon(
+  stateDir: string,
+  operation?: StimContext,
+  keepDirectory = false,
+): Promise<void> {
+  if (['none', 'dead'].includes(agentDeviceDaemon(stateDir))) return;
   const exec = getExecutor();
   try {
     const invocation = findAgentDevice(operation?.env);
+    if (!invocation && keepDirectory) {
+      report(
+        `Cannot close the APKSim session without agent-device. After installing it, run agent-device daemon stop --state-dir ${quotedPath(stateDir)} --clean.`,
+      );
+      return;
+    }
     if (!invocation) throw new Error('agent-device is not installed');
     const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
     await runOperationFile(operation, exec, invocation.command, args, {
