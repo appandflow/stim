@@ -115,8 +115,9 @@ Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim re
   daemon, whose value governs acting runs it executes.
 - `storage.dir` (machine only): an existing absolute directory, usually on
   another disk, for the build cache, Metro cache and compilation caches. The
-  rest of the Stim home stays where it is, with the build worker root and each
-  workspace's build output. When the directory
+  command also sets `server.workerRoot`, where this machine builds for others, to
+  a folder in it, unless you chose another. The rest of the Stim home stays
+  where it is, with each workspace's build output. When the directory
   does not answer, builds and new dev servers refuse with
   `STIM_STORAGE_UNAVAILABLE` and work again once it does.
   `stim guide settings storage-dir` has the details and the steps to move a

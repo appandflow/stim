@@ -154,10 +154,11 @@ test('a config that cannot be read is refused, never replaced by the home, and a
   expect(refused()).toBe(ALL);
 });
 
-test('the build worker root is in the directory unless server.workerRoot names one, and is refused with it', async () => {
-  expect(buildWorkerRoot()).toBe(join(home, 'build-worker'));
+test('a build worker root in the directory is refused with it, and storage.dir alone does not move the root', async () => {
   await prepareStorage(disk);
   configure({ storage: { dir: disk } });
+  expect(buildWorkerRoot()).toBe(join(home, 'build-worker'));
+  configure({ storage: { dir: disk }, server: { workerRoot: join(root, 'build-worker') } });
   expect(buildWorkerRoot()).toBe(join(root, 'build-worker'));
   rmSync(marker);
   await checkStorage({ fresh: true });

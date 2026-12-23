@@ -212,11 +212,17 @@ export function watchStorage(timeoutMs?: number): void {
   setInterval(() => storageStatus({ fresh: true, timeoutMs }), RECHECK_MS).unref();
 }
 
-/** Whether `path` is in the folder of a storage directory. A build worker's area there is not: its builds run in a Stim home of their own. */
-const inStorage = (path: string): boolean => {
-  const folder = `${sep}${STORAGE_FOLDER}${sep}`;
-  return `${path}${sep}`.includes(folder) && !`${path}${sep}`.includes(`${folder}build-worker${sep}`);
-};
+/** The build worker root that goes with the storage directory `dir`: `server.workerRoot` while the user names no other. */
+export const storedWorkerRoot = (dir: string): string => join(dir, STORAGE_FOLDER, 'build-worker');
+
+/** Whether `path` is in the folder of a storage directory, by its name alone. */
+export const inStorageFolder = (path: string): boolean => `${path}${sep}`.includes(`${sep}${STORAGE_FOLDER}${sep}`);
+
+/** Whether `path` is in a build worker root of a storage directory, by its name alone. */
+export const inStoredWorkerRoot = (path: string): boolean => `${path}${sep}`.includes(storedWorkerRoot(sep) + sep);
+
+/** A build worker's area does not count: its builds run in a Stim home of their own, which has no storage directory. */
+const inStorage = (path: string): boolean => inStorageFolder(path) && !inStoredWorkerRoot(path);
 
 /** Rejects with `STIM_STORAGE_UNAVAILABLE` unless `storage.dir` is unset, passes a new check or cannot hold `path`. */
 export async function requireStorage(path?: string): Promise<void> {

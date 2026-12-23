@@ -114,10 +114,8 @@ export function unresolvedBuildSlotClaims(
   return slots.flatMap(({ index, problem }, at) => {
     if (!problem) return [];
     const { offloaded, client, repo, job } = problem.details ?? {};
-    const workerRoot = ifStorage(buildWorkerRoot);
     if (
       offloaded !== true ||
-      workerRoot === null ||
       typeof client !== 'string' ||
       typeof repo !== 'string' ||
       typeof job !== 'string' ||
@@ -125,6 +123,16 @@ export function unresolvedBuildSlotClaims(
     )
       return [
         { slot: index, unresolved: claimProblemText(problem), removeCommand: claimFilesRemoveCommand(problem.path) },
+      ];
+    const build = `the offloaded build ${job} of ${repo} for ${client}: ${claimProblemText(problem)}`;
+    const workerRoot = ifStorage(buildWorkerRoot);
+    if (workerRoot === null)
+      return [
+        {
+          slot: index,
+          unresolved: `${build}; its files are in a storage directory that cannot be used now, and once it can, \`stim status\` names the command that removes them`,
+          removeCommand: 'stim status',
+        },
       ];
     const area = join(workerRoot, client, 'repos', repo);
     const repoClaims = readClaimSet(`${area}.claims`).unresolved.filter((other) => sameOwner(other, problem));
@@ -143,7 +151,7 @@ export function unresolvedBuildSlotClaims(
     return [
       {
         slot: index,
-        unresolved: `the offloaded build ${job} of ${repo} for ${client}: ${claimProblemText(problem)}${
+        unresolved: `${build}${
           others.length ? `; the same owner holds the ${others.join(' and the ')}` : ''
         }${unattributed}`,
         removeCommand: joinRemoveCommands([

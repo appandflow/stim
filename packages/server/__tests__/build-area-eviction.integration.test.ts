@@ -1781,7 +1781,10 @@ describe('a build client whose approval was removed', () => {
   describe('with the worker root in storage.dir', () => {
     const disk = () => join(home, 'disk');
     const use = async (dir: string) => {
-      writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir } }));
+      writeFileSync(
+        join(home, 'config.json'),
+        JSON.stringify({ storage: { dir }, server: { workerRoot: join(dir, 'stim-storage', 'build-worker') } }),
+      );
       await checkStorage({ fresh: true });
     };
     const marker = () => join(disk(), 'stim-storage', 'stim-storage.json');
@@ -1843,6 +1846,20 @@ describe('a build client whose approval was removed', () => {
         expect(recorded()).toEqual([]);
       },
     );
+
+    test('while the directory is unavailable no job starts and the measured size is not reported', async () => {
+      area(approveBuild(), 'app', 1);
+      const host = start();
+      await vi.waitFor(() => {
+        host.root.maintainAreas();
+        expect(host.workerRootUsage()).toMatchObject({ path: root });
+      });
+      expect(host.root.drained).toBeNull();
+      rmSync(marker());
+      await checkStorage({ fresh: true });
+      expect(host.root.drained).toContain('cannot be used now');
+      expect(host.workerRootUsage()).toBeNull();
+    });
   });
 
   test('a removal that finds no folder, as on an unmounted volume, keeps the record', async () => {

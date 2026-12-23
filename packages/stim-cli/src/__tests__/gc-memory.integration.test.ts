@@ -542,7 +542,12 @@ test.skipIf(process.platform === 'win32')(
     mkdirSync(join(tmpHome, '.stim'));
     writeFileSync(
       join(tmpHome, '.stim', 'config.json'),
-      JSON.stringify({ projects: {}, repos: {}, storage: { dir: join(tmpHome, 'disk') } }),
+      JSON.stringify({
+        projects: {},
+        repos: {},
+        storage: { dir: join(tmpHome, 'disk') },
+        server: { workerRoot: join(tmpHome, 'disk', 'stim-storage', 'build-worker') },
+      }),
     );
     vi.spyOn(hostMemory, 'readHostMemoryPressureAsync').mockResolvedValue('critical');
     const asked = vi.fn<(file: string) => void>();

@@ -93,6 +93,25 @@ test('settings set prepares the directory, and refuses one that is not there wit
   expect(readdirSync(refused)).toEqual([]);
 });
 
+test('the build worker root follows storage.dir until the user names another one', async () => {
+  const next = join(scratch, 'next');
+  mkdirSync(next);
+  const workerRoot = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).server?.workerRoot;
+  for (const dir of [disk, next]) {
+    await settings().setSetting('storage.dir', dir);
+    expect(workerRoot()).toBe(join(dir, 'stim-storage', 'build-worker'));
+  }
+  await settings().unsetSetting('storage.dir');
+  expect([configured(), workerRoot()]).toEqual([undefined, undefined]);
+
+  const chosen = join(scratch, 'chosen');
+  await settings().setSetting('server.workerRoot', chosen);
+  await settings().setSetting('storage.dir', disk);
+  expect(workerRoot()).toBe(chosen);
+  await settings().unsetSetting('storage.dir');
+  expect(workerRoot()).toBe(chosen);
+});
+
 // A FIFO without a writer holds a read as macOS holds one of a volume until a person answers its dialog.
 test.skipIf(process.platform === 'win32')(
   'an operation that needs no storage does not wait for its check',

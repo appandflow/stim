@@ -28,6 +28,7 @@ import {
   ifStorage,
   isJsonObject,
   liveOffloadedClients,
+  StorageUnavailableError,
   windowsShortDir,
   windowsShortDirKey,
   workerAreaMaxAgeDays,
@@ -406,7 +407,7 @@ export class BuildWorkerRoot {
 
   /** Why this machine takes no new offload job now, or null. */
   get drained(): string | null {
-    return this.draining;
+    return this.draining ?? (ifStorage(() => this.root()) === null ? `Its build worker root: ${UNAVAILABLE}.` : null);
   }
 
   /** Whether `client`'s areas are being removed, so it takes no new job. */
@@ -727,7 +728,9 @@ export class BuildWorkerRoot {
           this.lastMeasure = 0;
         }
         this.rootUsage ??= readRootUsage(path);
-      } catch {}
+      } catch (error) {
+        if (error instanceof StorageUnavailableError) this.rootUsage = null;
+      }
     }
     return this.rootUsage;
   }

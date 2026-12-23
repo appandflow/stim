@@ -18,7 +18,10 @@ beforeEach(() => {
   vi.stubEnv('STIM_HOME', home);
   writeFileSync(
     join(home, 'config.json'),
-    JSON.stringify({ storage: { dir: join(scratch, 'disk') }, server: { maxLoadPerCore: 1000 } }),
+    JSON.stringify({
+      storage: { dir: join(scratch, 'disk') },
+      server: { maxLoadPerCore: 1000, workerRoot: join(scratch, 'disk', 'stim-storage', 'build-worker') },
+    }),
   );
 });
 afterEach(() => {
@@ -124,6 +127,34 @@ test.each(['offload-build', 'offload-test'] as const)(
   },
   60_000,
 );
+
+test('an artifact lookup keeps the storage error, and a manifest reads the setting once however long it is', async () => {
+  const host = new BuildHost({ worker: 'unused', env: process.env, limits: { minFreeBytes: 0 } });
+  try {
+    const query: Parameters<BuildHost['privateArtifact']>[2] = JSON.parse('{}');
+    await expect(host.privateArtifact('client', 'repo', query, new AbortController().signal)).rejects.toMatchObject({
+      code: 'STIM_STORAGE_UNAVAILABLE',
+    });
+    const root = join(scratch, 'disk', 'stim-storage');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'stim-storage.json'), '{}');
+    await checkStorage({ fresh: true });
+    const clientDir = vi.spyOn(host, 'clientDir');
+    const send = () => {};
+    const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send }, send);
+    const files = Array.from({ length: 50 }, (_, i) => ({
+      path: `f${i}`,
+      sha256: i.toString(16).padStart(64, '0'),
+      size: 1,
+      kind: 'file',
+    }));
+    expect(session.sync({ repo: 'repo', files, done: true })).toMatchObject({ result: { missing: { length: 50 } } });
+    expect(clientDir).toHaveBeenCalledTimes(1);
+    session.close();
+  } finally {
+    await host.close();
+  }
+});
 
 // A new storage.dir set after the job's own check has passed is the case this stands for.
 test.each(['offload-build', 'offload-test'] as const)(
