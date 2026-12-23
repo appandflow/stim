@@ -21,7 +21,14 @@ import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { BuildArtifactCache } from '../../stim-cli/src/offload/build-artifact-cache.ts';
 import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
-import { isJsonObject, tryAcquireBuildSlotClaim, windowsShortDir, windowsShortDirKey } from '@stim-cli/core/state';
+import {
+  checkStorage,
+  isJsonObject,
+  prepareStorage,
+  tryAcquireBuildSlotClaim,
+  windowsShortDir,
+  windowsShortDirKey,
+} from '@stim-cli/core/state';
 import { BuildWorkerRoot, writeHandoff, type BuildLimits, type BuildWorkerRootOptions } from '../src/build.ts';
 import { BuildHost, type BuildHostOptions } from '../../stim-cli/src/job/offload/host.ts';
 import { areaLastUsed, recordAreaUse, recordRootUsage } from '../src/worker-areas.ts';
@@ -1769,6 +1776,73 @@ describe('a build client whose approval was removed', () => {
     await host.evictAreas();
     expect(existsSync(join(root, id))).toBe(false);
     expect(recorded()).toEqual([]);
+  });
+
+  describe('with the worker root in storage.dir', () => {
+    const disk = () => join(home, 'disk');
+    const use = async (dir: string) => {
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir } }));
+      await checkStorage({ fresh: true });
+    };
+    const marker = () => join(disk(), 'stim-storage', 'stim-storage.json');
+
+    beforeEach(async () => {
+      mkdirSync(disk());
+      await prepareStorage(disk());
+      root = join(disk(), 'stim-storage', 'build-worker');
+      await use(disk());
+    });
+
+    test.each([
+      {
+        name: 'the directory is unavailable',
+        away: async () => rmSync(marker()),
+        back: () => writeFileSync(marker(), '{}'),
+      },
+      {
+        name: 'the setting names another directory',
+        away: async () => {
+          mkdirSync(join(home, 'other'));
+          await prepareStorage(join(home, 'other'));
+          await use(join(home, 'other'));
+        },
+        back: () => {},
+      },
+    ])(
+      'no pass, drop or revocation deletes there while $name, and the next pass after does',
+      async ({ away, back }) => {
+        const kept = approveBuild();
+        const old = area(kept, 'old', 30);
+        area(kept, 'newest', 1);
+        const dropped = area(kept, 'dropped', 1);
+        const id = revoked();
+        const bundle = join(areaPath(kept, 'newest'), 'out', 'job');
+        mkdirSync(bundle, { recursive: true });
+        const handoff = { repo: 'newest', dir: bundle, bundle: join(bundle, 'App.app'), sha256: '', expiresAt: 0 };
+        const token = writeHandoff(join(root, kept), handoff);
+        const host = start({}, removals);
+
+        await away();
+        await checkStorage({ fresh: true });
+        host.root.maintainAreas();
+        await host.evictAreas();
+        await host.remove(id);
+        host.root.pruneBlobs(kept);
+        host.root.abandonDetached(() => false, true);
+        expect(await host.dropArea(kept, 'dropped')).toMatchObject({ dropped: false });
+        expect([old, dropped, areaPath(id, 'subject'), bundle].filter((path) => !existsSync(path))).toEqual([]);
+        expect(recorded()).toEqual([id]);
+
+        back();
+        await use(disk());
+        host.root.maintainAreas();
+        await host.evictAreas();
+        expect(await host.dropArea(kept, 'dropped')).toEqual({ dropped: true });
+        expect([old, dropped, join(root, id), bundle].filter((path) => existsSync(path))).toEqual([]);
+        expect(host.takeBundle(token, '', () => true)).toMatch(/no longer holds/);
+        expect(recorded()).toEqual([]);
+      },
+    );
   });
 
   test('a removal that finds no folder, as on an unmounted volume, keeps the record', async () => {

@@ -533,6 +533,37 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform === 'win32')(
+  'an idle Gradle daemon stays, and is not asked, while the storage directory of the build worker root is unavailable',
+  async () => {
+    const context = testContext({
+      home: join(tmpHome, '.stim'),
+      env: { ...process.env, STIM_HOME: undefined, STIM_DAEMON: 'off' },
+    });
+    mkdirSync(join(tmpHome, '.stim'));
+    writeFileSync(
+      join(tmpHome, '.stim', 'config.json'),
+      JSON.stringify({ projects: {}, repos: {}, storage: { dir: join(tmpHome, 'disk') } }),
+    );
+    vi.spyOn(hostMemory, 'readHostMemoryPressureAsync').mockResolvedValue('critical');
+    const asked = vi.fn<(file: string) => void>();
+    setExecutor({
+      runFileQuiet: () => null,
+      runFileAsync: async (file) => {
+        if (file === 'ps') return PS_ROW(1001, GRADLE_DAEMON);
+        if (file === 'lsof') return `p1001\nf12\nn${tmpHome}/gradle/daemon/9.4.1/daemon-1001.out.log\n`;
+        asked(file);
+        throw new Error(`unexpected command ${file}`);
+      },
+    });
+    const { sections } = await createStim({ projectRoot: tmpHome, env: context.env }).previewGarbage();
+    expect(sections?.memory).toMatchObject([
+      { pid: 1001, reclaimable: false, detail: expect.stringContaining('an offloaded build may own it') },
+    ]);
+    expect(asked.mock.calls.flat().filter((file) => file.includes('gradle'))).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
   'manual Gradle GC requires current memory permission, no build, and unchanged signal identity',
   async () => {
     const home = join(tmpHome, '.stim');

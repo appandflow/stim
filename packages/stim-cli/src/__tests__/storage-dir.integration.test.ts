@@ -152,7 +152,7 @@ test('cleanup and disk pressure leave the directory alone while it is unavailabl
   expect(await saved()).toEqual([]);
   const available = await seen();
   expect(available).toMatchObject({
-    pressure: [root, join(root, 'metro-cache.noindex')],
+    pressure: [join(root, 'build-worker'), root, join(root, 'metro-cache.noindex')],
     caches: [cache, join(root, 'cache', 'sccache.noindex')],
     findings: [],
   });

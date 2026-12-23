@@ -7,7 +7,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { freemem, totalmem } from 'node:os';
 import chalk from 'chalk';
-import { buildWorkerRoot, loadConfig, readDaemonSnapshot } from '@stim-cli/core/state';
+import { buildWorkerRoot, ifStorage, loadConfig, readDaemonSnapshot } from '@stim-cli/core/state';
 import { plural } from '../../command-output.ts';
 import { readHostProcessTableAsync, type HostProcess } from '../../devices/activity.ts';
 import { listBuildLocks, type BuildLockInfo } from '../../engine/build-lock.ts';
@@ -669,16 +669,18 @@ async function collectGradleFacts(
     [...gradleRows.map(({ row }) => row.pid), ...kotlinRows.map((row) => row.pid)],
     operation,
   );
-  const workerRoot = buildWorkerRoot();
+  const workerRoot = ifStorage(buildWorkerRoot);
   const homes = gradleRows.map(({ row, command }) => {
     const files = lsof?.get(row.pid)?.files;
     return files ? gradleHomeFromFiles(row.pid, command.version, files) : null;
   });
-  const offload = gradleRows.map(({ row }, index) => offloadClientOf(row.command, workerRoot, homes[index] ?? null));
+  const offload = gradleRows.map(({ row }, index) =>
+    workerRoot === null ? null : offloadClientOf(row.command, workerRoot, homes[index] ?? null),
+  );
   const statuses = new Map<string, Promise<Map<number, string> | { unknown: string }>>();
   for (const [index, { command }] of gradleRows.entries()) {
     const home = homes[index];
-    if (offload[index] !== null && stimServerRunning) continue;
+    if (workerRoot === null || (offload[index] !== null && stimServerRunning)) continue;
     if (home && !statuses.has(groupKey(command, home))) {
       if (progress) phase('daemons', `gradle --status for Gradle ${command.version} in ${home}`, operation);
       const status = gradleStatus(command, home, operation);
@@ -690,7 +692,9 @@ async function collectGradleFacts(
   for (const [index, { row, command }] of gradleRows.entries()) {
     const home = homes[index] ?? null;
     let status: GradleDaemonFacts['status'];
-    if (offload[index] !== null && stimServerRunning) {
+    if (workerRoot === null) {
+      status = { unknown: 'an offloaded build may own it, and the storage directory cannot be used now' };
+    } else if (offload[index] !== null && stimServerRunning) {
       status = { unknown: 'stim-server manages it' };
     } else if (!home) {
       status = { unknown: lsof ? 'could not find its Gradle user home among its open files' : 'lsof failed' };

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import {
   buildSlotsDir,
   buildWorkerRoot,
+  ifStorage,
   tryAcquireBuildSlotClaim,
   requireAutomaticMachine,
   type BuildWaitingFor,
@@ -113,8 +114,10 @@ export function unresolvedBuildSlotClaims(
   return slots.flatMap(({ index, problem }, at) => {
     if (!problem) return [];
     const { offloaded, client, repo, job } = problem.details ?? {};
+    const workerRoot = ifStorage(buildWorkerRoot);
     if (
       offloaded !== true ||
+      workerRoot === null ||
       typeof client !== 'string' ||
       typeof repo !== 'string' ||
       typeof job !== 'string' ||
@@ -123,7 +126,7 @@ export function unresolvedBuildSlotClaims(
       return [
         { slot: index, unresolved: claimProblemText(problem), removeCommand: claimFilesRemoveCommand(problem.path) },
       ];
-    const area = join(buildWorkerRoot(), client, 'repos', repo);
+    const area = join(workerRoot, client, 'repos', repo);
     const repoClaims = readClaimSet(`${area}.claims`).unresolved.filter((other) => sameOwner(other, problem));
     const engineClaims = readBuildClaims(engineRoot(env)).flatMap(({ survey }) =>
       survey.unresolved.filter((other) => sameOwner(other, problem)),

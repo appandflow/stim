@@ -25,6 +25,7 @@ import {
 } from '@stim-cli/core/ownership-claim';
 import {
   buildWorkerRoot,
+  ifStorage,
   isJsonObject,
   liveOffloadedClients,
   windowsShortDir,
@@ -178,6 +179,7 @@ export function workerGradleDaemons(
   return daemons;
 }
 
+const UNAVAILABLE = 'the storage directory that holds it cannot be used now';
 const isMissing = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 const areaKey = (client: string, repo: string): string => `${client}/${repo}`;
@@ -435,18 +437,19 @@ export class BuildWorkerRoot {
   }
 
   private async sweep(forced: ReadonlySet<string>): Promise<void> {
-    if (this.closed) return;
+    const root = ifStorage(() => this.root());
+    if (this.closed || root === null) return;
     const available = await readAvailableMemory();
     const low = available !== null && available < this.limits.minFreeMemoryBytes;
     let clients: string[] = [];
     if (process.platform === 'win32') {
       try {
-        clients = readdirSync(this.root());
+        clients = readdirSync(root);
       } catch {}
     }
     const daemons = workerGradleDaemons(
       await listCommandLines().catch(() => ''),
-      this.root(),
+      root,
       process.platform,
       clients.flatMap((client) => this.gradleScopes(client)),
     );
@@ -496,9 +499,14 @@ export class BuildWorkerRoot {
     this.draining = reason;
   }
 
+  /** The free bytes of the worker root's volume, or null when they or the root cannot be read now. */
+  private freeBytes(): number | null {
+    return ifStorage(() => workerFreeBytes(this.root()));
+  }
+
   /** Why the worker root's volume cannot take `bytes` more, or null when it can. */
   lowDisk(bytes = 0): string | null {
-    const free = workerFreeBytes(this.root());
+    const free = this.freeBytes();
     return free !== null && free - bytes < this.limits.minFreeBytes
       ? `${gb(free)} GB free, builds need ${gb(this.limits.minFreeBytes)} GB`
       : null;
@@ -667,7 +675,7 @@ export class BuildWorkerRoot {
   }
 
   private diskSpace(): DiskSpace {
-    const free = workerFreeBytes(this.root());
+    const free = this.freeBytes();
     if (free === null || free >= this.limits.minFreeBytes + this.limits.evictionMarginBytes) return 'ok';
     return free < this.limits.minFreeBytes ? 'floor' : 'low';
   }
@@ -690,8 +698,8 @@ export class BuildWorkerRoot {
 
   private async measureRoot(): Promise<void> {
     this.lastMeasure = Date.now();
-    const path = this.root();
-    if (!existsSync(path)) {
+    const path = ifStorage(() => this.root());
+    if (path === null || !existsSync(path)) {
       this.lastMeasure = 0;
       return;
     }
@@ -784,7 +792,7 @@ export class BuildWorkerRoot {
       const failure =
         outcome.failure ?? (await this.serialized(next.client, () => this.deleteEvicted(next.client, eviction)));
       processes = null;
-      const free = workerFreeBytes(this.root());
+      const free = this.freeBytes();
       if (failure) {
         this.reported.set(eviction.id, failure);
         console.error(
@@ -818,13 +826,14 @@ export class BuildWorkerRoot {
       console.error(`stim-server: retaining the build area ${key} its client removed: ${kept}.`);
       return { dropped: false, kept };
     };
-    const repos = join(this.clientDir(client), 'repos');
     const check = (): string | boolean => {
       if (this.closed) return 'this machine is stopping';
       if (!(this.options.ready?.() ?? true)) return 'this machine is not ready';
       if (this.removals.has(client)) return "this client's areas are being removed";
-      if (notRealDirectory(this.clientDir(client)) || notRealDirectory(repos))
-        return `${repos} is not a real directory`;
+      const clientDir = ifStorage(() => this.clientDir(client));
+      if (clientDir === null) return UNAVAILABLE;
+      const repos = join(clientDir, 'repos');
+      if (notRealDirectory(clientDir) || notRealDirectory(repos)) return `${repos} is not a real directory`;
       try {
         return readdirSync(repos, { withFileTypes: true }).some((entry) => entry.name === repo && isAreaEntry(entry));
       } catch (error) {
@@ -882,7 +891,7 @@ export class BuildWorkerRoot {
   private workerClients(all = false): string[] {
     let entries: Dirent[];
     try {
-      entries = readdirSync(this.root(), { withFileTypes: true });
+      entries = ifStorage(() => readdirSync(this.root(), { withFileTypes: true })) ?? [];
     } catch (error) {
       if (!isMissing(error)) throw error;
       return [];
@@ -945,7 +954,9 @@ export class BuildWorkerRoot {
     { client, repo }: Pick<WorkerArea, 'client' | 'repo'>,
     processes: string,
   ): { kept: string } | { eviction: Eviction; failure: string | null } {
-    const area = join(this.clientDir(client), 'repos', repo);
+    const clientDir = ifStorage(() => this.clientDir(client));
+    if (clientDir === null) return { kept: UNAVAILABLE };
+    const area = join(clientDir, 'repos', repo);
     const busy = this.areaBusy(client, repo);
     if (busy) return { kept: busy };
     try {
@@ -957,8 +968,8 @@ export class BuildWorkerRoot {
     } catch (error) {
       return { kept: `its Gradle processes could not be checked: ${String(error)}` };
     }
-    if (notRealDirectory(join(this.clientDir(client), EVICTED_DIR)))
-      return { kept: `${join(this.clientDir(client), EVICTED_DIR)} is not a real directory` };
+    if (notRealDirectory(join(clientDir, EVICTED_DIR)))
+      return { kept: `${join(clientDir, EVICTED_DIR)} is not a real directory` };
     const claims = `${area}.claims`;
     const claim = this.areaClaim(client, repo);
     if (typeof claim === 'string') return { kept: claim };
@@ -969,7 +980,7 @@ export class BuildWorkerRoot {
     }
     const uuid = randomUUID();
     const eviction: Eviction = { id: `${repo}-${uuid}`, repo, uuid };
-    const parked = join(this.clientDir(client), EVICTED_DIR, eviction.id);
+    const parked = join(clientDir, EVICTED_DIR, eviction.id);
     let failure: string | null;
     try {
       mkdirSync(dirname(parked), { recursive: true, mode: 0o700 });

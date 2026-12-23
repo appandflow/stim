@@ -133,8 +133,9 @@ lose it half way. Waiting for a free moment costs nothing but time.
 
 ## The build worker root keeps its name
 
-`server.workerRoot` keeps its default, `$STIM_HOME/build-worker`, and Stim never
-moves a worker root.
+The default of `server.workerRoot` is `build-worker` in the Stim home, or in the
+storage directory of LLP 0041 while `storage.dir` is set. Stim never moves a
+worker root.
 
 Reason: stim-server and its builds own that tree outside stimd's claims, build
 slots and areas are keyed on its path, Windows short directories are keyed on

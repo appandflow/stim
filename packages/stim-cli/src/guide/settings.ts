@@ -1200,20 +1200,22 @@ storage.dir is an existing absolute directory, usually on another disk. The
 Stim home keeps the engine, settings, approvals, claims, logs, workspace
 state. A stim-storage folder in the directory holds the shared caches:
 build-cache, metro-cache.noindex, compilation-cache.noindex, ccache.noindex
-and cache/sccache.noindex. Unset, they are in the Stim home.
-caches.buildCache, caches.metroCache and their environment variables win for
-their own folder. Give each Stim home a directory of its own.
+and cache/sccache.noindex, and build-worker, where this machine builds for
+others. Unset, they are in the Stim home. caches.buildCache, caches.metroCache
+and their environment variables, and server.workerRoot, win for their own
+folder. Give each Stim home a directory of its own.
 
-Not covered yet: the build worker root, which server.workerRoot moves, and
-each workspace's build output, which stays in the Stim home.
+Not covered yet: each workspace's build output, which stays in the Stim home.
 
   stim settings set storage.dir /Volumes/<disk>
 
 The command checks the directory, creates stim-storage in it and refuses with
 STIM_STORAGE_UNAVAILABLE, changing nothing, when that fails. It moves no
-data: the caches start empty. Delete the old folders of that list by hand once
-no build uses them, in the Stim home or in the stim-storage folder of the
-directory you change from; gc does not trim all of them.
+data: the caches and the build worker root start empty. Delete the old folders
+of that list by hand once no build uses them, in the Stim home or in the
+stim-storage folder of the directory you change from; gc does not trim all of
+them, and nothing removes an area from an old build-worker, not even when you
+revoke its client.
 
 While the directory does not answer, builds and new dev servers refuse, gc
 prints that it skipped it and \`stim status\` says why; see
@@ -1238,8 +1240,7 @@ is no command for the move; a person does it, with <old> the real folder and
      folder and these steps do not apply.
   3. Run \`stim settings set storage.dir /Volumes/<disk>\`.
   4. Run \`stim service install\` with the options it had, then \`stim doctor\`.
-  5. Delete <old> by hand once builds and the service work; gc never does.
-     Set server.workerRoot first if the build worker must stay on that disk.`;
+  5. Delete <old> by hand once builds and the service work; gc never does.`;
 
 const STORAGE = `TEMPORARY STORAGE
 Large temporary copies for iOS app preparation, release JS/APK
@@ -1905,7 +1906,8 @@ fails the offload fingerprint check: auto builds here; a named placement refuses
 const WORKER = `BUILD WORKERS
 On a remote machine that builds for others, stim-server keeps each client's checkouts, dependencies,
 DerivedData, compilation cache, ccache and Gradle home under
-\`server.workerRoot\` (absolute; default $STIM_HOME/build-worker), one area
+\`server.workerRoot\` (absolute; default build-worker in the Stim home, or in
+the stim-storage folder of \`storage.dir\`), one area
 and Stim home per client and repository, and one Gradle home per client. It
 runs as many offloaded builds at once as \`server.maxOffloadedBuilds\` allows
 (default 0, no limit of its own). Offloaded builds share the worker's build
