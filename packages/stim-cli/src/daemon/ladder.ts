@@ -418,11 +418,7 @@ async function previewIdleOutputsRung(context: RungContext): Promise<void> {
   }
 }
 
-async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
-  const preview = !context.act && context.force;
-  if (preview) {
-    await previewIdleOutputsRung(context);
-  }
+function partTimes(tally?: StepTally) {
   const fields: Record<string, number | string> = tally ? (tally.fields = {}) : {};
   const time = async <T>(key: string, call: () => Promise<T>): Promise<T> => {
     const started = performance.now();
@@ -432,6 +428,15 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       fields[key] = Number(fields[key] ?? 0) + Math.round(performance.now() - started);
     }
   };
+  return { fields, time };
+}
+
+async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
+  const preview = !context.act && context.force;
+  if (preview) {
+    await previewIdleOutputsRung(context);
+  }
+  const { fields, time } = partTimes(tally);
   const sweep = async (marks: GcMark[]) => {
     const ranked = marks
       .flatMap((mark) =>
@@ -1291,7 +1296,7 @@ async function shortDevices(
   return shortVolumeDevices(await measureDisk(context.config, context.operation?.signal), thresholds, level);
 }
 
-async function criticalDependenciesRung(context: RungContext): Promise<void> {
+async function criticalDependenciesRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
   if (context.level === 'normal') return;
   const targetLevel: 'high' | 'critical' = context.level;
   const { act, config, operation, protectedRoot = '' } = context;
@@ -1316,10 +1321,13 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   };
   if (!(await stillShortAtLevel())) return;
   const pressureIdleMs = linkedDependencyStalenessMs(targetLevel, afterMs);
-  const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
-    idleMs: pressureIdleMs,
-    refresh: act,
-  });
+  const { time } = partTimes(tally);
+  const { take, problem } = await time('planMs', () =>
+    planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
+      idleMs: pressureIdleMs,
+      refresh: act,
+    }),
+  );
   const dormantTrees = new Set<string>();
   const reads = discoveredReads(operation?.signal);
   const dormantByPath = new Map<string, boolean>();
@@ -1422,7 +1430,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
       reason,
     );
   }
-  await criticalSourceDependencies(context, minBytes, onShortPath, between, stillShortAtLevel);
+  await time('sourceMs', () => criticalSourceDependencies(context, minBytes, onShortPath, between, stillShortAtLevel));
 }
 
 /** Rung 10's last tier: the trees of idle source checkouts, one checkout at a time, largest first. */
