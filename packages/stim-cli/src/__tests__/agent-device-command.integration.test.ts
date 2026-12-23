@@ -1,11 +1,21 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { deviceLeasePath } from '../engine/device-lease.ts';
 import { workspaceId, workspaceStateDir } from '@stim-cli/core';
 import { captureProcessIdentity, captureProcessToken } from '@stim-cli/core/process-identity';
@@ -23,6 +33,10 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 const args = process.argv.slice(2);
 const log = (name, value) => appendFileSync(join(process.env.STIM_HOME, name), value + '\\n');
+if (args[0] === 'open' && args[1] === '--help') {
+  process.stdout.write(process.env.ATTACH ? 'a plain open attaches without a restart' : 'open <package>');
+  process.exit(0);
+}
 if (args[0] === 'open') {
   log('opens', JSON.stringify(process.env.AGENT_DEVICE_RELAUNCH === 'false' ? args : [...args, 'relaunch from config']));
   writeFileSync(join(process.env.STIM_HOME, 'opened'), '');
@@ -40,6 +54,10 @@ if (args[0] === 'tap' || args[0] === 'batch') {
   process.exit(0);
 }
 if (args[0] === 'snapshot') {
+  if (process.env.STALE && !existsSync(join(process.env.STIM_HOME, 'opened'))) {
+    process.stdout.write(JSON.stringify({error:{reason:'android_apksim_attachment_stale'}}));
+    process.exit(1);
+  }
   if (process.env.LOSE_SNAPSHOT && !existsSync(join(process.env.STIM_HOME, 'opened'))) {
     process.stdout.write(JSON.stringify({ success: false, error: { code: 'SESSION_NOT_FOUND' } }) + '\\n');
     process.stderr.write('Error (SESSION_NOT_FOUND): iOS snapshot requires an active app session on the target device. Run open first\\n');
@@ -140,14 +158,14 @@ test('refuses boot and a foreign device with one JSON payload, without running a
   expect(existsSync(join(workspaceAgentDeviceDir(app), 'sessions'))).toBe(false);
 });
 
-function addApkSim() {
+function addApkSim(fields = {}) {
   writeFileSync(join(app, '.stim.json'), JSON.stringify({ android: { runtime: 'apksim' } }));
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-  config.projects[app].apksim = { name: 'stim-012345abcdef', owned: true, appId: 'dev.fixture' };
+  config.projects[app].apksim = { name: 'stim-012345abcdef', owned: true, appId: 'dev.fixture', ...fields };
   writeFileSync(join(home, 'config.json'), JSON.stringify(config));
 }
 
-test('APKSim refuses open and close before calling agent-device', () => {
+test('APKSim refuses open and close with stock agent-device', { timeout: 30000 }, () => {
   addApkSim();
   const setup = run(['web', 'setup', '--json']);
   expect(setup.stdout + setup.stderr).not.toContain('cannot attach');
@@ -165,6 +183,86 @@ test('APKSim refuses open and close before calling agent-device', () => {
   rmSync(join(app, '.stim.json'));
   expect(run(['snapshot']).status).toBe(0);
 });
+
+test('APKSim refuses lifecycle changes and an unverified app even with attach support', { timeout: 30000 }, () => {
+  addApkSim();
+  const android = (...args: string[]) => run([...args, '--platform', 'android', '--json'], app, { ATTACH: '1' });
+  for (const args of [
+    ['open', 'other.package'],
+    ['open', 'dev.fixture', 'exp://localhost'],
+    ['open', 'dev.fixture', '--relaunch'],
+    ['relaunch', 'dev.fixture'],
+    ['install', 'a.apk'],
+  ]) {
+    expect(JSON.parse(android(...args).stdout)).toMatchObject({
+      code: 'STIM_BAD_ARG',
+      remedy: expect.stringContaining('stim android'),
+    });
+  }
+  expect(JSON.parse(android('open', 'dev.fixture').stdout)).toMatchObject({
+    code: 'STIM_NO_DEVICE',
+    remedy: expect.stringContaining('stim revive'),
+  });
+  expect(existsSync(join(home, 'opens'))).toBe(false);
+});
+
+test.skipIf(process.platform !== 'darwin')(
+  'APKSim verifies the engine and reattaches to the same serial after replacement',
+  async ({ onTestFinished }) => {
+    const short = mkdtempSync('/private/tmp/stim-ad-');
+    const name = 'stim-012345abcdef';
+    const directory = join(short, '.apksim', 'run', name);
+    mkdirSync(directory, { recursive: true });
+    recordCreatedDevice('apksim', directory);
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        "require('node:net').createServer().listen(process.argv[1], () => console.log('ready'))",
+        join(directory, 'control.sock'),
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    onTestFinished(() => {
+      child.kill();
+      rmSync(short, { recursive: true, force: true });
+    });
+    await once(child.stdout, 'data');
+    const pid = child.pid;
+    if (!pid) throw new Error('APKSim fixture did not start');
+    const identity = captureProcessIdentity(pid);
+    if (!identity.ok) throw new Error(identity.reason);
+    const owner = { pid, processToken: identity.token };
+    addApkSim({ directory, inode: lstatSync(directory).ino, engine: owner, supervisor: owner, resumed: true });
+    mkdirSync(workspaceStateDir(app), { recursive: true });
+    writeFileSync(
+      join(workspaceStateDir(app), 'state.json'),
+      JSON.stringify({
+        launches: {
+          android: {
+            appId: 'dev.fixture',
+            deviceId: 'apksim:' + name,
+            metroPort: 8082,
+            release: false,
+            launchedAt: new Date().toISOString(),
+          },
+        },
+      }),
+    );
+    const result = run(['snapshot', '--platform', 'android', '--json'], app, { HOME: short, ATTACH: '1', STALE: '1' });
+    expect(result.status).toBe(0);
+    expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
+      'open',
+      'dev.fixture',
+      '--platform',
+      'android',
+      '--serial',
+      'apksim:' + name,
+      '--session',
+      'stim-default-android',
+    ]);
+  },
+);
 
 test('a leased Android phone stays selectable with APKSim in the default slot', () => {
   addApkSim();

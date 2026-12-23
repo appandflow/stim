@@ -55,9 +55,23 @@ stim settings unset android.runtime --scope workspace`}
 Each workspace has one instance in the default slot. It counts against
 `concurrency.maxDevices`. Stop keeps app data. Removing the workspace
 reclaims the sandbox. Running `stim android` again replaces the app. Stim
-captures stdout, stderr and the exit code. agent-device cannot attach to
-an instance Stim launched. Use `stim logs` and `stim device` for inspection or switch
-back to `emulator` for agent-device.
+captures stdout, stderr and the exit code. No released agent-device supports
+attaching to an instance Stim launched. Use `stim logs` and `stim device`
+or select a local build of [agent-device #5857](https://github.com/callstack/agent-device/pull/5857).
+
+```sh
+export STIM_AGENT_DEVICE_BIN=/path/to/agent-device/bin/agent-device.mjs
+stim agent-device open com.example.app --platform android
+stim agent-device snapshot --platform android
+stim agent-device close --platform android
+```
+
+Replace `com.example.app` with the Android application ID. Set the variable
+in the shell driving APKSim. Keep the shared agent-device installation
+available for cleanup by Desktop and idle shutdown. Close leaves the app
+running. Use `stim android` for installation and development links,
+`stim reload android` for updates and `stim revive` after a stop. Repeat
+the open command if the session needs to attach again.
 
 The preview engine crashes more often on startup with a window than
 headless. Use `stim settings set androidEmulatorApp stim-desktop` for

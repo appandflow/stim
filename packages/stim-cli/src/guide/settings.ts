@@ -383,7 +383,7 @@ const IOS = `IOS SETTINGS
 const ANDROID = `ANDROID DEVICE SETTINGS
   android.runtime       emulator (default) or experimental apksim. Project
                         scope. Requires Apple Silicon macOS, Android CLI
-                        1.1.17205650+. No agent-device attach. See
+                        1.1.17205650+. For agent-device support see
                         stim guide lifecycle options.
   android.systemImage   e.g. "system-images;android-36;google_apis;arm64-v8a"
                         -- the sdkmanager package id the owned AVD is created

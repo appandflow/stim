@@ -2927,7 +2927,8 @@ EXPERIMENTAL ANDROID APKSIM
   stim reload android uses Metro and may crash APKSim after ~40s.
   Run stim revive after crashes or idle stops. See stim guide lifecycle
   tools for input, screenshots and location. API 37, one app, no Play
-  Services or remote devices. agent-device needs an emulator.
+  Services or remote devices. See stim guide agent for the unreleased
+  agent-device build required to attach.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators

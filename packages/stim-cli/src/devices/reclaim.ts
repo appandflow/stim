@@ -61,12 +61,8 @@ import { readWebRecord, webLogFile } from '../web/state.ts';
 import { endRecordedSession } from '../engine/device-remote.ts';
 import { releaseWorkspaceLeases, type ReleasedLease } from '../engine/device-lease.ts';
 import { removePhoneReverses } from './phone-reverses.ts';
-import { findAgentDevice, getExecutor } from '../exec.ts';
-import { AGENT_DEVICE_RETIRE_MS } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
-import { runOperationFile } from '../engine/operation-exec.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
-import { agentDeviceDaemon } from './activity.ts';
-import { phaseLine } from '../command-output.ts';
+import { stopAgentDeviceDaemon } from './agent-device-cleanup.ts';
 import { workspaceAgentDeviceStateDirs, workspaceAgentDeviceWebDir, workspaceDir } from '../workspace/paths.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { emptyWorkspaceDir, withIdleWorkspace, type IdleWorkspaceWait } from '../workspace/in-use.ts';
@@ -459,7 +455,7 @@ async function reclaimOwnedDesktopApps(
   const signal = operation?.signal;
   if (getProject(path)?.apksim) {
     try {
-      await teardownApkSim(path, true);
+      await teardownApkSim(path, true, operation);
     } catch (error) {
       const failed = { name: 'APKSim', reason: error instanceof Error ? error.message : String(error) };
       skippedDevices.push(failed);
@@ -566,26 +562,7 @@ async function removeWorkspaceOutput(
   operation?: StimContext,
 ): Promise<void> {
   for (const stateDir of [...workspaceAgentDeviceStateDirs(path), workspaceAgentDeviceWebDir(path)]) {
-    if (agentDeviceDaemon(stateDir) === 'none') continue;
-    const exec = getExecutor();
-    try {
-      const invocation = findAgentDevice(operation?.env);
-      if (!invocation) throw new Error('agent-device is not installed');
-      const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
-      await runOperationFile(operation, exec, invocation.command, args, {
-        cwd: operation?.cwd,
-        timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000,
-        killSignal: 'SIGKILL',
-        env: { AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' },
-      });
-    } catch (error) {
-      throwIfCleanupInterrupted(error, operation);
-      const message = `daemon could not be stopped: ${(error as Error).message}; run agent-device daemon stop --state-dir "${stateDir}" --clean`;
-      const line = `${phaseLine('agent-device', message)}\n`;
-      if (operation) operation.output('stderr', line);
-      else process.stderr.write(line);
-      throw new Error(message, { cause: error });
-    }
+    await stopAgentDeviceDaemon(stateDir, operation);
   }
   operation?.signal.throwIfAborted();
   if (archive) await archiveWorkspace(path, archive.removedBy, state, operation);

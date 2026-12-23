@@ -13,8 +13,8 @@ export const apkSim: EvalCase = {
       prefix: true,
       exit: 1,
       stderr:
-        '  error       STIM_NO_DEVICE: agent-device cannot attach to APKSim.\n' +
-        '  remedy      Use stim device for control (stim guide lifecycle tools) and stim logs for output. If stopped, run stim revive.\n',
+        '  error       STIM_NO_DEVICE: This agent-device build cannot attach to APKSim.\n' +
+        '  remedy      Set STIM_AGENT_DEVICE_BIN to a build with APKSim attach support or use stim device. If stopped, run stim revive.\n',
       source: 'synthetic',
       note: 'APKSim refusal in commands/agent-device.ts.',
     },

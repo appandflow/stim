@@ -399,6 +399,21 @@ function agentSessionActedAt(
   return latest;
 }
 
+// https://github.com/callstack/agent-device/pull/4999
+function apkSimActedAt(stateDir: string): number | null {
+  const journals = join(stateDir, 'session-journals');
+  try {
+    let latest: number | null = null;
+    for (const name of readdirSync(journals)) {
+      const at = sessionDirActedAt(join(journals, name));
+      if (at !== null) latest = Math.max(latest ?? at, at);
+    }
+    return latest;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * When an agent-device session recorded its last command: the modification time of the `events.ndjson` in its
  * directory, or null when it cannot be read. The runner's own `runner.log` is not activity: an idle runner writes
@@ -679,11 +694,14 @@ export function createActivityReader({
       if (record.claimProtocol) continue;
       const basis = record.kind === 'claim' ? 'agent-device-claim' : 'agent-device-lease';
       if (liveness === 'dead') continue;
-      const actedAt = record.session
-        ? agentSessionActedAt(home, record.session, record.stateDir, env)
-        : record.sessionDir
-          ? sessionDirActedAt(record.sessionDir)
-          : null;
+      const actedAt =
+        target.id.startsWith('apksim:') && record.stateDir
+          ? apkSimActedAt(record.stateDir)
+          : record.session
+            ? agentSessionActedAt(home, record.session, record.stateDir, env)
+            : record.sessionDir
+              ? sessionDirActedAt(record.sessionDir)
+              : null;
       if (liveness === 'live' || (record.readable && actedAt !== null)) {
         evidence.drivers.push({
           basis,

@@ -181,7 +181,7 @@ describe('shutDownIdleDevices', () => {
     writeWorkspaceState(root, { lastUsedAt: at(10 * MINUTE) });
     vi.mocked(teardownApkSim).mockResolvedValue(true);
     expect(await shutDownIdleDevices(root, 2 * MINUTE, vi.fn(), NOW)).toBe(1);
-    expect(teardownApkSim).toHaveBeenCalledWith(root, false);
+    expect(teardownApkSim).toHaveBeenCalledWith(root, false, undefined);
     expect(readDeviceIdleShutdowns(readWorkspaceState(root))).toEqual({ android: { at: at(0), idleMinutes: 10 } });
   });
 

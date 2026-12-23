@@ -27,6 +27,13 @@ export function workspaceAgentTargets(
   macos?: MacosAppRecord | null,
 ): AgentTarget[] {
   const targets: AgentTarget[] = [];
+  if (project?.apksim?.owned)
+    targets.push({
+      platform: 'android',
+      id: 'apksim:' + project.apksim.name,
+      name: project.apksim.name,
+      slot: 'default',
+    });
   if (macos?.app && macos.bundleId)
     targets.push({
       platform: 'macos',
@@ -64,6 +71,7 @@ export function createAsyncAgentActionReader(
   signal?: AbortSignal,
 ): (selection?: AgentRecordSelection) => Promise<NdjsonRecord[]> {
   let sessionsDirs: string[] = [];
+  const apkSimJournals = new Map<string, string>();
   let claimed = new Map<string, string>();
   let canonical = new Map<string, string>();
   const read = createAsyncSessionActionReader(
@@ -73,7 +81,10 @@ export function createAsyncAgentActionReader(
       sinceTs,
       now,
       claimedDevice: (session, sessionsDir) =>
-        claimed.get(`${canonical.get(dirname(sessionsDir))}\0${session}`) ?? claimed.get(`\0${session}`) ?? null,
+        apkSimJournals.get(sessionsDir) ??
+        claimed.get(`${canonical.get(dirname(sessionsDir))}\0${session}`) ??
+        claimed.get(`\0${session}`) ??
+        null,
     },
     signal,
   );
@@ -92,6 +103,19 @@ export function createAsyncAgentActionReader(
     sessionsDirs = roots.map((root) => join(root, 'sessions'));
     claimed = new Map();
     const byId = new Map((typeof targets === 'function' ? targets() : targets).map((target) => [target.id, target]));
+    apkSimJournals.clear();
+    for (const target of byId.values()) {
+      if (
+        target.platform !== 'android' ||
+        !target.name ||
+        !/^stim-[a-f0-9]{12}$/.test(target.name) ||
+        target.id !== 'apksim:' + target.name
+      )
+        continue;
+      const journals = join(home, '.apksim', 'run', target.name, 'agent-device', 'session-journals');
+      apkSimJournals.set(journals, target.id);
+      sessionsDirs.push(journals);
+    }
     if ([...byId.values()].some((target) => target.platform !== 'macos')) {
       for (const record of await readAgentDeviceRecordsAsync(home, env)) {
         signal?.throwIfAborted();

@@ -276,6 +276,25 @@ describe('createActivityReader', () => {
     expect(activity.basis).toContain('agent-device-claim');
   });
 
+  test('an APKSim claim can idle after the last per-instance journal event', () => {
+    const id = 'apksim:stim-012345abcdef';
+    const stateDir = join(home, '.apksim', 'run', 'stim-012345abcdef', 'agent-device');
+    const claims = join(home, '.agent-device', 'device-claims');
+    mkdirSync(claims, { recursive: true });
+    writeFileSync(
+      join(claims, 'claim.json'),
+      JSON.stringify({ session: 'qa', device: { id }, stateDir, ownerPid: 100, ownerStartTime: OWNER_START }),
+    );
+    const journal = join(stateDir, 'session-journals', 'unique-session');
+    mkdirSync(journal, { recursive: true });
+    const events = join(journal, 'events.ndjson');
+    writeFileSync(events, '{}\n');
+    const actedAt = NOW - 3 * 3_600_000;
+    utimesSync(events, actedAt / 1000, actedAt / 1000);
+    const activity = read({ 100: OWNER_START }, { ...target, platform: 'android', id });
+    expect(idleShutdownDueMs(activity, { idleMs: 120000, now: NOW, buildInProgress: false })).toBe(NOW - actedAt);
+  });
+
   test.each(['ios', 'android'] as const)('a shared %s claim finds actions only in workspace state', (platform) => {
     const id = platform === 'ios' ? UDID : 'emulator-5554';
     const claims = join(home, '.agent-device', 'device-claims');

@@ -205,7 +205,7 @@ export async function shutDownIdleDevices(
       device.kind === 'ios'
         ? await teardownOwnedIosSim(device.id, { label: device.name, workspace: root, operation })
         : apksim
-          ? await teardownApkSim(root, false).then(
+          ? await teardownApkSim(root, false, operation).then(
               (stopped) => ({ status: stopped ? ('torn-down' as const) : ('missing' as const) }),
               (error: Error) => ({ status: 'failed' as const, reason: error.message }),
             )

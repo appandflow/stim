@@ -1,3 +1,4 @@
+import { AGENT_DEVICE_RETIRE_MS } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { ambientEnv, ambientWrite, type StimContext } from '@stim-cli/core';
@@ -264,5 +265,29 @@ export async function closeOwnedDeviceSessions(
     report(
       `could not list agent-device sessions for ${device.platform === 'ios' ? device.id : (device.id ?? device.avdName)}: ${(error as Error).message}`,
     );
+  }
+}
+
+export async function stopAgentDeviceDaemon(stateDir: string, operation?: StimContext): Promise<void> {
+  if (agentDeviceDaemon(stateDir) === 'none') return;
+  const exec = getExecutor();
+  try {
+    const invocation = findAgentDevice(operation?.env);
+    if (!invocation) throw new Error('agent-device is not installed');
+    const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
+    await runOperationFile(operation, exec, invocation.command, args, {
+      cwd: operation?.cwd,
+      timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000,
+      killSignal: 'SIGKILL',
+      env: { AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' },
+    });
+  } catch (error) {
+    if (error instanceof WorkspaceProcessCleanupError) throw error;
+    operation?.signal.throwIfAborted();
+    const message = `daemon could not be stopped: ${(error as Error).message}; run agent-device daemon stop --state-dir "${stateDir}" --clean`;
+    const line = `${phaseLine('agent-device', message)}\n`;
+    if (operation) operation.output('stderr', line);
+    else ambientWrite('stderr', line);
+    throw new Error(message, { cause: error });
   }
 }
