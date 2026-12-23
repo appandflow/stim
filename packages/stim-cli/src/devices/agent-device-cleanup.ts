@@ -273,7 +273,7 @@ export async function stopAgentDeviceDaemon(
   operation?: StimContext,
   keepDirectory = false,
 ): Promise<void> {
-  if (['none', 'dead'].includes(agentDeviceDaemon(stateDir))) return;
+  if (agentDeviceDaemon(stateDir) === 'none') return;
   const exec = getExecutor();
   try {
     const invocation = findAgentDevice(operation?.env);
