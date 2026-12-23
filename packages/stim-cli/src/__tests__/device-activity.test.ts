@@ -276,6 +276,49 @@ describe('createActivityReader', () => {
     expect(activity.basis).toContain('agent-device-claim');
   });
 
+  test('a live claim uses its own journal, and an unreadable lifetime cannot be aged by stale evidence', () => {
+    const stateDir = join(home, '.agent-device');
+    const claims = join(stateDir, 'device-claims');
+    mkdirSync(claims, { recursive: true });
+    const session = 'stim-default-ios';
+    writeFileSync(
+      join(claims, 'claim.json'),
+      JSON.stringify({
+        session,
+        stateDir,
+        device: { id: UDID },
+        ownerPid: 100,
+        ownerStartTime: OWNER_START,
+        createdAtMs: NOW - 4 * 3_600_000,
+      }),
+    );
+    const write = (layout: string, id: string, contents: string, at: number) => {
+      const dir = join(stateDir, layout, id);
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'events.ndjson');
+      writeFileSync(file, contents);
+      utimesSync(file, at / 1000, at / 1000);
+    };
+    const journal = readFileSync(join(import.meta.dirname, 'fixtures', 'agent-device-0.22.5', 'ios.ndjson'), 'utf8');
+    write('sessions', session, '{}\n', NOW - 5 * 3_600_000);
+    write('session-journals', 'another', journal.replaceAll(session, 'another'), NOW);
+    const due = () =>
+      idleShutdownDueMs(read({ 100: OWNER_START }), { idleMs: 120_000, now: NOW, buildInProgress: false });
+    expect(due()).toBeNull();
+    write('session-journals', 'current', journal, NOW - 180_000);
+    const bridge = (parent: number) =>
+      ` 300 ${parent} 20480 1.0 ${RUNNER_START} /usr/bin/simctl spawn ${UDID} /home/.agent-device/snapshot-source/hash/snapshot-bridge serve /tmp/snapshot.sock --idle-timeout 60\n`;
+    ps = bridge(100);
+    expect(due()).toBe(180_000);
+    ps = bridge(999);
+    expect(due()).toBeNull();
+    ps = '';
+    write('session-journals', 'current', journal, NOW);
+    expect(due()).toBeNull();
+    write('session-journals', 'current', '{', NOW);
+    expect(driversKeepDevice(read({ 100: OWNER_START }))).toBe(true);
+  });
+
   test('an APKSim claim can idle after the last per-instance journal event', () => {
     const id = 'apksim:stim-012345abcdef';
     const stateDir = join(home, '.apksim', 'run', 'stim-012345abcdef', 'agent-device');

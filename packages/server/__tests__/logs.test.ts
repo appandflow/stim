@@ -1,4 +1,7 @@
-import { LogBatcher, parseLogFilter } from '../src/logs.ts';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { archivedTimeline, LogBatcher, parseLogFilter } from '../src/logs.ts';
 import { protocolJsonSchema } from '../src/protocol.ts';
 import Ajv2020 from 'ajv/dist/2020.js';
 
@@ -81,4 +84,31 @@ test('the wire schema and log parser reject ambiguous selectors and archive path
       params: { archive: 'app--123', platform: 'ios', at: 1000, physical: true },
     }),
   ).toBe(false);
+});
+
+test('archive replay orders journal actions alongside retained session events', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-archive-journals-'));
+  try {
+    for (const [layout, command, ts] of [
+      ['sessions', 'open', 1],
+      ['session-journals', 'press', 2],
+    ] as const) {
+      const dir = join(root, 'agent-device', layout, 'id');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'events.ndjson'),
+        JSON.stringify({
+          version: 1,
+          session: 'qa',
+          kind: 'action.recorded',
+          command,
+          summary: command,
+          ts: new Date(ts).toISOString(),
+        }) + '\n',
+      );
+    }
+    expect(archivedTimeline(root).map((r) => r.command)).toEqual(['open', 'press']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

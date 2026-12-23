@@ -11,6 +11,7 @@ import { leaseIsExpired, listLeaseFiles, type LeaseFileEntry } from '../engine/d
 import { workspaceLogsDir } from '../workspace/paths.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import {
+  agentSessionTime,
   agentDeviceStateDirs,
   readInteractions,
   readViewedDevices,
@@ -379,39 +380,15 @@ function agentDeviceDirs(
   ];
 }
 
-/**
- * When an agent-device session last recorded an event: its events file's modification time. agent-device names a
- * session's directory after the session with every character outside `[a-zA-Z0-9._-]` replaced by `_`.
- */
-function agentSessionActedAt(
-  home: string,
-  session: string,
-  stateDir: string | null,
-  env: NodeJS.ProcessEnv = process.env,
-): number | null {
+function agentSessionActedAt(home: string, record: AgentDeviceRecord, env: NodeJS.ProcessEnv): number | null {
+  const roots = record.stateDir ? [record.stateDir] : agentDeviceStateDirs(home, env);
+  const session = record.deviceId?.startsWith('apksim:') && record.stateDir ? null : record.session;
   let latest: number | null = null;
-  for (const root of stateDir ? [stateDir] : agentDeviceStateDirs(home, env)) {
-    try {
-      const at = statSync(join(root, 'sessions', session.replaceAll(/[^a-zA-Z0-9._-]/g, '_'), 'events.ndjson')).mtimeMs;
-      latest = latest === null ? at : Math.max(latest, at);
-    } catch {}
+  for (const root of roots) {
+    const at = agentSessionTime(root, session, record.createdAtMs);
+    if (at !== null) latest = Math.max(latest ?? at, at);
   }
   return latest;
-}
-
-// https://github.com/callstack/agent-device/pull/4999
-function apkSimActedAt(stateDir: string): number | null {
-  const journals = join(stateDir, 'session-journals');
-  try {
-    let latest: number | null = null;
-    for (const name of readdirSync(journals)) {
-      const at = sessionDirActedAt(join(journals, name));
-      if (at !== null) latest = Math.max(latest ?? at, at);
-    }
-    return latest;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -694,14 +671,11 @@ export function createActivityReader({
       if (record.claimProtocol) continue;
       const basis = record.kind === 'claim' ? 'agent-device-claim' : 'agent-device-lease';
       if (liveness === 'dead') continue;
-      const actedAt =
-        target.id.startsWith('apksim:') && record.stateDir
-          ? apkSimActedAt(record.stateDir)
-          : record.session
-            ? agentSessionActedAt(home, record.session, record.stateDir, env)
-            : record.sessionDir
-              ? sessionDirActedAt(record.sessionDir)
-              : null;
+      const actedAt = record.session
+        ? agentSessionActedAt(home, record, env)
+        : record.sessionDir
+          ? sessionDirActedAt(record.sessionDir)
+          : null;
       if (liveness === 'live' || (record.readable && actedAt !== null)) {
         evidence.drivers.push({
           basis,
@@ -747,6 +721,18 @@ export function createActivityReader({
       if (agentDevice.some(({ record }) => isClaimProtocolRunner(record, row))) continue;
       const tool = hostDriverTool(row.command, target.platform, target.id);
       if (tool === 'agent-device') {
+        if (
+          target.platform === 'ios' &&
+          row.command.includes('/snapshot-bridge serve ') &&
+          agentDevice.some(
+            ({ record, liveness }) =>
+              record.kind === 'claim' &&
+              record.deviceId === target.id &&
+              record.owner?.pid === row.ppid &&
+              liveness === 'live',
+          )
+        )
+          continue;
         evidence.drivers.push({ basis: 'agent-device-runner', tool, pid: row.pid, since: row.startedAt });
         const lease = agentDevice.find(
           ({ record }) => record.kind === 'runner-lease' && record.runner?.pid === row.pid,

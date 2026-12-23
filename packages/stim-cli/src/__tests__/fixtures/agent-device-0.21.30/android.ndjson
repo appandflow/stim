@@ -1,0 +1,6 @@
+{"version":1,"ts":"2026-12-23T03:35:22.819Z","session":"legacy7551","kind":"request.started","requestId":"f154f948a2c15864","command":"open","summary":"Started open"}
+{"version":1,"ts":"2026-12-23T03:35:54.904Z","session":"legacy7551","kind":"action.recorded","requestId":"f154f948a2c15864","command":"open","summary":"Opened com.android.settings","details":{"command":"open","positionals":["<arg>"],"flags":{"platform":"android"},"platform":"android","target":"mobile","appName":"com.android.settings","appBundleId":"com.android.settings"}}
+{"version":1,"ts":"2026-12-23T03:35:54.906Z","session":"legacy7551","kind":"request.finished","requestId":"f154f948a2c15864","command":"open","status":"ok","summary":"Finished open","details":{"durationMs":32089}}
+{"version":1,"ts":"2026-12-23T03:35:55.885Z","session":"legacy7551","kind":"request.started","requestId":"1228862ebef29918","command":"close","summary":"Started close"}
+{"version":1,"ts":"2026-12-23T03:36:03.194Z","session":"legacy7551","kind":"action.recorded","requestId":"1228862ebef29918","command":"close","summary":"Closed legacy7551","details":{"command":"close"}}
+{"version":1,"ts":"2026-12-23T03:36:03.216Z","session":"legacy7551","kind":"request.finished","requestId":"1228862ebef29918","command":"close","status":"ok","summary":"Finished close","details":{"durationMs":7331}}

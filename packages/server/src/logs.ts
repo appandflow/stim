@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  agentSessionDirs,
   BUILTIN_AGENT_DRIVERS,
   compileGrep,
   createAgentActionReader,
@@ -65,9 +66,11 @@ export function readTargetError(params: JsonObject): string | null {
   return typeof params.workspace === 'string' ? null : 'params.workspace is required.';
 }
 
-/** The workspace's logs and the agent actions every first-party driver recorded under `<dir>/<driver>/sessions`. */
+/** The workspace's logs and the agent actions recorded by each first-party driver. */
 export function archivedTimeline(dir: string): NdjsonRecord[] {
-  const sessionsDirs = BUILTIN_AGENT_DRIVERS.map((name) => join(dir, name, 'sessions'));
+  const sessionsDirs = BUILTIN_AGENT_DRIVERS.flatMap((name) =>
+    name === 'agent-device' ? agentSessionDirs(join(dir, name)) : [join(dir, name, 'sessions')],
+  );
   return sortByTs([...readLogTimeline(join(dir, 'logs')), ...createAgentActionReader({ sessionsDirs })()]);
 }
 

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { rotatedLogPath, type StimContext } from '@stim-cli/core';
 import {
+  agentSessionDirs,
   coerceSettingText,
   deviceViewersDir,
   hostedNativeRecords,
@@ -162,8 +163,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 function agentSessionsActedAt(root: string): number | string {
   let latest = NaN;
-  for (const stateDir of workspaceAgentDeviceStateDirs(root)) {
-    const dir = join(stateDir, 'sessions');
+  for (const dir of workspaceAgentDeviceStateDirs(root).flatMap(agentSessionDirs)) {
     let names: string[];
     try {
       names = readdirSync(dir);
