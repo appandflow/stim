@@ -36,11 +36,11 @@ placement. An explicit remote request fails and names its source.
 
 Stim supervises `android apksim run` in its own process group. It captures
 both output streams and records the exit code or signal on close. A clean
-exit differs from a crash and from a Stim stop. No released agent-device supports
-attachment. A local build of [agent-device #5857](https://github.com/callstack/agent-device/pull/5857)
-selected with `STIM_AGENT_DEVICE_BIN` can attach. Stim checks the plain
-open attachment promise in `open --help` because the build has no separate
-capability flag and a development version alone proves nothing.
+exit differs from a crash and from a Stim stop. agent-device supports attachment
+from 0.22.11 ([agent-device #5857](https://github.com/callstack/agent-device/pull/5857)).
+Stim checks the plain open attachment promise in `open --help` because
+agent-device has no separate capability flag and a development version alone
+proves nothing.
 
 Stim verifies the resumed app, engine and socket before routing Android
 commands to `apksim:<instance>`. Only Stim installs and launches the app.
