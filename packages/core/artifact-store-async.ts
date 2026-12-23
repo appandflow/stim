@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { artifactIn, type StoreArtifactOptions } from './artifact-store.ts';
-import { requireStorage } from './state/storage.ts';
 
 export interface AsyncStoreArtifactOptions extends Omit<StoreArtifactOptions, 'runFile'> {
   /** Resolves after the copy and its owned child work have ended. */
@@ -20,7 +19,6 @@ export async function storeArtifactAsync(
   { runFile, overwrite = false, writeMetadata, onRenameError, signal, reusable }: AsyncStoreArtifactOptions,
 ): Promise<string | null> {
   signal?.throwIfAborted();
-  await requireStorage(dest);
   const keep = (entry: string | null): entry is string => entry !== null && !overwrite && (reusable?.(dest) ?? true);
   const existing = artifactIn(dest);
   if (keep(existing)) return existing;

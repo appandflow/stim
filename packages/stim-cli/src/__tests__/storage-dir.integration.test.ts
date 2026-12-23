@@ -31,6 +31,7 @@ import { planSweep } from '../stimd/passes/sweep.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
+import { nativeAndroidCache } from '../integrations/native-android-cache.ts';
 import { planCachedBuild } from '../commands/build-plan.ts';
 import { testContext } from './_context.ts';
 import { makeExecutor } from './_factories.ts';
@@ -251,15 +252,22 @@ test('the first API plan of a process finds an app in the directory', async () =
   }
 });
 
-test('a finished build is not stored on the internal disk after the disk goes away', async () => {
+test('storing a finished build checks the disk before it touches the cache folder', async () => {
   await settings().setSetting('storage.dir', disk);
   await checkStorage({ fresh: true });
   const built = join(scratch, 'Fixture.app');
   mkdirSync(built);
   writeFileSync(join(built, 'Fixture'), 'fixture');
   rmSync(root, { recursive: true });
-  await expect(storeBuild('ios', 'key', built)).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE' });
+  const android = nativeAndroidCache('sdk', null, () => null);
+  const target = { projectRoot: app, platform: 'android', key: 'key', sourcePath: built, overwrite: true } as const;
+  for (const store of [
+    () => storeBuild('ios', 'key', built),
+    () => android.store({ ...target, signal: new AbortController().signal }),
+  ])
+    await expect(store()).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE' });
   expect(existsSync(root)).toBe(false);
+  expect(existsSync(join(home, 'caches.json'))).toBe(false);
   await expect(storeBuild('ios', 'key', built, join(scratch, 'elsewhere'))).resolves.toContain('Fixture.app');
 });
 
