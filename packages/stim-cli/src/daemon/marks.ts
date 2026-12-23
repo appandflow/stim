@@ -10,6 +10,7 @@ import {
   isJsonObject,
   readDiskUsage,
   readGcMark,
+  storedOutputsRoot,
   type GcMark,
   type GcMarkCandidate,
 } from '@stim-cli/core/state';
@@ -37,21 +38,21 @@ export interface HolderMarkScope extends CargoMarkScope {
   markedAt: string;
 }
 
-/** The mark writer of one walk, which resolves the Metro cache root once for every checkout it marks. */
+/** The mark writer of one walk, which resolves the shared folders once for every checkout it marks. */
 export function markWriter(
   config: Config,
   signal?: AbortSignal,
   dueOnly = false,
   cargoRoots?: ReadonlyMap<string, CargoMarkScope>,
 ): (reading: CheckoutReading) => Promise<void> {
-  const metroCache = metroCacheRoot();
+  const roots = { metroCache: metroCacheRoot(), storedRoot: storedOutputsRoot() };
   return async (reading) => {
     const expiresAt = Date.now() + 3_000;
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(new Unanswered('mark read deadline')), 3_000);
     const readingSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
     try {
-      await writeMark(config, reading, readingSignal, metroCache, expiresAt, dueOnly, cargoRoots?.get(reading.path));
+      await writeMark(config, reading, readingSignal, roots, expiresAt, dueOnly, cargoRoots?.get(reading.path));
     } finally {
       clearTimeout(timer);
     }
@@ -67,7 +68,7 @@ async function writeMark(
   config: Config,
   reading: CheckoutReading,
   signal: AbortSignal | undefined,
-  metroCache: string,
+  roots: { metroCache: string; storedRoot: string | null },
   expiresAt: number,
   dueOnly: boolean,
   cargoScope?: CargoMarkScope,
@@ -78,7 +79,7 @@ async function writeMark(
   const { paths, targets } = await idleOutputs(reading.path, config, undefined, {
     signal,
     inUse: false,
-    metroCache,
+    ...roots,
   });
   if (Date.now() >= expiresAt) throw new Unanswered('mark read deadline');
   const swiftBuilds = new Set<string>();

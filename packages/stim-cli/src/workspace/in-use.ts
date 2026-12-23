@@ -9,6 +9,9 @@ import {
   readWindowsRecord,
   linuxAppState,
   readLinuxRecord,
+  checkStorage,
+  storageBlocked,
+  storedOutputsRoot,
 } from '@stim-cli/core/state';
 import { macosRuntimeClaim } from '../macos/state.ts';
 import { windowsRuntimeClaim } from '../windows/state.ts';
@@ -17,7 +20,7 @@ import { linuxRuntimeClaim } from '../linux/state.ts';
 import { bundleInstancePids, bundleInstancePidsAsync } from '../macos/instances.ts';
 import { existsSync, lstatSync, rmdirSync } from 'node:fs';
 import { lstat, readdir, rm, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   claimFilesRemoveCommand,
   describeClaimProblem,
@@ -227,6 +230,12 @@ export async function emptyWorkspaceDir(dir: string, signal?: AbortSignal, prese
     // afterwards; the target keeps that claim, which reads as free once this process exits.
     await unlink(dir);
     return;
+  }
+  const stored = storedOutputsRoot();
+  if (stored !== null) {
+    await checkStorage();
+    signal?.throwIfAborted();
+    if (!storageBlocked(stored)) await rm(join(stored, basename(dir)), { recursive: true, force: true });
   }
   for (const name of await readdir(dir)) {
     signal?.throwIfAborted();

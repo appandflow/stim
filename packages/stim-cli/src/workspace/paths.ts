@@ -1,7 +1,7 @@
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'path';
 import { ensurePrivateDir, workspaceName, workspaceStateDir as workspaceDir } from '@stim-cli/core';
-import { readJsonObject, workspaceMetadataFile } from '@stim-cli/core/state';
+import { readJsonObject, storedOutputsRoot, workspaceMetadataFile } from '@stim-cli/core/state';
 import { withDirLock, withDirLockAsync } from '../dir-lock.ts';
 import { noteStimHome } from '../engine/stim-home-registry.ts';
 
@@ -13,6 +13,8 @@ export {
   sharedCompilationCache,
   supervisorPidFile,
   workspaceDerivedData,
+  workspaceGradleBuild,
+  workspaceOutputDir,
   workspaceLogErrorIndex,
   workspaceLogsDir,
   workspaceAgentDeviceDir,
@@ -21,6 +23,14 @@ export {
   workspaceStateFile,
   workspaceStateLock,
 } from '@stim-cli/core/state';
+
+/**
+ * The workspace directory and, with `storage.dir` set, the folder of its build output there. A caller with many
+ * workspaces resolves `storedRoot` once.
+ */
+export function workspaceFolders(root: string, storedRoot: string | null = storedOutputsRoot()): string[] {
+  return [workspaceDir(root), ...(storedRoot === null ? [] : [join(storedRoot, workspaceName(root))])];
+}
 
 interface WorkspaceMetadata {
   projectRoot: string;

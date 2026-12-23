@@ -14,7 +14,14 @@ import {
   measuredDirectorySizeAsync,
   type DirectorySize,
 } from '../../fs-util.ts';
-import { agentDeviceStateDirsIn, isJsonObject, lastNativeUseFrom, readJsonFile } from '@stim-cli/core/state';
+import {
+  agentDeviceStateDirsIn,
+  isJsonObject,
+  lastNativeUseFrom,
+  readJsonFile,
+  storageBlocked,
+  storedOutputsRoot,
+} from '@stim-cli/core/state';
 import { getConfigDir, isPathPrefix, loadConfig } from '../../workspace/config.ts';
 import { agentDeviceDaemon } from '../../devices/activity.ts';
 import { teardownOwnedBrowser } from '../../devices/teardown.ts';
@@ -55,6 +62,8 @@ export interface OrphanedWorkspace {
   dir: string;
   projectRoot: string | null;
   residue?: true;
+  /** Build output in the storage directory whose workspace directory is gone. */
+  stored?: true;
   bytes?: number | null;
 }
 
@@ -146,8 +155,11 @@ function workspacesRoot(): string {
 }
 
 export function isInsideWorkspaces(dir: string): boolean {
-  const rel = relative(canonicalPath(workspacesRoot()), canonicalPath(dir));
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  return [workspacesRoot(), storedOutputsRoot()].some((root) => {
+    if (root === null) return false;
+    const rel = relative(canonicalPath(root), canonicalPath(dir));
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  });
 }
 
 function readRecordedRoot(dir: string, name: string): Pick<WorkspaceDirEntry, 'projectRoot' | 'problem' | 'residue'> {
@@ -355,17 +367,36 @@ export async function collectOrphanedWorkspaces(
       else classified.orphaned.push(orphan);
     }
   }
+  classified.orphaned.push(...(await orphanedStoredOutputs(operation?.signal)));
   if (!measure) return classified;
-  const orphaned = await mapLimited(classified.orphaned, sizeConcurrency(operation), async (entry) => {
-    operation?.signal.throwIfAborted();
-    const bytes = await measuredDirectorySizeAsync(entry.dir, {
-      timeoutMs: SIZE_TIMEOUT_MS,
-      operation,
-      signal: operation?.signal,
-    });
-    return { ...entry, bytes };
-  });
+  const storedRoot = storedOutputsRoot();
+  const bytes = await outputBytes(
+    classified.orphaned.map(({ dir, stored }) => (stored ? [dir] : [dir, ...storedOutputFolder(dir, storedRoot)])),
+    SIZE_TIMEOUT_MS,
+    operation?.signal,
+    operation,
+  );
+  const orphaned = classified.orphaned.map((entry, index) => Object.assign({}, entry, { bytes: bytes[index] ?? null }));
   return { orphaned, skipped: classified.skipped };
+}
+
+/** The folder of the workspace directory `dir` in the storage directory, when it exists and can be read. */
+function storedOutputFolder(dir: string, root: string | null): string[] {
+  if (root === null || storageBlocked(root)) return [];
+  const folder = join(root, basename(dir));
+  return existsSync(folder) ? [folder] : [];
+}
+
+// @ref LLP 0041#build-output-per-home -- a run creates the workspace directory first, so output without one has no owner
+async function orphanedStoredOutputs(signal?: AbortSignal): Promise<OrphanedWorkspace[]> {
+  const root = storedOutputsRoot();
+  if (root === null || storageBlocked(root)) return [];
+  const names = await readdir(root).catch(() => []);
+  signal?.throwIfAborted();
+  return names
+    .toSorted()
+    .filter((name) => workspaceDirRemoved(join(workspacesRoot(), name)))
+    .map((name) => ({ dir: join(root, name), projectRoot: null, stored: true }));
 }
 
 const REBUILD_COST: string =
@@ -491,9 +522,14 @@ const gitRead = (operation?: StimContext, signal?: AbortSignal) => ({
   declareFor: operation,
 });
 
-/** The regenerable build outputs Stim keeps for a workspace in its workspace directory. */
-export function workspaceOutputPaths(dir: string): string[] {
-  const paths = WORKSPACE_OUTPUT_DIRS.map((name) => join(dir, name)).filter((path) => existsSync(path));
+/**
+ * The regenerable build outputs Stim keeps for a workspace, in its workspace directory and in the storage directory.
+ * `storedRoot` is `storedOutputsRoot()`, which a caller resolves once for many workspaces.
+ */
+export function workspaceOutputPaths(dir: string, storedRoot: string | null = storedOutputsRoot()): string[] {
+  const paths = [dir, ...storedOutputFolder(dir, storedRoot)]
+    .flatMap((folder) => WORKSPACE_OUTPUT_DIRS.map((name) => join(folder, name)))
+    .filter((path) => existsSync(path));
   const macos = join(dir, 'macos');
   try {
     if (!lstatSync(macos).isDirectory()) return paths;
@@ -566,6 +602,7 @@ export function collectWorkspaceOutputs({
   lighten = false,
 }: WorkspaceOutputsOptions): WorkspaceOutputsReport | Promise<WorkspaceOutputsReport> {
   const mountedVolumes = listMountedVolumes();
+  const storedRoot = storedOutputsRoot();
   const outputEntries = (entries: WorkspaceDirEntry[], inTree: ReadonlyMap<string, string[]> = new Map()) =>
     entries
       .filter((entry) => !exclude.includes(entry.dir))
@@ -575,7 +612,10 @@ export function collectWorkspaceOutputs({
       .filter((entry) => entry.projectRoot === null || isOnMountedVolume(entry.projectRoot, mountedVolumes))
       .map((entry) => {
         const inTreeDirs = inTree.get(entry.dir) ?? [];
-        return Object.assign({}, entry, { inTreeDirs, paths: [...workspaceOutputPaths(entry.dir), ...inTreeDirs] });
+        return Object.assign({}, entry, {
+          inTreeDirs,
+          paths: [...workspaceOutputPaths(entry.dir, storedRoot), ...inTreeDirs],
+        });
       })
       .filter((entry) => entry.paths.length > 0);
   const report = (
@@ -825,6 +865,10 @@ export async function deleteOrphanedWorkspaces(
     operation?.signal.throwIfAborted();
     if (!existsSync(entry.dir)) continue;
     const root = entry.projectRoot;
+    if (entry.stored) {
+      failures += await deleteStoredOutputs(entry, output, operation);
+      continue;
+    }
     if (root === null) {
       if (removeEmptyResidue(entry.dir)) {
         output.log(chalk.green(`Removed the empty workspace directory ${entry.dir}`));
@@ -888,6 +932,32 @@ export async function deleteOrphanedWorkspaces(
     output.record('workspaceDirectory', 'done', entry.dir, { bytes: entry.bytes ?? null });
   }
   return failures;
+}
+
+async function deleteStoredOutputs(
+  { dir, bytes = null }: OrphanedWorkspace,
+  output: GcOutput,
+  operation?: StimContext,
+): Promise<number> {
+  if (!workspaceDirRemoved(join(workspacesRoot(), basename(dir)))) {
+    const detail = 'its workspace directory exists again';
+    output.log(chalk.yellow(`Kept ${dir}: ${detail}`));
+    output.record('workspaceDirectory', 'kept', dir, { bytes, detail });
+    return 0;
+  }
+  try {
+    await removeTree(dir, operation, operation?.signal);
+  } catch (error) {
+    if (error instanceof WorkspaceProcessCleanupError) throw error;
+    operation?.signal.throwIfAborted();
+    const detail = error instanceof Error ? error.message : String(error);
+    output.log(chalk.red(`Could not remove ${dir}: ${detail}`));
+    output.record('workspaceDirectory', 'failed', dir, { bytes, detail });
+    return 1;
+  }
+  output.log(chalk.green(`Removed the build output of a removed workspace, ${dir} (${sizeText(bytes)})`));
+  output.record('workspaceDirectory', 'done', dir, { bytes });
+  return 0;
 }
 
 function sizeText(bytes: number | null): string {

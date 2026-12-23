@@ -1935,8 +1935,9 @@ setting applies only to a newly created AVD; recreate the environment to adopt
 a changed value.
 
 WORKSPACE BUILD OUTPUTS
-  Each workspace directory holds derived-data/, gradle-build/, android-cas/,
-  cache-provider/, js-swap-tmp/, macos/build, the staged macos/<Product>.app and macos/staging-*
+  Each workspace directory, or its folder in storage.dir, holds derived-data/,
+  gradle-build/, android-cas/, cache-provider/ and js-swap-tmp/. The workspace
+  directory also holds macos/build, the staged macos/<Product>.app and macos/staging-*
   leftovers. The project's own android/app/build, android/build,
   android/.gradle, .build, the CMake directories android/.cxx and
   android/<module>/.cxx, the build/ and .cxx of a Gradle module (a folder

@@ -15,7 +15,7 @@ import { killOnAbort } from '../workspace/git-read.ts';
 import { operationState } from './operation-state.ts';
 import { cleanLine, expoTelemetryEnv } from '../stimd/metro/server-expo.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat, tailLines } from './xcode.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { workspaceOutputDir } from '../workspace/paths.ts';
 
 export const JS_BUNDLE_NAME = 'main.jsbundle';
 
@@ -90,7 +90,7 @@ function bundlerInputsKey(root: string, env: NodeJS.ProcessEnv): string {
  * select which of those files Expo loads differ from the previous swap's.
  */
 function swapBundlerTmpdir(root: string, env: NodeJS.ProcessEnv): string {
-  const dir = join(workspaceDir(root), 'js-swap-tmp');
+  const dir = join(workspaceOutputDir(root), 'js-swap-tmp');
   const stamp = join(dir, 'inputs');
   const key = bundlerInputsKey(root, env);
   let previous: string | null = null;

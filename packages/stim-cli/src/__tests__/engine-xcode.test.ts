@@ -461,6 +461,31 @@ describe('buildIos with a mocked executor', () => {
     expect(existsSync(store)).toBe(false);
   });
 
+  test('a build keeps its derived data directory when storage.dir changes while it runs', async () => {
+    const setting = (dir: string) =>
+      writeFileSync(join(stateHome, 'config.json'), JSON.stringify({ storage: { dir: join(tmp, dir) } }));
+    setting('first');
+    const started = workspaceDerivedData(tmp);
+    const child = fakeChild();
+    const spawnCalls = harness(tmp, { child });
+    const promise = buildIos({
+      root: tmp,
+      iosDir: join(tmp, 'ios'),
+      udid: 'BF2A-1111-2222',
+      logWriter: recordingWriter(),
+    });
+    await child.started;
+    setting('second');
+    const app = makeProduct(started);
+    child.emit('close', 0, null);
+    const result = await promise;
+    const args = spawnCalls[0]?.args ?? [];
+    expect(args[args.indexOf('-derivedDataPath') + 1]).toBe(started);
+    expect(started.startsWith(join(tmp, 'first', 'stim-storage'))).toBe(true);
+    expect(workspaceDerivedData(tmp).startsWith(join(tmp, 'second', 'stim-storage'))).toBe(true);
+    expect(result).toMatchObject({ ok: true, appPath: app });
+  });
+
   test('the resolved settings produce ONE stderr note naming the CAS path, and land on the argv', async () => {
     const notes: string[] = [];
     const child = fakeChild();

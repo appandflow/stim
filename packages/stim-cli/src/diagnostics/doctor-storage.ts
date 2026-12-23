@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir } from '@stim-cli/core';
-import { checkStorage, externalHome } from '@stim-cli/core/state';
+import { checkStorage, externalHome, storageBlocked } from '@stim-cli/core/state';
 import type { DoctorContext, DoctorPlatform, Finding } from './doctor.ts';
 
 import { sharedBuildCache, workspaceDerivedData } from '../workspace/paths.ts';
@@ -106,6 +106,7 @@ export function checkStorageLayout(
 ): Finding[] {
   const findings: Finding[] = [];
   const check = (operation: string, paths: string[], fix: string) => {
+    if (paths.some(storageBlocked)) return;
     const finding = crossFilesystem(operation, paths, fix, device);
     if (finding) findings.push(finding);
   };

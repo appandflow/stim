@@ -125,7 +125,9 @@ export async function planSweep({
         bytes: orphan.bytes ?? 0,
         reason:
           orphan.projectRoot === null
-            ? 'it is empty and has no workspace.json'
+            ? orphan.stored
+              ? 'its workspace directory no longer exists'
+              : 'it is empty and has no workspace.json'
             : `its project ${orphan.projectRoot} no longer exists`,
         check: 'sweep',
       });

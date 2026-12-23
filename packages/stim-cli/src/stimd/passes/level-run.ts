@@ -4,6 +4,7 @@ import {
   type DaemonPressure,
   type MaintenanceAction,
   type PressureLevel,
+  storageStatus,
 } from '@stim-cli/core/state';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../../workspace/config.ts';
@@ -348,6 +349,9 @@ export async function runMaintenanceAtLevel({
       );
     discovered.push({ ...checkout, actions: mine, ...(kept ? { kept } : {}) });
   }
+  const storage = storageStatus();
+  if (storage?.problem)
+    blocked.push(`Skipped the storage directory, so nothing in it was counted or deleted: ${storage.problem}`);
   const measuredCaches = caches.filter((cache) => sizes.some((size) => size.dir === cache.dir));
   const sweptCaches = caches.filter((cache) => cache.prune === 'entries' && !measuredCaches.includes(cache));
   const usage = sizes

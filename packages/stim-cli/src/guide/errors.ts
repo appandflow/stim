@@ -1151,8 +1151,8 @@ STIM_WORKTREE_WARM_FAILED, STIM_WORKTREE_REMOVE_FAILED
   limit, before each build, new dev server and cached test run, and at most
   every 30 s while stimd or stim-server needs it. When it does not answer, is
   missing or lost the marker file Stim keeps there, those runs refuse, the
-  server takes no offloaded build, and gc leaves its caches alone. Status,
-  logs, pairing and running dev servers go on. Stim never writes the caches to
+  server takes no offloaded build, and gc leaves the directory alone and says
+  so. Status, logs, pairing and running dev servers go on. Stim never writes the caches to
   the Stim home instead, and it uses the directory again by itself once a
   check passes.
 

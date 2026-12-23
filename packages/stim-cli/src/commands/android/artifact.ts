@@ -66,7 +66,7 @@ import {
   OffloadRefusal,
   requireLocalBuild,
 } from '../../build-placement.ts';
-import { workspaceDir } from '../../workspace/paths.ts';
+import { workspaceDir, workspaceOutputDir } from '../../workspace/paths.ts';
 import type { CcacheActivity, WaitedForBuild } from '../../engine/build-facts.ts';
 import type { AndroidBuildPlan } from './plan.ts';
 import { displayPath, PLATFORM } from './support.ts';
@@ -308,7 +308,7 @@ export async function acquireAndroidArtifact(
         local: recipe.cache(),
         loadProvider: loadTieredProvider,
         target: { projectRoot: root, platform: PLATFORM, key: cacheKey },
-        destinationDir: providerDownloadPath(workspaceDir(root)),
+        destinationDir: providerDownloadPath(workspaceOutputDir(root)),
         ensureDestination: (dir) => prepareProviderDownloadDir(dir, root),
         skipRead: !useBuildCache,
         warn: cacheWarn,
@@ -862,7 +862,7 @@ export async function acquireAndroidArtifact(
       const late = useBuildCache
         ? await recipe
             .cache()
-            .resolve({ ...cacheTarget(storeKey), destinationDir: providerDownloadPath(workspaceDir(root)) })
+            .resolve({ ...cacheTarget(storeKey), destinationDir: providerDownloadPath(workspaceOutputDir(root)) })
         : null;
       if (late) {
         const prepared = await installableCachedApk(storeKey, late);

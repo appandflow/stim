@@ -31,6 +31,8 @@ import {
   type EndedAgentSession,
   type EnvironmentState,
   type WorktreeFacts,
+  storageBlocked,
+  storedOutputsRoot,
 } from '@stim-cli/core/state';
 import {
   COMMAND_ATTRIBUTION_MS,
@@ -43,7 +45,7 @@ import {
 import { withDirLock } from './dir-lock.ts';
 import { ownedAvdDirectory } from './devices/android.ts';
 import { gitAsync } from './workspace/git.ts';
-import { workspaceDir } from './workspace/paths.ts';
+import { workspaceDir, workspaceFolders } from './workspace/paths.ts';
 import { gitCommonDirOnDisk, linkedWorktreesOnDisk } from './workspace/worktree.ts';
 import { writeCacheFile } from './cache-file.ts';
 import { isDependencyTree, refreshMeasure, trustedMeasure } from './disk-usage.ts';
@@ -104,9 +106,10 @@ export function forgetStatusMeasures(worktree: string, workspaces: readonly stri
       diskUsageFailureFile(join(root, 'node_modules')),
       diskUsageCacheFile(join(root, 'ios', 'Pods')),
       diskUsageFailureFile(join(root, 'ios', 'Pods')),
-      diskUsageCacheFile(workspaceDir(root)),
-      diskUsageFailureFile(workspaceDir(root)),
     ]),
+    ...roots
+      .flatMap((root) => workspaceFolders(root))
+      .flatMap((folder) => [diskUsageCacheFile(folder), diskUsageFailureFile(folder)]),
   ];
   for (const file of files) {
     try {
@@ -143,15 +146,18 @@ function deviceFolders(state: EnvironmentState): DeviceFolder[] {
   return folders;
 }
 
-/** The folders an environment's disk use sums: its checkout, its node_modules folders and Stim's workspace folder. */
-function environmentFolders(state: EnvironmentState): {
+/** The folders an environment's disk use sums: its checkout, its node_modules folders and Stim's workspace folders. */
+function environmentFolders(
+  state: EnvironmentState,
+  storedRoot: string | null,
+): {
   worktree: string;
   nodeModules: string[];
-  build: string;
+  build: string[];
 } {
   const worktree = checkoutDir(state);
   const nodeModules = [...new Set([join(worktree, 'node_modules'), join(state.path, 'node_modules')])];
-  return { worktree, nodeModules, build: workspaceDir(state.path) };
+  return { worktree, nodeModules, build: workspaceFolders(state.path, storedRoot) };
 }
 
 /**
@@ -169,9 +175,9 @@ function environmentDisk(folders: ReturnType<typeof environmentFolders>, apps: s
   const worktree =
     counted && (!whole || Date.parse(counted.measuredAt) >= Date.parse(whole.measuredAt)) ? counted : whole;
   const modules = folders.nodeModules.map((path) => trustedMeasure(path));
-  const build = readDiskUsage(folders.build);
+  const build = folders.build.map((path) => readDiskUsage(path)).filter((entry) => entry !== null);
   const modulesPrivate = modules.map((entry) => entry?.privateBytes);
-  const measured = [worktree, ...modules, build].filter((entry): entry is DiskMeasure => entry !== null);
+  const measured = [worktree, ...modules, ...build].filter((entry): entry is DiskMeasure => entry !== null);
   if (!measured.length) return null;
   return {
     worktreeBytes: worktree?.bytes ?? null,
@@ -181,7 +187,7 @@ function environmentDisk(folders: ReturnType<typeof environmentFolders>, apps: s
     nodeModulesPrivateBytes: modulesPrivate.every((bytes) => bytes !== undefined)
       ? modulesPrivate.reduce((sum: number, bytes) => sum + (bytes ?? 0), 0)
       : null,
-    buildBytes: build?.bytes ?? null,
+    buildBytes: build.length ? build.reduce((sum, entry) => sum + entry.bytes, 0) : null,
     measuredAt: measured.map((entry) => entry.measuredAt).toSorted()[0]!,
   };
 }
@@ -304,8 +310,9 @@ function recordEndedAgents(
 export function applyStatusMeasures(states: EnvironmentState[], worktrees: WorktreeFacts[]): void {
   applyAgentSessions(states, Date.now());
   const apps = checkoutApps(states);
+  const storedRoot = storedOutputsRoot();
   for (const state of states) {
-    const folders = environmentFolders(state);
+    const folders = environmentFolders(state, storedRoot);
     const disk = environmentDisk(folders, apps.get(folders.worktree) ?? [state.path]);
     if (disk) state.disk = disk;
     for (const { device, path } of deviceFolders(state)) {
@@ -486,16 +493,17 @@ export function createStatusMeasurer({
     }
     const folders = new Map<string, MeasuredFolder>();
     const appsByCheckout = checkoutApps(latest);
+    const storedRoot = storedOutputsRoot();
     for (const state of latest.toSorted((a, b) => Number(b.live) - Number(a.live))) {
       if (!existsSync(state.path)) continue;
       const maxAgeMs = state.live ? LIVE_DISK_MAX_AGE_MS : IDLE_DISK_MAX_AGE_MS;
-      const { worktree, build } = environmentFolders(state);
+      const { worktree, build } = environmentFolders(state, storedRoot);
       const apps = appsByCheckout.get(worktree) ?? [state.path];
       const checkout = checkoutKey(worktree, apps);
       for (const path of [
         checkout,
         ...dependencyTrees(worktree, apps),
-        build,
+        ...build.filter((folder) => !storageBlocked(folder)),
         ...deviceFolders(state).map((folder) => folder.path),
       ]) {
         const known = folders.get(path);

@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { configDir, NOINDEX_SUFFIX, noindexDir, storageRoot, workspaceStateDir as workspaceDir } from '../index.ts';
+import {
+  configDir,
+  NOINDEX_SUFFIX,
+  noindexDir,
+  storageRoot,
+  workspaceId,
+  workspaceName,
+  workspaceStateDir as workspaceDir,
+} from '../index.ts';
 import { storagePath } from './storage.ts';
 
 export function getConfigPath(): string {
@@ -66,8 +74,24 @@ export function workspaceLogErrorIndex(projectRoot: string): string {
   return join(workspaceDir(projectRoot), 'log-error-index.json');
 }
 
+/**
+ * Where `storage.dir` keeps the build output of this home's workspaces, one folder per workspace directory name, or
+ * null while it is unset.
+ */
+// @ref LLP 0041#build-output-per-home -- two homes hold separate claims on one project, so they never share its output
+export function storedOutputsRoot(): string | null {
+  const storage = storageRoot();
+  return storage === null ? null : join(storage, 'workspaces', workspaceId(configDir()));
+}
+
+/** The folder that holds a workspace's build output: its workspace directory, or its folder in the storage directory. */
+export function workspaceOutputDir(projectRoot: string): string {
+  const stored = storedOutputsRoot();
+  return stored === null ? workspaceDir(projectRoot) : join(stored, workspaceName(projectRoot));
+}
+
 export function workspaceDerivedData(projectRoot: string): string {
-  return join(workspaceDir(projectRoot), 'derived-data');
+  return join(workspaceOutputDir(projectRoot), 'derived-data');
 }
 
 /** The file digests a build key's input walk keeps for its next walk in the workspace, one file per kind of key. */
@@ -76,7 +100,7 @@ export function workspaceInputMemoFile(projectRoot: string, name: string): strin
 }
 
 export function workspaceGradleBuild(projectRoot: string): string {
-  return join(workspaceDir(projectRoot), 'gradle-build');
+  return join(workspaceOutputDir(projectRoot), 'gradle-build');
 }
 
 export function workspaceBuildDetailFile(projectRoot: string): string {

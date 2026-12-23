@@ -1197,11 +1197,11 @@ IDLE AND DORMANT SETTINGS
 
 const STORAGE_DIR = `LARGE DATA ON ANOTHER DISK
 storage.dir is an existing absolute directory, usually on another disk. The
-Stim home keeps the engine, settings, approvals, claims, logs, workspace
-state and, for now, each workspace's build output. A stim-storage folder in
-the directory holds build-cache, metro-cache.noindex,
-compilation-cache.noindex, ccache.noindex, cache/sccache.noindex and
-build-worker. Unset, all of them are in the Stim home. caches.buildCache,
+Stim home keeps the engine, settings, approvals, claims, logs and workspace
+state. A stim-storage folder in the directory holds build-cache,
+metro-cache.noindex, compilation-cache.noindex, ccache.noindex,
+cache/sccache.noindex, build-worker and, under workspaces/, the build output
+of each workspace except its macos/ folder. Unset, all of them are in the Stim home. caches.buildCache,
 caches.metroCache, their environment variables and server.workerRoot win for
 their own folder. Give each Stim home a directory of its own.
 
@@ -1209,9 +1209,13 @@ their own folder. Give each Stim home a directory of its own.
 
 The command checks the directory, creates stim-storage in it and refuses with
 STIM_STORAGE_UNAVAILABLE, changing nothing, when that fails. It moves no
-data: the caches start empty. gc still trims the old build, Metro, compilation
-and ccache folders, which stay registered, but not the old cache/sccache.noindex
-or build-worker. Delete the old folders once no build uses them.
+data: the caches start empty and the next build of each workspace is a full
+one. gc still trims the old build, Metro, compilation and ccache folders,
+which stay registered, and build output in the Stim home, but not the old
+cache/sccache.noindex or build-worker, nor build output in an old storage
+directory. Delete those once no build uses them. Change the setting while
+nothing builds: a build under way can split its output between the two
+directories, or fail once and pass when run again.
 
 While the directory does not answer, builds and new dev servers refuse; see
 \`stim guide errors STIM_STORAGE_UNAVAILABLE\`.
