@@ -98,7 +98,8 @@ Use `stim device screenshot` for a PNG, then `click` and `scroll` at its
 pixel coordinates. Focus an editor before `type`. Use `key` for keys such as
 `backspace`. APKSim accepts location updates and grants every permission.
 It has no permission changes, push, network toggle, clipboard, second app,
-Home, Recents, Power or free multitouch.
+Home, Recents, Power or free multitouch. With no home screen to return to,
+Back at the root screen closes the app. Run `stim revive` to open it again.
 
 This preview supports API 37 and one process per app. It lacks Google Play
 Services and physical device support. Apps that use JNA, including those with

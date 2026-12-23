@@ -98,6 +98,14 @@ reloads crashed. The logs showed SIGPIPE, then a JNI environment error
 and SIGABRT. Stim checks the engine for one second after the request.
 If it exits, run `stim revive` to restart the app.
 
+APKSim has no launcher, so Back at the root activity ends the app. An
+ordinary emulator shows its launcher and keeps the process. The engine prints
+`back component=... root=true` and exits with code 0. Stim records both as
+one reason, because a clean exit alone does not say why the app stopped. After
+a Back, `stim agent-device` waits up to 300 ms for that record and names
+`stim revive`. The Back command keeps its own exit code
+([issue 7571](https://github.com/appandflow/stim/issues/7571)).
+
 ## Live view and input
 
 Maintainer decision: "Can u keep going trying to get parity with reg emulator and open agent device prs if needed", 2026-12-22,

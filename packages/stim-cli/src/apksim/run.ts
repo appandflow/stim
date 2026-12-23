@@ -51,6 +51,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
   let engineSignal: number | undefined;
   let exception = false;
   let missingJna: true | undefined;
+  let rootBack = false;
   function line(text: string) {
     if (/\s(droidsim-ctl|droidsim-ime)\s*:/.test(text)) return;
     const entry = parseLogcatLine(
@@ -64,7 +65,11 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       const identity = captureProcessIdentity(pid);
       if (identity.ok) update({ engine: { pid, processToken: identity.token } });
     }
-    if (text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/')) update({ resumed: true });
+    if (text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/')) {
+      rootBack = false;
+      update({ resumed: true });
+    }
+    if (text.startsWith('DROIDSIM-RUN back component=' + appId + '/') && text.endsWith(' root=true')) rootBack = true;
     if (/FATAL EXCEPTION:|JavascriptException|ReactNativeJS\s*:\s*(?:\[Error|.*Error:)/.test(text)) exception = true;
     if (/UnsatisfiedLinkError: .*\/libjnidispatch\.so\) not found in resource path/.test(text)) missingJna = true;
     const crash = /^DROIDSIM-RUN crash signal=(\d+)$/.exec(text);
@@ -82,7 +87,15 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       signal,
     });
     writer.close();
-    update({ exit: { code, signal, missingJna, engineSignal: exception ? undefined : engineSignal } });
+    update({
+      exit: {
+        code,
+        signal,
+        missingJna,
+        engineSignal: exception ? undefined : engineSignal,
+        closedByBack: (code === 0 && rootBack) || undefined,
+      },
+    });
   });
 }
 

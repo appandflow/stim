@@ -1,5 +1,5 @@
 import { recordedApkSim } from '../apksim/control.ts';
-import { apkSimState, ownedApkSimExists } from '../apksim/state.ts';
+import { apkSimClosedByBack, apkSimState, ownedApkSimExists } from '../apksim/state.ts';
 import { reopenHostedAndroidMetro } from '../device-host/hosted-android.ts';
 import {
   hostedNativeRecords,
@@ -276,7 +276,14 @@ async function inspectTarget(
       if (slot === 'default' && recordedApkSim(instance, record) && ownedApkSimExists(instance)) {
         if (apkSimState(instance) === 'running' && instance.resumed)
           return { platform, slot, record, deviceName: instance.name };
-        return { platform, error: failure('STIM_RELOAD_STOPPED', 'The APKSim app is not running.', REVIVE_REMEDY) };
+        return {
+          platform,
+          error: failure(
+            'STIM_RELOAD_STOPPED',
+            instance.exit?.closedByBack ? apkSimClosedByBack : 'The APKSim app is not running.',
+            REVIVE_REMEDY,
+          ),
+        };
       }
     } catch {}
     return {
