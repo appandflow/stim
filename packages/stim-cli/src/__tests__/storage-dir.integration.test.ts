@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { checkStorage, loadConfig } from '@stim-cli/core/state';
+import { checkStorage, loadConfig, type MaintenanceSize } from '@stim-cli/core/state';
 import { createStim } from '../api.ts';
 import { deleteGcItem } from '../commands/gc/item.ts';
 import { discoverCachesAsync } from '../cache/caches.ts';
@@ -26,6 +26,7 @@ import { withSccache } from '../engine/sccache.ts';
 import { resolveCcache } from '../engine/ccache.ts';
 import { temporaryRoot } from '../temporary.ts';
 import { executeAction } from '../stimd/passes/act.ts';
+import { plannedMaintenance } from '../stimd/passes/preview.ts';
 import { planSweep } from '../stimd/passes/sweep.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
@@ -34,7 +35,7 @@ import { planCachedBuild } from '../commands/build-plan.ts';
 import { testContext } from './_context.ts';
 import { makeExecutor } from './_factories.ts';
 import { writeNativeXcodeProject } from './_native-xcode-project.ts';
-import { entryDir } from '../cache/build-cache.ts';
+import { entryDir, storeBuild } from '../cache/build-cache.ts';
 import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 
 const execute = promisify(execFile);
@@ -248,6 +249,40 @@ test('the first API plan of a process finds an app in the directory', async () =
   } finally {
     resetExecutor();
   }
+});
+
+test('a finished build is not stored on the internal disk after the disk goes away', async () => {
+  await settings().setSetting('storage.dir', disk);
+  await checkStorage({ fresh: true });
+  const built = join(scratch, 'Fixture.app');
+  mkdirSync(built);
+  writeFileSync(join(built, 'Fixture'), 'fixture');
+  rmSync(root, { recursive: true });
+  await expect(storeBuild('ios', 'key', built)).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE' });
+  expect(existsSync(root)).toBe(false);
+  await expect(storeBuild('ios', 'key', built, join(scratch, 'elsewhere'))).resolves.toContain('Fixture.app');
+});
+
+test('maintenance planning drops the saved size of a cache in an unavailable directory', async () => {
+  await settings().setSetting('storage.dir', disk);
+  const dir = join(root, 'compilation-cache.noindex');
+  mkdirSync(dir, { recursive: true });
+  const size: MaintenanceSize = {
+    name: 'Xcode compilation cache',
+    category: 'compilation-cache',
+    dir,
+    bytes: 2 ** 40,
+    measuredAt: 1,
+  };
+  const planned = async () => {
+    const plan = await plannedMaintenance([size], { ...resolveMaintenanceSettings(), swiftCompilationCacheMaxGb: 1 });
+    return [...plan.actions, ...plan.blocked, ...plan.skips];
+  };
+  await checkStorage({ fresh: true });
+  expect(await planned()).not.toEqual([]);
+  rmSync(join(root, 'stim-storage.json'));
+  await checkStorage({ fresh: true });
+  expect(await planned()).toEqual([]);
 });
 
 test('any other native build refuses before it starts', async () => {

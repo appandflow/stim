@@ -9,6 +9,7 @@ import {
   type FileCacheCapability,
 } from '@stim-cli/cache';
 import type { StimContext } from '@stim-cli/core';
+import { requireStorage } from '@stim-cli/core/state';
 import { cacheRoot } from '../cache/build-cache.ts';
 import { register } from '../cache/cache-manifest.ts';
 import { validateMacosArtifactPlatform } from './artifact-platform.ts';
@@ -131,6 +132,7 @@ export function swiftpmArtifactCache(
   const localRoot = cacheRoot();
   const local = createFilesystemFileCache(join(localRoot, 'macos'));
   const storeLocal = async (key: string, sourcePath: string, signal: AbortSignal) => {
+    await requireStorage(localRoot);
     register({
       dir: localRoot,
       registeredBy: root,

@@ -17,9 +17,7 @@ import { buildCacheRoot, metroCacheRoot } from '../index.ts';
 import {
   checkStorage,
   externalHome,
-  GC_MARK_VERSION,
   prepareStorage,
-  parseGcMark,
   requireStorage,
   sharedCcache,
   sharedCompilationCache,
@@ -145,6 +143,16 @@ test.each([{ storage: { dir: 'relative' } }, { storage: { dir: 3 } }, { storage:
   },
 );
 
+test('a config that cannot be read is refused, never replaced by the home, and a missing one is unset', async () => {
+  expect(resolved()).toMatchObject({ build: join(home, 'build-cache') });
+  writeFileSync(join(home, 'config.json'), '{ "storage"');
+  expect(refused()).toBe(ALL);
+  expect(await checkStorage()).toMatchObject({ message: expect.stringContaining('cannot be read') });
+  rmSync(join(home, 'config.json'));
+  mkdirSync(join(home, 'config.json'));
+  expect(refused()).toBe(ALL);
+});
+
 test('only a prepare makes the folder, and never the directory itself', async () => {
   configure({ storage: { dir: disk } });
   await checkStorage();
@@ -163,19 +171,9 @@ test('a saved path is judged by its text alone, and its canonical form is usable
   configure({ storage: { dir: link } });
   const saved = [join(link, 'stim-storage', 'build-cache'), join(root, 'build-cache')];
   expect(saved.map((path) => storageBlocked(path))).toEqual([false, false]);
-  const outputs = { kind: 'outputs', path: saved[0], device: 1, bytes: 1, measuredAt: null };
-  const mark = {
-    v: GC_MARK_VERSION,
-    root: home,
-    device: 1,
-    markedAt: 'now',
-    lastActivityAt: null,
-    candidates: [outputs],
-  };
-  expect(parseGcMark(home, mark)?.candidates).toHaveLength(1);
   rmSync(marker);
   await checkStorage({ fresh: true });
-  expect(parseGcMark(home, mark)?.candidates).toEqual([]);
+  expect(saved.map((path) => storageBlocked(path))).toEqual([true, true]);
   expect([home, `${root}-other`].map((path) => storageBlocked(path))).toEqual([false, false]);
 });
 

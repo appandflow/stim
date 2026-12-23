@@ -5,6 +5,7 @@ import {
   type MaintenancePlanPart,
   type MaintenanceSize,
   type PressureLevel,
+  storageBlocked,
 } from '@stim-cli/core/state';
 import { checkoutRoleOf } from '../../workspace/checkout-role.ts';
 import { canonicalPath } from '../../commands/gc/paths.ts';
@@ -145,7 +146,8 @@ export async function plannedMaintenance(
     signal: operation?.signal,
     operation,
   });
-  const sizes = recordedSizes.filter((size) => size.category !== 'workspace-outputs' || !workspaceDirRemoved(size.dir));
+  const usable = recordedSizes.filter(({ dir }) => !storageBlocked(dir));
+  const sizes = usable.filter((size) => size.category !== 'workspace-outputs' || !workspaceDirRemoved(size.dir));
   const caches = sizes.some((size) => size.category === 'compilation-cache')
     ? await discoverCachesAsync(env, operation?.cwd)
     : [];

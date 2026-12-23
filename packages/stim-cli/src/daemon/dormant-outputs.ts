@@ -4,7 +4,7 @@ import { stat, utimes } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { StimContext } from '@stim-cli/core';
-import type { DaemonLadderAction, GcMark, GcMarkCandidate } from '@stim-cli/core/state';
+import { type DaemonLadderAction, type GcMark, type GcMarkCandidate, storageBlocked } from '@stim-cli/core/state';
 import { workspaceOutputPaths } from '../commands/gc/workspaces.ts';
 import { RESERVE_RELEASED, releaseReserveWhenFull } from '../disk-reserve.ts';
 import { withWorkspaceProcessLock, workspaceProcessLockError } from '../engine/workspace-process-lock.ts';
@@ -288,7 +288,8 @@ async function savedOutputs(
     }
     result.mark = mark;
     for (const candidate of mark.candidates) {
-      if (candidate.kind !== 'outputs' || candidate.path === usableMetroStore(path)) continue;
+      const { kind, path: output } = candidate;
+      if (kind !== 'outputs' || output === usableMetroStore(path) || storageBlocked(output)) continue;
       const problem =
         (await markedIdentityProblem(path, candidate.path, mark, candidate, operation)) ??
         (await outputProblem(path, candidate.path, false, operation?.signal));

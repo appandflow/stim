@@ -144,22 +144,18 @@ type Setting = { dir: string; invalid?: StorageProblem };
 
 /** `storage.dir`, or null while it is unset. Nothing else reads the setting to find a folder. */
 function storageSetting(home: string = configDir()): Setting | null {
-  let config: unknown;
+  const file = join(home, 'config.json');
+  let read: { value?: unknown; error: string | null };
   try {
-    config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-  } catch {
-    return null;
+    read = machineSettingValue('storage.dir', { config: JSON.parse(readFileSync(file, 'utf8')), env: {} });
+  } catch (failure) {
+    if (failure instanceof Error && 'code' in failure && /^(ENOENT|ENOTDIR)$/.test(String(failure.code))) return null;
+    read = { error: `${file} cannot be read (${String(failure)})` };
   }
-  const { value, error } = machineSettingValue('storage.dir', { config, env: {} });
-  if (error)
-    return {
-      dir: join(home, 'config.json'),
-      invalid: problemOf(
-        `storage.dir cannot be used: ${error}`,
-        'Ask the user which directory to use, then run `stim settings set storage.dir <directory>`.',
-      ),
-    };
-  return typeof value === 'string' ? { dir: resolve(value) } : null;
+  const remedy =
+    'Repair that file if it cannot be read. Otherwise ask the user which directory to use, then run `stim settings set storage.dir <directory>`.';
+  if (read.error) return { dir: file, invalid: problemOf(`storage.dir cannot be used: ${read.error}`, remedy) };
+  return typeof read.value === 'string' ? { dir: resolve(read.value) } : null;
 }
 
 export const storageConfigured = (): boolean => storageSetting() !== null;
@@ -215,8 +211,11 @@ export function watchStorage(timeoutMs?: number): void {
   setInterval(() => storageStatus({ fresh: true, timeoutMs }), RECHECK_MS).unref();
 }
 
-/** Rejects with `STIM_STORAGE_UNAVAILABLE` unless `storage.dir` is unset or passes a new check. */
-export async function requireStorage(): Promise<void> {
+const inStorage = (path: string): boolean => `${path}${sep}`.includes(`${sep}${FOLDER}${sep}`);
+
+/** Rejects with `STIM_STORAGE_UNAVAILABLE` unless `storage.dir` is unset, passes a new check or cannot hold `path`. */
+export async function requireStorage(path?: string): Promise<void> {
+  if (path !== undefined && !inStorage(path)) return;
   const problem = await checkStorage({ fresh: true });
   if (problem) throw new StorageUnavailableError(problem);
 }
@@ -252,7 +251,7 @@ export function ifStorage<T>(read: () => T): T | null {
  * so a synchronous read of it could block. `timeoutMs` limits the check that a first use in a thread waits for.
  */
 export function storageBlocked(path: string, timeoutMs?: number): boolean {
-  if (!`${path}${sep}`.includes(`${sep}${FOLDER}${sep}`)) return false;
+  if (!inStorage(path)) return false;
   const usable = ifStorage(() => storageRoot(undefined, timeoutMs));
   const real = usable && checks.get(dirname(usable))?.real;
   return ![usable, real].some((root) => root && `${path}${sep}`.startsWith(root + sep));

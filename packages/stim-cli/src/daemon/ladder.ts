@@ -14,6 +14,7 @@ import {
   type GcMark,
   type PressureLevel,
   ifStorage,
+  storageBlocked,
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
 import { machineNumber } from '../machine-number.ts';
@@ -435,6 +436,7 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
     const ranked = marks
       .flatMap((mark) =>
         [...mark.candidates, ...(mark.swiftBuilds ?? [])].flatMap((candidate) => {
+          if (storageBlocked(candidate.path)) return [];
           const linkedBuild =
             !context.target &&
             (candidate.kind === 'swiftpm-build' ||

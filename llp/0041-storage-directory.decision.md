@@ -51,7 +51,9 @@ with `Atomics.wait`. `spawnSync` has a time limit too, but it waits until the
 child has ended, and a dead disk can keep a killed child from ending.
 
 A pass holds until a newer check fails, so a read can still block in that
-window.
+window. Storing a finished build runs a new check first, since the disk can go
+away during a long build and the store would recreate the folder where the disk
+was mounted. When it fails, the build keeps its result and is not cached.
 
 The folder holds a marker file that only `stim settings set storage.dir`
 creates. Without it an empty mount point would pass for the storage, and Stim
@@ -62,11 +64,12 @@ would fill the internal disk.
 `storageRoot()` is the only code that reads the setting to find a folder, and
 every default cache path comes from it. It gives out a path only when the last
 check of that directory passed, and otherwise throws `STIM_STORAGE_UNAVAILABLE`:
-after a failed one, when the setting is present but invalid, and, in a thread
-that called `watchStorage`, while the first check is out. A caller that can do without the directory, such as
-cleanup, treats that error as "skip it". A guard at each read, or a check that
-each caller must start first, was the alternative; every new read could miss it. A test fails when other source reads
-the setting.
+after a failed one, when the setting is invalid or `config.json` cannot be
+read, and, in a thread that called `watchStorage`, while the first check is
+out. A caller that can do without the directory, such as cleanup, treats that
+error as "skip it". A guard at each read, or a check that each caller must
+start first, was the alternative; every new read could miss it. A test fails
+when other source reads the setting.
 
 Paths that Stim saved earlier, such as a registration in `caches.json`, do not
 come from the accessor. `storageBlocked` decides from their text alone whether
