@@ -126,6 +126,7 @@ export interface StimConfig {
   pool?: { iosParkedMax?: unknown; androidParkedMax?: unknown; bootedGraceMinutes?: unknown };
   parked?: { ios?: unknown; android?: unknown };
   caches?: { buildCache?: unknown; metroCache?: unknown };
+  storage?: { dir?: unknown };
   hosting?: { agentDriver?: unknown };
   debug?: { logs?: unknown };
   daemon?: { mode?: unknown; attachedExitWaitSeconds?: unknown };

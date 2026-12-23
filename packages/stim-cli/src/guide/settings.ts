@@ -1195,6 +1195,52 @@ IDLE AND DORMANT SETTINGS
                         workspace in the source. Machine layer. See \`guide
                         cleanup disk\`.`;
 
+const STORAGE_DIR = `LARGE DATA ON ANOTHER DISK
+storage.dir is an existing absolute directory, usually on another disk. The
+Stim home keeps the engine, settings, approvals, claims, logs, workspace
+state. A stim-storage folder in the directory holds the shared caches:
+build-cache, metro-cache.noindex, compilation-cache.noindex, ccache.noindex
+and cache/sccache.noindex. Unset, they are in the Stim home.
+caches.buildCache, caches.metroCache and their environment variables win for
+their own folder. Give each Stim home a directory of its own.
+
+Not covered yet: the build worker root, which server.workerRoot moves, and
+each workspace's build output, which stays in the Stim home.
+
+  stim settings set storage.dir /Volumes/<disk>
+
+The command checks the directory, creates stim-storage in it and refuses with
+STIM_STORAGE_UNAVAILABLE, changing nothing, when that fails. It moves no
+data: the caches start empty. Delete the old folders of that list by hand once
+no build uses them, in the Stim home or in the stim-storage folder of the
+directory you change from; gc does not trim all of them.
+
+While the directory does not answer, builds and new dev servers refuse, gc
+prints that it skipped it and \`stim status\` says why; see
+\`stim guide errors STIM_STORAGE_UNAVAILABLE\`.
+
+MOVE A STIM HOME OFF AN EXTERNAL DISK
+\`stim doctor\` and \`stim service status\` report a Stim home on another
+volume. Nothing of Stim answers while macOS or the disk holds its reads. There
+is no command for the move; a person does it, with <old> the real folder and
+<disk> its volume:
+
+  1. Run \`stim stop\` in each workspace, \`stim service uninstall\`, and quit
+     Stim Desktop. Go on once \`pgrep -fl __stimd\` prints nothing.
+  2. Remove the link and copy all but the data Stim can rebuild:
+       rm ~/.stim && mkdir -m 700 ~/.stim
+       rsync -a --exclude /run --exclude /trash --exclude /build-cache \\
+         --exclude '/metro-cache*' --exclude '/compilation-cache*' \\
+         --exclude '/ccache*' --exclude /cache/sccache.noindex \\
+         --exclude /build-worker --exclude '/workspaces/*/derived-data' \\
+         --exclude '/workspaces/*/gradle-build' <old>/ ~/.stim/
+     \`rm\` without -r removes only a link. If it refuses, ~/.stim is a real
+     folder and these steps do not apply.
+  3. Run \`stim settings set storage.dir /Volumes/<disk>\`.
+  4. Run \`stim service install\` with the options it had, then \`stim doctor\`.
+  5. Delete <old> by hand once builds and the service work; gc never does.
+     Set server.workerRoot first if the build worker must stay on that disk.`;
+
 const STORAGE = `TEMPORARY STORAGE
 Large temporary copies for iOS app preparation, release JS/APK
 swaps, and the doctor fingerprint checkout select a writable directory on the
@@ -1228,6 +1274,7 @@ the filesystem supports it; it does not prove cloning occurred. On macOS,
 cp -c can silently fall back to copying and exit successfully.
 
 CACHE LOCATIONS ARE MACHINE-LEVEL
+To move all shared caches at once, see \`guide settings storage-dir\`.
 The shared build cache and Metro transform cache default to living under
 ~/.stim. To relocate them (say, to an external disk), set a top-level
 \`caches\` key in ~/.stim/config.json (\`stim settings set caches.buildCache
@@ -2210,6 +2257,10 @@ ${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide se
     storage: {
       summary: 'tempDir, cache locations, registering a cache with gc, archive.*, gc.worktreeGraceMinutes',
       body: (): string => STORAGE,
+    },
+    'storage-dir': {
+      summary: 'storage.dir: shared caches on another disk, moving a Stim home',
+      body: (): string => STORAGE_DIR,
     },
     optimizations: {
       summary: 'optimizations.* switches, and the caches Stim supplies with no project change',

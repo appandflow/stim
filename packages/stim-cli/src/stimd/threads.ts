@@ -1,4 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
+import { watchStorage } from '@stim-cli/core/state';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import type { Config } from '../workspace/config.ts';
 import type { MarkRefreshInput } from '../daemon/mark-refresh.ts';
@@ -512,6 +513,7 @@ else if (thread && parentPort) {
   const dependencyCadence: BigInt64Array | undefined = workerData.dependencyCadence;
   const log: Log = (level, event, msg, fields = {}) => port.postMessage({ type: 'log', level, event, msg, fields });
   setReportChildLog(log);
+  watchStorage();
   const { processContext } = await import('../cli-operation.ts');
   const ladderClocks: BigInt64Array | undefined = workerData.ladderClocks;
   let lane: MaintenanceLane | undefined;

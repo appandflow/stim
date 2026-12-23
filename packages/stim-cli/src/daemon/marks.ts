@@ -12,6 +12,8 @@ import {
   readGcMark,
   type GcMark,
   type GcMarkCandidate,
+  checkStorage,
+  ifStorage,
 } from '@stim-cli/core/state';
 import { metroCacheRoot, type StimContext } from '@stim-cli/core';
 import { writeCacheFile } from '../cache-file.ts';
@@ -44,8 +46,9 @@ export function markWriter(
   dueOnly = false,
   cargoRoots?: ReadonlyMap<string, CargoMarkScope>,
 ): (reading: CheckoutReading) => Promise<void> {
-  const metroCache = metroCacheRoot();
+  const cacheRoot = checkStorage().then(() => ifStorage(metroCacheRoot));
   return async (reading) => {
+    const metroCache = await cacheRoot;
     const expiresAt = Date.now() + 3_000;
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(new Unanswered('mark read deadline')), 3_000);
@@ -67,7 +70,7 @@ async function writeMark(
   config: Config,
   reading: CheckoutReading,
   signal: AbortSignal | undefined,
-  metroCache: string,
+  metroCache: string | null,
   expiresAt: number,
   dueOnly: boolean,
   cargoScope?: CargoMarkScope,

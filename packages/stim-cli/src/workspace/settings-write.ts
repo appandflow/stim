@@ -27,6 +27,7 @@ import {
   type SettingDefinition,
   type SettingWriteResult,
   type SettingScope,
+  prepareStorage,
 } from '@stim-cli/core/state';
 import { stimDesktopInstalledAsync } from '../devices/stim-desktop.ts';
 import { deleteTurnedOffRecordings, recordingLayers } from './recordings.ts';
@@ -216,6 +217,19 @@ export async function mutateSetting(
       );
   }
   beforeWrite?.(context.projectPath);
+  signal?.throwIfAborted();
+  if (key === 'storage.dir' && typeof value === 'string') {
+    const problem = await prepareStorage(value);
+    if (problem)
+      throw new SettingsRefusal(
+        problem.code,
+        problem.message,
+        `Name an existing directory that answers and that this user can write, then run the command again. storage.dir is unchanged.`,
+      );
+    note(
+      'Note: new builds and dev servers use this directory. Nothing is moved: the caches start empty here, and `stim guide settings storage-dir` lists the old folders you can delete.',
+    );
+  }
   const apply = async (): Promise<SettingWriteResult> => {
     const recording = setting.key === 'recording.enabled' ? recordingLayers() : null;
     const changed = await withSettingSource(requestedBy ?? (env.STIM_DESKTOP_APP ? 'desktop' : 'cli'), () =>

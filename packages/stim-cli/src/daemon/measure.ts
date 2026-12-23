@@ -4,7 +4,7 @@ import { appleServicesStatus, helperStatus } from '../apple-services.ts';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
 import { type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import { INTERACTIONS_KEY, readInteractions, type DaemonMeasurement } from '@stim-cli/core/state';
+import { checkStorage, INTERACTIONS_KEY, readInteractions, type DaemonMeasurement } from '@stim-cli/core/state';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import { diskPressurePaths } from '../stimd/passes/measure.ts';
 import { processContext } from '../cli-operation.ts';
@@ -59,11 +59,12 @@ async function availableMemory(signal?: AbortSignal): Promise<number | null> {
 }
 
 /** Free disk on the volume of each of `diskPressurePaths`. */
-export function measureDisk(
+export async function measureDisk(
   config: Config | null,
   signal?: AbortSignal,
   options?: { timeoutMs?: number; deadline?: number },
 ): Promise<DaemonMeasurement['disk']> {
+  await checkStorage();
   return readVolumeSpaceAsync(diskPressurePaths(config), signal, options);
 }
 

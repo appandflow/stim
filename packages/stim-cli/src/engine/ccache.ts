@@ -165,7 +165,7 @@ function canonical(root: string): string {
 export function resolveCcache({
   root,
   layout = defaultAndroidLayout(root),
-  dir = sharedCcache(),
+  dir: override,
   lookup = lookupCcache,
   env = process.env,
   onNote = (line: string) => console.error(line),
@@ -182,6 +182,7 @@ export function resolveCcache({
     onNote(chalk.dim(phaseLine('cache', `ccache off (not installed; ${ccacheInstallCommand()})`)));
     return null;
   }
+  const dir = override ?? sharedCcache();
 
   const { moduleDir } = layout;
   const declared = projectCmakeLauncher(

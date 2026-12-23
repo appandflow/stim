@@ -2,7 +2,7 @@ import { ownedApkSimExists } from '../apksim/state.ts';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
-import { type StimContext } from '@stim-cli/core';
+import { type StimContext, metroCacheRoot } from '@stim-cli/core';
 import {
   CLEANUP_METRO_EVENTS,
   DEVICE_IDLE_SHUTDOWN_KEY,
@@ -14,6 +14,7 @@ import {
   readIdleStop,
   type DaemonWorkspaceDecision,
   type IdleStageRecord,
+  ifStorage,
 } from '@stim-cli/core/state';
 import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import { removeTree } from '../engine/remove-tree.ts';
@@ -258,8 +259,8 @@ async function decide(
  * The regenerable outputs the idle stage deletes, and why each other one stays. `targets` names the Cargo `target/`
  * among `paths`, recognised by the same reads that listed it. `inUse: false` skips the in-use reads (the process table
  * for a Cargo `target/`, the running sharer of the Metro store), so it lists candidates a delete must check again.
- * `metroCache` is the Metro cache root a caller resolved once for many checkouts. `recentMs` also keeps a SwiftPM
- * `.build` written within that time (`regenerableDirProblem`).
+ * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used.
+ * `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
  */
 export async function idleOutputs(
   path: string,
@@ -274,7 +275,7 @@ export async function idleOutputs(
   }: {
     signal?: AbortSignal;
     inUse?: false;
-    metroCache?: string;
+    metroCache?: string | null;
     keptByPath?: Map<string, string>;
     recentMs?: number;
   } = {},
@@ -294,14 +295,15 @@ export async function idleOutputs(
       if (cargo.includes(dir)) targets.push(dir);
     }
   }
-  const store = metroStoreRoot(path, metroCache);
-  if (existsSync(store)) {
+  const cacheRoot = metroCache === undefined ? ifStorage(metroCacheRoot) : metroCache;
+  const store = cacheRoot && metroStoreRoot(path, cacheRoot);
+  if (cacheRoot && store && existsSync(store)) {
     const sharer =
       inUse !== false &&
       Object.entries(config.projects).find(
         ([other, project]) =>
           canonicalPath(other) !== canonicalPath(path) &&
-          canonicalPath(metroStoreRoot(other)) === canonicalPath(store) &&
+          canonicalPath(metroStoreRoot(other, cacheRoot)) === canonicalPath(store) &&
           supervisorOf(other, project).status !== 'none' &&
           supervisorOf(other, project).status !== 'stale',
       );

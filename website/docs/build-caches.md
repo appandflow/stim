@@ -206,8 +206,9 @@ The next Stim command in a worktree whose dependencies were cleaned restores
 them with `stim worktree warm`, or refuses with `STIM_DEPS_FAILED` and asks
 for an install.
 
-To put the shared caches on another volume, set `STIM_BUILD_CACHE` and
-`STIM_METRO_CACHE`, or `caches.buildCache` and `caches.metroCache` in the
+To put all shared caches on another volume, set
+[`storage.dir`](./settings.md#disk). To move only the build or Metro cache, set
+`STIM_BUILD_CACHE` and `STIM_METRO_CACHE`, or `caches.buildCache` and `caches.metroCache` in the
 machine config, to absolute paths.
 
 ## Automatic maintenance {/* #automatic-maintenance */}

@@ -5,10 +5,11 @@ import { lstatSync, realpathSync, writeFileSync, mkdirSync, mkdtempSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ambientContext } from '@stim-cli/core';
+import { testContext } from './_context.ts';
 import { runCli } from '../cli/define-op.ts';
 import type { WorkspaceState } from '@stim-cli/core/state';
 import { resolveBuild } from '../cache/build-cache.ts';
-import { reviveOp, reviveLines, runRevive, type ReviveDeps } from '../commands/revive.ts';
+import { reviveDeps, reviveOp, reviveLines, runRevive, type ReviveDeps } from '../commands/revive.ts';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
 import type { WorkspaceLaunchRecord } from '../stimd/metro/state.ts';
 import type { ProjectRecord } from '../workspace/config.ts';
@@ -122,6 +123,28 @@ test('an idle-stopped workspace gets Metro, its simulator and the app it launche
     'Simulator stim-app rebooted.',
     'com.example.app relaunched from cold on Simulator stim-app; in-app state is gone.',
   ]);
+});
+
+test('a revive that is the first use of a storage directory installs the app cached in it', async () => {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'stim-test-')));
+  const storage = join(scratch, 'disk', 'stim-storage');
+  const cached = join(storage, 'build-cache', 'ios', 'f1-debug-sim-arm64', 'App.app');
+  mkdirSync(cached, { recursive: true });
+  writeFileSync(join(cached, 'App'), 'fixture');
+  writeFileSync(join(storage, 'stim-storage.json'), '{}');
+  writeFileSync(join(scratch, 'config.json'), JSON.stringify({ storage: { dir: join(scratch, 'disk') } }));
+  vi.stubEnv('STIM_HOME', scratch);
+  vi.stubEnv('STIM_BUILD_CACHE', undefined);
+  try {
+    const { resolveCachedApp } = reviveDeps(testContext({ home: scratch }));
+    const { deps, runs } = harness({ resolveCachedApp });
+    const result = await runRevive({ root: '/project', note: () => {}, requestedDevice: 'U1', deps });
+    expect(result).toMatchObject({ ok: true });
+    expect(runs).toMatchObject([{ recordedBuild: { appPath: cached } }]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 test('a later build does not change what revive installs, and an evicted cache entry refuses', async () => {

@@ -2,7 +2,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'path';
 import chalk from 'chalk';
 import { cacheDirRefusal, isScopedHome, type StimContext } from '@stim-cli/core';
-import { sharedCompilationCache, sharedSccache } from '@stim-cli/core/state';
+import { sharedCompilationCache, sharedSccache, ifStorage } from '@stim-cli/core/state';
 import { resolveMaintenanceSettings } from '../../stimd/passes/settings.ts';
 import { getConfigDir } from '../../workspace/config.ts';
 import { formatBytes } from '../../fs-util.ts';
@@ -79,7 +79,7 @@ export function previewScopedEmptying(caches: CacheDescriptor[], env: NodeJS.Pro
 export function markOverCapCompilationCache(caches: GcCache[], env: NodeJS.ProcessEnv = process.env): GcCache[] {
   const capGb = resolveMaintenanceSettings(undefined, env).swiftCompilationCacheMaxGb;
   if (capGb === 0) return caches;
-  const dir = canonicalPath(sharedCompilationCache());
+  const dir = ifStorage(() => canonicalPath(sharedCompilationCache()));
   return caches.map((cache) =>
     cache.prune === 'atomic' && canonicalPath(cache.dir) === dir && (cache.bytes ?? 0) > capGb * 1024 ** 3
       ? { ...cache, ...cache.scopedEmpty }
@@ -117,7 +117,7 @@ async function emptyCache(
   const claim = claimForEmptying(cache.dir);
   if (typeof claim === 'string') return { removed: 0, bytes: 0, skipped: claim };
   try {
-    if (canonicalPath(cache.dir) === canonicalPath(sharedSccache())) {
+    if (canonicalPath(cache.dir) === ifStorage(() => canonicalPath(sharedSccache()))) {
       const busy = await sccacheCacheBusy(signal);
       signal?.throwIfAborted();
       if (busy) return { removed: 0, bytes: 0, skipped: busy };
