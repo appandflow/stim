@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { connect, type AddressInfo } from 'node:net';
@@ -2087,11 +2087,10 @@ export class DeviceHost {
     await this.settleLogs(owned);
     releaseClaim(takeHostedInputClaim(owned.claim));
     const prior = owned.run;
-    let value: unknown;
     if (prior) {
       prior.cancel();
       const outcome = await prior.done;
-      value = outcome.value;
+      const value = outcome.value;
       healthy &&=
         !outcome.notice &&
         outcome.settled &&
@@ -2099,17 +2098,43 @@ export class DeviceHost {
         (value.state === 'ready' || value.state === 'installed');
       if (!outcome.settled && !prior.gone())
         throw new Error('The prior worker group is unresolved. Its claim and device were retained.');
-    }
-    // @ref LLP 0010#resume-the-recorded-session -- the claim proves that no worker of the session runs
-    if (
-      record.device === null &&
+      if (
+        (owned.imagePhase || (isJsonObject(value) && value.state === 'stopped' && value.device === null)) &&
+        !existsSync(join(home, 'hosted-device.json')) &&
+        !existsSync(join(home, 'created-devices.json'))
+      ) {
+        this.change(record.id, (current) => {
+          current.state = 'stopped';
+          current.device = null;
+          if (isJsonObject(value) && typeof value.notice === 'string') current.notice = value.notice;
+          else delete current.notice;
+        });
+        this.release(record.id, owned);
+        return;
+      }
+    } else if (
+      record.platform === 'android' &&
+      record.state === 'preparing' &&
       !existsSync(join(home, 'hosted-device.json')) &&
       !existsSync(join(home, 'created-devices.json'))
     ) {
       this.change(record.id, (current) => {
         current.state = 'stopped';
-        if (isJsonObject(value) && typeof value.notice === 'string') current.notice = value.notice;
-        else delete current.notice;
+        current.device = null;
+      });
+      this.release(record.id, owned);
+      return;
+    }
+    // @ref LLP 0010#resume-the-recorded-session -- a macOS session creates no device, so an empty home proves it owns none
+    if (
+      record.platform === 'macos' &&
+      record.device === null &&
+      isAbsent(join(home, 'hosted-device.json')) &&
+      isAbsent(join(home, 'created-devices.json'))
+    ) {
+      this.change(record.id, (current) => {
+        current.state = 'stopped';
+        delete current.notice;
       });
       this.release(record.id, owned);
       return;
@@ -3051,6 +3076,17 @@ export class DeviceHost {
       return gone;
     };
     return { done, cancel, gone: groupGone, ...(settlement ? { settled: settlement } : {}) };
+  }
+}
+
+/** True only when the file system says nothing is at `path`; any other error is thrown. */
+function isAbsent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
+    throw error;
   }
 }
 

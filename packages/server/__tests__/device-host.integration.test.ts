@@ -2039,32 +2039,50 @@ test('a preparing Android session a crashed server left before any device record
   expect(readClaimSet(join(deviceHostRoot(), `${crashed.id}.claims`)).live).toEqual([]);
 });
 
-test.each(['macos', 'ios', 'android'] as const)(
-  'an unknown %s session whose home is empty ends, unless a process still holds it or a device is recorded',
-  async (platform) => {
-    const seed = (attempt: string, device: null | undefined) => {
-      const record = seedHosted({ platform, state: 'unknown', attempt, ...(device === null ? { device } : {}) });
-      const area = join(deviceHostArea(record.id), 'home');
-      for (const name of ['hosted-device.json', 'created-devices.json']) rmSync(join(area, name), { force: true });
-      return record;
-    };
-    const known = seed('known-device', undefined);
-    host.stop('client', { session: known.id });
-    await vi.waitFor(() => expect(host.working()).toBe(1));
-    expect(await state(known.id, 'unknown')).toHaveProperty('notice', expect.stringContaining('ENOENT'));
+describe('stopping an unknown session whose home is empty', () => {
+  const seedEmpty = (extra: HostedSeedExtra) => {
+    const record = seedHosted({ state: 'unknown', ...extra });
+    for (const name of ['hosted-device.json', 'created-devices.json'])
+      rmSync(join(deviceHostArea(record.id), 'home', name), { force: true });
+    return record;
+  };
+  const stopNotice = async (id: string) => {
+    expect(host.stop('client', { session: id })).toHaveProperty('result.state', 'stopping');
+    const { notice } = await state(id, 'unknown');
+    expect(readClaimSet(join(deviceHostRoot(), `${id}.claims`)).live).toHaveLength(1);
+    return notice;
+  };
 
-    const empty = seed('empty-home', null);
-    const claim = tryAcquireClaim({ root: join(deviceHostRoot(), `${empty.id}.claims`), mode: 'exclusive' });
+  test('ends a macOS session once no other process holds it', async () => {
+    const { id } = seedEmpty({ platform: 'macos', device: null });
+    const claim = tryAcquireClaim({ root: join(deviceHostRoot(), `${id}.claims`), mode: 'exclusive' });
     if (!claim.acquired) throw new Error('fixture claim unavailable');
-    expect(host.stopForPerson(empty.id)).toHaveProperty('error');
-    expect(readHostedSessions().find(({ id }) => id === empty.id)?.state).toBe('unknown');
+    expect(host.stopForPerson(id)).toHaveProperty('error');
+    expect(readHostedSessions()[0]?.state).toBe('unknown');
     releaseClaim(claim.acquired);
-    host.stop('client', { session: empty.id });
-    expect(await state(empty.id, 'stopped')).not.toHaveProperty('notice');
-    expect(readClaimSet(join(deviceHostRoot(), `${empty.id}.claims`)).live).toEqual([]);
-    expect(existsSync(join(deviceHostArea(empty.id), 'home', 'modes'))).toBe(false);
-  },
-);
+    host.stop('client', { session: id });
+    expect(await state(id, 'stopped')).not.toHaveProperty('notice');
+    expect(readClaimSet(join(deviceHostRoot(), `${id}.claims`)).live).toEqual([]);
+    expect(existsSync(join(deviceHostArea(id), 'home', 'modes'))).toBe(false);
+  });
+
+  test('keeps a macOS session whose journal names a device', async () => {
+    expect(await stopNotice(seedEmpty({ platform: 'macos' }).id)).toContain('ENOENT');
+  });
+
+  test.each(['ios', 'android'] as const)('keeps an %s session, whose device may exist unrecorded', async (platform) => {
+    expect(await stopNotice(seedEmpty({ platform, device: null }).id)).toContain('ENOENT');
+  });
+
+  // Windows reports a path below a file as ENOENT.
+  test.skipIf(process.platform === 'win32')('keeps a macOS session whose home cannot be read', async () => {
+    const { id } = seedEmpty({ platform: 'macos', device: null });
+    const area = join(deviceHostArea(id), 'home');
+    rmSync(area, { recursive: true });
+    writeFileSync(area, '');
+    expect(await stopNotice(id)).toContain('ENOTDIR');
+  });
+});
 
 test('stopping a hosted Android session while its image installs releases the reservation without a device', async () => {
   const installing = await reserve({

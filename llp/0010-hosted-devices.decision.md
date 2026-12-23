@@ -50,10 +50,13 @@ socket connection; person-side stop uses the existing stop path.
 
 Stopping a ready simulator at every server update interrupted the client’s Metro, agent and share connections. The persisted session and exclusive claim let the server resume the same device. Refusal on unknown ownership keeps two attempts from adopting or stopping one device. [Session resume](https://github.com/appandflow/stim/pull/4990), [Updates with live hosted sessions](https://github.com/appandflow/stim/pull/4992).
 
-A stop settles a session without a device as ended when its home holds neither
-`hosted-device.json` nor `created-devices.json` and the stop holds the session
-claim, which a live worker would keep from it. A stop worker needs the record,
-so such a session stayed `unknown` and every `stim stop` returned the same error
+A macOS session creates no device; its first write is `hosted-device.json`. A
+stop therefore ends one without a device in the journal when the file system
+confirms that its home holds neither `hosted-device.json` nor
+`created-devices.json`. The stop holds the session claim, which a live worker
+would keep from it. Any other read error leaves the session `unknown`. An iOS
+simulator exists before its record does, so an empty home proves nothing there
+and an `unknown` iOS session stays `unknown`
 ([#7590](https://github.com/appandflow/stim/issues/7590)).
 
 ## The client opens every bridge
