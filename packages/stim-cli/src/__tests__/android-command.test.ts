@@ -10,6 +10,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { nativeAndroidFixture } from './_native-android-project.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { readWorkspaceLaunches } from '../stimd/metro/state.ts';
+import { reviveDeps } from '../commands/revive.ts';
 import { runReload } from '../commands/reload.ts';
 import { resolveBuild } from '../cache/build-cache.ts';
 import { patches, type StaticTarget as FingerprintTarget } from '../fingerprint/inputs.ts';
@@ -2323,6 +2324,19 @@ describe('a cache miss', () => {
 describe('APKSim placement', () => {
   beforeEach(() => {
     writeConfigSetting({ scope: 'workspace', projectPath: root }, 'android.runtime', 'apksim');
+  });
+
+  test('revive checks the local APKSim device even when remote.build names a machine', async () => {
+    writeConfigSetting({ scope: 'machine' }, 'remote.build', 'mini');
+    const context = testContext({ cwd: root, projectRoot: root });
+    const result = await reviveDeps(context).run('android', root, {
+      slot: 'default',
+      expectedDevice: 'apksim:stim-012345abcdef',
+      configuration: null,
+      installedApp: { appId: 'com.example.app', kind: 'embedded-js' },
+      recordedBuild: null,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_DEVICE_LOST' } });
   });
 
   test('automatic placement builds locally without looking for a host', async () => {

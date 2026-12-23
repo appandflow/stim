@@ -558,6 +558,7 @@ export function reviveDeps(context: StimContext, lexicalStart?: string): ReviveD
           ...(installedApp ? { installedApp } : {}),
           expectedDevice,
           remote: 'local',
+          ...(expectedDevice.startsWith('apksim:') ? { remoteBuild: 'local' } : {}),
           ...(configuration ? { variant: configuration } : {}),
         },
         lexicalStart,
