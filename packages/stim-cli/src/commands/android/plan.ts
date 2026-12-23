@@ -1,3 +1,4 @@
+import { resolveBuildPlacement } from '../../build-placement.ts';
 import { apkSimPreflight, apkSimRemedy } from '../../apksim/runtime.ts';
 import { productFlavorRefusal, readProductFlavors } from '../../integrations/react-native-build.ts';
 import { lookupRecordedBuild, type RecordedBuildRequest } from '../../engine/recorded-build.ts';
@@ -319,6 +320,27 @@ export async function resolveAndroidBuildPlan(
   };
 }
 
+export function androidRunBuildPlacement(
+  settings: SettingsObject,
+  flag: string | undefined,
+  env: NodeJS.ProcessEnv,
+): ReturnType<typeof resolveBuildPlacement> {
+  const placement = resolveBuildPlacement(flag);
+  if (settingValueAt(settings, 'android.runtime') !== 'apksim') return placement;
+  const { selected } = placement;
+  if (selected === 'auto' || selected === 'local') return { ...placement, selected: 'local' };
+  const source =
+    flag !== undefined ? '--remote-build' : env.STIM_REMOTE_BUILD?.trim() ? 'STIM_REMOTE_BUILD' : 'remote.build';
+  return {
+    selected,
+    failure: {
+      code: 'STIM_BAD_ARG',
+      message: `APKSim builds locally, but ${source} selects ${selected}.`,
+      remedy: 'Run with --remote-build local or set android.runtime to emulator.',
+    },
+  };
+}
+
 export async function resolveAndroidRunPlan(
   {
     settings,
@@ -442,14 +464,12 @@ export async function resolveAndroidRunPlan(
   }
   const waitSeconds = waitParsed.seconds;
 
-  const remoteTarget =
+  let remoteTarget =
     commandRemoteBackend !== null
       ? parseAndroidRemote(commandRemoteBackend)
       : physical
         ? null
         : remoteAndroidSetting(settings);
-  const machine = remoteTarget?.kind === 'machine' ? remoteTarget.machine : null;
-  const remoteBackend = !physical && remoteTarget?.kind === 'backend' ? remoteTarget.backend : null;
   const apksim = settingValueAt(settings, 'android.runtime') === 'apksim';
   if (
     expectedDevice?.startsWith('apksim:') &&
@@ -461,9 +481,19 @@ export async function resolveAndroidRunPlan(
       'Run `stim android` again.',
     );
   if (apksim) {
+    if (remoteTarget?.kind === 'machine' && remoteTarget.placement === 'auto') remoteTarget = null;
+    if (remoteTarget) {
+      const source = commandRemoteBackend !== null ? '--remote' : 'android.remote';
+      const selected =
+        remoteTarget.kind === 'backend' ? remoteTarget.backend : (remoteTarget.placement ?? remoteTarget.machine);
+      return fail(
+        'STIM_BAD_ARG',
+        `APKSim runs locally, but ${source} selects ${selected}.`,
+        'Run with --remote local or set android.runtime to emulator.',
+      );
+    }
     if (
       physical ||
-      remoteTarget ||
       (expectedDevice && !expectedDevice.startsWith('apksim:')) ||
       systemImageFlag ||
       deviceProfileFlag ||
@@ -479,6 +509,8 @@ export async function resolveAndroidRunPlan(
     const reason = apkSimPreflight();
     if (reason) return fail('STIM_BAD_ARG', reason, apkSimRemedy);
   }
+  const machine = remoteTarget?.kind === 'machine' ? remoteTarget.machine : null;
+  const remoteBackend = !physical && remoteTarget?.kind === 'backend' ? remoteTarget.backend : null;
   if (!apksim && !machine && !expectedDevice) {
     const refusal = await androidDeviceSelectorRefusal(
       {
