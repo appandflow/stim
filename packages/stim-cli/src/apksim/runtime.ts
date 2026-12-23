@@ -3,6 +3,7 @@ import { apkSimControl, installedApk } from './control.ts';
 import { compareVersions } from '../../bin/route.mjs';
 import { randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -161,6 +162,10 @@ export async function launchApkSim({
           });
         }
       }
+      // Android's Runtime.load throws for apps targeting SDK 37 when File.canWrite() is true for the library.
+      if (existsSync(lib))
+        for (const file of readdirSync(lib, { withFileTypes: true }))
+          if (file.isFile()) chmodSync(join(lib, file.name), 0o555);
       if (port !== null) configureMetro(data, appId, port);
       const viewer = await configuredAndroidEmulatorApp(process.platform, operation.env);
       if (viewer === 'stim-desktop') await preparePhoneProfile(root);
