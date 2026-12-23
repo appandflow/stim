@@ -41,6 +41,7 @@ import {
   readIdleStage,
   readInteractions,
   readJsonObject,
+  readMacosRecord,
   sharedCompilationCache,
   workspaceLightenedFile,
   workspaceNativeRunClaim,
@@ -4258,6 +4259,37 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     rmSync(active);
     await runOutputs(true);
     expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
+  });
+
+  test('a session hosted on another machine does not keep a linked target, and an unreadable placement does', async () => {
+    const { app, target, profile, runOutputs } = await registeredCargoOutput(false, 1);
+    writeWorkspaceState(app, { ...readWorkspaceState(app), ios: { host: { machine: 'mini', session: '' } } });
+    const unreadable = await runOutputs(true);
+    expect(unreadable.actions).toContainEqual(expect.objectContaining({ target, outcome: 'kept' }));
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(true);
+
+    const macos = {
+      launchId: 'launch',
+      arguments: [],
+      product: 'App',
+      bundle: 'App.app',
+      bundleId: 'com.example.app',
+      executable: 'App',
+      build: { state: 'ok', startedAt: new Date(Date.now() - DAY_MS).toISOString() },
+      host: {
+        machine: 'mini',
+        session: '00000000-0000-4000-8000-000000000001',
+        appSlot: 1,
+        appAttempt: 'attempt',
+        bundleId: 'com.example.app.hosted1',
+        agent: { driver: 'none', setting: 'hosting.agentDriver' },
+      },
+    };
+    writeWorkspaceState(app, { ...readWorkspaceState(app), ios: undefined, macos });
+    expect(readMacosRecord(app)?.host?.machine).toBe('mini');
+    await runOutputs(true);
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
+    expect(readMacosRecord(app)?.host).toEqual(macos.host);
   });
 
   test.each([
