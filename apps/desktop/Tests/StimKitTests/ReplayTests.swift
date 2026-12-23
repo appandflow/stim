@@ -950,6 +950,35 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     return (client, socket)
   }
 
+  @Test func deliversASnapshotImmediatelyAfterTheSubscribeReply() async throws {
+    let (client, socket) = try await openConnection()
+    defer { client.stop() }
+    var received: [String] = []
+    _ = client.subscribe(
+      "workspaces.subscribe", params: { [:] }, onSubscribed: { _ in received.append("subscribed") },
+      onEvent: { received.append($0.name) }, onVideo: { _ in })
+    await settle()
+    socket.answer("workspaces.subscribe", .object(["subscription": .string("s1")]))
+    socket.reply(["event": .string("snapshot"), "subscription": .string("s1")])
+    await settle()
+    #expect(received == ["subscribed", "snapshot"])
+  }
+
+  @Test func cancellingBeforeTheSubscribeReplyReleasesTheServerSubscription() async throws {
+    let (client, socket) = try await openConnection()
+    defer { client.stop() }
+    let cancel = client.subscribe(
+      "workspaces.subscribe", params: { [:] }, onSubscribed: { _ in Issue.record("Accepted after cancellation") },
+      onEvent: { _ in Issue.record("Delivered after cancellation") }, onVideo: { _ in })
+    await settle()
+    cancel()
+    socket.answer("workspaces.subscribe", .object(["subscription": .string("s1")]))
+    socket.reply(["event": .string("snapshot"), "subscription": .string("s1")])
+    await settle()
+    let release = try #require(socket.sent.last { $0["method"] == .string("unsubscribe") })
+    #expect(release["params"] == .object(["subscription": .string("s1")]))
+  }
+
   @Test func cancellingARequestKeepsOtherRequestsSubscriptionsAndControlConnected() async throws {
     let (client, socket) = try await openConnection()
     defer { client.stop() }
