@@ -9,6 +9,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { constants } from 'node:os';
@@ -33,6 +34,7 @@ import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { publishPresence } from '../daemon/client.ts';
 import { resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
+import { ownedApkSimSocket } from '../apksim/control.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
 import { deviceSlotKey } from '../devices/device-slots.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
@@ -390,6 +392,37 @@ async function runHostedAgentDevice(
   }
 }
 
+async function checkApkSimAttach(
+  root: string,
+  invocation: { command: string; args: string[] },
+): Promise<AgentDeviceRefusal | null> {
+  const binary = invocation.args[0] ?? invocation.command;
+  const file = join(workspaceAgentDeviceDir(root), 'apksim-attach.json');
+  const key = JSON.stringify([binary, statSync(binary).mtimeMs]);
+  try {
+    if (readFileSync(file, 'utf8') === key) return null;
+  } catch {}
+  const help = await getExecutor().runFileQuietAsync(invocation.command, [...invocation.args, 'open', '--help'], {
+    timeoutMs: 10000,
+  });
+  if (!help)
+    return {
+      code: 'STIM_NO_DEVICE',
+      message: 'Could not check agent-device for APKSim attach support.',
+      remedy: 'Run stim agent-device open --help to check the selected binary, then retry.',
+    };
+  if (!help.includes('a plain open attaches without a restart'))
+    return {
+      code: 'STIM_NO_DEVICE',
+      message: 'This agent-device build cannot attach to APKSim.',
+      remedy:
+        'Set STIM_AGENT_DEVICE_BIN to a build with APKSim attach support or use stim device. If stopped, run stim android.',
+    };
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, key);
+  return null;
+}
+
 async function runAgentDevice(argv: string[]): Promise<void> {
   const json = argv.includes('--json');
   const {
@@ -403,7 +436,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
     unselectedArgs,
   } = await import('@stim-cli/agent-driver-agent-device/plan');
 
-  if (needsNoWorkspace(argv)) {
+  if (needsNoWorkspace(argv) || (argv[0] === 'open' && (argv[1] === '--help' || argv[1] === '-h'))) {
     const local = resolveLocalAgentDevice();
     if ('refusal' in local) return refuse(local.refusal, json);
     return execute(local.invocation, argv, null, null, {
@@ -466,17 +499,6 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   }
   let plan = planAgentDevice(devices, argv);
   if ('refusal' in plan) return refuse(plan.refusal, json);
-  if (plan.device.platform === 'android' && plan.device.slot === 'default' && plan.device.id?.startsWith('apksim:'))
-    return refuse(
-      {
-        code: 'STIM_NO_DEVICE',
-        message: 'agent-device cannot attach to APKSim.',
-        remedy:
-          'Use stim device for control (stim guide lifecycle tools) and stim logs for output. If stopped, run stim revive.',
-      },
-      json,
-    );
-
   if (plan.device.kind === 'hosted') {
     return runHostedAgentDevice(root, plan, json, AGENT_DEVICE_COMMANDS);
   }
@@ -485,6 +507,33 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   if ('refusal' in local) return refuse(local.refusal, json);
   migrateWorkspaceAgentDeviceDir(root);
 
+  const apkSim = sim && plan.device.platform === 'android' && plan.device.id === 'apksim:' + sim.name ? sim : undefined;
+  if (apkSim) {
+    const { command, args } = plan;
+    const refusal = await checkApkSimAttach(root, local.invocation);
+    if (refusal) return refuse(refusal, json);
+    const [verb, ...operands] = positionals(args).map((index) => args[index]);
+    if (
+      verb?.toLowerCase() === 'relaunch' ||
+      ['batch', 'replay', 'test', 'install-from-source', 'install', 'reinstall', 'uninstall'].includes(command ?? '') ||
+      args.some((arg) =>
+        /^--(relaunch|launch-args|launch-env|launch-url|activity|bundle-url|install)(=|$)/.test(arg),
+      ) ||
+      (command === 'open' && (operands.length !== 1 || operands[0] !== apkSim.appId))
+    ) {
+      return refuse(
+        {
+          code: 'STIM_BAD_ARG',
+          message: 'Stim manages APKSim installation, launch and development links.',
+          remedy:
+            'Run stim android to install or launch, stim reload android to reload, or stim revive after a stop. Attach with stim agent-device open ' +
+            apkSim.appId +
+            ' --platform android.',
+        },
+        json,
+      );
+    }
+  }
   if (needsRevive(project, state, plan.device)) {
     const failed = await reviveWorkspaceDevice(root, plan.device, {
       commandName: 'stim agent-device',
@@ -493,10 +542,22 @@ async function runAgentDevice(argv: string[]): Promise<void> {
       note: (line) => console.error(line),
     });
     if (failed) return refuse(failed.refusal, json, failed.exitCode);
-    project = getProject(root);
-    state = readWorkspaceState(root);
-    plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
-    if ('refusal' in plan) return refuse(plan.refusal, json);
+    if (!apkSim) {
+      project = getProject(root);
+      state = readWorkspaceState(root);
+      plan = planAgentDevice(await resolveWorkspaceDevices(root, project, state), argv);
+      if ('refusal' in plan) return refuse(plan.refusal, json);
+    }
+  }
+  if (apkSim && !(await launchedAppRunning(root, plan.device, apkSim.appId))) {
+    return refuse(
+      {
+        code: 'STIM_NO_DEVICE',
+        message: 'Cannot verify the running Stim-owned APKSim app.',
+        remedy: 'Run stim android, then retry.',
+      },
+      json,
+    );
   }
 
   const built = localAgentDeviceArgs(plan, defaultSessionName(root, plan.device), remoteProfilePath(root));
@@ -522,7 +583,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
       },
       {
         AGENT_DEVICE_STATE_DIR: dir,
-        AGENT_DEVICE_CONFIG: join(dir, WEB_CONFIG_FILE),
+        AGENT_DEVICE_CONFIG: join(dir, AGENT_CONFIG_FILE),
         AGENT_BROWSER_CDP: owned.endpoint,
       },
     );
@@ -538,7 +599,16 @@ async function runAgentDevice(argv: string[]): Promise<void> {
       pointCommands: POINT_COMMANDS,
       reopenableCommands: REOPENABLE_COMMANDS,
     },
-    plan.device.platform === 'macos' ? { AGENT_DEVICE_MACOS_APP_BACKEND: 'native' } : undefined,
+    apkSim
+      ? {
+          AGENT_DEVICE_STATE_DIR: join(apkSim.directory, 'agent-device'),
+          AGENT_DEVICE_CONFIG: emptyAgentConfig(workspaceAgentDeviceDir(root)),
+          ANDROID_CLI_APKSIM: '1',
+          AGENT_DEVICE_RELAUNCH: 'false',
+        }
+      : plan.device.platform === 'macos'
+        ? { AGENT_DEVICE_MACOS_APP_BACKEND: 'native' }
+        : undefined,
   );
 }
 
@@ -562,7 +632,14 @@ function webSetupRemedy(invocation: { command: string; args: string[] }, dir: st
 
 const WEB_ENDPOINT_FILE = 'stim-cdp-endpoint';
 /** An explicit agent-device config replaces the user and project configs, whose stateDir or daemonBaseUrl would pick another daemon. */
-const WEB_CONFIG_FILE = 'stim-config.json';
+const AGENT_CONFIG_FILE = 'stim-config.json';
+
+function emptyAgentConfig(dir: string): string {
+  const config = join(dir, AGENT_CONFIG_FILE);
+  writeFileSync(`${config}.${process.pid}.tmp`, '{}\n');
+  renameSync(`${config}.${process.pid}.tmp`, config);
+  return config;
+}
 
 /** agent-device writes manifest.json into `<state dir>/tools/agent-browser/<version>` once its web setup finished. */
 function webBackendInstalled(dir: string): boolean {
@@ -588,9 +665,7 @@ async function bindWebDaemon(
     };
   }
   const file = join(dir, WEB_ENDPOINT_FILE);
-  const config = join(dir, WEB_CONFIG_FILE);
-  writeFileSync(`${config}.${process.pid}.tmp`, '{}\n');
-  renameSync(`${config}.${process.pid}.tmp`, config);
+  emptyAgentConfig(dir);
   return withDirLockTransaction(
     `${file}.lock`,
     async (): Promise<AgentDeviceRefusal | null> => {
@@ -606,7 +681,7 @@ async function bindWebDaemon(
             [...invocation.args, 'daemon', 'stop', '--state-dir', dir],
             {
               timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000,
-              env: { AGENT_DEVICE_CONFIG: join(dir, WEB_CONFIG_FILE) },
+              env: { AGENT_DEVICE_CONFIG: join(dir, AGENT_CONFIG_FILE) },
               omitEnv: ['AGENT_DEVICE_DAEMON_BASE_URL', 'AGENT_DEVICE_DAEMON_AUTH_TOKEN'],
             },
           );
@@ -685,9 +760,14 @@ interface Run {
   session: string | null;
 }
 
-function lostSession(exit: AgentDeviceExit): boolean {
+function lostSession(exit: AgentDeviceExit, device: WorkspaceDevice): boolean {
   const text = `${exit.stdout}${exit.stderr}`;
-  return exit.signal === null && exit.code !== 0 && SESSION_LOST.test(text) && !NO_AGENT_CONTROL.test(text);
+  if (exit.signal !== null || exit.code === 0 || NO_AGENT_CONTROL.test(text)) return false;
+  return (
+    SESSION_LOST.test(text) ||
+    (device.id?.startsWith('apksim:') === true &&
+      /android_apksim_attachment_stale|The attachment to the running app ended/.test(text))
+  );
 }
 
 function sessionReopen(
@@ -702,7 +782,7 @@ function sessionReopen(
   const otherDaemon =
     args.some((arg) => /^--(state-dir|daemon-base-url|config)(=|$)/.test(arg)) ||
     Boolean(process.env.AGENT_DEVICE_DAEMON_BASE_URL || process.env.AGENT_DEVICE_CONFIG);
-  if (otherDaemon) return null;
+  if (otherDaemon && !device.id?.startsWith('apksim:')) return null;
   if (device.kind === 'owned' && device.platform === 'macos' && device.bundleId) {
     return {
       appId: device.bundleId,
@@ -738,6 +818,16 @@ async function launchedAppRunning(root: string, device: WorkspaceDevice, appId: 
     return status !== null && (status.state === 'running' || status.state === 'orphaned') && status.bundleId === appId;
   }
   if (device.id === null) return false;
+  if (device.platform === 'android' && device.id.startsWith('apksim:')) {
+    const instance = getProject(root)?.apksim;
+    if (!instance?.resumed || instance.appId !== appId || device.id !== 'apksim:' + instance.name) return false;
+    try {
+      await ownedApkSimSocket(root, instance);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const probe =
     device.platform === 'ios' ? await iosAppProcess(device.id, appId) : await androidAppProcess(device.id, appId);
   return probe.state === 'running';
@@ -879,6 +969,22 @@ async function prepareRemoteDeviceEnv(
   return null;
 }
 
+function clearAgentOverrides(env: NodeJS.ProcessEnv, run: Run | null): void {
+  if (run?.plan.device.platform === 'web') {
+    for (const key of Object.keys(env)) if (key.startsWith('AGENT_BROWSER_')) delete env[key];
+    delete env.AGENT_DEVICE_DAEMON_BASE_URL;
+    delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
+  } else if (run?.plan.device.platform === 'macos' || run?.plan.device.id?.startsWith('apksim:')) {
+    delete env.AGENT_DEVICE_DAEMON_BASE_URL;
+    delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
+    delete env.AGENT_DEVICE_CONFIG;
+  }
+  if (run?.plan.device.id?.startsWith('apksim:')) {
+    for (const key of Object.keys(env))
+      if (/^AGENT_DEVICE_(LAUNCH_|ACTIVITY$|BUNDLE_URL$|INSTALL$)/.test(key)) delete env[key];
+  }
+}
+
 async function execute(
   invocation: { command: string; args: string[] },
   argv: string[],
@@ -899,22 +1005,17 @@ async function execute(
     ...(local ? { AGENT_DEVICE_STATE_DIR: workspaceAgentDeviceDir(root) } : {}),
   };
   if (extraEnv) {
-    if (run?.plan.device.platform === 'web') {
-      for (const key of Object.keys(env)) if (key.startsWith('AGENT_BROWSER_')) delete env[key];
-      delete env.AGENT_DEVICE_DAEMON_BASE_URL;
-      delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
-    } else if (run?.plan.device.platform === 'macos') {
-      delete env.AGENT_DEVICE_DAEMON_BASE_URL;
-      delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
-      delete env.AGENT_DEVICE_CONFIG;
-    }
+    clearAgentOverrides(env, run);
     Object.assign(env, extraEnv);
   }
   if (root && remote) {
     const refusal = await prepareRemoteDeviceEnv(invocation, root, remote.plan.device, env);
     if (refusal) return refuse(refusal, argv.includes('--json'));
   }
-  const sessionsDir = root ? join(workspaceAgentDeviceDir(root), 'sessions') : null;
+  const sessionsDir =
+    local && env.AGENT_DEVICE_STATE_DIR
+      ? join(env.AGENT_DEVICE_STATE_DIR, run?.plan.device.id?.startsWith('apksim:') ? 'session-journals' : 'sessions')
+      : null;
   const command = run?.plan.command ?? null;
   const tracked =
     local && root && run?.session && sessionsDir && command && COMMAND_NAME.test(command)
@@ -949,7 +1050,7 @@ async function execute(
     reopen &&
     run &&
     tracked &&
-    lostSession(exit) &&
+    lostSession(exit, run.plan.device) &&
     (await launchedAppRunning(tracked.root, run.plan.device, reopen.appId))
   ) {
     console.error(

@@ -6,7 +6,7 @@ import { declareSpawnsOn, stopDeclaringSpawnsOn } from '../engine/spawn-claims.t
 import { rm } from 'node:fs/promises';
 import { cancellableSleep } from '../cancellation.ts';
 import { withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
-import { closeOwnedDeviceSessions } from './agent-device-cleanup.ts';
+import { closeOwnedDeviceSessions, stopAgentDeviceDaemon } from './agent-device-cleanup.ts';
 import { deviceSlotPlatforms, projectDeviceSlots } from './device-slots.ts';
 import { recordDeferredShutdown } from './deferred-shutdown.ts';
 import {
@@ -1075,7 +1075,7 @@ async function staleApkSimSocket(path: string): Promise<boolean> {
   });
 }
 
-export async function teardownApkSim(root: string, remove: boolean): Promise<boolean> {
+export async function teardownApkSim(root: string, remove: boolean, operation?: StimContext): Promise<boolean> {
   const instance = getProject(root)?.apksim;
   if (!instance) return false;
   const { name, directory, engine, supervisor } = instance;
@@ -1092,6 +1092,7 @@ export async function teardownApkSim(root: string, remove: boolean): Promise<boo
     await withConfigLockAsync(() => upsertProject(root, { apksim: undefined }));
     return false;
   }
+  await stopAgentDeviceDaemon(join(directory, 'agent-device'), operation, !remove);
   const live = [engine, supervisor].some((process) => process && inspectProcessIdentity(process) === 'same');
   if (engine && inspectProcessIdentity(engine) === 'same') {
     const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', apkSimSocket(name)], {

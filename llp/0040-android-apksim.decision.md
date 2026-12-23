@@ -28,9 +28,20 @@ Remote builds, hosting, physical devices and pooling remain unavailable.
 
 Stim supervises `android apksim run` in its own process group. It captures
 both output streams and records the exit code or signal on close. A clean
-exit differs from a crash and from a Stim stop. agent-device 0.22.5 refuses
-to attach to a running instance with DEVICE_IN_USE. Stim refuses agent
-commands without restarting the app or transferring ownership.
+exit differs from a crash and from a Stim stop. No released agent-device supports
+attachment. A local build of [agent-device #5857](https://github.com/callstack/agent-device/pull/5857)
+selected with `STIM_AGENT_DEVICE_BIN` can attach. Stim checks the plain
+open attachment promise in `open --help` because the build has no separate
+capability flag and a development version alone proves nothing.
+
+Stim verifies the resumed app, engine and socket before routing Android
+commands to `apksim:<instance>`. Only Stim installs and launches the app.
+Closing the workspace session releases the claim and leaves the engine
+running. The daemon lives in the owned instance's `agent-device` directory.
+The short path fits the macOS Unix socket limit and keeps different builds
+from replacing the workspace daemon. Stop, idle shutdown and removal use
+`daemon stop --clean` there before teardown, which also works with stock
+0.22.5 when the cleanup process has no binary override.
 
 Each workspace gets one short random name, a directory in the creation
 ledger, and process identities for the supervisor and engine. The control

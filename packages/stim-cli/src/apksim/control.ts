@@ -29,18 +29,17 @@ export function apkSimControl(
   command: string,
   timeoutMs?: number,
 ): Promise<Buffer> {
-  return apkSimRequest(ownedSocket(root, instance), command, timeoutMs);
+  return apkSimRequest(() => ownedApkSimSocket(root, instance), command, timeoutMs);
 }
 
 export function apkSimDoubleTap(root: string, instance: ApkSimRecord, command: string): Promise<Buffer[]> {
-  return apkSimRequests(ownedSocket(root, instance), [command, command]);
+  return apkSimRequests(() => ownedApkSimSocket(root, instance), [command, command]);
 }
 
-function ownedSocket(root: string, instance: ApkSimRecord) {
-  return async () =>
-    (
-      await verifiedApkSimSocket(root, instance, async (path) =>
-        Number(await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 })),
-      )
-    ).path;
+export async function ownedApkSimSocket(root: string, instance: ApkSimRecord): Promise<string> {
+  return (
+    await verifiedApkSimSocket(root, instance, async (path) =>
+      Number(await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', path], { timeoutMs: 5000 })),
+    )
+  ).path;
 }

@@ -586,10 +586,11 @@ async function stopWorkspaceApkSim(
   proj: ProjectRecord | null | undefined,
   hostedSlot: string | undefined,
   report: (line: string) => void,
+  operation?: StimContext,
 ) {
   if (proj?.apksim && (!hostedSlot || hostedSlot === 'default')) {
     try {
-      if (!(await teardownApkSim(root, false))) return undefined;
+      if (!(await teardownApkSim(root, false, operation))) return undefined;
       report(phaseLine('device', 'APKSim stopped'));
       return { status: 'shut-down', label: 'APKSim ' + proj.apksim.name };
     } catch (error) {
@@ -911,7 +912,7 @@ async function stopWorkspace({
 
   outcomes.device.web = await closeBrowser(root, teardownBrowser, report);
   if (outcomes.device.web && outcomes.device.web.status !== 'shut-down') ok = false;
-  outcomes.device.apksim = await stopWorkspaceApkSim(root, proj, hostedSlot, report);
+  outcomes.device.apksim = await stopWorkspaceApkSim(root, proj, hostedSlot, report, operation);
   if (outcomes.device.apksim?.status === 'failed') ok = false;
   outcomes.macos = await stopWorkspaceMacos(
     root,

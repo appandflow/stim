@@ -959,22 +959,24 @@ export function localAgentDeviceArgs(
     }
     return { args: [...plan.args, '--platform', 'web', ...(sessionless ? [] : ['--session', name])], session: null };
   }
-  if (device.platform === 'macos') {
-    if (device.id === null || !device.bundleId) {
-      return refusal(
-        'STIM_NO_DEVICE',
-        "This workspace's macOS app is not running.",
-        'Run `stim macos` to build and launch it.',
-      );
-    }
+  if (device.platform === 'macos' || device.id?.startsWith('apksim:')) {
     const routed = plan.args.find((arg) =>
       ISOLATED_DAEMON_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
     );
     if (routed) {
       return refusal(
         'STIM_BAD_ARG',
-        `stim agent-device runs macOS commands on this workspace's own agent-device daemon, not one picked with ${routed.split('=')[0]}.`,
+        `stim agent-device runs ${device.platform === 'macos' ? 'macOS' : 'APKSim'} commands on this workspace's own agent-device daemon, not one picked with ${routed.split('=')[0]}.`,
         `Leave out ${routed.split('=')[0]}.`,
+      );
+    }
+  }
+  if (device.platform === 'macos') {
+    if (device.id === null || !device.bundleId) {
+      return refusal(
+        'STIM_NO_DEVICE',
+        "This workspace's macOS app is not running.",
+        'Run `stim macos` to build and launch it.',
       );
     }
     return {

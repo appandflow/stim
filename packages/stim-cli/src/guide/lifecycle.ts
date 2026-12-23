@@ -2908,8 +2908,8 @@ THE OPTION SURFACE
   worktrees.
 
 EXPERIMENTAL ANDROID APKSIM
-  Apple Silicon macOS, Android CLI 1.1.17205650+ on PATH. Initialize the
-  APKSim pack yourself first. Stim never installs or accepts terms.
+  Apple Silicon macOS, Android CLI 1.1.17205650+ on PATH. Initialize
+  the APKSim pack first. Stim never accepts terms.
 
     stim settings set android.runtime apksim --scope workspace
     stim android
@@ -2927,7 +2927,7 @@ EXPERIMENTAL ANDROID APKSIM
   stim reload android uses Metro and may crash APKSim after ~40s.
   Run stim revive after crashes or idle stops. See stim guide lifecycle
   tools for input, screenshots and location. API 37, one app, no Play
-  Services or remote devices. agent-device needs an emulator.
+  Services or remote devices. For attach see stim guide agent.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators
