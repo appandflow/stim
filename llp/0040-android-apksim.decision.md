@@ -62,19 +62,21 @@ retains app data. Reclaim removes the directory only after verified exit.
 
 The preview engine crashes more often on startup with a window than
 headless. Set `androidEmulatorApp` to `stim-desktop` for headless use.
-As an implementation choice, Stim relaunches on SIGSEGV before the first
-activity resumes, at most four times headless and twice with a window.
+Until launch verification finishes, Stim retries a SIGSEGV before the
+first resume or between a later activity launch and its resume. Expo's
+development client can launch the activity again when opening a project
+([issue 7580](https://github.com/appandflow/stim/issues/7580)). All attempts
+share a limit of four retries headless or two with a window.
 On 2026-12-23, 8 of 80 first headless starts of the Stim phone app crashed
 this way, and 3 of 11 starts after a crash crashed again. One of the 80
 requests needed a third relaunch and none needed a fourth
-([issue 7570](https://github.com/appandflow/stim/issues/7570)). When headless
-relaunches run out, the remedy repeats the command before it suggests the
-emulator. After a failed launch it waits up to
+([issue 7570](https://github.com/appandflow/stim/issues/7570)). When retries run out,
+the remedy suggests repeating the command first. After a failed launch it waits up to
 5 seconds for the supervisor to exit, then reads the exit record. It waits
 500 ms before relaunching, after confirming exit
-of the process group and keeps the slot and app data. Once the activity
-resumes, Stim releases the boot marker before Metro verification. App
-exceptions, cancellation, stop and later crashes do not trigger a retry.
+of the process group. Each attempt keeps app data, obtains boot admission
+and releases the boot marker before Metro verification. App exceptions,
+cancellation, stop and crashes while resumed do not trigger a retry.
 
 The user must initialize the pack before launch. Changing the package ID
 replaces the sandbox and clears the old app data.

@@ -51,6 +51,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
   let engineSignal: number | undefined;
   let exception = false;
   let missingJna: true | undefined;
+  let launchPending = false;
   let rootBack = false;
   function line(text: string) {
     if (/\s(droidsim-ctl|droidsim-ime)\s*:/.test(text)) return;
@@ -65,7 +66,9 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       const identity = captureProcessIdentity(pid);
       if (identity.ok) update({ engine: { pid, processToken: identity.token } });
     }
+    if (text.startsWith('DROIDSIM-RUN launched component=' + appId + '/')) launchPending = true;
     if (text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/')) {
+      launchPending = false;
       rootBack = false;
       update({ resumed: true });
     }
@@ -88,6 +91,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
     });
     writer.close();
     update({
+      ...(launchPending ? { resumed: false } : {}),
       exit: {
         code,
         signal,
