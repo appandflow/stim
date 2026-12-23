@@ -2087,10 +2087,11 @@ export class DeviceHost {
     await this.settleLogs(owned);
     releaseClaim(takeHostedInputClaim(owned.claim));
     const prior = owned.run;
+    let value: unknown;
     if (prior) {
       prior.cancel();
       const outcome = await prior.done;
-      const value = outcome.value;
+      value = outcome.value;
       healthy &&=
         !outcome.notice &&
         outcome.settled &&
@@ -2098,29 +2099,17 @@ export class DeviceHost {
         (value.state === 'ready' || value.state === 'installed');
       if (!outcome.settled && !prior.gone())
         throw new Error('The prior worker group is unresolved. Its claim and device were retained.');
-      if (
-        (owned.imagePhase || (isJsonObject(value) && value.state === 'stopped' && value.device === null)) &&
-        !existsSync(join(home, 'hosted-device.json')) &&
-        !existsSync(join(home, 'created-devices.json'))
-      ) {
-        this.change(record.id, (current) => {
-          current.state = 'stopped';
-          current.device = null;
-          if (isJsonObject(value) && typeof value.notice === 'string') current.notice = value.notice;
-          else delete current.notice;
-        });
-        this.release(record.id, owned);
-        return;
-      }
-    } else if (
-      record.platform === 'android' &&
-      record.state === 'preparing' &&
+    }
+    // @ref LLP 0010#resume-the-recorded-session -- the claim proves that no worker of the session runs
+    if (
+      record.device === null &&
       !existsSync(join(home, 'hosted-device.json')) &&
       !existsSync(join(home, 'created-devices.json'))
     ) {
       this.change(record.id, (current) => {
         current.state = 'stopped';
-        current.device = null;
+        if (isJsonObject(value) && typeof value.notice === 'string') current.notice = value.notice;
+        else delete current.notice;
       });
       this.release(record.id, owned);
       return;

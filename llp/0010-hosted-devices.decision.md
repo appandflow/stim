@@ -50,6 +50,12 @@ socket connection; person-side stop uses the existing stop path.
 
 Stopping a ready simulator at every server update interrupted the client’s Metro, agent and share connections. The persisted session and exclusive claim let the server resume the same device. Refusal on unknown ownership keeps two attempts from adopting or stopping one device. [Session resume](https://github.com/appandflow/stim/pull/4990), [Updates with live hosted sessions](https://github.com/appandflow/stim/pull/4992).
 
+A stop settles a session without a device as ended when its home holds neither
+`hosted-device.json` nor `created-devices.json` and the stop holds the session
+claim, which a live worker would keep from it. A stop worker needs the record,
+so such a session stayed `unknown` and every `stim stop` returned the same error
+([#7590](https://github.com/appandflow/stim/issues/7590)).
+
 ## The client opens every bridge
 
 A session's Metro endpoint listens only on worker loopback. The worker never
