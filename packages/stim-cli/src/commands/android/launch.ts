@@ -936,7 +936,7 @@ function readinessFailure(root: string, serial: string, logsDir: string) {
   };
 }
 
-function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
+function apkSimLaunchFailure(error: unknown, cancelled: boolean, command: string) {
   if (error instanceof WorkspaceProcessCleanupError || cancelled) throw error;
   if (error instanceof DeviceAdmissionRefusal) return error;
   if (error instanceof ApkSimJnaError) return { code: LAUNCH_FAILED, message: error.message, remedy: error.remedy };
@@ -945,6 +945,12 @@ function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
       code: LAUNCH_FAILED,
       message: error.message,
       remedy: 'Run `stim settings set androidEmulatorApp stim-desktop` for headless APKSim, then retry `stim android`.',
+    };
+  if (error instanceof ApkSimStartupCrash && error.relaunchesExhausted)
+    return {
+      code: LAUNCH_FAILED,
+      message: error.message,
+      remedy: `Run \`${command}\` again. If it still crashes, run \`stim settings set android.runtime emulator --scope workspace\`, then \`stim android\`.`,
     };
   return { code: LAUNCH_FAILED, message: error instanceof Error ? error.message : String(error), remedy: apkSimRemedy };
 }
@@ -1275,15 +1281,19 @@ export async function finishAndroidRun({
         operation,
         wait: apkSimWait,
         out,
-        retry: (attempt) => {
+        retry: (attempt, limit) => {
           launchedAt = now();
-          const msg = 'APKSim crashed before resume (signal 11). Relaunch ' + attempt + ' of 2.';
+          const msg = 'APKSim crashed before resume (signal 11). Relaunch ' + attempt + ' of ' + limit + '.';
           phase('launch', msg);
           writer.write({ src: 'build', level: 'warn', event: 'apksim_retry', msg });
         },
       });
     } catch (error) {
-      const failure = apkSimLaunchFailure(error, operation.signal.aborted);
+      const failure = apkSimLaunchFailure(
+        error,
+        operation.signal.aborted,
+        reviveApkSim ? 'stim revive' : 'stim android',
+      );
       return fail(failure.code, failure.message, failure.remedy);
     }
     launched = {

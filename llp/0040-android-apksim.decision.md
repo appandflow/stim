@@ -62,8 +62,14 @@ retains app data. Reclaim removes the directory only after verified exit.
 
 The preview engine crashes more often on startup with a window than
 headless. Set `androidEmulatorApp` to `stim-desktop` for headless use.
-As an implementation choice, Stim relaunches at most twice on SIGSEGV
-before the first activity resumes. After a failed launch it waits up to
+As an implementation choice, Stim relaunches on SIGSEGV before the first
+activity resumes, at most four times headless and twice with a window.
+On 2026-12-23, 8 of 80 first headless starts of the Stim phone app crashed
+this way, and 3 of 11 starts after a crash crashed again. One of the 80
+requests needed a third relaunch and none needed a fourth
+([issue 7570](https://github.com/appandflow/stim/issues/7570)). When headless
+relaunches run out, the remedy repeats the command before it suggests the
+emulator. After a failed launch it waits up to
 5 seconds for the supervisor to exit, then reads the exit record. It waits
 500 ms before relaunching, after confirming exit
 of the process group and keeps the slot and app data. Once the activity

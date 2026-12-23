@@ -2922,12 +2922,12 @@ EXPERIMENTAL ANDROID APKSIM
   androidEmulatorApp=stim-desktop. Desktop, paired phones and stim share
   android support one finger, Back, text, keys and rotation. No Home,
   Recents, Power, clipboard or multitouch. Stim retries pre-resume SIGSEGV
-  twice. Stop and idle shutdown keep app data. Removal, gc and package ID
-  changes clear it.
+  4 times headless, 2 windowed. Stop and idle shutdown keep app data.
+  Removal, gc and package ID changes clear it.
 
   stim reload android uses Metro and may crash APKSim after ~40s.
-  After crashes or idle stops: stim revive. For controls see stim guide
-  lifecycle tools. For attach see stim guide agent.
+  After crashes or idle stops: stim revive. Controls: stim guide
+  lifecycle tools. Attach: stim guide agent.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators

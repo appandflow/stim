@@ -346,3 +346,63 @@ exit 1
   });
   expect(readFileSync(join(home, 'attempts'), 'utf8')).toBe('run\n');
 });
+
+test.skipIf(process.platform === 'win32').each([
+  {
+    viewer: 'stim-desktop',
+    relaunches: 4,
+    remedy: /^Run `stim revive` again\..*`stim settings set android\.runtime emulator --scope workspace`/,
+  },
+  { viewer: 'emulator', relaunches: 2, remedy: /androidEmulatorApp stim-desktop/ },
+])(
+  'stim revive with $viewer relaunches APKSim $relaunches times when every start crashes before resume',
+  { timeout: 30000 },
+  async ({ viewer, relaunches, remedy }) => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'apk-')));
+    const root = join(home, 'app');
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('STIM_HOME', join(home, 'stim'));
+    vi.stubEnv('PATH', home + ':' + process.env.PATH);
+    const preflight = vi.spyOn(await import('../apksim/runtime.ts'), 'apkSimPreflight').mockReturnValue(null);
+    afterCase(() => {
+      preflight.mockRestore();
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    });
+    mkdirSync(join(root, 'android', 'app'), { recursive: true });
+    writeFileSync(join(root, 'package.json'), '{"dependencies":{"react-native":"0.81.0"}}');
+    writeFileSync(join(root, 'android', 'app', 'build.gradle'), 'android { namespace "dev.fixture" }');
+    writeFileSync(join(root, '.stim.json'), '{"android":{"runtime":"apksim"}}');
+    const name = 'stim-012345abcdef';
+    const appId = 'dev.fixture';
+    const directory = apkSimDirectory(name);
+    const app = join(directory, 'data', 'app', appId + '-installed');
+    mkdirSync(join(app, 'lib', 'arm64'), { recursive: true });
+    writeFileSync(join(app, 'base.apk'), '');
+    writeFileSync(join(app, 'lib', 'arm64', 'libapp.so'), '');
+    recordCreatedDevice('apksim', directory);
+    saveConfig({ ...ensureConfig(), androidEmulatorApp: viewer });
+    upsertProject(root, { apksim: { owned: true, name, directory, inode: lstatSync(directory).ino, appId } });
+    writeFileSync(
+      join(home, 'android'),
+      `#!/bin/sh
+case "$*" in *profiles*) echo '{}'; exit 0;; esac
+echo run >> "$HOME/attempts"
+echo "DROIDSIM-RUN crash signal=11"
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    const lines: string[] = [];
+    const context = testContext({ cwd: root, projectRoot: root, output: (_, line) => lines.push(line) });
+    const result = await runAndroidOperation(context, root, {
+      expectedDevice: 'apksim:' + name,
+      installedApp: { appId, kind: 'embedded-js' },
+    });
+    expect(result.error).toMatchObject({ code: 'STIM_LAUNCH_FAILED', remedy: expect.stringMatching(remedy) });
+    expect(readFileSync(join(home, 'attempts'), 'utf8')).toBe('run\n'.repeat(relaunches + 1));
+    expect(lines.join('').match(/Relaunch \d of \d/g)).toEqual(
+      Array.from({ length: relaunches }, (_, index) => `Relaunch ${index + 1} of ${relaunches}`),
+    );
+  },
+);
