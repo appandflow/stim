@@ -136,6 +136,7 @@ struct PhysicalDeviceScreen: View {
   }
 
   private var keyboardChords: Bool {
+    if device.isApkSim { return false }
     if device.platform == "windows" || device.platform == "linux" { return true }
     guard !device.isPhysical, device.platform == "ios" || device.platform == "android",
       case .open(let desktopApi, _, _) = ServerSession.session(for: owner)?.link ?? .connecting
