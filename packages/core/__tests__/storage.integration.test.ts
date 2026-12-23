@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { buildCacheRoot, metroCacheRoot } from '../index.ts';
 import {
   checkStorage,
@@ -25,7 +26,6 @@ import {
   sharedSccache,
   storageBlocked,
   storageStatus,
-  watchStorage,
   StorageUnavailableError,
 } from '../state/index.ts';
 
@@ -95,11 +95,10 @@ test('without storage.dir every folder stays in the home and a check starts no p
   expect(spawned).not.toHaveBeenCalled();
 });
 
-test('no default path is given out before a check of the directory passed, nor after one failed', async () => {
+test('no default path is given out unless the last check of the directory passed', async () => {
   configure({ storage: { dir: disk } });
   mkdirSync(join(home, 'compilation-cache'));
   expect(refused()).toBe(ALL);
-  expect(storageStatus()).toEqual({ dir: disk, problem: 'checking' });
   expect(await checkStorage()).toMatchObject({ remedy: expect.stringContaining('Ask the user before you change') });
   expect(refused()).toBe(ALL);
   await prepareStorage(disk);
@@ -157,15 +156,13 @@ test('only a prepare makes the folder, and never the directory itself', async ()
   expect(existsSync(unmounted)).toBe(false);
 });
 
-test('a saved path is blocked by its text alone, and its canonical form is usable too', async () => {
+test('a saved path is judged by its text alone, and its canonical form is usable too', async () => {
   const link = join(scratch, 'link');
   symlinkSync(disk, link, 'junction');
   await prepareStorage(disk);
   configure({ storage: { dir: link } });
   const saved = [join(link, 'stim-storage', 'build-cache'), join(root, 'build-cache')];
-  expect(saved.map(storageBlocked)).toEqual([true, true]);
-  await requireStorage();
-  expect(saved.map(storageBlocked)).toEqual([false, false]);
+  expect(saved.map((path) => storageBlocked(path))).toEqual([false, false]);
   const outputs = { kind: 'outputs', path: saved[0], device: 1, bytes: 1, measuredAt: null };
   const mark = {
     v: GC_MARK_VERSION,
@@ -179,7 +176,7 @@ test('a saved path is blocked by its text alone, and its canonical form is usabl
   rmSync(marker);
   await checkStorage({ fresh: true });
   expect(parseGcMark(home, mark)?.candidates).toEqual([]);
-  expect([home, `${root}-other`].map(storageBlocked)).toEqual([false, false]);
+  expect([home, `${root}-other`].map((path) => storageBlocked(path))).toEqual([false, false]);
 });
 
 test('a storage directory that is itself named stim-storage has usable saved paths', async () => {
@@ -204,12 +201,43 @@ test('a watch checks at every tick, also when the last check ended just after th
   configure({ storage: { dir: disk } });
   spawned.mockClear();
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  watchStorage();
+  vi.resetModules();
+  const watching = await import('../state/storage.ts');
+  watching.watchStorage();
+  watching.watchStorage();
   vi.setSystemTime(Date.now() + 100);
-  await vi.waitFor(() => expect(storageStatus()?.problem).toBeNull(), 5000);
+  await vi.waitFor(() => expect(watching.storageStatus()?.problem).toBeNull(), 5000);
   vi.advanceTimersByTime(30_000);
   expect(spawned).toHaveBeenCalledTimes(2);
-  await checkStorage({ fresh: true });
+  await watching.checkStorage({ fresh: true });
+});
+
+/** What the first `buildCacheRoot()` of a new process gives, without an `await` before it, and how long it took. */
+function firstUse(before = ''): { answer: string; ms: number } {
+  const module = (path: string) => JSON.stringify(pathToFileURL(join(import.meta.dirname, path)).href);
+  const script = `
+import { buildCacheRoot } from ${module('../index.ts')};
+import { watchStorage } from ${module('../state/index.ts')};
+${before}
+const started = performance.now();
+let answer;
+try {
+  answer = buildCacheRoot();
+} catch (error) {
+  answer = error.code + ': ' + error.message;
+}
+console.log(JSON.stringify({ answer, ms: performance.now() - started }));
+process.exit();`;
+  const run = childProcess.spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  expect(run.stderr).toBe('');
+  return JSON.parse(run.stdout);
+}
+
+test('the first synchronous use in a process checks the directory itself', async () => {
+  configure({ storage: { dir: disk } });
+  expect(firstUse().answer).toContain('is missing or has no stim-storage folder');
+  await prepareStorage(disk);
+  expect(firstUse().answer).toBe(join(root, 'build-cache'));
 });
 
 describe.skipIf(process.platform === 'win32')('a read that never returns (POSIX fifo)', () => {
@@ -238,6 +266,17 @@ describe.skipIf(process.platform === 'win32')('a read that never returns (POSIX 
     expect(await checkStorage({ fresh: true })).toBeNull();
     expect(refused()).toBe(0);
   });
+
+  test('refuses the first synchronous use within the limit, and at once in a process that watches', () => {
+    hold();
+    configure({ storage: { dir: disk } });
+    const { answer, ms } = firstUse();
+    expect(answer).toMatch(/^STIM_STORAGE_UNAVAILABLE: .* did not answer within 10 s/);
+    expect(ms).toBeLessThan(12_000);
+    const watching = firstUse('watchStorage();');
+    expect(watching.answer).toContain('is still being checked');
+    expect(watching.ms).toBeLessThan(1000);
+  }, 30_000);
 
   test('a pass holds while a newer check is out, and the check runs by itself', async () => {
     await prepareStorage(disk);

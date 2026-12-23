@@ -15,7 +15,7 @@ import { listeningPidsAsync, pidExists, processCwds, resolveProjectMetro } from 
 import { captureProcessToken, inspectProcessIdentity, type ProcessRecord } from '../process-identity.ts';
 import { resolveSupervisorTarget, type SupervisorStateRecord } from '../stimd/metro/ownership.ts';
 import type { MetroResolution } from '../metro.ts';
-import { checkStorage, IDLE_STOP_KEY, queryLogs, trace } from '@stim-cli/core/state';
+import { IDLE_STOP_KEY, queryLogs, trace } from '@stim-cli/core/state';
 import { levelRank } from '../ndjson.ts';
 import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import {
@@ -697,7 +697,6 @@ export async function startDevServer(
         if (budget.refusal) return fail(budget.refusal);
       };
       if (resetCache) {
-        await checkStorage();
         metroStoreRoot(root);
         await gateBudget();
         const pin = metroPortSetting(settings, ambientEnv());

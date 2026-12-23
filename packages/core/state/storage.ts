@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { configDir } from '../config-dir.ts';
 import { machineSettingValue } from './settings-registry.ts';
 
@@ -30,17 +31,26 @@ try {
 }
 `;
 
-/** Why the storage directory cannot be used now. */
-export type StorageProblem = { code: 'STIM_STORAGE_UNAVAILABLE'; message: string; remedy: string };
+const PROBE_NOW = `
+const { args, options, done, port } = require('node:worker_threads').workerData;
+const run = require('node:util').promisify(require('node:child_process').execFile);
+run(process.execPath, args, options)
+  .then(({ stdout }) => stdout, (error) => (error.killed ? null : error.message))
+  .then((answer) => {
+    port.postMessage(answer);
+    Atomics.store(done, 0, 1);
+    Atomics.notify(done, 0);
+  });
+`;
+const CODE = 'STIM_STORAGE_UNAVAILABLE';
 
-const problemOf = (message: string, remedy: string): StorageProblem => ({
-  code: 'STIM_STORAGE_UNAVAILABLE',
-  message,
-  remedy,
-});
+/** Why the storage directory cannot be used now. */
+export type StorageProblem = { code: typeof CODE; message: string; remedy: string };
+
+const problemOf = (message: string, remedy: string): StorageProblem => ({ code: CODE, message, remedy });
 
 export class StorageUnavailableError extends Error implements StorageProblem {
-  readonly code = 'STIM_STORAGE_UNAVAILABLE';
+  readonly code: typeof CODE = CODE;
   readonly remedy: string;
 
   constructor({ message, remedy }: StorageProblem) {
@@ -50,7 +60,10 @@ export class StorageUnavailableError extends Error implements StorageProblem {
   }
 }
 
-function describe(dir: string, answer: string | null, timeoutMs: number): StorageProblem {
+type Probe = { problem: StorageProblem | null; real?: string };
+
+function describe(dir: string, answer: string | null, timeoutMs: number): Probe {
+  if (answer?.startsWith('ok ')) return { problem: null, real: answer.slice(3) };
   const wait = 'Stim checks the directory again by itself, so run the command again once it answers.';
   const revert =
     'Ask the user before you change or unset storage.dir: `stim settings unset storage.dir` puts the data in the Stim home.';
@@ -68,10 +81,8 @@ function describe(dir: string, answer: string | null, timeoutMs: number): Storag
             `Connect the disk that holds it. ${wait} \`stim settings set storage.dir <directory>\` starts again with an empty directory.`,
           ]
         : [`cannot be used (${answer})`, `Give this user read and write access to it. ${wait}`];
-  return problemOf(`The storage directory ${dir} (storage.dir) ${reason}.`, `${remedy} ${revert}`);
+  return { problem: problemOf(`The storage directory ${dir} (storage.dir) ${reason}.`, `${remedy} ${revert}`) };
 }
-
-type Probe = { problem: StorageProblem | null; real?: string };
 
 /**
  * Reads the storage directory `dir` in a child process: macOS can hold an `open` on another volume until a person answers
@@ -89,34 +100,39 @@ function probe(dir: string, create = false, timeoutMs = CHECK_TIMEOUT_MS): Promi
     const kill = () => child.kill('SIGKILL');
     process.once('exit', kill);
     const settle = (value: string | null) => {
+      kill();
       clearTimeout(timer);
       process.off('exit', kill);
       child.stdout.destroy();
-      done(
-        value?.startsWith('ok ')
-          ? { problem: null, real: value.slice(3) }
-          : { problem: describe(dir, value, timeoutMs) },
-      );
+      done(describe(dir, value, timeoutMs));
     };
-    const timer = setTimeout(() => {
-      kill();
-      settle(null);
-    }, timeoutMs).unref();
+    const timer = setTimeout(() => settle(null), timeoutMs).unref();
     child.unref();
     if ('unref' in child.stdout && typeof child.stdout.unref === 'function') child.stdout.unref();
     child.stdout.on('data', (chunk) => (answer += chunk));
     child.on('error', (error) => settle(error.message));
     child.on('close', (code) => settle(answer || `exit code ${code}`));
-  }).catch((error: Error) => ({ problem: describe(dir, error.message, timeoutMs) }));
+  }).catch((error: Error) => describe(dir, error.message, timeoutMs));
 }
 
-async function keepAlive<T>(work: Promise<T>): Promise<T> {
+/**
+ * `probe` for a synchronous caller, which it blocks. `spawnSync` waits for its child even after the time limit, and a
+ * dead disk can keep a killed child from ending, so another thread runs the child and this one waits a limited time.
+ */
+function probeNow(dir: string, timeoutMs = CHECK_TIMEOUT_MS): Probe {
+  const done = new Int32Array(new SharedArrayBuffer(4));
+  const { port1, port2: port } = new MessageChannel();
+  const options = { cwd: homedir(), timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true };
+  const workerData = { args: ['-e', CHECK, dir, FOLDER, MARKER], options, done, port };
+  const worker = new Worker(PROBE_NOW, { eval: true, execArgv: [], workerData, transferList: [port] });
+  worker.on('error', () => {}).unref();
+  Atomics.wait(done, 0, 0, timeoutMs + 250);
+  return describe(dir, receiveMessageOnPort(port1)?.message ?? null, timeoutMs);
+}
+
+function keepAlive<T>(work: Promise<T>): Promise<T> {
   const hold = setInterval(() => {}, RECHECK_MS);
-  try {
-    return await work;
-  } finally {
-    clearInterval(hold);
-  }
+  return work.finally(() => clearInterval(hold));
 }
 
 /** Why `dir` cannot be the storage directory, or null; makes the folder Stim uses in it. */
@@ -157,14 +173,15 @@ interface StorageCheck {
   running: Promise<StorageProblem | null> | null;
 }
 
-type CheckOptions = { fresh?: boolean; timeoutMs?: number };
+type CheckOptions = { fresh?: boolean; timeoutMs?: number; now?: boolean };
 
 const checks = new Map<string, StorageCheck>();
 
-/** The last check of `dir` in this thread; starts one when there is none or it is 30 s old. */
-function checkOf(dir: string, { fresh = false, timeoutMs }: CheckOptions = {}): StorageCheck {
+/** The last check of `dir` in this thread; starts one when there is none or it is 30 s old. `now` waits for a first one. */
+function checkOf(dir: string, { fresh = false, timeoutMs, now }: CheckOptions = {}): StorageCheck {
   const check: StorageCheck = checks.get(dir) ?? { at: 0, problem: undefined, running: null };
   checks.set(dir, check);
+  if (now && check.problem === undefined) return Object.assign(check, probeNow(dir, timeoutMs), { at: Date.now() });
   if (check.running || (!fresh && Date.now() - check.at < RECHECK_MS)) return check;
   check.running = probe(dir, false, timeoutMs).then(({ problem, real }) => {
     Object.assign(check, { at: Date.now(), problem, running: null, ...(real ? { real } : {}) });
@@ -185,10 +202,17 @@ export async function checkStorage(options: CheckOptions = {}): Promise<StorageP
   return check.running && !recent ? keepAlive(check.running) : (check.problem ?? null);
 }
 
-/** Checks `storage.dir` now and every 30 s, so the synchronous reads of a long-lived thread have a recent result. */
-export function watchStorage(): void {
-  storageStatus({ fresh: true });
-  setInterval(() => storageStatus({ fresh: true }), RECHECK_MS).unref();
+let watched = false;
+
+/**
+ * Checks `storage.dir` now and every 30 s. From then on nothing in this thread blocks for a check, so a thread that
+ * has to keep answering calls it before it reads anything else.
+ */
+export function watchStorage(timeoutMs?: number): void {
+  if (watched) return;
+  watched = true;
+  storageStatus({ fresh: true, timeoutMs });
+  setInterval(() => storageStatus({ fresh: true, timeoutMs }), RECHECK_MS).unref();
 }
 
 /** Rejects with `STIM_STORAGE_UNAVAILABLE` unless `storage.dir` is unset or passes a new check. */
@@ -199,14 +223,15 @@ export async function requireStorage(): Promise<void> {
 
 /**
  * The folder in `storage.dir` that holds Stim's large data, or null while that setting is unset. Every default path in
- * it comes from here, and it throws `STIM_STORAGE_UNAVAILABLE` until a check of that directory passed and after one
- * failed, so no caller can read the directory while its reads may block.
+ * it comes from here, and it throws `STIM_STORAGE_UNAVAILABLE` unless the last check of that directory passed, so no
+ * caller can read the directory while its reads may block. The first use in a thread runs that check and blocks for
+ * it, at most `timeoutMs` or 10 s; after `watchStorage` it throws until the check has answered instead.
  */
 // @ref LLP 0041#one-accessor -- a path nobody may use yet is never handed out
-export function storageRoot(home?: string): string | null {
+export function storageRoot(home?: string, timeoutMs?: number): string | null {
   const setting = storageSetting(home);
   if (!setting) return null;
-  const problem = setting.invalid ?? checkOf(setting.dir).problem;
+  const problem = setting.invalid ?? checkOf(setting.dir, { timeoutMs, now: !watched }).problem;
   if (problem === null) return join(setting.dir, FOLDER);
   const checking = `The storage directory ${setting.dir} (storage.dir) is still being checked.`;
   throw new StorageUnavailableError(problem ?? problemOf(checking, 'Run the command again in a few seconds.'));
@@ -224,11 +249,11 @@ export function ifStorage<T>(read: () => T): T | null {
 
 /**
  * Whether a path Stim saved earlier is in a storage directory other than the one that is set and passed its last check,
- * so a synchronous read of it could block. It reads nothing on that disk.
+ * so a synchronous read of it could block. `timeoutMs` limits the check that a first use in a thread waits for.
  */
-export function storageBlocked(path: string): boolean {
+export function storageBlocked(path: string, timeoutMs?: number): boolean {
   if (!`${path}${sep}`.includes(`${sep}${FOLDER}${sep}`)) return false;
-  const usable = ifStorage(storageRoot);
+  const usable = ifStorage(() => storageRoot(undefined, timeoutMs));
   const real = usable && checks.get(dirname(usable))?.real;
   return ![usable, real].some((root) => root && `${path}${sep}`.startsWith(root + sep));
 }

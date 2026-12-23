@@ -460,6 +460,7 @@ function pruneSetup(): void {
 }
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  watchStorage();
   const { transports, tailnet } = await serverTransports(options);
   const givenName = options.name;
   let resolvedName = typeof givenName === 'string' ? givenName : null;
@@ -1155,7 +1156,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     watcher = created;
   };
   const becomeReady = () => {
-    watchStorage();
     mkdirSync(serverDir(), { recursive: true, mode: 0o700 });
     watchServerDir();
     // Node's macOS watcher can miss changes before it is ready: https://github.com/nodejs/node/issues/52601.

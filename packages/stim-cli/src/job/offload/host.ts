@@ -1311,7 +1311,9 @@ export class BuildHost {
       return refusal('build-refused', (error as Error).message);
     }
     let child: ChildProcess;
+    let sccacheDir: string;
     try {
+      sccacheDir = sharedSccache();
       child = getExecutor().spawn(process.execPath, this.workerCommand('build'), {
         cwd: area,
         detached: true,
@@ -1405,7 +1407,7 @@ export class BuildHost {
         fingerprintTemp,
         blobs: join(clientDir, 'blobs'),
         swiftpmCache: join(clientDir, 'cache', 'swiftpm'),
-        sccacheDir: sharedSccache(),
+        sccacheDir,
         artifactCache: this.artifactCacheDir(client, repo),
       }),
     );

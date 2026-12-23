@@ -63,6 +63,7 @@ import {
   maxLoadPerCore,
   storageStatus,
   checkStorage,
+  watchStorage,
 } from '@stim-cli/core/state';
 import { type DeviceActivity } from '../devices/activity.ts';
 import {
@@ -196,10 +197,11 @@ const statusOp: Op = defineOp({
     if (current && !currentWorkspace(process.cwd()))
       return refuseNoProject({ json }, noCurrentWorkspace(process.cwd()));
     if (options.watch) return watchStatus(json, current);
+    watchStorage(1000);
     const [snapshot, daemonAnswer] = await Promise.all([
       readStatus({ probes: liveProbes({ sharedListing: true }) }),
       probeDaemonAnswer(daemonStatus()),
-      checkStorage({ timeoutMs: 1000 }),
+      checkStorage(),
     ]);
     for (const line of renderStatus({ ...snapshot, daemonAnswer }, json, undefined, undefined, current))
       console.log(line);
@@ -606,6 +608,7 @@ export function runStatusWatch({
   emit: (text: string) => void;
   failed: (message: string) => void;
 }): StatusWatch {
+  watchStorage();
   let last: string | null = null;
   let lastPayload: StatusPayload | null = null;
   let archiveStamp: number | null = null;

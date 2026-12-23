@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { FINGERPRINT_SCHEMA } from '../fingerprint/key.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
+import { BuildHost } from '../job/offload/host.ts';
 import { serveOffloadJob } from '../job/offload/serve.ts';
+import { TestRuns } from '../job/offload/test-host.ts';
 
 let scratch: string;
 beforeEach(() => {
@@ -101,4 +104,33 @@ test.each(['offload-build', 'offload-test'] as const)(
     });
   },
   60_000,
+);
+
+// A new storage.dir set after the job's own check has passed is the case this stands for.
+test.each(['offload-build', 'offload-test'] as const)(
+  'a %s job whose cache cannot be resolved ends before its worker starts, and leaves no claim',
+  async (kind) => {
+    const spawn = vi.fn<ReturnType<typeof getExecutor>['spawn']>(() => {
+      throw new Error('a worker started');
+    });
+    setExecutor({ ...getExecutor(), spawn });
+    const host = new BuildHost({ worker: 'unused', env: process.env, limits: { minFreeBytes: 0 } });
+    const send = () => {};
+    const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send }, send);
+    session.sync({ repo: 'repo', files: [], done: true });
+    const tests = new TestRuns({ host, session, client: 'client', worker: ['unused'], send });
+    const { params } = requests[kind];
+    const run = async () => (kind === 'offload-build' ? session.start(params) : tests.start(params));
+    try {
+      for (let i = 0; i < 2; i++)
+        expect(await run()).toMatchObject({
+          error: { code: 'build-refused', message: expect.stringContaining('(storage.dir) is missing') },
+        });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      resetExecutor();
+      session.close();
+      await host.close();
+    }
+  },
 );

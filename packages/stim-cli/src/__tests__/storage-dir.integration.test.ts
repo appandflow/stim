@@ -32,6 +32,9 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { planCachedBuild } from '../commands/build-plan.ts';
 import { testContext } from './_context.ts';
+import { makeExecutor } from './_factories.ts';
+import { writeNativeXcodeProject } from './_native-xcode-project.ts';
+import { entryDir } from '../cache/build-cache.ts';
 import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 
 const execute = promisify(execFile);
@@ -214,10 +217,37 @@ test('a build plan reports the directory instead of a cache miss', async () => {
     expoRemote: null,
     providerConfig: null,
   } as const;
-  await checkStorage();
   await expect(
     planCachedBuild({ ...lookup, sources: [] }, { ...DEFAULT_DEPS, note: () => {}, planPrebuild: () => 'none' }),
   ).rejects.toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE', remedy: expect.any(String) });
+});
+
+test('the first API plan of a process finds an app in the directory', async () => {
+  await settings().setSetting('storage.dir', disk);
+  const native = join(scratch, 'native');
+  mkdirSync(native);
+  writeNativeXcodeProject(native);
+  const plans = () => createStim({ projectRoot: native, home, env: process.env }).plan({ platform: 'ios' });
+  setExecutor(
+    makeExecutor({
+      runFileAsync: async (file) => {
+        if (file === 'git') throw new Error('Fixture is not a Git checkout.');
+        return 'Fixture toolchain';
+      },
+    }),
+  );
+  try {
+    const plan = await plans();
+    expect(plan).toMatchObject({ cacheHit: false, cacheKey: expect.any(String) });
+    assert(plan.cacheKey);
+    const cached = join(entryDir('ios', plan.cacheKey), 'Fixture.app');
+    expect(cached).toContain(root);
+    mkdirSync(cached, { recursive: true });
+    writeFileSync(join(cached, 'Fixture'), 'fixture');
+    expect(await plans()).toMatchObject({ cacheHit: 'local' });
+  } finally {
+    resetExecutor();
+  }
 });
 
 test('any other native build refuses before it starts', async () => {
@@ -232,7 +262,6 @@ test('any other native build refuses before it starts', async () => {
 
 test('work that keeps nothing in the directory goes on without it', async () => {
   writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
-  await checkStorage();
   const run = async (env: NodeJS.ProcessEnv) => env;
   const cargo = { CARGO_HOME: join(home, 'cargo') };
   const bucket = { ...cargo, SCCACHE_BUCKET: 'cache' };

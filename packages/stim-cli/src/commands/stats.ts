@@ -10,7 +10,6 @@ import { formatLongDuration } from '../command-output.ts';
 import {
   archivedUsage,
   buildWindow,
-  checkStorage,
   emptyBuildDaily,
   localDay,
   localDayBefore,
@@ -47,7 +46,6 @@ const statsOp: Op = defineOp({
       else for (const line of windowLines(window)) console.log(line);
       return;
     }
-    await checkStorage();
     const rustCache = sccacheDescriptor();
     const sccache = rustCache ? (await sizeCaches([rustCache]))[0] : undefined;
     const agentDevice = await getAgentDeviceUsage();

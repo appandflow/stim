@@ -80,13 +80,8 @@ export function temporaryRoot(near: string, context?: StimContext): string {
   for (const candidate of candidates) {
     try {
       const path = realpathSync(candidate);
-      if (
-        statSync(path).dev !== device ||
-        insideReference(path) ||
-        (cache !== null && inside(cache, path)) ||
-        !outsideWorkingTree(path)
-      )
-        continue;
+      if (cache !== null && inside(cache, path)) continue;
+      if (statSync(path).dev !== device || insideReference(path) || !outsideWorkingTree(path)) continue;
       accessSync(path, constants.W_OK);
       return path;
     } catch {}

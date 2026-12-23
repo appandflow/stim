@@ -31,15 +31,27 @@ build output stay there too until each gets its own change.
 Unset, no path changes, and Stim starts no process and reads no directory for
 this setting.
 
-## A check that cannot block
+## A check with a time limit
 
 Only the end of a process ends an `open` that macOS holds, so a child process
-reads the directory, with a 10 s limit. An operation that uses the directory
-waits for one check first: a build or its plan, a new dev server, cache cleanup
-and an offloaded build or test on its host. No other operation waits, except
-that `stim status` gives the check 1 s beside its other reads. stimd and the
-server check at start and every 30 s. A pass holds until a newer check fails, so
-a read can still block in that window.
+reads the directory, with a 10 s limit. The first use of the directory in a
+thread runs that check and blocks the thread for it: one start of a child
+process on a healthy disk, the whole limit on a dead one. A process that embeds
+Stim and calls its API is blocked for that one check too. Code that does not
+need the directory starts no check.
+
+A thread that has to keep answering calls `watchStorage` before it reads
+anything else: stimd, the server, their status threads, and `stim status`, which
+gives the check 1 s beside its other reads. It checks then and every 30 s, and
+never blocks for a check. Native builds, offloaded jobs and a new dev server
+await a check as well, without blocking.
+
+The blocking check runs its child from a worker thread while the caller waits
+with `Atomics.wait`. `spawnSync` has a time limit too, but it waits until the
+child has ended, and a dead disk can keep a killed child from ending.
+
+A pass holds until a newer check fails, so a read can still block in that
+window.
 
 The folder holds a marker file that only `stim settings set storage.dir`
 creates. Without it an empty mount point would pass for the storage, and Stim
@@ -50,10 +62,10 @@ would fill the internal disk.
 `storageRoot()` is the only code that reads the setting to find a folder, and
 every default cache path comes from it. It gives out a path only when the last
 check of that directory passed, and otherwise throws `STIM_STORAGE_UNAVAILABLE`:
-while the first check is out, after a failed one, and when the setting is
-present but invalid. A caller that can do without the directory, such as
-cleanup, treats that error as "skip it". A guard at each read was the
-alternative; every new read could miss it. A test fails when other source reads
+after a failed one, when the setting is present but invalid, and, in a thread
+that called `watchStorage`, while the first check is out. A caller that can do without the directory, such as
+cleanup, treats that error as "skip it". A guard at each read, or a check that
+each caller must start first, was the alternative; every new read could miss it. A test fails when other source reads
 the setting.
 
 Paths that Stim saved earlier, such as a registration in `caches.json`, do not

@@ -164,13 +164,8 @@ export async function planSweep({
       }
   const mounted = listMountedVolumes();
   for (const cache of readManifest().caches) {
-    if (
-      !isAbsolute(cache.dir) ||
-      storageBlocked(cache.dir) ||
-      existsSync(cache.dir) ||
-      !isOnMountedVolume(cache.dir, mounted)
-    )
-      continue;
+    if (storageBlocked(cache.dir)) continue;
+    if (!isAbsolute(cache.dir) || existsSync(cache.dir) || !isOnMountedVolume(cache.dir, mounted)) continue;
     actions.push({
       kind: 'would-unregister-cache',
       target: cache.dir,

@@ -320,7 +320,7 @@ export function androidOp(): Op {
       },
     },
     run: async ({ options: opts }) => {
-      if (opts.plan) return checkStorage().then(() => planAndroid(opts));
+      if (opts.plan) return planAndroid(opts);
       const cwd = process.cwd();
       const lexicalStart = verifiedProjectPwd(cwd);
       const root = findProjectRoot(cwd, lexicalStart);

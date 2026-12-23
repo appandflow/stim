@@ -173,12 +173,10 @@ const leftoverOf = (category: 'compilation-cache' | 'metro-cache') =>
     .map((leftover) => canonicalPath(leftover.dir));
 
 function rootCache(dir: string): CacheDescriptor | null {
-  const build = ifStorage(buildCacheRoot);
-  const metro = ifStorage(metroCacheRoot);
   const name =
-    build !== null && canonicalPath(dir) === canonicalPath(build)
+    canonicalPath(dir) === ifStorage(() => canonicalPath(buildCacheRoot()))
       ? 'Build cache'
-      : [...(metro === null ? [] : [canonicalPath(metro)]), ...leftoverOf('metro-cache')].includes(canonicalPath(dir))
+      : [ifStorage(() => canonicalPath(metroCacheRoot())), ...leftoverOf('metro-cache')].includes(canonicalPath(dir))
         ? 'Metro transform caches'
         : null;
   return name ? { name, dir, prune: 'entries', entriesDepth: name === 'Build cache' ? 2 : 3, note: '' } : null;
@@ -232,11 +230,8 @@ export async function trimCache(
 async function emptyCache(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   const dir = action.dir ?? sharedCompilationCache();
   const discovered = await discoverCachesAsync();
-  const shared = ifStorage(sharedCompilationCache);
-  const compilation = [
-    ...(shared === null ? [] : [canonicalPath(shared)]),
-    ...leftoverOf('compilation-cache'),
-  ].includes(canonicalPath(dir));
+  const shared = ifStorage(() => canonicalPath(sharedCompilationCache()));
+  const compilation = [shared, ...leftoverOf('compilation-cache')].includes(canonicalPath(dir));
   if (compilation) {
     const blocked = cacheBlocked({ name: 'Swift compilation cache', dir, category: 'compilation-cache' }, discovered);
     if (blocked) return kept(blocked);
