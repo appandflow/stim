@@ -2360,6 +2360,37 @@ describe('APKSim placement', () => {
   });
 
   test.each([
+    ['before resume', false, /^Run `stim android` again\..*android\.runtime emulator --scope workspace/],
+    ['after resume', true, /^Set android\.runtime to emulator/],
+  ] as const)('a headless engine that keeps crashing %s names the next step', async (_, resumed, remedy) => {
+    const runtime = await import('../apksim/runtime.ts');
+    const preflight = vi.spyOn(runtime, 'apkSimPreflight').mockReturnValue(null);
+    const launch = vi.spyOn(runtime, 'launchApkSim').mockImplementation(({ retry }) =>
+      runtime.runApkSimStartup({
+        windowed: false,
+        retry,
+        start: async () => {
+          throw new Error('APKSim exited during launch.');
+        },
+        read: () => ({ resumed, exit: { code: 1, signal: null, engineSignal: 11 } }),
+        stop: async () => {
+          setImmediate(() => vi.advanceTimersByTime(500));
+          return false;
+        },
+      }),
+    );
+    onTestFinished(() => {
+      preflight.mockRestore();
+      launch.mockRestore();
+    });
+    const h = harness({ ensureDevice: never('AVD creation'), install: never('adb install') });
+    expect(await h.run()).toMatchObject({
+      ok: false,
+      error: { code: 'STIM_LAUNCH_FAILED', remedy: expect.stringMatching(remedy) },
+    });
+  });
+
+  test.each([
     ['android.remote', {}],
     ['--remote', { remoteDevice: 'mini' }],
     ['remote.build', {}],
