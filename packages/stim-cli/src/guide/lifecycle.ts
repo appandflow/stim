@@ -2643,7 +2643,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        automatic maintenance's daily sweep runs this rung at normal
     8. critical only: every device recording not
        being written, except those of workspaces pinned with maintenance.keep
-       or in use, and archived logs, recordings and agent actions
+       or in use, and archived logs, recordings and retained agent actions
     9. at high and critical, never in a STIM_HOME-scoped home and never in
        the in-process ladder a build command runs at disk.hardFloorGb: first
        Node versions, rustup toolchains and Android NDKs no known project uses

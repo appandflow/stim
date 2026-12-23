@@ -829,7 +829,13 @@ describe('logs command', () => {
           join(dir, 'events.ndjson'),
         );
       }
-      upsertProject(project, { platforms: { android: { owned: true, consolePort: 5582, avdName: device.name } } });
+      upsertProject(project, {
+        platforms: { android: { owned: true, consolePort: 5582, avdName: device.name } },
+        deviceSlots: {
+          second: { android: { owned: true, consolePort: 5584, avdName: 'second' } },
+          third: { android: { owned: true, consolePort: 5586, avdName: 'third' } },
+        },
+      });
       writeLog('metro.ndjson', [{ ts: 1, src: 'metro', level: 'info', msg: 'started' }]);
       await run({ source: ['agent'], json: true });
       expect(parsedMsgs(out)).toEqual(['Opened com.android.settings', 'Tapped @e2', 'Typed text']);
@@ -837,6 +843,15 @@ describe('logs command', () => {
       writeFileSync(file, JSON.stringify({ ...claim, createdAtMs: Date.parse('2026-12-23T04:00:00Z') }));
       await run({ source: ['agent'], json: true });
       expect(out).toEqual([]);
+      writeFileSync(file, JSON.stringify(claim));
+      for (const [name, id] of [
+        ['second', 'emulator-5584'],
+        ['third', 'emulator-5586'],
+      ] as const) {
+        writeFileSync(join(claims, `${name}.json`), JSON.stringify({ ...claim, device: { id, name } }));
+        await run({ source: ['agent'], json: true });
+        expect(out).toEqual([]);
+      }
     } finally {
       start.mockRestore();
       vi.unstubAllEnvs();

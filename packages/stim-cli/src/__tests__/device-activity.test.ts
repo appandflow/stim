@@ -301,6 +301,7 @@ describe('createActivityReader', () => {
     };
     const journal = readFileSync(join(import.meta.dirname, 'fixtures', 'agent-device-0.22.5', 'ios.ndjson'), 'utf8');
     write('sessions', session, '{}\n', NOW - 5 * 3_600_000);
+    write('session-journals', 'previous', journal, NOW - 5 * 3_600_000);
     write('session-journals', 'another', journal.replaceAll(session, 'another'), NOW);
     const due = () =>
       idleShutdownDueMs(read({ 100: OWNER_START }), { idleMs: 120_000, now: NOW, buildInProgress: false });
@@ -315,8 +316,13 @@ describe('createActivityReader', () => {
     ps = '';
     write('session-journals', 'current', journal, NOW);
     expect(due()).toBeNull();
-    write('session-journals', 'current', '{', NOW);
-    expect(driversKeepDevice(read({ 100: OWNER_START }))).toBe(true);
+    write('sessions', session, '{}\n', NOW - 180_000);
+    for (const partialOrMalformed of ['{', '{\n']) {
+      write('session-journals', 'current', partialOrMalformed, NOW);
+      const activity = read({ 100: OWNER_START });
+      expect(activity.recent?.['agent-action']).toBeUndefined();
+      expect(driversKeepDevice(activity)).toBe(true);
+    }
   });
 
   test('an APKSim claim can idle after the last per-instance journal event', () => {

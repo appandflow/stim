@@ -101,12 +101,13 @@ old. Maintenance measures an old shared cache folder under its category and
 trims or empties it like the cache. Every reader of workspace agent-device
 state reads both names: device activity, the agent-action reader and its
 follower, agent-device usage, the idle stop's session times, owned-session
-close, the daemon stop and archive of workspace removal (which merges both
-`sessions` folders into the archive's `agent-device/sessions`, numbering a
-session name found in both instead of overwriting it; a link at either state
-folder or either `sessions` folder refuses the archive before anything moves
-through it, and nothing is read while `archive.agentActions.maxAgeDays` is 0),
-and gc's leftover check. `stim agent-device` reads only the directory it hands
+close, daemon stop, workspace removal and gc's leftover check. Workspace
+removal merges remaining `sessions` and `session-journals` entries from both
+state directories into the archive's `agent-device/sessions`, numbering
+collisions. A symlink at a state or history directory blocks the archive
+before anything moves through it. With `archive.agentActions.maxAgeDays`
+set to 0, removal skips reading both history folders.
+`stim agent-device` reads only the directory it hands
 agent-device for that run.
 
 ## Rolling back past this layout
