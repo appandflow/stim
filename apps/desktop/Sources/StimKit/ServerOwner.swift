@@ -69,6 +69,11 @@ public struct OwnedDevice: Hashable, Identifiable, Sendable {
 
   public var id: String { owner.scoped(ref.id) }
 
+  public var streamID: String {
+    guard let pid = ref.apkSimPid else { return id }
+    return "\(id):\(pid)"
+  }
+
   /// The UDID of a simulator on this Mac, for CoreSimulator; nil for any device a paired server reports.
   public var localSimulatorUDID: String? { owner.isLocal ? ref.localSimulatorUDID : nil }
 
@@ -91,7 +96,7 @@ extension OwnedDevice {
     case .android(_, let avd):
       return ref.hostedMachine != nil
         ? ref.state != "stopped"
-        : ref.isRunning && (avd.owned || avd.physical) && (localEmulatorSerial != nil || !owner.isLocal)
+        : ref.isRunning && (avd.owned || avd.physical) && (ref.isApkSim || localEmulatorSerial != nil || !owner.isLocal)
     case .web(let browser):
       return owner.isLocal && browser.running && browser.cdpEndpoint != nil && browser.targetId != nil
     case .macos: return ref.hostedMachine != nil && ref.state != "stopped"
@@ -111,7 +116,7 @@ extension OwnedDevice {
   /// only when the server that streams the device lets this Mac control it.
   public func offersControl(link: ServerLink, now: Date) -> Bool {
     guard isInteractive else { return false }
-    if owner.isLocal, !ref.isPhysical, ref.hostedMachine == nil { return true }
+    if owner.isLocal, !ref.isPhysical, !ref.isApkSim, ref.hostedMachine == nil { return true }
     return screen(link: link, now: now, server: "").canControl
   }
 }

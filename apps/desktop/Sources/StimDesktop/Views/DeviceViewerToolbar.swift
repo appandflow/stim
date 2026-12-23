@@ -153,7 +153,7 @@ struct DeviceViewerToolbar: View {
   private var source: String {
     switch device {
     case .ios(_, let d): return d.physical ? "iOS device" : "iOS Simulator"
-    case .android(_, let d): return d.physical ? "Android device" : "Android Emulator"
+    case .android(_, let d): return device.isApkSim ? "APKSim" : d.physical ? "Android device" : "Android Emulator"
     case .remote(let d): return remoteDeviceDisplayName(d.backend)
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"

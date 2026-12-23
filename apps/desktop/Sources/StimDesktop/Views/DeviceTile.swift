@@ -105,7 +105,7 @@ struct DeviceTile: View {
     }
     .onAppear { isOnscreen = true }
     .onDisappear { isOnscreen = false }
-    .onChange(of: device.id) { _, _ in
+    .onChange(of: owned.streamID) { _, _ in
       frameSizes = [:]
     }
   }
@@ -695,8 +695,8 @@ struct DeviceTile: View {
         Image(systemName: "power").foregroundStyle(Palette.secondary).accessibilityHidden(true)
       }
       Text(
-        device.platform == "windows" || device.platform == "linux"
-          ? "\(platformName(device.platform)) app: \(device.state)"
+        device.isApkSim || device.platform == "windows" || device.platform == "linux"
+          ? "\(device.isApkSim ? "APKSim" : platformName(device.platform)) app: \(device.state)"
           : viewer
             ? (device.platform == "web"
               ? "Closed. Run stim web to open the page again."
@@ -716,7 +716,7 @@ struct DeviceTile: View {
       if let run {
         DeviceRunButton(
           device: device, workspace: run.cwd,
-          title: viewer || device.desktopBuild != nil ? "Run" : device.platform == "web" ? "Open" : "Boot",
+          title: viewer || device.isApkSim || device.desktopBuild != nil ? "Run" : device.platform == "web" ? "Open" : "Boot",
           present: !viewer && device.platform == "web")
       }
     }
@@ -1258,7 +1258,7 @@ struct DeviceTile: View {
           onPixelSizeChange: { pixelSizes[1] = $0 }, onControlLost: onControlLost, quality: streamQuality,
           clipboard: serverClipboard
         )
-        .id(owned.id)
+        .id(owned.streamID)
         .frame(width: screenWidth(1))
         .padding(screenPadding)
       } else {

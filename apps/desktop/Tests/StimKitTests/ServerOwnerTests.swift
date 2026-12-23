@@ -12,6 +12,42 @@ struct ServerOwnerTests {
     return try JSONDecoder().decode(Workspace.self, from: Data(json.utf8))
   }
 
+  @Test func apkSimKeepsItsViewerButReplacesItsStreamOnRestart() throws {
+    let url = try #require(Bundle.module.url(forResource: "Fixtures/apksim-status.json", withExtension: nil))
+    let payload = try JSONDecoder().decode(StatusPayload.self, from: Data(contentsOf: url))
+    var workspace = try #require(payload.environments.first)
+    func device() throws -> OwnedDevice {
+      try #require(OwnedWorkspace(owner: .local, workspace: workspace).devices.first)
+    }
+    let running = try device()
+    let control = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
+    let readOnly = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read"])
+    #expect(running.ref.label == "APKSim")
+    #expect(running.localEmulatorSerial == nil)
+    #expect(running.isInteractive)
+    #expect(running.offersControl(link: control, now: Date()))
+    #expect(!running.offersControl(link: readOnly, now: Date()))
+    #expect(!running.offersControl(link: .connecting, now: Date()))
+
+    for state in ["crashed", "stopped"] {
+      workspace.apksim?.state = state
+      workspace.apksim?.enginePid = nil
+      let down = try device()
+      #expect(down.id == running.id)
+      #expect(down.ref.state == state)
+      #expect(!down.isInteractive)
+      #expect(runCommand(for: down.ref, cwd: workspace.path) != nil)
+    }
+    workspace.apksim?.state = "running"
+    workspace.apksim?.enginePid = 12346
+    let restarted = try device()
+    #expect(restarted.id == running.id)
+    #expect(restarted.streamID != running.streamID)
+    #expect(restarted.offersControl(link: control, now: Date()))
+    workspace.apksim?.selected = false
+    #expect(workspace.devices.isEmpty)
+  }
+
   @Test func aPairedServersSimulatorNeverResolvesToOneOnThisMac() throws {
     let reported = try workspace(path: "/Users/me/app", udid: "1A2B")
     let local = OwnedWorkspace(owner: .local, workspace: reported)

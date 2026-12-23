@@ -212,8 +212,7 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
 
   enum CodingKeys: String, CodingKey {
     case path, workspaceId, platforms, devServer, live, hidden, phase, phaseSince, warmStep, memoryMb, memorySource, warnings,
-      issues, ios,
-      android,
+      issues, ios, apksim, android,
       web, metro
     case pathMissing, macos, windows, linux, supervisor, logs, slots, remoteDevices, physicalDevices, build
     case lastBuilds, builds, tests, services, checkout, worktree, recording

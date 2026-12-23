@@ -1,0 +1,16 @@
+{
+  "environments": [
+    {
+      "path": "/proj/apksim",
+      "live": true,
+      "warnings": [],
+      "apksim": {
+        "selected": true,
+        "enginePid": 12345,
+        "serial": "apksim:stim-012345abcdef",
+        "appId": "dev.fixture",
+        "state": "running"
+      }
+    }
+  ]
+}
