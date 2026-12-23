@@ -164,6 +164,7 @@ test('a receiving app holds the engine switch only until the hosted simulator st
     ...createNetThread(...args),
     running: () => ({ shareOnly: false, loopbackOnly: true, port: null }),
   }));
+  vi.spyOn(markRefresh, 'refreshKnownMarks').mockResolvedValue(true);
 
   const id = '11111111-1111-1111-1111-111111111111';
   const appAttempt = 'upload';
