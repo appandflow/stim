@@ -240,6 +240,13 @@ export async function launchApkSim({
   );
 }
 
+export class ApkSimJnaError extends Error {
+  constructor() {
+    super('Apps using JNA, including apps with UniFFI Kotlin bindings, cannot run on APKSim.');
+  }
+  readonly remedy = 'Run `stim settings set android.runtime emulator --scope workspace`, then retry `stim android`.';
+}
+
 export class ApkSimStartupCrash extends Error {
   readonly windowed: boolean;
   constructor(windowed: boolean, exit: NonNullable<ApkSimRecord['exit']>) {
@@ -283,6 +290,7 @@ export async function runApkSimStartup({
         throw error;
       }
       if (signal?.aborted || death.code === 0) throw error;
+      if (death.missingJna) throw new ApkSimJnaError();
       if (current.resumed || attempt >= 2 || death.engineSignal !== 11 || death.code !== 1 || death.signal)
         throw new ApkSimStartupCrash(windowed, death);
       await stop();

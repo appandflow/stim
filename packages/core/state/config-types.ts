@@ -49,7 +49,7 @@ export interface ApkSimRecord {
   engine?: { pid: number; processToken: string };
   resumed?: boolean;
   supervisor?: { pid: number; processToken: string };
-  exit?: { code: number | null; signal: string | null; engineSignal?: number };
+  exit?: { code: number | null; signal: string | null; engineSignal?: number; missingJna?: true };
 }
 
 export interface ProjectRecord {

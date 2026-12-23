@@ -2916,14 +2916,14 @@ EXPERIMENTAL ANDROID APKSIM
     stim logs --source device
     stim stop
 
-  API 37, arm64, default slot, one app, no Play Services. Local only.
-  auto uses this Mac for android.remote and remote.build. Windowed
-  mode crashes more. For headless 720x1600
-  at 280 dpi set androidEmulatorApp=stim-desktop. Desktop, paired phones
-  and stim share android support one finger, Back, text, keys and rotation.
-  No Home, Recents, Power, clipboard or multitouch. Stim retries pre-resume
-  SIGSEGV twice after 500 ms. Stop and idle shutdown keep app data.
-  Removal, gc and package ID changes clear it.
+  API 37, arm64, default slot, one app. No Play Services or JNA (UniFFI).
+  Local only. auto uses this Mac for android.remote and remote.build.
+  Windowed mode crashes more. For headless 720x1600 at 280 dpi set
+  androidEmulatorApp=stim-desktop. Desktop, paired phones and stim share
+  android support one finger, Back, text, keys and rotation. No Home,
+  Recents, Power, clipboard or multitouch. Stim retries pre-resume SIGSEGV
+  twice. Stop and idle shutdown keep app data. Removal, gc and package ID
+  changes clear it.
 
   stim reload android uses Metro and may crash APKSim after ~40s.
   After crashes or idle stops: stim revive. For controls see stim guide

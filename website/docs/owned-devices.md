@@ -99,7 +99,11 @@ It has no permission changes, push, network toggle, clipboard, second app,
 Home, Recents, Power or free multitouch.
 
 This preview supports API 37 and one process per app. It lacks Google Play
-Services and physical device support. APKSim builds and runs locally.
+Services and physical device support. Apps that use JNA, including those with
+UniFFI Kotlin bindings, cannot run on APKSim. Switch this workspace to the
+emulator with `stim settings set android.runtime emulator --scope workspace`.
+
+APKSim builds and runs locally.
 With `android.remote` or `remote.build` set to `auto`, Stim uses this Mac.
 Stim refuses explicit remote targets, including named machines.
 The undocumented control protocol can change with
