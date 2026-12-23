@@ -553,6 +553,34 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     40_000,
   );
 
+  // The skill list is the init event of Claude Code 2.1.354, whose own skills must not invalidate a trial.
+  test.each([
+    { skills: ['stim', 'doctor', 'plugin-authoring'], invalid: [] },
+    { skills: ['stim', 'plugin-authoring', 'deploy'], invalid: ['unexpected skills in the agent: deploy'] },
+  ])(
+    'a Claude trial that reports the skills $skills has the problems $invalid',
+    async ({ skills, invalid }) => {
+      const init = JSON.stringify({ type: 'system', subtype: 'init', skills, mcp_servers: [], plugins: [] });
+      const bin = fakeAgent(`
+stim guide agent > /dev/null
+echo '${init}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","usage":{}}'
+`);
+      const outcome = await runEvals({
+        cases: [firstLaunch],
+        drivers: [claudeDriver],
+        arms: [withSkill],
+        trials: 1,
+        maxRuns: 1,
+        ...options({ bin }),
+        onProgress: () => undefined,
+        onTrial: () => undefined,
+      });
+      expect(outcome.cells[0]?.trials.map((trial) => trial.invalid)).toEqual([invalid]);
+    },
+    30_000,
+  );
+
   test('a grader that throws is contained in its trial and the run continues', async () => {
     const bin = fakeAgent(
       `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","usage":{}}'`,
