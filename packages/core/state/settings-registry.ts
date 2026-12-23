@@ -1490,6 +1490,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
       "Days since its last build or cached artifact fetch after which stim-server removes a repository area under server.workerRoot, keeping each client's most recently used one; 0 turns this age removal off. Areas are still removed, least recently used first, while the volume nears its free disk floor",
   },
   {
+    key: 'storage.dir',
+    type: ABSOLUTE_PATH,
+    scopes: MACHINE,
+    gate: true,
+    description:
+      'Existing directory, usually on another disk, where Stim keeps the build cache, Metro cache and compilation caches in a stim-storage folder; unset keeps them in the Stim home. caches.buildCache and caches.metroCache take precedence for their folder',
+  },
+  {
     key: 'caches.buildCache',
     type: ABSOLUTE_PATH,
     scopes: MACHINE,

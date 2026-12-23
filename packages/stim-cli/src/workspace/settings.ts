@@ -140,6 +140,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   server: 'worker',
   services: 'project',
   share: 'machine',
+  storage: 'storage-dir',
   test: 'project',
   updateCheck: 'project',
   web: 'project',

@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { storeArtifactAsync, type StimContext } from '@stim-cli/core';
+import { requireStorage } from '@stim-cli/core/state';
 import type { LocalBuildCache } from '@stim-cli/cache';
 import { cacheRoot, cachedBuild, entryDir, resolveBuild, trustedEntry, writeOrigin } from '../cache/build-cache.ts';
 import { register } from '../cache/cache-manifest.ts';
@@ -121,6 +122,7 @@ export function nativeAndroidCache(
   return {
     resolve: ({ key }) => resolveBuild('android', key),
     async store({ key, sourcePath, overwrite, signal, origin }) {
+      await requireStorage(cacheRoot());
       const expectedPackage = androidPackage();
       const actual =
         expectedPackage === null

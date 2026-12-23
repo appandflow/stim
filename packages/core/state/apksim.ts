@@ -9,6 +9,8 @@ import { inspectProcessIdentity } from '../process-identity.ts';
 export const apkSimDirectory = (name: string): string => join(homedir(), '.apksim', 'run', name);
 export const apkSimSocket = (name: string): string => join(apkSimDirectory(name), 'control.sock');
 
+export const apkSimClosedByBack = 'Back closed the app because APKSim has no home screen.';
+
 export function apkSimHomeProblem(requireRun = false): string | null {
   const home = homedir();
   const problem = 'APKSim requires accessible directories without symlinks for HOME, ~/.apksim and ~/.apksim/run.';
@@ -77,6 +79,8 @@ export async function verifiedApkSimSocket(
   verifiedInode?: number,
 ): Promise<{ path: string; inode: number }> {
   assertOwnedApkSim(instance);
+  if (instance.exit?.closedByBack)
+    throw Object.assign(new Error(apkSimClosedByBack), { remedy: 'Run `stim revive`, then retry.' });
   const path = apkSimSocket(instance.name);
   const socket = lstatSync(path, { throwIfNoEntry: false });
   if (socket?.isSocket() && instance.engine && apkSimState(instance) === 'running') {

@@ -30,12 +30,14 @@ import {
   workspaceAgentDeviceDir,
   workspaceAgentDeviceWebDir,
   workspaceLogsDir,
+  type ApkSimRecord,
 } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { publishPresence } from '../daemon/client.ts';
 import { resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
 import { ownedApkSimSocket } from '../apksim/control.ts';
+import { apkSimClosedByBack } from '../apksim/state.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
 import { deviceSlotKey } from '../devices/device-slots.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
@@ -136,6 +138,7 @@ const MIN_VERSION = [0, 21, 30] as const;
 /** agent-device 0.21.47 is the first release whose web backend Stim verified attaching through AGENT_BROWSER_CDP. */
 const WEB_MIN_VERSION = [0, 21, 47] as const;
 const RECORD_WAIT_MS = 300;
+const BACK_EXIT_WAIT_MS = 300;
 const PUBLISH_TIMEOUT_MS = 1500;
 const MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 /** The terminal already sends SIGINT to agent-device, in the same foreground process group; Stim only outlives it. */
@@ -409,7 +412,7 @@ async function checkApkSimAttach(
       code: 'STIM_NO_DEVICE',
       message: 'This agent-device build cannot attach to APKSim.',
       remedy:
-        'Set STIM_AGENT_DEVICE_BIN to a build with APKSim attach support or use stim device. If stopped, run stim android.',
+        'Update agent-device to 0.22.11 or later, or use stim device. If STIM_AGENT_DEVICE_BIN is set, update the copy it names or unset it. If stopped, run stim android.',
     };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, key);
@@ -543,15 +546,17 @@ async function runAgentDevice(argv: string[]): Promise<void> {
     }
   }
   if (apkSim && !(await launchedAppRunning(root, plan.device, apkSim.appId))) {
+    const closedByBack = getProject(root)?.apksim?.exit?.closedByBack;
     return refuse(
       {
         code: 'STIM_NO_DEVICE',
-        message: 'Cannot verify the running Stim-owned APKSim app.',
-        remedy: 'Run stim android, then retry.',
+        message: closedByBack ? apkSimClosedByBack : 'Cannot verify the running Stim-owned APKSim app.',
+        remedy: closedByBack ? 'Run `stim revive`, then retry.' : 'Run stim android, then retry.',
       },
       json,
     );
   }
+  const supervisor = apkSim && plan.command === 'back' ? getProject(root)?.apksim?.supervisor : undefined;
 
   const built = localAgentDeviceArgs(plan, defaultSessionName(root, plan.device), remoteProfilePath(root));
   if ('refusal' in built) return refuse(built.refusal, json);
@@ -603,6 +608,22 @@ async function runAgentDevice(argv: string[]): Promise<void> {
         ? { AGENT_DEVICE_MACOS_APP_BACKEND: 'native' }
         : undefined,
   );
+  if (supervisor && (await backClosedApkSim(root, supervisor)))
+    console.error(phaseLine('agent-device', `${apkSimClosedByBack} Run \`stim revive\` to open it again.`));
+}
+
+async function backClosedApkSim(
+  root: string,
+  { pid, processToken }: NonNullable<ApkSimRecord['supervisor']>,
+): Promise<boolean> {
+  const deadline = Date.now() + BACK_EXIT_WAIT_MS;
+  for (;;) {
+    const current = getProject(root)?.apksim;
+    if (current?.supervisor?.pid !== pid || current.supervisor.processToken !== processToken) return false;
+    if (current.exit) return !!current.exit.closedByBack;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+  }
 }
 
 function webVersionRefusal(found: string | null): AgentDeviceRefusal {

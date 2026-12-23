@@ -1,7 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { OFFLOAD_JOB_METHODS, type OffloadJobKind, type ProtocolError } from '@stim-cli/core/protocol';
-import { isJsonObject } from '@stim-cli/core/state';
+import { checkStorage, isJsonObject } from '@stim-cli/core/state';
 import { appendAudit, type BuildLimits } from '@stim-cli/server/build';
 import { BuildHost } from './host.ts';
 import type { CancelReason } from './job-record.ts';
@@ -90,6 +90,9 @@ export async function serveOffloadJob(
         })
       : null;
   const answer = async (method: string, params: unknown): Promise<Answer> => {
+    const problem = method === 'build.start' || method === 'test.start' ? await checkStorage({ fresh: true }) : null;
+    if (problem)
+      return { error: { code: 'build-refused', message: `This machine cannot start it. ${problem.message}` } };
     if (tests) {
       if (method === 'build.sync') return session.sync(params);
       if (method === 'test.offer') return tests.offer(params);

@@ -69,6 +69,7 @@ import {
   type GcMarkHealth,
   type PressureLevel,
   type BuildEndMarker,
+  watchStorage,
 } from '@stim-cli/core/state';
 import { startBuildEndTimer } from './build-end-timer.ts';
 import {
@@ -985,6 +986,7 @@ async function runStimdInner(
   };
   toolchainErrors.forEach((message) => log('warn', 'toolchain_discovery_failed', message));
   setReportChildLog(log);
+  watchStorage();
   const path = stimdSocket();
   const bootAt = Date.now();
   const leftover = readClaimSet(stimdClaimRoot()).dead;
@@ -3000,7 +3002,7 @@ function workspaceEngineDirs(config: Config | null): string[] {
  */
 function hostedNativeWork(session: HostedDeviceSession): boolean {
   if (session.state === 'preparing') return true;
-  if (!session.appAttempt) return false;
+  if (session.state === 'stopped' || !session.appAttempt) return false;
   try {
     return ['receiving', 'installing'].includes(readHostedAppMetadata(session.id, session.appAttempt).state);
   } catch {

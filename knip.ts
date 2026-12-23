@@ -61,6 +61,7 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
       // https://github.com/webpro-nl/knip/pull/2218: strict mode rejects published optional peer types.
       ignoreDependencies: production ? ['stim'] : [],
     },
+    'packages/core': { ignoreBinaries: ['mkfifo'] },
     'packages/server': {
       entry: ['tsdown-assets.ts!'],
       ignore: ['share-viewer/**'],

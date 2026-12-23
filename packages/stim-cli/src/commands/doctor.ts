@@ -49,7 +49,7 @@ import {
 } from '../workspace/settings.ts';
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { readMachineSettings, type MachineSettings } from '../diagnostics/doctor-config.ts';
-import { checkWorktreeStorageLayout } from '../diagnostics/doctor-storage.ts';
+import { checkWorktreeStorageLayout, storageDirectoryFindings } from '../diagnostics/doctor-storage.ts';
 import {
   iosRuntimeMatches,
   listAllIosSimsAsync,
@@ -777,6 +777,7 @@ async function assembleDoctorReport(
   const shadowed = shadowedStimFinding(stim);
   if (shadowed) findings.push(shadowed);
 
+  findings.push(...(await storageDirectoryFindings()));
   const pressure = await inspectPressure(env);
   findings.push(...pressure.findings);
   const watchmanMemory = withoutUnhandledRejection(inspectWatchmanMemory(env, operation));

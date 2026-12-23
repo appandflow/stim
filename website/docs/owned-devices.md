@@ -55,30 +55,29 @@ stim settings unset android.runtime --scope workspace`}
 Each workspace has one instance in the default slot. It counts against
 `concurrency.maxDevices`. Stop keeps app data. Removing the workspace
 reclaims the sandbox. Running `stim android` again replaces the app. Stim
-captures stdout, stderr and the exit code. No released agent-device supports
-attaching to an instance Stim launched. Use `stim logs` and `stim device`
-or select a local build of [agent-device #5857](https://github.com/callstack/agent-device/pull/5857).
+captures stdout, stderr and the exit code.
+
+agent-device 0.22.11 or later attaches to the instance Stim launched. With an
+older version, use `stim logs` and `stim device`.
 
 ```sh
-export STIM_AGENT_DEVICE_BIN=/path/to/agent-device/bin/agent-device.mjs
 stim agent-device open com.example.app --platform android
 stim agent-device snapshot --platform android
 stim agent-device close --platform android
 ```
 
-Replace `com.example.app` with the Android application ID. Set the variable
-in the shell driving APKSim. Keep the shared agent-device installation
-available for cleanup by Desktop and idle shutdown. Close leaves the app
+Replace `com.example.app` with the Android application ID. Close leaves the app
 running. Use `stim android` for installation and development links,
 `stim reload android` for updates and `stim revive` after a stop. Repeat
 the open command if the session needs to attach again.
 
 The preview engine crashes more often on startup with a window than
 headless. Use `stim settings set androidEmulatorApp stim-desktop` for
-headless launches. Stim retries only a SIGSEGV before the activity
-resumes, at most four times headless and twice with a window. Each retry
+headless launches. Until launch verification finishes, Stim retries SIGSEGV
+before an activity resumes, including a second launch by the development
+client. The total limit is four retries headless or two with a window. Each retry
 preserves app data and starts 500 ms after the engine exits. Stim logs each
-retry. If every headless retry crashes, run the same command again before
+retry. If every retry crashes, run the same command again before
 switching to the emulator.
 
 Idle cleanup stops the instance and keeps its app data. Run `stim revive`
@@ -98,7 +97,8 @@ Use `stim device screenshot` for a PNG, then `click` and `scroll` at its
 pixel coordinates. Focus an editor before `type`. Use `key` for keys such as
 `backspace`. APKSim accepts location updates and grants every permission.
 It has no permission changes, push, network toggle, clipboard, second app,
-Home, Recents, Power or free multitouch.
+Home, Recents, Power or free multitouch. With no home screen to return to,
+Back at the root screen closes the app. Run `stim revive` to open it again.
 
 This preview supports API 37 and one process per app. It lacks Google Play
 Services and physical device support. Apps that use JNA, including those with

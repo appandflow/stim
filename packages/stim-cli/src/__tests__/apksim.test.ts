@@ -199,6 +199,26 @@ test.each([
   expect(events).toEqual(attempts === 3 ? ['start', 'stop', 'retry', 'start', 'stop', 'retry', 'start'] : ['start']);
 });
 
+test('a crash before resume and a crash in verification consume the same windowed retry budget', async () => {
+  const retry = vi.fn<(attempt: number, limit: number) => void>();
+  const start = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('am failed')).mockResolvedValue(undefined);
+  const run = runApkSimStartup({
+    windowed: true,
+    start,
+    verify: async (checkCrash) => checkCrash(),
+    read: () => ({ resumed: false, exit: { code: 1, signal: null, engineSignal: 11 } }),
+    stop: async () => false,
+    retry,
+  }).catch((error: Error) => error);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await run).toMatchObject({ relaunchesExhausted: true });
+  expect(retry.mock.calls).toEqual([
+    [1, 2],
+    [2, 2],
+  ]);
+  expect(start).toHaveBeenCalledTimes(3);
+});
+
 test('cancellation never relaunches APKSim', async () => {
   const controller = new AbortController();
   const retry = vi.fn<(attempt: number) => void>();

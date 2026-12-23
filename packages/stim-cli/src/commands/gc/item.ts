@@ -1,5 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
-import { isJsonObject } from '@stim-cli/core/state';
+import { checkStorage, isJsonObject, storageBlocked } from '@stim-cli/core/state';
 import { discoverCaches, sizeCaches } from '../../cache/caches.ts';
 import { canonicalPath } from './paths.ts';
 import { emptyCaches, planCacheEmptying } from './caches.ts';
@@ -99,7 +99,8 @@ export async function deleteGcItem(
   let failures = 0;
   switch (item.kind) {
     case 'cache': {
-      const dir = canonicalPath(item.dir);
+      const problem = await checkStorage();
+      const dir = storageBlocked(item.dir) ? '' : canonicalPath(item.dir);
       const caches = discoverCaches(env, operation?.cwd).filter(
         (cache) => !isInsideWorkspaces(cache.dir) && canonicalPath(cache.dir) === dir,
       );
@@ -107,7 +108,7 @@ export async function deleteGcItem(
         return {
           results: [],
           failures: 0,
-          refusal: {
+          refusal: (!dir && problem) || {
             code: 'STIM_BAD_ARG',
             message: `${item.dir} is not a shared cache Stim registered.`,
             remedy: 'Choose a cache from the storage report.',

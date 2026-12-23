@@ -297,7 +297,8 @@ export async function planCriticalDependencies(
   const qualifies = (path: string) => onShort(path) && (admissiblePrivateBytes(path) ?? 0) > minBytes;
   const saved = normalDependencySelection(operation, between, dormantMs, {
     safeOnly: true,
-    ...(refresh ? { refreshable: qualifies } : {}),
+    refresh,
+    qualifies,
   });
   if (!refresh && (!hasDirectoryEntries(join(gcLogDir(), 'marks')) || !hasDirectoryEntries(diskUsageCacheDir())))
     return { take: [], problem: saved.problem };

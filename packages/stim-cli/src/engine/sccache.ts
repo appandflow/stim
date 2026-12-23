@@ -107,7 +107,7 @@ export async function withSccache<T>(
   {
     context,
     signal = context?.signal,
-    cacheDir = sharedSccache(),
+    cacheDir: override,
   }: { context?: StimContext; signal?: AbortSignal; cacheDir?: string } = {},
 ): Promise<T> {
   const cargoIncremental = cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL');
@@ -132,6 +132,7 @@ export async function withSccache<T>(
   const defaultStorage = !customStorageConfigured(effectiveEnv);
   const defaultServer =
     defaultStorage && effectiveEnv.SCCACHE_SERVER_PORT === undefined && effectiveEnv.SCCACHE_SERVER_UDS === undefined;
+  const cacheDir = defaultStorage ? (override ?? sharedSccache()) : '';
   let claim: ClaimHandle | undefined;
   try {
     if (defaultStorage) {

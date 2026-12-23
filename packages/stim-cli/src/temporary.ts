@@ -1,3 +1,4 @@
+import { ifStorage } from '@stim-cli/core/state';
 import {
   accessSync,
   chmodSync,
@@ -66,7 +67,7 @@ export function temporaryRoot(near: string, context?: StimContext): string {
   }
 
   const { existing } = reference;
-  const cache = existingPath(buildCacheRoot(context?.home, context?.env)).resolved;
+  const cache = ifStorage(() => existingPath(buildCacheRoot(context?.home, context?.env)).resolved);
   const device = statSync(existing).dev;
   const candidates = [tmpdir()];
   let current = existing === reference.resolved || !statSync(existing).isDirectory() ? dirname(existing) : existing;
@@ -79,8 +80,8 @@ export function temporaryRoot(near: string, context?: StimContext): string {
   for (const candidate of candidates) {
     try {
       const path = realpathSync(candidate);
-      if (statSync(path).dev !== device || insideReference(path) || inside(cache, path) || !outsideWorkingTree(path))
-        continue;
+      if (cache !== null && inside(cache, path)) continue;
+      if (statSync(path).dev !== device || insideReference(path) || !outsideWorkingTree(path)) continue;
       accessSync(path, constants.W_OK);
       return path;
     } catch {}

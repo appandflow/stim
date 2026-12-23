@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { configDir, NOINDEX_SUFFIX, noindexDir, workspaceStateDir as workspaceDir } from '../index.ts';
+import { basename, join } from 'node:path';
+import { configDir, NOINDEX_SUFFIX, noindexDir, storedCache, workspaceStateDir as workspaceDir } from '../index.ts';
+import { storageRoot } from './storage.ts';
 
 export function getConfigPath(): string {
   return join(configDir(), 'config.json');
@@ -127,21 +128,21 @@ export function emulatorLogFile(projectRoot: string): string {
   return join(workspaceLogsDir(projectRoot), 'emulator.log');
 }
 
-/** The `*.noindex` paths of the shared compilation cache and the shared ccache, whichever name each folder has now. */
+/** The Stim home's `*.noindex` paths of the shared compilation cache and ccache, whichever name each folder has now. */
 export function sharedNoindexCaches(): [compilationCache: string, ccache: string] {
   return [join(configDir(), `compilation-cache${NOINDEX_SUFFIX}`), join(configDir(), `ccache${NOINDEX_SUFFIX}`)];
 }
 
 export function sharedCompilationCache(): string {
-  return noindexDir(sharedNoindexCaches()[0]);
+  return storedCache(basename(sharedNoindexCaches()[0]));
 }
 
 export function sharedCcache(): string {
-  return noindexDir(sharedNoindexCaches()[1]);
+  return storedCache(basename(sharedNoindexCaches()[1]));
 }
 
 export function sharedSccache(): string {
-  return join(configDir(), 'cache', `sccache${NOINDEX_SUFFIX}`);
+  return join(storageRoot() ?? configDir(), 'cache', `sccache${NOINDEX_SUFFIX}`);
 }
 
 export function sharedGradle(): string {

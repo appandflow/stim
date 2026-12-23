@@ -2,6 +2,7 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join, resolve } from 'path';
 import { cacheDirRefusal, readCacheManifest, updateCacheManifest } from '@stim-cli/core';
+import { storageBlocked } from '@stim-cli/core/state';
 import { getConfigDir } from '../workspace/config.ts';
 
 export interface CacheEntry {
@@ -82,7 +83,7 @@ export function registeredCaches(path: string = manifestPath()): {
   layout: string | undefined;
 }[] {
   return readManifest(path)
-    .caches.filter((c) => !cacheDirRefusal(c.dir) && existsSync(c.dir))
+    .caches.filter((c) => !storageBlocked(c.dir) && !cacheDirRefusal(c.dir) && existsSync(c.dir))
     .map((c) => ({
       name: c.name,
       dir: c.dir,

@@ -33,6 +33,8 @@ import {
   readGcReportCache,
   gcReportCacheFile,
   type GcReportPartial,
+  watchStorage,
+  storageStatus,
 } from '@stim-cli/core/state';
 import { createRequestLog } from './request-log.ts';
 import { loadAudit } from './actions.ts';
@@ -213,6 +215,8 @@ interface ServerHealth {
   keepAwake: KeepAwakeStatus;
   /** The last measurement of `server.workerRoot`; null before the first, and on Windows. */
   workerRoot: WorkerRootUsage | null;
+  /** The `storage.dir` directory and why this machine cannot use it now; absent while the setting is unset. */
+  storage?: { dir: string; problem: string | null };
 }
 
 function healthTailscale(tailscale: TailscaleState): ServerHealth['tailscale'] {
@@ -456,6 +460,7 @@ function pruneSetup(): void {
 }
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  watchStorage();
   const { transports, tailnet } = await serverTransports(options);
   const givenName = options.name;
   let resolvedName = typeof givenName === 'string' ? givenName : null;
@@ -1979,6 +1984,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
   const answerHealth = async (response: ServerResponse) => {
     const { state, route } = await tailnet.health(addresses[0]!.port, HEALTH_ROUTE_TIMEOUT_MS);
+    const storage = storageStatus();
     const body: ServerHealth = {
       ...health,
       name: await serverName(),
@@ -1999,6 +2005,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       ...lanHealth(),
       keepAwake: keepAwake.status(),
       workerRoot: builds.workerRootUsage(),
+      ...(storage ? { storage } : {}),
     };
     response
       .writeHead(startup.state === 'ready' ? 200 : 503, { 'content-type': 'application/json' })

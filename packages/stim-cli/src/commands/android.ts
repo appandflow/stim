@@ -18,7 +18,7 @@ import {
   withIosOperationScope,
   type IosOperationScope,
 } from '../integrations/ios-operation-scope.ts';
-import { parseMachine } from '@stim-cli/core/state';
+import { parseMachine, checkStorage } from '@stim-cli/core/state';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
 import { easBuildFallbackProfile, isEasBuildFailure, resolveEasDevelopmentBuild } from '../engine/eas-build.ts';
@@ -362,10 +362,12 @@ export function runAndroidOperation(
     root,
     { command: 'android', platform: PLATFORM, slot: opts.slot ?? 'default' },
     async (claim) => {
-      const lightened = opts.installedApp ? null : await restoreLightenedDependencies(root, context);
-      if (lightened) {
-        printLightenedFailure(context, lightened, Boolean(opts.json));
-        return { ok: false, error: lightened };
+      const refusal = opts.installedApp
+        ? null
+        : ((await checkStorage({ fresh: true })) ?? (await restoreLightenedDependencies(root, context)));
+      if (refusal) {
+        printLightenedFailure(context, refusal, Boolean(opts.json));
+        return { ok: false, error: refusal };
       }
       await recordWorkspaceUseAsync(root, new Date(), context.env, context.cwd, context.signal);
       const progress = startBuildProgress({
