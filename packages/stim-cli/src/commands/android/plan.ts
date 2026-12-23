@@ -498,8 +498,7 @@ export async function resolveAndroidRunPlan(
       systemImageFlag ||
       deviceProfileFlag ||
       slot !== 'default' ||
-      easProfile ||
-      (buildMachine && !['auto', 'local'].includes(buildMachine))
+      easProfile
     )
       return fail(
         'STIM_BAD_ARG',
