@@ -138,12 +138,17 @@ function sameRoot(path: string, root: string | undefined): boolean {
  * placement (whose own automatic stop covers it), an owned simulator while `simctl list` failed, or an owned emulator
  * `adb devices` cannot rule out.
  */
-async function runsSomething(path: string, project: ProjectRecord, reading: DeviceReading): Promise<boolean> {
+async function runsSomething(
+  path: string,
+  project: ProjectRecord,
+  reading: DeviceReading,
+  hostedKeeps = true,
+): Promise<boolean> {
   if (reading.devices.some((device) => device.project === path)) return true;
   const slots = projectDeviceSlots(project);
   if (reading.simsFailed && slots.some(({ platforms }) => platforms.ios?.owned)) return true;
   const hosted = hostedFacts(path);
-  if (hosted.placements.length || hosted.unreadable.length) return true;
+  if ((hostedKeeps && hosted.placements.length) || hosted.unreadable.length) return true;
   const state = readWorkspaceState(path);
   const supervisor = resolveSupervisorTarget({
     state: state?.supervisor,
@@ -178,6 +183,7 @@ async function idleVerdict(
     reads = discoveredReads(operation?.signal),
     full = false,
     checkout = path,
+    hostedKeeps = true,
   }: {
     locked?: boolean;
     operation?: StimContext;
@@ -185,11 +191,20 @@ async function idleVerdict(
     full?: boolean;
     /** The checkout whose source and git writes, processes and agent sessions count; default `path`. */
     checkout?: string;
+    /** Whether a device or app this workspace runs on another machine keeps it. */
+    hostedKeeps?: boolean;
   },
 ): Promise<{ idleMs: number; lastAt: number } | { kept: string; lastAt: number | null; active?: true }> {
   const now = Date.now();
   const pressured = setting === PRESSURE_THRESHOLD;
-  const stim = await idleStopEvidence(path, [], { now, idleMs: thresholdMs, locked, pressured, operation });
+  const stim = await idleStopEvidence(path, [], {
+    now,
+    idleMs: thresholdMs,
+    locked,
+    pressured,
+    hostedKeeps,
+    operation,
+  });
   const registered = Boolean(getProject(path) || existsSync(workspaceMetadataFile(path)));
   const evidence =
     !full && registered && (!pressured || stim.activity.length > 0 || stim.keep.length > 0)
@@ -639,14 +654,17 @@ export async function clearStoppedOutputs(
           return { outcome: 'kept', bytes: 0, detail: 'marked checkout moved or changed volume' };
       }
       const reads = discoveredReads(operation?.signal, candidate.criticalBuild ? operation : undefined);
+      // @ref LLP 0002#never-deleted -- a session on another machine does not use a linked worktree's Cargo or Swift output
+      const hostedKeeps = !candidate.criticalBuild;
       for (const key of keys) {
-        if (reading && (await runsSomething(key, getProject(key) ?? config.projects[key] ?? {}, reading)))
+        if (reading && (await runsSomething(key, getProject(key) ?? config.projects[key] ?? {}, reading, hostedKeeps)))
           return { outcome: 'kept', bytes: 0, detail: 'something of it runs' };
         if (
           (await idleFor(key, thresholdMs, PRESSURE_THRESHOLD, {
             locked: true,
             full: Boolean(candidate.criticalBuild),
             checkout: path,
+            hostedKeeps,
             reads,
             operation,
           })) === null

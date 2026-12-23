@@ -629,7 +629,8 @@ After updating Stim Host, unregister and register the helper again.`,
             dependency trees in idle linked worktrees, then main
             checkouts
   Never: anything building, driven, leased, hosted or pinned by
-  maintenance.keep; source, tracked or unignored files; uncommitted or
+  maintenance.keep (a hosted device still lets a linked worktree's marked
+  target/ and apps/*/.build go); source, tracked or unignored files; uncommitted or
   unpushed work; user-created simulators or emulators; what Stim only reports.
 
   WHAT gc DELETES, BY CATEGORY (N normal, H high, C critical; a level includes
@@ -692,8 +693,8 @@ After updating Stim Host, unregister and register the helper again.`,
     idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
     A linked worktree can lose its marked root target/ and apps/*/.build beside
     Package.swift after 2 idle hours at H or 2 idle minutes at C, even during
-    worktree grace or while held unpushed. Pins, active sessions, builds and
-    locks still protect it. Unmarked outputs wait.
+    worktree grace, while held unpushed or while its device is hosted on another
+    machine. Pins, active agent sessions, builds and locks still protect it. Unmarked outputs wait.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
   User data of an owned workspace AVD not booted for maintenance.olderThanDays

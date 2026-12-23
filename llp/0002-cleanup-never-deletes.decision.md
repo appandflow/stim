@@ -17,7 +17,12 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
   discovered one is kept instead (LLP 0004). Such work keeps the checkout, not
   its regenerable folders: the dependencies and build outputs of a dirty or
   unpushed worktree follow the dormant rules like any other (#7429);
-- anything building, driven, leased, hosted, or pinned with `maintenance.keep`;
+- anything building, driven, leased, hosted, or pinned with `maintenance.keep`,
+  except that a session on another machine does not keep an idle linked
+  worktree's marked root Cargo `target/` or `apps/*/.build` in rung 1 at high or
+  critical. The app runs there from its own copy. The session, its placement and
+  the worktree stay, and a placement that cannot be read keeps everything.
+  Proposed by the implementing agent on #7576; the maintainer has not decided;
 - simulators and emulators a person created (`AGENTS.md`, invariant 2);
 - the dependencies (`node_modules` and Pods) of a source (main) checkout,
   except after `idle.sourceDormantDays` without activity or, for a large tree,
