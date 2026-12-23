@@ -57,7 +57,7 @@ test('Desktop APKSim fixture matches the selected runtime in status JSON', async
     output.mockRestore();
   });
   await runCli(statusOp, ['--json'], { version: '9.9.9' });
-  const payload = JSON.parse(output.mock.calls[0]![0]);
+  const payload = JSON.parse(String(output.mock.calls[0]?.[0]));
   expect(payload.environments[0].apksim).toEqual({ ...fixture.environments[0].apksim, enginePid: process.pid });
 });
 
