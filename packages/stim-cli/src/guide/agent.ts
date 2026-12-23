@@ -304,8 +304,8 @@ host admits. Follow the placement reason and the reported device.
 
 DRIVING THE DEVICE
 
-Experimental android.runtime apksim requires agent-device 0.22.11 or later.
-Run stim agent-device open <package> --platform android after stim android
+With experimental android.runtime apksim, attaching agent-device requires
+agent-device 0.22.11 or later. Run stim agent-device open <package> --platform android after stim android
 or stim revive. Close leaves the app running. With an older agent-device,
 use stim logs and stim device (stim guide lifecycle tools).
 
