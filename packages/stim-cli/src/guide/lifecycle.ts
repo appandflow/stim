@@ -2917,13 +2917,13 @@ EXPERIMENTAL ANDROID APKSIM
     stim stop
 
   API 37, arm64, default slot, one app. No Play Services or JNA (UniFFI).
-  Local only, even if android.remote or remote.build is auto.
+  Local even with android.remote or remote.build on auto.
   Windowed mode crashes more. For headless 720x1600 at 280 dpi set
   androidEmulatorApp=stim-desktop. Desktop, phones and shares support one
   finger, Back, text, keys and rotation. No Home, Recents, Power, clipboard
-  or multitouch. Back at the root screen closes the app. Stim retries
-  pre-resume SIGSEGV 4x headless, 2x windowed. Removal, gc and package ID
-  changes clear app data; stops keep it.
+  or multitouch. Back at root exits. Stim retries pre-resume SIGSEGV
+  across launches (4x headless, 2x windowed). Removal, gc and package
+  ID changes wipe data. Stops keep it.
 
   stim reload android uses Metro and may crash APKSim after ~40s.
   After an exit, crash or idle stop: stim revive. Controls: stim guide

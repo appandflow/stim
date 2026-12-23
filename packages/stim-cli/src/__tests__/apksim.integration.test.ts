@@ -448,9 +448,10 @@ test.skipIf(process.platform === 'win32').each([
     relaunches: 4,
     remedy: /^Run `stim revive` again\..*`stim settings set android\.runtime emulator --scope workspace`/,
   },
-  { viewer: 'emulator', relaunches: 2, remedy: /androidEmulatorApp stim-desktop/ },
+  { viewer: 'emulator', relaunches: 2, remedy: /^Run `stim revive` again\..*androidEmulatorApp stim-desktop/ },
+  { viewer: 'emulator', relaunches: 0, remedy: /stim logs --errors/ },
 ])(
-  'stim revive with $viewer relaunches APKSim $relaunches times when every start crashes before resume',
+  'stim revive with $viewer makes $relaunches retries across first and second activity crashes',
   { timeout: 30000 },
   async ({ viewer, relaunches, remedy }) => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'apk-')));
@@ -480,11 +481,33 @@ test.skipIf(process.platform === 'win32').each([
     upsertProject(root, { apksim: { owned: true, name, directory, inode: lstatSync(directory).ino, appId } });
     writeFileSync(
       join(home, 'android'),
-      `#!/bin/sh
-case "$*" in *profiles*) echo '{}'; exit 0;; esac
-echo run >> "$HOME/attempts"
-echo "DROIDSIM-RUN crash signal=11"
-exit 1
+      `#!${process.execPath}
+const fs = require('node:fs');
+if (process.argv.includes('profiles')) {
+  console.log('{}');
+  process.exit(0);
+}
+const attempts = process.env.HOME + '/attempts';
+const first = !fs.existsSync(attempts);
+fs.appendFileSync(attempts, 'run\\n');
+const say = line => console.log('DROIDSIM-RUN ' + line);
+const crash = () => {
+  say('crash signal=11');
+  process.stdout.write('', () => process.exit(1));
+};
+if (!first) crash();
+else require('node:net').createServer().listen(process.cwd() + '/control.sock', () => {
+  say('bound pkg=${appId} pid=' + process.pid);
+  say('launched component=${appId}/.Main');
+  say('resumed component=${appId}/.Main');
+  const timer = setInterval(() => {
+    if (fs.existsSync(process.env.STIM_HOME + '/device-boots')) return;
+    clearInterval(timer);
+    say('launched component=${appId}/.Main');
+    if (${relaunches === 0}) say('resumed component=${appId}/.Main');
+    crash();
+  }, 20);
+});
 `,
       { mode: 0o755 },
     );
@@ -496,7 +519,7 @@ exit 1
     });
     expect(result.error).toMatchObject({ code: 'STIM_LAUNCH_FAILED', remedy: expect.stringMatching(remedy) });
     expect(readFileSync(join(home, 'attempts'), 'utf8')).toBe('run\n'.repeat(relaunches + 1));
-    expect(lines.join('').match(/Relaunch \d of \d/g)).toEqual(
+    expect(lines.join('').match(/Relaunch \d of \d/g) ?? []).toEqual(
       Array.from({ length: relaunches }, (_, index) => `Relaunch ${index + 1} of ${relaunches}`),
     );
   },
