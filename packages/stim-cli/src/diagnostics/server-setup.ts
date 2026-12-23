@@ -9,6 +9,7 @@ import { compareStimVersions } from './stim-installations.ts';
 export const SERVER_FINDING_CODES = [
   'server-multiple',
   'server-service-crash',
+  'server-service-degraded',
   'server-service-override',
   'server-service-stale',
   'server-desktop-authority',
@@ -55,7 +56,7 @@ export interface ServerHealthReading {
   stim: string;
   stimBuild?: string;
   stimHome: string;
-  startup?: { state: string };
+  startup?: { state: string; reason?: string };
   keepAwake?: { setting: boolean; held: boolean; reason?: string };
   loopbackOnly?: boolean;
   host?: { name: string; screenRecording: boolean; accessibility: boolean };
@@ -71,6 +72,8 @@ export interface InstalledServerService {
   override?: string | undefined;
   /** The job's process that still runs the engine shim (`stuckShimPid`), and the shim's real path. */
   stuckShim?: { pid: number; script: string } | undefined;
+  /** Why the server on the service's port does not serve clients, from its `/health`. */
+  degraded?: string | undefined;
 }
 
 /**
@@ -380,6 +383,17 @@ function crashFindings(setup: ServerSetup, service: InstalledServerService): Fin
   }
   const runs = job.runs ?? 0;
   const down = job.pid === null || server === undefined || server.health === null;
+  if (service.degraded) {
+    return [
+      {
+        code: 'server-service-degraded',
+        level: 'cost',
+        title: `The ${service.label} service listens but does not serve clients`,
+        detail: service.degraded,
+        fix: `Do what the reason says. The service checks again by itself, so it needs no restart; \`stim service status${labelFlag(service.label)}\` shows when it is ready.`,
+      },
+    ];
+  }
   if (down && service.stuckShim) {
     const app = installed.host ? basename(dirname(dirname(dirname(installed.host))), '.app') : 'node';
     const restart =

@@ -8,6 +8,7 @@ export const buildEntries: Record<string, string> = {
   'ci/artifacts': '../ci/src/artifacts.ts',
   'stim-server': 'bin/stim-server.ts',
   'stim-service-runner': '../server/src/service-runner.ts',
+  'stim-service-launcher': '../server/src/service-launcher.ts',
   protocol: '../server/src/protocol.ts',
   'android-cas-compiler': 'bin/android-cas-compiler.ts',
   'cache-manifest': 'src/cache-manifest.ts',

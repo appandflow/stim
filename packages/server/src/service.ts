@@ -27,6 +27,9 @@ import type { WorkerRootUsage } from './worker-areas.ts';
 import {
   DEFAULT_LABEL,
   DEFAULT_PORT,
+  LAUNCHER_TIMING,
+  launcherFor,
+  renderLaunchScript,
   validateLabel,
   normalizeEnv,
   serviceInstallCommand,
@@ -40,6 +43,7 @@ import {
   type ServiceSpec,
 } from './service-plist.ts';
 import {
+  copyBundled,
   run,
   serviceManager,
   serviceManagerOrNull,
@@ -488,12 +492,14 @@ export async function installJob(
   const manager = serviceManager();
   const host = setup ? setup.host : await manager.host();
   const stimd = unitShim();
+  const launcher = launcherFor(options.label, stimd, stimHome);
   const spec: ServiceSpec = {
     host: host?.executable ?? null,
     label: options.label,
     node: stableNode(process.env.PATH),
     script,
     ...(stimd ? { stimd } : {}),
+    ...(launcher ? { launcher } : {}),
     port: options.port,
     env: setup && !options.env.length ? (previous?.env ?? []) : options.env,
     pathPrepend: setup && !options.pathPrepend.length ? (previous?.pathPrepend ?? []) : options.pathPrepend,
@@ -510,6 +516,7 @@ export async function installJob(
     previous?.script === (stimd ?? script) &&
     previous.port === options.port &&
     previous.host === spec.host &&
+    previous.launcher === spec.launcher &&
     JSON.stringify(normalizeEnv(previous.env)) === JSON.stringify(normalizeEnv(spec.env)) &&
     JSON.stringify(previous.pathPrepend) === JSON.stringify(spec.pathPrepend)
   ) {
@@ -521,6 +528,7 @@ export async function installJob(
   const oldPlist = previous ? readFileSync(path) : null;
   mkdirSync(dirname(path), { recursive: true });
   mkdirSync(dirname(spec.logPath), { recursive: true });
+  if (launcher) writeLauncher(launcher, spec.node);
 
   const successor =
     previous?.port == null ? null : await unitSuccessor(options.label, unitHome(previous.stimHome), previous.port);
@@ -620,6 +628,13 @@ export async function installJob(
   return notes;
 }
 
+function writeLauncher(launcher: string, node: string): void {
+  const program = join(dirname(launcher), 'stim-service-launcher.mjs');
+  mkdirSync(dirname(launcher), { recursive: true });
+  copyBundled('stim-service-launcher.mjs', program);
+  writeFileSync(launcher, renderLaunchScript(node, program, LAUNCHER_TIMING), { mode: 0o755 });
+}
+
 function sameFile(a: string, b: string): boolean {
   try {
     return realpathSync(a) === realpathSync(b);
@@ -677,7 +692,7 @@ export interface ServiceStatus {
   port: number | null;
   /**
    * The process listening on `port`: whether it is the live stimd of the unit's Stim home, and whether the job runs it
-   * (the job's process or its child; null when its parent cannot be read). Null when nothing listens or no pid is known.
+   * (the job's process, its child or, for the launcher, its grandchild; null when its parent cannot be read). Null when nothing listens or no pid is known.
    */
   listener: {
     pid: number;
@@ -864,7 +879,8 @@ async function portListener(home: string, port: number, jobPid: number | null): 
   const owned = stimd && listeners?.includes(String(stimd.owner.pid)) ? stimd : null;
   const pid = owned?.owner.pid ?? Number(listeners?.[0]);
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const parent = jobPid === null || pid === jobPid ? null : await parentPid(pid);
+  let parent = jobPid === null || pid === jobPid ? null : await parentPid(pid);
+  if (parent !== null && parent !== jobPid && (await parentPid(parent)) === jobPid) parent = jobPid;
   return {
     pid,
     stimd: owned ? { build: stringOrNull(owned.details.build), version: stringOrNull(owned.details.version) } : null,

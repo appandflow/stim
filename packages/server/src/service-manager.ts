@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { isJsonObject } from '@stim-cli/core/state';
 import {
   argumentsWithScript,
+  launchdRoot,
   parseInstalledPlist,
   parseLaunchctlPrint,
   renderPlist,
@@ -120,7 +121,7 @@ const launchd: ServiceManager = {
   noun: 'LaunchAgent',
   file: (label) => join(homedir(), 'Library', 'LaunchAgents', `${label}.plist`),
   logPath: (label) => join(homedir(), 'Library', 'Logs', 'Stim', `${label}.log`),
-  root: (label) => join(homedir(), 'Library', 'Application Support', 'Stim', 'services', label),
+  root: launchdRoot,
   async read(label, path = launchd.file(label)) {
     if (!existsSync(path)) return null;
     const converted = await run('plutil', ['-convert', 'json', '-o', '-', path]);
@@ -267,6 +268,15 @@ const systemd: ServiceManager = {
   runningLabel: (env) => labelFrom(env[LABEL_VARIABLE]),
 };
 
+/** Copies the built `name`, a program that imports nothing but Node, to `target`. */
+export function copyBundled(name: string, target: string): void {
+  const bundled = join(dirname(createRequire(import.meta.url).resolve('stim/package.json')), 'dist', name);
+  copyFileSync(
+    existsSync(bundled) ? bundled : join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', name),
+    target,
+  );
+}
+
 const localAppData = () => process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
 const taskName = (label: string) => `Stim\\${label}`;
 const supervisorState = (label: string) => join(taskScheduler.root(label), 'supervisor.json');
@@ -344,17 +354,7 @@ const taskScheduler: ServiceManager = {
     if (!node) return { ok: false, stdout: '', stderr: `${taskScheduler.file(label)} names no server.` };
     const runner = join(taskScheduler.root(label), 'stim-service-runner.mjs');
     mkdirSync(taskScheduler.root(label), { recursive: true });
-    const bundledRunner = join(
-      dirname(createRequire(import.meta.url).resolve('stim/package.json')),
-      'dist',
-      'stim-service-runner.mjs',
-    );
-    copyFileSync(
-      existsSync(bundledRunner)
-        ? bundledRunner
-        : join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'stim-service-runner.mjs'),
-      runner,
-    );
+    copyBundled('stim-service-runner.mjs', runner);
     const whoami = await run('whoami', ['/user', '/fo', 'csv', '/nh']);
     const user = /"(S-1-[\d-]+)"\s*$/.exec(whoami.stdout.trim())?.[1];
     if (!user)

@@ -26,6 +26,8 @@ export interface InstalledService {
   /** The server script the job ran before `service update` or `service rollback` switched it. */
   previousScript: string | null;
   programArguments: string[];
+  /** The `launch` script on the internal disk that starts the engine shim (`launcherFor`); absent when the job starts it itself. */
+  launcher?: string;
   /** A LaunchAgent's `ProcessType`, null when it sets none; absent for other units. */
   processType?: string | null;
 }
@@ -52,7 +54,10 @@ export function installedService(job: JobFields): InstalledService {
     programArguments[1] === 'run' && programArguments[0]?.endsWith('/Contents/MacOS/stim-host')
       ? programArguments[0]
       : null;
-  const command = host ? programArguments.slice(2) : programArguments;
+  const started = host ? programArguments.slice(2) : programArguments;
+  const launcher =
+    started[0]?.endsWith('/launch') && started[1]?.endsWith('/bin/stimd') === true ? started[0] : undefined;
+  const command = launcher ? started.slice(1) : started;
   const shim = command[0]?.endsWith('/bin/stimd') === true;
   const node = shim ? null : (command[0] ?? null);
   const script = command[shim ? 0 : 1] ?? null;
@@ -91,6 +96,7 @@ export function installedService(job: JobFields): InstalledService {
         : null,
     previousScript: typeof job.previousScript === 'string' ? job.previousScript : null,
     programArguments,
+    ...(launcher ? { launcher } : {}),
   };
 }
 

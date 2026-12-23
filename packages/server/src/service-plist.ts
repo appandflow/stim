@@ -1,4 +1,6 @@
-import { delimiter, isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { unitLines } from '@stim-cli/core';
 import { isJsonObject, isServiceLabel, type InstalledService } from '@stim-cli/core/state';
 import type { ServeRecord } from '@stim-cli/transport-tailscale';
@@ -27,6 +29,8 @@ export interface ServiceSpec {
   script: string;
   /** The engine store's `bin/stimd` shim, which a LaunchAgent or systemd unit names instead of `node` and `script` when it exists. */
   stimd?: string;
+  /** The `launch` script a LaunchAgent starts `stimd` through (`launcherFor`). */
+  launcher?: string;
   port: number;
   /** `KEY=VALUE` entries and directories the server applies after it reads the login shell's environment. The plist keeps the values in `EnvironmentVariables`, not in the server's arguments. */
   env: string[];
@@ -145,12 +149,53 @@ export function serverArguments(spec: Pick<ServiceSpec, 'port' | 'env' | 'pathPr
   ];
 }
 
+/** The directory on the internal disk that holds what `label`'s LaunchAgent keeps outside the Stim home. */
+export const launchdRoot = (label: string): string =>
+  join(homedir(), 'Library', 'Application Support', 'Stim', 'services', label);
+
+/**
+ * The `launch` script the LaunchAgent `label` starts the engine's `shim` through, or null when it starts the shim
+ * itself: on macOS, when the shim or the service's Stim home is on an external volume.
+ */
+// @ref LLP 0009#a-service-whose-home-is-on-an-external-volume -- the job's own program is never on the volume macOS can block
+export function launcherFor(label: string, shim: string | null, stimHome: string | null | undefined): string | null {
+  if (process.platform !== 'darwin' || !shim) return null;
+  const external = [shim, stimHome || join(homedir(), '.stim')].some((path) => {
+    try {
+      return realpathSync(path).startsWith('/Volumes/');
+    } catch {
+      return false;
+    }
+  });
+  return external ? join(launchdRoot(label), 'launch') : null;
+}
+
+/** How long the launcher waits for a read of the volume, between two checks, and before it restarts its job. */
+export const LAUNCHER_TIMING = { probeMs: 10_000, retryMs: 30_000, restartMs: 300_000 };
+
+/**
+ * The `launch` script: runs `launcher` (`service-launcher.ts`), then execs the command it was given, so the job's
+ * process tree is the one it has without a launcher. A launcher that cannot run, such as after its node was removed,
+ * does not stop the engine from starting.
+ */
+export function renderLaunchScript(node: string, launcher: string, timing: typeof LAUNCHER_TIMING): string {
+  return [
+    '#!/bin/sh',
+    `${shellWord(node)} ${shellWord(launcher)} ${timing.probeMs} ${timing.retryMs} ${timing.restartMs} "$@"`,
+    '[ $? -lt 128 ] || exit 0',
+    'exec "$@"',
+    '',
+  ].join('\n');
+}
+
 /** What a LaunchAgent or systemd unit runs: the `bin/stimd` shim with the server's options, else node and script. */
 export function jobArguments(
-  spec: Pick<ServiceSpec, 'node' | 'script' | 'stimd' | 'port' | 'env' | 'pathPrepend'>,
+  spec: Pick<ServiceSpec, 'node' | 'script' | 'stimd' | 'launcher' | 'port' | 'env' | 'pathPrepend'>,
 ): string[] {
   const args = serverArguments(spec);
-  return spec.stimd ? [spec.stimd, ...args.slice(1)] : [spec.node, spec.script, ...args];
+  return spec.stimd
+    ? [...(spec.launcher ? [spec.launcher] : []), spec.stimd, ...args.slice(1)]
+    : [spec.node, spec.script, ...args];
 }
 
 function escapeXml(value: string): string {
@@ -244,12 +289,14 @@ export function staleSystemdUnit(installed: InstalledService, text: string, shim
  * Why the LaunchAgent `installed` describes does not run what `stim service install` writes now, or null. launchd
  * reads a plist only at bootstrap, so a plist Stim rewrote in place, or one an earlier release wrote, takes effect only
  * through an install. Checked: the plist's `ProgramArguments` and `ProcessType` against `renderPlist` for its options
- * and `shim`, the engine's `bin/stimd` when the engine store exists, and `loaded`, the arguments launchd loaded.
+ * and `shim`, the engine's `bin/stimd` when the engine store exists, started through `launcher` (`launcherFor`), and
+ * `loaded`, the arguments launchd loaded.
  */
 export function staleLaunchAgent(
   installed: InstalledService,
   loaded: string[] | null,
   shim: string | null,
+  launcher: string | null = launcherFor(installed.label, shim, installed.stimHome),
 ): string | null {
   if (installed.port === null || installed.script === null) return null;
   if (installed.node === null && !shim)
@@ -260,6 +307,7 @@ export function staleLaunchAgent(
     node: installed.node ?? installed.script,
     script: installed.script,
     ...(shim ? { stimd: shim } : {}),
+    ...(launcher ? { launcher } : {}),
     port: installed.port,
     env: installed.env,
     pathPrepend: installed.pathPrepend,
@@ -272,7 +320,9 @@ export function staleLaunchAgent(
   if (JSON.stringify(args) !== JSON.stringify(installed.programArguments))
     return shim && !installed.programArguments.includes(shim)
       ? "its plist does not start the engine's stimd shim"
-      : 'its plist starts the server with arguments that `stim service install` no longer writes';
+      : launcher && !installed.launcher
+        ? 'its plist starts the engine straight from an external volume, so the service hangs with nothing on its port while macOS holds reads of that volume'
+        : 'its plist starts the server with arguments that `stim service install` no longer writes';
   const processType = /^\t<key>ProcessType<\/key>\n\t<string>([^<]*)<\/string>$/m.exec(renderPlist(spec))?.[1] ?? null;
   if ((installed.processType ?? null) !== processType)
     return `its plist sets ProcessType ${installed.processType ?? '(none)'}, and \`stim service install\` writes ${processType ?? 'none'}`;
@@ -394,7 +444,7 @@ export function stuckShimReport(
       fix: `Fix what blocks that path, then ${restart}.`,
     };
   return {
-    cause: `${stuck}. The shim is on an external volume (${resolved}), and macOS holds a process's first read there until a Removable Volumes approval answers, which can stay pending with no dialog and no timeout; a restart waits the same way.`,
-    fix: `Give ${app} Full Disk Access in System Settings > Privacy & Security > Full Disk Access, answer any permission dialog on this Mac's screen, then ${restart}.`,
+    cause: `${stuck}. The shim is on an external volume (${resolved}), and macOS holds a process's first read there while a Removable Volumes check waits, which can have no timeout even when access was allowed before; a restart waits the same way.`,
+    fix: `Answer any permission dialog open on this Mac's screen, or give ${app} Full Disk Access in System Settings > Privacy & Security > Full Disk Access, which skips that check. Then ${restart}.`,
   };
 }

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { hostname, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
+import { configDir } from '@stim-cli/core';
 import { readHostedSessions, type HelperState } from '@stim-cli/core/state';
 import { discoverToolchain } from '@stim-cli/core/toolchain';
 import { bundledStim } from './environment.ts';
@@ -175,6 +176,7 @@ export async function serve(
   await Promise.race([lanSetting.ready, new Promise((done) => setTimeout(done, 1000).unref())]);
   const lan = localTransport({ entries: lanSetting.current });
   const stim = bundledStim();
+  if (process.platform === 'darwin' && port !== 0) await releaseLauncherPort(port);
   let kept = !shareOnly;
   let server: RunningServer;
   try {
@@ -292,6 +294,21 @@ export async function serve(
     },
     close,
   };
+}
+
+/**
+ * Asks the service launcher of this Stim home, which answers the service port while macOS holds the service's reads
+ * of an external volume, to leave `port` to this server, whose process can read the home.
+ */
+async function releaseLauncherPort(port: number): Promise<void> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/yield`, {
+      method: 'POST',
+      headers: { 'x-stim-home': configDir() },
+      signal: AbortSignal.timeout(1000),
+    });
+    await response.body?.cancel();
+  } catch {}
 }
 
 /**

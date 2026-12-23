@@ -83,7 +83,7 @@ function mentionsServer(file: string, marker = 'stim-server'): boolean {
   }
 }
 
-/** The server services, as `isServerService` finds them, and the managed LaunchAgents whose definition is stale. */
+/** The LaunchAgents that install wrote or `isServerService` finds, and the managed ones whose definition is stale. */
 async function readLaunchdServices(): Promise<{ services: InstalledServerService[]; stale: StaleService[] }> {
   const dir = join(homedir(), 'Library', 'LaunchAgents');
   const files = existsSync(dir)
@@ -120,15 +120,13 @@ async function readLaunchdServices(): Promise<{ services: InstalledServerService
   );
   const found = read.filter((service) => service !== null);
   return {
-    services: found
-      .filter(({ installed }) => isServerService(installed))
-      .map(({ stale: _stale, ...service }) => service),
+    services: found.map(({ stale: _stale, ...service }) => service),
     stale: found.flatMap(({ label, installed, stale }) => (stale ? [{ label, installed, reason: stale }] : [])),
   };
 }
 
 /**
- * The server services, as `isServerService` finds them, the managed units whose file does not set `KillMode=process`,
+ * The units that install wrote or `isServerService` finds, the managed units whose file does not set `KillMode=process`,
  * and the managed units whose file sets it while systemd has another mode loaded.
  */
 async function readSystemdServices(): Promise<{
@@ -191,9 +189,7 @@ async function readSystemdServices(): Promise<{
   );
   const found = read.filter((service) => service !== null);
   return {
-    services: found
-      .filter(({ installed }) => isServerService(installed))
-      .map(({ stale: _stale, loadedKillMode: _loaded, ...service }) => service),
+    services: found.map(({ stale: _stale, loadedKillMode: _loaded, ...service }) => service),
     stale: found.flatMap(({ label, installed, stale }) => (stale ? [{ label, installed, reason: stale }] : [])),
     killModeOverrides: found.flatMap(({ label, loadedKillMode }) =>
       loadedKillMode && loadedKillMode !== 'process' ? [{ label, loaded: loadedKillMode }] : [],
@@ -215,7 +211,12 @@ async function readHealth(port: number): Promise<ServerHealthReading | null> {
       ...(typeof body.stimBuild === 'string' ? { stimBuild: body.stimBuild } : {}),
       stimHome: resolved(body.stimHome),
       ...(isJsonObject(body.startup) && typeof body.startup.state === 'string'
-        ? { startup: { state: body.startup.state } }
+        ? {
+            startup: {
+              state: body.startup.state,
+              ...(typeof body.startup.reason === 'string' ? { reason: body.startup.reason } : {}),
+            },
+          }
         : {}),
       ...(body.loopbackOnly === true ? { loopbackOnly: true } : {}),
       ...(isJsonObject(body.host) &&
@@ -382,12 +383,19 @@ export async function readServerSetup(
   });
   const rows = parseProcessRows(ps ?? '');
   const processes = parseServerProcesses(ps ?? '');
-  const { services, stale, killModeOverrides } =
-    platform === 'darwin' ? { ...(await readLaunchdServices()), killModeOverrides: [] } : await readSystemdServices();
-  for (const service of services) {
+  const {
+    services: units,
+    stale,
+    killModeOverrides,
+  } = platform === 'darwin' ? { ...(await readLaunchdServices()), killModeOverrides: [] } : await readSystemdServices();
+  const services: InstalledServerService[] = [];
+  for (const service of units) {
     const { job, installed } = service;
     const pid = job?.pid && installed.script ? stuckShimPid(ps ?? '', job.pid, installed.script) : null;
     if (pid !== null && installed.script) service.stuckShim = { pid, script: resolved(installed.script) };
+    const degraded = job?.pid && installed.port ? (await readHealth(installed.port))?.startup?.reason : undefined;
+    if (degraded) service.degraded = degraded;
+    if (isServerService(installed) || service.stuckShim || service.degraded) services.push(service);
   }
   const socket = existsSync(cliSocket());
   const hasServer = processes.length > 0 || services.length > 0 || killModeOverrides.length > 0 || socket;

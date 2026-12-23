@@ -178,7 +178,7 @@ export interface UnreachableInput {
 function serverNotReady(entry: string, startup: PeerStartup | null | undefined, how = ''): RemoteDiagnosis {
   const why =
     startup?.cause === 'home-unreadable'
-      ? ' It cannot read its Stim home, usually because the disk holding ~/.stim is disconnected or not responding.'
+      ? ' It cannot read its Stim home, usually because the disk holding ~/.stim is disconnected or not responding, or because macOS is holding reads of an external volume.'
       : startup?.cause === 'start-failed'
         ? ' It failed while starting.'
         : startup?.state === 'pending'
@@ -186,7 +186,7 @@ function serverNotReady(entry: string, startup: PeerStartup | null | undefined, 
           : '';
   const check =
     startup?.cause === 'home-unreadable'
-      ? `Check the disk that holds the Stim home on ${entry} (reconnect or wake an external drive); stim-server serves again by itself once it answers. \`stim service status\` there shows the exact reason.`
+      ? `Check the disk that holds the Stim home on ${entry} (reconnect or wake an external drive). On a Mac, also answer any permission dialog open on its screen, or give Stim Host Full Disk Access in System Settings > Privacy & Security, which skips that check. stim-server serves again by itself once it answers. \`stim service status\` there shows the exact reason.`
       : startup?.state === 'pending'
         ? `Wait a few seconds and run \`stim doctor\` again.`
         : `On ${entry}, run \`stim service status\` for the reason; the log file it prints has the rest.`;
