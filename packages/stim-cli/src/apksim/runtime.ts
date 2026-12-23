@@ -125,7 +125,7 @@ export async function launchApkSim({
   scheme?: string | null;
   operation: StimContext;
   wait: DeviceSlotWaitPolicy;
-  retry: (attempt: number) => void;
+  retry: (attempt: number, limit: number) => void;
   out: (line: string) => void;
 }): Promise<void> {
   if (!/^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/.test(appId)) throw new Error('Invalid APKSim package name.');
@@ -249,10 +249,12 @@ export class ApkSimJnaError extends Error {
 
 export class ApkSimStartupCrash extends Error {
   readonly windowed: boolean;
-  constructor(windowed: boolean, exit: NonNullable<ApkSimRecord['exit']>) {
+  readonly relaunchesExhausted: boolean;
+  constructor(windowed: boolean, exit: NonNullable<ApkSimRecord['exit']>, relaunchesExhausted: boolean) {
     const cause = exit.engineSignal ? 'signal ' + exit.engineSignal : (exit.signal ?? 'exit code ' + exit.code);
     super('APKSim crashed during startup (' + cause + '). Run stim logs --source device for its output.');
     this.windowed = windowed;
+    this.relaunchesExhausted = relaunchesExhausted;
   }
 }
 
@@ -265,12 +267,13 @@ export async function runApkSimStartup({
   windowed,
 }: {
   start: () => Promise<void>;
-  retry: (attempt: number) => void;
+  retry: (attempt: number, limit: number) => void;
   signal?: AbortSignal;
   read: () => Pick<ApkSimRecord, 'exit' | 'resumed' | 'supervisor'> | undefined;
   stop: () => Promise<boolean>;
   windowed: boolean;
 }): Promise<void> {
+  const limit = windowed ? 2 : 4;
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
     try {
@@ -291,11 +294,11 @@ export async function runApkSimStartup({
       }
       if (signal?.aborted || death.code === 0) throw error;
       if (death.missingJna) throw new ApkSimJnaError();
-      if (current.resumed || attempt >= 2 || death.engineSignal !== 11 || death.code !== 1 || death.signal)
-        throw new ApkSimStartupCrash(windowed, death);
+      const retryable = !current.resumed && death.engineSignal === 11 && death.code === 1 && !death.signal;
+      if (!retryable || attempt >= limit) throw new ApkSimStartupCrash(windowed, death, retryable);
       await stop();
       await cancellableSleep(500, { signal });
-      retry(attempt + 1);
+      retry(attempt + 1, limit);
     }
   }
 }

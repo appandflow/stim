@@ -76,8 +76,10 @@ the open command if the session needs to attach again.
 The preview engine crashes more often on startup with a window than
 headless. Use `stim settings set androidEmulatorApp stim-desktop` for
 headless launches. Stim retries only a SIGSEGV before the activity
-resumes, at most twice. Each retry preserves app data and starts 500 ms
-after the engine exits. Stim logs each retry.
+resumes, at most four times headless and twice with a window. Each retry
+preserves app data and starts 500 ms after the engine exits. Stim logs each
+retry. If every headless retry crashes, run the same command again before
+switching to the emulator.
 
 Idle cleanup stops the instance and keeps its app data. Run `stim revive`
 to resume the installed app. Changing the package ID clears the previous

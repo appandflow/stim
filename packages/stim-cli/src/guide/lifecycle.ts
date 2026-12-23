@@ -2922,8 +2922,8 @@ EXPERIMENTAL ANDROID APKSIM
   androidEmulatorApp=stim-desktop. Desktop, phones and shares support one
   finger, Back, text, keys and rotation. No Home, Recents, Power, clipboard
   or multitouch. Back at the root screen closes the app. Stim retries
-  pre-resume SIGSEGV twice. Removal, gc and package ID changes clear app
-  data; stops keep it.
+  pre-resume SIGSEGV 4x headless, 2x windowed. Removal, gc and package ID
+  changes clear app data; stops keep it.
 
   stim reload android uses Metro and may crash APKSim after ~40s.
   After an exit, crash or idle stop: stim revive. Controls: stim guide
