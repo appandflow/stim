@@ -284,6 +284,7 @@ export async function idleStopEvidence(
     locked = false,
     serving = false,
     pressured = false,
+    hostedKeeps = true,
     operation,
   }: {
     now: number;
@@ -293,6 +294,8 @@ export async function idleStopEvidence(
     serving?: boolean;
     /** Memory or disk pressure is above normal: an agent-device command then still holds for 10 minutes. */
     pressured?: boolean;
+    /** Whether a hosted session that is not confirmed keeps the workspace; an unreadable placement always does. */
+    hostedKeeps?: boolean;
     operation?: StimContext;
   },
 ): Promise<IdleStopEvidence> {
@@ -324,8 +327,9 @@ export async function idleStopEvidence(
   const metro = metroRequestAt(root, now - idleMs, serving);
   if (typeof metro === 'string') return { activity, keep: [metro] };
   if (Number.isFinite(metro)) activity.push({ basis: 'Metro request', at: metro });
+  const hosted = hostedFacts(root);
   if (!activity.some(({ at, basis }) => now - at < activityWindowMs(basis, idleMs, pressured)))
-    keep.push(...(await hostedKeepReasons(hostedFacts(root))));
+    keep.push(...(await hostedKeepReasons(hostedKeeps ? hosted : { ...hosted, placements: [] })));
   return { activity, keep };
 }
 

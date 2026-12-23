@@ -95,7 +95,8 @@ If a volume is still critical after the cache and Cargo trims, Stim can
 clear a linked worktree's marked Cargo `target/` and `apps/*/.build` beside
 `Package.swift` after 2 minutes idle. That includes recent dependencies and
 cross-compiled profiles. The grace period for removing the worktree still
-applies. The critical sweep skips outputs it hasn't marked.
+applies. A device or app running on another machine doesn't keep these folders.
+The critical sweep skips outputs it hasn't marked.
 
 A clean SwiftPM clone under an ignored `.build/checkouts/` can go with a
 finished worktree when its detached HEAD matches SwiftPM's recorded revision.
