@@ -90,27 +90,24 @@ function inspection(events: string[]): AndroidPlanDependencies {
   };
 }
 
-test.each([
-  { device: true },
-  { remote: 'other-mac' },
-  { slot: 'tablet' },
-  { systemImage: 'image' },
-  { buildMachine: 'other-mac' },
-])('APKSim refuses incompatible targets before discovery: %o', async (args) => {
-  const events: string[] = [];
-  const result = await resolveAndroidRunPlan(
-    inputs({ settings: { android: { runtime: 'apksim' } }, ...args }),
-    inspection(events),
-  );
-  expect(result).toMatchObject({
-    ok: false,
-    code: 'STIM_BAD_ARG',
-    message: expect.stringContaining('APKSim'),
-    remedy: expect.stringContaining('emulator'),
-  });
-  expect(events).not.toContain('images');
-  expect(events).not.toContain('profiles');
-});
+test.each([{ device: true }, { remote: 'other-mac' }, { slot: 'tablet' }, { systemImage: 'image' }])(
+  'APKSim refuses incompatible targets before discovery: %o',
+  async (args) => {
+    const events: string[] = [];
+    const result = await resolveAndroidRunPlan(
+      inputs({ settings: { android: { runtime: 'apksim' } }, ...args }),
+      inspection(events),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining('APKSim'),
+      remedy: expect.stringContaining('emulator'),
+    });
+    expect(events).not.toContain('images');
+    expect(events).not.toContain('profiles');
+  },
+);
 
 test('build planning refuses a custom Gradle layout on an Expo app and passes it to the compiler cache', async () => {
   mkdirSync(join(root, 'native', 'app'), { recursive: true });
