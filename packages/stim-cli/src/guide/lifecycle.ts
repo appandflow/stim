@@ -2917,6 +2917,8 @@ EXPERIMENTAL ANDROID APKSIM
     stim stop
 
   API 37, arm64, default slot, one app, no Play Services. Local only.
+  Apps using JNA, including UniFFI Kotlin bindings, cannot run on APKSim.
+  Use stim settings set android.runtime emulator --scope workspace.
   auto uses this Mac for android.remote and remote.build. Windowed
   mode crashes more. For headless 720x1600
   at 280 dpi set androidEmulatorApp=stim-desktop. Desktop, paired phones

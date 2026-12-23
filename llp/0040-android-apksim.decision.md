@@ -20,6 +20,12 @@ Maintainer decision: "I would prefer if stim launches the app like we have with 
 The project setting `android.runtime` defaults to `emulator`. Selecting
 `apksim` opts into Google's preview host runtime on Apple Silicon macOS.
 It runs one process per app on API 37 without Google Play Services.
+Apps using JNA, including UniFFI Kotlin bindings, cannot run on APKSim.
+The engine reports Darwin to JNA and cannot run its generated callbacks.
+Changing `os.name` only hides the library lookup failure. Stim reports
+the missing `libjnidispatch.so` and directs the workspace to the emulator
+([issue 7564](https://github.com/appandflow/stim/issues/7564)).
+
 With `androidEmulatorApp` set to `emulator` it opens a window. The
 `stim-desktop` preference runs headless with the phone profile at 720x1600
 and 280 dpi. It keeps the default 411x914 dp layout and reduces the time

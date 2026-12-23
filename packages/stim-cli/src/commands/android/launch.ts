@@ -90,7 +90,7 @@ import { workspaceLinks } from '../../devices/stim-desktop.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { DeviceAdmissionRefusal, type DeviceSlotWaitPolicy } from '../../engine/device-capacity.ts';
-import { ApkSimStartupCrash, launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
+import { ApkSimJnaError, ApkSimStartupCrash, launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
 import { apkSimState } from '../../apksim/state.ts';
 import {
   getProject,
@@ -924,16 +924,22 @@ function launchedIdentity(
   };
 }
 
-function readinessFailureMessage(root: string, serial: string) {
+function readinessFailure(root: string, serial: string, logsDir: string) {
   const exit = serial.startsWith('apksim:') && getProject(root)?.apksim?.exit;
-  return exit && exit.code !== 0
-    ? 'APKSim crashed during launch verification.'
-    : 'The app failed its launch readiness check.';
+  if (exit && exit.code !== 0 && exit.missingJna) return new ApkSimJnaError();
+  return {
+    message:
+      exit && exit.code !== 0
+        ? 'APKSim crashed during launch verification.'
+        : 'The app failed its launch readiness check.',
+    remedy: `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
+  };
 }
 
 function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
   if (error instanceof WorkspaceProcessCleanupError || cancelled) throw error;
   if (error instanceof DeviceAdmissionRefusal) return error;
+  if (error instanceof ApkSimJnaError) return { code: LAUNCH_FAILED, message: error.message, remedy: error.remedy };
   if (error instanceof ApkSimStartupCrash && error.windowed)
     return {
       code: LAUNCH_FAILED,
@@ -1451,12 +1457,11 @@ export async function finishAndroidRun({
     deviceStreamId,
   });
   if (launchState === LAUNCH_FATAL) {
-    return fail(
-      LAUNCH_FAILED,
-      readinessFailureMessage(root, serial),
-      `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
-      { lastBuildStatus: !installedApp, logPath: displayPath(root, logsDir) },
-    );
+    const { message, remedy } = readinessFailure(root, serial, logsDir);
+    return fail(LAUNCH_FAILED, message, remedy, {
+      lastBuildStatus: !installedApp,
+      logPath: displayPath(root, logsDir),
+    });
   }
   writer.write(
     androidLaunchOutcomeRecord(runtime.kind, {

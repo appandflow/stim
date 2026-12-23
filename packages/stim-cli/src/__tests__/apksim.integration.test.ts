@@ -1,3 +1,6 @@
+import { onTestFinished as afterCase } from 'vitest';
+import { runAndroidOperation } from '../commands/android.ts';
+import { testContext } from './_context.ts';
 import { workspaceInUse } from '../workspace/in-use.ts';
 import { focusedSlots } from '../daemon/measure.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
@@ -271,3 +274,75 @@ test.skipIf(process.platform === 'win32')(
     expect(existsSync(apkSimDirectory(name))).toBe(false);
   },
 );
+
+test.skipIf(process.platform === 'win32').each([
+  { library: 'libjnidispatch.so', resumed: false },
+  { library: 'libjnidispatch.so', resumed: true },
+  { library: 'libother.so', resumed: false },
+])('APKSim launch reports the missing native library $library (resumed: $resumed)', async ({ library, resumed }) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'apk-')));
+  const root = join(home, 'app');
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('STIM_HOME', join(home, 'stim'));
+  vi.stubEnv('PATH', home + ':' + process.env.PATH);
+  const preflight = vi.spyOn(await import('../apksim/runtime.ts'), 'apkSimPreflight').mockReturnValue(null);
+  afterCase(() => {
+    preflight.mockRestore();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+  mkdirSync(join(root, 'android', 'app'), { recursive: true });
+  writeFileSync(join(root, 'package.json'), '{"dependencies":{"react-native":"0.81.0"}}');
+  writeFileSync(join(root, 'android', 'app', 'build.gradle'), 'android { namespace "dev.fixture" }');
+  writeFileSync(join(root, '.stim.json'), '{"android":{"runtime":"apksim"}}');
+  const name = 'stim-012345abcdef';
+  const appId = 'dev.fixture';
+  const directory = apkSimDirectory(name);
+  const app = join(directory, 'data', 'app', appId + '-installed');
+  mkdirSync(join(app, 'lib', 'arm64'), { recursive: true });
+  writeFileSync(join(app, 'base.apk'), '');
+  writeFileSync(join(app, 'lib', 'arm64', library), '');
+  recordCreatedDevice('apksim', directory);
+  saveConfig({ ...ensureConfig(), androidEmulatorApp: 'emulator' });
+  upsertProject(root, { apksim: { owned: true, name, directory, inode: lstatSync(directory).ino, appId } });
+  writeFileSync(
+    join(home, 'android'),
+    `#!/bin/sh
+echo run >> "$HOME/attempts"
+if [ "${resumed}" = true ]; then
+  touch control.sock
+  echo "DROIDSIM-RUN bound pkg=${appId} pid=$$"
+  echo "DROIDSIM-RUN resumed component=${appId}/.Main"
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$HOME/verify" ] && break; sleep 0.1; done
+elif [ "${library}" = libjnidispatch.so ]; then
+  echo "DROIDSIM-RUN crash signal=11"
+fi
+echo "java.lang.UnsatisfiedLinkError: Native library (com/sun/jna/darwin-arm64/${library}) not found in resource path" >&2
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  const context = testContext({
+    cwd: root,
+    projectRoot: root,
+    output: (_, line) => {
+      if (line.includes('capturing APKSim output')) writeFileSync(join(home, 'verify'), '');
+    },
+  });
+  const result = await runAndroidOperation(context, root, {
+    expectedDevice: 'apksim:' + name,
+    installedApp: { appId, kind: 'embedded-js' },
+  });
+  expect(existsSync(join(home, 'verify'))).toBe(resumed);
+  const jna = library === 'libjnidispatch.so';
+  expect(result.error).toMatchObject({
+    code: 'STIM_LAUNCH_FAILED',
+    message: expect.stringMatching(jna ? /JNA.*UniFFI.*APKSim/ : /APKSim crashed during startup/),
+    remedy: expect.stringContaining(
+      jna
+        ? 'stim settings set android.runtime emulator --scope workspace'
+        : 'stim settings set androidEmulatorApp stim-desktop',
+    ),
+  });
+  expect(readFileSync(join(home, 'attempts'), 'utf8')).toBe('run\n');
+});
