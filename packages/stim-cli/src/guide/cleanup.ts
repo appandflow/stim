@@ -1282,8 +1282,9 @@ THE PRESSURE LADDER
   down after 2 idle minutes under memory pressure (else idle.minutes), and
   its owned devices are deleted after 10 at high. It never touches
   a workspace with a blocker (a build, a driver, a lease or lock, a live web
-  share, a hosted placement, unreadable evidence), and maintenance.keep
-  protects a workspace. Caches whose loss slows the next build go only for an idle
+  share, a hosted placement, unreadable evidence), except that a hosted iOS,
+  Android or macOS placement still lets rung 1 take a linked worktree's marked
+  target/ and apps/*/.build. maintenance.keep protects a workspace. Caches whose loss slows the next build go only for an idle
   workspace or at critical. \`stim revive\` resumes an idle workspace; the next
   \`stim ios\` or \`stim android\` creates the devices of a dormant one.
 
