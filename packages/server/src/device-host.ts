@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { connect, type AddressInfo } from 'node:net';
@@ -2125,6 +2125,20 @@ export class DeviceHost {
       this.release(record.id, owned);
       return;
     }
+    // @ref LLP 0010#resume-the-recorded-session -- a macOS session creates no device, so an empty home proves it owns none
+    if (
+      record.platform === 'macos' &&
+      record.device === null &&
+      isAbsent(join(home, 'hosted-device.json')) &&
+      isAbsent(join(home, 'created-devices.json'))
+    ) {
+      this.change(record.id, (current) => {
+        current.state = 'stopped';
+        delete current.notice;
+      });
+      this.release(record.id, owned);
+      return;
+    }
     const device = readHostedDevice(home, record.platform);
     assertSessionDevice(record, device);
     if (record.device && hostedDeviceId(record.device) !== hostedDeviceId(device))
@@ -3062,6 +3076,17 @@ export class DeviceHost {
       return gone;
     };
     return { done, cancel, gone: groupGone, ...(settlement ? { settled: settlement } : {}) };
+  }
+}
+
+/** True only when the file system says nothing is at `path`; any other error is thrown. */
+function isAbsent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
+    throw error;
   }
 }
 
