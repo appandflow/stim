@@ -1849,11 +1849,10 @@ describe('a build client whose approval was removed', () => {
 
     test('while the directory is unavailable no job starts and the measured size is not reported', async () => {
       area(approveBuild(), 'app', 1);
+      const measured = { bytes: 42, measuredAt: new Date().toISOString() };
+      writeFileSync(join(root, 'usage.json'), JSON.stringify(measured));
       const host = start();
-      await vi.waitFor(() => {
-        host.root.maintainAreas();
-        expect(host.workerRootUsage()).toMatchObject({ path: root });
-      });
+      expect(host.workerRootUsage()).toEqual({ path: root, ...measured });
       expect(host.root.drained).toBeNull();
       rmSync(marker());
       await checkStorage({ fresh: true });
