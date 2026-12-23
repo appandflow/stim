@@ -14,12 +14,13 @@ struct ServerOwnerTests {
 
   @Test func apkSimKeepsItsViewerButReplacesItsStreamOnRestart() throws {
     let url = try #require(Bundle.module.url(forResource: "Fixtures/apksim-status.json", withExtension: nil))
-    let payload = try JSONDecoder().decode(StatusPayload.self, from: Data(contentsOf: url))
+    let data = try Data(contentsOf: url)
+    let payload = try JSONDecoder().decode(StatusPayload.self, from: data)
     var workspace = try #require(payload.environments.first)
-    func device() throws -> OwnedDevice {
+    func device(_ workspace: Workspace) throws -> OwnedDevice {
       try #require(OwnedWorkspace(owner: .local, workspace: workspace).devices.first)
     }
-    let running = try device()
+    let running = try device(workspace)
     let control = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
     let readOnly = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read"])
     #expect(running.ref.label == "APKSim")
@@ -29,18 +30,23 @@ struct ServerOwnerTests {
     #expect(!running.offersControl(link: readOnly, now: Date()))
     #expect(!running.offersControl(link: .connecting, now: Date()))
 
+    let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var environment = try #require((json["environments"] as? [[String: Any]])?.first)
     for state in ["crashed", "stopped"] {
-      workspace.apksim?.state = state
-      workspace.apksim?.enginePid = nil
-      let down = try device()
+      var app = try #require(environment["apksim"] as? [String: Any])
+      app["state"] = state
+      app["enginePid"] = state == "crashed" ? 12345 : nil
+      app["exitCode"] = state == "crashed" ? 137 : nil
+      environment["apksim"] = app
+      environment["live"] = false
+      let down = try device(JSONDecoder().decode(Workspace.self, from: JSONSerialization.data(withJSONObject: environment)))
       #expect(down.id == running.id)
       #expect(down.ref.state == state)
       #expect(!down.isInteractive)
       #expect(runCommand(for: down.ref, cwd: workspace.path) != nil)
     }
-    workspace.apksim?.state = "running"
     workspace.apksim?.enginePid = 12346
-    let restarted = try device()
+    let restarted = try device(workspace)
     #expect(restarted.id == running.id)
     #expect(restarted.streamID != running.streamID)
     #expect(restarted.offersControl(link: control, now: Date()))

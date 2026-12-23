@@ -6,17 +6,7 @@ import type { ApkSimRecord, HostedIosPlacement, HostedAndroidPlacement } from '@
 import * as hostedClient from '../device-host/hosted-client.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { writeWorkspaceLaunchAsync } from '../stimd/metro/state.ts';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { execFileSync, spawn } from 'child_process';
 import { availableParallelism, loadavg, tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -869,33 +859,6 @@ test('status reports a supervisor whose port answers as this project as healthy'
     await new Promise((resolve) => server.close(resolve));
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('Desktop APKSim fixture matches the selected runtime in status JSON', async () => {
-  const processToken = captureProcessToken(process.pid);
-  assert(processToken);
-  const engine = { pid: process.pid, processToken };
-  const root = '/proj/apksim';
-  const apksim = {
-    owned: true as const,
-    name: 'stim-012345abcdef',
-    directory: '/sandbox',
-    inode: 1,
-    appId: 'dev.fixture',
-    supervisor: engine,
-    engine,
-  };
-  saveConfig(
-    makeConfig({ version: 2, projects: { [root]: { apksim, settings: { android: { runtime: 'apksim' } } } } }),
-  );
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL('../../../../apps/desktop/Tests/StimKitTests/Fixtures/apksim-status.json', import.meta.url),
-      'utf8',
-    ),
-  );
-  const [environment] = (await runStatusJson(process.platform)).environments;
-  expect(environment.apksim).toEqual({ ...fixture.environments[0].apksim, enginePid: process.pid });
 });
 
 test('status warns about interrupted APKSim supervision only when the supervisor is gone', async () => {

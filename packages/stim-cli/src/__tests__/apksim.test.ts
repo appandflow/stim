@@ -1,6 +1,20 @@
+import { runCli } from '../cli/define-op.ts';
+import statusOp from '../commands/status.ts';
+import { setExecutor, resetExecutor } from '../exec.ts';
+import { makeExecutor } from './_factories.ts';
 import * as control from '../apksim/control.ts';
 import { apkSimViewer } from '../apksim/viewer.ts';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runApkSimStartup } from '../apksim/runtime.ts';
@@ -11,6 +25,41 @@ import { recordCreatedDevice, readCreatedDevices } from '../devices/created-devi
 import { teardownApkSim } from '../devices/teardown.ts';
 import { captureProcessToken } from '../process-identity.ts';
 import { getProject, upsertProject } from '../workspace/config.ts';
+
+test('Desktop APKSim fixture matches the selected runtime in status JSON', async ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), 'stim-apksim-'));
+  vi.stubEnv('STIM_HOME', home);
+  setExecutor(makeExecutor());
+  onTestFinished(() => {
+    resetExecutor();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const processToken = captureProcessToken(process.pid);
+  if (!processToken) throw new Error('Cannot identify the test process.');
+  const engine = { pid: process.pid, processToken };
+  upsertProject(home, {
+    settings: { android: { runtime: 'apksim' } },
+    apksim: {
+      owned: true,
+      name: 'stim-012345abcdef',
+      directory: '/sandbox',
+      inode: 1,
+      appId: 'dev.fixture',
+      supervisor: engine,
+      engine,
+    },
+  });
+  const url = new URL('../../../../apps/desktop/Tests/StimKitTests/Fixtures/apksim-status.json', import.meta.url);
+  const fixture = JSON.parse(readFileSync(url, 'utf8'));
+  const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => {
+    output.mockRestore();
+  });
+  await runCli(statusOp, ['--json'], { version: '9.9.9' });
+  const payload = JSON.parse(output.mock.calls[0]![0]);
+  expect(payload.environments[0].apksim).toEqual({ ...fixture.environments[0].apksim, enginePid: process.pid });
+});
 
 test('stop keeps the APKSim sandbox, GC requires both the creation ledger and the original directory', async ({
   onTestFinished,
