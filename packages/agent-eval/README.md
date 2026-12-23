@@ -433,12 +433,12 @@ else is switched off by flags and an explicit environment:
   if it differs.
 - `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: no global
   or project `CLAUDE.md`, no memory. `--no-session-persistence` writes no session.
-- `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` removes most bundled skills. Two stay,
-  `design` and `doctor`; they are named in the init event and expected by the check.
+- `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` removes most bundled skills. `design`,
+  `doctor` and `plugin-authoring` can stay; the check accepts these names in the init event.
 - The skill under test is `packages/stim-cli/skill/SKILL.md` copied to
   `<workspace>/.claude/skills/stim/` (absent in the `--without skill` arm).
 - Tools: `--tools Bash,Read,Glob,Grep,Skill,Edit,Write`, `--permission-mode dontAsk`
-  and an allow list: `stim`, `npx stim`, `cd`, `pwd`, `git status`,
+  and an allow list: `stim`, `npx stim`, `cd`, `pwd`, `echo`, `git status`,
   `git worktree list`, `git worktree add`, `Read`, `Glob`, `Grep`, `Skill`, and
   `Edit(//<workspace>/**)` and `Write(//<workspace>/**)`, so edits land only in the
   workspace. Other commands are denied and appear in the transcript, except those on
