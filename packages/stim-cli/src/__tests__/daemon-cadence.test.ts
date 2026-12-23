@@ -16,6 +16,8 @@ import { buildCacheRoot, metroCacheRoot } from '@stim-cli/core';
 import * as toolchain from '@stim-cli/core/toolchain';
 import {
   daemonNdjsonFile,
+  deviceHostRoot,
+  hostedAppArea,
   shortTermLogFile,
   maintenanceStateFile,
   workspaceStateFile,
@@ -29,8 +31,11 @@ import {
   stimdSocket,
   type DaemonMode,
   type DaemonPressure,
+  type HostedDeviceSession,
 } from '@stim-cli/core/state';
 import { readClaimSet } from '@stim-cli/core/ownership-claim';
+import * as engineSwitch from '../daemon/engine-switch.ts';
+import { buildClaimRoot } from '../engine-store/claims.ts';
 import * as engineFollow from '../stimd/engine-follow.ts';
 import * as dependencies from '../daemon/dependencies.ts';
 import { clearSourceCheckouts, type RankedDependency } from '../daemon/dependencies.ts';
@@ -147,6 +152,76 @@ function quietWorkspace(usedAgoMs = MINUTE_MS): string {
   recordWorkspaceUse(root, new Date(Date.now() - usedAgoMs));
   return root;
 }
+
+test('a receiving app holds the engine switch only until the hosted simulator stops and parks', async () => {
+  quietWorkspace();
+  const root = join(home, 'engine');
+  const build = 'aaaaaaaaaaaa';
+  vi.spyOn(engineSwitch, 'ownStoreEngine').mockReturnValue({ root, build });
+  const claim = () => readClaimSet(buildClaimRoot(root, build)).live[0]?.details;
+  const createNetThread = net.createNetThread;
+  vi.spyOn(net, 'createNetThread').mockImplementation((...args) => ({
+    ...createNetThread(...args),
+    running: () => ({ shareOnly: false, loopbackOnly: true, port: null }),
+  }));
+
+  const id = '11111111-1111-1111-1111-111111111111';
+  const appAttempt = 'upload';
+  const session: HostedDeviceSession = {
+    state: 'ready',
+    id,
+    appAttempt,
+    client: 'client',
+    workspace: '/client/project',
+    slot: 'default',
+    attempt: 'reserve',
+    platform: 'ios',
+    createdAt: new Date().toISOString(),
+    deviceType: 'iPhone 17',
+    runtime: '26.5',
+    device: {
+      udid: 'AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA',
+      name: 'stim-hosted',
+      deviceType: 'iPhone 17',
+      runtime: '26.5',
+      deviceTypeId: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+      runtimeId: 'com.apple.CoreSimulator.SimRuntime.iOS-26-5',
+      architecture: 'arm64',
+    },
+  };
+  mkdirSync(deviceHostRoot(), { recursive: true });
+  const journal = (record: HostedDeviceSession) =>
+    writeFileSync(join(deviceHostRoot(), 'sessions.json'), JSON.stringify({ version: 1, sessions: [record] }));
+  journal(session);
+  const area = hostedAppArea(id, appAttempt);
+  mkdirSync(area, { recursive: true });
+  writeFileSync(
+    join(area, 'receipt.json'),
+    JSON.stringify({
+      session: id,
+      attempt: appAttempt,
+      bundleId: 'com.test.app',
+      mode: 'development',
+      manifest: { sha256: 'a'.repeat(64), size: 1 },
+      state: 'receiving',
+      launched: null,
+    }),
+  );
+
+  const daemon = runStimd({ mode: 'on' });
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE_MS);
+    await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+    expect(claim()).toMatchObject({ drained: false, pinnedBy: ['hosted native work'] });
+    journal({ ...session, state: 'stopped', parked: { at: new Date().toISOString() } });
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+    await vi.waitFor(() => expect(ticks().length).toBeGreaterThan(1));
+    expect(claim()?.drained).toBe(true);
+  } finally {
+    process.emit('SIGTERM', 'SIGTERM');
+    await daemon;
+  }
+});
 
 test.skipIf(process.platform === 'win32')(
   'stimd startup fills its bare PATH for background lookup while a CLI invocation keeps its own environment',
