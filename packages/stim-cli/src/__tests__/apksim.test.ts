@@ -14,6 +14,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ test('Desktop APKSim fixture matches the selected runtime in status JSON', async
   expect(payload.environments[0].apksim).toEqual({ ...fixture.environments[0].apksim, enginePid: process.pid });
 });
 
-test('stop keeps the APKSim sandbox, GC requires both the creation ledger and the original directory', async ({
+test('stop keeps the APKSim sandbox, GC requires its ledger entry and original directory, and a dead agent daemon blocks neither', async ({
   onTestFinished,
 }) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-apksim-')));
@@ -83,6 +84,13 @@ test('stop keeps the APKSim sandbox, GC requires both the creation ledger and th
   await expect(teardownApkSim(project, true)).rejects.toThrow('ownership');
   recordCreatedDevice('apksim', directory);
   recordCreatedDevice('android', 'stim-other');
+  setExecutor(makeExecutor({ findExecutable: () => null }));
+  onTestFinished(resetExecutor);
+  mkdirSync(join(directory, 'agent-device'));
+  writeFileSync(
+    join(directory, 'agent-device', 'daemon.json'),
+    JSON.stringify({ pid: 2147483646, processStartTime: 'unknown' }),
+  );
   await teardownApkSim(project, false);
   expect(existsSync(directory)).toBe(true);
   const original = join(home, 'original');
