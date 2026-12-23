@@ -1,10 +1,11 @@
-import { apkSimKey, apkSimRequest } from '@stim-cli/core';
+import { ApkSimRejection, apkSimKey, apkSimRequest } from '@stim-cli/core';
 import { getProject, verifiedApkSimSocket } from '@stim-cli/core/state';
+import { androidTextParts } from './android-text.ts';
 import type { InputCommand } from './control.ts';
 import type { Device } from './frames.ts';
 
 type Target = NonNullable<Extract<Device, { platform: 'android' }>['apksim']>;
-type Pending = { command: InputCommand; resolve: () => void; reject: (error: Error) => void };
+type Pending = { command: InputCommand; rest?: InputCommand[]; resolve: () => void; reject: (error: Error) => void };
 
 export function supportsApkSim(command: InputCommand): boolean {
   switch (command.input) {
@@ -75,7 +76,15 @@ export class ApkSimSource {
       const last = this.pending.at(-1)?.command;
       if (command.input === 'touch' && command.phase === 'move' && last?.input === 'touch' && last.phase === 'move')
         this.pending.pop()?.resolve();
-      this.pending.push({ command, resolve, reject });
+      const rest =
+        command.input === 'text'
+          ? androidTextParts(command.text).flatMap<InputCommand>((part) =>
+              typeof part === 'string'
+                ? { input: 'text', text: part }
+                : part.map((key): InputCommand => ({ input: 'key', key, modifiers: [] })),
+            )
+          : undefined;
+      this.pending.push({ command: rest?.shift() ?? command, rest, resolve, reject });
       this.pump();
     });
   }
@@ -104,8 +113,18 @@ export class ApkSimSource {
     this.busy = true;
     void this.run(item?.command)
       .then(
-        () => item?.resolve(),
         () => {
+          const next = item?.rest?.shift();
+          if (!item || !next) return item?.resolve();
+          if (this.stopped) return item.reject(new Error('APKSim stopped.'));
+          return this.pending.unshift({ ...item, command: next });
+        },
+        (error: unknown) => {
+          if (item && error instanceof ApkSimRejection) {
+            if (item.command.input === 'touch') this.width = 0;
+            item.reject(error);
+            return;
+          }
           item?.reject(new Error('APKSim input failed.'));
           this.stop();
           this.failed();

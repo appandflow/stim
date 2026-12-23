@@ -1,6 +1,12 @@
 import { createConnection } from 'node:net';
 import type { InputKey, KeyModifier } from './protocol.ts';
 
+export class ApkSimRejection extends Error {
+  constructor() {
+    super('APKSim rejected the request.');
+  }
+}
+
 /** Resolve the owned socket afresh for each request. APKSim serves one connection at a time. */
 export async function apkSimRequest(
   resolveSocket: () => Promise<string>,
@@ -38,7 +44,7 @@ export async function apkSimRequests(
           if (header.length > 4096) throw new Error('Invalid APKSim response.');
           if (end < 0) break;
           // APKSim errors can echo input text.
-          if (header.startsWith('ERR')) throw new Error('APKSim rejected the request.');
+          if (header.startsWith('ERR')) throw new ApkSimRejection();
           if (!/^OK \d+$/.test(header)) throw new Error('Invalid APKSim response.');
           length = Number(header.slice(3));
           if (length > 64 * 1024 * 1024) throw new Error('APKSim response too large.');

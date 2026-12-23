@@ -26,6 +26,7 @@ it('finishes an in-flight capture, prioritizes queued input, coalesces moves and
   vi.spyOn(state, 'getProject').mockReturnValue(null);
   vi.spyOn(core, 'apkSimRequest').mockImplementation(async (_resolve, command) => {
     received.push(command);
+    if (command === 'input key KEYCODE_TAB') await new Promise((resolve) => setTimeout(resolve, 40));
     return command === 'screenshot' ? pending : Buffer.alloc(0);
   });
   const frame = vi.fn<(png: Buffer) => void>();
@@ -45,23 +46,30 @@ it('finishes an in-flight capture, prioritizes queued input, coalesces moves and
     touch('move', 0.1),
     touch('move', 0.5),
     touch('up', 1),
-    source.input({ input: 'text', text: 'a"\nb' }),
+    source.input({ input: 'text', text: 'a"\b\t\nb' }),
+    source.input({ input: 'button', button: 'back' }),
   ]);
   await vi.advanceTimersByTimeAsync(100);
   expect(received).toEqual(['screenshot']);
   finish(png);
+  await vi.advanceTimersByTimeAsync(41);
   await sent;
   source.configure(0);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(received.slice(0, 6)).toEqual([
+  expect(received).toEqual([
     'screenshot',
     'input down 0 1599',
     'screenshot',
     'input move 360 1599',
     'input up 719 1599',
-    'input text ' + JSON.stringify('a"\nb'),
+    'input text ' + JSON.stringify('a"'),
+    'input key KEYCODE_DEL',
+    'input key KEYCODE_TAB',
+    'screenshot',
+    'input key KEYCODE_ENTER',
+    'input text "b"',
+    'input key BACK',
   ]);
-  expect(received).toHaveLength(6);
   expect(frame).toHaveBeenCalled();
   await expect(source.input({ input: 'button', button: 'home' })).rejects.toThrow('APKSim input unavailable');
   await expect(source.input({ input: 'touch', phase: 'down', x: 0, y: 0, x2: 1, y2: 1 })).rejects.toThrow(
@@ -114,8 +122,8 @@ it.each([
   expect(inputs.slice(-2)).toEqual(['input move 719 0', 'input up 719 0']);
 });
 
-it.skipIf(process.platform === 'win32').each(['engine', 'socket'])(
-  'ends input before reaching a replaced %s',
+it.skipIf(process.platform === 'win32').each(['engine', 'socket', 'disconnect'])(
+  'ends input on engine or socket loss (%s)',
   async (replacement) => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'apk-')));
     vi.stubEnv('HOME', home);
@@ -149,7 +157,8 @@ it.skipIf(process.platform === 'win32').each(['engine', 'socket'])(
       const server = createServer((socket) =>
         socket.once('data', (bytes) => {
           commands.push(bytes.toString());
-          socket.end('OK 0\n');
+          if (replacement === 'disconnect' && commands.length > 1) socket.destroy();
+          else socket.end('OK 0\n');
         }),
       );
       server.listen(path);
@@ -172,12 +181,12 @@ it.skipIf(process.platform === 'win32').each(['engine', 'socket'])(
     if (replacement === 'engine') {
       apksim.engine = { ...engine, pid: pid + 1 };
       save();
-    } else {
+    } else if (replacement === 'socket') {
       renameSync(path, path + '.old');
       await listen();
     }
     await expect(back()).rejects.toThrow('APKSim input failed');
     expect(failed).toHaveBeenCalledOnce();
-    expect(commands).toEqual(['input key BACK\n']);
+    expect(commands).toEqual(Array(replacement === 'disconnect' ? 2 : 1).fill('input key BACK\n'));
   },
 );

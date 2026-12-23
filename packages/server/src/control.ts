@@ -1,3 +1,4 @@
+import { androidTextParts } from './android-text.ts';
 import { supportsApkSim } from './apksim.ts';
 import { spawn } from 'node:child_process';
 import { createLocalStim } from 'stim/internal/api-self';
@@ -477,7 +478,7 @@ export function parseInput(
   return { value: { session, command: { input: 'button', button: button as InputButton } } };
 }
 
-const ANDROID_KEYS: Record<InputButton | DeviceKey | '\n' | '\t' | '\b', string> = {
+const ANDROID_KEYS: Record<InputButton | DeviceKey, string> = {
   home: 'KEYCODE_HOME',
   back: 'KEYCODE_BACK',
   'app-switch': 'KEYCODE_APP_SWITCH',
@@ -487,9 +488,6 @@ const ANDROID_KEYS: Record<InputButton | DeviceKey | '\n' | '\t' | '\b', string>
   up: 'KEYCODE_DPAD_UP',
   down: 'KEYCODE_DPAD_DOWN',
   escape: 'KEYCODE_ESCAPE',
-  '\n': 'KEYCODE_ENTER',
-  '\t': 'KEYCODE_TAB',
-  '\b': 'KEYCODE_DEL',
 };
 
 /** Command acts as Control on Android, where Control is the shortcut key, as Command is on a Mac. */
@@ -528,10 +526,9 @@ export function adbInputArgs(command: Extract<InputCommand, { input: 'text' | 'b
     return [['shell', 'input', ...(modifiers.length ? ['keycombination', ...modifiers] : ['keyevent']), key]];
   }
   const calls: string[][] = [];
-  for (const part of command.text.split(/([\n\t\b]+)/)) {
-    if (!part) continue;
-    if (/^[\n\t\b]+$/.test(part)) {
-      calls.push(['shell', 'input', 'keyevent', ...Array.from(part, (key) => ANDROID_KEYS[key as '\n' | '\t' | '\b'])]);
+  for (const part of androidTextParts(command.text)) {
+    if (Array.isArray(part)) {
+      calls.push(['shell', 'input', 'keyevent', ...part.map(androidKeycode)]);
       continue;
     }
     calls.push(['shell', 'input', 'text', `'${part.replaceAll(' ', '%s').replaceAll("'", "'\\''")}'`]);
