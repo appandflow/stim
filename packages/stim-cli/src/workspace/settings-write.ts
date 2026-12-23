@@ -216,6 +216,8 @@ export async function mutateSetting(
           : `Warning: ${problem}. Stim goes on without this ${reference} entry; to drop it, run this command again with a list that leaves that entry out.`,
       );
   }
+  beforeWrite?.(context.projectPath);
+  signal?.throwIfAborted();
   if (key === 'storage.dir' && typeof value === 'string') {
     const problem = await prepareStorage(value);
     if (problem)
@@ -228,7 +230,6 @@ export async function mutateSetting(
       'Note: new builds and dev servers use this directory. Nothing is moved: the caches start empty here, and `stim guide settings storage-dir` lists the old folders you can delete.',
     );
   }
-  beforeWrite?.(context.projectPath);
   const apply = async (): Promise<SettingWriteResult> => {
     const recording = setting.key === 'recording.enabled' ? recordingLayers() : null;
     const changed = await withSettingSource(requestedBy ?? (env.STIM_DESKTOP_APP ? 'desktop' : 'cli'), () =>

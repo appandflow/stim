@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, mkdirSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { root, start } from './server-harness.ts';
 
@@ -33,7 +33,11 @@ test.skipIf(process.platform === 'win32')(
     }
 
     // Ending the held read of the marker, as an answered dialog does, lets the check that is out finish.
-    writeFileSync(marker, '{}');
+    await vi.waitFor(() => {
+      const writer = openSync(marker, constants.O_WRONLY | constants.O_NONBLOCK);
+      writeSync(writer, '{}');
+      closeSync(writer);
+    }, 5000);
     await vi.waitFor(
       async () => expect((await get(port)).body).toMatchObject({ storage: { dir: disk, problem: null } }),
       { timeout: 10_000, interval: 50 },

@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkStorage, loadConfig } from '@stim-cli/core/state';
 import { createStim } from '../api.ts';
+import { deleteGcItem } from '../commands/gc/item.ts';
 import { discoverCachesAsync } from '../cache/caches.ts';
 import { register } from '../cache/cache-manifest.ts';
 import { storageDirectoryFindings } from '../diagnostics/doctor-storage.ts';
@@ -68,7 +78,41 @@ test('settings set prepares the directory, and refuses one that is not there wit
   });
   expect(configured()).toBe(disk);
   expect(existsSync(missing)).toBe(false);
+
+  const refused = join(scratch, 'refused');
+  mkdirSync(refused);
+  const beforeWrite = () => {
+    throw new Error('not admitted');
+  };
+  await expect(settings().setSetting('storage.dir', refused, { beforeWrite })).rejects.toThrow('not admitted');
+  expect(readdirSync(refused)).toEqual([]);
 });
+
+// A FIFO without a writer holds a read as macOS holds one of a volume until a person answers its dialog.
+test.skipIf(process.platform === 'win32')(
+  'an operation that needs no storage does not wait for its check',
+  async () => {
+    mkdirSync(root);
+    expect(spawnSync('mkfifo', [join(root, 'stim-storage.json')]).status).toBe(0);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
+    const started = performance.now();
+    await settings().identity();
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(await checkStorage({ fresh: true })).toMatchObject({ message: expect.stringContaining('did not answer') });
+  },
+  30_000,
+);
+
+test('one-shot status names the reason, in text and in JSON', async () => {
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ storage: { dir: disk } }));
+  const env = { ...process.env, HOME: scratch, STIM_ENGINE_ROOT: join(home, 'engine'), CI: '1' };
+  const status = async (...args: string[]) =>
+    (await execute(process.execPath, [cli, 'status', ...args], { cwd: app, env })).stdout;
+  expect(await status()).toMatch(/storage: .*is missing/);
+  expect(JSON.parse(await status('--json'))).toMatchObject({
+    storage: { dir: disk, problem: expect.stringContaining('is missing') },
+  });
+}, 60_000);
 
 test('cleanup and disk pressure leave the directory alone while it is unavailable, and use it again after', async () => {
   await createStim({ projectRoot: app, home, env: process.env }).setSetting('storage.dir', disk);
@@ -115,6 +159,9 @@ test('cleanup and disk pressure leave the directory alone while it is unavailabl
   rmSync(marker);
   await checkStorage({ fresh: true });
   expect(await seen()).toEqual({ pressure: [], caches: [], sizes: [], findings: ['storage-unavailable'] });
+  expect(await deleteGcItem({ kind: 'cache', dir: cache })).toMatchObject({
+    refusal: { code: 'STIM_STORAGE_UNAVAILABLE' },
+  });
   rmSync(cache, { recursive: true });
   expect(await saved()).toEqual([]);
   expect(await executeAction(unregister, { settings: maintenance, protectedRoot: app })).toMatchObject({

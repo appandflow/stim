@@ -25,7 +25,6 @@ import {
   testSlotLimit,
   testWorkersSetting,
   tryAcquireTestSlotClaim,
-  ifStorage,
 } from '@stim-cli/core/state';
 import { recordAreaUse } from '@stim-cli/server/build';
 import { testSaturation } from '../../engine/test-slots.ts';
@@ -227,7 +226,7 @@ export class TestRuns {
       JSON.stringify({
         area,
         blobs: join(clientDir, 'blobs'),
-        sccacheDir: ifStorage(sharedSccache) ?? undefined,
+        sccacheDir: sharedSccache(),
         manifest,
         dir: params.dir,
         argv: params.argv,

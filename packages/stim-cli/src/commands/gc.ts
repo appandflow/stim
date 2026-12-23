@@ -8,6 +8,7 @@ import type { StimContext } from '@stim-cli/core';
 import { dirname, sep } from 'node:path';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import {
+  checkStorage,
   GC_REPORT_CACHE_VERSION,
   listStatusCacheEntriesAsync,
   GC_REPORT_IDLE_REFRESH_MS,
@@ -525,6 +526,7 @@ export async function executeGc(
     } else {
       closeGitReads = openGitReads(deps.operation);
       scannedAt = new Date().toISOString();
+      await checkStorage();
       reply = {
         run: await runMaintenanceAtLevel({ level: opts.pressure, act, operation: deps.operation, ...walk }),
       };

@@ -31,11 +31,13 @@ try {
 `;
 
 /** Why the storage directory cannot be used now. */
-export interface StorageProblem {
-  code: 'STIM_STORAGE_UNAVAILABLE';
-  message: string;
-  remedy: string;
-}
+export type StorageProblem = { code: 'STIM_STORAGE_UNAVAILABLE'; message: string; remedy: string };
+
+const problemOf = (message: string, remedy: string): StorageProblem => ({
+  code: 'STIM_STORAGE_UNAVAILABLE',
+  message,
+  remedy,
+});
 
 export class StorageUnavailableError extends Error implements StorageProblem {
   readonly code = 'STIM_STORAGE_UNAVAILABLE';
@@ -66,23 +68,18 @@ function describe(dir: string, answer: string | null, timeoutMs: number): Storag
             `Connect the disk that holds it. ${wait} \`stim settings set storage.dir <directory>\` starts again with an empty directory.`,
           ]
         : [`cannot be used (${answer})`, `Give this user read and write access to it. ${wait}`];
-  return {
-    code: 'STIM_STORAGE_UNAVAILABLE',
-    message: `The storage directory ${dir} (storage.dir) ${reason}.`,
-    remedy: `${remedy} ${revert}`,
-  };
+  return problemOf(`The storage directory ${dir} (storage.dir) ${reason}.`, `${remedy} ${revert}`);
 }
+
+type Probe = { problem: StorageProblem | null; real?: string };
 
 /**
  * Reads the storage directory `dir` in a child process: macOS can hold an `open` on another volume until a person answers
  * a dialog, and only the end of its process ends that call. `create` first makes the folder Stim uses inside `dir`,
  * which has to exist. Nothing it starts keeps this process alive.
  */
-function probe(
-  dir: string,
-  { create = false, timeoutMs = CHECK_TIMEOUT_MS }: { create?: boolean; timeoutMs?: number } = {},
-): Promise<{ problem: StorageProblem | null; real?: string }> {
-  return new Promise((done) => {
+function probe(dir: string, create = false, timeoutMs = CHECK_TIMEOUT_MS): Promise<Probe> {
+  return new Promise<Probe>((done) => {
     const child = spawn(process.execPath, ['-e', CHECK, dir, FOLDER, MARKER, ...(create ? ['create'] : [])], {
       cwd: homedir(),
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -110,7 +107,7 @@ function probe(
     child.stdout.on('data', (chunk) => (answer += chunk));
     child.on('error', (error) => settle(error.message));
     child.on('close', (code) => settle(answer || `exit code ${code}`));
-  });
+  }).catch((error: Error) => ({ problem: describe(dir, error.message, timeoutMs) }));
 }
 
 async function keepAlive<T>(work: Promise<T>): Promise<T> {
@@ -124,7 +121,7 @@ async function keepAlive<T>(work: Promise<T>): Promise<T> {
 
 /** Why `dir` cannot be the storage directory, or null; makes the folder Stim uses in it. */
 export async function prepareStorage(dir: string): Promise<StorageProblem | null> {
-  return (await keepAlive(probe(dir, { create: true }))).problem;
+  return (await keepAlive(probe(dir, true))).problem;
 }
 
 type Setting = { dir: string; invalid?: StorageProblem };
@@ -141,18 +138,15 @@ function storageSetting(home: string = configDir()): Setting | null {
   if (error)
     return {
       dir: join(home, 'config.json'),
-      invalid: {
-        code: 'STIM_STORAGE_UNAVAILABLE',
-        message: `storage.dir cannot be used: ${error}`,
-        remedy: 'Ask the user which directory to use, then run `stim settings set storage.dir <directory>`.',
-      },
+      invalid: problemOf(
+        `storage.dir cannot be used: ${error}`,
+        'Ask the user which directory to use, then run `stim settings set storage.dir <directory>`.',
+      ),
     };
   return typeof value === 'string' ? { dir: resolve(value) } : null;
 }
 
-export function storageConfigured(home?: string): boolean {
-  return storageSetting(home) !== null;
-}
+export const storageConfigured = (): boolean => storageSetting() !== null;
 
 interface StorageCheck {
   at: number;
@@ -163,34 +157,29 @@ interface StorageCheck {
   running: Promise<StorageProblem | null> | null;
 }
 
+type CheckOptions = { fresh?: boolean; timeoutMs?: number };
+
 const checks = new Map<string, StorageCheck>();
 
 /** The last check of `dir` in this thread; starts one when there is none or it is 30 s old. */
-function checkOf(
-  dir: string,
-  { fresh = false, timeoutMs }: { fresh?: boolean; timeoutMs?: number } = {},
-): StorageCheck {
-  let check = checks.get(dir);
-  if (!check) checks.set(dir, (check = { at: 0, problem: undefined, running: null }));
+function checkOf(dir: string, { fresh = false, timeoutMs }: CheckOptions = {}): StorageCheck {
+  const check: StorageCheck = checks.get(dir) ?? { at: 0, problem: undefined, running: null };
+  checks.set(dir, check);
   if (check.running || (!fresh && Date.now() - check.at < RECHECK_MS)) return check;
-  const current = check;
-  current.running = probe(dir, { timeoutMs }).then(({ problem, real }) => {
-    Object.assign(current, { at: Date.now(), problem, running: null, ...(real ? { real } : {}) });
+  check.running = probe(dir, false, timeoutMs).then(({ problem, real }) => {
+    Object.assign(check, { at: Date.now(), problem, running: null, ...(real ? { real } : {}) });
     return problem;
   });
-  return current;
+  return check;
 }
 
 /**
  * Why `storage.dir` cannot be used, or null when it can or is unset, from the last check. It waits for a new check, at
  * most 10 s, when that one is over a minute old or with `fresh`.
  */
-export async function checkStorage(
-  options: { fresh?: boolean; timeoutMs?: number } = {},
-): Promise<StorageProblem | null> {
+export async function checkStorage(options: CheckOptions = {}): Promise<StorageProblem | null> {
   const setting = storageSetting();
-  if (!setting) return null;
-  if (setting.invalid) return setting.invalid;
+  if (!setting || setting.invalid) return setting?.invalid ?? null;
   const check = checkOf(setting.dir, options);
   const recent = !options.fresh && Date.now() - check.at < 2 * RECHECK_MS;
   return check.running && !recent ? keepAlive(check.running) : (check.problem ?? null);
@@ -198,8 +187,8 @@ export async function checkStorage(
 
 /** Checks `storage.dir` now and every 30 s, so the synchronous reads of a long-lived thread have a recent result. */
 export function watchStorage(): void {
-  void checkStorage();
-  setInterval(() => void checkStorage(), RECHECK_MS).unref();
+  storageStatus({ fresh: true });
+  setInterval(() => storageStatus({ fresh: true }), RECHECK_MS).unref();
 }
 
 /** Rejects with `STIM_STORAGE_UNAVAILABLE` unless `storage.dir` is unset or passes a new check. */
@@ -219,13 +208,8 @@ export function storageRoot(home?: string): string | null {
   if (!setting) return null;
   const problem = setting.invalid ?? checkOf(setting.dir).problem;
   if (problem === null) return join(setting.dir, FOLDER);
-  throw new StorageUnavailableError(
-    problem ?? {
-      code: 'STIM_STORAGE_UNAVAILABLE',
-      message: `The storage directory ${setting.dir} (storage.dir) is still being checked.`,
-      remedy: 'Run the command again in a few seconds.',
-    },
-  );
+  const checking = `The storage directory ${setting.dir} (storage.dir) is still being checked.`;
+  throw new StorageUnavailableError(problem ?? problemOf(checking, 'Run the command again in a few seconds.'));
 }
 
 /** What `read` returns, or null while the storage directory it needs cannot be used. */
@@ -243,18 +227,17 @@ export function ifStorage<T>(read: () => T): T | null {
  * so a synchronous read of it could block. It reads nothing on that disk.
  */
 export function storageBlocked(path: string): boolean {
-  const end = `${path}${sep}`.indexOf(`${sep}${FOLDER}${sep}`);
-  if (end < 0) return false;
-  const root = path.slice(0, end + 1 + FOLDER.length);
+  if (!`${path}${sep}`.includes(`${sep}${FOLDER}${sep}`)) return false;
   const usable = ifStorage(storageRoot);
-  return usable === null || (root !== usable && root !== checks.get(dirname(usable))?.real);
+  const real = usable && checks.get(dirname(usable))?.real;
+  return ![usable, real].some((root) => root && `${path}${sep}`.startsWith(root + sep));
 }
 
 /** The storage directory and why it cannot be used, as far as this thread knows; null while `storage.dir` is unset. */
-export function storageStatus(): { dir: string; problem: string | null } | null {
+export function storageStatus(options?: CheckOptions): { dir: string; problem: string | null } | null {
   const setting = storageSetting();
   if (!setting) return null;
-  const problem = setting.invalid ?? checkOf(setting.dir).problem;
+  const problem = setting.invalid ?? checkOf(setting.dir, options).problem;
   return { dir: setting.dir, problem: problem === undefined ? 'checking' : (problem?.message ?? null) };
 }
 

@@ -34,11 +34,12 @@ this setting.
 ## A check that cannot block
 
 Only the end of a process ends an `open` that macOS holds, so a child process
-reads the directory, with a 10 s limit. A CLI command waits for one check
-before it runs, except status. stimd and the server check at start and every
-30 s, and never wait for a check to answer a request that does not need the
-directory. A pass holds until a newer check fails, so a read can still block in
-that window.
+reads the directory, with a 10 s limit. An operation that uses the directory
+waits for one check first: a build or its plan, a new dev server, cache cleanup
+and an offloaded build or test on its host. No other operation waits, except
+that `stim status` gives the check 1 s beside its other reads. stimd and the
+server check at start and every 30 s. A pass holds until a newer check fails, so
+a read can still block in that window.
 
 The folder holds a marker file that only `stim settings set storage.dir`
 creates. Without it an empty mount point would pass for the storage, and Stim
@@ -63,7 +64,7 @@ registration is kept and not read.
 ## No fallback
 
 While the check fails, builds and new dev servers refuse with
-`STIM_STORAGE_UNAVAILABLE`, cleanup skips the directory, and disk pressure leaves
+`STIM_STORAGE_UNAVAILABLE`, an offload host refuses the job, cleanup skips the directory, and disk pressure leaves
 its volume out. A fallback to the home would fill the small disk the setting
 protects. stimd and the server go on, because the state they need is in the
 home. The next passing check ends the refusals.

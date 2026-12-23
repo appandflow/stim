@@ -25,6 +25,7 @@ import {
   sharedSccache,
   storageBlocked,
   storageStatus,
+  watchStorage,
   StorageUnavailableError,
 } from '../state/index.ts';
 
@@ -179,6 +180,36 @@ test('a saved path is blocked by its text alone, and its canonical form is usabl
   await checkStorage({ fresh: true });
   expect(parseGcMark(home, mark)?.candidates).toEqual([]);
   expect([home, `${root}-other`].map(storageBlocked)).toEqual([false, false]);
+});
+
+test('a storage directory that is itself named stim-storage has usable saved paths', async () => {
+  mkdirSync(root);
+  await prepareStorage(root);
+  configure({ storage: { dir: root } });
+  await requireStorage();
+  expect(storageBlocked(join(root, 'stim-storage', 'build-cache'))).toBe(false);
+  expect(storageBlocked(join(root, 'build-cache'))).toBe(true);
+});
+
+test('a check that cannot start is a problem like any other', async () => {
+  configure({ storage: { dir: `${disk}\0` } });
+  expect(await checkStorage()).toMatchObject({ code: 'STIM_STORAGE_UNAVAILABLE' });
+  configure({ storage: { dir: disk } });
+  await prepareStorage(disk);
+  expect(await checkStorage()).toBeNull();
+});
+
+test('a watch checks at every tick, also when the last check ended just after the tick before', async () => {
+  await prepareStorage(disk);
+  configure({ storage: { dir: disk } });
+  spawned.mockClear();
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  watchStorage();
+  vi.setSystemTime(Date.now() + 100);
+  await vi.waitFor(() => expect(storageStatus()?.problem).toBeNull(), 5000);
+  vi.advanceTimersByTime(30_000);
+  expect(spawned).toHaveBeenCalledTimes(2);
+  await checkStorage({ fresh: true });
 });
 
 describe.skipIf(process.platform === 'win32')('a read that never returns (POSIX fifo)', () => {

@@ -62,6 +62,7 @@ import {
   loadPerCore,
   maxLoadPerCore,
   storageStatus,
+  checkStorage,
 } from '@stim-cli/core/state';
 import { type DeviceActivity } from '../devices/activity.ts';
 import {
@@ -198,6 +199,7 @@ const statusOp: Op = defineOp({
     const [snapshot, daemonAnswer] = await Promise.all([
       readStatus({ probes: liveProbes({ sharedListing: true }) }),
       probeDaemonAnswer(daemonStatus()),
+      checkStorage({ timeoutMs: 1000 }),
     ]);
     for (const line of renderStatus({ ...snapshot, daemonAnswer }, json, undefined, undefined, current))
       console.log(line);
@@ -331,10 +333,8 @@ function macosStatusLines(macos: NonNullable<EnvironmentState['macos']>): string
   return lines;
 }
 
-function storageLines(): string[] {
-  const storage = storageStatus();
-  return storage?.problem ? [chalk.yellow(`storage: ${storage.problem} (${storage.dir})`)] : [];
-}
+const storageLines = (storage = storageStatus()): string[] =>
+  storage?.problem ? [chalk.yellow(`storage: ${storage.problem} (${storage.dir})`)] : [];
 
 export function renderStatus(
   {

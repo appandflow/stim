@@ -5,7 +5,7 @@ import { loadConfig } from './workspace/config.ts';
 import { findProjectRoot, projectProblem } from './workspace/project.ts';
 import { readRecords, engineRoot } from './engine-store/store.ts';
 import { STIM_VERSION } from './stim-version.ts';
-import { UPGRADE_GUIDE_URL, checkStorage } from '@stim-cli/core/state';
+import { UPGRADE_GUIDE_URL } from '@stim-cli/core/state';
 
 export type Admission = NonNullable<StimOptions['admission']>;
 
@@ -42,8 +42,7 @@ function apiCommand(operation: ApiOperation, platform: string | undefined): stri
 const endCli = async () => (await import('./daemon/client.ts')).attachedHostEnd()?.();
 
 /**
- * The one entry every CLI command and API operation passes before it runs. It waits for the first check of
- * `storage.dir`, except for status, and goes on whatever that check found. A command the daemon governs is refused
+ * The one entry every CLI command and API operation passes before it runs. A command the daemon governs is refused
  * while the environment sets a refusing removed setting's variable or a leftover `maintenance.mode` turns it off; otherwise the
  * operation takes the daemon's admission (`beforeCommand`) under the CLI command it shares a policy with. A CLI
  * subcommand, `--plan`, an API operation that creates no running state and an API caller inside a Stim resident
@@ -57,7 +56,6 @@ const endCli = async () => (await import('./daemon/client.ts')).attachedHostEnd(
 export async function runOperation(
   entry: OperationEntry,
 ): Promise<{ refusal: OperationRefusal } | { admitted: string | null; end?: () => unknown; opToken?: string }> {
-  if (entry.caller === 'api' || entry.command !== 'status') await checkStorage();
   const command =
     entry.caller === 'cli'
       ? entry.command || null

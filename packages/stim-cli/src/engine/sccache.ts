@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { isJsonObject, sharedSccache, userHome } from '@stim-cli/core/state';
+import { checkStorage, isJsonObject, sharedSccache, userHome } from '@stim-cli/core/state';
 import type { Finding } from '../diagnostics/doctor.ts';
 import { cacheClaimRoot } from '../cache/cache-claim.ts';
 import { getExecutor, windowsSystemExecutable } from '../exec.ts';
@@ -132,6 +132,7 @@ export async function withSccache<T>(
   const defaultStorage = !customStorageConfigured(effectiveEnv);
   const defaultServer =
     defaultStorage && effectiveEnv.SCCACHE_SERVER_PORT === undefined && effectiveEnv.SCCACHE_SERVER_UDS === undefined;
+  if (defaultStorage && !override) await checkStorage();
   const cacheDir = defaultStorage ? (override ?? sharedSccache()) : '';
   let claim: ClaimHandle | undefined;
   try {

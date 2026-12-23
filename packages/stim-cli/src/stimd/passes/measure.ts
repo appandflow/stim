@@ -1,3 +1,4 @@
+import { sep } from 'node:path';
 import { existsSync } from 'node:fs';
 import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os';
 import { configDir, metroCacheRoot, buildCacheRoot, type StimContext } from '@stim-cli/core';
@@ -203,12 +204,12 @@ export async function measureSizes(
       ...leftover,
     });
   const caches = discovered ?? (await discoverCachesAsync());
-  const own = [configDir(), ifStorage(storageRoot)].flatMap((dir) => (dir === null ? [] : [`${canonicalPath(dir)}/`]));
+  const own = [configDir(), ifStorage(storageRoot)].flatMap((dir) => (dir === null ? [] : [canonicalPath(dir) + sep]));
   for (const cache of caches) {
     if (cache.source !== 'registered' && !own.some((dir) => canonicalPath(cache.dir).startsWith(dir))) continue;
     if (cache.prune === 'report-only') continue;
     const dir = canonicalPath(cache.dir);
-    if (known.some((item) => dir === canonicalPath(item.dir) || dir.startsWith(`${canonicalPath(item.dir)}/`)))
+    if (known.some((item) => dir === canonicalPath(item.dir) || dir.startsWith(canonicalPath(item.dir) + sep)))
       continue;
     const category = cache.name.startsWith('Metro transform cache')
       ? 'metro-cache'

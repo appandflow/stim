@@ -258,6 +258,7 @@ export function iosOp(deps: Partial<IosDeps> = {}): Op {
     },
     run: async ({ options: opts }) => {
       if (opts.plan) {
+        await checkStorage();
         const d = { ...DEFAULT_DEPS, ...deps };
         await planIos(opts, d);
         return;

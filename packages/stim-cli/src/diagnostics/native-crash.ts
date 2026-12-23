@@ -11,7 +11,13 @@ import { androidHome, androidToolCwd } from '../devices/android.ts';
 import { launchErrorPreview } from './launch-error-preview.ts';
 import { deviceConsoleLevel, rustPanics } from '../stimd/logs/ios-device.ts';
 import { writeDiagnosticOnceAsync } from './diagnostic-store.ts';
-import { NATIVE_CRASH_LOG_PREFIX, readLogRecords, readLogTimeline, storageBlocked } from '@stim-cli/core/state';
+import {
+  checkStorage,
+  NATIVE_CRASH_LOG_PREFIX,
+  readLogRecords,
+  readLogTimeline,
+  storageBlocked,
+} from '@stim-cli/core/state';
 import { readWorkspaceLaunches } from '../stimd/metro/state.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import { getProject } from '../workspace/config.ts';
@@ -209,6 +215,7 @@ async function symbolicateIos(
   deadline: number,
   signal?: AbortSignal,
 ): Promise<NdjsonRecord> {
+  await checkStorage();
   if (!appPath || storageBlocked(appPath) || !existsSync(appPath) || !Array.isArray(record.stack)) return record;
   const thread = report.threads?.find((entry) => entry.triggered) ?? report.threads?.[report.faultingThread ?? -1];
   const stack = [...record.stack] as CrashFrame[];
