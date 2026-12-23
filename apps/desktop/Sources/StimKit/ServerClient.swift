@@ -94,7 +94,7 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
   private let schedule: ServerScheduler
   private var transport: ServerTransport?
   private var nextID = 1
-  private var pending: [Int: CheckedContinuation<JSONValue, Error>] = [:]
+  private var pending: [Int: (continuation: CheckedContinuation<JSONValue, Error>, subscription: Subscription?)] = [:]
   private var subscriptions: [ObjectIdentifier: Subscription] = [:]
   private var actionReplies: [Int: Subscription] = [:]
   private var controlObservers: [UUID: @MainActor (ControlEnded) -> Void] = [:]
@@ -276,9 +276,15 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
     return { [weak self] in
       guard let self, let sub = self.subscriptions.removeValue(forKey: key) else { return }
       sub.cancelRetry?()
-      if let id = sub.serverID, self.isOpen {
-        Task { _ = try? await self.request("unsubscribe", ["subscription": .string(id)]) }
-      }
+      if let id = sub.serverID { self.unsubscribe(id) }
+    }
+  }
+
+  private func unsubscribe(_ id: String) {
+    guard let transport else { return }
+    Task {
+      guard transport === self.transport, isOpen else { return }
+      _ = try? await send(on: transport, "unsubscribe", ["subscription": .string(id)])
     }
   }
 
@@ -516,12 +522,21 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
         }
         return
       }
-      guard let continuation = pending.removeValue(forKey: id) else { return }
+      guard let (continuation, sub) = pending.removeValue(forKey: id) else { return }
       if case .object(let error)? = message["error"] {
         let code = error["code"]?.string ?? "unknown"
         continuation.resume(throwing: ServerError(code: code, message: error["message"]?.string ?? code))
       } else {
-        continuation.resume(returning: message["result"] ?? .null)
+        let result = message["result"] ?? .null
+        if let sub, case .object(let fields) = result, let id = fields["subscription"]?.string {
+          if subscriptions[ObjectIdentifier(sub)] === sub {
+            sub.serverID = id
+            sub.onSubscribed(fields)
+          } else {
+            unsubscribe(id)
+          }
+        }
+        continuation.resume(returning: result)
       }
       return
     }
@@ -545,7 +560,8 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
   }
 
   private func send(
-    on transport: ServerTransport, _ method: String, _ params: [String: JSONValue], cancellable: Bool = false
+    on transport: ServerTransport, _ method: String, _ params: [String: JSONValue], cancellable: Bool = false,
+    subscription: Subscription? = nil
   ) async throws
     -> JSONValue
   {
@@ -557,13 +573,13 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
     return try await withTaskCancellationHandler {
       if cancellable { try Task.checkCancellation() }
       return try await withCheckedThrowingContinuation { continuation in
-        pending[id] = continuation
+        pending[id] = (continuation, subscription)
         transport.send(text)
       }
     } onCancel: {
       guard cancellable else { return }
       Task { @MainActor [weak self] in
-        self?.pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
+        self?.pending.removeValue(forKey: id)?.continuation.resume(throwing: CancellationError())
       }
     }
   }
@@ -576,26 +592,17 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
   private func sendSubscribe(_ sub: Subscription, on transport: ServerTransport) {
     Task {
       do {
-        let result: JSONValue
+        @MainActor func subscribe() async throws {
+          guard subscriptions[ObjectIdentifier(sub)] === sub, transport === self.transport else {
+            throw CancellationError()
+          }
+          _ = try await send(on: transport, sub.method, sub.params(), subscription: sub)
+        }
         if sub.params()["archive"] != nil {
-          result = try await retryArchiveRead {
-            guard subscriptions[ObjectIdentifier(sub)] === sub, transport === self.transport else {
-              throw CancellationError()
-            }
-            return try await send(on: transport, sub.method, sub.params())
-          }
+          try await retryArchiveRead(subscribe)
         } else {
-          result = try await send(on: transport, sub.method, sub.params())
+          try await subscribe()
         }
-        guard case .object(let fields) = result, let id = fields["subscription"]?.string else { return }
-        guard subscriptions[ObjectIdentifier(sub)] === sub, transport === self.transport else {
-          if transport === self.transport, isOpen {
-            _ = try? await send(on: transport, "unsubscribe", ["subscription": .string(id)])
-          }
-          return
-        }
-        sub.serverID = id
-        sub.onSubscribed(fields)
       } catch {
         guard subscriptions[ObjectIdentifier(sub)] === sub, transport === self.transport else { return }
         let failure = error as? ServerError ?? ServerError(code: "subscribe-failed", message: error.localizedDescription)
@@ -649,7 +656,7 @@ public typealias ServerScheduler = @MainActor (TimeInterval, @escaping @MainActo
     }
     let failed = pending
     pending = [:]
-    for continuation in failed.values {
+    for (continuation, _) in failed.values {
       continuation.resume(throwing: ServerError(code: "connection-lost", message: reason))
     }
     transport?.close()
