@@ -637,7 +637,9 @@ refresh, and toward the rung's candidates, only while its cached private size
 could still pass the freshness check before deletion (under 6 hours old, or
 under a day with a recorded clone group); an older size cannot qualify the tree
 until a walk measures it again, so it no longer forces a full inventory on every
-acting critical pass (#7262). A worktree with no mark is not
+acting critical pass (#7262). When none of a mark's saved trees passes that size
+and short-volume check, the rung skips the worktree before it authorizes the
+mark, which reads git and can only remove trees. A worktree with no mark is not
 refreshed, since writing one would also publish output marks, and a dry run
 reads saved marks only and writes none. The checks under the deletion claim are
 unchanged. Ranking reads one shared process and agent-session scope, checks
