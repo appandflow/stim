@@ -128,6 +128,7 @@ struct PhysicalDeviceScreen: View {
   private var owned: OwnedDevice { OwnedDevice(owner: owner, ref: device) }
 
   private var clipboardAccess: ServerClipboard.Access {
+    if device.isApkSim { return .none }
     let session = ServerSession.session(for: owner)
     return ServerClipboard.Access(
       platform: device.platform, physical: device.isPhysical, link: session?.link ?? .connecting, control: stream.control,
@@ -143,7 +144,7 @@ struct PhysicalDeviceScreen: View {
   }
 
   private var takesTwoFingers: Bool {
-    (device.platform == "ios" || device.platform == "android") && device.formFactor != .dual
+    (device.platform == "ios" || device.platform == "android") && device.formFactor != .dual && !device.isApkSim
   }
 
   private var isControlling: Bool {
@@ -162,10 +163,14 @@ struct PhysicalDeviceScreen: View {
 
   private var hardwareButtons: some View {
     HStack(spacing: Space.sm) {
-      hardwareButton("Home", systemImage: "circle", button: "home")
+      if !device.isApkSim { hardwareButton("Home", systemImage: "circle", button: "home") }
       hardwareButton("Back", systemImage: "chevron.backward", button: "back")
-      hardwareButton("Apps", systemImage: "square.on.square", button: "app-switch")
-      hardwareButton("Lock", systemImage: "lock", button: "lock")
+      if device.isApkSim {
+        Button("Rotate right", systemImage: "rotate.right") { stream.rotateRight() }
+      } else {
+        hardwareButton("Apps", systemImage: "square.on.square", button: "app-switch")
+        hardwareButton("Lock", systemImage: "lock", button: "lock")
+      }
     }
     .disabled(!isControlling)
   }

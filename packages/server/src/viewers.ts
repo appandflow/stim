@@ -12,9 +12,7 @@ function viewedDevice(device: Device): ViewedDevice | null {
 }
 
 /**
- * Records which simulators and emulators have frame subscribers, and when this server last forwarded input to each,
- * in this server's file under `deviceViewersDir()`. Stim's idle decisions count a device's input as activity; frames
- * streamed without input count for nothing. A physical device is left out: its lease is the only state it leaves.
+ * Records frame subscribers, APKSim control sessions and the last forwarded input for idle cleanup.
  */
 export class DeviceViewers {
   private readonly viewed = new Map<string, { device: ViewedDevice; count: number }>();
@@ -72,8 +70,11 @@ export class DeviceViewers {
 
   private devices(): ViewedDevice[] {
     const devices = new Map<string, ViewedDevice>();
-    for (const [key, entry] of this.viewed) devices.set(key, entry.device);
     for (const [key, device] of this.inputs) devices.set(key, device);
+    for (const [key, { device }] of this.viewed) {
+      const current = this.inputs.get(key) ?? device;
+      devices.set(key, device.id.startsWith('apksim:') ? { ...current, viewing: true } : current);
+    }
     return [...devices.values()];
   }
 

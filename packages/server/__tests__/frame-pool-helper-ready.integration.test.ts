@@ -1,7 +1,8 @@
+import * as core from '@stim-cli/core';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FramePool, type Device, type Frame } from '../src/frames.ts';
 
 function jpeg(width: number, height: number): Buffer {
@@ -30,12 +31,17 @@ process.stdin.resume();
 const artwork = { width: 450, height: 900, aperture: { x: 30, y: 20, width: 390, height: 844 }, cornerRadius: 12, quarterTurns: 0, background: 'bg', foreground: 'fg' };
 message(2, Buffer.from(JSON.stringify({ deviceFrame: artwork })));
 let sent = 0;
-setInterval(() => {
+const emitFrame = () => {
   const size = Buffer.alloc(4);
   size.writeUInt16BE(390, 0);
   size.writeUInt16BE(844, 2);
   message(1, Buffer.concat([size, Buffer.from('helper ' + sent++)]));
-}, 20);
+};
+if (process.env.FROM_PNG) {
+  require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    if (line.startsWith('png ')) emitFrame();
+  });
+} else setInterval(emitFrame, 20);
 `;
 
 const device: Device = { platform: 'ios', udid: 'SIM-1', foldable: false };
@@ -96,4 +102,57 @@ describe.skipIf(process.platform === 'win32')('a subscriber attached while the f
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(readFileSync(calls, 'utf8').length).toBe(screenshots);
   });
+});
+
+it.skipIf(process.platform === 'win32')('keeps both APKSim viewers and control after a rejected move', async () => {
+  const helper = join(root, 'stim-frames');
+  writeFileSync(helper, FAKE_HELPER);
+  chmodSync(helper, 0o755);
+  const target: Device = { platform: 'android', serial: 'apksim:demo', apksim: { root, pid: 23, appId: 'dev.app' } };
+  const png = Buffer.alloc(24);
+  png.writeUInt32BE(0x89504e47);
+  png.writeUInt32BE(720, 16);
+  png.writeUInt32BE(1600, 20);
+  const commands: string[] = [];
+  const request = vi.spyOn(core, 'apkSimRequest').mockImplementation(async (_, command) => {
+    commands.push(command);
+    if (command.startsWith('input move')) {
+      png.writeUInt32BE(1600, 16);
+      png.writeUInt32BE(720, 20);
+      throw new core.ApkSimRejection();
+    }
+    if (command === 'display') return Buffer.from('{"width":1600,"height":720}');
+    return png;
+  });
+  onTestFinished(() => {
+    request.mockRestore();
+  });
+  pool = new FramePool({ ...process.env, FROM_PNG: '1' }, undefined, () => helper);
+  const failed = vi.fn<() => void>();
+  const viewers = [vi.fn<() => void>(), vi.fn<() => void>()];
+  for (const frame of viewers) pool.subscribe(target, { frame, delayed: () => {}, failed });
+  const control = pool.control(target, failed);
+  const confirm = control?.confirm;
+  if (!confirm) throw new Error('Missing APKSim input');
+  const touch = (phase: 'down' | 'move' | 'up') => confirm({ input: 'touch', phase, x: 1, y: 1 });
+  await vi.waitFor(() => expect(commands).toContain('screenshot'));
+  await touch('down');
+  await expect(touch('move')).rejects.toBeInstanceOf(core.ApkSimRejection);
+  await touch('up');
+  await touch('down');
+  await touch('up');
+  expect(commands.filter((c) => c.startsWith('input'))).toEqual([
+    'input down 719 1599',
+    'input move 719 1599',
+    'input up 1599 719',
+    'input down 1599 719',
+    'input up 1599 719',
+  ]);
+  commands.length = 0;
+  for (const viewer of viewers) viewer.mockClear();
+  await vi.waitFor(() => {
+    expect(commands).toContain('screenshot');
+    for (const viewer of viewers) expect(viewer).toHaveBeenCalled();
+  });
+  expect(failed).not.toHaveBeenCalled();
 });

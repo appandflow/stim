@@ -718,8 +718,9 @@ export function createActivityReader({
 
     viewed ??= viewers();
     for (const device of viewed) {
-      if (device.platform !== target.platform || device.id !== target.id || !device.lastInputAt) continue;
-      evidence.recency.push({ basis: 'viewer', at: Date.parse(device.lastInputAt) });
+      if (device.platform !== target.platform || device.id !== target.id) continue;
+      if (device.viewing && target.id.startsWith('apksim:')) evidence.recency.push({ basis: 'viewer', at: now });
+      else if (device.lastInputAt) evidence.recency.push({ basis: 'viewer', at: Date.parse(device.lastInputAt) });
     }
 
     const processes = tables.host();

@@ -289,6 +289,10 @@ import Foundation
     send("input.button", ["button": .string(button)])
   }
 
+  public func rotateRight() {
+    send("input.rotate", ["direction": .string("right")])
+  }
+
   private func send(_ method: String, _ params: [String: JSONValue]) {
     guard let server, case .on(let session) = control else { return }
     var params = params

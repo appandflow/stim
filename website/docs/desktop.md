@@ -70,6 +70,10 @@ logs and recordings stay under **Archived**.
 
 **Help > Discover Stim** has more workflows and agent prompts.
 
+For [APKSim](./owned-devices.md#experimental-android-apksim), open the
+Android tile to see the app even when it runs headless. Click, drag,
+type, use Back or rotate the screen. APKSim has no system UI or clipboard.
+
 ## Connections
 
 **Settings > Connections** lists who uses this machine and which machines it uses.

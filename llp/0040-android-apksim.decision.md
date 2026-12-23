@@ -2,7 +2,7 @@
 
 **Type:** Decision
 **Status:** Active
-**Systems:** CLI, Core state, Cleanup
+**Systems:** CLI, Core state, Cleanup, Server, Desktop, Mobile, Web shares
 **Author:** Codex
 **Date:** 2026-12-22
 **Related:** LLP 0007, LLP 0013, LLP 0014, LLP 0017, LLP 0028, LLP 0037
@@ -21,8 +21,10 @@ The project setting `android.runtime` defaults to `emulator`. Selecting
 `apksim` opts into Google's preview host runtime on Apple Silicon macOS.
 It runs one process per app on API 37 without Google Play Services.
 With `androidEmulatorApp` set to `emulator` it opens a window. The
-`stim-desktop` preference runs headless. There are no Desktop or phone
-frames, remote builds, hosting, sharing, physical devices or pooling.
+`stim-desktop` preference runs headless with the phone profile at 720x1600
+and 280 dpi. It keeps the default 411x914 dp layout and reduces the time
+input waits for a PNG. Windowed launches keep their original profile.
+Remote builds, hosting, physical devices and pooling remain unavailable.
 
 Stim supervises `android apksim run` in its own process group. It captures
 both output streams and records the exit code or signal on close. A clean
@@ -70,6 +72,22 @@ The preview engine crashed on 4 of about 95 reloads, all more than about
 reloads crashed. The logs showed SIGPIPE, then a JNI environment error
 and SIGABRT. Stim checks the engine for one second after the request.
 If it exits, run `stim revive` to restart the app.
+
+## Live view and input
+
+Maintainer decision: "Can u keep going trying to get parity with reg emulator and open agent device prs if needed", 2026-12-22,
+[issue 7527](https://github.com/appandflow/stim/issues/7527).
+
+The recorded default Android launch selects the runtime. Desktop, phones
+and signed-in share viewers subscribe through the owning server. One
+frame source verifies the sandbox, ledger, processes and socket owner.
+It keeps the socket identity only for that engine and stops on replacement.
+The helper encodes PNGs as JPEG or video. Capture stops with the last
+viewer. APKSim has no replay recording. An active viewer or controller keeps APKSim awake.
+After input, a due capture goes next. Only consecutive moves
+can replace one another. ControlHub keeps the pointer grab and the access
+rules in LLP 0011 and 0012. APKSim takes one pointer, Back, keys, text
+and rotation. There is no adb fallback.
 
 ## Readiness
 

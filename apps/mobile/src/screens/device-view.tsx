@@ -165,6 +165,7 @@ export function DeviceView({
         (entry) => entry.platform === platform && entry.slot === slot && Boolean(entry.physical) === physical,
       )
     : undefined;
+  const apksim = device?.id?.startsWith('apksim:');
   const hostedPathMissing = env?.pathMissing === true && Boolean(device?.host);
   const { mac, state: link, connection } = useMacConnection();
   const running = Boolean(
@@ -179,7 +180,7 @@ export function DeviceView({
     (physical && platform === 'ios') ||
     (platform === 'macos' && (link.kind !== 'open' || !link.hostCapabilities.includes('macos-window-control')));
   const slotRange = useReplayRange({ workspace, platform, slot });
-  const range = physical || device?.host ? null : slotRange;
+  const range = physical || apksim || device?.host ? null : slotRange;
   const replayOff = !physical && env?.recording?.enabled === false;
   const timeline = useMemo(() => (range && !replayOff ? buildTimeline(range.spans) : null), [range, replayOff]);
   const hasFootage = timeline !== null && preset.video.length > 0;
@@ -414,6 +415,7 @@ export function DeviceView({
   };
 
   const takesTwoFingers =
+    !apksim &&
     (platform === 'ios' || platform === 'android') &&
     !stream.frame?.duo &&
     !(control.state.kind === 'on' && platform === 'ios' && control.state.postures.length > 0);
@@ -500,7 +502,7 @@ export function DeviceView({
   };
   const press = (button: InputButton) => control.button(button);
   const [clipboardBusy, setClipboardBusy] = useState(false);
-  const showClipboard = clipboardAvailable({ platform, physical, controlling });
+  const showClipboard = !apksim && clipboardAvailable({ platform, physical, controlling });
   const clipboardFailed = (title: string) => (cause: Error) => Alert.alert(title, cause.message);
   const pasteFromPhoneToDevice = () => {
     setClipboardBusy(true);
@@ -720,12 +722,12 @@ export function DeviceView({
   if (controlling || readOnly) {
     if (controlling && overlayControls && !controls.shown)
       secondary.push({ id: 'replay', icon: 'play.circle', label: t`Replay`, onPress: controls.reveal });
-    if (platform === 'android')
+    if (platform === 'android' && !apksim)
       secondary.push(
         { id: 'home', icon: 'circle', label: t`Home`, disabled: readOnly, onPress: () => press('home') },
         { id: 'apps', icon: 'rectangle.stack', label: t`Apps`, disabled: readOnly, onPress: () => press('app-switch') },
       );
-    if (platform === 'ios' || platform === 'android')
+    if (platform === 'ios' || (platform === 'android' && !apksim))
       secondary.push({ id: 'lock', icon: 'lock', label: t`Lock`, disabled: readOnly, onPress: () => press('lock') });
     if (simulator?.canShake)
       secondary.push({

@@ -17,6 +17,8 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     switch self {
     case .ios(let slot, let d):
       return d.host.map { "ios:\(slot):hosted:\($0.session)" } ?? (d.udid.isEmpty ? "ios:host:\(slot)" : "ios:\(d.udid)")
+    case .android(let slot, let d) where isApkSim:
+      return "android:\(slot):\(d.serial ?? d.name):\(d.apkSimPid ?? 0)"
     case .android(let slot, let d) where d.physical: return "android:\(slot):physical:\(d.serial ?? d.name)"
     case .android(let slot, let d):
       return d.host.map { "android:\(slot):hosted:\($0.session)" } ?? "android:\(slot):\(d.name)"
@@ -72,7 +74,13 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
       machine: machineName(machine), reason: reason.map { selected == "auto" ? "auto: " + $0 : $0 })
   }
 
+  public var isApkSim: Bool {
+    guard case .android(_, let d) = self else { return false }
+    return d.owned && d.serial?.hasPrefix("apksim:") == true
+  }
+
   public var localEmulatorSerial: String? {
+    if isApkSim { return nil }
     guard case .android(_, let d) = self, d.host == nil, let serial = d.serial, !serial.isEmpty else { return nil }
     return serial
   }
@@ -178,6 +186,7 @@ public enum DeviceRef: Hashable, Identifiable, Sendable {
     switch self {
     case .ios(_, let d): return d.host != nil ? d.state == "ready" : d.physical ? d.state == "connected" : d.state == "Booted"
     case .android(_, let d):
+      if isApkSim { return d.state == "running" }
       return d.host != nil ? d.state == "ready" : d.state == "detected" || (d.physical && d.state == "connected")
     case .remote: return true
     case .web(let d): return d.running

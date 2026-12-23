@@ -244,7 +244,8 @@ struct DeviceTile: View {
     switch device.ref {
     case .ios: return device.ref.isRunning && device.localSimulatorUDID != nil
     case .android:
-      return device.owner.isLocal && device.ref.isRunning && !device.ref.isPhysical && device.ref.hostedMachine == nil
+      return device.owner.isLocal && !device.ref.isApkSim && device.ref.isRunning && !device.ref.isPhysical
+        && device.ref.hostedMachine == nil
     case .web, .remote, .macos, .windows, .linux: return false
     }
   }
@@ -493,7 +494,8 @@ struct DeviceTile: View {
     else {
       return false
     }
-    return device.hostedMachine != nil || isPhysical || !owner.isLocal && ["ios", "android"].contains(device.platform)
+    return device.isApkSim || device.hostedMachine != nil || isPhysical
+      || !owner.isLocal && ["ios", "android"].contains(device.platform)
   }
 
   private var qualityButton: some View {
@@ -1199,7 +1201,7 @@ struct DeviceTile: View {
   private var source: String {
     switch device {
     case .ios(_, let d): return d.physical ? "iOS device" : "iOS Simulator"
-    case .android(_, let d): return d.physical ? "Android device" : "Android Emulator"
+    case .android(_, let d): return device.isApkSim ? "APKSim" : d.physical ? "Android device" : "Android Emulator"
     case .remote(let d): return remoteDeviceDisplayName(d.backend)
     case .web(let d): return d.headless ? "Chrome, headless" : "Chrome"
     case .macos: return "macOS app"
@@ -1249,7 +1251,7 @@ struct DeviceTile: View {
       } else {
         placeholder("A workspace is required to view this hosted device.")
       }
-    case _ where !owner.isLocal:
+    case _ where !owner.isLocal || device.isApkSim:
       if let workspace, device.platform == "ios" || device.platform == "android" {
         PhysicalDeviceScreen(
           device: device, owner: owner, workspace: workspace, interactive: interactive, covered: buildCovered,

@@ -1,3 +1,4 @@
+import { ApkSimSource } from './apksim.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -86,6 +87,7 @@ export function adbPath(env: NodeJS.ProcessEnv): string {
 }
 
 function helperArgs(device: Device, env: NodeJS.ProcessEnv): string[] {
+  if (device.platform === 'android' && device.apksim) return ['apksim'];
   if (device.platform === 'windows' || device.platform === 'linux') {
     const { app, executable } = device.app;
     return [
@@ -310,6 +312,7 @@ export async function buildFoldHelper(
  * reports it streams into a posture, which the frames and access units after it carry.
  */
 export class HelperSource {
+  readonly apk?: ApkSimSource;
   private readonly listeners = new Map<FrameListener, FrameHint | null>();
   private readonly child: ChildProcess;
   private last: Frame | null = null;
@@ -364,6 +367,18 @@ export class HelperSource {
     if (claim) markClaimChildPending(claim);
     this.child = spawn(helper, helperArgs(device, env), { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stdin!.on('error', () => {});
+    if (device.platform === 'android' && device.apksim) {
+      this.apk = new ApkSimSource(
+        device.apksim,
+        device.serial,
+        async (path) => Number(await run('/usr/sbin/lsof', ['-nP', '-t', path], env, 5000)),
+        (png) => {
+          const input = this.child.stdin;
+          if (input && !input.writableNeedDrain) input.write('png ' + png.toString('base64') + '\n');
+        },
+        () => this.fail('APKSim stopped or changed. Run stim revive and reconnect.'),
+      );
+    }
     this.child.stderr!.setEncoding('utf8');
     this.child.stderr!.on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-1000);
@@ -424,6 +439,7 @@ export class HelperSource {
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.listeners.clear();
     this.settleRequests(new Error('The capture helper stopped.'));
+    this.apk?.stop();
     this.child.stdin!.end();
     const stopped = terminate(this.child).then(() => {
       return this.claim ? clearClaimChild(this.claim) : undefined;
@@ -513,8 +529,9 @@ export class HelperSource {
     const recording = viewers.length < watching.length;
     this.bitrate.limit(Math.min(DEFAULT_VIDEO_LIMITS.maxBitrate, ...hints.map((hint) => hint.maxBitrate ?? Infinity)));
     if (hints.length) this.maxEdge = Math.max(FRAME_EDGE.min, ...hints.map((hint) => hint.maxEdge));
+    const fps = Math.max(0, ...hints.map((hint) => hint.fps));
     const config = JSON.stringify({
-      fps: Math.max(0, ...hints.map((hint) => hint.fps)),
+      fps,
       maxEdge: this.maxEdge,
       jpeg: jpegFps.length > 0,
       ...(viewers.some(({ listener }) => listener.artwork !== undefined) ? { deviceFrame: true } : {}),
@@ -535,6 +552,7 @@ export class HelperSource {
     if (!jpegFps.length && this.listeners.size > 0) this.last = null;
     if (config === this.config || this.stopped) return;
     this.config = config;
+    this.apk?.configure(fps);
     this.child.stdin!.write(`${config}\n`);
   }
 

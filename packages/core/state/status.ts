@@ -832,6 +832,8 @@ export interface EnvironmentState {
   windows?: WindowsAppState | null;
   linux?: LinuxAppState | null;
   apksim?: {
+    selected?: boolean;
+    enginePid?: number;
     serial: string;
     appId: string;
     state: 'running' | 'stopped' | 'unverified' | 'exited' | 'crashed' | 'orphaned';

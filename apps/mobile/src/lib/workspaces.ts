@@ -194,7 +194,20 @@ export function devicesOf(env: EnvironmentState): DeviceRef[] {
     if (ios) out.push(iosDevice(slot, ios));
     if (android) out.push(androidDevice(slot, android));
   };
-  add('default', env.ios, env.android);
+  const apk = env.apksim?.selected ? env.apksim : undefined;
+  add('default', env.ios, apk ? null : env.android);
+  if (apk)
+    out.push({
+      platform: 'android',
+      slot: 'default',
+      id: apk.serial,
+      name: apk.appId,
+      model: t`APKSim`,
+      state: apk.state,
+      running: apk.state === 'running',
+      owned: true,
+      physical: false,
+    });
   if (env.web) out.push(webDevice(env.web));
   for (const platform of DESKTOP_PLATFORMS) {
     const app = env[platform];

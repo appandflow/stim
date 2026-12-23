@@ -374,9 +374,13 @@ describe('createActivityReader', () => {
       viewers: () => [
         { platform: 'ios', id: UDID, lastInputAt: inputAt },
         { platform: 'ios', id: 'WATCHED' },
+        { platform: 'android', id: 'apksim:watched', viewing: true, lastInputAt: inputAt },
       ],
     });
     expect(reader(target)).toMatchObject({ state: 'active', lastActivityAt: inputAt, recent: { viewer: inputAt } });
+    expect(reader({ ...target, platform: 'android', id: 'apksim:watched' }).recent?.viewer).toBe(
+      new Date(NOW).toISOString(),
+    );
     const watched = reader({ ...target, id: 'WATCHED' });
     expect(watched.recent).toEqual({ 'device-log': new Date(NOW - 30_000).toISOString() });
     expect(watched.lastActivityAt).toBeUndefined();

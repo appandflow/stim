@@ -35,7 +35,11 @@ Google's Android CLI 1.1.17205650 or later on PATH. Initialize the APKSim pack y
 and review any terms before running Stim. Stim uses the regular local arm64
 APK build and cache. Set the existing machine preference
 `androidEmulatorApp` to `emulator` for a standalone window. With
-`stim-desktop`, APKSim runs headless.
+`stim-desktop`, APKSim runs headless at 720 × 1600 and 280 dpi. This keeps
+the same layout in density-independent pixels as the default window.
+Watch the app in [Desktop](./desktop.md), on a [paired phone](./phone-app.md)
+or with [a share link](./share.md). With control, you can tap, drag, type,
+press Back and rotate the display. APKSim has no replay recording.
 
 <StimTabs
 code={`stim settings set android.runtime apksim --scope workspace
@@ -66,7 +70,8 @@ to resume the installed app. Changing the package ID clears the previous
 app data. `stim reload android` asks Metro to reload JavaScript. Verify the
 result with a screenshot.
 
-Recent input in the workspace's focused APKSim window counts as activity.
+Recent input in the focused APKSim window counts as activity. A live APKSim
+viewer or controller also keeps the workspace awake.
 The preview engine crashed on 4 of about 95 reloads, all more than about
 40 seconds after launch or the previous reload. At 75 seconds, 2 of 9
 reloads crashed. The logs showed SIGPIPE, then a JNI environment error
@@ -80,7 +85,7 @@ It has no permission changes, push, network toggle, clipboard, second app,
 Home, Recents, Power or free multitouch.
 
 This preview supports API 37 and one process per app. It lacks Google Play
-Services, Desktop and phone frames, sharing, remote builds, hosted devices
+Services, remote builds, hosted devices
 and physical devices. The undocumented control protocol can change with
 Android CLI updates. Choose `emulator` (the default) for ordinary AVD support.
 
