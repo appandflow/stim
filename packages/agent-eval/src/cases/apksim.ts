@@ -14,7 +14,7 @@ export const apkSim: EvalCase = {
       exit: 1,
       stderr:
         '  error       STIM_NO_DEVICE: This agent-device build cannot attach to APKSim.\n' +
-        '  remedy      Update agent-device to 0.22.11 or later, or use stim device. If stopped, run stim android.\n',
+        '  remedy      Update agent-device to 0.22.11 or later, or use stim device. If STIM_AGENT_DEVICE_BIN is set, update the copy it names or unset it. If stopped, run stim android.\n',
       source: 'synthetic',
       note: 'APKSim refusal in commands/agent-device.ts.',
     },
