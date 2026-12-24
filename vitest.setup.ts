@@ -45,11 +45,11 @@ for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_EN
 }
 process.env.GH_CONFIG_DIR = join(tmpdir(), 'stim-test-gh-config-absent');
 
-// Stim records the agent session a command runs in, reads Codex's state from
-// CODEX_HOME and names Codex's sandbox from CODEX_SANDBOX; a suite run from an
-// agent's shell must not pick up any of them.
-delete process.env.CLAUDE_CODE_SESSION_ID;
-delete process.env.CODEX_THREAD_ID;
+// Stim records the agent session a command runs in (T3 Code, Claude Code, Codex and Antigravity variables), reads
+// Codex's state from CODEX_HOME and names Codex's sandbox from CODEX_SANDBOX; a suite run from an agent's shell must
+// not pick up any of them.
+for (const key of ['T3CODE_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'ANTIGRAVITY_CONVERSATION_ID'])
+  delete process.env[key];
 delete process.env.CODEX_HOME;
 delete process.env.CODEX_SANDBOX;
 
