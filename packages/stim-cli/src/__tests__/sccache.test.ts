@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { sharedSccache } from '@stim-cli/core/state';
 import { claimForEmptying } from '../cache/cache-claim.ts';
-import { sccacheFinding, withSccache } from '../engine/sccache.ts';
+import { withSccache } from '../engine/sccache.ts';
 import { releaseClaim } from '../ownership-claim.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 
@@ -374,16 +374,6 @@ test('caches proc macros in the shared cache unless the caller set the option', 
   const opted = await withSccache(cwd, env, received);
   expect(opted.RUSTC_WRAPPER).toBe(bin);
   expect(opted.SCCACHE_CACHE_PROC_MACROS).toBeUndefined();
-});
-
-test.each([
-  ['sccache 0.21.0\n', 'sccache-outdated'],
-  ['sccache 0.23.0\n', undefined],
-  ['sccache 1.0.0\n', undefined],
-  [null, undefined],
-])('doctor judges the version %j', async (printed, code) => {
-  exec.mockResolvedValue(printed);
-  expect((await sccacheFinding(cwd, env))?.code).toBe(code);
 });
 
 test('checks the requested storage when it comes from sccache configuration', async () => {

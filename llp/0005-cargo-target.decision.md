@@ -549,10 +549,11 @@ A procedural macro that reads `CARGO_MANIFEST_DIR`, or a file below it, through
 `std::env` and `std::fs` leaves no record in the dep-info, so nothing in the key
 then separates two worktrees. In a debug build with `rust-embed` 8.14, and with a
 small macro that reads a file, a worktree got the program with the other
-worktree's content and no error. The absolute path in the key prevents that. A
-project without such macros can set the option itself; the guide names the
-variables, among them `OUT_DIR`, which a crate can keep as a path
-(mozilla/sccache#3208).
+worktree's content and no error. The absolute path in the key prevents that. It
+also goes wrong without a procedural macro: Cargo makes a relative `[env]` path
+absolute, and a crate that reads it with `env!` can get the other worktree's
+path. A crate that keeps `OUT_DIR` as a path has the same problem
+(mozilla/sccache#3208). So the guide does not recommend the option.
 
 Chosen by the coordinator under #7615, not by the maintainer: no sharing by
 default, and no detection of such macros.

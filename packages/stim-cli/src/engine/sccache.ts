@@ -60,27 +60,14 @@ function findSccache(cwd: string, env: NodeJS.ProcessEnv): string | null {
   return getExecutor().findExecutable('sccache', { cwd, env });
 }
 
-/** Doctor's note when Rust runs in `cwd` go without sccache, or with a version that has known security advisories. */
-export async function sccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Promise<Finding | null> {
-  if (cargoWrapperConfigured(cwd, env)) return null;
-  const binary = findSccache(cwd, env);
-  if (!binary)
-    return {
-      code: 'sccache-missing',
-      level: 'note',
-      title: 'sccache is not on PATH',
-      detail: 'Rust runs on this machine do not use the shared compiler cache.',
-      fix: 'Install sccache on PATH so worktrees can reuse Rust compilation artifacts.',
-    };
-  const printed = await getExecutor().runFileQuietAsync(binary, ['--version'], { timeoutMs: TIMEOUT_MS });
-  const version = /^sccache (0\.(\d+)\.\S+)/.exec(printed ?? '');
-  return version && Number(version[2]) < 23
+export function missingSccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Finding | null {
+  return !cargoWrapperConfigured(cwd, env) && !findSccache(cwd, env)
     ? {
-        code: 'sccache-outdated',
+        code: 'sccache-missing',
         level: 'note',
-        title: `sccache ${version[1]} has known security advisories`,
-        detail: 'sccache 0.23.0 fixes them, one of them in the server that Rust runs on this machine use.',
-        fix: 'Upgrade sccache to 0.23.0 or later.',
+        title: 'sccache is not on PATH',
+        detail: 'Rust runs on this machine do not use the shared compiler cache.',
+        fix: 'Install sccache on PATH so worktrees can reuse Rust compilation artifacts.',
       }
     : null;
 }
