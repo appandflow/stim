@@ -61,7 +61,7 @@ export interface IosArtifactRecipe {
   explain(rekeyedBy: string[]): { reason: BuildMissReason; diff: Record<string, unknown> | null };
   untrackedLine(): string | null;
   expoCache: {
-    load(): Promise<LoadProjectProviderResult>;
+    load(hasStimProvider: boolean): Promise<LoadProjectProviderResult>;
     runOptions: { configuration?: string; arch?: string } | null;
   } | null;
   offload: {

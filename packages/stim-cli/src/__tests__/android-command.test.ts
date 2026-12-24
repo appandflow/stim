@@ -141,6 +141,12 @@ vi.mock('../devices/stim-desktop.ts', async (importOriginal) => ({
   workspaceLinks: () => undefined,
 }));
 
+vi.mock('../apksim/runtime.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../apksim/runtime.ts')>()),
+  apkSimPreflight: () => null,
+  launchApkSim: async () => {},
+}));
+
 const FINGERPRINT = 'a3f9b1c2d3e4f5a6b7c8d9e0f1a2b3c4'.padEnd(64, '0');
 const androidFingerprint = (hash: string, fields: Partial<Fingerprint> = {}): Fingerprint => ({
   schema: FINGERPRINT_SCHEMA,
@@ -1255,6 +1261,19 @@ describe('explicit remote backend behavior', () => {
     const records = parseNdjsonText(readFileSync(join(workspaceLogsDir(root), 'build-android.ndjson'), 'utf-8'));
     expect(records.map((record) => record.event)).not.toContain('debug_http_host_failed');
     expect(records.find((record) => record.event === 'collector_skipped')?.msg).toContain('remote session drs_42');
+    expect(h.calls.kill).toEqual([[PREVIOUS_COLLECTOR_PID, 'SIGTERM']]);
+  });
+
+  test('switching to APKSim stops the emulator log collector left by the previous run', async () => {
+    writeWorkspaceState(root, { collectors: { android: { pid: PREVIOUS_COLLECTOR_PID, startedAt: 'then' } } });
+    const h = harness({
+      resolveSettingsFor: () => ({ android: { runtime: 'apksim' } }),
+      verifyCollector: () => ({ status: 'ours' as const }),
+      pidAlive: () => false,
+      startLogStream: never('the emulator adb collector'),
+    });
+
+    await h.run();
     expect(h.calls.kill).toEqual([[PREVIOUS_COLLECTOR_PID, 'SIGTERM']]);
   });
 

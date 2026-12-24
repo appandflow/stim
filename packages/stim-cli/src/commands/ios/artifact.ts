@@ -342,7 +342,7 @@ export async function acquireIosArtifact(
   async function resolveRemoteArtifact(): Promise<LoadProjectProviderResult | null> {
     if (cacheIneligible || !recipe.expoCache) return null;
     if (!appPath) {
-      const loaded: LoadProjectProviderResult = await recipe.expoCache.load();
+      const loaded: LoadProjectProviderResult = await recipe.expoCache.load(Boolean(cacheProviderConfig));
       if (loaded?.unavailable) {
         note(chalk.yellow(phaseLine('cache', `provider not usable: ${loaded.unavailable}`)));
       } else if (loaded?.provider) {

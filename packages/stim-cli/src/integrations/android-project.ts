@@ -60,7 +60,7 @@ export interface AndroidArtifactRecipe {
   explain(rekeyedBy: string[]): { reason: BuildMissReason; diff: Record<string, unknown> | null };
   untrackedLine(): string | null;
   expoCache: {
-    load(): Promise<LoadProjectProviderResult>;
+    load(hasStimProvider: boolean): Promise<LoadProjectProviderResult>;
     runOptions: { variant?: string; abi?: string; compiler?: string; buildProfile?: string } | null;
   } | null;
   offload: {
