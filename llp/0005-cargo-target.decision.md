@@ -252,8 +252,12 @@ path.
   recent one is tried.
 - The last build is the newest `invoked.timestamp`, which Cargo writes for each
   unit. A clone gives directories a new time.
-- A sibling on another device, or whose `target` or `target/debug` is a link, is
-  not considered. Nothing is copied where a clone fails.
+- A sibling on another device, of another repository, without a readable
+  `Cargo.lock`, or with a link in place of `target`, `target/debug` or a cloned
+  part is not considered. Nothing is copied where a clone fails.
+- The parts move into the new worktree's `target/debug` after a second check, so
+  Stim never removes a lock file there. When a build started meanwhile, the clone
+  goes.
 - An exclude, or a project type's `notCopied`, that keeps `target/` out of a
   worktree keeps a sibling's out too.
 - With no sibling that qualifies, the cost is a few file reads. No failure here

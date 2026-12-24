@@ -1,30 +1,35 @@
 import type { StimContext } from '@stim-cli/core';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, rename, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { clonePairs, describeCloneFailure } from '../clone.ts';
 import { removeTemporaryEntryAsync } from '../temporary.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { cargoProfileBuiltAt, PROFILE_LOCKS } from './cargo-target.ts';
 import { childEnvironment } from './git-read.ts';
-import { gitAsync } from './git.ts';
+import { gitQuietAsync } from './git.ts';
 import { gitCommonDirOnDisk, linkedWorktreesOnDisk } from './worktree.ts';
 
 const PROFILE = 'debug';
-const UNIT_DIRS = ['.fingerprint', 'build'];
+const UNIT_DIRS = ['build', '.fingerprint'];
+const PARTS = ['deps', ...UNIT_DIRS];
 const ROOT_FILES = ['CACHEDIR.TAG', '.rustc_info.json'];
 const STAGED = '.stim-cloned-debug';
 
 const found = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
-/** The other linked worktrees on `target`'s volume that hold a finished debug build, the most recent build first. */
+/**
+ * The other linked worktrees on `target`'s volume that hold a finished debug build, the most recent build first. One
+ * with a link in place of a part is left out: the removal of its units would go through the cloned link.
+ */
 function builtSiblings(root: string, target: string): string[] {
   const common = gitCommonDirOnDisk(target);
   const device = found(target)?.dev;
   return (common ? linkedWorktreesOnDisk(common) : [])
     .flatMap(({ path }) => {
       const debug = found(join(path, 'target'))?.isDirectory() ? found(join(path, 'target', PROFILE)) : undefined;
-      if (!debug?.isDirectory() || debug.dev !== device) return [];
+      if (!debug?.isDirectory() || debug.dev !== device || gitCommonDirOnDisk(path) !== common) return [];
+      if (PARTS.some((name) => found(join(path, 'target', PROFILE, name))?.isDirectory() === false)) return [];
       const builtAt = cargoProfileBuiltAt(join(path, 'target'), PROFILE);
       const sibling = realpathSync(path);
       return builtAt === null || sibling === root || sibling === target ? [] : [{ sibling, builtAt }];
@@ -42,12 +47,17 @@ function holdsNoDebug(output: string): boolean {
   return readdirSync(debug).every((name) => PROFILE_LOCKS.includes(name) && found(join(debug, name))?.size === 0);
 }
 
-/** The workspace members and path dependencies of `checkout`: the packages Cargo.lock names no source for. */
-const localPackages = (checkout: string): string[] =>
-  readFileSync(join(checkout, 'Cargo.lock'), 'utf8')
-    .split(/^\[\[/m)
-    .filter((entry) => !/^source = /m.test(entry))
-    .flatMap((entry) => /^name = "(.+)"$/m.exec(entry)?.[1] ?? []);
+/** The workspace members and path dependencies of `checkout`: the packages Cargo.lock, if readable, names no source for. */
+function localPackages(checkout: string): string[] | null {
+  try {
+    return readFileSync(join(checkout, 'Cargo.lock'), 'utf8')
+      .split(/^\[\[/m)
+      .filter((entry) => !/^source = /m.test(entry))
+      .flatMap((entry) => /^name = "(.+)"$/m.exec(entry)?.[1] ?? []);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Clones `target/debug` of the linked worktree that built last into the new worktree `target`, when that holds no debug
@@ -74,36 +84,37 @@ export async function cloneSiblingTarget({
   const siblings = builtSiblings(root, target);
   if (!siblings.length) return;
 
-  const lock = `target/${PROFILE}/${PROFILE_LOCKS[0]}`;
-  const ignored = await gitAsync(target, ['check-ignore', lock, ...ROOT_FILES.map((name) => `target/${name}`)], {
+  const profile = [...PARTS.map((name) => `${name}/`), ...PROFILE_LOCKS].map((name) => `target/${PROFILE}/${name}`);
+  const listed = await gitQuietAsync(target, ['check-ignore', ...profile, ...ROOT_FILES.map((n) => `target/${n}`)], {
     ...childEnvironment(operation.env),
     signal: operation.signal,
     declareFor: operation,
-  }).then(
-    (paths) => paths.split('\n'),
-    (): string[] => [],
-  );
-  if (!ignored.includes(lock)) return;
+  });
+  const ignored = listed?.split('\n') ?? [];
+  if (!profile.every((path) => ignored.includes(path))) return;
+  const own = localPackages(target);
+  if (!own) throw new Error('its Cargo.lock cannot be read');
 
   const staged = join(output, STAGED);
-  const partial = found(output) ? staged : output;
+  const files = ROOT_FILES.filter((name) => ignored.includes(`target/${name}`) && !found(join(output, name)));
   let kept = '';
   try {
     for (const sibling of siblings) {
       if (!(await carries(sibling))) continue;
-      const local = new Set([...localPackages(target), ...localPackages(sibling)]);
+      const theirs = localPackages(sibling);
+      if (!theirs) continue;
+      const local = new Set([...own, ...theirs]);
       const source = join(sibling, 'target');
       const cloned = await withCargoLocks(
         PROFILE_LOCKS.map((name) => join(source, PROFILE, name)),
         async () => {
           report(`cloning target/${PROFILE} from ${sibling}, the worktree that built last`);
           await mkdir(staged, { recursive: true });
-          const files = ROOT_FILES.filter((name) => ignored.includes(`target/${name}`) && !found(join(output, name)));
           return clonePairs(
             operation,
             [
-              ...[...UNIT_DIRS, 'deps'].map((name) => [join(source, PROFILE, name), join(staged, name)] as const),
-              ...files.map((name) => [join(source, name), join(output, name)] as const),
+              ...PARTS.map((name) => [join(source, PROFILE, name), join(staged, name)] as const),
+              ...files.map((name) => [join(source, name), join(staged, name)] as const),
             ].filter(([from]) => found(from)),
           );
         },
@@ -119,13 +130,17 @@ export async function cloneSiblingTarget({
         for (const unit of readdirSync(dir))
           if (local.has(unit) || local.has(unit.replace(/-[0-9a-f]{16}$/, '')))
             await rm(join(dir, unit), { recursive: true });
-      await removeTemporaryEntryAsync(join(output, PROFILE), operation.signal);
-      await rename(staged, join(output, PROFILE));
+      if (!holdsNoDebug(output)) throw new Error('a build started in it');
+      await mkdir(join(output, PROFILE), { recursive: true });
+      for (const name of [...files, ...PARTS].filter((part) => found(join(staged, part))))
+        await rename(join(staged, name), join(output, files.includes(name) ? '' : PROFILE, name));
+      await removeTemporaryEntryAsync(staged);
       return;
     }
     if (kept) throw new Error(kept);
   } catch (error) {
-    await removeTemporaryEntryAsync(partial);
+    await removeTemporaryEntryAsync(staged);
+    await rmdir(output).catch(() => {});
     throw error;
   }
 }

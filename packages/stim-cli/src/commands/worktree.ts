@@ -889,7 +889,7 @@ export async function addWorktreeTarget(opts: {
   const takeSiblingTarget = async (target: string) => {
     const report = (line: string) => out(chalk.dim(phaseLine('carry', line)));
     const carries = async (sibling: string) =>
-      [root, sibling].every((from) => declaredOutputWithheld(from, 'target') === null) &&
+      [root, sibling, target].every((from) => declaredOutputWithheld(from, 'target') === null) &&
       (await carryableEntries(root, ['target', 'target/debug'], reads)).length === 2;
     await cloneSiblingTarget({ root, target, carries, report, operation }).catch((error: unknown) => {
       if (endsOperation(error, operation)) throw error;

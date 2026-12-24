@@ -40,13 +40,8 @@ const plainReason =
     : 'the file system cannot clone (unsupported, ';
 
 // rustup's cargo reads the toolchain below the home directory, which the suite redirects.
-const cargoHomes = Object.fromEntries(
-  ['CARGO_HOME', 'RUSTUP_HOME'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
-);
-const cargoRuns =
-  spawnSync('cargo', ['--version'], {
-    env: { ...process.env, RUSTUP_HOME: join(userInfo().homedir, '.rustup'), ...cargoHomes },
-  }).status === 0;
+const RUSTUP_HOME = process.env.RUSTUP_HOME ?? join(userInfo().homedir, '.rustup');
+const cargoRuns = spawnSync('cargo', ['--version'], { env: { ...process.env, RUSTUP_HOME } }).status === 0;
 
 /** The pairs of a cow-clone call that clones into `dir`, empty for any other call. */
 function clonesInto(dir: string, file: string, opts: { input?: string }): [string, string][] {
@@ -457,8 +452,7 @@ test('an Exact app target/ is neither cloned nor copied into the new worktree, a
 }, 60_000);
 
 describe.skipIf(!clones || !cargoRuns)('a Cargo workspace whose main checkout holds no build', () => {
-  const home = userInfo().homedir;
-  const env = { ...process.env, CARGO_HOME: join(home, '.cargo'), RUSTUP_HOME: join(home, '.rustup'), ...cargoHomes };
+  const env: NodeJS.ProcessEnv = { ...process.env, RUSTUP_HOME };
   for (const name of ['CARGO_TARGET_DIR', 'RUSTC_WRAPPER', 'CARGO_BUILD_RUSTC_WRAPPER'])
     Reflect.deleteProperty(env, name);
 
@@ -485,6 +479,7 @@ describe.skipIf(!clones || !cargoRuns)('a Cargo workspace whose main checkout ho
     `pub const WORD: &str = "${text}";\npub const PLACE: &str = include_str!(concat!(env!("OUT_DIR"), "/place"));\n`;
 
   beforeEach(() => {
+    env.CARGO_HOME = join(base, 'cargo-home');
     // A vendored crate outside every checkout stands in for the registry.
     write(
       base,
@@ -547,6 +542,41 @@ describe.skipIf(!clones || !cargoRuns)('a Cargo workspace whose main checkout ho
 
     expect(held).toMatchObject({ value: { code: 0, stderr: expect.stringContaining('a build holds') } });
     expect(readdirSync(join(base, 'next/target/debug'))).toEqual(['.cargo-lock']);
+  }, 120_000);
+
+  test('takes nothing from a sibling whose build directory is a link, and leaves what it names alone', async () => {
+    const sibling = await plain('sibling');
+    build(sibling);
+    const outside = join(base, 'outside');
+    renameSync(join(sibling, 'target/debug/build'), outside);
+    symlinkSync(outside, join(sibling, 'target/debug/build'));
+    const units = readdirSync(outside);
+
+    expect((await run(addOp, root, ['-b', 'next', '../next'])).stderr).not.toContain('cloning target/debug');
+
+    expect(readdirSync(outside)).toEqual(units);
+  }, 120_000);
+
+  test('drops the clone when a build starts in the new worktree meanwhile', async () => {
+    build(await plain('sibling'));
+    const target = join(base, 'next/target');
+    const real = getExecutor();
+    setExecutor({
+      ...real,
+      async runFileAsync(file, args, opts) {
+        const result = await real.runFileAsync(file, args, opts);
+        if (clonesInto(target, file, opts).length) write(target, 'debug/deps/app.o', 'theirs');
+        return result;
+      },
+    });
+
+    const added = await run(addOp, root, ['-b', 'next', '../next']);
+    resetExecutor();
+
+    expect(added).toMatchObject({ code: 0, stderr: expect.stringContaining('a build started in it') });
+    expect(readdirSync(target)).toEqual(['debug']);
+    expect(readdirSync(join(target, 'debug')).toSorted()).toEqual(['.cargo-lock', 'deps']);
+    expect(readdirSync(join(target, 'debug/deps'))).toEqual(['app.o']);
   }, 120_000);
 
   test('leaves a target/debug that holds more than Cargo lock files alone', async () => {
