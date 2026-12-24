@@ -995,6 +995,37 @@ test('a workspace with no supervisor and no logs reports both as null', async ()
   }
 });
 
+test('status checks each workspace binary independently for installation and automatic driver selection', async () => {
+  const first = join(tmpHome, 'first');
+  const second = join(tmpHome, 'second');
+  for (const root of [first, second]) {
+    mkdirSync(root);
+    writeFileSync(join(root, '.stim.json'), JSON.stringify({ agentDeviceBin: 'cli.mjs' }));
+  }
+  writeFileSync(join(first, 'cli.mjs'), '');
+  saveConfig(makeConfig({ projects: { [first]: { platforms: {} }, [second]: { platforms: {} } } }));
+  vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
+  setExecutor({
+    ...getExecutor(),
+    findExecutable: (name) => (name === 'argent' || name === 'agent-device' ? join(tmpHome, name) : null),
+  });
+  const { environments } = await runStatusJson();
+  expect(environments).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        path: first,
+        agentDevice: expect.objectContaining({ installed: true }),
+        agentDriver: { setting: 'auto', resolved: 'agent-device' },
+      }),
+      expect.objectContaining({
+        path: second,
+        agentDevice: expect.objectContaining({ installed: false }),
+        agentDriver: { setting: 'auto', resolved: 'argent' },
+      }),
+    ]),
+  );
+});
+
 test('agentDevice.installed follows PATH and the fixed home install after its cache expires', async () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-proj-'));
   vi.useFakeTimers({ toFake: ['Date'] });

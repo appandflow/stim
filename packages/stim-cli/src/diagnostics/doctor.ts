@@ -102,6 +102,7 @@ import {
   SETTING_SHAPE_REMEDY,
   settingShapeErrors,
   settingValueAt,
+  projectAgentDeviceBin,
 } from '../workspace/settings.ts';
 import { readInstalledEasCliVersionAsync, type RemoteDeviceBackend } from '../engine/device-remote.ts';
 import { easCliSupport, easCliUpgradeRemedy, MIN_EAS_CLI_SIMULATOR_VERSION } from '../engine/eas-simulator.ts';
@@ -1295,7 +1296,7 @@ export async function reactNativeDoctorFindings({
   const agentDeviceOnPath = remoteBackends.length
     ? lookupAgentDevice
       ? lookupAgentDevice()
-      : agentDeviceIsInstalled(remoteEnv)
+      : agentDeviceIsInstalled(remoteEnv, projectRoot)
     : false;
   const easCliResolvable = remoteBackends.includes('eas')
     ? lookupEasCli
@@ -1306,7 +1307,7 @@ export async function reactNativeDoctorFindings({
     agentDeviceOnPath && easCliResolvable && remoteBackends.includes('eas')
       ? await readProjectEasCliVersion(projectRoot, options.operation)
       : null;
-  const remoteFindings = remoteBackends
+  const remoteFindings = (!agentDeviceOnPath && projectAgentDeviceBin(projectRoot, remoteEnv) ? [] : remoteBackends)
     .map((backend) =>
       checkRemoteDevice({
         configured: backend,
@@ -1577,9 +1578,9 @@ function checkReadinessMarkers(projectRoot: string): Finding | null {
   };
 }
 
-function agentDeviceIsInstalled(env: NodeJS.ProcessEnv): boolean {
+function agentDeviceIsInstalled(env: NodeJS.ProcessEnv, projectRoot: string): boolean {
   try {
-    return findAgentDevice(env) !== null;
+    return findAgentDevice(env, projectAgentDeviceBin(projectRoot, env)) !== null;
   } catch {
     return true;
   }
@@ -1607,10 +1608,22 @@ async function localAgentFindings(
   localIosSimulator: boolean,
 ): Promise<Finding[]> {
   const checks: Readonly<Record<string, LocalAgentDoctorCheck>> = {
+    [agentDeviceLocalDriver.id]: ({ installed }) =>
+      projectAgentDeviceBin(projectRoot, env) && !installed()
+        ? {
+            code: 'agent-device-bin',
+            ...finding(
+              'cost',
+              'agentDeviceBin cannot run',
+              'The configured agent-device is missing, unreadable, or not executable.',
+              'Correct or unset `agentDeviceBin`.',
+            ),
+          }
+        : null,
     [argentLocalDriver.id]: (await import('@stim-cli/agent-driver-argent/doctor')).argentDoctorFinding,
   };
   const installedDefaults: Readonly<Record<string, () => boolean>> = {
-    [agentDeviceLocalDriver.id]: () => agentDeviceIsInstalled(env),
+    [agentDeviceLocalDriver.id]: () => agentDeviceIsInstalled(env, projectRoot),
   };
   const home = env.HOME || homedir();
   return LOCAL_AGENT_DRIVERS.flatMap((driver) => {

@@ -35,7 +35,7 @@ import {
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { publishPresence } from '../daemon/client.ts';
-import { resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
+import { projectAgentDeviceBin, resolveProjectSettings, settingValueAt } from '../workspace/settings.ts';
 import { ownedApkSimSocket } from '../apksim/control.ts';
 import { apkSimClosedByBack } from '../apksim/state.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
@@ -188,18 +188,20 @@ function defaultSessionName(root: string, device: WorkspaceDevice): string {
   return `stim-${device.slot}-${device.platform}`;
 }
 
-function resolveLocalAgentDevice():
-  | { invocation: { command: string; args: string[] }; found: string | null }
-  | { refusal: AgentDeviceRefusal } {
+function resolveLocalAgentDevice(
+  root: string | null,
+): { invocation: { command: string; args: string[] }; found: string | null } | { refusal: AgentDeviceRefusal } {
+  const bin = projectAgentDeviceBin(root ?? undefined, process.env);
+  const remedy = bin ? 'Correct or unset `agentDeviceBin`, then run the command again.' : undefined;
   let invocation: { command: string; args: string[] };
   try {
-    invocation = resolveAgentDevice(process.env);
+    invocation = resolveAgentDevice(process.env, bin);
   } catch (error) {
     return {
       refusal: {
         code: 'STIM_NO_DEVICE',
         message: (error instanceof Error ? error.message : String(error)).replace(/ on the hosting Mac/g, ''),
-        remedy: 'npm install --global --prefix "$HOME/.local" agent-device',
+        remedy: remedy ?? 'npm install --global --prefix "$HOME/.local" agent-device',
       },
     };
   }
@@ -209,7 +211,7 @@ function resolveLocalAgentDevice():
       refusal: {
         code: 'STIM_NO_DEVICE',
         message: `stim agent-device needs agent-device ${MIN_VERSION.join('.')} or later; found ${found?.trim() || 'no readable version'}.`,
-        remedy: 'npm install --global --prefix "$HOME/.local" agent-device@latest',
+        remedy: remedy ?? 'npm install --global --prefix "$HOME/.local" agent-device@latest',
       },
     };
   }
@@ -412,7 +414,7 @@ async function checkApkSimAttach(
       code: 'STIM_NO_DEVICE',
       message: 'This agent-device build cannot attach to APKSim.',
       remedy:
-        'Update agent-device to 0.22.11 or later, or use stim device. If STIM_AGENT_DEVICE_BIN is set, update the copy it names or unset it. If stopped, run stim android.',
+        'Update agent-device to 0.22.11 or later, or use stim device. If STIM_AGENT_DEVICE_BIN or agentDeviceBin is set, update the copy it names or unset it. If stopped, run stim android.',
     };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, key);
@@ -432,8 +434,9 @@ async function runAgentDevice(argv: string[]): Promise<void> {
     unselectedArgs,
   } = await import('@stim-cli/agent-driver-agent-device/plan');
 
+  const root = await findCommandWorkspaceAsync(process.cwd(), repoRootAsync, (line) => console.error(line));
   if (needsNoWorkspace(argv) || (argv[0] === 'open' && (argv[1] === '--help' || argv[1] === '-h'))) {
-    const local = resolveLocalAgentDevice();
+    const local = resolveLocalAgentDevice(root);
     if ('refusal' in local) return refuse(local.refusal, json);
     return execute(local.invocation, argv, null, null, {
       commands: AGENT_DEVICE_COMMANDS,
@@ -442,12 +445,11 @@ async function runAgentDevice(argv: string[]): Promise<void> {
     });
   }
 
-  const root = await findCommandWorkspaceAsync(process.cwd(), repoRootAsync, (line) => console.error(line));
   if (!root) return refuseNoProject({ json });
 
   const unselected = unselectedArgs(argv);
   if (unselected) {
-    const local = resolveLocalAgentDevice();
+    const local = resolveLocalAgentDevice(root);
     if ('refusal' in local) return refuse(local.refusal, json);
     migrateWorkspaceAgentDeviceDir(root);
     if (unselected[positionals(unselected)[0] ?? -1] !== 'web') {
@@ -457,7 +459,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
         reopenableCommands: REOPENABLE_COMMANDS,
       });
     }
-    if (!versionAtLeast(local.found, WEB_MIN_VERSION)) return refuse(webVersionRefusal(local.found), json);
+    if (!versionAtLeast(local.found, WEB_MIN_VERSION)) return refuse(webVersionRefusal(local.found, root), json);
     const dir = workspaceAgentDeviceWebDir(root);
     if (unselected.includes('setup') && !canSetUpWeb(local.invocation)) {
       return refuse(
@@ -499,7 +501,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
     return runHostedAgentDevice(root, plan, json, AGENT_DEVICE_COMMANDS);
   }
 
-  const local = resolveLocalAgentDevice();
+  const local = resolveLocalAgentDevice(root);
   if ('refusal' in local) return refuse(local.refusal, json);
   migrateWorkspaceAgentDeviceDir(root);
 
@@ -563,7 +565,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
 
   const { cdpPort } = plan.device;
   if (plan.device.platform === 'web' && cdpPort !== undefined) {
-    if (!versionAtLeast(local.found, WEB_MIN_VERSION)) return refuse(webVersionRefusal(local.found), json);
+    if (!versionAtLeast(local.found, WEB_MIN_VERSION)) return refuse(webVersionRefusal(local.found, root), json);
     const dir = workspaceAgentDeviceWebDir(root);
     const owned = await verifyOwnedChrome(root, cdpPort);
     if ('refusal' in owned) return refuse(owned.refusal, json);
@@ -626,11 +628,13 @@ async function backClosedApkSim(
   }
 }
 
-function webVersionRefusal(found: string | null): AgentDeviceRefusal {
+function webVersionRefusal(found: string | null, root: string): AgentDeviceRefusal {
   return {
     code: 'STIM_NO_DEVICE',
     message: `stim agent-device drives the owned Chrome page with agent-device ${WEB_MIN_VERSION.join('.')} or later; found ${found?.trim() || 'no readable version'}.`,
-    remedy: 'npm install --global --prefix "$HOME/.local" agent-device@latest',
+    remedy: projectAgentDeviceBin(root, process.env)
+      ? 'Update the copy named by `agentDeviceBin`, then retry.'
+      : 'npm install --global --prefix "$HOME/.local" agent-device@latest',
   };
 }
 

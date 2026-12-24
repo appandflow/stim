@@ -1400,12 +1400,14 @@ export function getExecutor(): Executor {
 
 export function findAgentDevice(
   env: NodeJS.ProcessEnv = ambientEnv(),
+  projectBin?: string,
   onFailure?: (reason: string) => void,
 ): AgentDeviceInvocation | null {
   try {
-    return resolveAgentDevice(env);
+    return resolveAgentDevice(env, projectBin);
   } catch (error) {
-    const command = getExecutor().findExecutable('agent-device', { env });
+    const command =
+      (!projectBin || env.STIM_AGENT_DEVICE_BIN?.trim()) && getExecutor().findExecutable('agent-device', { env });
     if (command) return { command, args: [], source: 'path' };
     onFailure?.(error instanceof Error ? error.message : String(error));
     return null;

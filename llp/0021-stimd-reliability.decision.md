@@ -332,6 +332,17 @@ such as device cleanup; when the named path does not exist, lookups fall back
 to the fixed folders (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`)
 and then `PATH`, in stimd and in the CLI alike.
 
+Without that override, local commands and stimd read `agentDeviceBin` for
+each workspace. A workspace setting overrides the app's committed `.stim.json`.
+Both anchor relative paths at the app directory, so linked checkouts use
+their own dependencies. A missing or unusable configured executable never
+selects another install. If cleanup cannot read the checkout, it still has
+the machine lookup. Hosted execution on another machine never reads the
+client's setting.
+
+Maintainer decision: "Yes, we will add that. A path set in `stim.json` will name the agent-device to run, and `STIM_AGENT_DEVICE_BIN` will still override it.", [#6910](https://github.com/appandflow/stim/issues/6910).
+The implementer chose the key and the two app-scoped layers.
+
 The decision to keep the override is recorded in [#7204](https://github.com/appandflow/stim/issues/7204).
 The fallback when a named path is missing is a decision of 2026-12-09,
 recorded in [#7219](https://github.com/appandflow/stim/issues/7219).

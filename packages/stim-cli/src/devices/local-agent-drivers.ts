@@ -10,6 +10,7 @@ import {
   type AgentDriverChoice,
   type LocalAgentDriverId,
 } from '@stim-cli/core/state';
+import { projectAgentDeviceBin } from '../workspace/settings.ts';
 import { getExecutor } from '../exec.ts';
 import { isPackageResolvable } from '../workspace/project-files.ts';
 
@@ -42,9 +43,9 @@ export function resolveLocalAgentDriver(
   return installed.argent() && !installed['agent-device']() ? 'argent' : 'agent-device';
 }
 
-function isAgentDeviceAvailable(env: NodeJS.ProcessEnv): boolean {
+function isAgentDeviceAvailable(env: NodeJS.ProcessEnv, bin?: string): boolean {
   try {
-    resolveAgentDevice(env);
+    resolveAgentDevice(env, bin);
     return true;
   } catch {
     return false;
@@ -182,7 +183,7 @@ export function localAgentDriverLookups(
   { projectRoot }: { projectRoot?: string } = {},
 ): LocalAgentDriverLookups {
   return {
-    'agent-device': () => isAgentDeviceAvailable(env),
+    'agent-device': () => isAgentDeviceAvailable(env, projectAgentDeviceBin(projectRoot, env)),
     argent: () => {
       try {
         if (getExecutor().findExecutable(argentLocalDriver.executable, { env })) return true;

@@ -120,8 +120,8 @@ beforeEach(() => {
   vi.stubEnv('STIM_DAEMON', 'off');
   mkdirSync(workspaceStateDir(app), { recursive: true });
   mkdirSync(workspaceLogsDir(app), { recursive: true });
-  // Ensure neither agent-device nor argent is resolvable locally!
-  vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(home, 'missing-agent-device'));
+  vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
+  writeFileSync(join(app, '.stim.json'), JSON.stringify({ agentDeviceBin: 'missing-agent-device' }));
   vi.stubEnv('STIM_ARGENT_BIN', join(home, 'missing-argent'));
   vi.stubEnv('PATH', join(home, 'empty-bin'));
 });

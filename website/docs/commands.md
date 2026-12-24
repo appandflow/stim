@@ -290,18 +290,21 @@ running. After `--remote eas`, it drives the recorded
 EAS Simulator session with its own remote config; Stim fetches the EAS token
 from eas-cli for each call and passes it only in the child environment.
 
-When `STIM_AGENT_DEVICE_BIN` is set, `stim agent-device` tries that path first.
-If it is unset or the path does not exist, it falls back to the first
-agent-device in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. A
-path that exists but is unreadable or not executable fails instead of falling
-back. `stim agent-device` does not search `PATH` or your project's dependencies.
-When agent-device is a dependency of your project, set the variable to the
-absolute path of its `node_modules/.bin/agent-device`, for example from the
-project root:
+To use a project dependency, check this into the app's `.stim.json`:
 
-```bash
-export STIM_AGENT_DEVICE_BIN="$PWD/node_modules/.bin/agent-device"
+```json
+{ "agentDeviceBin": "node_modules/.bin/agent-device" }
 ```
+
+Relative paths start in the directory containing that file, even when you run
+Stim from a subdirectory. A workspace setting overrides the committed path.
+If the selected file is missing or cannot run, fix or unset `agentDeviceBin`.
+A hosted session on another machine always uses that host's install.
+
+`STIM_AGENT_DEVICE_BIN` overrides both settings. When neither is set, or when
+the environment variable names a missing file, Stim tries `~/.local/bin`,
+`/opt/homebrew/bin` and `/usr/local/bin` in order. An existing but unusable
+environment path makes `stim agent-device` refuse. It never searches `PATH`.
 
 In a workspace whose package manager hoists dependencies, use the path where it
 installed the binary, often the repository root. Yarn Plug'n'Play has no
@@ -309,14 +312,11 @@ installed the binary, often the repository root. Yarn Plug'n'Play has no
 shell script that runs agent-device with the `node` on `PATH`, which must be a
 Node version agent-device supports. On Windows, a `.bin` entry can be a `.cmd`
 file, and Stim refuses to pass an argument that contains a double quote or a
-line break to one. Point the variable at the package's JavaScript entry instead,
+line break to one. Point the setting at the package's JavaScript entry instead,
 `node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
-Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
-`stim doctor` for a configured remote backend, and session cleanup during
-`stim stop` or workspace removal try `STIM_AGENT_DEVICE_BIN` first when set,
-falling back to `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
-that order, if it is unset or does not exist. If those lookups do not find a
-usable launcher, they try `PATH`.
+Node. EAS, proxy and DeviceRouter launches, status, doctor and session cleanup
+also use the configured path. These lookups can try `PATH` as a last resort
+unless `agentDeviceBin` selected the executable.
 
 ### `argent`
 

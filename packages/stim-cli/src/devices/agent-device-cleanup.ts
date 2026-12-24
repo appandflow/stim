@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { workspaceAgentDeviceStateDirs } from '../workspace/paths.ts';
 import { phaseLine, quotedPath } from '../command-output.ts';
 import { findAgentDevice, getExecutor } from '../exec.ts';
+import { projectAgentDeviceBin } from '../workspace/settings.ts';
 import { agentDeviceDaemon, readAgentDeviceRecords } from './activity.ts';
 import { userHome } from '@stim-cli/core/state';
 
@@ -152,7 +153,7 @@ export async function closeOwnedDeviceSessions(
   const exec = getExecutor();
   try {
     operation?.signal.throwIfAborted();
-    const invocation = findAgentDevice(operation?.env ?? ambientEnv());
+    const invocation = findAgentDevice(operation?.env ?? ambientEnv(), projectAgentDeviceBin(workspace));
     if (!invocation) return;
     const root = workspace === undefined ? undefined : canonical(workspace);
     if (root === null) return;
@@ -272,18 +273,22 @@ export async function stopAgentDeviceDaemon(
   stateDir: string,
   operation?: StimContext,
   keepDirectory = false,
+  workspace?: string,
 ): Promise<void> {
   if (agentDeviceDaemon(stateDir) === 'none') return;
   const exec = getExecutor();
   try {
-    const invocation = findAgentDevice(operation?.env);
+    let reason: string | undefined;
+    const invocation = findAgentDevice(operation?.env, projectAgentDeviceBin(workspace), (message) => {
+      reason = message;
+    });
     if (!invocation && keepDirectory) {
       report(
         `Cannot close the APKSim session without agent-device. After installing it, run agent-device daemon stop --state-dir ${quotedPath(stateDir)} --clean.`,
       );
       return;
     }
-    if (!invocation) throw new Error('agent-device is not installed');
+    if (!invocation) throw new Error(reason ?? 'agent-device is not installed');
     const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
     await runOperationFile(operation, exec, invocation.command, args, {
       cwd: operation?.cwd,

@@ -26,6 +26,7 @@ import type {
   WorktreeGit,
 } from '@stim-cli/core/state';
 import { workspaceAgentDeviceDir } from './workspace/paths.ts';
+import { projectAgentDeviceBin } from './workspace/settings.ts';
 import { findAgentDevice, getExecutor } from './exec.ts';
 import { agentDeviceLocalDriver } from '@stim-cli/agent-driver-agent-device/local';
 import { argentLocalDriver } from '@stim-cli/agent-driver-argent/local';
@@ -348,7 +349,7 @@ export function environmentState(
         : null,
     agentDevice: {
       stateDir: workspaceAgentDeviceDir(project.__path),
-      installed: executableInstalled(agentDeviceLocalDriver.executable),
+      installed: executableInstalled(agentDeviceLocalDriver.executable, projectAgentDeviceBin(project.__path)),
     },
     argent: { installed: executableInstalled(argentLocalDriver.executable) },
     logs: logs ? { dir: logs.dir, errorsSinceMarker: logs.errorsSinceMarker ?? 0 } : null,
@@ -794,7 +795,8 @@ export function deviceLeaseLines(states: readonly DeviceLeaseState[], now: numbe
 const EXECUTABLE_CACHE_MS = 30_000;
 const executableCache = new Map<string, { at: number; installed: boolean }>();
 
-function executableInstalled(name: string): boolean {
+function executableInstalled(name: string, projectBin?: string): boolean {
+  if (projectBin) return Boolean(findAgentDevice(undefined, projectBin));
   const now = Date.now();
   const cached = executableCache.get(name);
   const age = cached ? now - cached.at : -1;

@@ -43,8 +43,18 @@ function invokeReal(
  * agent-device's `#!/usr/bin/env node` script cannot find Node there, so a JavaScript entry runs under the
  * server's own Node.
  */
-export function resolveAgentDevice(env: NodeJS.ProcessEnv): AgentDeviceInvocation {
+export function resolveAgentDevice(env: NodeJS.ProcessEnv, projectBin?: string): AgentDeviceInvocation {
   const explicit = env[AGENT_DEVICE_BIN_ENV]?.trim();
+  if (!explicit && projectBin) {
+    try {
+      return invokeReal(realpathSync(projectBin), 'explicit');
+    } catch {
+      throw Object.assign(
+        new Error(`agentDeviceBin names ${projectBin}, which is missing, unreadable, or not executable.`),
+        { code: UNAVAILABLE },
+      );
+    }
+  }
   let missingExplicit: string | undefined;
   if (explicit) {
     let real: string | undefined;
