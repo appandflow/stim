@@ -8,7 +8,8 @@ import { machineSettingValue } from './settings-registry.ts';
 
 const CHECK_TIMEOUT_MS = 10_000;
 const RECHECK_MS = 30_000;
-const FOLDER = 'stim-storage';
+/** The folder in `storage.dir` that holds everything Stim keeps there. */
+export const STORAGE_FOLDER = 'stim-storage';
 const MARKER = 'stim-storage.json';
 
 const CHECK = `
@@ -77,7 +78,7 @@ function describe(dir: string, answer: string | null, timeoutMs: number): Probe 
         ]
       : answer === 'ENOENT' || answer === 'ENOTDIR'
         ? [
-            `is missing or has no ${FOLDER} folder made by Stim, as when its disk is not connected`,
+            `is missing or has no ${STORAGE_FOLDER} folder made by Stim, as when its disk is not connected`,
             `Connect the disk that holds it. ${wait} \`stim settings set storage.dir <directory>\` starts again with an empty directory.`,
           ]
         : [`cannot be used (${answer})`, `Give this user read and write access to it. ${wait}`];
@@ -91,7 +92,7 @@ function describe(dir: string, answer: string | null, timeoutMs: number): Probe 
  */
 function probe(dir: string, create = false, timeoutMs = CHECK_TIMEOUT_MS): Promise<Probe> {
   return new Promise<Probe>((done) => {
-    const child = spawn(process.execPath, ['-e', CHECK, dir, FOLDER, MARKER, ...(create ? ['create'] : [])], {
+    const child = spawn(process.execPath, ['-e', CHECK, dir, STORAGE_FOLDER, MARKER, ...(create ? ['create'] : [])], {
       cwd: homedir(),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -123,7 +124,7 @@ function probeNow(dir: string, timeoutMs = CHECK_TIMEOUT_MS): Probe {
   const done = new Int32Array(new SharedArrayBuffer(4));
   const { port1, port2: port } = new MessageChannel();
   const options = { cwd: homedir(), timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true };
-  const workerData = { args: ['-e', CHECK, dir, FOLDER, MARKER], options, done, port };
+  const workerData = { args: ['-e', CHECK, dir, STORAGE_FOLDER, MARKER], options, done, port };
   const worker = new Worker(PROBE_NOW, { eval: true, execArgv: [], workerData, transferList: [port] });
   worker.on('error', () => {}).unref();
   Atomics.wait(done, 0, 0, timeoutMs + 250);
@@ -211,7 +212,17 @@ export function watchStorage(timeoutMs?: number): void {
   setInterval(() => storageStatus({ fresh: true, timeoutMs }), RECHECK_MS).unref();
 }
 
-const inStorage = (path: string): boolean => `${path}${sep}`.includes(`${sep}${FOLDER}${sep}`);
+/** The build worker root that goes with the storage directory `dir`: `server.workerRoot` while the user names no other. */
+export const storedWorkerRoot = (dir: string): string => join(dir, STORAGE_FOLDER, 'build-worker');
+
+/** Whether `path` is in the folder of a storage directory, by its name alone. */
+export const inStorageFolder = (path: string): boolean => `${path}${sep}`.includes(`${sep}${STORAGE_FOLDER}${sep}`);
+
+/** Whether `path` is in a build worker root of a storage directory, by its name alone. */
+export const inStoredWorkerRoot = (path: string): boolean => `${path}${sep}`.includes(storedWorkerRoot(sep) + sep);
+
+/** A build worker's area does not count: its builds run in a Stim home of their own, which has no storage directory. */
+const inStorage = (path: string): boolean => inStorageFolder(path) && !inStoredWorkerRoot(path);
 
 /** Rejects with `STIM_STORAGE_UNAVAILABLE` unless `storage.dir` is unset, passes a new check or cannot hold `path`. */
 export async function requireStorage(path?: string): Promise<void> {
@@ -231,7 +242,7 @@ export function storageRoot(home?: string, timeoutMs?: number): string | null {
   const setting = storageSetting(home);
   if (!setting) return null;
   const problem = setting.invalid ?? checkOf(setting.dir, { timeoutMs, now: !watched }).problem;
-  if (problem === null) return join(setting.dir, FOLDER);
+  if (problem === null) return join(setting.dir, STORAGE_FOLDER);
   const checking = `The storage directory ${setting.dir} (storage.dir) is still being checked.`;
   throw new StorageUnavailableError(problem ?? problemOf(checking, 'Run the command again in a few seconds.'));
 }

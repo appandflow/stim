@@ -42,8 +42,8 @@ export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string
       ? home
       : path,
   );
-  const stored = [ifStorage(storageRoot), ifStorage(metroCacheRoot)].filter((path) => path !== null);
-  return [...new Set([configDir(), buildWorkerRoot(config), ...stored, ...projects])];
+  const stored = [() => buildWorkerRoot(config), storageRoot, metroCacheRoot].map((read) => ifStorage(() => read()));
+  return [...new Set([configDir(), ...stored.filter((path) => path !== null), ...projects])];
 }
 
 export function measureDisk(): MaintenancePressure['disk'] {

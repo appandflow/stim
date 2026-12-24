@@ -43,6 +43,7 @@ import {
   maxOffloadedBuilds,
   saturation,
   stimBuildId,
+  StorageUnavailableError,
   tryAcquireBuildSlotClaim,
   sharedSccache,
 } from '@stim-cli/core/state';
@@ -969,6 +970,7 @@ export class BuildHost {
         if (entry.settled) this.queries.delete(entry);
       }
     } catch (error) {
+      if (error instanceof StorageUnavailableError) throw error;
       console.error(`stim-server: Completed artifact lookup failed for ${client}/${repo}: ${String(error)}`);
       throw new Error(
         'This machine could not verify the completed artifact inputs or their cleanup; inspect its server logs before retrying.',
@@ -1850,8 +1852,8 @@ export class BuildSession {
     return join(this.host.clientDir(this.client), 'blobs');
   }
 
-  private blobPath(sha256: string): string {
-    return join(this.blobs(), sha256.slice(0, 2), sha256);
+  private blobPath(sha256: string, blobs = this.blobs()): string {
+    return join(blobs, sha256.slice(0, 2), sha256);
   }
 
   sync(params: unknown): { result: BuildSyncResult } | Refusal {
@@ -1874,6 +1876,7 @@ export class BuildSession {
       return refusal('limit-exceeded', `A manifest holds at most ${MAX_MANIFEST_FILES} files.`);
     }
     const missing: string[] = [];
+    const blobs = this.blobs();
     for (const file of params.files) {
       if (!validFile(file)) {
         return refusal('bad-request', `Invalid manifest entry ${JSON.stringify(file).slice(0, 200)}.`);
@@ -1883,7 +1886,7 @@ export class BuildSession {
       }
       this.bytes += file.size;
       this.files.set(file.path, file);
-      if (this.expected.has(file.sha256) || existsSync(this.blobPath(file.sha256))) continue;
+      if (this.expected.has(file.sha256) || existsSync(this.blobPath(file.sha256, blobs))) continue;
       this.expected.set(file.sha256, file.size);
       missing.push(file.sha256);
     }
@@ -1971,8 +1974,9 @@ export class BuildSession {
     if (this.incoming || [...this.files.values()].some((file) => this.expected.has(file.sha256))) {
       return refusal('bad-request', 'Some files of the manifest were not uploaded.');
     }
+    const blobs = this.blobs();
     for (const file of this.files.values()) {
-      if (!existsSync(this.blobPath(file.sha256))) {
+      if (!existsSync(this.blobPath(file.sha256, blobs))) {
         return refusal('bad-request', `The blob of ${file.path} is missing; sync again.`);
       }
     }

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import {
   buildSlotsDir,
   buildWorkerRoot,
+  ifStorage,
   tryAcquireBuildSlotClaim,
   requireAutomaticMachine,
   type BuildWaitingFor,
@@ -123,7 +124,17 @@ export function unresolvedBuildSlotClaims(
       return [
         { slot: index, unresolved: claimProblemText(problem), removeCommand: claimFilesRemoveCommand(problem.path) },
       ];
-    const area = join(buildWorkerRoot(), client, 'repos', repo);
+    const build = `the offloaded build ${job} of ${repo} for ${client}: ${claimProblemText(problem)}`;
+    const workerRoot = ifStorage(buildWorkerRoot);
+    if (workerRoot === null)
+      return [
+        {
+          slot: index,
+          unresolved: `${build}; its files are in a storage directory that cannot be used now, and once it can, \`stim status\` names the command that removes them`,
+          removeCommand: 'stim status',
+        },
+      ];
+    const area = join(workerRoot, client, 'repos', repo);
     const repoClaims = readClaimSet(`${area}.claims`).unresolved.filter((other) => sameOwner(other, problem));
     const engineClaims = readBuildClaims(engineRoot(env)).flatMap(({ survey }) =>
       survey.unresolved.filter((other) => sameOwner(other, problem)),
@@ -140,7 +151,7 @@ export function unresolvedBuildSlotClaims(
     return [
       {
         slot: index,
-        unresolved: `the offloaded build ${job} of ${repo} for ${client}: ${claimProblemText(problem)}${
+        unresolved: `${build}${
           others.length ? `; the same owner holds the ${others.join(' and the ')}` : ''
         }${unattributed}`,
         removeCommand: joinRemoveCommands([

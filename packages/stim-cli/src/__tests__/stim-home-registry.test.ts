@@ -152,6 +152,9 @@ describe('the machine list of Stim homes', () => {
       expect(isTrackedStimHome(realpathSync(defaultHome))).toBe(false);
       expect(isTrackedStimHome(realpathSync(hosted))).toBe(false);
       expect(isTrackedStimHome(realpathSync(home))).toBe(true);
+      expect(isTrackedStimHome(join(dir, 'stim-storage', 'build-worker', 'client', 'repos', 'app', 'home'))).toBe(
+        false,
+      );
 
       process.env.STIM_HOME = defaultHome;
       noteStimHome({ ios: ['UDID-1'], android: [] });

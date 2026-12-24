@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildCacheRoot, metroCacheRoot } from '../index.ts';
 import {
+  buildWorkerRoot,
   checkStorage,
   externalHome,
   prepareStorage,
@@ -151,6 +152,28 @@ test('a config that cannot be read is refused, never replaced by the home, and a
   rmSync(join(home, 'config.json'));
   mkdirSync(join(home, 'config.json'));
   expect(refused()).toBe(ALL);
+});
+
+test('a build worker root in the directory is refused with it, and storage.dir alone does not move the root', async () => {
+  await prepareStorage(disk);
+  configure({ storage: { dir: disk } });
+  expect(buildWorkerRoot()).toBe(join(home, 'build-worker'));
+  configure({ storage: { dir: disk }, server: { workerRoot: join(root, 'build-worker') } });
+  expect(buildWorkerRoot()).toBe(join(root, 'build-worker'));
+  rmSync(marker);
+  await checkStorage({ fresh: true });
+  expect(() => buildWorkerRoot()).toThrow(StorageUnavailableError);
+  const workerRoot = join(scratch, 'worker');
+  configure({ storage: { dir: disk }, server: { workerRoot } });
+  expect(buildWorkerRoot()).toBe(workerRoot);
+});
+
+test('the Stim home of an offloaded build uses the files in its own area', () => {
+  const area = join(root, 'build-worker', 'client', 'repos', 'app');
+  vi.stubEnv('STIM_HOME', join(area, 'home'));
+  expect(storageBlocked(join(area, 'home', 'build-cache', 'App.app'))).toBe(false);
+  expect(storageBlocked(join(area, 'src', 'ios', 'build', 'App.app'))).toBe(false);
+  expect(storageBlocked(join(root, 'build-cache', 'App.app'))).toBe(true);
 });
 
 test('only a prepare makes the folder, and never the directory itself', async () => {

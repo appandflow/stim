@@ -25,8 +25,8 @@ one folder wins over it. The old names of LLP 0028 never existed
 there, so a resolver returns the path without reading the directory.
 
 Everything else stays in the home: the engine, settings, approvals, claims,
-logs, workspace state and hosted sessions. The build worker root and workspace
-build output stay there too until each gets its own change.
+logs, workspace state and hosted sessions. Workspace build output stays there
+too until it gets its own change.
 
 Unset, no path changes, and Stim starts no process and reads no directory for
 this setting.
@@ -83,6 +83,42 @@ While the check fails, builds and new dev servers refuse with
 its volume out. A fallback to the home would fill the small disk the setting
 protects. stimd and the server go on, because the state they need is in the
 home. The next passing check ends the refusals.
+
+## The build worker root
+
+Setting `storage.dir` also writes `server.workerRoot`, as `build-worker` in the
+same folder; a new directory rewrites it and unsetting `storage.dir` unsets it.
+A root the user chose stays. It is not a default derived from `storage.dir`
+because an offloaded build runs the client's Stim: one from before
+`storage.dir` would build in the home while stim-server looked, evicted and
+revoked in the storage directory. Every version reads `server.workerRoot`.
+`server.workerRoot` is written first, so running an interrupted command again
+finishes it.
+
+`buildWorkerRoot` uses the accessor when the root is in a folder named
+`stim-storage`, and stim-server starts no job while that fails, since an older
+client's build has no check of its own.
+
+An offloaded build runs in a Stim home of its own inside the worker root, and
+that home has no `storage.dir`. `storageBlocked` therefore does not count a path
+under `stim-storage/build-worker`: it would call every file of that build
+unavailable. Those homes are not in the machine's list of Stim homes either, as
+those under `~/.stim` are not. The project scan never enters a folder named
+`stim-storage`, so a client's checkout there is not taken for the user's.
+
+Everything in stim-server that deletes from the worker root takes the root from
+`buildWorkerRoot`. While the directory cannot be used, stim-server sees no
+areas: eviction, the removal of a revoked client and the expiry of kept bundles
+do nothing, and a client's request to drop an area is answered with the reason.
+A revoked client stays recorded until its folder is deleted, so a later pass
+removes it. `gc` stops no Gradle daemon meanwhile, because it cannot tell which
+ones an offloaded build uses.
+
+After a change of the setting, stim-server looks only at the new root. Nothing
+moves or deletes the old one, also when a client with an area there is revoked:
+checkouts bake absolute paths into their build output (LLP 0028), so a moved
+area would not work, and the old directory may belong to another Stim home by
+then. A person deletes it.
 
 ## Changing the directory moves nothing
 
