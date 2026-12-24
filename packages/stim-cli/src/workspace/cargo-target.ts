@@ -22,6 +22,7 @@ import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from
 const CARGO_PROFILE_IDLE_MS: number = 24 * 3_600_000;
 
 const FINGERPRINT = '.fingerprint';
+const UNIT_FINGERPRINT = 'fingerprint';
 const PROFILE_PARTS = [FINGERPRINT, 'deps', 'build', 'incremental'];
 /** The files Cargo itself writes in a target triple directory; any other entry there belongs to something else. */
 const CARGO_TRIPLE_FILES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.cargo-lock']);
@@ -252,12 +253,21 @@ function subdirectories(path: string): Dirent[] | null {
   return entriesOf(path)?.filter((entry) => entry.isDirectory()) ?? null;
 }
 
-function fingerprintDir(profile: string): boolean {
-  try {
-    return lstatSync(join(profile, '.fingerprint')).isDirectory();
-  } catch {
-    return false;
-  }
+/** Whether Cargo built in `dir`: it holds `.fingerprint/`, or since Cargo 1.100 `build/` beside a `.cargo-lock`. */
+function isProfile(dir: string): boolean {
+  const names = new Map(entriesOf(dir)?.map((entry) => [entry.name, entry]));
+  return (
+    names.get(FINGERPRINT)?.isDirectory() === true ||
+    (names.get('build')?.isDirectory() === true && names.get('.cargo-lock')?.isFile() === true)
+  );
+}
+
+/** The files Cargo 1.100 rewrites when it compiles a unit; nothing above `build/<package>/<hash>/` shows a rebuild. */
+function unitStamps(profile: string): string[] {
+  const below = (path: string) => (subdirectories(path) ?? []).map(({ name }) => join(path, name));
+  return below(join(profile, 'build'))
+    .flatMap(below)
+    .map((unit) => join(unit, UNIT_FINGERPRINT, 'invoked.timestamp'));
 }
 
 function profilePaths(
@@ -270,14 +280,14 @@ function profilePaths(
   if (!top) return null;
   for (const first of top) {
     if (notProfiles.has(first.name) || staging(first.name)) continue;
-    if (fingerprintDir(join(target, first.name))) {
+    if (isProfile(join(target, first.name))) {
       profiles.push(first.name);
       continue;
     }
     const inner = entriesOf(join(target, first.name));
     if (!inner) return null;
     for (const second of inner) {
-      if (second.isDirectory() && fingerprintDir(join(target, first.name, second.name)))
+      if (second.isDirectory() && isProfile(join(target, first.name, second.name)))
         profiles.push(`${first.name}/${second.name}`);
       else if (second.isDirectory() || !CARGO_TRIPLE_FILES.has(second.name)) extras.add(first.name);
     }
@@ -288,7 +298,7 @@ function profilePaths(
 // @ref LLP 0005#the-size-cap -- modification times only; APFS records no reads
 function newestMtime(profile: string): number | null {
   let newest = -Infinity;
-  for (const path of [profile, ...PROFILE_PARTS.map((part) => join(profile, part))]) {
+  for (const path of [profile, ...PROFILE_PARTS.map((part) => join(profile, part)), ...unitStamps(profile)]) {
     try {
       newest = Math.max(newest, statSync(path).mtimeMs);
     } catch (error) {
@@ -451,7 +461,8 @@ class KeepTarget extends Error {}
  * and a `*-keypair.json` (any case) are never unlinked, and a directory goes once it is empty. The contents of a
  * `.fingerprint` go before its siblings, so a build after a delete stopped part way rebuilds every unit and reruns its
  * build scripts, and the emptied `.fingerprint` goes after them, so such a profile is still listed and trimmed again. A path already
- * gone counts as removed. Returns the paths it left because of those rules; a directory a build filled again meanwhile
+ * gone counts as removed. In the layout of Cargo 1.100 each unit's `fingerprint` goes before its other files, and the
+ * profile's `build` last. Returns the paths it left because of those rules; a directory a build filled again meanwhile
  * stays too. With `keepDir` a directory's contents go but the directory stays.
  */
 async function removeInPlace(
@@ -484,7 +495,8 @@ async function removeInPlace(
   const left: string[] = [];
   if (names.includes(FINGERPRINT))
     left.push(...(await removeInPlace(join(path, FINGERPRINT), dev, rules, signal, true)));
-  for (const child of names.toSorted((a, b) => Number(a === FINGERPRINT) - Number(b === FINGERPRINT)))
+  const rank = (child: string) => (child === UNIT_FINGERPRINT ? -1 : ['build', FINGERPRINT].indexOf(child) + 1);
+  for (const child of names.toSorted((a, b) => rank(a) - rank(b)))
     left.push(...(await removeInPlace(join(path, child), dev, rules, signal)));
   if (left.length || keepDir) return left;
   await rmdir(path).catch((error: unknown) => {
@@ -610,7 +622,7 @@ export async function trimCargoTarget(
   const stale = await staleCargoTargetPaths(target, await projectOutputMembers(), now, profileIdleMs, signal);
   if ('refusal' in stale) return keep(stale.refusal);
   const profilesAt = (dir: string): string[] =>
-    fingerprintDir(dir) ? [dir] : (subdirectories(dir) ?? []).map((entry) => join(dir, entry.name));
+    isProfile(dir) ? [dir] : (subdirectories(dir) ?? []).map((entry) => join(dir, entry.name));
   type Step = { dir: string; label: string; profiles: string[]; size: DirectorySize };
   const steps: Step[] = [];
   for (const path of stale.paths) {
@@ -781,10 +793,10 @@ async function recentEntryUse(
   }
   const record = withoutCode(outputRules(), members).find(({ output }) => output.useRecord === name);
   if (record) return recordReason(record.project, name);
-  const profiles = fingerprintDir(path)
+  const profiles = isProfile(path)
     ? [name]
     : inner
-        .filter((entry) => entry.isDirectory() && fingerprintDir(join(path, entry.name)))
+        .filter((entry) => entry.isDirectory() && isProfile(join(path, entry.name)))
         .map((entry) => `${name}/${entry.name}`);
   for (const profile of profiles) {
     const used = newestMtime(profile === name ? path : join(path, profile.slice(name.length + 1)));

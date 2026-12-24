@@ -154,12 +154,14 @@ In on mode a pass runs, cheapest to rebuild first:
      recently measured first; each is reached within a few scans; one that
      times out records no size, only its stale profiles are trimmed, and it is
      reported as needing a person). Only directories with Cargo's profile shape
-     (.fingerprint) are profiles; other directories in target/, and a nested
+     (.fingerprint, or .cargo-lock and build) are profiles; other directories
+     in target/, and a nested
      target/ inside it, are never removed, though they count in its size. A
      target triple directory holding anything besides Cargo's CACHEDIR.TAG and
      .rustc_info.json and its profiles keeps those files and loses only its
      stale profiles: first the profiles and target triples no build wrote in the last
-     day (directory times and Exact's own .exact-sweep.json ledger; reads leave
+     day (directory times, Cargo's unit stamps and Exact's own
+     .exact-sweep.json ledger; reads leave
      no trace on APFS), then, if still over, the incremental/ directory of each
      remaining profile, largest first, until under the cap. At normal the cap
      trims only an idle target/: a process using any path in it, or a build

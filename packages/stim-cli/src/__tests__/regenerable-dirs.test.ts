@@ -189,6 +189,8 @@ test.each([
 test.each([
   ['.rustc_info.json at its root', ['.rustc_info.json'], true],
   ['a profile holding .fingerprint', ['debug/.fingerprint/'], true],
+  ['a profile Cargo 1.100 wrote', ['debug/.cargo-lock', 'debug/build/'], true],
+  ['only a build folder in a child', ['web/build/'], false],
   ['only a signed CACHEDIR.TAG in a child, beside other output', ['cache/CACHEDIR.TAG', 'releases/file'], false],
   ['no Cargo files', ['web/index.js'], false],
   ['only a regular file named .fingerprint', ['exports/.fingerprint'], false],
