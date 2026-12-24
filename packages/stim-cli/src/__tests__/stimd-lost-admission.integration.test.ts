@@ -17,8 +17,14 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StimContext } from '@stim-cli/core';
-import { isJsonObject, stimdClaimRoot, stimdRecordFile, stimdSocket } from '@stim-cli/core/state';
-import { processGroupAlive, readClaimSet, releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
+import { daemonNdjsonFile, isJsonObject, stimdClaimRoot, stimdRecordFile, stimdSocket } from '@stim-cli/core/state';
+import {
+  type ClaimHolder,
+  processGroupAlive,
+  readClaimSet,
+  releaseClaim,
+  tryAcquireClaim,
+} from '@stim-cli/core/ownership-claim';
 import { holdCIStimd } from '../stimd/attached.ts';
 import {
   acquireDeviceTicket,
@@ -154,7 +160,10 @@ function makeScratch(base: string): void {
 
 afterEach(async () => {
   try {
-    cancelCliOp();
+    await vi.waitFor(() => {
+      cancelCliOp();
+      assert.equal(admittedOpToken(), undefined);
+    });
     if (!retainFixture) await stopStimd();
   } finally {
     vi.restoreAllMocks();
@@ -564,19 +573,41 @@ exports.runServer = async (config) => {
   };
 }
 
-async function waitForAcceptedMetro(root: string, helperAccepted: string): Promise<number> {
-  return vi.waitFor(
-    () => {
-      const [claim] = readClaimSet(join(workspaceDir(root), 'metro.claim')).live;
-      assert(claim?.child && claim.details.starting === true);
-      const helper = claim.details.helper;
-      assert(isJsonObject(helper) && typeof helper.pid === 'number');
-      expect(existsSync(helperAccepted) && readFileSync(helperAccepted, 'utf8')).toBe(String(helper.pid));
-      expect(readWorkspaceState(root)?.supervisor).toMatchObject(claim.child);
-      return claim.child.pid;
-    },
-    { timeout: 20_000, interval: 50 },
-  );
+async function waitForAcceptedMetro(
+  root: string,
+  helperAccepted: string,
+  answer: ReturnType<typeof ensureMetroThroughStimd>,
+): Promise<number> {
+  const path = join(workspaceDir(root), 'metro.claim');
+  let lastLive: ClaimHolder | null = null;
+  try {
+    return await vi.waitFor(
+      () => {
+        const [claim] = readClaimSet(path).live;
+        if (claim) lastLive = claim;
+        assert(claim?.child && claim.details.starting === true);
+        const helper = claim.details.helper;
+        assert(isJsonObject(helper) && typeof helper.pid === 'number');
+        expect(existsSync(helperAccepted) && readFileSync(helperAccepted, 'utf8')).toBe(String(helper.pid));
+        expect(readWorkspaceState(root)?.supervisor).toMatchObject(claim.child);
+        return claim.child.pid;
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+  } catch (cause) {
+    const log = daemonNdjsonFile();
+    const details = {
+      answer: await Promise.race([answer, 'pending']),
+      claims: readClaimSet(path),
+      lastLive,
+      supervisor: readWorkspaceState(root)?.supervisor ?? null,
+      helperAccepted: existsSync(helperAccepted) ? readFileSync(helperAccepted, 'utf8') : null,
+    };
+    throw new Error(
+      `Metro acceptance timed out: ${JSON.stringify(details)}\nstimd log:\n${existsSync(log) ? readFileSync(log, 'utf8') : '(missing)'}`,
+      { cause },
+    );
+  }
 }
 
 async function freePort(): Promise<number> {
@@ -611,7 +642,7 @@ describe.skipIf(process.platform === 'win32')('Metro when stimd goes away', () =
     const port = await freePort();
     try {
       const answer = ensureMetroThroughStimd({ root, port }, 45_000);
-      const metro = await waitForAcceptedMetro(root, helperAccepted);
+      const metro = await waitForAcceptedMetro(root, helperAccepted, answer);
       const first = stimdPid();
       expect(first).not.toBeNull();
       const owner = readClaimSet(stimdClaimRoot()).live.find((holder) => holder.owner.pid === first)?.owner;
