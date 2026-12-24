@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { fingerprintPendingVerifyDir } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { fingerprint } from '../fingerprint/evaluate.ts';
+import { jobEnv, materializeFingerprintEnv } from '../fingerprint/env.ts';
 import { fingerprintForBuild, fingerprintOffloadInputs } from '../fingerprint/operation.ts';
 import * as daemonClient from '../daemon/client.ts';
 import { testContext } from './_context.ts';
@@ -227,6 +228,36 @@ describe.skipIf(process.platform === 'win32' || !existsSync(MOBILE_MODULES))(
       const first = await key(root);
       write(join(root, '.env.local'), 'MAPS_KEY=second\n');
       expect((await key(root)).hash).toBe(first.hash);
+    });
+
+    test('worker replay expands dotenv with client shell values and absences without keying probes', SLOW, async () => {
+      const root = expoApp('app', {
+        ...mapsPlugin,
+        '.env.local': 'OVERRIDE=default\nMAPS_KEY=${PART}-${WORKER_ONLY}-${OVERRIDE}\nUNUSED=${DEBUG}\n',
+      });
+      getExecutor().runFile('git', ['init', '--quiet', root], { timeoutMs: 20_000 });
+      const client = env({ PART: 'client-part', OVERRIDE: 'shell-override', DEBUG: 'diagnostic' });
+      const first = await key(root, 'use', client);
+      const job = fingerprintOffloadInputs(root, { platform: 'ios' }, first, client);
+      if (isUncertain(job)) throw new Error(job.uncertain);
+      expect(job.env.set).toMatchObject({ PART: client.PART, OVERRIDE: client.OVERRIDE });
+      expect(job.env.set).not.toHaveProperty('DEBUG');
+      expect(job.env.absent).toContain('WORKER_ONLY');
+      expect(first.inputs.filter(({ name }) => /:(PART|WORKER_ONLY|OVERRIDE)$/.test(name))).toEqual([]);
+      expect(JSON.stringify(first)).not.toContain('client-part');
+      const values = materializeFingerprintEnv(job.env, () => null);
+      if (!values) throw new Error('worker could not materialize the environment');
+      const worker = jobEnv(env({ WORKER_ONLY: 'worker-part' }), values);
+      expect((await key(root, 'skip', worker)).hash).toBe(first.hash);
+    });
+
+    test('a dotenv assignment with no known supplier still contributes a value row', SLOW, async () => {
+      const root = expoApp('app', {
+        'app.config.js':
+          "require('./@expo/env/legacy'); void process.env.LEGACY_KEY; module.exports = ({ config }) => config;",
+        '@expo/env/legacy.js': "process.env.LEGACY_KEY ??= 'from-legacy-parser';",
+      });
+      expect((await key(root)).inputs.map((row) => row.name)).toContain('dotenv@config:LEGACY_KEY');
     });
 
     test('linked react-native-config keys dotenv unless the project excludes it', SLOW, async () => {

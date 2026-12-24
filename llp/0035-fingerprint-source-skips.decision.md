@@ -73,8 +73,9 @@ Maintainer decision: "Sounds good for exception, should plain rn apps also do th
 The coordinator chose a script scan after the maintainer asked "Would it be slow to check if any envs are used anywhere in the native projects?"
 The existing scan uses tracked native scripts or the prebuild template and
 linked packages. In both Expo and plain React Native apps, a dotenv reference
-such as those in `react-native-config` adds the root `.env*` files and the
-file named by `ENVFILE`. Templates and Sentry's upload token file stay out.
+such as those in `react-native-config` adds root `.env` and `.env.*` files
+except templates, `.env.keys`, `.env.vault` and `.env.sentry-build-plugin`.
+An explicit `ENVFILE` always selects its file.
 Declare indirect reads and dynamic paths in `cache.fingerprintInputs` or
 `extraSources`.
 
@@ -83,11 +84,13 @@ or autolinking read. A plugin may capture a value before registering a mod
 without putting it in the resolved config. Reads only inside a mod callback
 still need explicit inputs. Expo's own file reads and shell probes add no
 rows. Each evaluator records a hash of the expanded value and the file that
-supplied it. An ignored `.env.local` overriding `.env` therefore contributes
+supplied it when known. A value with no known source still counts.
+An ignored `.env.local` overriding `.env` therefore contributes
 neither a file row nor a value hash. Shell overrides, direct reads of files
 outside `.fingerprintignore` and both resolved configs still count.
 The index checks files and probes before reusing the hashes. Workers receive
-files needed for evaluation and bundling.
+files needed for evaluation and bundling. They also replay the client's
+shell values and absences for dotenv probes so expansion agrees.
 Debug and Release follow the same rule.
 [Release hits replace the bundle](./0014-native-builds.decision.md#release-cache-hits-use-current-javascript).
 

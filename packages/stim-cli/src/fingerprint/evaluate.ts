@@ -106,6 +106,7 @@ export interface Fingerprint {
   native: NativeMode;
   inputs: Input[];
   syncFiles?: string[];
+  probes?: string[];
   nativePackages: string[];
   configModules: string[];
   config: Record<string, unknown> | null;
@@ -123,7 +124,7 @@ export interface Fingerprint {
 }
 interface Trace {
   probes: string[];
-  loaded: { name: string; path: string; hash: string; read: boolean }[];
+  loaded: { name: string; path: string | null; hash: string; read: boolean }[];
   env: string[];
   enumerators: string[];
   /** `resolve` is a directory module resolution searched; `tree` a recursive listing, the only listing hashed. */
@@ -372,7 +373,9 @@ function nativeConfigFiles(root: string, envFile: string | undefined): string[] 
   const files = readdirSync(root)
     .filter(
       (name) =>
-        name.startsWith('.env') && name !== '.env.sentry-build-plugin' && !/\.(example|sample|template)$/i.test(name),
+        /^\.env(?:\.|$)/.test(name) &&
+        !/^\.env\.(?:sentry-build-plugin|keys|vault)$/.test(name) &&
+        !/\.(example|sample|template)$/i.test(name),
     )
     .map((name) => join(root, name));
   if (envFile) files.push(resolve(root, envFile));
@@ -459,7 +462,7 @@ function traceRows(
     dotenv: trace.reads.filter((read) => read.dotenv).map((read) => pathForm(read.path, roots)),
     effective: trace.loaded
       .filter((value) => value.read || enumerated)
-      .map(({ name: key, path, hash }) => ({ name: key, path: pathForm(path, roots), hash })),
+      .map(({ name: key, path, hash }) => ({ name: key, path: path && pathForm(path, roots), hash })),
     enumerated,
     portable,
   };
@@ -1016,7 +1019,7 @@ async function evaluate(
   const collect = (part: Part, prefix: string, pin: boolean) => {
     rows.push(...envRows(prefix, part.envNames, part.env, pin, form), ...part.derived.rows);
     for (const { name, path, hash } of part.derived.effective ?? [])
-      if (!ignoredInput(ignore, path)) rows.push({ name: `dotenv@${part.name}:${name}`, kind: 'env', hash });
+      if (!path || !ignoredInput(ignore, path)) rows.push({ name: `dotenv@${part.name}:${name}`, kind: 'env', hash });
     if (part.derived.enumerated) rows.push({ ...enumerationRow(part.env, form, pin), name: `${prefix}*` });
     part.derived.packages.forEach((dir) => packages.add(dir));
     if (part.name === 'config' || part.name === 'configEmbedded') configModules.push(...part.derived.modules);
@@ -1052,7 +1055,7 @@ async function evaluate(
       if (isUncertain(part)) return part;
       const privateNames = Object.keys(embedded).filter(privateReplayEnv);
       if (
-        privateNames.some((name) => part.envNames.includes(name)) ||
+        privateNames.some((name) => part.envNames.includes(name) || part.derived.probes?.includes(name)) ||
         (privateNames.length > 0 && part.derived.enumerated)
       )
         return {
@@ -1131,6 +1134,7 @@ async function evaluate(
     rows,
     ignore,
     syncFiles,
+    probes: evaluated.flatMap((part) => part.derived.probes ?? []),
     config: output.config ? record(output.config) : null,
     sourceSkips: skips,
     fingerprintConfig: output.fingerprintConfig,
@@ -1311,6 +1315,7 @@ async function fingerprintOwned(
     native: statics.native,
     inputs,
     syncFiles: [...syncFiles],
+    probes: evaluated.probes,
     nativePackages: evaluated.nativePackages,
     configModules: evaluated.configModules,
     config: evaluated.config,

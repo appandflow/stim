@@ -52,7 +52,7 @@ function record(kind, target, contents) {
   const previous = reads.get(key);
   const dotenv = /^\.env(?:\.|$)/.test(path.basename(file)) && expoEnv(callerSite());
   // @expo/env reads files in ascending priority before expanding and assigning values.
-  if (dotenv && typeof contents === 'string')
+  if (dotenv && typeof contents === 'string' && typeof parseEnv === 'function')
     for (const name of Object.keys(parseEnv(contents))) suppliers.set(name.trim(), file);
   if (previous && !previous.dotenv) return;
   const entry = dotenv ? { path: file, kind, dotenv: true } : { path: file, kind };
@@ -176,7 +176,7 @@ outputs.env = realEnv;
 const read = (key) => {
   if (!active || typeof key !== 'string') return;
   const value = loaded.get(key);
-  if (env.has(key) && (!suppliers.has(key) || value?.read)) return;
+  if (env.has(key) && (!value || value.read)) return;
   const caller = callerSite();
   if (enumerationSites.has(caller?.site)) return;
   // @expo/env checks every parsed name for a shell override before loading the file.
@@ -201,9 +201,13 @@ const traced = new Proxy(realEnv, {
     return Reflect.getOwnPropertyDescriptor(target, key);
   },
   set(target, key, value) {
-    const file = suppliers.get(key);
-    if (file && expoEnv(callerSite()))
-      loaded.set(key, { name: key, path: file, hash: sha256(JSON.stringify(String(value))), read: false });
+    if (key !== '__EXPO_ENV_LOADED' && expoEnv(callerSite()))
+      loaded.set(key, {
+        name: key,
+        path: suppliers.get(key) ?? null,
+        hash: sha256(JSON.stringify(String(value))),
+        read: false,
+      });
     return Reflect.set(target, key, value);
   },
   ownKeys(target) {

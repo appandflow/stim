@@ -54,8 +54,9 @@ uses it. Build machines receive files needed for evaluation or bundling.
 
 In Expo and plain React Native apps, if an app or linked package build script
 mentions a dotenv file (as `react-native-config` does), Stim counts root
-`.env*` files except templates and `.env.sentry-build-plugin`, plus the file
-named by `ENVFILE`. If a Gradle or Xcode script builds the name dynamically
+`.env` and `.env.*` files except templates, `.env.keys`, `.env.vault` and
+`.env.sentry-build-plugin`. An explicit `ENVFILE` always selects its file.
+If a Gradle or Xcode script builds the name dynamically
 or delegates the read, list the file in `cache.fingerprintInputs` or
 `extraSources`. Do the same for a read made only inside a mod callback.
 `.fingerprintignore` excludes a file and the dotenv values it supplies.

@@ -1977,8 +1977,9 @@ WHAT THE KEY COUNTS
   Expo loaded, even if only the mod uses it.
   In Expo and plain React Native apps, if an app or linked package build
   script mentions a dotenv file (as react-native-config does), Stim counts
-  root .env* files except templates and .env.sentry-build-plugin, plus the
-  file ENVFILE names. For a Gradle or Xcode script that constructs the name
+  root .env and .env.* files except templates, .env.keys, .env.vault and
+  .env.sentry-build-plugin. An explicit ENVFILE always selects its file.
+  For a Gradle or Xcode script that constructs the name
   or delegates the read, list the file in cache.fingerprintInputs or
   extraSources. .fingerprintignore excludes a file and the dotenv values
   it supplies. The resolved config still counts.

@@ -147,8 +147,9 @@ export function fingerprintJobEnv(
   inputs: readonly Input[],
   requester: Env,
   pathForm: (path: string) => string,
+  probes: readonly string[] = [],
 ): { set: Record<string, string | { path: string }>; absent: string[] } | null {
-  const names = new Set<string>();
+  const names = new Set(probes.filter(keyable));
   let enumerated = false;
   let embedded = false;
   for (const input of inputs) {

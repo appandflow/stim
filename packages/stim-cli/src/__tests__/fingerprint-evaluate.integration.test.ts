@@ -663,26 +663,24 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     getExecutor().runFile('git', ['init', '--quiet', root], { timeoutMs: 20_000 });
     write(join(root, '.gitignore'), 'node_modules/\n.env*\nconfig/\n');
     const files = ['.env', '.env.staging', 'config/custom'];
-    for (const file of [...files, '.env.example']) write(join(root, file), 'API=one\n');
+    const excluded = ['.env.example', '.env.sentry-build-plugin', '.envrc', '.env.keys', '.env.vault'];
+    for (const file of [...files, ...excluded]) write(join(root, file), 'API=one\n');
     const env = baseEnv({ ENVFILE: 'config/custom' });
     const names = async () => (await key(root, env)).inputs.map((row) => row.name);
     expect((await names()).filter((name) => files.includes(name))).toEqual([]);
     const dependency = join(root, 'node_modules/react-native-config');
     write(join(dependency, 'package.json'), '{"name":"react-native-config","version":"1.0.0"}');
     write(join(dependency, 'android/dotenv.gradle'), 'def file = System.env["ENVFILE"] ?: ".env"');
-    write(join(root, '.env.sentry-build-plugin'), 'SENTRY_AUTH_TOKEN=test');
-
     write(
       join(root, 'node_modules/@react-native-community/cli/node_modules/@react-native-community/cli-config/index.js'),
       `exports.loadConfig = () => ({ platforms: { ios: {} }, project: { ios: { sourceDir: 'ios' } }, dependencies: { 'react-native-config': { root: ${JSON.stringify(dependency)}, platforms: { ios: {} } } } });`,
     );
     const linked = await key(root, env);
     expect(linked.inputs.map((row) => row.name)).toEqual(expect.arrayContaining(files));
-    expect(linked.inputs.map((row) => row.name)).not.toContain('.env.example');
-    expect(linked.inputs.map((row) => row.name)).not.toContain('.env.sentry-build-plugin');
-    expect(fingerprintSyncFiles(root, linked.inputs)).toEqual(
-      expect.arrayContaining(files.map((file) => join(root, file))),
-    );
+    expect(linked.inputs.filter((row) => excluded.includes(row.name))).toEqual([]);
+    const synced = fingerprintSyncFiles(root, linked.inputs, linked.syncFiles);
+    expect(synced).toEqual(expect.arrayContaining(files.map((file) => join(root, file))));
+    for (const file of excluded) expect(synced).not.toContain(join(root, file));
     write(join(root, '.fingerprintignore'), '.env*\nconfig/custom\n');
     expect((await names()).filter((name) => files.includes(name))).toEqual([]);
   });
