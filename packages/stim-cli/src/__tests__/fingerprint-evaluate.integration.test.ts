@@ -24,6 +24,7 @@ import { reactNativeProjectDoctor } from '../integrations/react-native-doctor.ts
 import { testContext } from './_context.ts';
 import { makeChildProcess } from './_factories.ts';
 import { fingerprint, fingerprintRuntime } from '../fingerprint/evaluate.ts';
+import { fingerprintSyncFiles } from '../fingerprint/replay.ts';
 import { fingerprintOffloadInputs } from '../fingerprint/operation.ts';
 import { isUncertain } from '../fingerprint/key.ts';
 import { withAmbientContext, workspaceName } from '@stim-cli/core';
@@ -657,6 +658,63 @@ function bareApp(platforms: Record<string, unknown>, project: Record<string, unk
 const settleBareIndex = () => new Promise((resolve) => setTimeout(resolve, 2100));
 
 describe('fingerprint evaluators on a bare React Native app', () => {
+  test('linked react-native-config adds root dotenv files and ENVFILE to a bare build', SLOW, async () => {
+    const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });
+    getExecutor().runFile('git', ['init', '--quiet', root], { timeoutMs: 20_000 });
+    write(join(root, '.gitignore'), 'node_modules/\n.env*\nconfig/\n');
+    const files = ['.env', '.env.staging', 'config/custom'];
+    for (const file of [...files, '.env.example']) write(join(root, file), 'API=one\n');
+    const env = baseEnv({ ENVFILE: 'config/custom' });
+    const names = async () => (await key(root, env)).inputs.map((row) => row.name);
+    expect((await names()).filter((name) => files.includes(name))).toEqual([]);
+    const dependency = join(root, 'node_modules/react-native-config');
+    write(join(dependency, 'package.json'), '{"name":"react-native-config","version":"1.0.0"}');
+    write(join(dependency, 'android/dotenv.gradle'), 'def file = System.env["ENVFILE"] ?: ".env"');
+    write(join(root, '.env.sentry-build-plugin'), 'SENTRY_AUTH_TOKEN=test');
+
+    write(
+      join(root, 'node_modules/@react-native-community/cli/node_modules/@react-native-community/cli-config/index.js'),
+      `exports.loadConfig = () => ({ platforms: { ios: {} }, project: { ios: { sourceDir: 'ios' } }, dependencies: { 'react-native-config': { root: ${JSON.stringify(dependency)}, platforms: { ios: {} } } } });`,
+    );
+    const linked = await key(root, env);
+    expect(linked.inputs.map((row) => row.name)).toEqual(expect.arrayContaining(files));
+    expect(linked.inputs.map((row) => row.name)).not.toContain('.env.example');
+    expect(linked.inputs.map((row) => row.name)).not.toContain('.env.sentry-build-plugin');
+    expect(fingerprintSyncFiles(root, linked.inputs)).toEqual(
+      expect.arrayContaining(files.map((file) => join(root, file))),
+    );
+    write(join(root, '.fingerprintignore'), '.env*\nconfig/custom\n');
+    expect((await names()).filter((name) => files.includes(name))).toEqual([]);
+  });
+
+  test('an app Gradle script reading .env adds the file', SLOW, async () => {
+    const root = bareApp({ android: {} }, { android: { sourceDir: 'android' } });
+    write(join(root, '.env'), 'API=one\n');
+    write(join(root, 'android/app/build.gradle'), 'def api = file("../../.env").text');
+    const result = await key(root, baseEnv(), 'development', 'android');
+    expect(result.inputs.map((row) => row.name)).toContain('.env');
+  });
+
+  test('Sentry upload scripts leave dotenv files out of the key', SLOW, async () => {
+    const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });
+    write(join(root, '.env'), 'API=one\n');
+    write(join(root, '.env.sentry-build-plugin'), 'SENTRY_AUTH_TOKEN=test');
+    write(
+      join(root, 'ios/sentry-xcode.sh'),
+      '# load .env files\nexport SENTRY_DOTENV_PATH="$ROOT/.env.sentry-build-plugin"',
+    );
+    write(
+      join(root, 'ios/sentry.gradle.kts'),
+      'if (System.getenv("SENTRY_DOTENV_PATH") == null) File("$root/.env.sentry-build-plugin")',
+    );
+    const result = await key(root, baseEnv());
+    expect(
+      result.inputs
+        .map((row) => row.name)
+        .filter((name) => name.startsWith('.env') || name === 'env:SENTRY_DOTENV_PATH'),
+    ).toEqual([]);
+  });
+
   test('a nested content module keys locally but refuses unresolvable worker replay', SLOW, async () => {
     const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });
     const dependency = join(root, 'node_modules', 'container', 'node_modules', 'nested-plugin');

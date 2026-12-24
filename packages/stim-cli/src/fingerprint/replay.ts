@@ -54,21 +54,27 @@ function sourcePath(name: string, roots: Roots): { path: string; boundary: strin
   return within(path, boundary) ? { path, boundary } : null;
 }
 
-export function fingerprintSyncFiles(project: string, inputs: readonly Input[]): string[] | Uncertain {
+export function fingerprintSyncFiles(
+  project: string,
+  inputs: readonly Input[],
+  syncFiles: readonly string[] = [],
+): string[] | Uncertain {
   const root = realpathSync.native(project);
   const roots = { project: root, install: installRoot(root) };
   const top = gitLocation(root)?.top;
   if (!top) return { uncertain: 'the project is not in a Git work tree' };
   const files: string[] = [];
-  for (const input of inputs) {
-    if (input.kind !== 'file' || /^(?:npm|exists|dir|tree|virtual):/.test(input.name)) continue;
-    const found = sourcePath(input.name, roots);
-    if (!found) return { uncertain: `cannot locate fingerprint input ${input.name}` };
+  const names = new Set(inputs.filter((input) => input.kind === 'file').map((input) => input.name));
+  for (const name of syncFiles) names.add(name);
+  for (const name of names) {
+    if (/^(?:npm|exists|dir|tree|virtual):/.test(name)) continue;
+    const found = sourcePath(name, roots);
+    if (!found) return { uncertain: `cannot locate fingerprint input ${name}` };
     const stat = lstatSync(found.path, { throwIfNoEntry: false });
     if (!stat) continue;
     const parent = realpathSync.native(join(found.path, '..'));
-    if (!within(parent, top)) return { uncertain: `fingerprint input ${input.name} is outside the repository` };
-    if (!stat.isFile() && !stat.isSymbolicLink()) return { uncertain: `fingerprint input ${input.name} is not a file` };
+    if (!within(parent, top)) return { uncertain: `fingerprint input ${name} is outside the repository` };
+    if (!stat.isFile() && !stat.isSymbolicLink()) return { uncertain: `fingerprint input ${name} is not a file` };
     files.push(found.path);
   }
   return files;

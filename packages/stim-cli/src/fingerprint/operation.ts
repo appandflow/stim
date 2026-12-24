@@ -111,7 +111,7 @@ export function fingerprintOffloadInputs(
   }
   const project = realpathSync.native(root);
   const roots = { project, install: installRoot(project) };
-  const files = fingerprintSyncFiles(project, key.inputs);
+  const files = fingerprintSyncFiles(project, key.inputs, key.syncFiles);
   if (isUncertain(files)) return files;
   const runtime = fingerprintRuntime(project, env);
   if (isUncertain(runtime)) return runtime;

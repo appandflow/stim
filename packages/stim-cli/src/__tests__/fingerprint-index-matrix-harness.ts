@@ -21,7 +21,7 @@ import { isUncertain } from '../fingerprint/key.ts';
 const MOBILE_MODULES = fileURLToPath(new URL('../../../../apps/mobile/node_modules', import.meta.url));
 const REPO_LOCK = join(MOBILE_MODULES, '..', '..', '..', 'pnpm-lock.yaml');
 const SLOW = { timeout: 120_000 };
-const ENV = { PATH: process.env.PATH, APP_FLAG: 'on' };
+const ENV = { PATH: process.env.PATH };
 
 let base: string;
 let app: string;

@@ -53,6 +53,8 @@ export interface Derived {
   packages: string[];
   modules: string[];
   opaque: string[];
+  probes?: string[];
+  dotenv?: string[];
   enumerated: boolean;
   portable: boolean;
   autolinking: string | null;

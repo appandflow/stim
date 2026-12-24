@@ -12,14 +12,14 @@ import {
   jobEnv,
   materializeFingerprintEnv,
   scriptEnvNames,
-  templateScripts,
+  templateEnvNames,
   workspaceEnv,
 } from '../fingerprint/env.ts';
 import { resolveReplayEnvPath } from '../fingerprint/replay.ts';
 import { pathForm } from '../fingerprint/walk.ts';
 
 const MOBILE = fileURLToPath(new URL('../../../../apps/mobile', import.meta.url));
-const SCRIPT = /(?:\.podspec|\.rb|\.gradle|\.gradle\.kts|^Podfile|^CMakeLists\.txt)$/;
+const SCRIPT = /(?:\.podspec|\.rb|\.gradle|\.gradle\.kts|^Podfile|^CMakeLists\.txt|\.sh|^project\.pbxproj|\.xcscheme)$/;
 const MENTIONS_ENV = /\bENV\s*[[.{]|getenv\s*\(|environmentVariable|System\.env\b/;
 /** Names stim leaves out on purpose: machine locations and names that cannot change the build. */
 const LEFT_OUT = new Set([
@@ -34,14 +34,18 @@ const LEFT_OUT = new Set([
   'USE_CCACHE',
   'APP_PATH',
   'RCT_SKIP_CACHES',
+  'SENTRY_DOTENV_PATH',
 ]);
 const quotedNames = (text: string) =>
   [...text.matchAll(/['"]([A-Z][A-Z0-9_]{3,})['"]|\bENV\{(\w+)\}/g)].map((m) => m[1] ?? m[2] ?? '');
 const keyed = (texts: string[]) =>
   new Set(
-    buildEnvRows(texts.flatMap(scriptEnvNames), {}, 'ios', (path) => path).rows.map((row) =>
-      row.name.slice('env:'.length),
-    ),
+    buildEnvRows(
+      texts.flatMap((text) => scriptEnvNames(text)),
+      {},
+      'ios',
+      (path) => path,
+    ).rows.map((row) => row.name.slice('env:'.length)),
   );
 
 function listScripts(dir: string): string[] {
@@ -74,7 +78,7 @@ function nativePackages(): string[] {
 describe.skipIf(!existsSync(join(MOBILE, 'node_modules')))('build env scan over the installed SDK', () => {
   const packages = nativePackages();
 
-  test('scans every Podfile, podspec, Ruby, Gradle and CMake file of the native packages', async () => {
+  test('scans every build script of the native packages', async () => {
     expect(packages.length).toBeGreaterThan(20);
     for (const dir of packages) expect((await buildScripts(dir)).toSorted()).toEqual(listScripts(dir).toSorted());
   });
@@ -82,6 +86,7 @@ describe.skipIf(!existsSync(join(MOBILE, 'node_modules')))('build env scan over 
   test('parses every line that reads the env, or keys every name its file could pass to a dynamic read', () => {
     const unparsed: string[] = [];
     for (const file of packages.flatMap(listScripts)) {
+      if (/\.(?:sh|pbxproj|xcscheme)$/.test(file)) continue;
       const text = readFileSync(file, 'utf8');
       const constants = text
         .split('\n')
@@ -104,7 +109,7 @@ describe.skipIf(!existsSync(join(MOBILE, 'node_modules')))('build env scan over 
 
   test('reads the Podfile and settings.gradle of the template prebuild generates from', () => {
     const expo = findPackage(MOBILE, 'expo') ?? '';
-    const names = keyed(templateScripts(join(expo, 'template.tgz')));
+    const names = templateEnvNames(join(expo, 'template.tgz'));
     expect(names).toContain('EXPO_USE_COMMUNITY_AUTOLINKING');
     expect(names).toContain('USE_FRAMEWORKS');
   });
@@ -125,25 +130,18 @@ describe.skipIf(!existsSync(join(MOBILE, 'node_modules')))('build env scan over 
 
 test('a build env path is keyed in its path form, and Gradle project properties only on Android', () => {
   const env = { HERMES_ENGINE_TARBALL_PATH: '/abs/hermes.tar.gz', ORG_GRADLE_PROJECT_newArchEnabled: 'false' };
-  const texts = ["tarball = ENV['HERMES_ENGINE_TARBALL_PATH']"];
+  const names = scriptEnvNames("tarball = ENV['HERMES_ENGINE_TARBALL_PATH']");
   const form = (path: string) => `form:${path}`;
-  const ios = buildEnvRows(texts.flatMap(scriptEnvNames), env, 'ios', form);
-  const android = buildEnvRows(texts.flatMap(scriptEnvNames), env, 'android', form);
+  const ios = buildEnvRows(names, env, 'ios', form);
+  const android = buildEnvRows(names, env, 'android', form);
   expect(ios.paths).toEqual(['/abs/hermes.tar.gz']);
   expect(ios.rows.map((row) => row.name)).toEqual(['env:HERMES_ENGINE_TARBALL_PATH']);
   expect(android.rows.map((row) => row.name)).toEqual([
     'env:HERMES_ENGINE_TARBALL_PATH',
     'env:ORG_GRADLE_PROJECT_newArchEnabled',
   ]);
-  const moved = buildEnvRows(
-    texts.flatMap(scriptEnvNames),
-    { HERMES_ENGINE_TARBALL_PATH: '/other/hermes.tar.gz' },
-    'ios',
-    () => 'form:same',
-  );
-  expect(moved.rows[0]?.hash).toBe(
-    buildEnvRows(texts.flatMap(scriptEnvNames), env, 'ios', () => 'form:same').rows[0]?.hash,
-  );
+  const moved = buildEnvRows(names, { HERMES_ENGINE_TARBALL_PATH: '/other/hermes.tar.gz' }, 'ios', () => 'form:same');
+  expect(moved.rows[0]?.hash).toBe(buildEnvRows(names, env, 'ios', () => 'form:same').rows[0]?.hash);
 });
 
 test.each([

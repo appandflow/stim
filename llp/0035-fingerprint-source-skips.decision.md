@@ -59,25 +59,33 @@ build carries the runtime version of the build that filled the cache, which a
 release build with `expo-updates` uses to ask for updates. A project that skips
 a section accepts that, as it does with `@expo/fingerprint`.
 
-## Ignored dotenv files in generated debug builds
+## Dotenv files and resolved config
 
-[Issue #7287](https://github.com/appandflow/stim/issues/7287) describes a
-worktree URL changing the native key. Stim can omit a default dotenv file row
-when the project excludes that path in `.fingerprintignore`, the native tree
-is generated, the embed mode is development and `EXPO_NO_DOTENV=1`. Linked
-`react-native-config` or an opaque evaluator call keeps all candidate rows.
-Traced reads still count and the local index still checks every candidate.
+[Discussion on #7287](https://github.com/appandflow/stim/issues/7287#issuecomment-8020940111), 2026-12-24.
 
-Expo probes each parsed name for a shell override. The trace records the
-inherited value, so the file bytes cover values loaded from disk, including
-expansion. While the loader runs, Stim keeps both. Turning the loader off
-alone says nothing about a Gradle script or Xcode phase opening the file.
-The ignore entry declares that no such phase needs it. A project that makes
-that declaration incorrectly can reuse a stale build or omit a gitignored
-file from a build worker.
+Maintainer decision: "i don't really like that a file in fingerprint ignore is still considered"
 
-Production builds also include the production dotenv candidates and exported
-`EXPO_PUBLIC_*` values because Metro can inline them without any config read.
+Maintainer prompt: "I wonder if we should just do same as expo here?"
+The coordinator chose to follow Expo for the default.
+
+Maintainer decision: "Sounds good for exception, should plain rn apps also do that to be safe?"
+
+The coordinator chose a script scan after the maintainer asked "Would it be slow to check if any envs are used anywhere in the native projects?"
+The existing scan uses tracked native scripts or the prebuild template and
+linked packages. In both Expo and plain React Native apps, a dotenv reference
+such as those in `react-native-config` adds the root `.env*` files and the
+file named by `ENVFILE`. Templates and Sentry's upload token file stay out.
+Declare indirect reads and dynamic paths in `cache.fingerprintInputs` or
+`extraSources`.
+
+Expo's own file reads and probes for shell overrides add no rows. Both resolved
+configs, inherited values read by project code and direct file reads still
+count. The local index checks the probes and files so edits can change the
+resolved config. Workers receive files needed for evaluation and bundling.
+`.fingerprintignore` removes file rows even for direct reads, so changes used
+only by a plugin to modify native files can leave a stale build.
+Debug and Release follow the same rule.
+[Release hits replace the bundle](./0014-native-builds.decision.md#release-cache-hits-use-current-javascript).
 
 ## Code
 

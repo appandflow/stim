@@ -46,19 +46,19 @@ The `sourceSkips` option of `fingerprint.config.js` leaves app config parts out
 of the key as `@expo/fingerprint` does, for example `ExpoConfigExtraSection`
 when `extra` holds a build time.
 
-For a backend URL that varies by worktree, you can put `.env.local` in the
-app's `.fingerprintignore` and set `EXPO_NO_DOTENV=1` for the native build.
-This disables Expo's dotenv loader, so supply the URL separately to Metro.
-Compare the fingerprint across worktrees with the same environment:
+Worktrees can share a native build when only a JavaScript URL in `.env.local`
+differs. Stim skips files loaded only by Expo dotenv. Values in the resolved
+app config still count, as do files that config, plugins or autolinking open
+directly. Build machines still receive files needed for evaluation or bundling.
 
-<StimTabs code={`EXPO_NO_DOTENV=1 stim ios --plan --json`} />
-
-Only Expo debug builds with generated native directories can skip the file.
-Stim keeps it when config or autolinking reads it directly, when evaluation
-spawns a child or makes another call Stim cannot trace, or when the app links
-`react-native-config`. Leave files that Gradle or Xcode reads out of
-`.fingerprintignore`. Release builds keep the files and include exported
-`EXPO_PUBLIC_*` values in the key.
+In Expo and plain React Native apps, if an app or linked package build script
+mentions a dotenv file (as `react-native-config` does), Stim counts root
+`.env*` files except templates and `.env.sentry-build-plugin`, plus the file
+named by `ENVFILE`. If a Gradle or Xcode script builds the name dynamically
+or delegates the read, or a plugin uses a value only to change native files,
+list the file in `cache.fingerprintInputs` or `extraSources`.
+`.fingerprintignore` overrides file inputs, so ignoring such a file can
+leave plugin changes out of the cached build.
 
 After editing an install script, reinstall before you build, so the cached
 build matches the new key. A build that misses

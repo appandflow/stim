@@ -82,8 +82,9 @@ export async function key(
   root: string,
   index: 'use' | 'skip' | 'refresh' = 'use',
   extra: NodeJS.ProcessEnv = {},
+  embedMode: 'development' | 'production' = 'development',
 ): Promise<Fingerprint> {
-  const result = await fingerprint(root, { platform: 'ios' }, { env: env(extra), embedMode: 'development', index });
+  const result = await fingerprint(root, { platform: 'ios' }, { env: env(extra), embedMode, index });
   if (isUncertain(result)) throw new Error(JSON.stringify(result));
   return result;
 }

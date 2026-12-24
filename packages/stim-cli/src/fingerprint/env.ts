@@ -40,8 +40,10 @@ const MACHINE_LOCAL = new Set([
   'CP_CACHE_DIR',
   'npm_config_store_dir',
 ]);
-const BUILD_DENIED = new Set(['USE_CCACHE', 'APP_PATH', 'RCT_SKIP_CACHES']);
+const BUILD_DENIED = new Set(['USE_CCACHE', 'APP_PATH', 'RCT_SKIP_CACHES', 'SENTRY_DOTENV_PATH']);
 const SCANNED = /(?:\.podspec|\.rb|\.gradle|\.gradle\.kts|^Podfile|^CMakeLists\.txt)$/;
+const DOTENV_ONLY = /(?:\.sh|^project\.pbxproj|\.xcscheme)$/;
+const DOTENV = /(?<!\w)\.env\b(?!\.sentry-build-plugin)|\bdotenv\b|\bENVFILE\b/i;
 const PRUNED = new Set(['node_modules', 'Pods', '.gradle', '.git']);
 const BUILD_SIBLINGS = /^(?:Podfile|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|.*\.xcodeproj)$/;
 const NAME = '([A-Za-z_][A-Za-z0-9_]*)';
@@ -213,7 +215,6 @@ export function jobEnv(
   return { ...env, ...client.set };
 }
 
-/** Podfile, podspec, Ruby, Gradle and CMake files under `dir`, without installed or generated subtrees. */
 export async function buildScripts(dir: string): Promise<string[]> {
   let entries;
   try {
@@ -227,7 +228,7 @@ export async function buildScripts(dir: string): Promise<string[]> {
       const path = join(dir, entry.name);
       if (entry.isDirectory())
         return PRUNED.has(entry.name) || (generated && entry.name === 'build') ? [] : buildScripts(path);
-      return entry.isFile() && SCANNED.test(entry.name) ? [path] : [];
+      return entry.isFile() && (SCANNED.test(entry.name) || DOTENV_ONLY.test(entry.name)) ? [path] : [];
     }),
   );
   return found.flat();
@@ -238,23 +239,28 @@ export async function buildScripts(dir: string): Promise<string[]> {
  * constant the same file assigns. A file that mentions the env more often than it reads a parsed name, such as
  * `ENV[name]` or `System.env.X`, contributes every quoted upper-case literal it contains as well.
  */
-export function scriptEnvNames(text: string): string[] {
+export function scriptEnvNames(text: string, file = ''): string[] {
+  const dotenv =
+    DOTENV.test(text) &&
+    text.split('\n').some((line) => !/^\s*(?:#|\/\/|\/\*|\*|<!--)/.test(line) && DOTENV.test(line));
+  if (DOTENV_ONLY.test(file)) return dotenv ? ['ENVFILE'] : [];
   const constants = new Map([...text.matchAll(RUBY_CONSTANT)].map((match) => [match[1], match[2]]));
   const literal = LITERAL_READS.flatMap((form) => [...text.matchAll(form)].map((match) => match[2] ?? ''));
   const viaConstants = [...text.matchAll(CONSTANT_READ)].map((match) => constants.get(match[2] ?? ''));
   const parsed = literal.length + viaConstants.filter((name) => name !== undefined).length;
   const dynamic = (text.match(MENTION)?.length ?? 0) > parsed;
   return [
+    ...(dotenv ? ['ENVFILE'] : []),
     ...literal,
     ...viaConstants.filter((name) => name !== undefined),
     ...(dynamic ? [...text.matchAll(NAME_LITERAL)].map((match) => match[1] ?? '') : []),
-  ];
+  ].filter((name) => name !== 'ENVFILE' || dotenv);
 }
 
 /** The Podfile and Gradle scripts of the template `expo prebuild` generates the native directories from. */
-export function templateScripts(tgz: string): string[] {
+export function templateEnvNames(tgz: string): string[] {
   const tar = gunzipSync(readFileSync(tgz));
-  const texts: string[] = [];
+  const names: string[] = [];
   for (let offset = 0; offset + 512 <= tar.length;) {
     const name = tar.toString('utf8', offset, offset + 100).replace(/\0.*$/s, '');
     if (!name) break;
@@ -267,10 +273,11 @@ export function templateScripts(tgz: string): string[] {
         8,
       ) || 0;
     const base = name.slice(name.lastIndexOf('/') + 1);
-    if (SCANNED.test(base)) texts.push(tar.toString('utf8', offset + 512, offset + 512 + size));
+    if (SCANNED.test(base) || DOTENV_ONLY.test(base))
+      names.push(...scriptEnvNames(tar.toString('utf8', offset + 512, offset + 512 + size), base));
     offset += 512 + Math.ceil(size / 512) * 512;
   }
-  return texts;
+  return names;
 }
 
 /**

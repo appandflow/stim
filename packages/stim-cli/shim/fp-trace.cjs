@@ -16,6 +16,8 @@ if (control.original === undefined) delete process.env.STIM_FP_CONTROL;
 else process.env.STIM_FP_CONTROL = control.original;
 globalThis[Symbol.for('stim.fingerprint.outputs')] = outputs;
 const env = new Set();
+const probes = new Set();
+const expoEnv = (caller) => caller && /[/\\]@expo[/\\]env[/\\]/.test(caller.file);
 const enumerationSites = new Set();
 const enumerators = new Set();
 const reads = new Map();
@@ -42,8 +44,12 @@ function toPath(target) {
 // the parent could not tell its own listing from the one the evaluation saw. A single directory is listed by the parent.
 function record(kind, target) {
   const file = active && kind ? toPath(target) : null;
-  if (!file || file === outputs.trace || file === outputs.result || reads.has(`${kind}\0${file}`)) return;
-  const entry = { path: file, kind };
+  if (!file || file === outputs.trace || file === outputs.result) return;
+  const key = `${kind}\0${file}`;
+  const previous = reads.get(key);
+  if (previous && !previous.dotenv) return;
+  const dotenv = /^\.env(?:\.|$)/.test(path.basename(file)) && expoEnv(callerSite());
+  const entry = dotenv ? { path: file, kind, dotenv: true } : { path: file, kind };
   if (kind === 'tree')
     try {
       entry.hash = sha256(
@@ -55,7 +61,7 @@ function record(kind, target) {
         ),
       );
     } catch {}
-  reads.set(`${kind}\0${file}`, entry);
+  reads.set(key, entry);
 }
 
 const missing = (error) => error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
@@ -162,7 +168,13 @@ function callerSite() {
 const realEnv = process.env;
 outputs.env = realEnv;
 const read = (key) => {
-  if (active && typeof key === 'string' && !env.has(key) && !enumerationSites.has(callerSite()?.site)) env.add(key);
+  if (!active || typeof key !== 'string' || env.has(key)) return;
+  const caller = callerSite();
+  if (enumerationSites.has(caller?.site)) return;
+  // @expo/env checks every parsed name for a shell override before loading the file.
+  if (expoEnv(caller) && !['NODE_ENV', '__EXPO_CONFIG_MODE', '__EXPO_ENV_LOADED', 'EXPO_NO_DOTENV'].includes(key))
+    probes.add(key);
+  else env.add(key);
 };
 const traced = new Proxy(realEnv, {
   get(target, key) {
@@ -294,6 +306,7 @@ process.on('exit', () => {
   active = false;
   const trace = JSON.stringify({
     env: [...env],
+    probes: [...probes],
     enumerators: [...enumerators],
     reads: [...reads.values()],
     modules: [...modules].map(([file, hash]) => ({ path: file, hash })),
