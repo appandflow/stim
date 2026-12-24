@@ -120,6 +120,46 @@ const app = (patch: string | null, lock = 'lock 1') => ({
 });
 
 test.skipIf(process.platform === 'win32')(
+  'npm pruning a dev dependency invalidates the install even with an unchanged root lockfile',
+  { timeout: 30_000 },
+  async () => {
+    const fixture = {
+      name: 'fixture',
+      version: '1.0.0',
+      devDependencies: { tool: 'file:tool' },
+    };
+    const files = {
+      '.gitignore': 'node_modules/',
+      'package.json': JSON.stringify(fixture),
+      'tool/package.json': JSON.stringify({ name: 'tool', version: '1.0.0' }),
+      'package-lock.json': JSON.stringify({
+        ...fixture,
+        lockfileVersion: 3,
+        packages: {
+          '': fixture,
+          'node_modules/tool': { resolved: 'tool', link: true },
+          tool: { version: '1.0.0', dev: true },
+        },
+      }),
+    };
+    process.env.npm_config_offline = 'true';
+    process.env.npm_config_cache = join(root, 'npm-cache');
+    await testJob(files);
+    const cwd = join(root, 'area', 'src');
+    const tool = join(cwd, 'node_modules', 'tool');
+    expect(existsSync(tool)).toBe(true);
+    const marker = join(root, 'area', 'dependencies');
+    const installed = lstatSync(marker).mtimeMs;
+    await testJob(files);
+    expect(lstatSync(marker).mtimeMs).toBe(installed);
+    execFileSync('npm', ['prune', '--omit=dev', '--no-save'], { cwd, stdio: 'pipe' });
+    expect(existsSync(tool)).toBe(false);
+    await testJob(files);
+    expect(existsSync(tool)).toBe(true);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
   'an edited or removed patch reinstalls from an empty tree, and a lockfile change alone installs over the tree',
   { timeout: 30_000 },
   async () => {

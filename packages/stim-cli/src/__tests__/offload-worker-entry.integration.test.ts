@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,10 +18,10 @@ import { TestRuns } from '../job/offload/test-host.ts';
 import { BuildHost } from '../job/offload/host.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 
-test.skipIf(process.platform === 'win32')(
-  'build.start passes tagged environment to the real worker and rejects a mismatched evaluator before compilation',
-  { timeout: 30_000 },
-  async () => {
+test.each(['reuse ignored output', 'restore tracked sources'] as const)(
+  'alternating tests and builds %s and check the evaluator before compilation',
+  { timeout: 30_000, skip: process.platform === 'win32' },
+  async (scenario) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-fp-worker-entry-')));
     const home = join(root, 'home');
     mkdirSync(home);
@@ -59,44 +60,59 @@ test.skipIf(process.platform === 'win32')(
     });
     let testFailure: { error: unknown } | null = null;
     try {
-      const contents = Buffer.from('{"name":"worker-fixture"}');
-      const hash = createHash('sha256').update(contents).digest('hex');
-      expect(
-        session.sync({
-          repo: 'repo',
-          files: [{ path: 'package.json', kind: 'file', size: contents.length, sha256: hash }],
-          done: true,
-        }),
-      ).toMatchObject({ result: { missing: [hash] } });
-      expect(session.blob(Buffer.concat([Buffer.from(hash, 'hex'), contents]))).toBeNull();
-      const leftovers = ['node_modules/stale', 'ios/Pods/stale', 'target/stale'];
-      const src = join(host.clientDir('client'), 'repos', 'repo', 'src');
-      let done!: (code: unknown) => void;
-      const finished = new Promise((resolve) => (done = resolve));
-      const tests = new TestRuns({
-        host,
-        session,
-        client: 'client',
-        worker: [cli, '__job', 'offload-worker'],
-        send: (event) => {
-          if (event.event === 'test.exit') done(event.code);
-        },
+      const files = {
+        'package.json': '{"name":"worker-fixture"}',
+        '.gitignore': 'node_modules/\nios/Pods/\ntarget/\n.gradle/\n',
+        'source.js': 'original',
+        'deleted.js': 'restore',
+      };
+      const blobs: Buffer[] = [];
+      const manifest = Object.entries(files).map(([path, content]) => {
+        const hash = createHash('sha256').update(content).digest();
+        blobs.push(Buffer.concat([hash, Buffer.from(content)]));
+        return { path, kind: 'file', size: Buffer.byteLength(content), sha256: hash.toString('hex') };
       });
-      const script = `const fs=require('node:fs');for(const path of ${JSON.stringify(leftovers)}) {
-        fs.mkdirSync(require('node:path').dirname(path),{recursive:true});fs.writeFileSync(path,'changed');
-      }fs.writeFileSync('.gitignore','*');`;
-      expect(
-        tests.start({
-          repo: 'repo',
-          dir: '',
-          argv: [process.execPath, '-e', script],
-          extra: [],
-          script: null,
-          manager: 'npm',
-        }),
-      ).toHaveProperty('result.job');
-      expect(await finished).toBe(0);
-      for (const path of leftovers) expect(existsSync(join(src, path))).toBe(true);
+      expect(session.sync({ repo: 'repo', files: manifest, done: true })).toHaveProperty('result');
+      for (const blob of blobs) expect(session.blob(blob)).toBeNull();
+      const outputs =
+        scenario === 'reuse ignored output'
+          ? ['node_modules/pkg/index.js', 'ios/Pods/Manifest.lock', 'target/debug/lib', '.gradle/cache']
+          : [];
+      const src = join(host.clientDir('client'), 'repos', 'repo', 'src');
+      const run = async (script: string) => {
+        let done!: (code: unknown) => void;
+        const finished = new Promise((resolve) => (done = resolve));
+        const tests = new TestRuns({
+          host,
+          session,
+          client: 'client',
+          worker: [cli, '__job', 'offload-worker'],
+          send: (event) => {
+            if (event.event === 'test.exit') done(event.code);
+          },
+        });
+        expect(
+          tests.start({
+            repo: 'repo',
+            dir: '',
+            argv: [process.execPath, '-e', "const fs=require('node:fs');" + script],
+            extra: [],
+            script: null,
+            manager: 'npm',
+          }),
+        ).toHaveProperty('result.job');
+        expect(await finished).toBe(0);
+        await tests.close('connection-closed');
+      };
+      await run(
+        outputs.length
+          ? `for(const path of ${JSON.stringify(outputs)}) {
+        fs.mkdirSync(require('node:path').dirname(path),{recursive:true});fs.writeFileSync(path,'kept');
+      }`
+          : `fs.writeFileSync('source.js','modified');fs.unlinkSync('deleted.js');
+        fs.writeFileSync('stray.js','created');fs.utimesSync('package.json', 1000000000, 1000000000);`,
+      );
+      const before = statSync(join(src, 'package.json')).mtimeMs;
       expect(
         await session.start({
           repo: 'repo',
@@ -121,13 +137,20 @@ test.skipIf(process.platform === 'win32')(
         }),
       ]);
       expect(result).toMatchObject({ ok: false, code: 'fingerprint-runtime' });
-      for (const path of leftovers) expect(existsSync(join(src, path))).toBe(false);
+      expect(statSync(join(src, 'package.json')).mtimeMs).toBe(before);
       expect(JSON.stringify(result)).not.toContain('worker-access-secret');
       expect(JSON.stringify(events)).not.toContain('worker-access-secret');
-      const [path, literal, ticket] = readFileSync(observed, 'utf8').trimEnd().split('\n');
-      expect(path).toBe(join(home, 'build-worker', 'client', 'repos', 'repo', 'src', 'assets'));
+      const [assetPath, literal, ticket] = readFileSync(observed, 'utf8').trimEnd().split('\n');
+      expect(assetPath).toBe(join(home, 'build-worker', 'client', 'repos', 'repo', 'src', 'assets'));
       expect(literal).toBe('npm:literal');
       expect(ticket).toBe('unset');
+      expect(readFileSync(join(src, 'source.js'), 'utf8')).toBe('original');
+      expect(readFileSync(join(src, 'deleted.js'), 'utf8')).toBe('restore');
+      expect(existsSync(join(src, 'stray.js'))).toBe(false);
+      for (const path of outputs) expect(readFileSync(join(src, path), 'utf8')).toBe('kept');
+      await run(
+        `for (const path of ${JSON.stringify(outputs)}) if (fs.readFileSync(path,'utf8') !== 'kept') process.exit(1);`,
+      );
     } catch (error) {
       testFailure = { error };
     }

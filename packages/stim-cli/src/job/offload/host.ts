@@ -750,7 +750,6 @@ export class BuildHost {
         warm: {
           checkout: existsSync(join(area, 'src')),
           dependencies:
-            !existsSync(join(area, 'tested')) &&
             typeof params.lockfile === 'string' &&
             dependencies !== undefined &&
             reusableDependencies(area, dependencies.project, params.lockfile, this.environment()),

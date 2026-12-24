@@ -528,14 +528,14 @@ async function materialize(
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
   const recordFile = join(job.area, 'mirror.json');
   const dirty = join(job.area, 'tested');
-  const reset = !test && existsSync(dirty);
+  const verify = existsSync(dirty);
   let previous: MirrorRecord = {};
   try {
     previous = JSON.parse(readFileSync(recordFile, 'utf8')) as MirrorRecord;
   } catch {}
   let retained: string[] = [];
-  if (job.native || reset) {
-    if (job.native?.provider === 'gradle') {
+  if (job.native) {
+    if (job.native.provider === 'gradle') {
       const declaration = gradleOffloadInputs(job.native.inputs);
       validateGradleManifest(job.project, declaration, job.manifest);
       let receipt: { project?: unknown; directories?: unknown } = {};
@@ -543,7 +543,7 @@ async function materialize(
         receipt = JSON.parse(readFileSync(join(job.area, 'gradle-outputs.json'), 'utf8'));
       } catch {}
       const allowed = [...declaration.outputs, ...gradleStateDirectories(job.project)];
-      if (!reset && receipt.project === job.project && Array.isArray(receipt.directories))
+      if (receipt.project === job.project && Array.isArray(receipt.directories))
         retained = allowed.filter((path) => (receipt.directories as unknown[]).includes(path));
       retained = await nativeGradleOutputs(
         src,
@@ -570,38 +570,35 @@ async function materialize(
       }
     };
     removeUnknown(src, '');
-    if (reset) previous = {};
   }
   const next: MirrorRecord = {};
   const wanted = new Set<string>();
   let written = 0;
   for (const entry of job.manifest.toSorted((a, b) => a.path.split('/').length - b.path.split('/').length)) {
     wanted.add(entry.path);
+    if (verify) ensureParents(src, entry.path);
     const target = join(src, entry.path);
     const known = previous[entry.path];
     let stat = null;
     try {
       stat = lstatSync(target);
     } catch {}
-    if (entry.kind === 'directory' && stat?.isDirectory()) {
-      next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: stat.mtimeMs, size: stat.size };
-      continue;
-    }
-    if (
-      known &&
+    const matches =
       stat &&
-      (!job.native ||
-        ((entry.kind === 'link' ? stat.isSymbolicLink() : stat.isFile()) &&
-          createHash('sha256')
-            .update(entry.kind === 'link' ? readlinkSync(target) : readFileSync(target))
-            .digest('hex') === entry.sha256 &&
-          (entry.kind === 'link' || (stat.mode & 0o111) === (entry.kind === 'exec' ? 0o111 : 0)))) &&
-      known.sha256 === entry.sha256 &&
-      known.kind === entry.kind &&
-      stat.mtimeMs === known.mtimeMs &&
-      stat.size === known.size
-    ) {
-      next[entry.path] = known;
+      (entry.kind === 'directory'
+        ? stat.isDirectory()
+        : verify || job.native
+          ? (entry.kind === 'link' ? stat.isSymbolicLink() : stat.isFile()) &&
+            createHash('sha256')
+              .update(entry.kind === 'link' ? readlinkSync(target) : readFileSync(target))
+              .digest('hex') === entry.sha256 &&
+            (entry.kind === 'link' || (stat.mode & 0o111) === (entry.kind === 'exec' ? 0o111 : 0))
+          : known?.sha256 === entry.sha256 &&
+            known.kind === entry.kind &&
+            stat.mtimeMs === known.mtimeMs &&
+            stat.size === known.size);
+    if (stat && matches) {
+      next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: stat.mtimeMs, size: stat.size };
       continue;
     }
     ensureParents(src, entry.path);
@@ -650,7 +647,8 @@ async function materialize(
     } catch {}
     throw error;
   }
-  if (reset) rmSync(dirty, { force: true });
+  if (test) writeFileSync(dirty, '');
+  else if (verify) rmSync(dirty, { force: true });
   return { written, removed, record: next };
 }
 
@@ -821,7 +819,7 @@ function useXcodeNode(iosDir: string): void {
 async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'manifest'>, src: string): Promise<void> {
   const install = dependencyInstall(src, relative(src, realpathSync(join(src, job.project))));
   if (!install) return;
-  const { command, args, digest, lockfile } = install;
+  const { command, args, lockfile } = install;
   const marker = join(job.area, install.marker);
   const record = `${marker}.inputs`;
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
@@ -886,7 +884,7 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     child.on('exit', resolve);
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
-  writeFileSync(marker, digest);
+  writeFileSync(marker, install.digest);
   writeFileSync(record, `${inputs} ${statSync(marker).mtimeMs}`);
   installed();
 }
@@ -1523,6 +1521,7 @@ const AREA_ENTRIES = new Set([
   'area.json',
   'fingerprint-work',
   'mirror.json',
+  'tested',
   'build.ndjson',
   'artifact-cache',
   'macos',
@@ -2247,8 +2246,6 @@ const workerFindExecutable = (file: string, dir: string) =>
  * command in this worker's process group. Its output goes out as `output` lines, its exit as the result.
  */
 async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> {
-  writeFileSync(join(job.area, 'tested'), '');
-  rmSync(join(job.area, 'built.json'), { force: true });
   const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'), true);
   if (prepared.problem) return testFailure(prepared.problem.code, prepared.problem.message);
   const { src, realSrc, realRoot: root, mirrored } = prepared;
