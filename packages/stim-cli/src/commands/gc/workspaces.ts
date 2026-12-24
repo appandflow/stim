@@ -764,7 +764,14 @@ export async function clearWorkspaceOutputs(
           );
           if (again?.keptReason) return again.keptReason;
           const inTree: { path: string; problem: string | null }[] = [];
-          const kinds = lighten ? await existingBuildDirKindsAsync(root, signal) : { dirs: [], cargo: [] };
+          let kinds: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = { dirs: [], cargo: [] };
+          try {
+            if (lighten) kinds = await existingBuildDirKindsAsync(root, signal);
+          } catch (error) {
+            signal?.throwIfAborted();
+            const why = error instanceof Error ? error.message : String(error);
+            inTree.push({ path: `the build folders inside ${root}`, problem: `they cannot be read: ${why}` });
+          }
           for (const path of kinds.dirs)
             inTree.push({ path, problem: await regenerableDirProblem(root, path, signal) });
           for (const path of [

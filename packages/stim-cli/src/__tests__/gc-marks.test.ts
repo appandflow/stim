@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -512,6 +513,54 @@ describe('gc marks written by the lane', () => {
         release();
         await pendingRead();
         vi.mocked(readdir).mockImplementation(fs.readdir);
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    "a dry run of rung 1 lists every workspace when one checkout cannot be read, and that checkout's mark stays",
+    async () => {
+      const paths = ['broken', 'readable'].map((name) => checkout(name, 3 * day));
+      for (const path of paths) {
+        config.projects[path] = {};
+        mkdirSync(join(ensureWorkspaceStorage(path), 'derived-data'), { recursive: true });
+        recordWorkspaceUse(path, new Date(Date.now() - 3 * day));
+      }
+      saveConfig(config);
+      const [broken = ''] = paths;
+      const write = () => markWriter(config)({ path: broken, at: Date.now(), lastActivityAt: null, kept: null });
+      await write();
+      const before = readGcMark(broken);
+      const pressure = {
+        level: 'critical' as const,
+        disk: 'critical' as const,
+        memory: 'normal' as const,
+        reasons: [],
+        memoryWarningSince: null,
+      };
+      chmodSync(join(broken, 'android'), 0o000);
+      try {
+        const { actions } = await runLadder(
+          {
+            config,
+            act: false,
+            log: () => {},
+            ...reading,
+            fromRung: 1,
+            lastRung: 1,
+            force: { level: 'critical', why: 'test' },
+            remeasure: async () => pressure,
+            operation: testContext(),
+          },
+          pressure,
+        );
+        expect(actions.map(({ target, outcome }) => [target, outcome]).toSorted()).toEqual(
+          paths.map((path) => [path, 'would']),
+        );
+        await expect(write()).rejects.toThrow('EACCES');
+        expect(readGcMark(broken)).toEqual(before);
+      } finally {
+        chmodSync(join(broken, 'android'), 0o755);
       }
     },
   );

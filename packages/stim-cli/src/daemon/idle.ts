@@ -257,12 +257,20 @@ async function decide(
   };
 }
 
+export interface IdleOutputs {
+  paths: string[];
+  targets: string[];
+  kept: string[];
+  unread?: Error;
+}
+
 /**
  * The regenerable outputs the idle stage deletes, and why each other one stays. `targets` names the Cargo `target/`
  * among `paths`, recognised by the same reads that listed it. `inUse: false` skips the in-use reads (the process table
  * for a Cargo `target/`, the running sharer of the Metro store), so it lists candidates a delete must check again.
  * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used,
- * and `storedRoot` is `storedOutputsRoot()` in the same way. `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
+ * and `storedRoot` is `storedOutputsRoot()` in the same way. When the checkout's folders cannot be read, `unread` says
+ * why and only outputs outside the checkout are listed. `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
  */
 export async function idleOutputs(
   path: string,
@@ -283,11 +291,21 @@ export async function idleOutputs(
     keptByPath?: Map<string, string>;
     recentMs?: number;
   } = {},
-): Promise<{ paths: string[]; targets: string[]; kept: string[] }> {
+): Promise<IdleOutputs> {
   const paths = workspaceOutputPaths(workspaceDir(path), storedRoot);
   const targets: string[] = [];
   const kept: string[] = [];
-  const { dirs, cargo } = await existingBuildDirKindsAsync(path, signal);
+  let found: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = { dirs: [], cargo: [] };
+  let unread: Error | undefined;
+  try {
+    found = await existingBuildDirKindsAsync(path, signal);
+  } catch (error) {
+    if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
+    signal?.throwIfAborted();
+    unread = error instanceof Error ? error : new Error(String(error));
+    kept.push(`kept its build outputs: its folders cannot be read: ${unread.message}`);
+  }
+  const { dirs, cargo } = found;
   for (const dir of dirs) {
     const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false, recentMs });
     if (problem) {
@@ -318,8 +336,8 @@ export async function idleOutputs(
     } else paths.push(store);
   }
   return deletable
-    ? { paths: paths.filter(deletable), targets: targets.filter(deletable), kept }
-    : { paths, targets, kept };
+    ? { paths: paths.filter(deletable), targets: targets.filter(deletable), kept, unread }
+    : { paths, targets, kept, unread };
 }
 
 /**
@@ -331,24 +349,16 @@ export async function idleStageOutputs(
   config: Config,
   disk: IdlePassInput['disk'],
   operation?: StimContext,
-): Promise<{ paths: string[]; targets: string[]; kept: string[] }> {
+): Promise<IdleOutputs> {
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- only disk pressure on their volume takes outputs at the idle stop
   if (!disk) return { paths: [], targets: [], kept: [] };
   // @ref LLP 0001#one-idle-day-reduces-a-workspace -- a locked worktree keeps its build outputs
   const lock = await worktreeLockAsync(path, { env: operation?.env, signal: operation?.signal, declareFor: operation });
   if (lock) return { paths: [], targets: [], kept: [`kept its build outputs: ${lockReason(lock)}`] };
   const volumes = disk.volumes;
-  const signal = operation?.signal;
-  try {
-    return await idleOutputs(path, config, volumes ? (output) => onShortVolume([output], volumes) : undefined, {
-      signal,
-    });
-  } catch (error) {
-    if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
-    signal?.throwIfAborted();
-    const why = error instanceof Error ? error.message : String(error);
-    return { paths: [], targets: [], kept: [`kept its build outputs: its folders cannot be read: ${why}`] };
-  }
+  return idleOutputs(path, config, volumes ? (output) => onShortVolume([output], volumes) : undefined, {
+    signal: operation?.signal,
+  });
 }
 
 /**

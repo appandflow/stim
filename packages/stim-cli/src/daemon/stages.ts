@@ -69,6 +69,7 @@ import { readWorkspaceState, updateWorkspaceStateAsync } from '../workspace/work
 import {
   deleteOutputs,
   idleOutputs,
+  type IdleOutputs,
   PRESSURE_IDLE_MS,
   revivable,
   writeWorkspaceEvent,
@@ -523,7 +524,7 @@ export async function stoppedOutputs(
   deletable?: (path: string) => boolean,
   keptByPath?: Map<string, string>,
   recentMs?: number,
-): Promise<{ paths: string[]; targets: string[]; kept: string[] } | { locked: string }> {
+): Promise<IdleOutputs | { locked: string }> {
   const lock = await worktreeLockAsync(candidate.path, {
     env: operation?.env,
     signal: operation?.signal,
@@ -538,6 +539,7 @@ export async function stoppedOutputs(
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, candidate.path)) return outputs;
   return {
+    ...outputs,
     paths: outputs.paths.filter((path) => !outputs.targets.includes(path)),
     targets: [],
     kept: [
@@ -659,7 +661,7 @@ export async function clearStoppedOutputs(
     if (!keys.includes(app)) keys.push(app);
   }
   return withOutputClaims(keys, operation, async () => {
-    let outputs: { paths: string[]; targets: string[]; kept: string[] } | { locked: string };
+    let outputs: IdleOutputs | { locked: string };
     let paths: string[];
     try {
       if (mark) {
@@ -695,11 +697,12 @@ export async function clearStoppedOutputs(
         ? outputs.paths.filter((output) => mark.candidates.some((entry) => entry.path === output))
         : outputs.paths;
       if (!paths.length) {
-        const kept =
-          mark?.candidates.flatMap((entry) => {
-            const reason = keptByPath.get(entry.path);
-            return reason ? [reason] : [];
-          }) ?? [];
+        const kept = outputs.unread
+          ? outputs.kept
+          : (mark?.candidates.flatMap((entry) => {
+              const reason = keptByPath.get(entry.path);
+              return reason ? [reason] : [];
+            }) ?? []);
         return kept.length ? { outcome: 'kept', bytes: 0, detail: kept.join('; ') } : null;
       }
       if (mark) {
