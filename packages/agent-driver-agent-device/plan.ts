@@ -740,13 +740,33 @@ function enforceMacosAppScope(
   return { args: [...args] };
 }
 
+const hostedMacosRestart = (machine = '<machine>') =>
+  `Run \`stim macos --remote ${machine}\` to restart the app inside its session.`;
+
+function isRelaunch(command: string | undefined): boolean {
+  return command?.trim().toLowerCase() === 'relaunch';
+}
+
+/** Refuses a relaunch of a hosted macOS app: macOS would start it without the session's home folder and launch arguments. */
+function hostedMacosRelaunchRefusal(
+  command: string | undefined,
+  args: readonly string[],
+  machine?: string,
+): { refusal: AgentDeviceRefusal } | null {
+  if (!isRelaunch(command) && !args.some((arg) => /^--relaunch(=|$)/.test(arg))) return null;
+  return refusal(
+    'STIM_BAD_ARG',
+    "Refused relaunch: agent-device would start the hosted macOS app outside its session, with the hosting Mac user's own home folder.",
+    hostedMacosRestart(machine),
+  );
+}
+
 function hostedMacosBatchOpenRefusal(stepCommand: string, session: string | undefined): AgentDeviceRefusal {
-  const relaunch = stepCommand.trim().toLowerCase() === 'relaunch';
-  const open = `stim agent-device open${relaunch ? ' --relaunch' : ''} --platform macos${session ? ` --session ${session}` : ''}`;
+  const open = `stim agent-device open --platform macos${session ? ` --session ${session}` : ''}`;
   return {
     code: 'STIM_BAD_ARG',
     message: `Refused batch step ${stepCommand.trim()}: a hosted macOS batch cannot open, launch or relaunch the app.`,
-    remedy: `Run \`${open}\` first, then batch the remaining steps.`,
+    remedy: isRelaunch(stepCommand) ? hostedMacosRestart() : `Run \`${open}\` first, then batch the remaining steps.`,
   };
 }
 
@@ -855,6 +875,8 @@ export function planAgentDevice(
   }
   let finalArgs = rest;
   if (device.platform === 'macos') {
+    const relaunch = device.kind === 'hosted' ? hostedMacosRelaunchRefusal(rawCommand, rest, device.machine) : null;
+    if (relaunch) return relaunch;
     const surfaced = enforceMacosSurface(finalArgs);
     if ('refusal' in surfaced) return surfaced;
     const scoped = enforceMacosAppScope(surfaced.args, command, device.bundleId);
@@ -1814,6 +1836,11 @@ export function planHostedAgentDevice(
       `Refused ${command}: hosted macOS sessions allow only app-scoped UI commands (${[...MACOS_HOSTED_ALLOWED_COMMANDS].join(', ')}).`,
       'Run one of the allowed app-scoped commands.',
     );
+  }
+
+  if (target.platform === 'macos') {
+    const relaunch = hostedMacosRelaunchRefusal(rawCommand, cleaned);
+    if (relaunch) return relaunch;
   }
 
   const posArgs = pos.slice(1).flatMap((index) => {

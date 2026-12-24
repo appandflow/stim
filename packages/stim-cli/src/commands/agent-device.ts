@@ -332,7 +332,9 @@ async function runHostedAgentDevice(
       const remedy =
         error instanceof Error && 'remedy' in error && typeof error.remedy === 'string'
           ? error.remedy
-          : 'Check the hosting Mac connection with `stim doctor` and retry.';
+          : device.platform === 'macos'
+            ? `If the app has quit, run \`stim macos --remote ${device.machine}\` to start it again. Otherwise check the hosting Mac connection with \`stim doctor\` and retry.`
+            : 'Check the hosting Mac connection with `stim doctor` and retry.';
       return refuse({ code, message: error instanceof Error ? error.message : String(error), remedy }, json);
     }
 

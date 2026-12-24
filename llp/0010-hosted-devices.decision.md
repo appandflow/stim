@@ -181,7 +181,11 @@ without a commands field; `argent` pins `ARGENT_UDID`, `ARGENT_ALLOWED_DEVICES`,
 `ARGENT_SIMULATOR_WATCH_UDIDS` (iOS), and loopback ADB env (Android), and
 refuses remote tool-server links on the host. Hosted macOS `agent-device` runs
 with `AGENT_DEVICE_MACOS_APP_BACKEND=native`, keeps its command allow list, and
-scopes `open`/`close` strictly to the session's isolated `bundleId`. A hosted
+scopes `open`/`close` strictly to the session's isolated `bundleId`. It refuses
+`--relaunch` (#7631): LaunchServices starts the new process without the
+session's home folder and launch arguments, so a test build would use the
+hosting user's own data. `open` after `close` is refused because the app is not
+running. Only `stim macos --remote` starts the app. A hosted
 macOS batch cannot open, launch or relaunch the app: a batch step cannot carry
 `--surface app`, and the agent feed binds a macOS session to its app only from
 an `open` event with surface `app`. Hosted `argent` on macOS is refused.

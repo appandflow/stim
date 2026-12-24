@@ -331,10 +331,13 @@ device-host.agent.exec RPC on both Tailscale and LAN):
 
 Hosted macOS allows open, close, snapshot, wait, find, get, is, click, fill,
 press, type, focus, scroll, screenshot and batch on the workspace's isolated
-bundleId only. Hosted argent is refused on macOS until Argent's macOS helper
-aligns with Stim's supervisor. click <ref> --button secondary reaches
-agent-device, but its native macOS backend answers UNSUPPORTED_OPERATION, so a
-hosted macOS app has no right click yet.
+bundleId only. open attaches to the running app: --relaunch is refused, because
+macOS would start the app outside its session with the host user's own home
+folder, and open is refused once the app has quit, as after close. Run stim
+macos --remote <machine> to restart it. Hosted argent is refused on macOS until
+Argent's macOS helper aligns with Stim's supervisor. click <ref> --button
+secondary reaches agent-device, but its native macOS backend answers
+UNSUPPORTED_OPERATION, so a hosted macOS app has no right click yet.
 
 For screenshots and scrolling while a hosted app's window is being shared on
 macOS 27, use agent-device 0.21.37 or later on the hosting Mac. Earlier versions
