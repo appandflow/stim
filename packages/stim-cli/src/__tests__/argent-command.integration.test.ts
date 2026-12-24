@@ -110,7 +110,7 @@ const runCli = (args: string[], cwd = app, env: NodeJS.ProcessEnv = {}) => {
   });
 };
 
-describe.skipIf(process.platform === 'win32')('stim argent CLI integration', () => {
+describe.skipIf(process.platform === 'win32')('stim argent CLI integration', { timeout: 30_000 }, () => {
   test('injects workspace device into argent run, passes stdout/exit code through, and logs agent_action and agent_failed to stim logs --source agent', () => {
     const ok = runCli(['argent', 'gesture-tap', '--x', '0.5', '--y', '0.25', '--slot', 'tablet', '--json']);
     expect(ok.status).toBe(0);
@@ -267,7 +267,7 @@ describe.skipIf(process.platform === 'win32')('stim argent CLI integration', () 
     const serverHelpBlocked = runCli(['argent', 'describe', '--help', '--json']);
     expect(serverHelpBlocked.status).toBe(1);
     expect(JSON.parse(serverHelpBlocked.stdout)).toMatchObject({ code: 'STIM_BAD_ARG' });
-  }, 30_000);
+  });
 
   test('isolates Android calls into per-ADB-endpoint ARGENT_HOME_DIR, validates loopback ADB env, and refuses conflicting configs', () => {
     const leasePath = deviceLeasePath('android', 'PIXEL-1');
