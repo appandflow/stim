@@ -153,10 +153,13 @@ export async function withSccache<T>(
     // Disable Cargo's implicit incremental mode when wrapping unless Cargo's own incoming env or [build] set it.
     const disableDefaultIncremental =
       !allowIncremental && cargoOwnIncremental === undefined && buildIncremental === undefined;
+    // @ref LLP 0005#the-shared-rust-compiler-cache -- only for a cache no other machine shares
+    const cacheProcMacros = defaultStorage && effectiveEnv.SCCACHE_CACHE_PROC_MACROS === undefined;
     const configured: NodeJS.ProcessEnv = {
       ...env,
       ...(disableDefaultIncremental ? { CARGO_INCREMENTAL: '0' } : {}),
       ...(defaultStorage ? { SCCACHE_DIR: cacheDir } : {}),
+      ...(cacheProcMacros ? { SCCACHE_CACHE_PROC_MACROS: '1' } : {}),
       ...(defaultServer ? defaultServerEnv(cacheDir) : {}),
       RUSTC_WRAPPER: binary,
     };

@@ -594,6 +594,26 @@ Old sccache releases cannot distinguish a live server with zero requests from
 a disconnected statistics query, so a run can skip caching if startup loses
 the race with another run and there are still no recorded requests.
 
+For its own cache Stim sets `SCCACHE_CACHE_PROC_MACROS=1` (#7615), unless the
+environment or Cargo's `[env]` sets it. The key does not cover the system
+libraries a procedural macro links, so custom storage, which machines may share,
+keeps its settings. sccache before 0.22 ignores it.
+
+**Worktrees do not share the workspace's own crates by default.** sccache 0.23
+can leave the checkout's root out of the key (`SCCACHE_BASEDIRS_GIT_ROOT=true`).
+A procedural macro that reads `CARGO_MANIFEST_DIR`, or a file below it, through
+`std::env` and `std::fs` leaves no record in the dep-info, so nothing in the key
+then separates two worktrees. In a debug build with `rust-embed` 8.14, and with a
+small macro that reads a file, a worktree got the program with the other
+worktree's content and no error. The absolute path in the key prevents that. It
+also goes wrong without a procedural macro: Cargo makes a relative `[env]` path
+absolute, and a crate that reads it with `env!` can get the other worktree's
+path. A crate that keeps `OUT_DIR` as a path has the same problem
+(mozilla/sccache#3208). So the guide does not recommend the option.
+
+Chosen by the coordinator under #7615, not by the maintainer: no sharing by
+default, and no detection of such macros.
+
 The bootstrap has its own process group and no inherited output. The server
 belongs to sccache, not to Stim or the test slot, and may outlive either
 (LLP 0007, LLP 0018). Stim never stops it. The local cache is emptied whole

@@ -721,6 +721,9 @@ Stim wraps Rust compilation with `sccache` backed by `$STIM_HOME/cache/sccache.n
 unless custom `SCCACHE_*` storage or `SCCACHE_CONF` is configured. If the running
 daemon's storage does not match, Stim runs Cargo without adding a wrapper. Set
 `RUSTC_WRAPPER=""`, `build.rustc-wrapper`, or `SCCACHE_NO_DAEMON=1` to opt out.
+Set `SCCACHE_CACHE_PROC_MACROS=0` to stop it caching procedural macros.
+
+Worktrees share the crates of dependencies, not the workspace's own.
 
 When this machine is loaded, or when a detected kind is unavailable locally
 (such as `rust` without `cargo` on `PATH`), an `auto` run first asks a paired
