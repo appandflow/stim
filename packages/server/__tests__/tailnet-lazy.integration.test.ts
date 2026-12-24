@@ -65,7 +65,7 @@ function fakeBin(): { bin: string; calls: () => string[] } {
 }
 
 test('a request tailscale serve forwarded loads the transport for this run, and the server then listens on its addresses', async () => {
-  const { bin } = fakeBin();
+  const { bin, calls } = fakeBin();
   const env = { PATH: bin, STIM_HOME: state };
   const tailnet = createTailnet(env);
   server = await startServer({
@@ -94,6 +94,10 @@ test('a request tailscale serve forwarded loads the transport for this run, and 
   client.socket.close();
   await vi.waitFor(() => expect(tailnet.current()).not.toBeNull());
   await vi.waitFor(() => expect(server?.addresses).toContainEqual({ host: '::1', port }));
+  await server.close();
+  server = null;
+  tailnet.close();
+  expect(calls()).toContain('whois --json 100.64.0.2');
   expect(existsSync(join(state, 'server', 'tailnet.json'))).toBe(false);
 });
 
@@ -119,7 +123,10 @@ test('serve loads the transport at start for a home with the tailnet marker and 
   );
   const port = thread.server.addresses[0]?.port;
   await vi.waitFor(() => expect(thread?.server.addresses).toContainEqual({ host: '::1', port }));
+  await thread.close();
+  thread = null;
   expect(calls()).toContain('status --json');
+  expect(calls()).toContain('serve status --json');
 });
 
 test('a server nothing asked to use the tailnet runs Tailscale only for /health, at most twice per 30 seconds', async () => {

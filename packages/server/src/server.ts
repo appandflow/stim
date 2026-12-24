@@ -628,6 +628,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const peerCommands = new Map<string, number>();
   const requestLimits: RequestLimits = { ...REQUEST_LIMITS, ...options.requestLimits };
   const cancelling = new Pending();
+  const peerLookups = new Pending();
   const logLimits: LogLimits = { ...LOG_LIMITS, ...options.logLimits };
   const commandLimits: CommandLimits = { ...COMMAND_LIMITS, ...options.commandLimits };
   const actionLimits: CommandLimits = { ...ACTION_LIMITS, ...options.actionLimits };
@@ -1388,6 +1389,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       },
       set device(value) {
         device = value;
+        if (!local) checkedRegistry = null;
       },
       get desktopChallenge() {
         return desktopChallenge;
@@ -1930,7 +1932,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       } catch {
         return refuse('bad-request');
       }
-      const from = peer ? await describePeer(request, peer) : 'this machine';
+      if (closing) return;
+      const from = peer ? await peerLookups.track(describePeer(request, peer)) : 'this machine';
       if (ws.readyState !== ws.OPEN) return;
       try {
         records = spendSecret(accepted.lookup!, publicKey, name, from);
@@ -2066,6 +2069,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           statusFeed.close(),
           ...[...running].map((cancel) => cancel()),
           cancelling.settled(),
+          peerLookups.settled(),
         ].map(settle),
       );
     }

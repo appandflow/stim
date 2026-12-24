@@ -43,6 +43,7 @@ import { hostFromExecutable, hostPermissionPanes } from './stim-host.ts';
 export { installHostApp, olderHostApp, updateInstalledHostApp } from './stim-host.ts';
 import { defaultSetupDeps, runSetup } from './setup.ts';
 import { startServer, type RunningServer } from './server.ts';
+import { Pending } from './stim-command.ts';
 import { DesktopBootstrap } from './desktop-bootstrap.ts';
 import type { ServeRoute } from '@stim-cli/core/protocol';
 import { localTransport, resolveLanAddresses } from '@stim-cli/transport-local';
@@ -227,6 +228,7 @@ export async function serve(
   for (const { host, port: bound } of server.addresses) {
     console.log(`listening on ws://${host.includes(':') ? `[${host}]` : host}:${bound}`);
   }
+  const announcements = new Pending();
   if (!loopbackOnly)
     tailnet.onLoad((transport) => {
       const announce = async (state: TailscaleState) => {
@@ -245,9 +247,9 @@ export async function serve(
         const { state } = snapshot;
         if (state.state === 'running') console.log('Tailscale is running.');
         else if (previous.state.state === 'running') console.error('Tailscale stopped.');
-        if (state.state === 'running' || previous.state.state === 'running') void announce(state);
+        if (state.state === 'running' || previous.state.state === 'running') void announcements.track(announce(state));
       });
-      void announce(transport.snapshot().state);
+      void announcements.track(announce(transport.snapshot().state));
     });
   let lanProblems = '';
   const announceLan = () => {
@@ -270,7 +272,7 @@ export async function serve(
       lanSetting.stop();
       lan.close?.();
       tailnet.close();
-      await server.close().catch((error: unknown) => {
+      await Promise.all([server.close(), announcements.settled()]).catch((error: unknown) => {
         reportShutdownFailure(error);
         process.exitCode = 1;
         throw error;
