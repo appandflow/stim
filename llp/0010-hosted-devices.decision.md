@@ -185,7 +185,9 @@ scopes `open`/`close` strictly to the session's isolated `bundleId`. It refuses
 `--relaunch` (#7631): LaunchServices starts the new process without the
 session's home folder and launch arguments, so a test build would use the
 hosting user's own data. `open` after `close` is refused because the app is not
-running. Only `stim macos --remote` starts the app. A hosted
+running. Only `stim macos --remote` starts the app, and it reports success only
+after LaunchServices lists the app, so an `open` right after it cannot start a
+second copy (#7632). An app that is not listed in time is stopped. A hosted
 macOS batch cannot open, launch or relaunch the app: a batch step cannot carry
 `--surface app`, and the agent feed binds a macOS session to its app only from
 an `open` event with surface `app`. Hosted `argent` on macOS is refused.

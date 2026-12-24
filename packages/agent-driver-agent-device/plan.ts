@@ -745,11 +745,11 @@ function enforceMacosAppScope(
  * agent-device splits an argument at its spaces when it starts with a dash and has a space before any `=`.
  */
 function joinedFlagsRefusal(args: readonly string[]): { refusal: AgentDeviceRefusal } | null {
-  const joined = args.find((arg) => /^-[^=]*\s/.test(arg));
-  if (joined === undefined) return null;
+  const joined = args.findIndex((arg) => /^-[^=]*\s/.test(arg));
+  if (joined === -1) return null;
   return refusal(
     'STIM_BAD_ARG',
-    `Refused argument ${JSON.stringify(joined)}: a hosted device takes one flag per argument.`,
+    `Refused argument ${joined + 1} after stim agent-device: a hosted device takes one flag per argument.`,
     'Pass each flag as its own argument, and a value that starts with a dash as --flag=value.',
   );
 }

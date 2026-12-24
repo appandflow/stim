@@ -368,11 +368,21 @@ describe('planHostedAgentDevice', () => {
     [macosTarget, macosHosted, ['open', '--relaunch ']],
     [iosTarget, iosHosted, ['snapshot', '--json --state-dir=/tmp/other']],
     [iosTarget, iosHosted, ['snapshot', '--json\t--session other']],
-  ])('refuses several flags in one argument on a hosted device (case %#)', (target, device, args) => {
-    const refused = { refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('one flag per argument') } };
-    expect(planHostedAgentDevice(target, args, { artifactPath })).toMatchObject(refused);
-    expect(planAgentDevice([device], args)).toMatchObject(refused);
-  });
+    [iosTarget, iosHosted, ['snapshot', '--daemon-auth-token fixture-token']],
+  ])(
+    'refuses several flags in one argument on a hosted device without printing it (case %#)',
+    (target, device, args) => {
+      for (const planned of [planHostedAgentDevice(target, args, { artifactPath }), planAgentDevice([device], args)]) {
+        expect(planned).toMatchObject({
+          refusal: {
+            code: 'STIM_BAD_ARG',
+            message: 'Refused argument 2 after stim agent-device: a hosted device takes one flag per argument.',
+          },
+        });
+        expect(JSON.stringify(planned)).not.toContain(args[1]);
+      }
+    },
+  );
 
   test.each([
     [['fill', '@e1', 'use --relaunch']],

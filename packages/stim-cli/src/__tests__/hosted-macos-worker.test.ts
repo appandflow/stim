@@ -30,13 +30,19 @@ const native = vi.hoisted(() => ({
   runFile: vi.fn<(file: string, args?: string[], options?: unknown) => string>(),
   quiet: vi.fn<Executor['runFileQuiet']>(),
   spawn: vi.fn<Executor['spawn']>(),
+  listing: vi.fn<Executor['runFileAsync']>(),
   pressure: vi.fn<() => string | null>(),
   identity: vi.fn<(record: unknown) => string>(),
   stop: vi.fn<(root: string) => Promise<boolean>>(),
   stopApps: vi.fn<(area: string) => Promise<void>>(),
 }));
 vi.mock('../exec.ts', () => ({
-  getExecutor: () => ({ runFile: native.runFile, runFileQuiet: native.quiet, spawn: native.spawn }),
+  getExecutor: () => ({
+    runFile: native.runFile,
+    runFileQuiet: native.quiet,
+    runFileAsync: native.listing,
+    spawn: native.spawn,
+  }),
 }));
 vi.mock('../host-memory.ts', () => ({ readHostMemoryPressure: () => native.pressure() }));
 vi.mock('../macos/state.ts', async (original) => ({
@@ -81,6 +87,7 @@ beforeEach(() => {
   build = 'platform MACOS\n minos 26.0\n sdk 27.0';
   native.pressure.mockReturnValue('normal');
   native.identity.mockReturnValue('same');
+  native.listing.mockResolvedValue('ASN:0x0-0x1:');
   native.runFile.mockImplementation((file, args = []) => {
     if (file === 'defaults' && args[0] === 'read') throw new Error(`Domain ${args[1]} not found.`);
     if (file === 'sw_vers') return '27.0';
@@ -408,6 +415,39 @@ test('does not claim a launch when registration lacks a verified process', async
     state: 'unknown',
     notice: expect.stringContaining('did not register'),
   });
+});
+
+test('reports a launch only after LaunchServices lists the app under its hosted identity', async () => {
+  receipt();
+  native.listing.mockResolvedValueOnce('');
+  const launch = runHostedMacosApp('install', request, { attempt: 'app' });
+  await vi.waitFor(() => expect(native.listing).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(100);
+  expect(await launch).toMatchObject({ state: 'installed' });
+  expect(native.listing).toHaveBeenCalledTimes(2);
+  expect(native.listing).toHaveBeenLastCalledWith(
+    'lsappinfo',
+    ['find', `bundleid=${bundleId}.hosted3`, 'pid=102'],
+    expect.anything(),
+  );
+  expect(native.stop).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['is never listed', 'same', 'did not list the hosted app'],
+  ['exits first', 'gone', 'exited before macOS listed it'],
+])('stops the app and fails the launch when it %s', async (_outcome, identity, notice) => {
+  receipt();
+  native.listing.mockImplementation(async () => {
+    native.identity.mockReturnValue(identity);
+    return '';
+  });
+  const launch = runHostedMacosApp('install', request, { attempt: 'app' });
+  await vi.waitFor(() => expect(native.listing).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await launch).toMatchObject({ state: 'unknown', notice: expect.stringContaining(notice) });
+  expect(native.stop).toHaveBeenCalledExactlyOnceWith(join(realpathSync(home), 'macos-app'));
+  expect(native.stopApps).toHaveBeenLastCalledWith(realpathSync(root));
 });
 
 test('stop without an app skips defaults and refuses a foreign preference domain', async () => {
