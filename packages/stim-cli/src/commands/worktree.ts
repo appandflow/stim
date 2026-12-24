@@ -887,18 +887,14 @@ export async function addWorktreeTarget(opts: {
     return { target, carried, warmed };
   };
   const takeSiblingTarget = async (target: string) => {
-    const allowed = async () =>
-      (await carryableEntries(root, ['target', 'target/debug'], reads)).length === 2 &&
-      declaredOutputWithheld(target, 'target') === null &&
-      (await gitAsync(target, ['check-ignore', '-q', 'target/debug'], bounded()).then(
-        () => true,
-        () => false,
-      ));
-    const line = await cloneSiblingTarget({ root, target, allowed, operation }).catch((error: unknown) => {
+    const report = (line: string) => out(chalk.dim(phaseLine('carry', line)));
+    const carries = async (sibling: string) =>
+      [root, sibling].every((from) => declaredOutputWithheld(from, 'target') === null) &&
+      (await carryableEntries(root, ['target', 'target/debug'], reads)).length === 2;
+    await cloneSiblingTarget({ root, target, carries, report, operation }).catch((error: unknown) => {
       if (endsOperation(error, operation)) throw error;
-      return `left target/ empty: ${lastLine(error)}`;
+      report(`left target/ empty: ${lastLine(error)}`);
     });
-    if (line) out(chalk.dim(phaseLine('carry', line)));
   };
   const settle = async (
     { target, carried, warmed }: Awaited<ReturnType<typeof carry>>,

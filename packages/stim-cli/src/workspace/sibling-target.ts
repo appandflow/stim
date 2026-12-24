@@ -1,7 +1,7 @@
 import type { StimContext } from '@stim-cli/core';
-import { lstatSync, lutimesSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { clonePairs, describeCloneFailure } from '../clone.ts';
 import { removeTemporaryEntryAsync } from '../temporary.ts';
 import { withCargoLocks } from './cargo-lock.ts';
@@ -11,9 +11,9 @@ import { gitAsync } from './git.ts';
 import { gitCommonDirOnDisk, linkedWorktreesOnDisk } from './worktree.ts';
 
 const PROFILE = 'debug';
+const UNIT_DIRS = ['.fingerprint', 'build'];
 const ROOT_FILES = ['CACHEDIR.TAG', '.rustc_info.json'];
 const STAGED = '.stim-cloned-debug';
-const PATH_DEPENDENCY = /^# env-dep:(CARGO_MANIFEST_|CARGO_BIN_EXE_|CARGO_TARGET_TMPDIR=|OUT_DIR=)/m;
 
 const found = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
@@ -23,110 +23,90 @@ function builtSiblings(root: string, target: string): string[] {
   const device = found(target)?.dev;
   return (common ? linkedWorktreesOnDisk(common) : [])
     .flatMap(({ path }) => {
-      const output = join(path, 'target');
-      if (!found(output)?.isDirectory() || found(join(output, PROFILE))?.dev !== device) return [];
-      const builtAt = cargoProfileBuiltAt(output, PROFILE);
-      const sibling = builtAt === null ? null : realpathSync(path);
-      return builtAt === null || !sibling || sibling === root || sibling === target ? [] : [{ sibling, builtAt }];
+      const debug = found(join(path, 'target'))?.isDirectory() ? found(join(path, 'target', PROFILE)) : undefined;
+      if (!debug?.isDirectory() || debug.dev !== device) return [];
+      const builtAt = cargoProfileBuiltAt(join(path, 'target'), PROFILE);
+      const sibling = realpathSync(path);
+      return builtAt === null || sibling === root || sibling === target ? [] : [{ sibling, builtAt }];
     })
     .toSorted((a, b) => b.builtAt - a.builtAt)
     .map(({ sibling }) => sibling);
 }
 
-/**
- * The sources of the workspace crates in the cloned `profile` that hold an absolute path of the checkout they were
- * built in, which Cargo does not check: `env!("CARGO_MANIFEST_DIR")` and the like. Cargo gives rustc the workspace's
- * own sources as relative paths and every other crate's as absolute ones.
- */
-function sourcesHoldingPaths(profile: string): string[] {
-  return ['deps', 'examples', 'build']
-    .map((dir) => join(profile, dir))
-    .filter((dir) => found(dir)?.isDirectory())
-    .flatMap((dir) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((name) => join(dir, name)))
-    .filter((path) => path.endsWith('.d') && found(path)?.isFile())
-    .flatMap((path) => {
-      const text = readFileSync(path, 'utf8');
-      if (!PATH_DEPENDENCY.test(text)) return [];
-      return [...text.matchAll(/^([^/#\n].*):$/gm)].map(([, source = '']) => source.replaceAll('\\ ', ' '));
-    });
+/** Whether `output`, a new worktree's `target/`, is missing or holds nothing in `debug` but Cargo's empty lock files. */
+function holdsNoDebug(output: string): boolean {
+  const debug = join(output, PROFILE);
+  const [own, ownDebug] = [found(output), found(debug)];
+  if (!own || (own.isDirectory() && !ownDebug)) return true;
+  if (!own.isDirectory() || !ownDebug?.isDirectory()) return false;
+  return readdirSync(debug).every((name) => PROFILE_LOCKS.includes(name) && found(join(debug, name))?.size === 0);
 }
 
-const withParents = (path: string): string[] => (path === '.' ? [path] : [path, ...withParents(dirname(path))]);
+/** The workspace members and path dependencies of `checkout`: the packages Cargo.lock names no source for. */
+const localPackages = (checkout: string): string[] =>
+  readFileSync(join(checkout, 'Cargo.lock'), 'utf8')
+    .split(/^\[\[/m)
+    .filter((entry) => !/^source = /m.test(entry))
+    .flatMap((entry) => /^name = "(.+)"$/m.exec(entry)?.[1] ?? []);
 
 /**
- * Dates the tracked files and folders of `target` so Cargo judges the `profile` cloned from `sibling` as it would there:
- * the sibling's time where both hold the same content, and now where they differ.
- * @ref LLP 0005#a-new-worktree-takes-a-siblings-debug-build -- Cargo compares times, not content
- */
-async function dateSources(sibling: string, target: string, profile: string, operation: StimContext): Promise<void> {
-  const options = {
-    ...childEnvironment(operation.env),
-    signal: operation.signal,
-    declareFor: operation,
-    timeoutMs: 'unbounded' as const,
-    untrimmed: true,
-  };
-  const list = async (cwd: string, ...args: string[]) =>
-    (await gitAsync(cwd, args, options)).split('\0').filter(Boolean);
-  const head = (await gitAsync(target, ['rev-parse', 'HEAD'], options)).trim();
-  const diff = ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', head];
-  const changed = new Set(
-    [
-      ...(await list(target, ...diff)),
-      ...(await list(sibling, ...diff)),
-      ...(await list(sibling, 'ls-files', '--others', '--exclude-standard', '-z')),
-      ...sourcesHoldingPaths(profile),
-    ].flatMap(withParents),
-  );
-  const tracked = await list(target, 'ls-files', '-z');
-  const now = Date.now() / 1000;
-  for (const path of new Set(tracked.flatMap(withParents))) {
-    const own = found(join(target, path));
-    const theirs = changed.has(path) ? undefined : found(join(sibling, path));
-    if (own && own.mtimeMs !== theirs?.mtimeMs)
-      lutimesSync(join(target, path), now, theirs ? theirs.mtimeMs / 1000 : now);
-  }
-  await gitAsync(target, ['update-index', '-q', '--refresh'], { ...options, write: true });
-}
-
-/**
- * Gives the new worktree `target`, when it holds no debug build of its own, a clone of `target/debug` from the linked
- * worktree of the same repository that built last. A sibling with a build in progress is skipped, not waited for, and
- * nothing is copied where it cannot be cloned. Returns the line that says what happened, or null when no sibling
- * qualifies.
+ * Clones `target/debug` of the linked worktree that built last into the new worktree `target`, when that holds no debug
+ * build, without the units built from files inside the checkout. A sibling with a build in progress is skipped, not
+ * waited for, and nothing is copied where it cannot be cloned.
+ * @ref LLP 0005#a-new-worktree-takes-a-siblings-debug-build -- Cargo takes such a unit as fresh with other content
  */
 export async function cloneSiblingTarget({
   root,
   target,
-  allowed,
+  carries,
+  report,
   operation,
 }: {
   root: string;
   target: string;
-  /** Whether a warm may carry the checkout's `target/`. */
-  allowed: () => Promise<boolean>;
+  /** Whether a warm from the source checkout may carry `target/`, and nothing withholds that of `sibling`. */
+  carries: (sibling: string) => Promise<boolean>;
+  report: (line: string) => void;
   operation: StimContext;
-}): Promise<string | null> {
+}): Promise<void> {
   const output = join(target, 'target');
-  if (!found(join(target, 'Cargo.toml')) || found(output)?.isDirectory() === false) return null;
-  if (cargoProfileBuiltAt(output, PROFILE) !== null) return null;
+  if (!found(join(target, 'Cargo.toml')) || !holdsNoDebug(output)) return;
   const siblings = builtSiblings(root, target);
-  if (!siblings.length || !(await allowed())) return null;
+  if (!siblings.length) return;
+
+  const lock = `target/${PROFILE}/${PROFILE_LOCKS[0]}`;
+  const ignored = await gitAsync(target, ['check-ignore', lock, ...ROOT_FILES.map((name) => `target/${name}`)], {
+    ...childEnvironment(operation.env),
+    signal: operation.signal,
+    declareFor: operation,
+  }).then(
+    (paths) => paths.split('\n'),
+    (): string[] => [],
+  );
+  if (!ignored.includes(lock)) return;
+
   const staged = join(output, STAGED);
-  const made = await mkdir(output, { recursive: true });
+  const partial = found(output) ? staged : output;
   let kept = '';
   try {
     for (const sibling of siblings) {
+      if (!(await carries(sibling))) continue;
+      const local = new Set([...localPackages(target), ...localPackages(sibling)]);
       const source = join(sibling, 'target');
-      const locks = PROFILE_LOCKS.map((name) => join(source, PROFILE, name));
-      const files = ROOT_FILES.filter((name) => found(join(source, name)) && !found(join(output, name)));
       const cloned = await withCargoLocks(
-        locks,
-        () =>
-          clonePairs(operation, [
-            [join(source, PROFILE), staged],
-            ...files.map((name) => [join(source, name), join(output, name)] as const),
-          ]),
+        PROFILE_LOCKS.map((name) => join(source, PROFILE, name)),
+        async () => {
+          report(`cloning target/${PROFILE} from ${sibling}, the worktree that built last`);
+          await mkdir(staged, { recursive: true });
+          const files = ROOT_FILES.filter((name) => ignored.includes(`target/${name}`) && !found(join(output, name)));
+          return clonePairs(
+            operation,
+            [
+              ...[...UNIT_DIRS, 'deps'].map((name) => [join(source, PROFILE, name), join(staged, name)] as const),
+              ...files.map((name) => [join(source, name), join(output, name)] as const),
+            ].filter(([from]) => found(from)),
+          );
+        },
         operation.signal,
       );
       if ('kept' in cloned) {
@@ -135,14 +115,17 @@ export async function cloneSiblingTarget({
       }
       const failure = cloned.value.find((result) => result !== null);
       if (failure) throw new Error(describeCloneFailure(failure));
-      await dateSources(sibling, target, staged, operation);
+      for (const dir of UNIT_DIRS.map((name) => join(staged, name)).filter(found))
+        for (const unit of readdirSync(dir))
+          if (local.has(unit) || local.has(unit.replace(/-[0-9a-f]{16}$/, '')))
+            await rm(join(dir, unit), { recursive: true });
       await removeTemporaryEntryAsync(join(output, PROFILE), operation.signal);
       await rename(staged, join(output, PROFILE));
-      return `cloned target/${PROFILE} from ${sibling}, the worktree that built last`;
+      return;
     }
-    throw new Error(kept);
+    if (kept) throw new Error(kept);
   } catch (error) {
-    await removeTemporaryEntryAsync(made ? output : staged);
+    await removeTemporaryEntryAsync(partial);
     throw error;
   }
 }

@@ -96,8 +96,7 @@ Maintainer decision: "since we'd change api a bit I kind of want to include the 
 The clone brings everything, so two steps make it what the plain path gives.
 One thing is added after them: a Cargo `target/debug` from a sibling worktree
 when the source checkout holds none (LLP 0005, A new worktree takes a sibling's
-debug build). It runs after the prune and changes no tracked file's content, only
-times.
+debug build). It runs after the prune and changes no tracked file.
 
 The warm's own selection decides what counts as carried: `.worktreeexclude`,
 `worktree.exclude`, the entries no warm carries, an Expo native folder without

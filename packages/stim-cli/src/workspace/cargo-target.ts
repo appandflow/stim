@@ -298,22 +298,25 @@ function newestMtime(profile: string): number | null {
   return newest;
 }
 
-/** The unit directories of `profile` in the layout Cargo 1.100 writes, `build/<package>/<hash>`, with no `.fingerprint`. */
-function cargoUnits(profile: string): string[] {
-  const build = join(profile, 'build');
-  return (subdirectories(build) ?? [])
-    .flatMap(({ name }) => (subdirectories(join(build, name)) ?? []).map((unit) => join(build, name, unit.name)))
-    .filter((unit) => lstatSync(join(unit, 'fingerprint'), { throwIfNoEntry: false })?.isDirectory());
-}
-
-/** When a build last wrote `profile` of `target`, in ms, or null when it holds no built unit or no Cargo lock file. */
+/**
+ * When Cargo last built a unit in `profile` of `target`, in ms, or null when it holds none or no Cargo lock file. A unit
+ * is an entry of `.fingerprint/`, or since Cargo 1.100 a `build/<package>/<hash>/` with a `fingerprint/`.
+ */
 export function cargoProfileBuiltAt(target: string, profile: string): number | null {
   const dir = join(target, profile);
   if (!lstatSync(join(dir, '.cargo-lock'), { throwIfNoEntry: false })?.isFile()) return null;
-  const units = cargoUnits(dir);
-  if (!units.length && !entriesOf(join(dir, FINGERPRINT))?.length) return null;
-  const written = units.map((unit) => statSync(join(unit, 'out'), { throwIfNoEntry: false })?.mtimeMs ?? 0);
-  return written.reduce((newest, at) => Math.max(newest, at), newestMtime(dir) ?? 0);
+  const below = (path: string) => (subdirectories(path) ?? []).map(({ name }) => join(path, name));
+  const units = [
+    ...below(join(dir, FINGERPRINT)),
+    ...below(join(dir, 'build'))
+      .flatMap(below)
+      .map((unit) => join(unit, 'fingerprint')),
+  ];
+  const built = units.flatMap((unit) => {
+    const at = lstatSync(join(unit, 'invoked.timestamp'), { throwIfNoEntry: false })?.mtimeMs;
+    return at === undefined ? [] : [at];
+  });
+  return built.length ? built.reduce((newest, at) => Math.max(newest, at)) : null;
 }
 
 /** Why the use records in `target` cannot be read: a project plugin's records, which only its module reads; null when it holds none. */

@@ -3091,8 +3091,8 @@ ANDROID VARIANTS
   In a Cargo workspace whose source checkout holds no debug build, add also
   clones \`target/debug\` from the linked worktree on the same volume that
   built last, and a \`carry\` line names it. It skips a worktree that is
-  building and changes the modification times of tracked files, so Cargo
-  compiles again only what differs. \`worktree.exclude\` or
+  building. Registry and git dependencies stay built; Cargo compiles workspace
+  members and path dependencies again. \`worktree.exclude\` or
   \`.worktreeexclude\` with \`target\` turns it off.
 
   \`--refresh\` first refreshes the source checkout as \`warm --refresh\`

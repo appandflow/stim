@@ -224,56 +224,47 @@ hold no Cargo profile at all.
 ## A new worktree takes a sibling's debug build
 
 `stim worktree add` clones the ignored files of the source checkout. When that
-leaves the new worktree with no built unit in `target/debug`, and a `Cargo.toml`
-stands at its root, it clones `target/debug` from the linked worktree of the
-same repository whose `target/debug` a build wrote last. The source checkout
-stays the source of everything else. A built unit is an entry of `.fingerprint/`
-or, in the layout Cargo has used since 1.100, a `build/<package>/<hash>/` that
-holds a `fingerprint/`.
+leaves the new worktree with no `target/debug`, or one that holds only Cargo's
+empty lock files, and a `Cargo.toml` stands at its root, it clones `target/debug`
+from the linked worktree of the same repository where Cargo last built a unit.
+The source checkout stays the source of everything else.
 
-- Only `debug` is cloned, with `CACHEDIR.TAG` and `.rustc_info.json`. Release
-  and cross-compile output stays behind.
+**Never reuse a unit built from files inside the checkout.** Before the clone
+takes its place, Stim removes every unit of a package that has no `source` in the
+`Cargo.lock` of either worktree: the workspace members and path dependencies,
+with their fingerprints and build-script output. Cargo compiles those again.
+Registry and git dependencies stay fresh.
+
+Reason: Cargo compares modification times, not content. The new worktree's files
+come from the source checkout or from Git, not from the sibling. With Cargo 1.97,
+a sibling changed a crate and built; a new worktree with the source checkout's
+older copy of that file and the sibling's `target/` got a fresh build that ran
+the sibling's code. Cargo also does not check the checkout path that
+`env!("CARGO_MANIFEST_DIR")` or a build script puts in its output. A crate
+vendored in the checkout needs no removal: Cargo's fingerprint holds its absolute
+path.
+
+- Only `.fingerprint/`, `build/` and `deps/` of `debug` are cloned, with
+  `CACHEDIR.TAG` and `.rustc_info.json` where Git ignores them. Incremental,
+  release and cross-compile output stays behind.
 - The clone runs while Stim holds the sibling's Cargo locks, taken as a trim
   takes them. A sibling whose lock a build holds is skipped, and the next most
-  recent one is tried. A build that starts there meanwhile waits for the clone.
-- A sibling on another device is not considered, and nothing is copied where a
-  clone fails.
-- An exclude, or a project type's `notCopied`, that keeps the source checkout's
-  `target/` out of a worktree keeps a sibling's out too.
+  recent one is tried.
+- The last build is the newest `invoked.timestamp`, which Cargo writes for each
+  unit. A clone gives directories a new time.
+- A sibling on another device, or whose `target` or `target/debug` is a link, is
+  not considered. Nothing is copied where a clone fails.
+- An exclude, or a project type's `notCopied`, that keeps `target/` out of a
+  worktree keeps a sibling's out too.
 - With no sibling that qualifies, the cost is a few file reads. No failure here
-  fails the command: the worktree keeps an empty `target/`, and the output says
-  why.
+  fails the command: the output says why.
 
-**Cargo compares times, not content.** It takes a unit as fresh when no source is
-newer than the unit's last build. The new worktree's files come from the source
-checkout or from Git, not from the sibling. Without a correction, a file the
-sibling changed before its build stands in the new worktree with the source
-checkout's content and an older time, and Cargo 1.97 reports a fresh build of
-the sibling's code. So before the clone takes its place, Stim gives each tracked
-file and folder the sibling's time when both hold the same content, and the
-current time when they differ. A file only the sibling has gives the current
-time to the folders above it.
+Known limits: a registry crate that compiles in `env!("OUT_DIR")` holds the
+sibling's path. A crate replaced through the `paths` key of Cargo's configuration
+keeps its registry `source` in `Cargo.lock`, so it is not removed.
 
-Cargo also does not check a path that `env!("CARGO_MANIFEST_DIR")`,
-`env!("CARGO_BIN_EXE_<name>")` or `env!("OUT_DIR")` compiled into a crate, so a
-test would read the sibling's fixtures or run the sibling's program. The dep-info
-files name the crates that hold one. The current time on their sources makes
-Cargo compile the workspace's own ones again.
-
-Known limits: an ignored file that is an input of the build and differs between
-the source checkout and the sibling is not dated. Neither is an edit Git hides
-in the sibling through assume-unchanged or skip-worktree. A path a proc macro
-read through `std::env` leaves no record in the dep-info. `cargo clean -p
-<crate>` clears each.
-
-Reason: when all work happens in linked worktrees, nobody builds in the main
-checkout, and cleanup empties its `target/`. In a workspace with 476 locked
-packages a build took 220 s in a new worktree and 9 s on a clone of a sibling's
-`target/` (#7613).
-
-Chosen by the coordinator under #7613, not by the maintainer: taking the build of
-the sibling that built last, with no comparison of commits, and only `debug`.
-Chosen by the pull request for #7613: the dating of the sources.
+Chosen by the coordinator under #7613, not by the maintainer: the rule above,
+taking the most recent build with no comparison of commits, and only `debug`.
 
 ## The size cap
 

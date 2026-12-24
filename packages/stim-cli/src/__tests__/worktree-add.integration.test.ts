@@ -479,54 +479,63 @@ describe.skipIf(!clones || !cargoRuns)('a Cargo workspace whose main checkout ho
     return { compiled, prints: execFileSync(join(path, 'target/debug/app'), { encoding: 'utf-8' }).trim() };
   }
 
+  const crate = (name: string) => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
+
+  const word = (text: string) =>
+    `pub const WORD: &str = "${text}";\npub const PLACE: &str = include_str!(concat!(env!("OUT_DIR"), "/place"));\n`;
+
   beforeEach(() => {
-    const crate = (name: string) => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
+    // A vendored crate outside every checkout stands in for the registry.
+    write(
+      base,
+      '.cargo/config.toml',
+      '[source.crates-io]\nreplace-with = "vendor"\n[source.vendor]\ndirectory = "vendor"\n',
+    );
+    write(base, 'vendor/shelved/Cargo.toml', crate('shelved'));
+    write(base, 'vendor/shelved/build.rs', 'fn main() {}\n');
+    write(base, 'vendor/shelved/src/lib.rs', '');
+    write(base, 'vendor/shelved/.cargo-checksum.json', '{"files":{}}');
     write(root, '.gitignore', 'target/\n');
     write(
       root,
       'Cargo.toml',
-      `[workspace]\nmembers = ["word", "place"]\n${crate('app')}[dependencies]\nword = { path = "word" }\nplace = { path = "place" }\n`,
+      `[workspace]\nmembers = ["word"]\n${crate('app')}[dependencies]\nword = { path = "word" }\nshelved = "0.1"\n`,
     );
     write(root, 'word/Cargo.toml', crate('word'));
-    write(root, 'word/src/lib.rs', 'pub const WORD: &str = "main";\n');
-    write(root, 'place/Cargo.toml', crate('place'));
-    write(root, 'place/src/lib.rs', 'pub const PLACE: &str = "none";\n');
-    write(root, 'src/main.rs', 'fn main() { println!("{} {}", word::WORD, place::PLACE) }\n');
+    write(
+      root,
+      'word/build.rs',
+      `use std::env::var;
+      fn main() {
+        println!("cargo:rerun-if-changed=build.rs");
+        std::fs::write(var("OUT_DIR").unwrap() + "/place", var("CARGO_MANIFEST_DIR").unwrap()).unwrap();
+      }\n`,
+    );
+    write(root, 'word/src/lib.rs', word('main'));
+    write(root, 'src/main.rs', 'fn main() { println!("{} {}", word::WORD, word::PLACE) }\n');
     execFileSync('cargo', ['generate-lockfile', '--offline'], { cwd: root, env, stdio: 'ignore' });
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'cargo workspace');
     write(root, 'target/debug/.cargo-lock', '');
   });
 
-  test('gives a new worktree the build of the sibling that built last, fresh, without its release output', async () => {
-    const older = await plain('older');
-    build(older);
+  test('takes the debug build of the sibling that built last and compiles only the crates of the checkout', async () => {
+    build(await plain('older'));
     const sibling = await plain('sibling');
-    write(sibling, 'word/src/lib.rs', 'pub const WORD: &str = "sibling";\n');
+    write(sibling, 'word/src/lib.rs', word('sibling'));
     build(sibling);
-    git(sibling, 'commit', '-qam', 'another word');
     write(sibling, 'target/release/app', 'not carried');
 
-    const added = await run(addOp, root, ['-b', 'same', '../same', 'sibling']);
-
-    const same = join(base, 'same');
-    expect(added.stderr).toContain(`cloned target/debug from ${sibling}`);
-    expect(existsSync(join(same, 'target/release'))).toBe(false);
-    expect(git(same, 'status', '--porcelain')).toBe('');
-    expect(build(same)).toEqual({ compiled: [], prints: 'sibling none' });
-  }, 120_000);
-
-  test('compiles again what the sibling built from other content or with its own path', async () => {
-    write(root, 'place/src/lib.rs', 'pub const PLACE: &str = env!("CARGO_MANIFEST_DIR");\n');
-    git(root, 'commit', '-qam', 'a crate that holds its path');
-    const sibling = await plain('sibling');
-    write(sibling, 'word/src/lib.rs', 'pub const WORD: &str = "sibling";\n');
-    expect(build(sibling).prints).toBe(`sibling ${join(sibling, 'place')}`);
-
-    expect((await run(addOp, root, ['-b', 'next', '../next'])).stderr).toContain('cloned target/debug from');
+    const added = await run(addOp, root, ['-b', 'next', '../next']);
 
     const next = join(base, 'next');
-    expect(build(next).prints).toBe(`main ${join(next, 'place')}`);
+    expect(added.stderr).toContain(`cloning target/debug from ${sibling}`);
+    expect(existsSync(join(next, 'target/release'))).toBe(false);
+    expect(git(next, 'status', '--porcelain')).toBe('');
+    expect(build(next)).toEqual({
+      compiled: ['build-script-build', 'word', 'app'],
+      prints: `main ${join(next, 'word')}`,
+    });
   }, 120_000);
 
   test('leaves the target empty while the only sibling with a build is building', async () => {
@@ -538,6 +547,15 @@ describe.skipIf(!clones || !cargoRuns)('a Cargo workspace whose main checkout ho
 
     expect(held).toMatchObject({ value: { code: 0, stderr: expect.stringContaining('a build holds') } });
     expect(readdirSync(join(base, 'next/target/debug'))).toEqual(['.cargo-lock']);
+  }, 120_000);
+
+  test('leaves a target/debug that holds more than Cargo lock files alone', async () => {
+    build(await plain('sibling'));
+    write(root, 'target/debug/notes.txt', 'mine');
+
+    expect((await run(addOp, root, ['-b', 'next', '../next'])).stderr).not.toContain('cloning target/debug');
+
+    expect(readdirSync(join(base, 'next/target/debug')).toSorted()).toEqual(['.cargo-lock', 'notes.txt']);
   }, 120_000);
 });
 
