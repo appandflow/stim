@@ -100,7 +100,7 @@ async function expo() {
 // NODE_ENV. `embedMode` is `env` for the second kind.
 function embed() {
   const { expoEnv, getConfig } = loadExpo();
-  if (embedMode === 'env') requireFrom(constantsDir, '@expo/env').load(root);
+  if (embedMode === 'env') requireFrom(constantsDir, '@expo/env').load(root, { silent: true });
   else applyMode(expoEnv, embedMode);
   return { config: getConfig(root, { isPublicConfig: true, skipSDKVersionRequirement: true }).exp };
 }

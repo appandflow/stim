@@ -59,6 +59,41 @@ build carries the runtime version of the build that filled the cache, which a
 release build with `expo-updates` uses to ask for updates. A project that skips
 a section accepts that, as it does with `@expo/fingerprint`.
 
+## Dotenv files and resolved config
+
+[Discussion on #7287](https://github.com/appandflow/stim/issues/7287#issuecomment-8020940111), 2026-12-24.
+
+Maintainer decision: "i don't really like that a file in fingerprint ignore is still considered"
+
+Maintainer prompt: "I wonder if we should just do same as expo here?"
+The coordinator chose to follow Expo for the default.
+
+Maintainer decision: "Sounds good for exception, should plain rn apps also do that to be safe?"
+
+The coordinator chose a script scan after the maintainer asked "Would it be slow to check if any envs are used anywhere in the native projects?"
+The existing scan uses tracked native scripts or the prebuild template and
+linked packages. In both Expo and plain React Native apps, a dotenv reference
+such as those in `react-native-config` adds root `.env` and `.env.*` files
+except templates, `.env.keys`, `.env.vault` and `.env.sentry-build-plugin`.
+An explicit `ENVFILE` always selects its file.
+Declare indirect reads and dynamic paths in `cache.fingerprintInputs` or
+`extraSources`.
+
+The coordinator chose to key the effective dotenv values that config, plugins
+or autolinking read. A plugin may capture a value before registering a mod
+without putting it in the resolved config. Reads only inside a mod callback
+still need explicit inputs. Expo's own file reads and shell probes add no
+rows. Each evaluator records a hash of the expanded value and the file that
+supplied it when known. A value with no known source still counts.
+An ignored `.env.local` overriding `.env` therefore contributes
+neither a file row nor a value hash. Shell overrides, direct reads of files
+outside `.fingerprintignore` and both resolved configs still count.
+The index checks files and probes before reusing the hashes. Workers receive
+files needed for evaluation and bundling. They also replay the client's
+shell values and absences for dotenv probes so expansion agrees.
+Debug and Release follow the same rule.
+[Release hits replace the bundle](./0014-native-builds.decision.md#release-cache-hits-use-current-javascript).
+
 ## Code
 
 - [Reading and applying `sourceSkips`](../packages/stim-cli/src/fingerprint/source-skips.ts).

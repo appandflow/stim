@@ -1826,7 +1826,7 @@ result as proof instead of requiring an unrelated screenshot.`,
     stim logs --source build     the fingerprint_diff record (up to 20 sources)
 
   A file that changes on every run without changing the native build keeps
-  every run cold: a report a tool rewrites, a build stamp, a local env file.
+  every run cold: a report a tool rewrites, a build stamp.
   List it in \`.fingerprintignore\` at the project root (same syntax as
   .gitignore) and commit it:
 
@@ -1875,8 +1875,8 @@ WHAT .FINGERPRINTIGNORE IS FOR
   one here only when no build Stim caches reads it, such as a fastlane .p8 App
   Store Connect key, or an upload keystore when only Debug builds go through
   Stim. A listed file no longer changes the key, so a cached app would keep an
-  old signature, and a listed gitignored file is no longer sent to build
-  machines. A file app config reads stays an input either way.
+  old signature. Build machines still receive ignored files needed for
+  config evaluation, autolinking or bundling.
 
   \`stim doctor\` recomputes the current fingerprint and reports inputs it
   cannot safely evaluate or offload. Its determinism and worktree parity checks
@@ -1970,6 +1970,20 @@ WHAT THE KEY COUNTS
   @expo/fingerprint does (ExpoConfigExtraSection for a build time in extra).
   Other fingerprint.config.js options do not apply; stim doctor reports them.
 
+  DOTENV FILES. A URL only JavaScript uses in .env.local can differ between
+  worktrees. Stim hashes the resolved Expo app config, including extra,
+  and the files and environment values config, plugins or autolinking read.
+  A plugin that reads MAPS_KEY before registering a mod counts the value
+  Expo loaded, even if only the mod uses it.
+  In Expo and plain React Native apps, if an app or linked package build
+  script mentions a dotenv file (as react-native-config does), Stim counts
+  root .env and .env.* files except templates, .env.keys, .env.vault and
+  .env.sentry-build-plugin. An explicit ENVFILE always selects its file.
+  For a Gradle or Xcode script that constructs the name
+  or delegates the read, list the file in cache.fingerprintInputs or
+  extraSources. .fingerprintignore excludes a file and the dotenv values
+  it supplies. The resolved config still counts.
+
   CALLBACK-ONLY INPUTS. Expo's getConfig does not run the callbacks a config
   plugin registers on mods (withDangerousMod, withXcodeProject and the like),
   so an environment variable or file read only inside such a callback is not
@@ -1979,7 +1993,6 @@ WHAT THE KEY COUNTS
       { type: 'file', filePath: 'certs/push.pem' },
       { type: 'contents', id: 'push-env', contents: process.env.PUSH_ENV ?? '' },
     ] };
-  Values read in the plugin function itself, outside a callback, are traced.
 
   AN EDIT INSIDE node_modules/ IS NOT SEEN. Editing a dependency's native
   file in place leaves the key unchanged, so the next run installs the cached

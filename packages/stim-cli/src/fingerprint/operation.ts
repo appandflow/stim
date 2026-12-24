@@ -111,17 +111,22 @@ export function fingerprintOffloadInputs(
   }
   const project = realpathSync.native(root);
   const roots = { project, install: installRoot(project) };
-  const files = fingerprintSyncFiles(project, key.inputs);
+  const files = fingerprintSyncFiles(project, key.inputs, key.syncFiles);
   if (isUncertain(files)) return files;
   const runtime = fingerprintRuntime(project, env);
   if (isUncertain(runtime)) return runtime;
-  const values = fingerprintJobEnv(key.inputs, env, (path) => {
-    try {
-      return pathForm(realpathSync.native(path), roots);
-    } catch {
-      return pathForm(resolve(path), roots);
-    }
-  });
+  const values = fingerprintJobEnv(
+    key.inputs,
+    env,
+    (path) => {
+      try {
+        return pathForm(realpathSync.native(path), roots);
+      } catch {
+        return pathForm(resolve(path), roots);
+      }
+    },
+    key.probes,
+  );
   if (!values) return { uncertain: 'the fingerprint environment contains a private or nonportable input' };
   const podspecs = offloadPodspecs(roots, target, key.inputs);
   return {

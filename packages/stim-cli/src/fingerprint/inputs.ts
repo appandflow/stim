@@ -103,6 +103,10 @@ function readText(path: string): string | null {
   }
 }
 
+export function projectIgnore(project: string): ReturnType<typeof compileIgnore> {
+  return compileIgnore(readText(join(project, '.fingerprintignore')) ?? '');
+}
+
 /** The nearest directory at or above `root` holding a lockfile, not past a git work tree top; else `root`. */
 export function installRoot(root: string): string {
   for (let dir = root; ; dir = dirname(dir)) {
@@ -420,7 +424,7 @@ export function staticInputs(context: StaticContext, target: StaticTarget): Stat
         moduleRoots.push(resolve(project, path));
   }
   const codegen = field(field(manifest, 'codegenConfig'), 'jsSrcsDir');
-  const ignore = compileIgnore(readText(join(project, '.fingerprintignore')) ?? '');
+  const ignore = projectIgnore(project);
   const trees = [
     ...(native === 'tracked' ? nativeTrees(project, nativeDir, target) : []),
     ...[project, roots.install].flatMap((dir) => PATCH_DIRS.map((name) => join(dir, name))),

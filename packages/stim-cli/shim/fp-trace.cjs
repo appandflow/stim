@@ -5,6 +5,7 @@
 // files of code that enumerated process.env, and the calls that make a result unrepeatable.
 
 const fs = require('node:fs');
+const { parseEnv } = require('node:util');
 const Module = require('node:module');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -16,6 +17,10 @@ if (control.original === undefined) delete process.env.STIM_FP_CONTROL;
 else process.env.STIM_FP_CONTROL = control.original;
 globalThis[Symbol.for('stim.fingerprint.outputs')] = outputs;
 const env = new Set();
+const probes = new Set();
+const suppliers = new Map();
+const loaded = new Map();
+const expoEnv = (caller) => caller && /[/\\]@expo[/\\]env[/\\]/.test(caller.file);
 const enumerationSites = new Set();
 const enumerators = new Set();
 const reads = new Map();
@@ -40,10 +45,17 @@ function toPath(target) {
 
 // A recursive listing is hashed as it is read: a later change deep in the tree leaves the root's stat as it was, so
 // the parent could not tell its own listing from the one the evaluation saw. A single directory is listed by the parent.
-function record(kind, target) {
+function record(kind, target, contents) {
   const file = active && kind ? toPath(target) : null;
-  if (!file || file === outputs.trace || file === outputs.result || reads.has(`${kind}\0${file}`)) return;
-  const entry = { path: file, kind };
+  if (!file || file === outputs.trace || file === outputs.result) return;
+  const key = `${kind}\0${file}`;
+  const previous = reads.get(key);
+  const dotenv = /^\.env(?:\.|$)/.test(path.basename(file)) && expoEnv(callerSite());
+  // @expo/env reads files in ascending priority before expanding and assigning values.
+  if (dotenv && typeof contents === 'string' && typeof parseEnv === 'function')
+    for (const name of Object.keys(parseEnv(contents))) suppliers.set(name.trim(), file);
+  if (previous && !previous.dotenv) return;
+  const entry = dotenv ? { path: file, kind, dotenv: true } : { path: file, kind };
   if (kind === 'tree')
     try {
       entry.hash = sha256(
@@ -55,7 +67,7 @@ function record(kind, target) {
         ),
       );
     } catch {}
-  reads.set(`${kind}\0${file}`, entry);
+  reads.set(key, entry);
 }
 
 const missing = (error) => error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
@@ -73,7 +85,7 @@ function sync(name, kind, absentWhen) {
       if (missing(error)) record('absent', target);
       throw error;
     }
-    record(absentWhen?.(result) ? 'absent' : kindOf(kind, rest), target);
+    record(absentWhen?.(result) ? 'absent' : kindOf(kind, rest), target, name === 'readFileSync' ? result : undefined);
     return result;
   };
   if (original.native) wrapped.native = original.native;
@@ -162,7 +174,18 @@ function callerSite() {
 const realEnv = process.env;
 outputs.env = realEnv;
 const read = (key) => {
-  if (active && typeof key === 'string' && !env.has(key) && !enumerationSites.has(callerSite()?.site)) env.add(key);
+  if (!active || typeof key !== 'string') return;
+  const value = loaded.get(key);
+  if (env.has(key) && (!value || value.read)) return;
+  const caller = callerSite();
+  if (enumerationSites.has(caller?.site)) return;
+  // @expo/env checks every parsed name for a shell override before loading the file.
+  if (expoEnv(caller) && !['NODE_ENV', '__EXPO_CONFIG_MODE', '__EXPO_ENV_LOADED', 'EXPO_NO_DOTENV'].includes(key))
+    probes.add(key);
+  else {
+    env.add(key);
+    if (value) value.read = true;
+  }
 };
 const traced = new Proxy(realEnv, {
   get(target, key) {
@@ -178,6 +201,13 @@ const traced = new Proxy(realEnv, {
     return Reflect.getOwnPropertyDescriptor(target, key);
   },
   set(target, key, value) {
+    if (key !== '__EXPO_ENV_LOADED' && expoEnv(callerSite()))
+      loaded.set(key, {
+        name: key,
+        path: suppliers.get(key) ?? null,
+        hash: sha256(JSON.stringify(String(value))),
+        read: false,
+      });
     return Reflect.set(target, key, value);
   },
   ownKeys(target) {
@@ -294,6 +324,8 @@ process.on('exit', () => {
   active = false;
   const trace = JSON.stringify({
     env: [...env],
+    probes: [...probes],
+    loaded: [...loaded.values()].filter((value) => value.read || enumerators.size),
     enumerators: [...enumerators],
     reads: [...reads.values()],
     modules: [...modules].map(([file, hash]) => ({ path: file, hash })),

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -32,7 +32,7 @@ import {
   privateReplayEnv,
   workspaceEnv,
   scriptEnvNames,
-  templateScripts,
+  templateEnvNames,
 } from './env.ts';
 import { gitLocation, nodePinScope, trackedPaths } from './git-index.ts';
 import {
@@ -50,7 +50,15 @@ import {
   type ReadKind,
 } from './index-store.ts';
 import { lockfileClassifier, type Classifier } from './provenance.ts';
-import { installRoot, nativeDirectory, nativeMode, staticInputs, targetLayout, type StaticTarget } from './inputs.ts';
+import {
+  installRoot,
+  nativeDirectory,
+  nativeMode,
+  projectIgnore,
+  staticInputs,
+  targetLayout,
+  type StaticTarget,
+} from './inputs.ts';
 import {
   byCodeUnit,
   canonicalJson,
@@ -65,7 +73,7 @@ import {
   type Platform,
   type Uncertain,
 } from './key.ts';
-import { nativeSubset, pathForm, walk, within, type Roots } from './walk.ts';
+import { ignoredInput, nativeSubset, pathForm, walk, within, type Roots } from './walk.ts';
 import { appliedSourceSkips, skipConfig, skipsRuntimeVersion } from './source-skips.ts';
 import { replayFiles } from './replay.ts';
 import type { NeutralPodspec } from './podfile-lock.ts';
@@ -97,6 +105,8 @@ export interface Fingerprint {
   platform: Platform;
   native: NativeMode;
   inputs: Input[];
+  syncFiles?: string[];
+  probes?: string[];
   nativePackages: string[];
   configModules: string[];
   config: Record<string, unknown> | null;
@@ -113,10 +123,12 @@ export interface Fingerprint {
   fingerprintConfigKeys: string[];
 }
 interface Trace {
+  probes: string[];
+  loaded: { name: string; path: string | null; hash: string; read: boolean }[];
   env: string[];
   enumerators: string[];
   /** `resolve` is a directory module resolution searched; `tree` a recursive listing, the only listing hashed. */
-  reads: { path: string; kind: ReadKind | 'resolve'; hash?: string }[];
+  reads: { path: string; kind: ReadKind | 'resolve'; hash?: string; dotenv?: boolean }[];
   modules: { path: string; hash: string }[];
   opaque: string[];
 }
@@ -169,7 +181,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const isTrace = (value: unknown): value is Trace =>
-  isRecord(value) && ['env', 'enumerators', 'reads', 'modules', 'opaque'].every((key) => Array.isArray(value[key]));
+  isRecord(value) &&
+  ['env', 'probes', 'loaded', 'enumerators', 'reads', 'modules', 'opaque'].every((key) => Array.isArray(value[key]));
 const failed = (part: PartName, why: string): EvalUncertain => ({
   uncertain: `${LABELS[part][0]} ${why}`,
   evaluator: part,
@@ -356,6 +369,19 @@ function fileRow(path: string, roots: Roots, session?: IndexSession | null): Inp
 const envCandidates = (root: string, mode: string) =>
   [`.env.${mode}.local`, '.env.local', `.env.${mode}`, '.env'].map((name) => join(root, name));
 
+function nativeConfigFiles(root: string, envFile: string | undefined): string[] {
+  const files = readdirSync(root)
+    .filter(
+      (name) =>
+        /^\.env(?:\.|$)/.test(name) &&
+        !/^\.env\.(?:sentry-build-plugin|keys|vault)$/.test(name) &&
+        !/\.(example|sample|template)$/i.test(name),
+    )
+    .map((name) => join(root, name));
+  if (envFile) files.push(resolve(root, envFile));
+  return files.filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
+}
+
 /**
  * What one part read, as rows: files and modules inside the app, probes of the config parts, and the packages it
  * loaded code from. Env rows are left to the caller, which values them from the env the part ran under.
@@ -397,8 +423,8 @@ function traceRows(
   }
   const compiled = new Set(trace.modules.map((module) => module.path));
   const configPart = name === 'config' || name === 'configEmbedded';
-  for (const { path, kind, hash } of trace.reads) {
-    if (ours(path)) continue;
+  for (const { path, kind, hash, dotenv } of trace.reads) {
+    if (ours(path) || dotenv) continue;
     const dir = owner(path);
     if (packageRoot(path) && (!dir || !content(dir))) continue;
     if (kind === 'resolve') continue;
@@ -426,12 +452,18 @@ function traceRows(
       return { uncertain: `${path} was read as a module this Node cannot capture; use Node 22.15 or later` };
     rows.push(dir && content(dir) ? contentRow(path, dir) : fileRow(path, roots));
   }
+  const enumerated = trace.enumerators.some(inApp);
   return {
     rows,
     packages: [...packages],
     modules,
     opaque: trace.opaque.map((call) => `${name}: ${call}`),
-    enumerated: trace.enumerators.some(inApp),
+    probes: trace.probes,
+    dotenv: trace.reads.filter((read) => read.dotenv).map((read) => pathForm(read.path, roots)),
+    effective: trace.loaded
+      .filter((value) => value.read || enumerated)
+      .map(({ name: key, path, hash }) => ({ name: key, path: path && pathForm(path, roots), hash })),
+    enumerated,
     portable,
   };
 }
@@ -549,7 +581,7 @@ function autolinkingHash(name: PartName, output: unknown, wrapped: boolean, root
 }
 
 const scriptNames = async (paths: string[]) =>
-  (await Promise.all(paths.map((path) => readFile(path, 'utf8')))).flatMap(scriptEnvNames);
+  (await Promise.all(paths.map(async (path) => scriptEnvNames(await readFile(path, 'utf8'), basename(path))))).flat();
 
 /**
  * The env names the native build scripts read: the tracked native directory's or the prebuild template's, React
@@ -594,7 +626,7 @@ function buildEnvNames(
     const entry = session?.pkg(expo);
     const template =
       (entry?.provenance?.mode === 'identity' ? entry.template : undefined) ??
-      templateScripts(join(expo, 'template.tgz')).flatMap(scriptEnvNames);
+      templateEnvNames(join(expo, 'template.tgz'));
     if (entry) entry.template = template;
     names.push(...template);
   }
@@ -844,7 +876,7 @@ async function evaluate(
         session.reals,
         content,
       );
-      const names = [...new Set([...done.trace.env, ...STARTUP_ENV])];
+      const names = [...new Set([...done.trace.env, ...done.trace.probes, ...STARTUP_ENV])];
       if (done.trace.enumerators.length > 0) names.push('*');
       if (reads) {
         const recorded: PartRecord = {
@@ -982,20 +1014,23 @@ async function evaluate(
   const { skips, config: keyed } = applied;
   const configModules: string[] = [];
   const opaque: string[] = [];
+  const syncFiles = new Set<string>();
+  const ignore = projectIgnore(root);
   const collect = (part: Part, prefix: string, pin: boolean) => {
     rows.push(...envRows(prefix, part.envNames, part.env, pin, form), ...part.derived.rows);
+    for (const { name, path, hash } of part.derived.effective ?? [])
+      if (!path || !ignoredInput(ignore, path)) rows.push({ name: `dotenv@${part.name}:${name}`, kind: 'env', hash });
     if (part.derived.enumerated) rows.push({ ...enumerationRow(part.env, form, pin), name: `${prefix}*` });
     part.derived.packages.forEach((dir) => packages.add(dir));
     if (part.name === 'config' || part.name === 'configEmbedded') configModules.push(...part.derived.modules);
+    part.derived.dotenv?.forEach((name) => syncFiles.add(name));
     opaque.push(...part.derived.opaque);
   };
   for (const part of evaluated) collect(part, 'env:', true);
   if (config) {
     const mode = String(output.mode);
-    rows.push(
-      configRow('config', keyed, roots),
-      ...envCandidates(root, mode).map((path) => fileRow(path, roots, session)),
-    );
+    const candidates = [...envCandidates(root, mode), ...envCandidates(root, opts.embedMode)];
+    rows.push(configRow('config', keyed, roots));
     if (nativePackages.has('expo-updates')) rows.push(runtimeVersionRow(output, platform, skips));
     if (nativePackages.has('expo-constants')) {
       const embeddedName: PartName = 'configEmbedded';
@@ -1011,14 +1046,16 @@ async function evaluate(
         byMode &&
         opts.embedMode === mode &&
         !config.derived.enumerated &&
-        config.envNames.every((name) => isDenied(name) || env[name] === embedded[name]);
+        [...config.envNames, ...(config.derived.probes ?? [])].every(
+          (name) => isDenied(name) || env[name] === embedded[name],
+        );
       const part = reuse
         ? { ...config, name: embeddedName, env: embedded }
         : await (early?.constants === constants ? early.part : embed(constants));
       if (isUncertain(part)) return part;
       const privateNames = Object.keys(embedded).filter(privateReplayEnv);
       if (
-        privateNames.some((name) => part.envNames.includes(name)) ||
+        privateNames.some((name) => part.envNames.includes(name) || part.derived.probes?.includes(name)) ||
         (privateNames.length > 0 && part.derived.enumerated)
       )
         return {
@@ -1032,16 +1069,10 @@ async function evaluate(
         evaluated.push(part);
         collect(part, 'env@embed:', false);
       }
-      const envFiles = byMode
-        ? envCandidates(root, opts.embedMode)
-        : embedded.NODE_ENV
-          ? envCandidates(root, embedded.NODE_ENV)
-          : ['.env.local', '.env'].map((name) => join(root, name));
-      rows.push(...envFiles.map((path) => fileRow(path, roots, session)));
       rows.push(configRow('config@embed', skipConfig(record(part.output).config, skips), roots));
     }
+    candidates.forEach((path) => syncFiles.add(pathForm(path, roots)));
   }
-
   scan([...packages, ...contentPackages]);
   await settle();
   let buildEnv = buildEnvRows(buildNames, opts.env, platform, form);
@@ -1052,6 +1083,8 @@ async function evaluate(
     buildEnv = buildEnvRows(buildNames, opts.env, platform, form);
     owned = buildEnv.paths.map(installedPackage);
   }
+  if (buildNames.includes('ENVFILE'))
+    rows.push(...nativeConfigFiles(root, opts.env.ENVFILE).map((path) => fileRow(path, roots, session)));
   const { _internal: _, ...configValues } = record(output.config);
   const configFiles = strings(configValues).flatMap((value) => {
     if (!value || value.length >= 1024 || /[\0\n]/.test(value)) return [];
@@ -1099,6 +1132,9 @@ async function evaluate(
   const configText = keyedConfig(output.config, roots);
   return {
     rows,
+    ignore,
+    syncFiles,
+    probes: evaluated.flatMap((part) => part.derived.probes ?? []),
     config: output.config ? record(output.config) : null,
     sourceSkips: skips,
     fingerprintConfig: output.fingerprintConfig,
@@ -1241,9 +1277,18 @@ async function fingerprintOwned(
     target,
   );
   if (isUncertain(statics)) return statics;
+  const { ignore, syncFiles } = evaluated;
+  const keyed = evaluated.rows.filter((row) => {
+    if (row.kind !== 'file') return true;
+    const name = row.name.replace(/^(?:exists|dir|tree|virtual):/, '');
+    const path = name.replace(/^npm:/, 'node_modules/');
+    if (!ignoredInput(ignore, path)) return true;
+    if (row.name === name) syncFiles.add(name);
+    return false;
+  });
   let inputs: Input[];
   try {
-    inputs = mergeInputs([...statics.inputs, ...evaluated.rows]);
+    inputs = mergeInputs([...statics.inputs, ...keyed]);
   } catch (error) {
     return { uncertain: error instanceof Error ? error.message : String(error) };
   }
@@ -1269,6 +1314,8 @@ async function fingerprintOwned(
     platform: target.platform,
     native: statics.native,
     inputs,
+    syncFiles: [...syncFiles],
+    probes: evaluated.probes,
     nativePackages: evaluated.nativePackages,
     configModules: evaluated.configModules,
     config: evaluated.config,

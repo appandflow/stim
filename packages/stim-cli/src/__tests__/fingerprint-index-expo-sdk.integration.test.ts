@@ -5,7 +5,8 @@ import { describe, expect, test, vi } from 'vitest';
 import { fingerprintPendingVerifyDir } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { fingerprint } from '../fingerprint/evaluate.ts';
-import { fingerprintForBuild } from '../fingerprint/operation.ts';
+import { jobEnv, materializeFingerprintEnv } from '../fingerprint/env.ts';
+import { fingerprintForBuild, fingerprintOffloadInputs } from '../fingerprint/operation.ts';
 import * as daemonClient from '../daemon/client.ts';
 import { testContext } from './_context.ts';
 import { isUncertain } from '../fingerprint/key.ts';
@@ -188,6 +189,132 @@ describe.skipIf(process.platform === 'win32' || !existsSync(MOBILE_MODULES))(
       ran();
       await key(root);
       expect(ran()).toEqual(['config', 'embed']);
+    });
+
+    test.each(['development', 'production'] as const)('a runtime URL leaves the %s key alone', SLOW, async (mode) => {
+      const root = expoApp('app', {
+        '.env.local': 'EXPO_PUBLIC_API_URL=https://worktree-a.example.com\n',
+      });
+      const compute = (extra = {}) => key(root, 'use', extra, mode);
+      const first = await compute();
+      write(join(root, '.env.local'), 'EXPO_PUBLIC_API_URL=https://worktree-b.example.com\n');
+      expect((await compute()).hash).toBe(first.hash);
+      const override = await compute({ EXPO_PUBLIC_API_URL: 'https://shell.example.com' });
+      expect(override.hash).toBe(first.hash);
+    });
+
+    const mapsPlugin = {
+      'app.config.js': "module.exports = ({ config }) => ({ ...config, plugins: ['./maps.js'] });",
+      'maps.js': `const { withInfoPlist } = require('expo/config-plugins');
+        module.exports = config => {
+          const key = process.env.MAPS_KEY;
+          return withInfoPlist(config, mod => { mod.modResults.MapsKey = key; return mod; });
+        };`,
+      '.env': 'MAPS_KEY=default\n',
+      '.env.local': 'MAPS_KEY=first\n',
+    };
+
+    test('a plugin reading a dotenv value for a native mod changes the key', SLOW, async () => {
+      const root = expoApp('app', mapsPlugin);
+      await settled();
+      const first = await key(root);
+      expect((await key(root)).hash).toBe(first.hash);
+      write(join(root, '.env.local'), 'MAPS_KEY=second\n');
+      expect((await key(root)).hash).not.toBe(first.hash);
+    });
+
+    test('an ignored .env.local supplies the plugin value ahead of .env', SLOW, async () => {
+      const root = expoApp('app', { ...mapsPlugin, '.fingerprintignore': '.env.local\n' });
+      const first = await key(root);
+      write(join(root, '.env.local'), 'MAPS_KEY=second\n');
+      expect((await key(root)).hash).toBe(first.hash);
+    });
+
+    test('worker replay expands dotenv with client shell values and absences without keying probes', SLOW, async () => {
+      const root = expoApp('app', {
+        ...mapsPlugin,
+        '.env.local': 'OVERRIDE=default\nMAPS_KEY=${PART}-${WORKER_ONLY}-${OVERRIDE}\nUNUSED=${DEBUG}\n',
+      });
+      getExecutor().runFile('git', ['init', '--quiet', root], { timeoutMs: 20_000 });
+      const client = env({ PART: 'client-part', OVERRIDE: 'shell-override', DEBUG: 'diagnostic' });
+      const first = await key(root, 'use', client);
+      const job = fingerprintOffloadInputs(root, { platform: 'ios' }, first, client);
+      if (isUncertain(job)) throw new Error(job.uncertain);
+      expect(job.env.set).toMatchObject({ PART: client.PART, OVERRIDE: client.OVERRIDE });
+      expect(job.env.set).not.toHaveProperty('DEBUG');
+      expect(job.env.absent).toContain('WORKER_ONLY');
+      expect(first.inputs.filter(({ name }) => /:(PART|WORKER_ONLY|OVERRIDE)$/.test(name))).toEqual([]);
+      expect(JSON.stringify(first)).not.toContain('client-part');
+      const values = materializeFingerprintEnv(job.env, () => null);
+      if (!values) throw new Error('worker could not materialize the environment');
+      const worker = jobEnv(env({ WORKER_ONLY: 'worker-part' }), values);
+      expect((await key(root, 'skip', worker)).hash).toBe(first.hash);
+    });
+
+    test('a dotenv assignment with no known supplier still contributes a value row', SLOW, async () => {
+      const root = expoApp('app', {
+        'app.config.js':
+          "require('./@expo/env/legacy'); void process.env.LEGACY_KEY; module.exports = ({ config }) => config;",
+        '@expo/env/legacy.js': "process.env.LEGACY_KEY ??= 'from-legacy-parser';",
+      });
+      expect((await key(root)).inputs.map((row) => row.name)).toContain('dotenv@config:LEGACY_KEY');
+    });
+
+    test('linked react-native-config keys dotenv unless the project excludes it', SLOW, async () => {
+      const root = expoApp('app', {
+        '.env': 'API=a\n',
+        'modules/config/package.json': '{"name":"react-native-config","version":"1.0.0"}',
+        'modules/config/expo-module.config.json': '{"platforms":["apple"],"apple":{"modules":["Config"]}}',
+        'modules/config/ios/ReadDotEnv.rb': "File.read(ENV['ENVFILE'] || '.env')",
+        'modules/config/ios/Config.podspec': "Pod::Spec.new do |s|\n  s.name = 'Config'\nend\n",
+      });
+      const first = await key(root);
+      expect(first.nativePackages).toContain('react-native-config');
+      write(join(root, '.env'), 'API=b\n');
+      expect((await key(root)).hash).not.toBe(first.hash);
+      write(join(root, '.fingerprintignore'), '.env\n');
+      expect((await key(root)).inputs.map((row) => row.name)).not.toContain('.env');
+    });
+
+    test('an explicit input includes the dotenv file even without a config read', SLOW, async () => {
+      const root = expoApp('app', { '.env': 'NATIVE_FLAG=a\n' });
+      const result = await fingerprint(
+        root,
+        { platform: 'ios', fingerprintInputs: ['.env'] },
+        { env: env(), embedMode: 'development' },
+      );
+      if (isUncertain(result)) throw new Error(result.uncertain);
+      expect(result.inputs.map((row) => row.name)).toContain('.env');
+    });
+
+    test('the index re-evaluates ignored dotenv edits that change the resolved config', SLOW, async () => {
+      const root = expoApp('app', { '.fingerprintignore': '.env.local\n', '.env.local': 'APP_FLAG=a\n' });
+      await settled();
+      const first = await key(root);
+      expect((await key(root)).from).toBe('index');
+      write(join(root, '.env.local'), 'APP_FLAG=b\n');
+      const second = await key(root);
+      expect(second.hash).not.toBe(first.hash);
+      expect(second.hash).toBe((await key(root, 'skip')).hash);
+      expect((await key(root, 'use', { APP_FLAG: 'override' })).hash).not.toBe(second.hash);
+    });
+
+    test('a direct read of an ignored file syncs its contents without keying them', SLOW, async () => {
+      const root = expoApp('app', {
+        '.gitignore': '.env*\nnode_modules/\n',
+        '.env': 'UNUSED=a\n',
+        '.env.local': 'APP_FLAG=a\n',
+        'local.js': "require('fs').readFileSync('.env.local');\n",
+        'app.config.js': "require('./local'); module.exports = ({ config }) => config;\n",
+      });
+      getExecutor().runFile('git', ['init', '--quiet', root], { timeoutMs: 20_000 });
+      expect((await key(root)).inputs.map((row) => row.name)).toContain('.env.local');
+      write(join(root, '.fingerprintignore'), '.env.local\nlocal.js\n');
+      const first = await key(root);
+      expect(first.inputs.map((row) => row.name)).not.toContain('.env.local');
+      expect(first.inputs.map((row) => row.name)).not.toContain('local.js');
+      const job = fingerprintOffloadInputs(root, { platform: 'ios' }, first, env());
+      expect(job).toMatchObject({ ignored: expect.arrayContaining([join(root, '.env.local'), join(root, '.env')]) });
     });
 
     test('a .env.local created after a hit moves the key as a full computation does', SLOW, async () => {
