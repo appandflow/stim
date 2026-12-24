@@ -76,6 +76,11 @@ lockfile mismatch, run your install command.
 
 - To leave files out, list patterns in the source checkout's
   `.worktreeexclude` or set `worktree.exclude`.
+- In a Cargo workspace whose main checkout holds no debug build,
+  `stim worktree add` also clones `target/debug` from the linked worktree that
+  built last, when it is on the same volume and not building. Registry and git
+  dependencies stay built, and Cargo compiles the workspace's own crates again.
+  To turn this off, exclude `target`.
 - `stim worktree warm --refresh` and `stim worktree add --refresh` first
   fast-forward the source checkout to its upstream and install what changed.
   They refuse a dirty or diverged source checkout, and `add` then creates no

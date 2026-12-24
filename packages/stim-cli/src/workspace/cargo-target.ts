@@ -26,7 +26,7 @@ const PROFILE_PARTS = [FINGERPRINT, 'deps', 'build', 'incremental'];
 /** The files Cargo itself writes in a target triple directory; any other entry there belongs to something else. */
 const CARGO_TRIPLE_FILES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.cargo-lock']);
 /** Cargo 1.97 locks the build and artifact directories separately and takes .cargo-lock for older Cargo. */
-const PROFILE_LOCKS = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
+export const PROFILE_LOCKS: readonly string[] = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
 const CACHEDIR_TAG = 'CACHEDIR.TAG';
 
 /** What the project types' declared outputs (`projectOutputs`) tell the trims and the remover, read once per pass. */
@@ -296,6 +296,27 @@ function newestMtime(profile: string): number | null {
     }
   }
   return newest;
+}
+
+/**
+ * When Cargo last built a unit in `profile` of `target`, in ms, or null when it holds none or no Cargo lock file. A unit
+ * is an entry of `.fingerprint/`, or since Cargo 1.100 a `build/<package>/<hash>/` with a `fingerprint/`.
+ */
+export function cargoProfileBuiltAt(target: string, profile: string): number | null {
+  const dir = join(target, profile);
+  if (!lstatSync(join(dir, '.cargo-lock'), { throwIfNoEntry: false })?.isFile()) return null;
+  const below = (path: string) => (subdirectories(path) ?? []).map(({ name }) => join(path, name));
+  const units = [
+    ...below(join(dir, FINGERPRINT)),
+    ...below(join(dir, 'build'))
+      .flatMap(below)
+      .map((unit) => join(unit, 'fingerprint')),
+  ];
+  const built = units.flatMap((unit) => {
+    const at = lstatSync(join(unit, 'invoked.timestamp'), { throwIfNoEntry: false })?.mtimeMs;
+    return at === undefined ? [] : [at];
+  });
+  return built.length ? built.reduce((newest, at) => Math.max(newest, at)) : null;
 }
 
 /** Why the use records in `target` cannot be read: a project plugin's records, which only its module reads; null when it holds none. */

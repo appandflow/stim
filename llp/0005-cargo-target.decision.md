@@ -221,6 +221,55 @@ shows only in the target's own times; two levels of times are what a check that
 must not walk a large `target/` can read, and on this Mac most Exact app targets
 hold no Cargo profile at all.
 
+## A new worktree takes a sibling's debug build
+
+`stim worktree add` clones the ignored files of the source checkout. When that
+leaves the new worktree with no `target/debug`, or one that holds only Cargo's
+empty lock files, and a `Cargo.toml` stands at its root, it clones `target/debug`
+from the linked worktree of the same repository where Cargo last built a unit.
+The source checkout stays the source of everything else.
+
+**Never reuse a unit built from files inside the checkout.** Before the clone
+takes its place, Stim removes every unit of a package that has no `source` in the
+`Cargo.lock` of either worktree: the workspace members and path dependencies,
+with their fingerprints and build-script output. Cargo compiles those again.
+Registry and git dependencies stay fresh.
+
+Reason: Cargo compares modification times, not content. The new worktree's files
+come from the source checkout or from Git, not from the sibling. With Cargo 1.97,
+a sibling changed a crate and built; a new worktree with the source checkout's
+older copy of that file and the sibling's `target/` got a fresh build that ran
+the sibling's code. Cargo also does not check the checkout path that
+`env!("CARGO_MANIFEST_DIR")` or a build script puts in its output. A crate
+vendored in the checkout needs no removal: Cargo's fingerprint holds its absolute
+path.
+
+- Only `.fingerprint/`, `build/` and `deps/` of `debug` are cloned, with
+  `CACHEDIR.TAG` and `.rustc_info.json` where Git ignores them. Incremental,
+  release and cross-compile output stays behind.
+- The clone runs while Stim holds the sibling's Cargo locks, taken as a trim
+  takes them. A sibling whose lock a build holds is skipped, and the next most
+  recent one is tried.
+- The last build is the newest `invoked.timestamp`, which Cargo writes for each
+  unit. A clone gives directories a new time.
+- A sibling on another device, of another repository, without a readable
+  `Cargo.lock`, or with a link in place of `target`, `target/debug` or a cloned
+  part is not considered. Nothing is copied where a clone fails.
+- The parts move into the new worktree's `target/debug` after a second check, so
+  Stim never removes a lock file there. When a build started meanwhile, the clone
+  goes.
+- An exclude, or a project type's `notCopied`, that keeps `target/` out of a
+  worktree keeps a sibling's out too.
+- With no sibling that qualifies, the cost is a few file reads. No failure here
+  fails the command: the output says why.
+
+Known limits: a registry crate that compiles in `env!("OUT_DIR")` holds the
+sibling's path. A crate replaced through the `paths` key of Cargo's configuration
+keeps its registry `source` in `Cargo.lock`, so it is not removed.
+
+Chosen by the coordinator under #7613, not by the maintainer: the rule above,
+taking the most recent build with no comparison of commits, and only `debug`.
+
 ## The size cap
 
 `maintenance.cargoTargetMaxGb` (default 25 GB) caps every recognised `target/`.

@@ -126,6 +126,7 @@ import { podsAreStale, readPodState } from '../engine/deps.ts';
 import { hiddenEditHold } from '../workspace/hidden-edits.ts';
 import { gitAsync, powershellQuoted, shellQuoted } from '../workspace/git.ts';
 import { childEnvironment } from '../workspace/git-read.ts';
+import { cloneSiblingTarget } from '../workspace/sibling-target.ts';
 import {
   cloneCheckout,
   cloneSource,
@@ -735,6 +736,18 @@ export async function warmWorktreeTarget(opts: {
 
 const CLEANUP_TIMEOUT_MS = 30_000;
 
+/** The entries of `ignored` that no exclude of the source checkout `root` leaves out of a warm. */
+async function carryableEntries(root: string, ignored: readonly string[], reads: AsyncReadOptions): Promise<string[]> {
+  const common = await gitCommonDirAsync(root, reads);
+  let settings: WorktreeSettings = {};
+  try {
+    if (common) settings = resolveSettings({ gitCommonDir: common, repoRoot: root });
+  } catch {}
+  const excluded = readWorktreeExclude(root);
+  const patterns = excluded?.length ? excluded : settings.worktree?.exclude || [];
+  return listCarryableIgnoredEntries(root, patterns, reads, ignored);
+}
+
 /**
  * The ignored directories of the source checkout `root` that a warm leaves out or checks before carrying. A wrong
  * answer costs time only: the warm copies what is missing and the prune removes what it did not carry.
@@ -745,14 +758,7 @@ async function uncarriedDirectories(
   operation: StimContext,
 ): Promise<Set<string>> {
   const reads = { env: operation.env, signal: operation.signal, declareFor: operation };
-  const common = await gitCommonDirAsync(root, reads);
-  let settings: WorktreeSettings = {};
-  try {
-    if (common) settings = resolveSettings({ gitCommonDir: common, repoRoot: root });
-  } catch {}
-  const excluded = readWorktreeExclude(root);
-  const patterns = excluded?.length ? excluded : settings.worktree?.exclude || [];
-  const carried = new Set(await listCarryableIgnoredEntries(root, patterns, reads, ignored));
+  const carried = new Set(await carryableEntries(root, ignored, reads));
   const expoNative = (rel: string) =>
     ['ios', 'android'].includes(basename(rel)) && detectIsExpo(join(root, dirname(rel)));
   return new Set(
@@ -880,6 +886,16 @@ export async function addWorktreeTarget(opts: {
     );
     return { target, carried, warmed };
   };
+  const takeSiblingTarget = async (target: string) => {
+    const report = (line: string) => out(chalk.dim(phaseLine('carry', line)));
+    const carries = async (sibling: string) =>
+      [root, sibling, target].every((from) => declaredOutputWithheld(from, 'target') === null) &&
+      (await carryableEntries(root, ['target', 'target/debug'], reads)).length === 2;
+    await cloneSiblingTarget({ root, target, carries, report, operation }).catch((error: unknown) => {
+      if (endsOperation(error, operation)) throw error;
+      report(`left target/ empty: ${lastLine(error)}`);
+    });
+  };
   const settle = async (
     { target, carried, warmed }: Awaited<ReturnType<typeof carry>>,
     head: string | null,
@@ -892,6 +908,9 @@ export async function addWorktreeTarget(opts: {
         operation,
         operation.signal.aborted ? AbortSignal.timeout(CLEANUP_TIMEOUT_MS) : operation.signal,
       );
+    }
+    if (!('error' in warmed) && warmed.exitCode === 0 && !operation.signal.aborted) await takeSiblingTarget(target);
+    if (head !== null) {
       // @ref LLP 0029#the-result-equals-git-worktree-add-then-warm -- the hook's own ignored files outlive the prune
       if (!operation.signal.aborted) failed = await runPostCheckout(target, head, operation);
     }
