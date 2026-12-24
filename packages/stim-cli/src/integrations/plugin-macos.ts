@@ -10,7 +10,7 @@ import { getExecutor } from '../exec.ts';
 import { reidentifyBundle } from '../macos/stage.ts';
 import type { ProjectPluginMacosTarget } from '../project-plugin.ts';
 import { getConfigDir } from '../workspace/config.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { workspaceOutputDir } from '../workspace/paths.ts';
 import { settingValueAt } from '../workspace/settings.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
 
@@ -78,7 +78,7 @@ export function pluginMacosProject(
               `The plugin ${plugin.package} could not start ${executable}: it is not ${isAbsolute(executable) ? 'an executable file' : 'on PATH'}.`,
               install,
             );
-          const exportDir = join(workspaceDir(root), 'plugin-build', 'macos-debug');
+          const exportDir = join(workspaceOutputDir(root), 'plugin-build', 'macos-debug');
           await fs.rm(exportDir, { recursive: true, force: true });
           await fs.mkdir(exportDir, { recursive: true });
           const output = join(exportDir, `${plugin.id}.app`);

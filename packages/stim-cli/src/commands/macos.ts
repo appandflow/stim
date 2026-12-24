@@ -37,7 +37,7 @@ import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engin
 import { operationState } from '../engine/operation-state.ts';
 import { getExecutor } from '../exec.ts';
 import { cancellableSleep } from '../cancellation.ts';
-import { macosDir, macosLogFile, macosProcess, requiredMacosRecord } from '../macos/state.ts';
+import { macosBuildDir, macosDir, macosLogFile, macosProcess, requiredMacosRecord } from '../macos/state.ts';
 import { workspaceAppName } from '../macos/app-name.ts';
 import { assertLocalMacosCapacity, peekLocalMacosCapacity, withLocalMacosAdmission } from '../macos/admission.ts';
 import { buildMacosBundle } from '../macos/build.ts';
@@ -333,7 +333,7 @@ async function buildBundle(
   progress: BuildProgress = NO_BUILD_PROGRESS,
 ): Promise<BuildHandoff | null> {
   const started = Date.parse(record.build.startedAt);
-  const scratch = join(macosDir(root), 'build');
+  const scratch = macosBuildDir(root);
   await writeWorkspaceStateAsync(root, { macos: record });
   const writer = tapBuildLog(createNdjsonWriter(macosLogFile(root), { maxBytes: LOG_ROTATE_BYTES }), progress);
   try {

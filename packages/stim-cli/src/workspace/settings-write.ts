@@ -185,7 +185,9 @@ async function writeStoredWorkerRoot(
   if (root !== null && (typeof dir !== 'string' || root !== storedWorkerRoot(dir))) return;
   const value = typeof next === 'string' ? storedWorkerRoot(next) : undefined;
   if (await writeSetting(context, setting, 'machine', value, signal))
-    note(value ? `Note: server.workerRoot is now ${value}.` : 'Note: server.workerRoot is unset too.');
+    note(
+      value ? `Note: server.workerRoot is now ${value}, which starts empty.` : 'Note: server.workerRoot is unset too.',
+    );
 }
 
 /** Shares CLI set/unset validation and side effects; after commit, recording cleanup finishes despite cancellation. */
@@ -249,7 +251,7 @@ export async function mutateSetting(
         `Name an existing directory that answers and that this user can write, then run the command again. storage.dir is unchanged.`,
       );
     note(
-      'Note: new builds and dev servers use this directory. Nothing is moved: the caches and the build worker root start empty here, and `stim guide settings storage-dir` lists the old folders you can delete.',
+      'Note: new builds and dev servers use this directory. Nothing is moved: the caches and the build output of each workspace start empty here, and `stim guide settings storage-dir` lists the old folders you can delete.',
     );
   }
   const apply = async (): Promise<SettingWriteResult> => {

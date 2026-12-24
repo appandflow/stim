@@ -52,6 +52,7 @@ import { MODE_COMMAND, readWorkspaceLaunches, launchWithoutMetro } from '../stim
 import { getProject, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
+import { workspaceFolders } from '../workspace/stored-outputs.ts';
 import { existingBuildDirKindsAsync, regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   idleMinutesSetting,
@@ -114,9 +115,9 @@ function thresholdWhy(input: Pick<IdlePassInput, 'pressure' | 'disk'>, minutes: 
   return input.disk?.critical !== undefined ? `${CRITICAL_DISK_IDLE}: ${minutes}` : `${IDLE_SETTING} is ${minutes}`;
 }
 
-/** Whether the workspace's checkout or its Stim workspace folder lies on one of `volumes`. */
+/** Whether the workspace's checkout, its Stim workspace folder or its stored build output lies on one of `volumes`. */
 function onDiskVolumes(path: string, volumes: ReadonlySet<number>): boolean {
-  return onShortVolume([path, workspaceDir(path)], volumes);
+  return onShortVolume([path, ...workspaceFolders(path)], volumes);
 }
 
 /** Whether this Stim home owns the device: config records alone do not prove it in a scoped home. */
@@ -259,8 +260,8 @@ async function decide(
  * The regenerable outputs the idle stage deletes, and why each other one stays. `targets` names the Cargo `target/`
  * among `paths`, recognised by the same reads that listed it. `inUse: false` skips the in-use reads (the process table
  * for a Cargo `target/`, the running sharer of the Metro store), so it lists candidates a delete must check again.
- * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used.
- * `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
+ * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used,
+ * and `storedRoot` is `storedOutputsRoot()` in the same way. `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
  */
 export async function idleOutputs(
   path: string,
@@ -270,17 +271,19 @@ export async function idleOutputs(
     signal,
     inUse,
     metroCache,
+    storedRoot,
     keptByPath,
     recentMs,
   }: {
     signal?: AbortSignal;
     inUse?: false;
     metroCache?: string | null;
+    storedRoot?: string | null;
     keptByPath?: Map<string, string>;
     recentMs?: number;
   } = {},
 ): Promise<{ paths: string[]; targets: string[]; kept: string[] }> {
-  const paths = workspaceOutputPaths(workspaceDir(path));
+  const paths = workspaceOutputPaths(workspaceDir(path), storedRoot);
   const targets: string[] = [];
   const kept: string[] = [];
   const { dirs, cargo } = await existingBuildDirKindsAsync(path, inUse === false ? signal : undefined);

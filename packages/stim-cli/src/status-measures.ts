@@ -43,7 +43,7 @@ import {
 import { withDirLock } from './dir-lock.ts';
 import { ownedAvdDirectory } from './devices/android.ts';
 import { gitAsync } from './workspace/git.ts';
-import { workspaceDir } from './workspace/paths.ts';
+import { workspaceFolders } from './workspace/stored-outputs.ts';
 import { gitCommonDirOnDisk, linkedWorktreesOnDisk } from './workspace/worktree.ts';
 import { writeCacheFile } from './cache-file.ts';
 import { isDependencyTree, refreshMeasure, trustedMeasure } from './disk-usage.ts';
@@ -104,9 +104,8 @@ export function forgetStatusMeasures(worktree: string, workspaces: readonly stri
       diskUsageFailureFile(join(root, 'node_modules')),
       diskUsageCacheFile(join(root, 'ios', 'Pods')),
       diskUsageFailureFile(join(root, 'ios', 'Pods')),
-      diskUsageCacheFile(workspaceDir(root)),
-      diskUsageFailureFile(workspaceDir(root)),
     ]),
+    ...roots.flatMap(workspaceFolders).flatMap((dir) => [diskUsageCacheFile(dir), diskUsageFailureFile(dir)]),
   ];
   for (const file of files) {
     try {
@@ -143,15 +142,15 @@ function deviceFolders(state: EnvironmentState): DeviceFolder[] {
   return folders;
 }
 
-/** The folders an environment's disk use sums: its checkout, its node_modules folders and Stim's workspace folder. */
+/** The folders an environment's disk use sums: its checkout, its node_modules folders and Stim's folders for the workspace. */
 function environmentFolders(state: EnvironmentState): {
   worktree: string;
   nodeModules: string[];
-  build: string;
+  build: string[];
 } {
   const worktree = checkoutDir(state);
   const nodeModules = [...new Set([join(worktree, 'node_modules'), join(state.path, 'node_modules')])];
-  return { worktree, nodeModules, build: workspaceDir(state.path) };
+  return { worktree, nodeModules, build: workspaceFolders(state.path) };
 }
 
 /**
@@ -169,9 +168,9 @@ function environmentDisk(folders: ReturnType<typeof environmentFolders>, apps: s
   const worktree =
     counted && (!whole || Date.parse(counted.measuredAt) >= Date.parse(whole.measuredAt)) ? counted : whole;
   const modules = folders.nodeModules.map((path) => trustedMeasure(path));
-  const build = readDiskUsage(folders.build);
+  const build = folders.build.map((path) => readDiskUsage(path)).filter((entry) => entry !== null);
   const modulesPrivate = modules.map((entry) => entry?.privateBytes);
-  const measured = [worktree, ...modules, build].filter((entry): entry is DiskMeasure => entry !== null);
+  const measured = [worktree, ...modules, ...build].filter((entry): entry is DiskMeasure => entry !== null);
   if (!measured.length) return null;
   return {
     worktreeBytes: worktree?.bytes ?? null,
@@ -181,7 +180,7 @@ function environmentDisk(folders: ReturnType<typeof environmentFolders>, apps: s
     nodeModulesPrivateBytes: modulesPrivate.every((bytes) => bytes !== undefined)
       ? modulesPrivate.reduce((sum: number, bytes) => sum + (bytes ?? 0), 0)
       : null,
-    buildBytes: build?.bytes ?? null,
+    buildBytes: build.length ? build.reduce((sum, entry) => sum + entry.bytes, 0) : null,
     measuredAt: measured.map((entry) => entry.measuredAt).toSorted()[0]!,
   };
 }
@@ -322,7 +321,7 @@ export function applyStatusMeasures(states: EnvironmentState[], worktrees: Workt
 function nestedFolders(state: EnvironmentState, apps: string[]): string[] {
   const common = gitCommonDirOnDisk(state.path);
   return [
-    ...apps.map(workspaceDir),
+    ...apps.flatMap(workspaceFolders),
     ...dependencyTrees(canonicalPath(checkoutDir(state)), apps.map(canonicalPath)),
     ...(common ? linkedWorktreesOnDisk(common).map((entry) => entry.path) : []),
   ];
@@ -495,7 +494,7 @@ export function createStatusMeasurer({
       for (const path of [
         checkout,
         ...dependencyTrees(worktree, apps),
-        build,
+        ...build,
         ...deviceFolders(state).map((folder) => folder.path),
       ]) {
         const known = folders.get(path);

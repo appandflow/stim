@@ -505,6 +505,23 @@ test('an unresolved offloaded slot gets no removal command while its worker root
   });
 });
 
+test('an unresolved offloaded slot is not reported while the first storage check is still out', async () => {
+  const disk = join(tmpHome, 'disk');
+  const workerRoot = join(disk, 'stim-storage', 'build-worker');
+  writeFileSync(join(tmpHome, 'config.json'), JSON.stringify({ storage: { dir: disk }, server: { workerRoot } }));
+  plantClaim(buildSlotPath(0), 'exclusive', goneClaimOwner(), {
+    details: { index: 0, offloaded: true, client: 'dev-1', repo: 'app', job: 'job-1' },
+    child: { record: null },
+  });
+  vi.resetModules();
+  const state = await import('@stim-cli/core/state');
+  const slots = await import('../engine/build-slots.ts');
+  state.watchStorage();
+  expect(slots.unresolvedBuildSlotClaims(process.env)).toEqual([]);
+  await state.checkStorage({ fresh: true });
+  expect(slots.unresolvedBuildSlotClaims(process.env)).toMatchObject([{ slot: 0, removeCommand: 'stim status' }]);
+});
+
 test('engine claims of an owner that leaves two offloaded slots unresolved get their own command, outside each slot command', () => {
   const engineRoot = join(tmpHome, 'engine');
   vi.stubEnv('STIM_ENGINE_ROOT', engineRoot);

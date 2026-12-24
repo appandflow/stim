@@ -40,7 +40,7 @@ import {
 } from '../disk-usage.ts';
 import { treeSignature } from '../private-size.ts';
 import { workspaceKeys } from '../workspace/lightened.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { workspaceFolders } from '../workspace/stored-outputs.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
 import { buildOutputDirs, dependencyTreeSignature } from '../workspace/discovery-census.ts';
@@ -1084,7 +1084,8 @@ export async function measureBuildEnds(
         if (hungRead() !== null) return walked;
         continue;
       }
-      const folders = found === 'absent' ? [] : [...found, { dir: workspaceDir(root), private: false }];
+      const own = workspaceFolders(root);
+      const folders = found === 'absent' ? [] : [...found, ...own.map((dir) => ({ dir, private: false }))];
       for (const { dir, private: withPrivate } of folders) {
         const { outcome } = await refreshMeasure(dir, {
           timeoutMs: WALK_TIMEOUT_MS,
@@ -1092,7 +1093,7 @@ export async function measureBuildEnds(
           claim: true,
           operation,
           private: withPrivate,
-          ...(dir === workspaceDir(root) ? {} : { knownToExist: true as const }),
+          ...(own.includes(dir) ? {} : { knownToExist: true as const }),
         });
         if (outcome === 'busy') return walked;
         walked++;

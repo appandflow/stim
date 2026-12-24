@@ -22,7 +22,7 @@ import {
   type ProjectPluginAndroidTarget,
 } from '../project-plugin.ts';
 import { devServerProbeAt } from '../stimd/metro/state.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { workspaceOutputDir } from '../workspace/paths.ts';
 import { namedBuildMachine, OffloadRefusal, requireLocalBuild } from '../build-placement.ts';
 import type { AndroidProject } from './android-project.ts';
 import { inspectApk } from './native-android-cache.ts';
@@ -208,7 +208,7 @@ export function pluginAndroidProject(
             `Point ${manifest} at the .exe of the program.`,
           );
         const output = join(
-          workspaceDir(root),
+          workspaceOutputDir(root),
           'plugin-build',
           `android-${buildPlan.release ? 'release' : 'debug'}.apk`,
         );

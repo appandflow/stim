@@ -1200,7 +1200,9 @@ storage.dir is an existing absolute directory, usually on another disk. The
 Stim home keeps the engine, settings, approvals, claims, logs, workspace
 state. A stim-storage folder in the directory holds the shared caches:
 build-cache, metro-cache.noindex, compilation-cache.noindex, ccache.noindex
-and cache/sccache.noindex. Unset, they are in the Stim home.
+and cache/sccache.noindex. Its workspaces/<id of the home>/<workspace> folders
+hold derived-data, xcode-packages, gradle-build, plugin-build, android-cas,
+cache-provider, js-swap-tmp and macos/build. Unset, all are in the Stim home.
 caches.buildCache, caches.metroCache and their environment variables win for
 their own folder. Give each Stim home a directory of its own.
 
@@ -1209,44 +1211,81 @@ to stim-storage/build-worker in the directory, and unsets it with storage.dir.
 It leaves a server.workerRoot you chose alone. After you edit config.json by
 hand, set server.workerRoot yourself.
 
-Not covered yet: each workspace's build output, which stays in the Stim home.
+Not covered: output in the project itself, such as node_modules or ios/build,
+and the staged macOS app, which stays in the Stim home.
 
   stim settings set storage.dir /Volumes/<disk>
 
 The command checks the directory, creates stim-storage in it and refuses with
 STIM_STORAGE_UNAVAILABLE, changing nothing, when that fails. It moves no
-data: the caches and the build worker root start empty. Delete the old folders
-of that list by hand once no build uses them, in the Stim home or in the
-stim-storage folder of the directory you change from; gc does not trim all of
-them, and nothing removes an area from an old build-worker, not even when you
-revoke its client.
+data: the caches, a build worker root it changes and each workspace's build
+output start empty, so the next build is a full one. Change it while nothing
+builds.
+
+What stays behind:
+  - Build output already in the Stim home is still measured, and cleaned by
+    the usual rules; xcode-packages goes with its workspace.
+  - Nothing cleans the stim-storage folder of a directory you change from or
+    unset, and no gc trims all the old shared caches or an old build-worker,
+    not even when you revoke its client. Delete those by hand once no build
+    uses them.
+  - An older Stim on the same home ignores storage.dir: it builds in the home
+    and does not see or delete output in the directory.
 
 While the directory does not answer, builds and new dev servers refuse, gc
 prints that it skipped it and \`stim status\` says why; see
-\`stim guide errors STIM_STORAGE_UNAVAILABLE\`.
+\`stim guide errors STIM_STORAGE_UNAVAILABLE\`. Removing a workspace still
+works: Stim says that its build output stays there and records it in
+removed-outputs in the Stim home, and a later gc deletes it. gc deletes no
+other output there on its own account, so output of a workspace that an older
+Stim removed, or whose folder in the home was deleted by hand, stays until a
+person deletes it.
 
 MOVE A STIM HOME OFF AN EXTERNAL DISK
 \`stim doctor\` and \`stim service status\` report a Stim home on another
 volume. Nothing of Stim answers while macOS or the disk holds its reads. There
-is no command for the move; a person does it, with <old> the real folder and
-<disk> its volume:
+is no command for the move; a person does it when ~/.stim is a link, with <old>
+the real folder and <disk> its volume:
 
-  1. Run \`stim stop\` in each workspace, \`stim service uninstall\`, and quit
-     Stim Desktop. Go on once \`pgrep -fl __stimd\` prints nothing.
-  2. Remove the link and copy all but the data Stim can rebuild:
+  1. Update Stim. Keep the output of \`stim service status\` and
+     \`stim settings\`; \`ls -l ~/.stim\` shows <old>.
+  2. Let every build end, also those for other machines. Run \`stim stop\` in
+     each workspace, then \`stim service uninstall\`, and quit Stim Desktop.
+     Check that nothing of Stim runs:
+       pgrep -f 'stimd|[/.]stim/|stim-server|Stim Host|Stim[.]app'
+     It must print nothing; \`ps -p <pid>\` names what is left. Run no stim
+     command until step 5. A claim, lock or state.json copied while its
+     process runs can name a finished run as live, or miss one that started.
+  3. Replace the link with a folder:
        rm ~/.stim && mkdir -m 700 ~/.stim
+     \`rm\` without -r removes only a link. If it refuses, ~/.stim is a real
+     folder and these steps do not apply.
+  4. Copy all but the data Stim can rebuild. Run it with -an --stats in place
+     of -a first to see the size:
        rsync -a --exclude /run --exclude /trash --exclude /build-cache \\
          --exclude '/metro-cache*' --exclude '/compilation-cache*' \\
          --exclude '/ccache*' --exclude /cache/sccache.noindex \\
          --exclude /build-worker --exclude '/workspaces/*/derived-data' \\
-         --exclude '/workspaces/*/gradle-build' <old>/ ~/.stim/
-     \`rm\` without -r removes only a link. If it refuses, ~/.stim is a real
-     folder and these steps do not apply.
-  3. Run \`stim settings set storage.dir /Volumes/<disk>\`.
-     A server.workerRoot copied from <old> keeps its value; change it first if
-     it is in <old>.
-  4. Run \`stim service install\` with the options it had, then \`stim doctor\`.
-  5. Delete <old> by hand once builds and the service work; gc never does.`;
+         --exclude '/workspaces/*/xcode-packages' \\
+         --exclude '/workspaces/*/gradle-build' \\
+         --exclude '/workspaces/*/plugin-build' \\
+         --exclude '/workspaces/*/android-cas' \\
+         --exclude '/workspaces/*/cache-provider' \\
+         --exclude '/workspaces/*/js-swap-tmp' \\
+         --exclude '/workspaces/*/macos/build' <old>/ ~/.stim/
+     Repeat the check of step 2. If it prints anything, stop that process,
+     empty the new ~/.stim and copy again.
+  5. If server.workerRoot is in <old>, run
+     \`stim settings unset server.workerRoot\`. Then run
+     \`stim settings set storage.dir /Volumes/<disk>\`, or a folder there that
+     exists and is not in <old>.
+  6. Run \`stim service install\` with the options it had. A person answers the
+     macOS dialogs, or gives Stim Host Full Disk Access.
+  7. Run \`stim doctor\` and \`stim status\`, and build one app. The id of the
+     home does not change, since its path is ~/.stim before and after.
+  8. Delete <old> by hand after some days without trouble; gc never does. To go
+     back before that, repeat step 2, then
+     \`mv ~/.stim ~/.stim-internal && ln -s <old> ~/.stim\` and step 6.`;
 
 const STORAGE = `TEMPORARY STORAGE
 Large temporary copies for iOS app preparation, release JS/APK
@@ -2267,7 +2306,7 @@ ${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide se
       body: (): string => STORAGE,
     },
     'storage-dir': {
-      summary: 'storage.dir: shared caches on another disk, moving a Stim home',
+      summary: 'storage.dir: caches and build output on another disk, moving a Stim home',
       body: (): string => STORAGE_DIR,
     },
     optimizations: {

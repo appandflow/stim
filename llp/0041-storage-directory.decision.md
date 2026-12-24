@@ -24,9 +24,11 @@ under the names they have in the home. A setting or environment variable for
 one folder wins over it. The old names of LLP 0028 never existed
 there, so a resolver returns the path without reading the directory.
 
+`workspaces/<id of the home>/<workspace>` in it holds the build output of a
+workspace.
+
 Everything else stays in the home: the engine, settings, approvals, claims,
-logs, workspace state and hosted sessions. Workspace build output stays there
-too until it gets its own change.
+logs, workspace state and hosted sessions.
 
 Unset, no path changes, and Stim starts no process and reads no directory for
 this setting.
@@ -120,10 +122,42 @@ checkouts bake absolute paths into their build output (LLP 0028), so a moved
 area would not work, and the old directory may belong to another Stim home by
 then. A person deletes it.
 
+## Build output per workspace
+
+`workspaceOutputDir` is the one rule for where build output goes: the
+workspace directory, or its folder in the storage directory. That folder holds
+`derived-data`, `xcode-packages`, `gradle-build`, `plugin-build`,
+`android-cas`, `cache-provider`, `js-swap-tmp` and `macos/build`. The staged
+macOS app stays in the home, since it can run while the disk goes away.
+
+The claims that protect the output stay in the home. Two homes hold separate
+claims on one project, so each home has a folder of its own, named by
+`workspaceId` of its path. The path is not resolved: a home that is a link and
+later a real folder at the same path keeps its folder.
+
+Output that an earlier build left in the home is not moved. Sizes and cleanup
+cover both places, under the claims that covered the home. An engine from
+before this rule builds in the home under the same claims and does not see the
+stored output.
+
+Removing a workspace deletes its stored output too. When the directory cannot
+be used, the removal succeeds, says that the output stays, and writes
+`removed-outputs/<workspace>.json` in the home. A later `gc` deletes that
+folder, under the claim of the workspace, while the workspace has no
+`workspace.json`. Making the workspace again deletes the record.
+
+`gc` never concludes from a missing workspace folder that stored output is
+left over. A fresh, half-copied or unreadable home would look as if every
+workspace were gone. Without a record nothing is deleted, and with one nothing
+is deleted while the `workspaces` folder of the home cannot be read. The cost:
+output of a workspace that an older engine removed, or whose folder was
+deleted by hand, stays until a person deletes it.
+
 ## Changing the directory moves nothing
 
-A new value starts with empty caches, and cleanup trims an old one only while
-`caches.json` still lists it: a person deletes the old folders. An engine from
+A new value starts with empty caches and build output. Cleanup trims an old
+cache only while `caches.json` still lists it, and never build output in an old
+directory: a person deletes the old folders. An engine from
 before this setting ignores it and uses the home. Moving a home off an external
 disk is a documented procedure for a person, not a command: it stops the
 service and copies claims and approvals.

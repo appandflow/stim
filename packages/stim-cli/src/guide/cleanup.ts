@@ -1304,6 +1304,10 @@ ORPHANED WORKSPACE DIRECTORIES
   root its maintenance log names maps to the directory name and is gone. Any
   other file (state.json, for one), a held lock or a log naming no root keeps
   it under Skipped. The empty directory report has no project root.
+  Build output in storage.dir goes with its workspace. If that directory could
+  not be used then, the removal recorded it, and gc lists the leftover here
+  and deletes it once the directory is back, unless the workspace was made
+  again (\`stim guide settings storage-dir\`).
 
 DISCOVERED CHECKOUTS
 A checkout no stim command ran in is managed like a registered workspace once
@@ -1937,9 +1941,10 @@ setting applies only to a newly created AVD; recreate the environment to adopt
 a changed value.
 
 WORKSPACE BUILD OUTPUTS
-  Each workspace directory holds derived-data/, gradle-build/, android-cas/,
+  Each workspace directory holds derived-data/, gradle-build/, plugin-build/, android-cas/,
   cache-provider/, js-swap-tmp/, macos/build, the staged macos/<Product>.app and macos/staging-*
-  leftovers. The project's own android/app/build, android/build,
+  leftovers. With storage.dir set, new output of all but the last two is in
+  the workspace's folder there, and the rules below cover both places. The project's own android/app/build, android/build,
   android/.gradle, .build, the CMake directories android/.cxx and
   android/<module>/.cxx, the build/ and .cxx of a Gradle module (a folder
   with build.gradle[.kts]) in the app or its android/, a .dd directory laid

@@ -3,6 +3,7 @@ import { makeExecutor } from './_factories.ts';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { prepareStorage } from '@stim-cli/core/state';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
@@ -459,6 +460,35 @@ describe('buildIos with a mocked executor', () => {
     expect(childEnv).toMatchObject({ TMPDIR: tmp, EXPO_PUBLIC_VALUE: 'current', STIM_METRO_ISOLATED: '1' });
     expect(env).not.toHaveProperty('STIM_METRO_STORE');
     expect(existsSync(store)).toBe(false);
+  });
+
+  test('a build keeps its derived data directory when storage.dir changes while it runs', async () => {
+    const setting = (dir: string) =>
+      writeFileSync(join(stateHome, 'config.json'), JSON.stringify({ storage: { dir: join(tmp, dir) } }));
+    for (const dir of ['first', 'second']) {
+      mkdirSync(join(tmp, dir));
+      expect(await prepareStorage(join(tmp, dir))).toBeNull();
+    }
+    setting('first');
+    const started = workspaceDerivedData(tmp);
+    const child = fakeChild();
+    const spawnCalls = harness(tmp, { child });
+    const promise = buildIos({
+      root: tmp,
+      iosDir: join(tmp, 'ios'),
+      udid: 'BF2A-1111-2222',
+      logWriter: recordingWriter(),
+    });
+    await child.started;
+    setting('second');
+    const app = makeProduct(started);
+    child.emit('close', 0, null);
+    const result = await promise;
+    const args = spawnCalls[0]?.args ?? [];
+    expect(args[args.indexOf('-derivedDataPath') + 1]).toBe(started);
+    expect(started.startsWith(join(tmp, 'first', 'stim-storage'))).toBe(true);
+    expect(workspaceDerivedData(tmp).startsWith(join(tmp, 'second', 'stim-storage'))).toBe(true);
+    expect(result).toMatchObject({ ok: true, appPath: app });
   });
 
   test('the resolved settings produce ONE stderr note naming the CAS path, and land on the argv', async () => {

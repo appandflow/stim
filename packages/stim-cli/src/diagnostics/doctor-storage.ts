@@ -119,8 +119,9 @@ export function checkStorageLayout(
       'Place STIM_BUILD_CACHE / machine caches.buildCache on the build-output volume, ' +
       'or accept the full-copy cost of keeping the cache on a separate volume.';
     const localIos = platform === 'ios' || (platform !== 'android' && existsSync(join(projectRoot, iosProjectPath)));
-    if (scope !== 'shared' && localIos && host === 'darwin') {
-      const output = join(workspaceDerivedData(projectRoot), 'Build', 'Products');
+    const derived = ifStorage(() => workspaceDerivedData(projectRoot));
+    if (scope !== 'shared' && localIos && host === 'darwin' && derived !== null) {
+      const output = join(derived, 'Build', 'Products');
       check('iOS build-cache storage', [output, cache], cacheFix);
       check('iOS device app staging', [output, stagingRoot(join(output, 'artifact.app'))], temporaryFix);
     }

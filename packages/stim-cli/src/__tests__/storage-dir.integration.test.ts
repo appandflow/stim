@@ -37,6 +37,7 @@ import { testContext } from './_context.ts';
 import { makeExecutor } from './_factories.ts';
 import { writeNativeXcodeProject } from './_native-xcode-project.ts';
 import { entryDir, storeBuild } from '../cache/build-cache.ts';
+import { mutateSetting } from '../workspace/settings-write.ts';
 import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 
 const execute = promisify(execFile);
@@ -97,16 +98,26 @@ test('the build worker root follows storage.dir until the user names another one
   const next = join(scratch, 'next');
   mkdirSync(next);
   const workerRoot = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).server?.workerRoot;
+  const notes: string[] = [];
+  const set = async (dir: string) => {
+    notes.length = 0;
+    await mutateSetting(
+      { action: 'set', key: 'storage.dir', value: dir },
+      { cwd: app, env: process.env, note: (line) => notes.push(line) },
+    );
+    return notes.join('\n');
+  };
   for (const dir of [disk, next]) {
-    await settings().setSetting('storage.dir', dir);
-    expect(workerRoot()).toBe(join(dir, 'stim-storage', 'build-worker'));
+    const stored = join(dir, 'stim-storage', 'build-worker');
+    expect(await set(dir)).toContain(`server.workerRoot is now ${stored}, which starts empty`);
+    expect(workerRoot()).toBe(stored);
   }
   await settings().unsetSetting('storage.dir');
   expect([configured(), workerRoot()]).toEqual([undefined, undefined]);
 
   const chosen = join(scratch, 'chosen');
   await settings().setSetting('server.workerRoot', chosen);
-  await settings().setSetting('storage.dir', disk);
+  expect(await set(disk)).not.toMatch(/worker/);
   expect(workerRoot()).toBe(chosen);
   await settings().unsetSetting('storage.dir');
   expect(workerRoot()).toBe(chosen);
