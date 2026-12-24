@@ -729,7 +729,10 @@ export class BuildWorkerRoot {
         }
         this.rootUsage ??= readRootUsage(path);
       } catch (error) {
-        if (error instanceof StorageUnavailableError) this.rootUsage = null;
+        if (error instanceof StorageUnavailableError) {
+          this.rootUsage = null;
+          this.lastMeasure = 0;
+        }
       }
     }
     return this.rootUsage;

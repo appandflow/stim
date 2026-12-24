@@ -127,7 +127,9 @@ export async function planSweep({
         reason:
           orphan.projectRoot === null
             ? 'it is empty and has no workspace.json'
-            : `its project ${orphan.projectRoot} no longer exists`,
+            : orphan.stored
+              ? 'its workspace was removed while the storage directory could not be used'
+              : `its project ${orphan.projectRoot} no longer exists`,
         check: 'sweep',
       });
     for (const kept of orphans.skipped) skips.push({ target: kept.dir, reason: kept.reason });

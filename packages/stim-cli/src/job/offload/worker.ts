@@ -149,7 +149,7 @@ import {
   nativeGradleWorkerScope,
   type NativeGradleArtifactReceipt,
 } from '../../integrations/native-gradle-artifact-inputs.ts';
-import { workspaceDir, workspaceLogsDir } from '../../workspace/paths.ts';
+import { workspaceGradleBuild, workspaceLogsDir } from '../../workspace/paths.ts';
 import {
   androidLayoutSetting,
   iosProjectDirSetting,
@@ -1890,11 +1890,7 @@ async function validateNativeAndroidOutputs(job: WorkerJob, root: string): Promi
     const src = realpathSync(join(job.area, 'src'));
     const model = JSON.parse(
       readFileSync(
-        join(
-          workspaceDir(root),
-          'gradle-build',
-          `native-apk-${encodeURIComponent(job.android?.variant ?? 'debug')}.json`,
-        ),
+        join(workspaceGradleBuild(root), `native-apk-${encodeURIComponent(job.android?.variant ?? 'debug')}.json`),
         'utf8',
       ),
     ) as { buildDirectories?: unknown };

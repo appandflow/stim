@@ -3,6 +3,7 @@ import {
   buildSlotsDir,
   buildWorkerRoot,
   ifStorage,
+  storageStatus,
   tryAcquireBuildSlotClaim,
   requireAutomaticMachine,
   type BuildWaitingFor,
@@ -126,7 +127,8 @@ export function unresolvedBuildSlotClaims(
       ];
     const build = `the offloaded build ${job} of ${repo} for ${client}: ${claimProblemText(problem)}`;
     const workerRoot = ifStorage(buildWorkerRoot);
-    if (workerRoot === null)
+    if (workerRoot === null) {
+      if (storageStatus()?.problem === 'checking') return [];
       return [
         {
           slot: index,
@@ -134,6 +136,7 @@ export function unresolvedBuildSlotClaims(
           removeCommand: 'stim status',
         },
       ];
+    }
     const area = join(workerRoot, client, 'repos', repo);
     const repoClaims = readClaimSet(`${area}.claims`).unresolved.filter((other) => sameOwner(other, problem));
     const engineClaims = readBuildClaims(engineRoot(env)).flatMap(({ survey }) =>

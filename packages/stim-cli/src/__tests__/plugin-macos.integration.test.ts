@@ -1,13 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  promises,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -369,3 +374,38 @@ test('plugin macOS target rejects Release because plugin targets build only Debu
     message: expect.stringContaining('builds only Debug in stim macos'),
   });
 });
+
+test.skipIf(process.platform !== 'darwin')(
+  'a plugin export on another volume is staged by a copy that keeps its links',
+  async () => {
+    const plugin = { id: 'demo', name: 'Demo', package: 'stim-plugin-demo', dir: join(dir, 'plugin') };
+    const build = { debug: [process.execPath, '-e', ''] as const, output: 'app' as const };
+    const recipe = await pluginMacosProject(root, plugin, { build }).prepare(
+      testContext({ projectRoot: root, cwd: root }),
+      {},
+    );
+    recipe.product = 'Demo';
+    const exported = join(dir, 'export', 'Demo.app');
+    const resources = join('Contents', 'Resources');
+    mkdirSync(join(exported, 'Contents', 'MacOS'), { recursive: true });
+    mkdirSync(join(exported, resources, 'v1'), { recursive: true });
+    symlinkSync('v1', join(exported, resources, 'current'));
+    copyFileSync('/usr/bin/true', join(exported, 'Contents', 'MacOS', 'Demo'));
+    writeFileSync(
+      join(exported, 'Contents', 'Info.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Demo</string><key>CFBundleIdentifier</key><string>dev.demo</string></dict></plist>',
+    );
+    const rename = vi
+      .spyOn(promises, 'rename')
+      .mockRejectedValueOnce(Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' }));
+    const staged = join(dir, 'staged.app');
+    try {
+      await recipe.stage(exported, staged, 'dev.demo.stim', 'Demo');
+    } finally {
+      rename.mockRestore();
+    }
+    expect(readlinkSync(join(staged, resources, 'current'))).toBe('v1');
+    expect(statSync(join(staged, 'Contents', 'MacOS', 'Demo')).mode & 0o111).not.toBe(0);
+    expect(existsSync(exported)).toBe(false);
+  },
+);

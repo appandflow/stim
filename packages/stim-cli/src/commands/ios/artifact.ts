@@ -65,7 +65,7 @@ import {
   OffloadRefusal,
   requireLocalBuild,
 } from '../../build-placement.ts';
-import { workspaceDir } from '../../workspace/paths.ts';
+import { workspaceDir, workspaceOutputDir } from '../../workspace/paths.ts';
 import type { RecordedBuild } from '../../engine/recorded-build.ts';
 import type { CacheHitLevel, CompilationCacheActivity } from '../../engine/build-facts.ts';
 import { machineCapacity, type BuildMissReason, type MachineCapacity } from '@stim-cli/core/state';
@@ -317,7 +317,7 @@ export async function acquireIosArtifact(
         local: recipe.cache(),
         loadProvider,
         target: { projectRoot: root, platform: PLATFORM, key: cacheKey },
-        destinationDir: providerDownloadPath(workspaceDir(root)),
+        destinationDir: providerDownloadPath(workspaceOutputDir(root)),
         ensureDestination: (dir) => prepareProviderDownloadDir(dir, root),
         skipRead: !useBuildCache,
         warn: cacheWarn,
@@ -962,7 +962,7 @@ export async function acquireIosArtifact(
       const late = useBuildCache
         ? await recipe
             .cache()
-            .resolve({ ...cacheTarget(storeKey), destinationDir: providerDownloadPath(workspaceDir(root)) })
+            .resolve({ ...cacheTarget(storeKey), destinationDir: providerDownloadPath(workspaceOutputDir(root)) })
         : null;
       if (late) {
         const prepared = await installableCachedApp(late);

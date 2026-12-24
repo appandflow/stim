@@ -1495,7 +1495,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     gate: true,
     description:
-      'Existing directory, usually on another disk, where Stim keeps the build cache, Metro cache and compilation caches in a stim-storage folder; unset keeps them in the Stim home. Setting it also sets server.workerRoot to build-worker in that folder, unless that names another directory. caches.buildCache and caches.metroCache take precedence for their folder',
+      'Existing directory, usually on another disk, where Stim keeps the build cache, Metro cache, compilation caches and the build output of each workspace in a stim-storage folder; unset keeps them in the Stim home. Setting it also sets server.workerRoot to build-worker in that folder, unless that names another directory. caches.buildCache and caches.metroCache take precedence for their folder',
   },
   {
     key: 'caches.buildCache',

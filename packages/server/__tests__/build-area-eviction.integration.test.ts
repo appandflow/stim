@@ -1859,6 +1859,23 @@ describe('a build client whose approval was removed', () => {
       expect(host.root.drained).toContain('cannot be used now');
       expect(host.workerRootUsage()).toBeNull();
     });
+
+    test(
+      'the size is measured again as soon as the directory is back',
+      { skip: process.platform === 'win32' },
+      async () => {
+        area(approveBuild(), 'app', 1);
+        const host = start({ daemonSweepMs: 5 });
+        await vi.waitFor(() => expect(host.workerRootUsage()?.path).toBe(root));
+        rmSync(marker());
+        await checkStorage({ fresh: true });
+        expect(host.workerRootUsage()).toBeNull();
+        rmSync(join(root, 'usage.json'));
+        writeFileSync(marker(), '{}');
+        await checkStorage({ fresh: true });
+        await vi.waitFor(() => expect(host.workerRootUsage()?.path).toBe(root));
+      },
+    );
   });
 
   test('a removal that finds no folder, as on an unmounted volume, keeps the record', async () => {

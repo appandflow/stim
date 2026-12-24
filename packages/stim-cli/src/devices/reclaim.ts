@@ -34,6 +34,7 @@ import {
   type ParkRequest,
 } from './teardown.ts';
 import { acquireAvdClaim } from './avd-claim.ts';
+import { phaseLine } from '../command-output.ts';
 import { waitForTreeExit } from '../process-group-exit.ts';
 import { readClaimSet, releaseClaim } from '../ownership-claim.ts';
 import { parkedMaxSetting } from './sim-pool.ts';
@@ -41,6 +42,7 @@ import { verifyCollectorOwnership } from '../stimd/logs/ownership.ts';
 import { sameCollectorRecord } from '../stimd/logs/state.ts';
 import { MODE_COMMAND, clearRemoteSession, readRemoteSession, type ManagedTunnelRecord } from '../stimd/metro/state.ts';
 import { deviceRouterSessionName } from '../engine/devicerouter.ts';
+import { removeStoredOutput, STORED_OUTPUT_KEPT } from '../workspace/stored-outputs.ts';
 import { readWorkspaceState, withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
 import {
   isJsonObject,
@@ -570,6 +572,7 @@ async function removeWorkspaceOutput(
   const started = Object.keys(serviceRecords(path));
   // @ref LLP 0027#removal-tears-services-down -- a service started during the reclaim keeps the workspace
   if (started.length) throw new Error(`service ${started.join(', ')} started during the cleanup; run it again`);
+  if (!(await removeStoredOutput(path))) operation?.output('stderr', `${phaseLine('workspace', STORED_OUTPUT_KEPT)}\n`);
   await emptyWorkspaceDir(dir, operation?.signal, `${BROWSER_LOCK}.lock`);
 }
 

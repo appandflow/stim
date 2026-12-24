@@ -3,12 +3,12 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fingerprintNativeInputs, NativeInputError, type NativeInputSnapshot } from './native-inputs.ts';
 import { pbxReferences, pbxString, type NativeXcodeModel, type NativeXcodeSelection } from './native-xcode-project.ts';
-import { workspaceDir, workspaceDerivedData } from '../workspace/paths.ts';
+import { workspaceDerivedData, workspaceOutputDir } from '../workspace/paths.ts';
 import { gitQuietAsync } from '../workspace/git.ts';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
 
 export function nativeXcodePackages(root: string): string {
-  return join(workspaceDir(root), 'xcode-packages');
+  return join(workspaceOutputDir(root), 'xcode-packages');
 }
 
 export function nativeXcodeMetadataDirectories(selection: NativeXcodeSelection): string[] {

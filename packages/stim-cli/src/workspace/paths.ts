@@ -1,7 +1,7 @@
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'path';
 import { ensurePrivateDir, workspaceName, workspaceStateDir as workspaceDir } from '@stim-cli/core';
-import { readJsonObject, workspaceMetadataFile } from '@stim-cli/core/state';
+import { readJsonObject, removedOutputRecord, workspaceMetadataFile } from '@stim-cli/core/state';
 import { withDirLock, withDirLockAsync } from '../dir-lock.ts';
 import { noteStimHome } from '../engine/stim-home-registry.ts';
 
@@ -13,6 +13,8 @@ export {
   sharedCompilationCache,
   supervisorPidFile,
   workspaceDerivedData,
+  workspaceGradleBuild,
+  workspaceOutputDir,
   workspaceLogErrorIndex,
   workspaceLogsDir,
   workspaceAgentDeviceDir,
@@ -35,6 +37,7 @@ export function ensureWorkspaceStorage(projectRoot: string): string {
   ensurePrivateDir(dir);
   noteStimHome();
   return withDirLock(join(dir, 'metadata.lock'), () => {
+    rmSync(removedOutputRecord(canonicalRoot), { force: true });
     if (!existsSync(file)) {
       const metadata: WorkspaceMetadata = {
         projectRoot: canonicalRoot,

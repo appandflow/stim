@@ -14,6 +14,7 @@ import {
   type GcMarkCandidate,
   checkStorage,
   ifStorage,
+  storedOutputsRoot,
 } from '@stim-cli/core/state';
 import { metroCacheRoot, type StimContext } from '@stim-cli/core';
 import { writeCacheFile } from '../cache-file.ts';
@@ -39,22 +40,25 @@ export interface HolderMarkScope extends CargoMarkScope {
   markedAt: string;
 }
 
-/** The mark writer of one walk, which resolves the Metro cache root once for every checkout it marks. */
+/** The mark writer of one walk, which resolves the folders in the storage directory once for every checkout it marks. */
 export function markWriter(
   config: Config,
   signal?: AbortSignal,
   dueOnly = false,
   cargoRoots?: ReadonlyMap<string, CargoMarkScope>,
 ): (reading: CheckoutReading) => Promise<void> {
-  const cacheRoot = checkStorage().then(() => ifStorage(metroCacheRoot));
+  const shared = checkStorage().then(() => ({
+    metroCache: ifStorage(metroCacheRoot),
+    storedRoot: ifStorage(storedOutputsRoot),
+  }));
   return async (reading) => {
-    const metroCache = await cacheRoot;
+    const roots = await shared;
     const expiresAt = Date.now() + 3_000;
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(new Unanswered('mark read deadline')), 3_000);
     const readingSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
     try {
-      await writeMark(config, reading, readingSignal, metroCache, expiresAt, dueOnly, cargoRoots?.get(reading.path));
+      await writeMark(config, reading, readingSignal, roots, expiresAt, dueOnly, cargoRoots?.get(reading.path));
     } finally {
       clearTimeout(timer);
     }
@@ -70,7 +74,7 @@ async function writeMark(
   config: Config,
   reading: CheckoutReading,
   signal: AbortSignal | undefined,
-  metroCache: string | null,
+  roots: { metroCache: string | null; storedRoot: string | null },
   expiresAt: number,
   dueOnly: boolean,
   cargoScope?: CargoMarkScope,
@@ -81,7 +85,7 @@ async function writeMark(
   const { paths, targets } = await idleOutputs(reading.path, config, undefined, {
     signal,
     inUse: false,
-    metroCache,
+    ...roots,
   });
   if (Date.now() >= expiresAt) throw new Unanswered('mark read deadline');
   const swiftBuilds = new Set<string>();

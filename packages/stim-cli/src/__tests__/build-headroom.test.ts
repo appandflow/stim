@@ -219,7 +219,12 @@ describe('the queued headroom budget of a local compile', () => {
       path === home ? [{ volume: '/home', freeMb: 4096, device: 8 }] : space(60 * 1024),
     );
     await expect(
-      createBuildHeadroom({ root, outputPath: home, platform: 'macos', context: { ...context(root), output } }).begin(),
+      createBuildHeadroom({
+        root,
+        outputPath: () => home,
+        platform: 'macos',
+        context: { ...context(root), output },
+      }).begin(),
     ).rejects.toMatchObject({
       code: 'STIM_BUILD_HEADROOM',
       message: expect.stringContaining(
@@ -245,7 +250,7 @@ describe('the queued headroom budget of a local compile', () => {
       .mockResolvedValueOnce(space(freeMb - 50));
     const build = createBuildHeadroom({
       root,
-      outputPath: usesHome ? home : undefined,
+      outputPath: usesHome ? () => home : undefined,
       platform: 'macos',
       context: { ...context(root), output },
     });
