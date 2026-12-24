@@ -320,10 +320,11 @@ const FINGERPRINT = '.fingerprint';
 const STIM_OWN = '.stim-';
 
 function* isProfile(path: string, name: string): DirReads<boolean> {
+  const dir = join(path, name);
+  if (name.startsWith(STIM_OWN) || !(yield* realDirectory(dir))) return false;
   return (
-    !name.startsWith(STIM_OWN) &&
-    (yield* realDirectory(join(path, name))) &&
-    (yield* realDirectory(join(path, name, FINGERPRINT)))
+    (yield* realDirectory(join(dir, FINGERPRINT))) ||
+    ((yield* namesIn(dir)).includes('.cargo-lock') && (yield* realDirectory(join(dir, 'build'))))
   );
 }
 
@@ -363,8 +364,8 @@ function* cargoTargetDirsReads(root: string): DirReads<string[]> {
 /**
  * The Cargo `target/` directly under `root` that the Cargo trims manage: a project type's declared output, one that
  * carries Cargo's `CACHEDIR.TAG` with its signature line, or one beside a `Cargo.toml` that holds files only Cargo writes
- * (a `.rustc_info.json`, or a direct child profile holding `.fingerprint`). Only the first two are build output; the
- * dormant reduction deletes any of them whole but a Solana keypair folder.
+ * (a `.rustc_info.json`, or a direct child profile holding `.fingerprint`, or `.cargo-lock` and `build`). Only the
+ * first two are build output; the dormant reduction deletes any of them whole but a Solana keypair folder.
  */
 export function cargoTargetDirsAsync(root: string, signal?: AbortSignal): Promise<string[]> {
   return readAsync(cargoTargetDirsReads(root), signal);

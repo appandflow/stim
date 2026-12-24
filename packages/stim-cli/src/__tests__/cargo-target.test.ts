@@ -14,11 +14,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
-import { deleteCargoTarget, removablePaths, staleCargoPaths, trimCargoTarget } from '../workspace/cargo-target.ts';
+import {
+  deleteCargoTarget,
+  recentTargetUse,
+  removablePaths,
+  staleCargoPaths,
+  trimCargoTarget,
+} from '../workspace/cargo-target.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
 import { KNOWN_PLUGINS } from '../integrations/known-plugins.ts';
 import { FIXTURE_MARKER, installPlugin, useExactPlugin } from './_plugin-fixture.ts';
@@ -33,6 +39,7 @@ const fsHooks = vi.hoisted(
     dev?: (path: string) => number | undefined;
     afterLstat?: (path: string) => void;
     beforeReaddir?: (path: string) => void;
+    reverseReaddir?: boolean;
     beforeReaddirSync?: (path: string) => void;
     beforeReadFileSync?: (path: string) => void;
     afterRecognise?: () => void;
@@ -78,9 +85,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       return dev === undefined ? stat : Object.assign(stat, { dev });
     },
     readdir: new Proxy(fs.readdir, {
-      apply: (readdir, self, args: unknown[]) => {
+      apply: async (readdir, self, args: unknown[]) => {
         fsHooks.beforeReaddir?.(String(args[0]));
-        return Reflect.apply(readdir, self, args);
+        const entries: unknown[] = await Reflect.apply(readdir, self, args);
+        return fsHooks.reverseReaddir ? entries.toReversed() : entries;
       },
     }),
   };
@@ -89,6 +97,7 @@ afterEach(() => {
   delete fsHooks.dev;
   delete fsHooks.afterLstat;
   delete fsHooks.beforeReaddir;
+  delete fsHooks.reverseReaddir;
   delete fsHooks.beforeReaddirSync;
   delete fsHooks.beforeReadFileSync;
   delete fsHooks.afterRecognise;
@@ -419,6 +428,52 @@ describe.skipIf(process.platform === 'win32')('trimming in place (Cargo locks ne
     const later = await trimCargoTarget(target, { needBytes: 0, now: Date.now() + 2 * DAY });
     expect(later.removed).toEqual(['debug']);
     expect(readdirSync(join(target, 'debug'))).toEqual(['.cargo-lock']);
+  });
+
+  describe('the layout Cargo 1.100 writes', () => {
+    const unit = (hash: string) => join(target, 'debug', 'build', 'app', hash);
+    beforeEach(() => {
+      for (const hash of ['aaaa', 'bbbb'])
+        for (const file of ['fingerprint/invoked.timestamp', 'out/app.o']) {
+          mkdirSync(dirname(join(unit(hash), file)), { recursive: true });
+          writeFileSync(join(unit(hash), file), 'x');
+        }
+      writeFileSync(join(target, 'debug', '.cargo-lock'), '');
+      ageTree(target);
+    });
+
+    test('a stale profile goes, and one stays when a build compiled any unit in the last day', async () => {
+      const stamp = join(unit('bbbb'), 'fingerprint', 'invoked.timestamp');
+      utimesSync(stamp, new Date(), new Date());
+      expect(await trimCargoTarget(target, { needBytes: 0 })).toMatchObject({ removed: [], kept: [] });
+
+      ageTree(target);
+      expect(await trimCargoTarget(target, { needBytes: 0 })).toMatchObject({ removed: ['debug'], kept: [] });
+      expect(readdirSync(join(target, 'debug'))).toEqual(['.cargo-lock']);
+    });
+
+    test('a profile stays when the directory of a unit cannot be listed', async () => {
+      fsHooks.beforeReaddirSync = (path) => {
+        if (basename(path) === 'app') throw Object.assign(new Error('i/o error'), { code: 'EIO' });
+      };
+      expect(await trimCargoTarget(target, { needBytes: 0 })).toMatchObject({ removed: [] });
+      expect(await recentTargetUse(target, [], Date.now(), DAY)).toContain('cannot be read');
+    });
+
+    test('an interrupted trim leaves no unit with a fingerprint but no output, and a later trim removes the rest', async () => {
+      const abort = new AbortController();
+      fsHooks.reverseReaddir = true;
+      fsHooks.afterLstat = (path) => {
+        if (basename(path) === 'out') abort.abort();
+      };
+      await expect(trimCargoTarget(target, { needBytes: 0, signal: abort.signal })).rejects.toThrow('aborted');
+      delete fsHooks.afterLstat;
+
+      const units = ['aaaa', 'bbbb'].filter((hash) => existsSync(unit(hash)));
+      expect(units.filter((hash) => !existsSync(join(unit(hash), 'fingerprint')))).toHaveLength(1);
+      const later = await trimCargoTarget(target, { needBytes: 0, now: Date.now() + 2 * DAY });
+      expect(later.removed).toEqual(['debug']);
+    });
   });
 
   test('a target replaced before the locked step stays, and the profile of its replacement stays', async () => {

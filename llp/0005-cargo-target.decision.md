@@ -13,7 +13,9 @@ Stim recognises three kinds of Cargo `target/`: an Exact app's, beside
 `exact.mjs`; one at a checkout root whose `CACHEDIR.TAG` starts with the
 standard signature line; and one at a checkout root beside `Cargo.toml`, with
 no such tag, that holds files only Cargo writes: a `.rustc_info.json` at its
-root, or a direct child profile holding `.fingerprint`. Stim's own `.stim-*`
+root, or a direct child profile. A profile is a directory that holds
+`.fingerprint`, or a `.cargo-lock` file and `build/`: since 1.100 Cargo writes each
+unit as `build/<package>/<hash>/` and no `.fingerprint` (#7629). Stim's own `.stim-*`
 directories never count as that evidence. All three count in a registered
 workspace and in a discovered checkout (LLP 0004), and all three get the size
 cap and the pressure trims below.
@@ -153,7 +155,9 @@ identity the pressure and cap actions capture when they admit the target. An Exa
 Exact, below). Use means a modification time within that time, or one
 that cannot be read, on the `target/` itself, on any top-level entry, on each
 direct child of a top-level directory, or on a profile
-directory and its `.fingerprint`, `deps`, `build` and `incremental`; or a unit
+directory and its `.fingerprint`, `deps`, `build` and `incremental`, or on the
+`invoked.timestamp` Cargo 1.100 rewrites below `build/` for each unit it compiles,
+since a rebuild can leave all the directories above unchanged; or a unit
 stamp within that time in Exact's ledger. The times are read two levels down; a
 file rewritten in place deeper inside, such as a Criterion baseline, does not
 keep the `target/`, and a build that uses it rebuilds it under the loss budget.
@@ -283,7 +287,8 @@ overage is covered; a stale step the trim already knows it will skip, a used
 path or a profile with no `.cargo-lock`, does not count toward it. 0 means no cap
 and no pressure trim either.
 
-"Wrote in the last day" comes from directory modification times and the unit
+"Wrote in the last day" comes from directory modification times, the
+`invoked.timestamp` of each unit in the layout of Cargo 1.100 and the unit
 stamps in Exact's `.exact-sweep.json`, never from access times. Reason: reads
 leave no trace on default APFS.
 
@@ -379,7 +384,9 @@ with a fingerprint kept and a build script's `OUT_DIR` file gone, Cargo 1.97
 recompiles the library without running the script again and fails, while with
 `.fingerprint` empty it rebuilds cleanly. Keeping the empty directory to the end
 keeps such a profile listed, so a later trim removes the rest. Chosen by the
-review of #6032, not by the maintainer. A
+review of #6032, not by the maintainer. In the layout of Cargo 1.100, which fails
+the same way, each unit's `fingerprint/` goes before its other files and the
+profile's `build/` goes last (#7629). A
 path already gone counts as removed. What it left for those rules is reported,
 lock files aside.
 
