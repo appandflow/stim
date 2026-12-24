@@ -26,7 +26,7 @@ const PROFILE_PARTS = [FINGERPRINT, 'deps', 'build', 'incremental'];
 /** The files Cargo itself writes in a target triple directory; any other entry there belongs to something else. */
 const CARGO_TRIPLE_FILES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.cargo-lock']);
 /** Cargo 1.97 locks the build and artifact directories separately and takes .cargo-lock for older Cargo. */
-const PROFILE_LOCKS = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
+export const PROFILE_LOCKS: readonly string[] = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
 const CACHEDIR_TAG = 'CACHEDIR.TAG';
 
 /** What the project types' declared outputs (`projectOutputs`) tell the trims and the remover, read once per pass. */
@@ -296,6 +296,13 @@ function newestMtime(profile: string): number | null {
     }
   }
   return newest;
+}
+
+/** When a build last wrote `profile` of `target`, in ms, or null when it holds no built unit or no Cargo lock file. */
+export function cargoProfileBuiltAt(target: string, profile: string): number | null {
+  const dir = join(target, profile);
+  const lock = lstatSync(join(dir, '.cargo-lock'), { throwIfNoEntry: false });
+  return lock?.isFile() && fingerprintDir(dir) && entriesOf(join(dir, FINGERPRINT))?.length ? newestMtime(dir) : null;
 }
 
 /** Why the use records in `target` cannot be read: a project plugin's records, which only its module reads; null when it holds none. */

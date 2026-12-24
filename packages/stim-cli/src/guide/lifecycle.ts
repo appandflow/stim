@@ -3088,6 +3088,13 @@ ANDROID VARIANTS
   the ones a warm carries, so the warm rules below apply. An interrupt during
   the clone removes the half-made worktree.
 
+  In a Cargo workspace whose source checkout holds no debug build, add also
+  clones \`target/debug\` from the linked worktree on the same volume that
+  built last, and a \`carry\` line names it. It skips a worktree that is
+  building and changes the modification times of tracked files, so Cargo
+  compiles again only what differs. \`worktree.exclude\` or
+  \`.worktreeexclude\` with \`target\` turns it off.
+
   \`--refresh\` first refreshes the source checkout as \`warm --refresh\`
   does (below), with the same refusals; a refusal creates no worktree. With
   no commit-ish, git runs from the source checkout, so the worktree starts at

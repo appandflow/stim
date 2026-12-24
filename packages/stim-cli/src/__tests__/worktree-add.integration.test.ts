@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -15,7 +15,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { binaryPath } from 'cow-clone';
 import { createStim } from '../api.ts';
@@ -27,6 +27,7 @@ import { warmClaimPath } from '../engine/warm-claim.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { claimIsFenced } from '../engine/spawn-claims.ts';
 import { readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
+import { withCargoLocks } from '../workspace/cargo-lock.ts';
 import { cloneIgnoredEntries } from '../workspace/worktree.ts';
 import type { Op } from '../cli/define-op.ts';
 
@@ -37,6 +38,15 @@ const plainReason =
   process.platform === 'win32'
     ? 'on Windows git would write through the junctions a clone keeps'
     : 'the file system cannot clone (unsupported, ';
+
+// rustup's cargo reads the toolchain below the home directory, which the suite redirects.
+const cargoHomes = Object.fromEntries(
+  ['CARGO_HOME', 'RUSTUP_HOME'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
+);
+const cargoRuns =
+  spawnSync('cargo', ['--version'], {
+    env: { ...process.env, RUSTUP_HOME: join(userInfo().homedir, '.rustup'), ...cargoHomes },
+  }).status === 0;
 
 /** The pairs of a cow-clone call that clones into `dir`, empty for any other call. */
 function clonesInto(dir: string, file: string, opts: { input?: string }): [string, string][] {
@@ -445,6 +455,91 @@ test('an Exact app target/ is neither cloned nor copied into the new worktree, a
   expect(existsSync(join(base, 'added/apps/exact/target'))).toBe(false);
   expect(readFileSync(join(base, 'added/apps/exact/.exact/shells/Cargo.toml'), 'utf-8')).toBe('generated\n');
 }, 60_000);
+
+describe.skipIf(!clones || !cargoRuns)('a Cargo workspace whose main checkout holds no build', () => {
+  const home = userInfo().homedir;
+  const env = { ...process.env, CARGO_HOME: join(home, '.cargo'), RUSTUP_HOME: join(home, '.rustup'), ...cargoHomes };
+  for (const name of ['CARGO_TARGET_DIR', 'RUSTC_WRAPPER', 'CARGO_BUILD_RUSTC_WRAPPER'])
+    Reflect.deleteProperty(env, name);
+
+  /** Builds `path` and returns the workspace crates Cargo compiled, with what the program prints. */
+  function build(path: string): { compiled: string[]; prints: string } {
+    const output = execFileSync('cargo', ['build', '--offline', '-j2', '--message-format=json'], {
+      cwd: path,
+      env,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const compiled = output
+      .split('\n')
+      .filter((line) => line.includes('"compiler-artifact"'))
+      .map((line) => JSON.parse(line))
+      .filter((artifact) => !artifact.fresh)
+      .map((artifact) => String(artifact.target.name));
+    return { compiled, prints: execFileSync(join(path, 'target/debug/app'), { encoding: 'utf-8' }).trim() };
+  }
+
+  beforeEach(() => {
+    const crate = (name: string) => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
+    write(root, '.gitignore', 'target/\n');
+    write(
+      root,
+      'Cargo.toml',
+      `[workspace]\nmembers = ["word", "place"]\n${crate('app')}[dependencies]\nword = { path = "word" }\nplace = { path = "place" }\n`,
+    );
+    write(root, 'word/Cargo.toml', crate('word'));
+    write(root, 'word/src/lib.rs', 'pub const WORD: &str = "main";\n');
+    write(root, 'place/Cargo.toml', crate('place'));
+    write(root, 'place/src/lib.rs', 'pub const PLACE: &str = "none";\n');
+    write(root, 'src/main.rs', 'fn main() { println!("{} {}", word::WORD, place::PLACE) }\n');
+    execFileSync('cargo', ['generate-lockfile', '--offline'], { cwd: root, env, stdio: 'ignore' });
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'cargo workspace');
+    write(root, 'target/debug/.cargo-lock', '');
+  });
+
+  test('gives a new worktree the build of the sibling that built last, fresh, without its release output', async () => {
+    const older = await plain('older');
+    build(older);
+    const sibling = await plain('sibling');
+    write(sibling, 'word/src/lib.rs', 'pub const WORD: &str = "sibling";\n');
+    build(sibling);
+    git(sibling, 'commit', '-qam', 'another word');
+    write(sibling, 'target/release/app', 'not carried');
+
+    const added = await run(addOp, root, ['-b', 'same', '../same', 'sibling']);
+
+    const same = join(base, 'same');
+    expect(added.stderr).toContain(`cloned target/debug from ${sibling}`);
+    expect(existsSync(join(same, 'target/release'))).toBe(false);
+    expect(git(same, 'status', '--porcelain')).toBe('');
+    expect(build(same)).toEqual({ compiled: [], prints: 'sibling none' });
+  }, 120_000);
+
+  test('compiles again what the sibling built from other content or with its own path', async () => {
+    write(root, 'place/src/lib.rs', 'pub const PLACE: &str = env!("CARGO_MANIFEST_DIR");\n');
+    git(root, 'commit', '-qam', 'a crate that holds its path');
+    const sibling = await plain('sibling');
+    write(sibling, 'word/src/lib.rs', 'pub const WORD: &str = "sibling";\n');
+    expect(build(sibling).prints).toBe(`sibling ${join(sibling, 'place')}`);
+
+    expect((await run(addOp, root, ['-b', 'next', '../next'])).stderr).toContain('cloned target/debug from');
+
+    const next = join(base, 'next');
+    expect(build(next).prints).toBe(`main ${join(next, 'place')}`);
+  }, 120_000);
+
+  test('leaves the target empty while the only sibling with a build is building', async () => {
+    const sibling = await plain('sibling');
+    build(sibling);
+    const held = await withCargoLocks([join(sibling, 'target/debug/.cargo-lock')], () =>
+      run(addOp, root, ['-b', 'next', '../next']),
+    );
+
+    expect(held).toMatchObject({ value: { code: 0, stderr: expect.stringContaining('a build holds') } });
+    expect(readdirSync(join(base, 'next/target/debug'))).toEqual(['.cargo-lock']);
+  }, 120_000);
+});
 
 test('an edit that kept its file size and modification time does not reach a worktree at the same commit', async () => {
   const longAgo = new Date('2020-01-01');
