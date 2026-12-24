@@ -74,6 +74,7 @@ import * as bootedParked from '../daemon/booted-parked.ts';
 import * as idlePass from '../daemon/idle.ts';
 import * as stages from '../daemon/stages.ts';
 import * as marks from '../daemon/marks.ts';
+import * as checkoutRole from '../workspace/checkout-role.ts';
 import { dormantCandidates, pendingDormant, runDormantPass } from '../daemon/stages.ts';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { parkSim, readParked } from '../devices/sim-pool.ts';
@@ -1164,6 +1165,42 @@ describe('the pressure ladder', () => {
     return { app, target, incremental, fill };
   }
 
+  test.skipIf(process.platform === 'win32')(
+    'rung 1 leaves a Cargo target it emptied alone, with no git read or action, until a build fills it again',
+    async () => {
+      const { app, target, incremental, fill } = await cargoApp();
+      const cargo = (run: Awaited<ReturnType<typeof runLadder>>) =>
+        run.actions.filter((action) => action.target === target);
+      const pass = () =>
+        runLadder({ ...input(true, async () => pressure('high')), fromRung: 1, lastRung: 1 }, pressure('high'));
+      recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
+      expect(cargo(await pass())).toMatchObject([{ outcome: 'done' }]);
+      expect(existsSync(join(target, 'debug', '.cargo-lock'))).toBe(true);
+
+      const owner = vi.spyOn(checkoutRole, 'checkoutOwnerOf');
+      expect(cargo(await pass())).toEqual([]);
+      expect(owner).not.toHaveBeenCalled();
+
+      fill();
+      expect(cargo(await pass())).toMatchObject([{ outcome: 'done' }]);
+      expect(existsSync(incremental)).toBe(false);
+    },
+    20_000,
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'a rung 1 pass at high checks a target it kept once, though it reads the marks twice',
+    async () => {
+      const { app, target } = await cargoApp();
+      recordWorkspaceUse(app, new Date());
+      const run = await runLadder(
+        { ...input(true, async () => pressure('high')), fromRung: 1, lastRung: 1 },
+        pressure('high'),
+      );
+      expect(run.actions.filter((action) => action.target === target)).toMatchObject([{ outcome: 'kept' }]);
+    },
+  );
+
   test('critical Cargo pressure keeps unmarked targets without discovery or fresh marking', async () => {
     const { app, incremental } = await cargoApp();
     rmSync(gcMarkFile(app));
@@ -1794,7 +1831,8 @@ describe('the pressure ladder', () => {
       let current = pressure(change === 'predictive target met' ? 'normal' : 'high');
       const owner = await acquireDisk(LADDER);
       let critical: ReturnType<typeof requestGcItem> | undefined;
-      vi.spyOn(idlePass, 'deleteOutputs').mockImplementation(async (selected) => {
+      vi.spyOn(idlePass, 'deleteOutputs').mockImplementation(async (selected, _signal, options) => {
+        options?.removed?.push(...selected);
         for (const path of selected) rmSync(path, { recursive: true });
         removed = true;
         order.push('removed');
@@ -2304,6 +2342,7 @@ describe('the pressure ladder', () => {
     const { root } = workspace('mixed', 5 * MINUTE_MS, 'Shutdown');
     mkdirSync(join(root, 'target'));
     writeFileSync(join(root, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    writeFileSync(join(root, 'target', '.rustc_info.json'), '{}');
     const derived = join(workspaceDir(root), 'derived-data');
     mkdirSync(derived, { recursive: true });
     writeFileSync(join(derived, 'Build.o'), 'x'.repeat(4096));

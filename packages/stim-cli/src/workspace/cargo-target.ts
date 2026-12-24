@@ -108,6 +108,9 @@ function targetEntries(target: string): { output: string[]; kept: string[] } | n
   return { output, kept };
 }
 
+/** Why a `target/` for which `removablePaths` lists nothing stays. */
+export const NOTHING_TO_REMOVE = 'it holds nothing the Cargo delete removes';
+
 /**
  * What the dormant delete would remove from `target`, as absolute paths: each top-level entry of `targetEntries`' output
  * but one that holds only what the remover leaves (lock files, keypairs and links). For a `target/` a project type's own
