@@ -298,11 +298,22 @@ function newestMtime(profile: string): number | null {
   return newest;
 }
 
+/** The unit directories of `profile` in the layout Cargo 1.100 writes, `build/<package>/<hash>`, with no `.fingerprint`. */
+function cargoUnits(profile: string): string[] {
+  const build = join(profile, 'build');
+  return (subdirectories(build) ?? [])
+    .flatMap(({ name }) => (subdirectories(join(build, name)) ?? []).map((unit) => join(build, name, unit.name)))
+    .filter((unit) => lstatSync(join(unit, 'fingerprint'), { throwIfNoEntry: false })?.isDirectory());
+}
+
 /** When a build last wrote `profile` of `target`, in ms, or null when it holds no built unit or no Cargo lock file. */
 export function cargoProfileBuiltAt(target: string, profile: string): number | null {
   const dir = join(target, profile);
-  const lock = lstatSync(join(dir, '.cargo-lock'), { throwIfNoEntry: false });
-  return lock?.isFile() && fingerprintDir(dir) && entriesOf(join(dir, FINGERPRINT))?.length ? newestMtime(dir) : null;
+  if (!lstatSync(join(dir, '.cargo-lock'), { throwIfNoEntry: false })?.isFile()) return null;
+  const units = cargoUnits(dir);
+  if (!units.length && !entriesOf(join(dir, FINGERPRINT))?.length) return null;
+  const written = units.map((unit) => statSync(join(unit, 'out'), { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  return written.reduce((newest, at) => Math.max(newest, at), newestMtime(dir) ?? 0);
 }
 
 /** Why the use records in `target` cannot be read: a project plugin's records, which only its module reads; null when it holds none. */

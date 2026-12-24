@@ -39,10 +39,11 @@ function builtSiblings(root: string, target: string): string[] {
  * own sources as relative paths and every other crate's as absolute ones.
  */
 function sourcesHoldingPaths(profile: string): string[] {
-  const names = (dir: string) => (found(join(profile, dir))?.isDirectory() ? readdirSync(join(profile, dir)) : []);
-  return ['deps', 'examples', ...names('build').map((unit) => join('build', unit))]
-    .flatMap((dir) => names(dir).map((name) => join(profile, dir, name)))
-    .filter((path) => path.endsWith('.d'))
+  return ['deps', 'examples', 'build']
+    .map((dir) => join(profile, dir))
+    .filter((dir) => found(dir)?.isDirectory())
+    .flatMap((dir) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((name) => join(dir, name)))
+    .filter((path) => path.endsWith('.d') && found(path)?.isFile())
     .flatMap((path) => {
       const text = readFileSync(path, 'utf8');
       if (!PATH_DEPENDENCY.test(text)) return [];

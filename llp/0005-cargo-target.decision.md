@@ -227,7 +227,9 @@ hold no Cargo profile at all.
 leaves the new worktree with no built unit in `target/debug`, and a `Cargo.toml`
 stands at its root, it clones `target/debug` from the linked worktree of the
 same repository whose `target/debug` a build wrote last. The source checkout
-stays the source of everything else.
+stays the source of everything else. A built unit is an entry of `.fingerprint/`
+or, in the layout Cargo has used since 1.100, a `build/<package>/<hash>/` that
+holds a `fingerprint/`.
 
 - Only `debug` is cloned, with `CACHEDIR.TAG` and `.rustc_info.json`. Release
   and cross-compile output stays behind.
