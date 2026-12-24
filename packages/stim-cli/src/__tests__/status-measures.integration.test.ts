@@ -251,8 +251,9 @@ test('a checkout is measured without the linked worktrees nested under it', asyn
     sibling.android = null;
     return sibling;
   });
-  createStatusMeasurer({ updated: () => {}, now: () => clock }).schedule(siblings, []);
+  const siblingMeasurer = createStatusMeasurer({ updated: () => {}, now: () => clock });
   await vi.waitFor(() => {
+    siblingMeasurer.schedule(siblings, []);
     applyStatusMeasures(siblings, []);
     expect(siblings.map((sibling) => sibling.disk?.worktreeBytes)).toEqual([3001 * 1024, 3001 * 1024]);
   });
