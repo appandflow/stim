@@ -740,8 +740,25 @@ function enforceMacosAppScope(
   return { args: [...args] };
 }
 
-const hostedMacosRestart = (machine = '<machine>') =>
-  `Run \`stim macos --remote ${machine}\` to restart the app inside its session.`;
+/**
+ * Refuses an argument that agent-device would read as several flags, which the checks on single flags do not see.
+ * agent-device splits an argument at its spaces when it starts with a dash and has a space before any `=`.
+ */
+function joinedFlagsRefusal(args: readonly string[]): { refusal: AgentDeviceRefusal } | null {
+  const joined = args.find((arg) => /^-[^=]*\s/.test(arg));
+  if (joined === undefined) return null;
+  return refusal(
+    'STIM_BAD_ARG',
+    `Refused argument ${JSON.stringify(joined)}: a hosted device takes one flag per argument.`,
+    'Pass each flag as its own argument, and a value that starts with a dash as --flag=value.',
+  );
+}
+
+const hostedMacosOpen = (session: string | undefined) =>
+  `\`stim agent-device open --platform macos${session ? ` --session ${session}` : ''}\``;
+
+const hostedMacosRestart = (session: string | undefined, machine = '<machine>') =>
+  `Run \`stim macos --remote ${machine}\` to restart the app inside its session, then ${hostedMacosOpen(session)} to attach to it`;
 
 function isRelaunch(command: string | undefined): boolean {
   return command?.trim().toLowerCase() === 'relaunch';
@@ -751,22 +768,24 @@ function isRelaunch(command: string | undefined): boolean {
 function hostedMacosRelaunchRefusal(
   command: string | undefined,
   args: readonly string[],
+  session: string | undefined,
   machine?: string,
 ): { refusal: AgentDeviceRefusal } | null {
   if (!isRelaunch(command) && !args.some((arg) => /^--relaunch(=|$)/.test(arg))) return null;
   return refusal(
     'STIM_BAD_ARG',
     "Refused relaunch: agent-device would start the hosted macOS app outside its session, with the hosting Mac user's own home folder.",
-    hostedMacosRestart(machine),
+    `${hostedMacosRestart(session, machine)}.`,
   );
 }
 
 function hostedMacosBatchOpenRefusal(stepCommand: string, session: string | undefined): AgentDeviceRefusal {
-  const open = `stim agent-device open --platform macos${session ? ` --session ${session}` : ''}`;
   return {
     code: 'STIM_BAD_ARG',
     message: `Refused batch step ${stepCommand.trim()}: a hosted macOS batch cannot open, launch or relaunch the app.`,
-    remedy: isRelaunch(stepCommand) ? hostedMacosRestart() : `Run \`${open}\` first, then batch the remaining steps.`,
+    remedy: isRelaunch(stepCommand)
+      ? `${hostedMacosRestart(session)}, then batch the remaining steps.`
+      : `Run ${hostedMacosOpen(session)} first, then batch the remaining steps.`,
   };
 }
 
@@ -873,9 +892,14 @@ export function planAgentDevice(
           : "Leave out --remote-config: stim agent-device passes the remote session's config itself.",
     );
   }
+  const joined = device.kind === 'hosted' ? joinedFlagsRefusal(argv) : null;
+  if (joined) return joined;
   let finalArgs = rest;
   if (device.platform === 'macos') {
-    const relaunch = device.kind === 'hosted' ? hostedMacosRelaunchRefusal(rawCommand, rest, device.machine) : null;
+    const relaunch =
+      device.kind === 'hosted'
+        ? hostedMacosRelaunchRefusal(rawCommand, rest, flags['--session'], device.machine)
+        : null;
     if (relaunch) return relaunch;
     const surfaced = enforceMacosSurface(finalArgs);
     if ('refusal' in surfaced) return surfaced;
@@ -1658,6 +1682,8 @@ export function planHostedAgentDevice(
     } | null;
   },
 ): HostedAgentDevicePlan | { refusal: AgentDeviceRefusal } {
+  const joined = joinedFlagsRefusal(rawArgs);
+  if (joined) return joined;
   const cleaned: string[] = [];
   let requestedSession: string | undefined;
   const appFlags: string[] = [];
@@ -1839,7 +1865,7 @@ export function planHostedAgentDevice(
   }
 
   if (target.platform === 'macos') {
-    const relaunch = hostedMacosRelaunchRefusal(rawCommand, cleaned);
+    const relaunch = hostedMacosRelaunchRefusal(rawCommand, cleaned, requestedSession);
     if (relaunch) return relaunch;
   }
 

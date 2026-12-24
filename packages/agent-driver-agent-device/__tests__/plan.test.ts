@@ -36,6 +36,8 @@ const macosHosted: AgentDeviceWorkspaceDevice = {
   agent: { driver: 'agent-device', command: 'stim agent-device' },
 };
 
+const iosHosted: AgentDeviceWorkspaceDevice = { ...macosHosted, platform: 'ios', bundleId: 'com.acme.app' };
+
 const easIos: AgentDeviceWorkspaceDevice = {
   platform: 'ios',
   slot: 'default',
@@ -348,15 +350,39 @@ describe('planHostedAgentDevice', () => {
     expect(planHostedAgentDevice(macosTarget, args, { artifactPath })).toMatchObject({
       refusal: {
         code: 'STIM_BAD_ARG',
-        remedy: 'Run `stim macos --remote <machine>` to restart the app inside its session.',
+        remedy:
+          'Run `stim macos --remote <machine>` to restart the app inside its session, then `stim agent-device open --platform macos` to attach to it.',
       },
     });
     expect(planAgentDevice([macosHosted], args)).toMatchObject({
       refusal: {
         code: 'STIM_BAD_ARG',
-        remedy: 'Run `stim macos --remote mac-mini` to restart the app inside its session.',
+        remedy:
+          'Run `stim macos --remote mac-mini` to restart the app inside its session, then `stim agent-device open --platform macos` to attach to it.',
       },
     });
+  });
+
+  test.each([
+    [macosTarget, macosHosted, ['open', '--json --relaunch']],
+    [macosTarget, macosHosted, ['open', '--relaunch ']],
+    [iosTarget, iosHosted, ['snapshot', '--json --state-dir=/tmp/other']],
+    [iosTarget, iosHosted, ['snapshot', '--json\t--session other']],
+  ])('refuses several flags in one argument on a hosted device (case %#)', (target, device, args) => {
+    const refused = { refusal: { code: 'STIM_BAD_ARG', message: expect.stringContaining('one flag per argument') } };
+    expect(planHostedAgentDevice(target, args, { artifactPath })).toMatchObject(refused);
+    expect(planAgentDevice([device], args)).toMatchObject(refused);
+  });
+
+  test.each([
+    [['fill', '@e1', 'use --relaunch']],
+    [['fill', '@e1', 'a - b']],
+    [['wait', '--text=two words --relaunch']],
+  ])('keeps text with spaces on a hosted device: %j', (args) => {
+    expect(unwrap(planHostedAgentDevice(macosTarget, args, { artifactPath })).args).toEqual(
+      expect.arrayContaining(args),
+    );
+    expect(unwrap(planAgentDevice([macosHosted], args)).args).toEqual(expect.arrayContaining(args));
   });
 
   test('refuses full host-path/XCTest/device-set flags, fullscreen aliases, diff screenshot, leading-token bypasses, and duplicate/foreign flags', () => {
@@ -503,7 +529,8 @@ describe('planHostedAgentDevice', () => {
     ).toMatchObject({
       refusal: {
         code: 'STIM_BAD_ARG',
-        remedy: 'Run `stim macos --remote <machine>` to restart the app inside its session.',
+        remedy:
+          'Run `stim macos --remote <machine>` to restart the app inside its session, then `stim agent-device open --platform macos --session qa` to attach to it, then batch the remaining steps.',
       },
     });
   });
