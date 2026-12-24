@@ -2644,11 +2644,17 @@
                 },
                 "offset": {
                   "type": "integer",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Counts uncompressed bytes, as `size` and the result's `offset` do, with or without `encoding`."
                 },
                 "data": {
                   "type": "string",
                   "maxLength": 43692
+                },
+                "encoding": {
+                  "type": "string",
+                  "const": "br",
+                  "description": "How `data` is compressed under its base64; only one of the host's `hello.appChunkEncodings`."
                 }
               },
               "required": [
@@ -10382,6 +10388,13 @@
         },
         "desktopApi": {
           "type": "integer"
+        },
+        "appChunkEncodings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The `encoding` values `device-host.app.chunk` takes here; a server without the field takes plain chunks only."
         },
         "server": {
           "type": "object",

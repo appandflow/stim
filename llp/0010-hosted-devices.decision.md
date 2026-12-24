@@ -83,7 +83,13 @@ Hosted Metro and reverse ports must work from clients that cannot accept inbound
 
 ## Verify install and launch
 
-App transfer uses bounded digest chunks, including the manifest itself. The
+App transfer uses bounded digest chunks, including the manifest itself. A
+client brotli-compresses each chunk for a host that lists `br` in
+`hello.appChunkEncodings`, and sends plain bytes to any other host and where
+content does not shrink. A compressed chunk is at most 32 KiB, as a plain one
+is, and the host stops decompressing at 256 KiB. Sizes, offsets, digests,
+resume and replay always count the app's own bytes, so either form can continue
+or repeat the other. The
 worker validates content, contained links, simulator platform, architecture
 and minimum OS before installing on the exact ledger-owned device. Hold the
 session's child claim across installation and launch, and reconcile a repeated
@@ -92,6 +98,10 @@ until the client's Metro bridge provides bundle evidence; a release launch
 needs positive native process evidence for true.
 
 An interrupted upload or lost install reply must not admit a partial app or launch it twice. Launch evidence belongs to the exact session and app attempt. [Hosted native lifecycle](https://github.com/appandflow/stim/pull/3177).
+
+Each upload sends whole changed files, and a Debug app's large dylibs change on
+every build. Brotli is used, not zstd, because Node has zstd only from 22.15
+and Stim supports 22.12 (#7614).
 
 ## Capture and input stay with the session
 

@@ -564,6 +564,8 @@ export interface HelloResult {
   peer: Integer;
   phoneApi: Integer;
   desktopApi: Integer;
+  /** The `encoding` values `device-host.app.chunk` takes here; a server without the field takes plain chunks only. */
+  appChunkEncodings?: string[];
   /**
    * The machine's name, this package's version, the version of the `stim` it runs, and the home directory of the
    * user it runs as, so clients can show paths under it as `~/...`.
@@ -2613,9 +2615,12 @@ export interface Methods {
       session: string;
       attempt: string;
       sha256: Sha256Hex;
+      /** Counts uncompressed bytes, as `size` and the result's `offset` do, with or without `encoding`. */
       offset: NonNegativeInteger;
       /** @maxLength 43692 */
       data: string;
+      /** How `data` is compressed under its base64; only one of the host's `hello.appChunkEncodings`. */
+      encoding?: 'br';
     };
     result: { offset: NonNegativeInteger };
   };

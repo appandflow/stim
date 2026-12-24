@@ -535,14 +535,21 @@ export class BuildConnection {
   private readonly keepalive: NodeJS.Timeout;
   private readonly socket: NoiseSocket;
   private readonly host: readonly string[];
+  private readonly appChunkEncodings: readonly unknown[];
   private readonly context: StimContext | undefined;
   private readonly unregisterExitCleanup: (() => void) | undefined;
   /** The machine's id for the job this connection talks to, which a new connection takes over after a drop. */
   job: string | null = null;
 
-  private constructor(socket: NoiseSocket, host: readonly string[], context: StimContext | undefined) {
+  private constructor(
+    socket: NoiseSocket,
+    host: readonly string[],
+    appChunkEncodings: readonly unknown[],
+    context: StimContext | undefined,
+  ) {
     this.socket = socket;
     this.host = host;
+    this.appChunkEncodings = appChunkEncodings;
     this.context = context;
     this.unregisterExitCleanup = closeOnExit(socket, context);
     this.keepalive = setInterval(() => {
@@ -645,7 +652,7 @@ export class BuildConnection {
       };
     }
     // compat C12 permanent
-    const { peer, server, host } = reply.result;
+    const { peer, server, host, appChunkEncodings } = reply.result;
     if (typeof peer !== 'number' || peer < PEER) {
       socket.terminate();
       const named = isJsonObject(server) ? server : {};
@@ -658,6 +665,7 @@ export class BuildConnection {
     return new BuildConnection(
       socket,
       listed.filter((each): each is string => typeof each === 'string'),
+      Array.isArray(appChunkEncodings) ? appChunkEncodings : [],
       context,
     );
   }
@@ -755,6 +763,11 @@ export class BuildConnection {
   /** Whether the machine lists `capability` in `hello.host`: what it can do because of what it is. */
   can(capability: HostCapability): boolean {
     return this.host.includes(capability);
+  }
+
+  /** Whether the machine takes brotli-compressed `device-host.app.chunk` data. */
+  takesCompressedApps(): boolean {
+    return this.appChunkEncodings.includes('br');
   }
 
   prepareRequest(method: string, params: unknown, timeoutMs: number = REQUEST_TIMEOUT_MS): PreparedRequest {

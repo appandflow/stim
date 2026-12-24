@@ -166,6 +166,7 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
     peer: PEER,
     phoneApi: PHONE_API,
     desktopApi: DESKTOP_API,
+    appChunkEncodings: ['br'],
     server: {
       name: serverName,
       version: ctx.options.serverVersion,

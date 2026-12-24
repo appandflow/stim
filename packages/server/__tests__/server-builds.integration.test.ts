@@ -22,7 +22,9 @@ import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
 import {
   readHostedSessions,
+  clientIdentity,
   deviceHostArea,
+  hostedAppBlobs,
   buildSlotPath,
   machineCapacity,
   tryAcquireBuildSlotClaim,
@@ -31,10 +33,13 @@ import {
   FINGERPRINT_SCHEMA,
 } from '@stim-cli/core/state';
 import { BuildHost } from '../../stim-cli/src/job/offload/host.ts';
+import { call, upload as uploadApp } from '../../stim-cli/src/device-host/hosted-client.ts';
+import { BuildConnection } from '../../stim-cli/src/offload/client.ts';
 import { protocolJsonSchema } from '../src/protocol.ts';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { readAudit } from '../src/actions.ts';
-import { revokeDevice, sharedWorkerId } from '../src/registry.ts';
+import { newSecret, secretValues } from '@stim-cli/core/noise-session';
+import { revokeDevice, serverIdentity, sharedWorkerId, spendSecret, storeSetupSecret } from '../src/registry.ts';
 import { type NoiseKeyPair } from '@stim-cli/core/noise';
 import { setupClient, type Client } from './noise-client.ts';
 import { workspaceStateDir } from '@stim-cli/core';
@@ -114,6 +119,68 @@ describe('hosted device sessions', () => {
       }
     },
   );
+
+  test.skipIf(!fakeTailscale)('takes a compressed app upload from a Stim client that read it in hello', async () => {
+    const port = await start();
+    writeFileSync(
+      join(root, 'device-host-worker.mjs'),
+      `
+      import { writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      const chunks=[]; for await (const chunk of process.stdin) chunks.push(chunk);
+      const input=JSON.parse(Buffer.concat(chunks));
+      const device={architecture:'arm64',macosVersion:'27.0',appSlot:input.appSlot};
+      if(input.mode==='prepare') writeFileSync(join(process.env.STIM_HOME,'hosted-device.json'),JSON.stringify(device));
+      process.stdout.write(JSON.stringify({state:input.mode==='prepare'?'ready':'stopped',device}));
+    `,
+    );
+    const ticket = Buffer.from(newSecret(), 'base64url');
+    storeSetupSecret(ticket, ['device-host'], new Date(Date.now() + 60_000).toISOString());
+    const publicKey = clientIdentity().publicKey.toString('base64url');
+    assert(spendSecret(secretValues(ticket).lookup.toString('hex'), publicKey, 'Client', 'test'));
+    const endpoint = { url: `ws://127.0.0.1:${port}`, host: '127.0.0.1', servername: '127.0.0.1' };
+    const connection = await BuildConnection.open(
+      endpoint,
+      serverIdentity().publicKey.toString('base64url'),
+      10_000,
+      'device-host',
+    );
+    assert(connection instanceof BuildConnection);
+    try {
+      const host = { machine: 'mini', connection };
+      const place = { workspace: '/client/app', slot: 'default', platform: 'macos', attempt: 'compressed' };
+      const { id: session } = await call(host, 'device-host.reserve', place);
+      assert(typeof session === 'string');
+      await vi.waitFor(async () =>
+        expect(await call(host, 'device-host.attach', { session })).toHaveProperty('state', 'ready'),
+      );
+      const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+      const binary = Buffer.from('_symbol_in_a_debug_dylib '.repeat(100_000));
+      const files = ['Contents/Info.plist', 'Contents/MacOS/Sample'].map((path) => ({
+        path,
+        kind: path.endsWith('.plist') ? 'file' : 'exec',
+        size: binary.length,
+        sha256: sha(binary),
+      }));
+      const manifest = Buffer.from(JSON.stringify(files));
+      const ids = { session, attempt: 'app' };
+      const offer = {
+        ...ids,
+        bundleId: 'dev.sample.stim.test',
+        mode: 'release',
+        manifest: { sha256: sha(manifest), size: manifest.length },
+      };
+      const content = new Map([manifest, binary].map((bytes) => [sha(bytes), () => bytes]));
+      const request = vi.spyOn(connection, 'request');
+      await uploadApp(host, ids, (await call(host, 'device-host.app.offer', offer)).missing, content);
+      await uploadApp(host, ids, (await call(host, 'device-host.app.offer', offer)).missing, content);
+      expect((await call(host, 'device-host.app.offer', offer)).missing).toEqual([]);
+      expect(readFileSync(join(hostedAppBlobs(session), sha(binary))).equals(binary)).toBe(true);
+      expect(JSON.stringify(request.mock.calls).length).toBeLessThan(binary.length / 10);
+    } finally {
+      connection.close();
+    }
+  });
 
   test.skipIf(!fakeTailscale)(
     'reserves through the socket, reconnects to the same session and stops it on revocation',
