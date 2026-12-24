@@ -371,6 +371,17 @@ export function cargoTargetDirsAsync(root: string, signal?: AbortSignal): Promis
   return readAsync(cargoTargetDirsReads(root), signal);
 }
 
+/** Why `target` cannot go as a Cargo `target/`: Stim no longer recognises it, or its folder did not answer. Null when it can. */
+export async function cargoTargetProblem(target: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const targets = await cargoTargetDirsAsync(dirname(target), signal);
+    return targets.includes(target) ? null : 'it is no longer a Cargo target/ Stim recognises';
+  } catch (error) {
+    signal?.throwIfAborted();
+    return `its folder cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 function* discoveredBuildDirKindsReads(root: string): DirReads<{ dirs: string[]; cargo: string[] }> {
   if (yield* pluginOnlyReads(root)) {
     const declared = yield* declaredOutputDirs(root);
@@ -421,8 +432,8 @@ export function* existingBuildDirsReads(root: string): DirReads<string[]> {
 }
 
 /** Every existing regenerable build directory under `root`: the fixed names and the discovered ones. */
-export function existingBuildDirsAsync(root: string): Promise<string[]> {
-  return readAsync(existingBuildDirsReads(root));
+export function existingBuildDirsAsync(root: string, signal?: AbortSignal): Promise<string[]> {
+  return readAsync(existingBuildDirsReads(root), signal);
 }
 
 /** `existingBuildDirsAsync`, with the Cargo `target/` among them named from the same reads. */
@@ -540,10 +551,15 @@ export async function regenerableDirProblem(
   if (unignored.trim()) return 'it holds files git does not ignore';
   if (processes) {
     const base = basename(path);
-    const wholeAppBuildDir =
-      base === '.build' ||
-      base === NEXT_NAME ||
-      (cargoName(base) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path));
+    let wholeAppBuildDir = base === '.build' || base === NEXT_NAME;
+    if (!wholeAppBuildDir && cargoName(base)) {
+      try {
+        wholeAppBuildDir = (await cargoTargetDirsAsync(dirname(path), signal)).includes(path);
+      } catch (error) {
+        signal?.throwIfAborted();
+        return `its folder cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
     if (wholeAppBuildDir) {
       if (base === '.build' && recentMs !== undefined) {
         const written = recentTopWrite(path, recentMs);

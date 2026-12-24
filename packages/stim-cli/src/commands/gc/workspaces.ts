@@ -424,8 +424,14 @@ export async function workspaceBuildReasonsAsync(
 
 async function inTreeBuildDirs(root: string, signal?: AbortSignal): Promise<string[]> {
   const dirs: string[] = [];
-  for (const path of await existingBuildDirsAsync(root))
-    if (!(await regenerableDirProblem(root, path, signal))) dirs.push(path);
+  let found: string[];
+  try {
+    found = await existingBuildDirsAsync(root, signal);
+  } catch {
+    signal?.throwIfAborted();
+    return dirs;
+  }
+  for (const path of found) if (!(await regenerableDirProblem(root, path, signal))) dirs.push(path);
   return dirs;
 }
 
@@ -758,7 +764,7 @@ export async function clearWorkspaceOutputs(
           );
           if (again?.keptReason) return again.keptReason;
           const inTree: { path: string; problem: string | null }[] = [];
-          const kinds = lighten ? await existingBuildDirKindsAsync(root) : { dirs: [], cargo: [] };
+          const kinds = lighten ? await existingBuildDirKindsAsync(root, signal) : { dirs: [], cargo: [] };
           for (const path of kinds.dirs)
             inTree.push({ path, problem: await regenerableDirProblem(root, path, signal) });
           for (const path of [

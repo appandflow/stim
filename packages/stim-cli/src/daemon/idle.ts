@@ -287,7 +287,7 @@ export async function idleOutputs(
   const paths = workspaceOutputPaths(workspaceDir(path), storedRoot);
   const targets: string[] = [];
   const kept: string[] = [];
-  const { dirs, cargo } = await existingBuildDirKindsAsync(path, inUse === false ? signal : undefined);
+  const { dirs, cargo } = await existingBuildDirKindsAsync(path, signal);
   for (const dir of dirs) {
     const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false, recentMs });
     if (problem) {
@@ -338,7 +338,17 @@ export async function idleStageOutputs(
   const lock = await worktreeLockAsync(path, { env: operation?.env, signal: operation?.signal, declareFor: operation });
   if (lock) return { paths: [], targets: [], kept: [`kept its build outputs: ${lockReason(lock)}`] };
   const volumes = disk.volumes;
-  return idleOutputs(path, config, volumes ? (output) => onShortVolume([output], volumes) : undefined);
+  const signal = operation?.signal;
+  try {
+    return await idleOutputs(path, config, volumes ? (output) => onShortVolume([output], volumes) : undefined, {
+      signal,
+    });
+  } catch (error) {
+    if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
+    signal?.throwIfAborted();
+    const why = error instanceof Error ? error.message : String(error);
+    return { paths: [], targets: [], kept: [`kept its build outputs: its folders cannot be read: ${why}`] };
+  }
 }
 
 /**

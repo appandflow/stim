@@ -23,7 +23,7 @@ import { measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { canonicalPath, realpathAsync } from '../../commands/gc/paths.ts';
 import { listedRoots } from '../../commands/gc/worktrees.ts';
 import { discoverCheckouts } from '../../workspace/discovery.ts';
-import { cargoTargetDirsAsync, regenerableDirProblem } from '../../workspace/regenerable-dirs.ts';
+import { cargoTargetDirsAsync, cargoTargetProblem, regenerableDirProblem } from '../../workspace/regenerable-dirs.ts';
 import { appRoots, artifactCheckoutsAsync } from './artifacts.ts';
 import { readVolumeSpaceAsync } from './budget.ts';
 import {
@@ -113,7 +113,14 @@ async function cargoTargetCandidates(
   const found: CargoTargetCandidate[] = [];
   const add = async (base: string, discovered: boolean) => {
     const root = canonicalPath(base);
-    for (const path of await cargoTargetDirsAsync(root)) {
+    let targets: string[];
+    try {
+      targets = await cargoTargetDirsAsync(root, signal);
+    } catch {
+      signal.throwIfAborted();
+      return;
+    }
+    for (const path of targets) {
       try {
         await lstat(path);
         // Windows 8.3 aliases need native realpath. If it fails, keep the path for the existing ownership checks.
@@ -516,8 +523,8 @@ export async function trimCargoTargetAction(
   )
     return refuse('the command that started this pass runs in it');
   const root = action.workspace;
-  if (!root || !(await cargoTargetDirsAsync(dirname(action.target))).includes(action.target))
-    return refuse('it is no longer a Cargo target/ Stim recognises');
+  const unrecognised = await cargoTargetProblem(action.target, operation?.signal);
+  if (!root || unrecognised) return refuse(unrecognised ?? 'its checkout is unknown');
   const admitted = await admitCargoTarget(action.target);
   if ('kept' in admitted) return refuse(admitted.kept);
   if (

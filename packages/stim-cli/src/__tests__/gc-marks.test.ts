@@ -26,6 +26,8 @@ import * as gcPaths from '../commands/gc/paths.ts';
 import * as cacheFiles from '../cache-file.ts';
 import * as worktree from '../workspace/worktree.ts';
 import { runLadder } from '../daemon/ladder.ts';
+import { idleStageOutputs } from '../daemon/idle.ts';
+import { reduceDormantOutputs } from '../daemon/dormant-outputs.ts';
 import { clearDependency, runDormantDependencies } from '../daemon/dependencies.ts';
 import { dependencyMarkObserver } from '../daemon/dependency-marks.ts';
 import * as artifacts from '../stimd/passes/artifacts.ts';
@@ -441,6 +443,78 @@ describe('gc marks written by the lane', () => {
       vi.mocked(readdir).mockImplementation(fs.readdir);
     }
   });
+
+  it.each(['rung 1', 'the idle stage', 'the dormant reduction'])(
+    '%s keeps the outputs of a checkout whose folder never answers, and goes on',
+    async (step) => {
+      const path = checkout('stalled-outputs', 3 * day, (root) => {
+        mkdirSync(join(root, 'target', 'debug', '.fingerprint'), { recursive: true });
+        writeFileSync(join(root, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+      });
+      const target = join(path, 'target');
+      config.projects[path] = {};
+      saveConfig(config);
+      recordWorkspaceUse(path, new Date(Date.now() - 3 * day));
+      await markWriter(config)({ path, at: Date.now(), lastActivityAt: Date.now() - 3 * day, kept: null });
+      const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      let release = () => {};
+      const stalled = new Promise<never>((_, reject) => {
+        release = () => reject(new Error('unmounted'));
+      });
+      stalled.catch(() => {});
+      let reached = false;
+      vi.mocked(readdir).mockImplementation(async (dir, options) => {
+        if (dir !== target) return fs.readdir(dir, options);
+        reached = true;
+        return stalled;
+      });
+      const pressure = {
+        level: 'critical' as const,
+        disk: 'critical' as const,
+        memory: 'normal' as const,
+        reasons: [],
+        memoryWarningSince: null,
+      };
+      const operation = testContext();
+      const steps: Record<string, () => Promise<unknown>> = {
+        'rung 1': () =>
+          runLadder(
+            {
+              config,
+              act: true,
+              log: () => {},
+              ...reading,
+              fromRung: 1,
+              lastRung: 1,
+              force: { level: 'critical', why: 'test' },
+              remeasure: async () => pressure,
+              operation,
+            },
+            pressure,
+          ),
+        'the idle stage': () => idleStageOutputs(path, config, {}, operation),
+        'the dormant reduction': () =>
+          reduceDormantOutputs([{ path, project: {}, idleMs: 3 * day, role: 'source', checkout: path }], config, day, {
+            act: true,
+            log: () => {},
+            ...reading,
+            operation,
+          }),
+      };
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        const done = steps[step]?.();
+        await vi.waitFor(() => expect(reached).toBe(true));
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(JSON.stringify(await done)).toContain('timed out');
+        expect(existsSync(join(path, 'android', 'app', 'build'))).toBe(true);
+      } finally {
+        release();
+        await pendingRead();
+        vi.mocked(readdir).mockImplementation(fs.readdir);
+      }
+    },
+  );
 
   it('loads registered-only marks without reading discovery topology', async () => {
     const path = checkout('registered', 3 * day);

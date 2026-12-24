@@ -16,7 +16,7 @@ import { pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { bundledProjectIds } from '../integrations/projects.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { isKeypairName } from './rescue.ts';
-import { cargoTargetDirsAsync, recentWrite } from './regenerable-dirs.ts';
+import { cargoTargetProblem, recentWrite } from './regenerable-dirs.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
 
 const CARGO_PROFILE_IDLE_MS: number = 24 * 3_600_000;
@@ -893,8 +893,8 @@ export async function deleteCargoTarget(
 ): Promise<CargoTrimResult> {
   const result: CargoTrimResult = { bytes: 0, removed: [], kept: [] };
   const keep = (why: string): CargoTrimResult => ({ ...result, kept: [...result.kept, why] });
-  if (!(await cargoTargetDirsAsync(dirname(registeredTarget))).includes(registeredTarget))
-    return keep('it is no longer a Cargo target/ Stim recognises');
+  const problem = await cargoTargetProblem(registeredTarget, signal);
+  if (problem) return keep(problem);
   const admitted = await admitCargoTarget(registeredTarget);
   if ('kept' in admitted) return keep(admitted.kept);
   const { path: target, dev } = admitted;

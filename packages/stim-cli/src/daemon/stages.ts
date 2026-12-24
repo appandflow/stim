@@ -427,11 +427,21 @@ function recordedOnly(config: Config): [string, ProjectRecord][] {
   return [...roots].map((root) => [root, {}]);
 }
 
-/** Whether the checkout holds an output rung 1 deletes, a Cargo `target/` only in a registered workspace. */
-async function hasOutputs(path: string, config: Config): Promise<boolean> {
+/**
+ * Whether the checkout holds an output rung 1 deletes, a Cargo `target/` only in a registered workspace. False when its
+ * folders do not answer.
+ */
+async function hasOutputs(path: string, config: Config, signal?: AbortSignal): Promise<boolean> {
   const store = usableMetroStore(path);
   if (workspaceOutputPaths(workspaceDir(path)).length > 0 || (store && existsSync(store))) return true;
-  const { dirs, cargo } = await existingBuildDirKindsAsync(path);
+  let found: Awaited<ReturnType<typeof existingBuildDirKindsAsync>>;
+  try {
+    found = await existingBuildDirKindsAsync(path, signal);
+  } catch {
+    signal?.throwIfAborted();
+    return false;
+  }
+  const { dirs, cargo } = found;
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, path)) return dirs.length > 0;
   return dirs.some((dir) => !cargo.includes(dir));
@@ -492,7 +502,7 @@ export function stoppedOutputCandidates(
     reading,
     thresholdMs,
     PRESSURE_THRESHOLD,
-    (path) => hasOutputs(path, config),
+    (path) => hasOutputs(path, config, reading.operation?.signal),
     {
       discover: true,
     },
@@ -520,7 +530,11 @@ export async function stoppedOutputs(
     declareFor: operation,
   });
   if (lock) return { locked: lockReason(lock) };
-  const outputs = await idleOutputs(candidate.path, config, deletable, { keptByPath, recentMs });
+  const outputs = await idleOutputs(candidate.path, config, deletable, {
+    signal: operation?.signal,
+    keptByPath,
+    recentMs,
+  });
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, candidate.path)) return outputs;
   return {
