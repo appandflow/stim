@@ -87,7 +87,7 @@ function remeasurer(
 
 /**
  * One ladder pass for disk on the disk owner's turn, which every gc deletion of the stim-daemon takes: it waits for the
- * maintenance lane to finish its current unit, a hard-floor pass first, and measures again before each rung.
+ * maintenance lane to finish its current unit, or at high its minute, a hard-floor pass first, and measures again before each rung.
  */
 export async function runDiskPass(
   input: DiskPassInput,
@@ -521,8 +521,8 @@ export interface MaintenanceLane {
 
 /**
  * The daemon's slow passes, beside its tick instead of in it: the fingerprint precompute of the live workspaces whose
- * HEAD, lockfile or install stamp changed, then on the disk owner's turn the dormant stage's dependency step and an
- * automatic maintenance pass, which give the turn to a waiting ladder pass between units, from the
+ * HEAD, lockfile or install stamp changed, then on a disk owner's turn each an automatic maintenance pass and the
+ * dormant stage's dependency step, which give the turn to a waiting ladder pass between units, from the
  * measurement of the tick that started them, one at a time, so a slow git fetch, `gh` call or size scan never holds
  * the tick that serves waiting runs. Each logs a `daemon_maintenance` record with its phases; one that throws is
  * logged and the next tick starts them again.
@@ -575,32 +575,14 @@ export function createMaintenanceLane(
           log('warn', 'daemon_fingerprint_precompute', error instanceof Error ? error.message : String(error));
         });
         const fingerprintMs = lap();
-        // @ref LLP 0001#one-task-runs-every-gc-deletion -- a ladder pass waits for one unit, never a whole step
+        // @ref LLP 0001#one-task-runs-every-gc-deletion -- maintenance first; each step takes its own turn
         const turn = await acquireDisk(LANE);
         let holding = true;
         const release = () => {
           if (holding) turn.release();
           holding = false;
         };
-        let dependenciesMs: number;
         try {
-          const closeGitReads = openGitReads(operation);
-          try {
-            taken.push(
-              ...(await runDormantDependencies({
-                config,
-                act,
-                log,
-                ...reading,
-                cadence: dependencyCadence,
-                between: turn.boundary,
-                marks: true,
-              })),
-            );
-          } finally {
-            closeGitReads();
-          }
-          dependenciesMs = lap();
           const maintain = (onAction?: (action: LevelRunAction) => void) =>
             runMaintenance('daemon', {
               report: !act,
@@ -630,10 +612,33 @@ export function createMaintenanceLane(
           release();
         }
         const maintenanceMs = lap();
+        const dependencyTurn = await acquireDisk(LANE);
+        try {
+          operation.signal.throwIfAborted();
+          const closeGitReads = openGitReads(operation);
+          try {
+            taken.push(
+              ...(await runDormantDependencies({
+                config,
+                act,
+                log,
+                ...reading,
+                cadence: dependencyCadence,
+                between: dependencyTurn.boundary,
+                marks: true,
+              })),
+            );
+          } finally {
+            closeGitReads();
+          }
+        } finally {
+          dependencyTurn.release();
+        }
+        const dependenciesMs = lap();
         const tookMs = Math.round(performance.now() - started);
         log('debug', 'daemon_maintenance', `maintenance ${tookMs}ms`, {
           tookMs,
-          phases: { fingerprintMs, dependenciesMs, maintenanceMs },
+          phases: { fingerprintMs, maintenanceMs, dependenciesMs },
           eventLoopDelay: {
             maxMs: Math.round(loopDelay.max / 1e6),
             p99Ms: Math.round(loopDelay.percentile(99) / 1e6),
