@@ -108,6 +108,7 @@ it('classifies each environment-named setting by the process that makes its deci
     'daemon.attachedExitWaitSeconds',
     'debug.logs',
     'disk.criticalDependencyMinGb',
+    'agentDeviceBin',
   ];
   const cli = [
     'agentDriver',
