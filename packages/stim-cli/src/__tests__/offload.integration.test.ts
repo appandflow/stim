@@ -120,6 +120,18 @@ describe('pickOffer', () => {
       offers: offers.map((each, index) => ({ machine: `mac${index}`, offer: each, failure: 'unreachable' })),
     });
 
+  it('prefers the busy checkout over a warm copy and an older peer, retaining old capacity refusals', () => {
+    const loaded = capacity({ running: 1, loadPerCore: 8 });
+    const offers = [
+      offer(),
+      offer({ area: 'warm' }),
+      offer({ area: 'busy', capacity: loaded }),
+      offer({ capacity: { ...loaded, declined: 'all build slots busy' } }),
+    ];
+    expect(pick(offers).order).toEqual([2, 1, 0]);
+    expect(pick(offers, { selected: 'mac2' }).order).toEqual([2]);
+  });
+
   it.each([
     ['windows', 'win32'],
     ['linux', 'linux'],

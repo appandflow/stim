@@ -58,6 +58,10 @@ export { notRealDirectory, readWorkerRecord, recordAreaUse } from './worker-area
 export { appendAudit } from './actions.ts';
 export { signalChild } from './stim-command.ts';
 
+export function areaWaitRoot(clientDir: string, repo: string): string {
+  return join(clientDir, 'waits', repo, 'tickets');
+}
+
 export interface BuildLimits {
   /** Free bytes the worker root's volume must keep for a build to start there. */
   minFreeBytes: number;
@@ -342,6 +346,7 @@ export interface LiveJob {
 }
 
 export interface BuildWorkerRootOptions {
+  legacy?: () => ReadonlySet<string>;
   limits?: Partial<BuildLimits>;
   /** Whether a client still holds `build`; the Gradle daemons of one that does not are stopped. */
   allowed?: (client: string) => boolean;
@@ -769,6 +774,12 @@ export class BuildWorkerRoot {
       if (this.closed) return;
       await this.resumeEvicted(client);
     }
+    const legacy = this.options.legacy?.();
+    if (legacy?.size)
+      for (const { client, repo } of this.workerAreas()) {
+        if (legacy.has(client)) await this.dropArea(client, repo);
+      }
+    if (legacy) for (const client of legacy) this.pruneBlobs(client);
     const refused = new Set<string>();
     const emptied = new Set<string>();
     const unrefused = (area: AreaEviction) => !refused.has(areaKey(area.client, area.repo));

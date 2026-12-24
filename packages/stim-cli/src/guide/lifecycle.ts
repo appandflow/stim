@@ -2473,7 +2473,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   the run. auto, the default, sends it to a paired machine that approved test
   runs (stim setup --test) when every slot here is taken, load per core is at
   or above server.maxLoadPerCore, or a detected kind is unavailable on this
-  host. The worker syncs the files git does not ignore
+  host. Remote runs prefer the worker using this checkout, then one with
+  a copy. Builds and tests of the checkout wait there in arrival order
+  without holding a slot. Ctrl-C cancels the wait.
+  The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here, except under
   remote-only or a machine name.

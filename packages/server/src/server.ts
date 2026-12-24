@@ -104,6 +104,8 @@ import {
   removedBuildClients,
   dropPushToken,
   readRegistries,
+  legacyWorkerClients,
+  workerApproved,
   recordsForKey,
   RegistryUnavailable,
   secretPsk,
@@ -794,7 +796,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       )?.publicKey;
       return builds.takeBundle(handoff, sha256, (builder) => {
         const build = approved().build.find(
-          (entry) => entry.id === builder && entry.capabilities.includes('build'),
+          (entry) => (entry.workerId === builder || entry.id === builder) && entry.capabilities.includes('build'),
         )?.publicKey;
         return host !== undefined && host === build;
       });
@@ -829,7 +831,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const builds: BuildWorkerRoot = new BuildWorkerRoot({
     limits: options.buildLimits,
     ready: () => startup.state === 'ready',
-    allowed: (client) => buildAllowed({ id: client }) || testAllowed({ id: client }),
+    allowed: (client) => workerApproved(approved(), client),
+    legacy: () => legacyWorkerClients(approved()),
     removed: removedBuildClients,
     forget: forgetRemovedBuildClient,
     mayBeApproved: buildClientMayBeApproved,
@@ -852,7 +855,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           reason: 'access',
         };
       if (builds.drained) return { message: builds.drained, reason: 'draining' };
-      return builds.removing(client)
+      const records = approved();
+      const worker = [...records.build, ...records.test].find((each) => each.id === client)?.workerId;
+      return builds.removing(client) || (worker && builds.removing(worker))
         ? { message: 'This machine is removing this build client.', reason: 'access' }
         : null;
     },
@@ -1113,13 +1118,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       if (device.id !== LOCAL_DEVICE_ID && !paired.has(device.id)) socket.close(CLOSE_REFUSED, 'unauthorized');
     }
     hostedDevices.revoke();
-    for (const { client, kind } of jobs.live())
-      if (!paired.get(client)?.capabilities.includes(kind === 'offload-test' ? 'test' : 'build'))
-        void jobs.stop(client);
-    builds.abandonDetached(
-      (client) => paired.get(client)?.capabilities.includes('build') ?? false,
-      buildClientsReadable(),
-    );
+    for (const { approval, client, kind } of jobs.live())
+      if (!paired.get(approval)?.capabilities.includes(kind === 'offload-test' ? 'test' : 'build'))
+        void jobs.stop(client, approval);
+    builds.abandonDetached((client) => workerApproved(registries, client), buildClientsReadable());
     void builds.sweepDaemons();
     for (const [socket, controller] of controllers) {
       if (controller.device.id === LOCAL_DEVICE_ID) continue;

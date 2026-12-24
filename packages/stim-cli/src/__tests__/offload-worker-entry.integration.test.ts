@@ -1,9 +1,19 @@
 import { FINGERPRINT_SCHEMA } from '../fingerprint/key.ts';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TestRuns } from '../job/offload/test-host.ts';
 import { BuildHost } from '../job/offload/host.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 
@@ -59,6 +69,34 @@ test.skipIf(process.platform === 'win32')(
         }),
       ).toMatchObject({ result: { missing: [hash] } });
       expect(session.blob(Buffer.concat([Buffer.from(hash, 'hex'), contents]))).toBeNull();
+      const leftovers = ['node_modules/stale', 'ios/Pods/stale', 'target/stale'];
+      const src = join(host.clientDir('client'), 'repos', 'repo', 'src');
+      let done!: (code: unknown) => void;
+      const finished = new Promise((resolve) => (done = resolve));
+      const tests = new TestRuns({
+        host,
+        session,
+        client: 'client',
+        worker: [cli, '__job', 'offload-worker'],
+        send: (event) => {
+          if (event.event === 'test.exit') done(event.code);
+        },
+      });
+      const script = `const fs=require('node:fs');for(const path of ${JSON.stringify(leftovers)}) {
+        fs.mkdirSync(require('node:path').dirname(path),{recursive:true});fs.writeFileSync(path,'changed');
+      }fs.writeFileSync('.gitignore','*');`;
+      expect(
+        tests.start({
+          repo: 'repo',
+          dir: '',
+          argv: [process.execPath, '-e', script],
+          extra: [],
+          script: null,
+          manager: 'npm',
+        }),
+      ).toHaveProperty('result.job');
+      expect(await finished).toBe(0);
+      for (const path of leftovers) expect(existsSync(join(src, path))).toBe(true);
       expect(
         await session.start({
           repo: 'repo',
@@ -83,6 +121,7 @@ test.skipIf(process.platform === 'win32')(
         }),
       ]);
       expect(result).toMatchObject({ ok: false, code: 'fingerprint-runtime' });
+      for (const path of leftovers) expect(existsSync(join(src, path))).toBe(false);
       expect(JSON.stringify(result)).not.toContain('worker-access-secret');
       expect(JSON.stringify(events)).not.toContain('worker-access-secret');
       const [path, literal, ticket] = readFileSync(observed, 'utf8').trimEnd().split('\n');

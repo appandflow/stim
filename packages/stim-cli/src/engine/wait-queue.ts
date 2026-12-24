@@ -19,20 +19,23 @@ const QUEUE: Record<WaitResource, { dir: string; label: string }> = {
 
 const MINUTE_MS = 60_000;
 
-function waitQueueRoot(resource: WaitResource): string {
-  return join(getConfigDir(), QUEUE[resource].dir);
+type Queue = WaitResource | { root: string; label: string };
+
+function waitQueue(resource: Queue) {
+  if (typeof resource !== 'string') return resource;
+  return { root: join(getConfigDir(), QUEUE[resource].dir), label: QUEUE[resource].label };
 }
 
 /** The runs waiting for `resource`, in arrival order. */
-export function liveWaiters(resource: WaitResource): ClaimHolder[] {
-  const root = waitQueueRoot(resource);
-  const survey = inspectClaimSet(root, { label: QUEUE[resource].label });
+export function liveWaiters(resource: Queue): ClaimHolder[] {
+  const { root, label } = waitQueue(resource);
+  const survey = inspectClaimSet(root, { label });
   if (survey.exclusive)
     throw new ClaimRefusedError({
       root,
       claimPath: survey.exclusive.path,
       reason: 'the wait queue is held exclusively',
-      label: QUEUE[resource].label,
+      label,
     });
   return survey.shared.toSorted(
     (a, b) =>
@@ -44,16 +47,16 @@ export function liveWaiters(resource: WaitResource): ClaimHolder[] {
 
 /** Joins the end of the `resource` queue: a shared claim numbered after every live waiter. */
 export function takeWaitTicket(
-  resource: WaitResource,
+  resource: Queue,
   details: Record<string, unknown>,
   waiters: readonly ClaimHolder[],
 ): ClaimHandle {
-  const root = waitQueueRoot(resource);
+  const { root, label } = waitQueue(resource);
   const sequence = Math.max(0, ...waiters.map((holder) => Number(holder.details.sequence) || 0)) + 1;
   const attempt = tryAcquireClaim({
     root,
     mode: 'shared',
-    label: QUEUE[resource].label,
+    label,
     details: { ...details, sequence },
   });
   if (attempt.acquired) return attempt.acquired;
@@ -61,7 +64,7 @@ export function takeWaitTicket(
     root,
     claimPath: attempt.held?.path ?? root,
     reason: 'the wait queue is held exclusively',
-    label: QUEUE[resource].label,
+    label,
   });
 }
 

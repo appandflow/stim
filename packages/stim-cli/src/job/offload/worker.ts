@@ -524,15 +524,18 @@ async function materialize(
   job: MirrorJob,
   src: string,
   runGit: ReturnType<typeof mirrorGit>['run'],
+  test: boolean,
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
   const recordFile = join(job.area, 'mirror.json');
+  const dirty = join(job.area, 'tested');
+  const reset = !test && existsSync(dirty);
   let previous: MirrorRecord = {};
   try {
     previous = JSON.parse(readFileSync(recordFile, 'utf8')) as MirrorRecord;
   } catch {}
   let retained: string[] = [];
-  if (job.native) {
-    if (job.native.provider === 'gradle') {
+  if (job.native || reset) {
+    if (job.native?.provider === 'gradle') {
       const declaration = gradleOffloadInputs(job.native.inputs);
       validateGradleManifest(job.project, declaration, job.manifest);
       let receipt: { project?: unknown; directories?: unknown } = {};
@@ -540,7 +543,7 @@ async function materialize(
         receipt = JSON.parse(readFileSync(join(job.area, 'gradle-outputs.json'), 'utf8'));
       } catch {}
       const allowed = [...declaration.outputs, ...gradleStateDirectories(job.project)];
-      if (receipt.project === job.project && Array.isArray(receipt.directories))
+      if (!reset && receipt.project === job.project && Array.isArray(receipt.directories))
         retained = allowed.filter((path) => (receipt.directories as unknown[]).includes(path));
       retained = await nativeGradleOutputs(
         src,
@@ -567,6 +570,7 @@ async function materialize(
       }
     };
     removeUnknown(src, '');
+    if (reset) previous = {};
   }
   const next: MirrorRecord = {};
   const wanted = new Set<string>();
@@ -646,18 +650,19 @@ async function materialize(
     } catch {}
     throw error;
   }
+  if (reset) rmSync(dirty, { force: true });
   return { written, removed, record: next };
 }
 
 // @ref LLP 0009#repository-ownership-and-cleanup -- only mirror file operations and private Git run here
-async function prepareMirror(job: MirrorJob, checkout: string) {
+async function prepareMirror(job: MirrorJob, checkout: string, test = false) {
   try {
     cancelled.signal.throwIfAborted();
     if (process.platform !== 'win32') ensureCheckout(job.area, checkout, job);
     const src = realpathSync(checkout);
     const commands = mirrorGit(src);
     initializeMirror(src, commands);
-    const mirrored = await materialize(job, src, commands.run);
+    const mirrored = await materialize(job, src, commands.run, test);
     cancelled.signal.throwIfAborted();
     const root = join(src, job.project);
     const realSrc = realpathSync(src);
@@ -2242,7 +2247,9 @@ const workerFindExecutable = (file: string, dir: string) =>
  * command in this worker's process group. Its output goes out as `output` lines, its exit as the result.
  */
 async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> {
-  const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'));
+  writeFileSync(join(job.area, 'tested'), '');
+  rmSync(join(job.area, 'built.json'), { force: true });
+  const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'), true);
   if (prepared.problem) return testFailure(prepared.problem.code, prepared.problem.message);
   const { src, realSrc, realRoot: root, mirrored } = prepared;
   note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);

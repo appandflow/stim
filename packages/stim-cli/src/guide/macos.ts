@@ -164,7 +164,7 @@ BUILD OFFLOAD
 and the machine setting remote.build (default auto). auto builds here while this
 Mac has capacity. remote and remote-only, and auto on a busy Mac, rank the
 approved machines that accept the build by what they hold: the exact completed
-artifact first, then this checkout's last build, then another checkout's build
+artifact first, then this checkout in use or on disk, then another checkout's build
 of the project; remote.machines order breaks ties. remote builds locally when
 none accepts, and auto or remote fall back locally on offload failure, only
 while local stays enabled in remote.buildPoolDisabled (otherwise they refuse).

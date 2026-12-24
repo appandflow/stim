@@ -169,7 +169,7 @@ function offerWarmth(offer: BuildOffer): Exclude<Warmth, 'artifact'> | null {
         : null;
 }
 
-const WARMTH_RANK: Record<Warmth, number> = { artifact: 3, checkout: 2, dependencies: 1, project: 1 };
+const WARMTH_RANK: Record<Warmth, number> = { artifact: 5, checkout: 2, dependencies: 1, project: 1 };
 
 function warmthText(warmth: Warmth, platform: BuildTarget['platform']): string {
   return warmth === 'artifact'
@@ -247,6 +247,7 @@ export function offloadPlacement({
 }
 
 export interface BuildOffer {
+  area?: BuildOfferResult['area'];
   toolchain: WorkerToolchain;
   capacity: {
     running: number;
@@ -422,14 +423,17 @@ export function pickOffer({
     }
     const { loadPerCore: load, maxLoadPerCore } = offer.capacity;
     const ceiling = maxLoadPerCore ?? here.maxLoadPerCore;
-    if (typeof load === 'number' && !namedBuildMachine(selected) && load >= ceiling) {
+    if (offer.area !== 'busy' && typeof load === 'number' && !namedBuildMachine(selected) && load >= ceiling) {
       return skip(machine, 'load', `saturated: load ${load}/core there, at or above ${ceiling}/core`);
     }
     if (selected === 'auto' && localEnabled && !slotsFull && typeof load !== 'number') {
       return skip(machine, 'load', 'capacity unknown (older stim-server) while this machine has a free slot');
     }
     const warmth = offerWarmth(offer);
-    ranked.push({ index, rank: warmth ? WARMTH_RANK[warmth] : 0 });
+    ranked.push({
+      index,
+      rank: offer.area === 'busy' ? 4 : offer.area === 'warm' ? 3 : warmth ? WARMTH_RANK[warmth] : 0,
+    });
     const notes = toolchainNotes(target, offer.toolchain).map((each) => each.reason);
     candidates.push({
       machine,
@@ -671,7 +675,14 @@ export class BuildConnection {
   ): Promise<{ failure: string; code: string; refusalReason?: BuildRefusalReason } | null> {
     const own = ownBuild();
     if (!own.build) return { failure: `${own.root} holds no built Stim for the machine to run`, code: 'job-refused' };
-    const base = { kind, stim: STIM_VERSION, build: own.build, repo, wait: install };
+    const base = {
+      kind,
+      stim: STIM_VERSION,
+      build: own.build,
+      repo,
+      wait: install,
+      sharedArea: kind !== 'offload-probe',
+    };
     const timeoutMs = install ? JOB_INSTALL_TIMEOUT_MS : OFFER_TIMEOUT_MS;
     let reply = await this.request('job.start', own.published ? base : { ...base, pack: true }, timeoutMs);
     if ('error' in reply && reply.error.code === 'job-needs-package') {
@@ -706,6 +717,32 @@ export class BuildConnection {
     if (typeof job !== 'string') return { failure: 'the machine started no job', code: 'job-refused' };
     this.job = job;
     return null;
+  }
+
+  async waitForArea(
+    repo: string,
+    machine: string,
+    note: (message: string) => void,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const cancel = () => this.close();
+    signal?.addEventListener('abort', cancel, { once: true });
+    let last: string | undefined;
+    try {
+      for (;;) {
+        if (signal?.aborted) return 'cancelled';
+        const reply = await this.request('area.wait', { repo });
+        if ('error' in reply) return reply.error.message;
+        const waiting = isJsonObject(reply.result) ? reply.result.waiting : undefined;
+        if (waiting === null) return null;
+        if (typeof waiting !== 'string') return 'invalid checkout wait reply';
+        if (last !== waiting) note(`waiting for ${waiting} on ${machine} for this checkout`);
+        last = waiting;
+        await wait(300, undefined, { signal }).catch(() => {});
+      }
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
   }
 
   /** Takes over the job `job` a dropped connection left on the machine; resolves why it could not. */
@@ -1617,6 +1654,7 @@ export async function syncSource(
   native?: NativeInputSnapshot | GradleTransfer,
   signal?: AbortSignal,
   ignored: readonly string[] = [],
+  admission?: { machine: string; note: (text: string) => void },
 ): Promise<
   | { files: number; uploaded: number; uploadedBytes: number; syncMs: number; digest: string }
   | { failure: string; refusalReason?: BuildRefusalReason }
@@ -1678,11 +1716,16 @@ export async function syncSource(
     uploadedBytes += content.length;
     if (connection.failure) return { failure: `sync: ${connection.failure}` };
   }
+  const syncMs = Date.now() - syncStarted;
+  if (admission) {
+    const failure = await connection.waitForArea(identity.repo, admission.machine, admission.note, signal);
+    if (failure) return { failure };
+  }
   return {
     files: manifest.length,
     uploaded: missing.length,
     uploadedBytes,
-    syncMs: Date.now() - syncStarted,
+    syncMs,
     digest: manifestDigest(manifest),
   };
 }
@@ -2202,6 +2245,7 @@ export async function offloadBuild(
         nativeTransferInput(native),
         signal,
         inputs?.ignored,
+        choice.offer.area ? { machine: choice.machine, note: (text) => onPhase('wait', text) } : undefined,
       );
       checkCancelled();
       if ('failure' in synced) {

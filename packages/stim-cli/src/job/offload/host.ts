@@ -648,6 +648,7 @@ export class BuildHost {
     client: string,
     params: unknown,
     signal: AbortSignal = new AbortController().signal,
+    checkout?: () => BuildOfferResult['area'],
   ): Promise<{ result: BuildOfferResult } | Refusal> {
     if (!isJsonObject(params) || !validRepo(params.repo)) {
       return refusal('bad-request', 'build.offer needs params.repo.');
@@ -733,20 +734,23 @@ export class BuildHost {
     const memory = available === null ? {} : { memoryTotalBytes: total, memoryUsedBytes: total - available };
     const built = warmth ? `${warmth.platform}:${warmth.project}` : null;
     const warmHere = built !== null && areaHomeCurrent(area) && areaBuilt(area).includes(built);
-    const capacity = this.capacity();
+    const state = checkout?.();
+    const capacity = this.assess(state === 'busy').capacity;
     return {
       result: {
         toolchain,
+        ...(state ? { area: state } : {}),
         capacity: {
           ...capacity,
           ...memory,
-          ...(!capacity.declined && areaBuilding(area)
+          ...(!state && !capacity.declined && areaBuilding(area)
             ? { declined: 'another build of this repository is running here' }
             : {}),
         },
         warm: {
           checkout: existsSync(join(area, 'src')),
           dependencies:
+            !existsSync(join(area, 'tested')) &&
             typeof params.lockfile === 'string' &&
             dependencies !== undefined &&
             reusableDependencies(area, dependencies.project, params.lockfile, this.environment()),
@@ -1096,7 +1100,11 @@ export class BuildHost {
     return this.assess().capacity;
   }
 
-  private assess(): { capacity: BuildCapacity; numbers: string | null } {
+  busy(): string | null {
+    return this.assess().busy;
+  }
+
+  private assess(queue = false): { capacity: BuildCapacity; numbers: string | null; busy: string | null } {
     const machine = machineCapacity();
     const running = liveOffloadedClients().length + [...this.jobs].filter((job) => !job.slotted).length;
     const max = maxOffloadedBuilds();
@@ -1121,9 +1129,9 @@ export class BuildHost {
       builds,
       maxBuilds: machine.maxBuilds,
       maxLoadPerCore: machine.maxLoadPerCore,
-      declined: stopped ?? busy,
+      declined: stopped ?? (queue ? null : busy),
     };
-    return { capacity, numbers: busy && capacityLine(machine.loadPerCore, running, diskFreeBytes) };
+    return { capacity, busy, numbers: busy && capacityLine(machine.loadPerCore, running, diskFreeBytes) };
   }
 
   session(client: string, socket: BuildSocket, send: (event: BuildProgressEvent) => void): BuildSession {
@@ -1235,7 +1243,7 @@ export class BuildHost {
       const attempt = tryAcquireClaim({
         root: `${area}.claims`,
         mode: 'exclusive',
-        details: { client, repo },
+        details: { client, repo, kind: 'build' },
         label: 'build worker',
       });
       if (!attempt.acquired) {

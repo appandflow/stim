@@ -44,6 +44,7 @@ type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
  * capabilities a person gave it here. `from` labels the connection it paired over, for display only.
  */
 export interface PairedDevice {
+  workerId?: string;
   id: string;
   name: string;
   /** The client's X25519 public key, base64url. */
@@ -234,7 +235,10 @@ export function isDesktopClient(device: PairedDevice): boolean {
 }
 
 function newDeviceId(): string {
-  const taken = new Set(REGISTRIES.flatMap((path) => readSlots(path()).map(slotId)));
+  const taken = new Set(
+    REGISTRIES.flatMap((path) => readSlots(path()).flatMap((slot) => [slotId(slot), slot.device?.workerId])),
+  );
+  for (const id of readRemovedRecord() ?? []) taken.add(id);
   let id = newId();
   while (taken.has(id)) id = newId();
   return id;
@@ -272,6 +276,7 @@ function parseDevice(value: unknown): PairedDevice | null {
     id,
     name,
     publicKey,
+    ...(typeof value.workerId === 'string' && RECORD_ID.test(value.workerId) ? { workerId: value.workerId } : {}),
     ...(typeof from === 'string' ? { from } : {}),
     pairedAt,
     lastSeenAt: typeof lastSeenAt === 'string' ? lastSeenAt : null,
@@ -477,6 +482,20 @@ export function readRegistries(): Registries {
   };
 }
 
+export function legacyWorkerClients({ build, test }: Registries): Set<string> {
+  return new Set(
+    [...build, ...test].filter((each) => each.workerId && each.workerId !== each.id).map((each) => each.id),
+  );
+}
+
+export function workerApproved({ build, test }: Registries, client: string): boolean {
+  const names = (each: PairedDevice) => each.workerId === client || each.id === client;
+  return (
+    build.some((each) => names(each) && each.capabilities.includes('build')) ||
+    test.some((each) => names(each) && each.capabilities.includes('test'))
+  );
+}
+
 /** Paired devices, or none when `devices.json` cannot be read. */
 export function readDevices(): PairedDevice[] {
   return recordsOrNone(devicesFile());
@@ -512,7 +531,14 @@ function listedClients(kind: 'build' | 'test'): ReadonlySet<string> | null | 'mi
       if (id === undefined || !RECORD_ID.test(id)) return null;
       const raw = isJsonObject(slot.value) ? slot.value.capabilities : undefined;
       const intact = Array.isArray(raw) && raw.every((capability) => typeof capability === 'string');
-      if (!slot.device || !intact || slot.device.capabilities.includes(kind)) ids.add(id);
+      if (!slot.device || !intact || slot.device.capabilities.includes(kind)) {
+        ids.add(id);
+        const worker = isJsonObject(slot.value) ? slot.value.workerId : undefined;
+        if (worker !== undefined) {
+          if (typeof worker !== 'string' || !RECORD_ID.test(worker)) return null;
+          ids.add(worker);
+        }
+      }
     }
     return ids;
   } catch (error) {
@@ -771,6 +797,32 @@ export function recordsForKey(publicKey: string, registries: Registries = readRe
   };
 }
 
+// @ref LLP 0009#repository-ownership-and-cleanup -- engines that predate shared mirrors keep their own folders
+export function sharedWorkerId(session: PairedDevice): string | null {
+  if (session.workerId) return session.workerId;
+  return transaction(() => {
+    const { build, test } = readRegistries();
+    const records = [...build, ...test].filter((each) => each.publicKey === session.publicKey);
+    if (!records.some((each) => each.id === session.id)) return null;
+    const id = records.find((each) => each.workerId)?.workerId ?? newDeviceId();
+    for (const [kind, clients] of [
+      ['build', build],
+      ['test', test],
+    ] as const) {
+      const entry = clients.find((each) => each.publicKey === session.publicKey);
+      if (entry && entry.workerId !== id) {
+        entry.workerId = id;
+        writeRecords(clientsFile(kind), clients);
+      }
+    }
+    return id;
+  });
+}
+
+function retireWorkerApproval(previous?: PairedDevice): void {
+  if (previous) recordRemovedBuildClients([previous.id, previous.workerId ?? previous.id]);
+}
+
 /**
  * Spends the secret `lookup` names for the client that just proved it holds it, recording `publicKey` with the
  * capabilities stored with the secret, never ones the client names. A pairing token makes one device record, replacing
@@ -827,8 +879,15 @@ export function spendSecret(
       if (!secret.capabilities.includes(capability)) continue;
       const created = record([capability], 'Machine');
       const existing = readRecords(clientsFile(capability));
-      if (capability === 'build' || capability === 'test')
-        recordRemovedBuildClients(existing.filter((each) => each.publicKey === publicKey).map((each) => each.id));
+      if (capability === 'build' || capability === 'test') {
+        const previous = existing.find((each) => each.publicKey === publicKey);
+        const sibling = readRecords(clientsFile(capability === 'build' ? 'test' : 'build')).find(
+          (each) => each.publicKey === publicKey,
+        );
+        const worker = sibling?.workerId ?? previous?.workerId;
+        if (worker) created.workerId = worker;
+        retireWorkerApproval(previous);
+      }
       writeRecords(clientsFile(capability), [...existing.filter((each) => each.publicKey !== publicKey), created]);
       made[capability] = created;
     }
@@ -960,7 +1019,7 @@ export function revokeDevice(id: string): boolean {
       const clients = readRecords(clientsFile(capability));
       const kept = clients.filter((client) => client.id !== id);
       if (kept.length === clients.length) continue;
-      if (capability === 'build' || capability === 'test') recordRemovedBuildClients([id]);
+      if (capability === 'build' || capability === 'test') retireWorkerApproval(clients.find((each) => each.id === id));
       writeRecords(clientsFile(capability), kept);
       return true;
     }
