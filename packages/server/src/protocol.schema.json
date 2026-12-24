@@ -2295,6 +2295,37 @@
                 "repo": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+                }
+              },
+              "required": [
+                "repo"
+              ],
+              "additionalProperties": false
+            },
+            "id": {
+              "$ref": "#/$defs/RequestId"
+            },
+            "method": {
+              "type": "string",
+              "const": "area.wait"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
                 },
                 "kind": {
                   "type": "string"
@@ -8966,6 +8997,10 @@
             "wait": {
               "type": "boolean"
             },
+            "sharedArea": {
+              "type": "boolean",
+              "description": "The job invalidates build inputs after tests and understands checkout admission."
+            },
             "pack": {
               "type": "boolean"
             },
@@ -9934,6 +9969,21 @@
                 },
                 {
                   "$ref": "#/$defs/BuildAttachResult"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "waiting": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "waiting"
+                  ],
+                  "additionalProperties": false
                 },
                 {
                   "$ref": "#/$defs/TestOfferResult"
@@ -14285,6 +14335,14 @@
     "BuildOfferResult": {
       "type": "object",
       "properties": {
+        "area": {
+          "type": "string",
+          "enum": [
+            "busy",
+            "warm",
+            "cold"
+          ]
+        },
         "toolchain": {
           "$ref": "#/$defs/BuildToolchain"
         },
@@ -14782,6 +14840,14 @@
     "TestOfferResult": {
       "type": "object",
       "properties": {
+        "area": {
+          "type": "string",
+          "enum": [
+            "busy",
+            "warm",
+            "cold"
+          ]
+        },
         "declined": {
           "type": [
             "string",
@@ -19438,6 +19504,12 @@
         "apksim": {
           "type": "object",
           "properties": {
+            "selected": {
+              "type": "boolean"
+            },
+            "enginePid": {
+              "type": "number"
+            },
             "serial": {
               "type": "string"
             },
@@ -22361,6 +22433,12 @@
         "apksim": {
           "type": "object",
           "properties": {
+            "selected": {
+              "type": "boolean"
+            },
+            "enginePid": {
+              "type": "number"
+            },
             "serial": {
               "type": "string"
             },

@@ -2,7 +2,14 @@ import { mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { configDir } from '@stim-cli/core';
-import { readStimHomes, stimHomesFile, stimHomesLock, stimHomesRoot, type StimHomeEntry } from '@stim-cli/core/state';
+import {
+  inStoredWorkerRoot,
+  readStimHomes,
+  stimHomesFile,
+  stimHomesLock,
+  stimHomesRoot,
+  type StimHomeEntry,
+} from '@stim-cli/core/state';
 import { debugLog } from '../debug-log.ts';
 import { withDirLock } from '../dir-lock.ts';
 
@@ -27,7 +34,7 @@ function inside(parent: string, path: string): boolean {
 
 export function isTrackedStimHome(home: string): boolean {
   const defaultHome = canonical(join(homedir(), '.stim'));
-  return home !== defaultHome && !inside(defaultHome, home);
+  return home !== defaultHome && !inside(defaultHome, home) && !inStoredWorkerRoot(home);
 }
 
 function writeHomes(root: string, homes: Map<string, StimHomeEntry>): void {

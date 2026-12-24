@@ -10,6 +10,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { nativeAndroidFixture } from './_native-android-project.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { readWorkspaceLaunches } from '../stimd/metro/state.ts';
+import { reviveDeps } from '../commands/revive.ts';
 import { runReload } from '../commands/reload.ts';
 import { resolveBuild } from '../cache/build-cache.ts';
 import { patches, type StaticTarget as FingerprintTarget } from '../fingerprint/inputs.ts';
@@ -2336,6 +2337,98 @@ describe('a cache miss', () => {
   test('a bare project that already has android/ never prebuilds', async () => {
     const h = harness({ prebuild: never('prebuild') });
     expect((await h.run()).ok).toBe(true);
+  });
+});
+
+describe('APKSim placement', () => {
+  beforeEach(() => {
+    writeConfigSetting({ scope: 'workspace', projectPath: root }, 'android.runtime', 'apksim');
+  });
+
+  test('revive checks the local APKSim device even when remote.build names a machine', async () => {
+    writeConfigSetting({ scope: 'machine' }, 'remote.build', 'mini');
+    const context = testContext({ cwd: root, projectRoot: root });
+    const result = await reviveDeps(context).run('android', root, {
+      slot: 'default',
+      expectedDevice: 'apksim:stim-012345abcdef',
+      configuration: null,
+      installedApp: { appId: 'com.example.app', kind: 'embedded-js' },
+      recordedBuild: null,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_DEVICE_LOST' } });
+  });
+
+  test('automatic placement builds locally without looking for a host', async () => {
+    writeConfigSetting({ scope: 'workspace', projectPath: root }, 'android.remote', 'auto');
+    writeConfigSetting({ scope: 'machine' }, 'remote.build', 'auto');
+    const preflight = vi.spyOn(await import('../apksim/runtime.ts'), 'apkSimPreflight').mockReturnValue(null);
+    onTestFinished(() => {
+      preflight.mockRestore();
+    });
+    const build = vi.fn<() => Promise<AndroidBuildFailure>>(async () =>
+      makeAndroidBuildFailure({ code: BUILD_ERROR, reason: 'Gradle failed.', durationMs: 1, lastLines: [] }),
+    );
+    const h = harness({
+      build,
+      automaticDevicePlacement: never('automatic device placement'),
+      prepareHostedAndroid: never('hosting prepare'),
+      ensureDevice: never('AVD creation'),
+    });
+    expect(await h.run()).toMatchObject({ ok: false, error: { code: BUILD_ERROR } });
+    expect(build).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ['before resume', false, /^Run `stim android` again\..*android\.runtime emulator --scope workspace/],
+    ['after resume', true, /^Set android\.runtime to emulator/],
+  ] as const)('a headless engine that keeps crashing %s names the next step', async (_, resumed, remedy) => {
+    const runtime = await import('../apksim/runtime.ts');
+    const preflight = vi.spyOn(runtime, 'apkSimPreflight').mockReturnValue(null);
+    const launch = vi.spyOn(runtime, 'launchApkSim').mockImplementation(({ retry }) =>
+      runtime.runApkSimStartup({
+        windowed: false,
+        retry,
+        start: async () => {
+          throw new Error('APKSim exited during launch.');
+        },
+        read: () => ({ resumed, exit: { code: 1, signal: null, engineSignal: 11 } }),
+        stop: async () => {
+          setImmediate(() => vi.advanceTimersByTime(500));
+          return false;
+        },
+      }),
+    );
+    onTestFinished(() => {
+      preflight.mockRestore();
+      launch.mockRestore();
+    });
+    const h = harness({ ensureDevice: never('AVD creation'), install: never('adb install') });
+    expect(await h.run()).toMatchObject({
+      ok: false,
+      error: { code: 'STIM_LAUNCH_FAILED', remedy: expect.stringMatching(remedy) },
+    });
+  });
+
+  test.each([
+    ['android.remote', {}],
+    ['--remote', { remoteDevice: 'mini' }],
+    ['remote.build', {}],
+    ['--remote-build', { buildMachine: 'mini' }],
+    ['STIM_REMOTE_BUILD', {}],
+  ] as const)('refuses the machine named by %s', async (source, options) => {
+    if (source === 'android.remote' || source === 'remote.build')
+      writeConfigSetting({ scope: 'machine' }, source, 'mini');
+    if (source === 'STIM_REMOTE_BUILD') {
+      vi.stubEnv(source, 'mini');
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+    }
+    const h = harness({ ...options, prepareHostedAndroid: never('hosting prepare') });
+    expect(await h.run()).toMatchObject({
+      ok: false,
+      error: { code: 'STIM_BAD_ARG', message: expect.stringContaining(source + ' selects mini') },
+    });
   });
 });
 

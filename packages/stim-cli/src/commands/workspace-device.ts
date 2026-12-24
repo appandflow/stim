@@ -240,8 +240,9 @@ export async function reviveWorkspaceDevice(
     note: (line: string) => void;
   },
 ): Promise<{ refusal: WorkspaceDeviceRefusal; exitCode: number } | null> {
+  const apkSim = device.id?.startsWith('apksim:');
   note(
-    `${commandName}: reviving this workspace's ${device.platform === 'ios' ? 'simulator' : 'emulator'} after its idle stop.`,
+    `${commandName}: reviving this workspace's ${device.platform === 'ios' ? 'simulator' : apkSim ? 'APKSim' : 'emulator'} after its idle stop.`,
   );
   try {
     const { runOperation } = await import('../run-operation.ts');
@@ -251,7 +252,7 @@ export async function reviveWorkspaceDevice(
   const { reviveInProcess, reviveLines } = await import('./revive.ts');
   const { result, interrupted } = await reviveInProcess(root, {
     note,
-    requestedDevice: device.platform === 'ios' ? device.id : (device.avdName ?? null),
+    requestedDevice: device.platform === 'ios' || apkSim ? device.id : (device.avdName ?? null),
     env,
   });
   if (!result.ok)

@@ -1,3 +1,4 @@
+import { apkSimState } from '../../apksim/state.ts';
 import type { StimContext } from '@stim-cli/core';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import {
@@ -44,6 +45,17 @@ function findOwnedDeviceActivity<T>({
   const found: (Omit<OwnedDeviceActivity, 'activity'> & { activity: T })[] = [];
   for (const [project, record] of Object.entries(config?.projects ?? {})) {
     if (dead.has(project)) continue;
+    if (record.apksim && apkSimState(record.apksim) === 'running') {
+      const id = 'apksim:' + record.apksim.name;
+      found.push({
+        kind: 'android',
+        id,
+        name: record.apksim.name,
+        project,
+        slot: 'default',
+        activity: readActivity({ platform: 'android', id, slot: 'default', workspace: project }),
+      });
+    }
     for (const { slot, platforms } of projectDeviceSlots(record)) {
       const ios = platforms.ios;
       if (ios?.owned && ios.deviceUdid && booted.has(ios.deviceUdid)) {

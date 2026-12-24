@@ -9,7 +9,7 @@ import {
   type ProviderCallResult,
 } from '@stim-cli/cache/tiers';
 import { artifactIn, resolveArtifact, storeArtifactAsync, type StimContext } from '@stim-cli/core';
-import { readBuildMachines } from '@stim-cli/core/state';
+import { readBuildMachines, requireStorage } from '@stim-cli/core/state';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
 import { throwIfCancelled } from '../cancellation.ts';
@@ -121,6 +121,7 @@ export async function storeBuild(
   if (!buildPath || !existsSync(buildPath)) {
     throw new Error(`No build to store at ${buildPath}`);
   }
+  await requireStorage(root);
   registerOnce(root, options.context?.cwd);
 
   try {

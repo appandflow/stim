@@ -1711,6 +1711,23 @@ describe('a web share', () => {
     };
     const frame = { width: 1, height: 1, capturedAt: '', data: JPEG.toString('base64') };
 
+    it('reports an APKSim crash even when capture stopped before the exit record arrived', async () => {
+      const status = (state: string) =>
+        f.status({
+          environments: [
+            {
+              path: WORKSPACE,
+              apksim: { selected: true, state, enginePid: 23, serial: 'apksim:stim-012345abcdef', appId: 'dev.app' },
+            },
+          ],
+        });
+      status('running');
+      const { messages } = await signedIn({ platform: 'android' });
+      status('unverified');
+      status('crashed');
+      await vi.waitFor(() => expect(messages).toContainEqual({ type: 'stopped', message: 'APKSim crashed.' }));
+    });
+
     it('waits instead of ending: viewers stay connected and signed in, capture stops and control is released', async () => {
       const { share, url, cookie, socket, messages } = await signedIn({ control: true });
       socket.send(JSON.stringify({ type: 'touch', phase: 'down', x: 0.5, y: 0.5 }));

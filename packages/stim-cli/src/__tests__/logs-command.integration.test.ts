@@ -26,6 +26,7 @@ import logsOp, {
 } from '../commands/logs.ts';
 import { getConfigPath, upsertProject } from '../workspace/config.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
+import * as processIdentity from '../process-identity.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';
 import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-state.ts';
 
@@ -796,6 +797,65 @@ describe('logs command', () => {
       }
     }
     expect(out.filter((line) => line.includes('IllegalStateException'))).toHaveLength(1);
+  });
+
+  test('agent logs match the journal by live claim, state directory and lifetime', async () => {
+    const stateDir = join(workspaceDir(project), 'agent-device.noindex');
+    const claims = join(tmpHome, 'device-claims');
+    const other = join(tmpHome, 'other');
+    vi.stubEnv('AGENT_DEVICE_CLAIMS_DIR', claims);
+    vi.stubEnv('AGENT_DEVICE_STATE_DIR', other);
+    const start = vi
+      .spyOn(processIdentity, 'inspectProcessStart')
+      .mockReturnValue({ status: 'running', startedAtMs: 1000 });
+    try {
+      mkdirSync(claims, { recursive: true });
+      const device = { id: 'emulator-5582', name: 'stim-journals-7551' };
+      const claim = {
+        stateDir,
+        session: 'stim-default-android',
+        device,
+        ownerPid: 100,
+        ownerStartTime: 'posix:1000',
+        createdAtMs: Date.parse('2026-12-23T03:36:14Z'),
+      };
+      const file = join(claims, 'android.json');
+      writeFileSync(file, JSON.stringify(claim));
+      for (const root of [stateDir, other]) {
+        const dir = join(root, 'session-journals', '527c6a84-d5af-47f0-8b0b-f35c8288a5a1');
+        mkdirSync(dir, { recursive: true });
+        cpSync(
+          join(import.meta.dirname, 'fixtures', 'agent-device-0.22.5', 'android.ndjson'),
+          join(dir, 'events.ndjson'),
+        );
+      }
+      upsertProject(project, {
+        platforms: { android: { owned: true, consolePort: 5582, avdName: device.name } },
+        deviceSlots: {
+          second: { android: { owned: true, consolePort: 5584, avdName: 'second' } },
+          third: { android: { owned: true, consolePort: 5586, avdName: 'third' } },
+        },
+      });
+      writeLog('metro.ndjson', [{ ts: 1, src: 'metro', level: 'info', msg: 'started' }]);
+      await run({ source: ['agent'], json: true });
+      expect(parsedMsgs(out)).toEqual(['Opened com.android.settings', 'Tapped @e2', 'Typed text']);
+      out.length = 0;
+      writeFileSync(file, JSON.stringify({ ...claim, createdAtMs: Date.parse('2026-12-23T04:00:00Z') }));
+      await run({ source: ['agent'], json: true });
+      expect(out).toEqual([]);
+      writeFileSync(file, JSON.stringify(claim));
+      for (const [name, id] of [
+        ['second', 'emulator-5584'],
+        ['third', 'emulator-5586'],
+      ] as const) {
+        writeFileSync(join(claims, `${name}.json`), JSON.stringify({ ...claim, device: { id, name } }));
+        await run({ source: ['agent'], json: true });
+        expect(out).toEqual([]);
+      }
+    } finally {
+      start.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   test('merges agent-device actions on owned devices, and --errors takes them only when selected', async () => {

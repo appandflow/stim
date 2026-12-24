@@ -1,9 +1,10 @@
 import { realpath } from 'node:fs/promises';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   agentDeviceStateDirsAsync,
+  agentSessionDirs,
   createAsyncAgentActionReader as createAsyncSessionActionReader,
   type AgentTarget,
   type AgentRecordSelection,
@@ -27,6 +28,13 @@ export function workspaceAgentTargets(
   macos?: MacosAppRecord | null,
 ): AgentTarget[] {
   const targets: AgentTarget[] = [];
+  if (project?.apksim?.owned)
+    targets.push({
+      platform: 'android',
+      id: 'apksim:' + project.apksim.name,
+      name: project.apksim.name,
+      slot: 'default',
+    });
   if (macos?.app && macos.bundleId)
     targets.push({
       platform: 'macos',
@@ -64,7 +72,8 @@ export function createAsyncAgentActionReader(
   signal?: AbortSignal,
 ): (selection?: AgentRecordSelection) => Promise<NdjsonRecord[]> {
   let sessionsDirs: string[] = [];
-  let claimed = new Map<string, string>();
+  const apkSimJournals = new Map<string, string>();
+  const claimed = new Map<string, { id: string; since: number } | null>();
   let canonical = new Map<string, string>();
   const read = createAsyncSessionActionReader(
     {
@@ -72,8 +81,14 @@ export function createAsyncAgentActionReader(
       targets,
       sinceTs,
       now,
-      claimedDevice: (session, sessionsDir) =>
-        claimed.get(`${canonical.get(dirname(sessionsDir))}\0${session}`) ?? claimed.get(`\0${session}`) ?? null,
+      claimedDevice: (session, sessionsDir, ts) => {
+        const instance = apkSimJournals.get(sessionsDir);
+        if (instance) return instance;
+        const key = `${canonical.get(dirname(sessionsDir))}\0${session}`;
+        const claim = claimed.get(key);
+        if (basename(sessionsDir) === 'session-journals') return claim && ts >= claim.since ? claim.id : null;
+        return (claimed.has(key) ? claim : claimed.get(`\0${session}`))?.id ?? null;
+      },
     },
     signal,
   );
@@ -89,22 +104,40 @@ export function createAsyncAgentActionReader(
       return value;
     };
     for (const root of roots) await canonicalize(root);
-    sessionsDirs = roots.map((root) => join(root, 'sessions'));
-    claimed = new Map();
+    sessionsDirs = roots.flatMap(agentSessionDirs);
+    claimed.clear();
     const byId = new Map((typeof targets === 'function' ? targets() : targets).map((target) => [target.id, target]));
+    apkSimJournals.clear();
+    for (const target of byId.values()) {
+      if (
+        target.platform !== 'android' ||
+        !target.name ||
+        !/^stim-[a-f0-9]{12}$/.test(target.name) ||
+        target.id !== 'apksim:' + target.name
+      )
+        continue;
+      const [, journals] = agentSessionDirs(join(home, '.apksim', 'run', target.name, 'agent-device'));
+      apkSimJournals.set(journals, target.id);
+      sessionsDirs.push(journals);
+    }
     if ([...byId.values()].some((target) => target.platform !== 'macos')) {
       for (const record of await readAgentDeviceRecordsAsync(home, env)) {
         signal?.throwIfAborted();
         if (record.kind !== 'claim' || !record.session || !record.deviceId) continue;
-        const target = byId.get(record.deviceId);
-        if (!target || target.platform === 'macos' || (target.name !== undefined && target.name !== record.deviceName))
-          continue;
-        if (agentDeviceLiveness(record, startOf) === 'live')
-          claimed.set(
-            `${record.stateDir ? await canonicalize(record.stateDir) : ''}\0${record.session}`,
-            record.deviceId,
-          );
         await nextTurn();
+        if (agentDeviceLiveness(record, startOf) !== 'live') continue;
+        const key = `${record.stateDir ? await canonicalize(record.stateDir) : ''}\0${record.session}`;
+        const target = byId.get(record.deviceId);
+        const previous = claimed.get(key);
+        if (
+          !target ||
+          target.platform === 'macos' ||
+          (target.name !== undefined && target.name !== record.deviceName) ||
+          previous === null ||
+          (previous && previous.id !== target.id)
+        )
+          claimed.set(key, null);
+        else claimed.set(key, { id: target.id, since: record.createdAtMs ?? -Infinity });
       }
     }
     signal?.throwIfAborted();

@@ -127,6 +127,25 @@ describe('planAgentDevice + localAgentDeviceArgs', () => {
     });
   });
 
+  test('keeps APKSim sessions on the workspace daemon', () => {
+    const device: AgentDeviceWorkspaceDevice = {
+      platform: 'android',
+      slot: 'default',
+      kind: 'owned',
+      id: 'apksim:demo',
+      name: 'demo',
+    };
+    const plan = unwrap(planAgentDevice([device], ['open', 'dev.fixture', '--session', 'custom']));
+    expect(localAgentDeviceArgs(plan, 'ws-1', '/tmp/eas.json')).toEqual({
+      args: ['open', 'dev.fixture', '--platform', 'android', '--serial', 'apksim:demo', '--session', 'custom'],
+      session: 'custom',
+    });
+    const redirected = unwrap(planAgentDevice([device], ['snapshot', '--state-dir', '/tmp/other']));
+    expect(localAgentDeviceArgs(redirected, 'ws-1', '/tmp/eas.json')).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG' },
+    });
+  });
+
   test('refuses lifecycle commands and isolated daemon flags on macOS', () => {
     expect(planAgentDevice([iosOwned], ['boot'])).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });
     expect(planAgentDevice([iosOwned], ['shutdown'])).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });

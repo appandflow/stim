@@ -11,6 +11,7 @@ import {
   tryAcquireClaim,
 } from '@stim-cli/core/ownership-claim';
 import {
+  agentSessionDirs,
   agentDeviceStateDirsIn,
   archiveDir,
   archiveLock,
@@ -410,9 +411,7 @@ async function writeArchive(
           const stateDirs = kind === 'agentActions' ? agentDeviceStateDirsIn(dir) : [];
           for (const stateDir of stateDirs)
             if ((await lstatOrNull(stateDir))?.isSymbolicLink()) throw new Error(`refusing symlink ${stateDir}`);
-          const sources = stateDirs.length
-            ? stateDirs.map((stateDir) => join(stateDir, 'sessions'))
-            : [join(dir, KIND_PATH[kind])];
+          const sources = stateDirs.length ? stateDirs.flatMap(agentSessionDirs) : [join(dir, KIND_PATH[kind])];
           const to = join(staging!, KIND_PATH[kind]);
           for (const [index, from] of sources.entries()) {
             if (!(await lstatOrNull(from))) continue;

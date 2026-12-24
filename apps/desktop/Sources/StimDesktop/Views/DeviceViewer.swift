@@ -99,7 +99,7 @@ struct DeviceViewer: View {
       switch device {
       case .ios where owned?.localSimulatorUDID != nil:
         displayMetrics = SimulatorDisplayMetrics.load(udid: owned!.localSimulatorUDID!)
-      case .android(_, let avd) where !avd.physical && avd.host == nil && owner.isLocal:
+      case .android(_, let avd) where !avd.physical && avd.host == nil && owner.isLocal && device?.isApkSim != true:
         displayMetrics = EmulatorDisplayMetrics.load(avdName: avd.name)
       default: displayMetrics = nil
       }
@@ -283,7 +283,7 @@ struct DeviceViewer: View {
   private func replayTarget(_ device: DeviceRef) -> ReplayTarget? {
     switch device {
     case .remote, .macos, .windows, .linux: return nil
-    case _ where device.isPhysical || device.hostedMachine != nil || !owner.isLocal: return nil
+    case _ where device.isApkSim || device.isPhysical || device.hostedMachine != nil || !owner.isLocal: return nil
     default: return ReplayTarget(workspace: env.path, platform: device.platform, slot: device.slot)
     }
   }

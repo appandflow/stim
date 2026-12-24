@@ -79,7 +79,7 @@ review a committed value the way you review a build script.
 
 `android.runtime` defaults to `emulator`. The [experimental APKSim
 runtime](./owned-devices.md#experimental-android-apksim) requires Apple
-Silicon macOS and Android CLI 1.1.17205650+. Use the emulator for agent control.
+Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim requires agent-device 0.22.11 or later.
 
 ### Cost
 
@@ -113,8 +113,17 @@ Silicon macOS and Android CLI 1.1.17205650+. Use the emulator for agent control.
   size in GiB for the disk-pressure ladder to delete it.
   `stim gc --dry-run --pressure critical` can use a different minimum from the
   daemon, whose value governs acting runs it executes.
-- `caches.buildCache`, `caches.metroCache` and `tempDir` move the large
-  caches and temporary copies to another volume (absolute paths, machine only).
+- `storage.dir` (machine only): an existing absolute directory, usually on
+  another disk, for the build cache, Metro cache, compilation caches and each
+  workspace's build output. The command also sets `server.workerRoot`, where this machine builds for others, to
+  a folder in it, unless you chose another. The rest of the Stim home stays
+  where it is, and nothing is moved. When the directory
+  does not answer, builds and new dev servers refuse with
+  `STIM_STORAGE_UNAVAILABLE` and work again once it does.
+  `stim guide settings storage-dir` has the details and the steps to move a
+  Stim home off an external disk.
+- `caches.buildCache`, `caches.metroCache` and `tempDir` move one cache or the
+  temporary copies to another volume (absolute paths, machine only).
 - `ios.autoInstallRuntime` (default `false`): allow Stim to install an iOS
   runtime you asked for. A runtime download is typically 8 to 10 GB and needs
   20 GB free. Maintenance deletes an older runtime only when no

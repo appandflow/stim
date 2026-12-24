@@ -27,6 +27,8 @@ import {
   type SettingDefinition,
   type SettingWriteResult,
   type SettingScope,
+  prepareStorage,
+  storedWorkerRoot,
 } from '@stim-cli/core/state';
 import { stimDesktopInstalledAsync } from '../devices/stim-desktop.ts';
 import { deleteTurnedOffRecordings, recordingLayers } from './recordings.ts';
@@ -165,6 +167,29 @@ function writeSetting(
   return writeConfigSettingAsync({ scope, gitCommonDir: context.gitCommonDir! }, setting.key, value, signal);
 }
 
+/**
+ * Points `server.workerRoot` at the storage directory `next`, or unsets it with that directory, unless the user named
+ * another root. It is a setting of its own because an offloaded build runs the client's Stim, and one from before
+ * `storage.dir` reads only `server.workerRoot`.
+ */
+async function writeStoredWorkerRoot(
+  context: SettingsContext,
+  storage: SettingDefinition,
+  next: unknown,
+  note: (line: string) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const setting = requireSetting('server.workerRoot');
+  const root = settingEntry(context, setting).value;
+  const dir = settingEntry(context, storage).value;
+  if (root !== null && (typeof dir !== 'string' || root !== storedWorkerRoot(dir))) return;
+  const value = typeof next === 'string' ? storedWorkerRoot(next) : undefined;
+  if (await writeSetting(context, setting, 'machine', value, signal))
+    note(
+      value ? `Note: server.workerRoot is now ${value}, which starts empty.` : 'Note: server.workerRoot is unset too.',
+    );
+}
+
 /** Shares CLI set/unset validation and side effects; after commit, recording cleanup finishes despite cancellation. */
 export async function mutateSetting(
   request: { key: string; scope?: string } & ({ action: 'set'; value: string } | { action: 'unset' }),
@@ -216,11 +241,25 @@ export async function mutateSetting(
       );
   }
   beforeWrite?.(context.projectPath);
+  signal?.throwIfAborted();
+  if (key === 'storage.dir' && typeof value === 'string') {
+    const problem = await prepareStorage(value);
+    if (problem)
+      throw new SettingsRefusal(
+        problem.code,
+        problem.message,
+        `Name an existing directory that answers and that this user can write, then run the command again. storage.dir is unchanged.`,
+      );
+    note(
+      'Note: new builds and dev servers use this directory. Nothing is moved: the caches and the build output of each workspace start empty here, and `stim guide settings storage-dir` lists the old folders you can delete.',
+    );
+  }
   const apply = async (): Promise<SettingWriteResult> => {
     const recording = setting.key === 'recording.enabled' ? recordingLayers() : null;
-    const changed = await withSettingSource(requestedBy ?? (env.STIM_DESKTOP_APP ? 'desktop' : 'cli'), () =>
-      writeSetting(context, setting, scope, value, signal, key),
-    );
+    const changed = await withSettingSource(requestedBy ?? (env.STIM_DESKTOP_APP ? 'desktop' : 'cli'), async () => {
+      if (key === 'storage.dir') await writeStoredWorkerRoot(context, setting, value, note, signal);
+      return writeSetting(context, setting, scope, value, signal, key);
+    });
     const updated = await readSettingsContext(cwd, env, undefined, undefined, context.projectPath);
     const recordingsDeleted = recording ? await deleteTurnedOffRecordings(recording) : undefined;
     let entry = settingEntry({ ...updated, desktopInstalled: () => false }, setting);

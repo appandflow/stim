@@ -1,7 +1,8 @@
+import { ownedApkSimExists } from '../apksim/state.ts';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
-import { type StimContext } from '@stim-cli/core';
+import { type StimContext, metroCacheRoot } from '@stim-cli/core';
 import {
   CLEANUP_METRO_EVENTS,
   DEVICE_IDLE_SHUTDOWN_KEY,
@@ -13,6 +14,7 @@ import {
   readIdleStop,
   type DaemonWorkspaceDecision,
   type IdleStageRecord,
+  ifStorage,
 } from '@stim-cli/core/state';
 import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import { removeTree } from '../engine/remove-tree.ts';
@@ -50,6 +52,7 @@ import { MODE_COMMAND, readWorkspaceLaunches, launchWithoutMetro } from '../stim
 import { getProject, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
+import { workspaceFolders } from '../workspace/stored-outputs.ts';
 import { existingBuildDirKindsAsync, regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   idleMinutesSetting,
@@ -112,13 +115,22 @@ function thresholdWhy(input: Pick<IdlePassInput, 'pressure' | 'disk'>, minutes: 
   return input.disk?.critical !== undefined ? `${CRITICAL_DISK_IDLE}: ${minutes}` : `${IDLE_SETTING} is ${minutes}`;
 }
 
-/** Whether the workspace's checkout or its Stim workspace folder lies on one of `volumes`. */
+/** Whether the workspace's checkout, its Stim workspace folder or its stored build output lies on one of `volumes`. */
 function onDiskVolumes(path: string, volumes: ReadonlySet<number>): boolean {
-  return onShortVolume([path, workspaceDir(path)], volumes);
+  const [own, ...stored] = workspaceFolders(path);
+  return onShortVolume([path, own, ...stored.filter((dir) => existsSync(dir))], volumes);
 }
 
 /** Whether this Stim home owns the device: config records alone do not prove it in a scoped home. */
 export function ownedHere(device: OwnedDeviceActivity): boolean {
+  if (device.id.startsWith('apksim:')) {
+    const instance = getProject(device.project)?.apksim;
+    try {
+      return !!instance && device.id === 'apksim:' + instance.name && ownedApkSimExists(instance);
+    } catch {
+      return false;
+    }
+  }
   return device.kind === 'ios' ? isStimOwnedSim({ udid: device.id, name: device.name }) : isStimOwnedAvd(device.id);
 }
 
@@ -249,8 +261,8 @@ async function decide(
  * The regenerable outputs the idle stage deletes, and why each other one stays. `targets` names the Cargo `target/`
  * among `paths`, recognised by the same reads that listed it. `inUse: false` skips the in-use reads (the process table
  * for a Cargo `target/`, the running sharer of the Metro store), so it lists candidates a delete must check again.
- * `metroCache` is the Metro cache root a caller resolved once for many checkouts. `recentMs` also keeps a SwiftPM
- * `.build` written within that time (`regenerableDirProblem`).
+ * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used,
+ * and `storedRoot` is `storedOutputsRoot()` in the same way. `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
  */
 export async function idleOutputs(
   path: string,
@@ -260,17 +272,19 @@ export async function idleOutputs(
     signal,
     inUse,
     metroCache,
+    storedRoot,
     keptByPath,
     recentMs,
   }: {
     signal?: AbortSignal;
     inUse?: false;
-    metroCache?: string;
+    metroCache?: string | null;
+    storedRoot?: string | null;
     keptByPath?: Map<string, string>;
     recentMs?: number;
   } = {},
 ): Promise<{ paths: string[]; targets: string[]; kept: string[] }> {
-  const paths = workspaceOutputPaths(workspaceDir(path));
+  const paths = workspaceOutputPaths(workspaceDir(path), storedRoot);
   const targets: string[] = [];
   const kept: string[] = [];
   const { dirs, cargo } = await existingBuildDirKindsAsync(path, inUse === false ? signal : undefined);
@@ -285,14 +299,15 @@ export async function idleOutputs(
       if (cargo.includes(dir)) targets.push(dir);
     }
   }
-  const store = metroStoreRoot(path, metroCache);
-  if (existsSync(store)) {
+  const cacheRoot = metroCache === undefined ? ifStorage(metroCacheRoot) : metroCache;
+  const store = cacheRoot && metroStoreRoot(path, cacheRoot);
+  if (cacheRoot && store && existsSync(store)) {
     const sharer =
       inUse !== false &&
       Object.entries(config.projects).find(
         ([other, project]) =>
           canonicalPath(other) !== canonicalPath(path) &&
-          canonicalPath(metroStoreRoot(other)) === canonicalPath(store) &&
+          canonicalPath(metroStoreRoot(other, cacheRoot)) === canonicalPath(store) &&
           supervisorOf(other, project).status !== 'none' &&
           supervisorOf(other, project).status !== 'stale',
       );
@@ -491,6 +506,8 @@ async function enterIdleStage(
             });
             if (!stopped.ok) return { outcome: 'failed' as const, detail: stopped.summary };
             const shutDown = Object.entries(stopped.outcomes.device).flatMap(([key, outcome]) => {
+              if (key === 'apksim')
+                return outcome?.status === 'shut-down' && booted.has('android:default') ? ['android'] : [];
               const [kind, slot = 'default'] = key.split(':');
               return outcome?.status === 'shut-down' && booted.has(`${kind}:${slot}`) ? [key] : [];
             });
@@ -525,7 +542,14 @@ async function enterIdleStage(
         throw error;
       }
     },
-    { purpose: 'idle stage', devServer: false, hosted: false, hostedMacos: false, operation: input.operation },
+    {
+      purpose: 'idle stage',
+      devServer: false,
+      hosted: false,
+      hostedMacos: false,
+      apksim: false,
+      operation: input.operation,
+    },
   );
   return run.ran ? run.value : { outcome: 'kept', detail: `in use: ${run.reasons.join('; ')}` };
 }

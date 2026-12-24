@@ -10,6 +10,7 @@ export interface ViewedDevice {
   id: string;
   /** When the server last forwarded input to the device; absent when it only streamed frames. */
   lastInputAt?: string;
+  viewing?: true;
 }
 
 /**
@@ -25,12 +26,13 @@ export interface DeviceViewersRecord {
 function parseViewedDevices(value: unknown): ViewedDevice[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
-    const { platform, id, lastInputAt } = (entry ?? {}) as Partial<ViewedDevice>;
+    const { platform, id, lastInputAt, viewing } = (entry ?? {}) as Partial<ViewedDevice>;
     if ((platform !== 'ios' && platform !== 'android') || typeof id !== 'string' || !id) return [];
     return [
       {
         platform,
         id,
+        ...(viewing === true ? { viewing } : {}),
         ...(typeof lastInputAt === 'string' && Number.isFinite(Date.parse(lastInputAt)) ? { lastInputAt } : {}),
       },
     ];

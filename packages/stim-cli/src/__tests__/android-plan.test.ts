@@ -90,27 +90,24 @@ function inspection(events: string[]): AndroidPlanDependencies {
   };
 }
 
-test.each([
-  { device: true },
-  { remote: 'other-mac' },
-  { slot: 'tablet' },
-  { systemImage: 'image' },
-  { buildMachine: 'other-mac' },
-])('APKSim refuses incompatible targets before discovery: %o', async (args) => {
-  const events: string[] = [];
-  const result = await resolveAndroidRunPlan(
-    inputs({ settings: { android: { runtime: 'apksim' } }, ...args }),
-    inspection(events),
-  );
-  expect(result).toMatchObject({
-    ok: false,
-    code: 'STIM_BAD_ARG',
-    message: expect.stringContaining('APKSim'),
-    remedy: expect.stringContaining('emulator'),
-  });
-  expect(events).not.toContain('images');
-  expect(events).not.toContain('profiles');
-});
+test.each([{ device: true }, { remote: 'other-mac' }, { slot: 'tablet' }, { systemImage: 'image' }])(
+  'APKSim refuses incompatible targets before discovery: %o',
+  async (args) => {
+    const events: string[] = [];
+    const result = await resolveAndroidRunPlan(
+      inputs({ settings: { android: { runtime: 'apksim' } }, ...args }),
+      inspection(events),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining('APKSim'),
+      remedy: expect.stringContaining('emulator'),
+    });
+    expect(events).not.toContain('images');
+    expect(events).not.toContain('profiles');
+  },
+);
 
 test('build planning refuses a custom Gradle layout on an Expo app and passes it to the compiler cache', async () => {
   mkdirSync(join(root, 'native', 'app'), { recursive: true });
@@ -291,6 +288,16 @@ describe('planAndroid', () => {
       remedy: 'Fix the app config.',
     });
     expect(errors.join('\n')).toContain('config failed: ***');
+  });
+
+  test('APKSim plans a local build and device with automatic placement', async () => {
+    writeFileSync(join(app, '.stim.json'), JSON.stringify({ android: { runtime: 'apksim', remote: 'auto' } }));
+    const preflight = vi.spyOn(await import('../apksim/runtime.ts'), 'apkSimPreflight').mockReturnValue(null);
+    onTestFinished(() => {
+      preflight.mockRestore();
+    });
+    const { payload } = await plan({});
+    expect(payload).toMatchObject({ placement: 'this machine', buildPlacement: { preference: 'local' } });
   });
 
   test('plan honors explicit local device and build flags over remote settings without starting a runtime', async () => {

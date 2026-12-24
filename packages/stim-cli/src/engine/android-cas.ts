@@ -19,7 +19,7 @@ import { getConfigDir } from '../workspace/config.ts';
 import { withDirLock } from '../dir-lock.ts';
 import { isJsonObject, readJsonFile } from '@stim-cli/core/state';
 import type { Optimizations } from '../optimizations.ts';
-import { ensureWorkspaceStorage } from '../workspace/paths.ts';
+import { ensureWorkspaceStorage, workspaceOutputDir } from '../workspace/paths.ts';
 import { defaultAndroidLayout, type AndroidLayout } from '../workspace/settings.ts';
 
 interface AndroidCasToolchain {
@@ -161,7 +161,8 @@ export function resolveAndroidCas(
   hash.update(ndkProperties);
   const id = `apple-cas-${hash.digest('hex')}`;
   const dir = join(getConfigDir(), 'android-cas', id);
-  const state = join(ensureWorkspaceStorage(root), 'android-cas', id);
+  ensureWorkspaceStorage(root);
+  const state = join(workspaceOutputDir(root), 'android-cas', id);
   const context = join(state, 'context.json');
   mkdirSync(state, { recursive: true });
   mkdirSync(dir, { recursive: true });

@@ -2473,7 +2473,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   the run. auto, the default, sends it to a paired machine that approved test
   runs (stim setup --test) when every slot here is taken, load per core is at
   or above server.maxLoadPerCore, or a detected kind is unavailable on this
-  host. The worker syncs the files git does not ignore
+  host. Remote runs prefer the worker using this checkout, then one with
+  a copy. Builds and tests of the checkout wait there in arrival order
+  without holding a slot. Ctrl-C cancels the wait.
+  The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here, except under
   remote-only or a machine name.
@@ -2643,7 +2646,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        automatic maintenance's daily sweep runs this rung at normal
     8. critical only: every device recording not
        being written, except those of workspaces pinned with maintenance.keep
-       or in use, and archived logs, recordings and agent actions
+       or in use, and archived logs, recordings and retained agent actions
     9. at high and critical, never in a STIM_HOME-scoped home and never in
        the in-process ladder a build command runs at disk.hardFloorGb: first
        Node versions, rustup toolchains and Android NDKs no known project uses
@@ -2908,23 +2911,26 @@ THE OPTION SURFACE
   worktrees.
 
 EXPERIMENTAL ANDROID APKSIM
-  Apple Silicon macOS, Android CLI 1.1.17205650+ on PATH. Initialize the
-  APKSim pack yourself first. Stim never installs or accepts terms.
+  Apple Silicon macOS, Android CLI 1.1.17205650+ on PATH. Initialize
+  the APKSim pack first. Stim never accepts terms.
 
     stim settings set android.runtime apksim --scope workspace
     stim android
     stim logs --source device
     stim stop
 
-  Local arm64, default slot. Windowed launches crash more often.
-  androidEmulatorApp=stim-desktop runs headless. As a preview workaround,
-  Stim retries only SIGSEGV before resume, twice at most, 500 ms after
-  exit. Idle cleanup leaves apps running. Stop keeps data. Removal, gc
-  or changing package ID clears it.
+  API 37, arm64, default slot, one app. No Play Services or JNA (UniFFI).
+  Local even with android.remote or remote.build on auto.
+  Windowed mode crashes more. For headless 720x1600 at 280 dpi set
+  androidEmulatorApp=stim-desktop. Desktop, phones and shares support one
+  finger, Back, text, keys and rotation. No Home, Recents, Power, clipboard
+  or multitouch. Back at root exits. Stim retries pre-resume SIGSEGV
+  across launches (4x headless, 2x windowed). Removal, gc and package
+  ID changes wipe data. Stops keep it.
 
-  API 37, one process, no Play Services, frames, sharing, remote or
-  physical devices, reload, revive or stim device. For agent control,
-  set android.runtime back to emulator. agent-device cannot attach.
+  stim reload android uses Metro and may crash APKSim after ~40s.
+  After an exit, crash or idle stop: stim revive. Controls: stim guide
+  lifecycle tools. Attach: stim guide agent.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators
@@ -3575,12 +3581,19 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   targets. Run from the app directory. Stim uses the local viewer or the
   recorded hosted session. Phones and EAS Simulator are excluded.
 
-  Screenshot saves a JPEG (a temporary .jpg by default) and prints path,
+  APKSim uses its own control socket. Screenshot saves a PNG. Click
+  sends a tap or two with --double. Scroll reports delivery even at a
+  list boundary and accepts pixel deltas. Type commits Unicode to the
+  focused editor. Use device location android --set to set a position.
+  Permissions are always granted. No network toggle, push, clipboard,
+  second app, Home, Recents, Power or free multitouch.
+
+  Otherwise screenshot saves a JPEG (a temporary .jpg by default) and prints path,
   width, height and format. Measure x and y in those pixels from the top
   left. Capture again after resizing, rotating or switching windows.
 
-  Click sends a left click or tap. Right and middle buttons and scroll
-  require a desktop app. Both scroll deltas are pixels from -1000 to 1000.
+  Click sends a left click or tap. Right and middle buttons require a
+  desktop app. Scroll works on desktop and APKSim. Both scroll deltas are pixels from -1000 to 1000.
   Type sends up to 256 UTF-16 units, ASCII on simulators and emulators.
   Key takes a lowercase letter, digit, arrow (left/right/up/down), escape,
   tab, return or backspace. Separate command, shift, option and control with

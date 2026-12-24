@@ -12,6 +12,48 @@ struct ServerOwnerTests {
     return try JSONDecoder().decode(Workspace.self, from: Data(json.utf8))
   }
 
+  @Test func apkSimKeepsItsViewerButReplacesItsStreamOnRestart() throws {
+    let url = try #require(Bundle.module.url(forResource: "Fixtures/apksim-status.json", withExtension: nil))
+    let data = try Data(contentsOf: url)
+    let payload = try JSONDecoder().decode(StatusPayload.self, from: data)
+    var workspace = try #require(payload.environments.first)
+    func device(_ workspace: Workspace) throws -> OwnedDevice {
+      try #require(OwnedWorkspace(owner: .local, workspace: workspace).devices.first)
+    }
+    let running = try device(workspace)
+    let control = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read", "control"])
+    let readOnly = ServerLink.open(desktopApi: ServerProtocol.desktopApi, capabilities: ["read"])
+    #expect(running.ref.label == "APKSim")
+    #expect(running.localEmulatorSerial == nil)
+    #expect(running.isInteractive)
+    #expect(running.offersControl(link: control, now: Date()))
+    #expect(!running.offersControl(link: readOnly, now: Date()))
+    #expect(!running.offersControl(link: .connecting, now: Date()))
+
+    let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var environment = try #require((json["environments"] as? [[String: Any]])?.first)
+    for state in ["crashed", "stopped"] {
+      var app = try #require(environment["apksim"] as? [String: Any])
+      app["state"] = state
+      app["enginePid"] = state == "crashed" ? 12345 : nil
+      app["exitCode"] = state == "crashed" ? 137 : nil
+      environment["apksim"] = app
+      environment["live"] = false
+      let down = try device(JSONDecoder().decode(Workspace.self, from: JSONSerialization.data(withJSONObject: environment)))
+      #expect(down.id == running.id)
+      #expect(down.ref.state == state)
+      #expect(!down.isInteractive)
+      #expect(runCommand(for: down.ref, cwd: workspace.path) != nil)
+    }
+    workspace.apksim?.enginePid = 12346
+    let restarted = try device(workspace)
+    #expect(restarted.id == running.id)
+    #expect(restarted.streamID != running.streamID)
+    #expect(restarted.offersControl(link: control, now: Date()))
+    workspace.apksim?.selected = false
+    #expect(workspace.devices.isEmpty)
+  }
+
   @Test func aPairedServersSimulatorNeverResolvesToOneOnThisMac() throws {
     let reported = try workspace(path: "/Users/me/app", udid: "1A2B")
     let local = OwnedWorkspace(owner: .local, workspace: reported)

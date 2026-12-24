@@ -1,3 +1,5 @@
+import { installedApk, recordedApkSim } from '../apksim/control.ts';
+import { apkSimState } from '../apksim/state.ts';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import type { StimContext } from '@stim-cli/core';
@@ -225,6 +227,26 @@ async function inspectTarget(
     );
   const entry = launchedCacheEntry(record);
   const installed = launchWithoutMetro(record) !== null;
+  if (platform === 'android' && record.deviceId.startsWith('apksim:')) {
+    const instance = project.apksim;
+    if (slot !== 'default' || !recordedApkSim(instance, record)) return lost('APKSim ownership changed');
+    try {
+      const appPath = installedApk(instance);
+      return {
+        platform,
+        slot,
+        record,
+        deviceId: record.deviceId,
+        deviceName: instance.name,
+        expectedDevice: record.deviceId,
+        booted: apkSimState(instance) === 'running' && !!instance.resumed,
+        configuration: record.artifact?.configuration ?? null,
+        build: installed ? null : { appPath, bundleId: record.appId, builtAt: '' },
+      };
+    } catch {
+      return lost('Cannot verify the installed APKSim app');
+    }
+  }
   if (!entry && !installed) {
     return failure(
       'STIM_NO_RECORDED_BUILD',
@@ -368,7 +390,8 @@ export async function runRevive({
     if (
       (!restarted || target.build === null) &&
       target.booted &&
-      (await d.appRunning(target.platform, target.deviceId, target.record.appId))
+      (target.deviceId.startsWith('apksim:') ||
+        (await d.appRunning(target.platform, target.deviceId, target.record.appId)))
     ) {
       devices.push({
         platform: target.platform,
@@ -440,7 +463,8 @@ export function reviveLines(facts: ReviveFacts, now: number): string[] {
     lines.push(`Metro is running on port ${metro.port}.`);
   }
   for (const device of devices) {
-    const kind = device.platform === 'ios' ? 'Simulator' : 'Emulator';
+    const kind =
+      device.platform === 'ios' ? 'Simulator' : device.deviceId?.startsWith('apksim:') ? 'APKSim' : 'Emulator';
     const name = `${kind} ${device.deviceName ?? device.deviceId}`;
     if (device.rebooted) lines.push(`${name} rebooted.`);
     if (device.app.relaunched) {
@@ -534,6 +558,7 @@ export function reviveDeps(context: StimContext, lexicalStart?: string): ReviveD
           ...(installedApp ? { installedApp } : {}),
           expectedDevice,
           remote: 'local',
+          ...(expectedDevice.startsWith('apksim:') ? { remoteBuild: 'local' } : {}),
           ...(configuration ? { variant: configuration } : {}),
         },
         lexicalStart,

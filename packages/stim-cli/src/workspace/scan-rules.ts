@@ -2,7 +2,7 @@ import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { configDir } from '@stim-cli/core';
-import { buildWorkerRoot } from '@stim-cli/core/state';
+import { buildWorkerRoot, ifStorage, STORAGE_FOLDER } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, hungRead, Unanswered } from './bounded-read.ts';
@@ -76,7 +76,7 @@ const HOME_DOT_PRUNED = new Set([
   '.fvm',
 ]);
 
-/** Folders at any depth that hold many files and no projects: dependencies, build output and tool caches. */
+/** Folders at any depth that hold many files and no projects: dependencies, build output, tool caches and the storage directory. */
 const PRUNED = new Set([
   'node_modules',
   'Pods',
@@ -92,6 +92,7 @@ const PRUNED = new Set([
   'site-packages',
   'coverage',
   'Library',
+  STORAGE_FOLDER,
 ]);
 
 // @ref LLP 0004#tool-folders-and-the-full-scan -- what the scan prunes
@@ -116,7 +117,8 @@ function skipScanPaths(home: string, paths: readonly string[]): (path: string) =
 }
 
 function scanExclusions(): string[] {
-  return [configDir(), buildWorkerRoot(loadConfig()), tmpdir(), '/tmp', '/var/tmp', '/var/folders'];
+  const workerRoot = ifStorage(() => buildWorkerRoot(loadConfig())) ?? configDir();
+  return [configDir(), workerRoot, tmpdir(), '/tmp', '/var/tmp', '/var/folders'];
 }
 
 /**

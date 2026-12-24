@@ -1,4 +1,21 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { runCli } from '../cli/define-op.ts';
+import statusOp from '../commands/status.ts';
+import { setExecutor, resetExecutor } from '../exec.ts';
+import { makeExecutor } from './_factories.ts';
+import * as control from '../apksim/control.ts';
+import { apkSimViewer } from '../apksim/viewer.ts';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runApkSimStartup } from '../apksim/runtime.ts';
@@ -10,7 +27,42 @@ import { teardownApkSim } from '../devices/teardown.ts';
 import { captureProcessToken } from '../process-identity.ts';
 import { getProject, upsertProject } from '../workspace/config.ts';
 
-test('stop keeps the APKSim sandbox, GC requires both the creation ledger and the original directory', async ({
+test('Desktop APKSim fixture matches the selected runtime in status JSON', async ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), 'stim-apksim-'));
+  vi.stubEnv('STIM_HOME', home);
+  setExecutor(makeExecutor());
+  onTestFinished(() => {
+    resetExecutor();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const processToken = captureProcessToken(process.pid);
+  if (!processToken) throw new Error('Cannot identify the test process.');
+  const engine = { pid: process.pid, processToken };
+  upsertProject(home, {
+    settings: { android: { runtime: 'apksim' } },
+    apksim: {
+      owned: true,
+      name: 'stim-012345abcdef',
+      directory: '/sandbox',
+      inode: 1,
+      appId: 'dev.fixture',
+      supervisor: engine,
+      engine,
+    },
+  });
+  const url = new URL('../../../../apps/desktop/Tests/StimKitTests/Fixtures/apksim-status.json', import.meta.url);
+  const fixture = JSON.parse(readFileSync(url, 'utf8'));
+  const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => {
+    output.mockRestore();
+  });
+  await runCli(statusOp, ['--json'], { version: '9.9.9' });
+  const payload = JSON.parse(String(output.mock.calls[0]?.[0]));
+  expect(payload.environments[0].apksim).toEqual({ ...fixture.environments[0].apksim, enginePid: process.pid });
+});
+
+test('stop keeps the APKSim sandbox, GC requires its ledger entry and original directory, and a dead agent daemon blocks neither', async ({
   onTestFinished,
 }) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-apksim-')));
@@ -32,6 +84,13 @@ test('stop keeps the APKSim sandbox, GC requires both the creation ledger and th
   await expect(teardownApkSim(project, true)).rejects.toThrow('ownership');
   recordCreatedDevice('apksim', directory);
   recordCreatedDevice('android', 'stim-other');
+  setExecutor(makeExecutor({ findExecutable: () => null }));
+  onTestFinished(resetExecutor);
+  mkdirSync(join(directory, 'agent-device'));
+  writeFileSync(
+    join(directory, 'agent-device', 'daemon.json'),
+    JSON.stringify({ pid: 2147483646, processStartTime: 'unknown' }),
+  );
   await teardownApkSim(project, false);
   expect(existsSync(directory)).toBe(true);
   const original = join(home, 'original');
@@ -140,6 +199,26 @@ test.each([
   expect(events).toEqual(attempts === 3 ? ['start', 'stop', 'retry', 'start', 'stop', 'retry', 'start'] : ['start']);
 });
 
+test('a crash before resume and a crash in verification consume the same windowed retry budget', async () => {
+  const retry = vi.fn<(attempt: number, limit: number) => void>();
+  const start = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('am failed')).mockResolvedValue(undefined);
+  const run = runApkSimStartup({
+    windowed: true,
+    start,
+    verify: async (checkCrash) => checkCrash(),
+    read: () => ({ resumed: false, exit: { code: 1, signal: null, engineSignal: 11 } }),
+    stop: async () => false,
+    retry,
+  }).catch((error: Error) => error);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await run).toMatchObject({ relaunchesExhausted: true });
+  expect(retry.mock.calls).toEqual([
+    [1, 2],
+    [2, 2],
+  ]);
+  expect(start).toHaveBeenCalledTimes(3);
+});
+
 test('cancellation never relaunches APKSim', async () => {
   const controller = new AbortController();
   const retry = vi.fn<(attempt: number) => void>();
@@ -157,4 +236,59 @@ test('cancellation never relaunches APKSim', async () => {
     }),
   ).rejects.toThrow('cancelled');
   expect(retry).not.toHaveBeenCalled();
+});
+
+test('APKSim quotes text as one IME request and refuses unhandled input', async ({ onTestFinished }) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'apk-input-')));
+  vi.stubEnv('STIM_HOME', join(root, 'stim'));
+  const send = vi.spyOn(control, 'apkSimControl');
+  onTestFinished(() => {
+    send.mockRestore();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const instance = { owned: true as const, name: 'stim-012345abcdef', inode: 1, directory: root, appId: 'dev.example' };
+  const text = 'line one\nquit "quoted"';
+  send
+    .mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x1"}'))
+    .mockResolvedValueOnce(Buffer.from('commitText ok'));
+  await apkSimViewer(root, root, instance, { tool: 'type', text });
+  expect(send.mock.calls[1]?.[2]).toBe('input text "line one\\nquit \\"quoted\\""');
+  send.mockResolvedValueOnce(Buffer.from('{"editorInputType":"0x0"}'));
+  await expect(apkSimViewer(root, root, instance, { tool: 'type', text })).rejects.toThrow('editable field');
+  send
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"id":1,"focused":true,"handled":15}]}'))
+    .mockResolvedValueOnce(Buffer.from('key ESCAPE -> Window{1 app} finished handled=15/18'));
+  await expect(apkSimViewer(root, root, instance, { tool: 'key', key: 'escape', modifiers: [] })).rejects.toThrow(
+    'did not handle',
+  );
+
+  const click = { tool: 'click', x: 1, y: 1, button: 'left', double: false } as const;
+  function popupTap(focused: number, popup: number, after: number) {
+    send
+      .mockResolvedValueOnce(Buffer.from('{"width":100,"height":100}'))
+      .mockResolvedValueOnce(
+        Buffer.from(
+          JSON.stringify({
+            stackingOrder: [
+              { id: 1, focused: true, handled: focused },
+              { id: 2, focused: false, handled: popup },
+            ],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        Buffer.from('tap (1,1) -> Window{2 PopupWindow} at (1,1) finished handled=' + after + '/52'),
+      );
+    return apkSimViewer(root, root, instance, click);
+  }
+  await expect(popupTap(50, 0, 2)).resolves.toMatchObject({ tool: 'click' });
+  await expect(popupTap(0, 50, 50)).rejects.toThrow('did not handle');
+  send
+    .mockResolvedValueOnce(Buffer.from('{"width":100,"height":100,"densityDpi":420}'))
+    .mockResolvedValueOnce(Buffer.from('{"stackingOrder":[{"id":1,"finished":50,"handled":50}]}'))
+    .mockResolvedValueOnce(Buffer.from('scroll -> Window{1 app} finished handled=50/51'));
+  await expect(
+    apkSimViewer(root, root, instance, { tool: 'scroll', x: 1, y: 1, deltaX: 0, deltaY: 100 }),
+  ).resolves.toMatchObject({ tool: 'scroll' });
 });

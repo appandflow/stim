@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { expect, test } from 'vitest';
 import { acquireDisk, LADDER, CRITICAL, requestGcItem } from '../daemon/disk-owner.ts';
@@ -28,6 +29,7 @@ import {
   readGcMark,
   readIdleStage,
   type DaemonPressure,
+  prepareStorage,
 } from '@stim-cli/core/state';
 import { collectOwnedDeviceActivityAsync, type OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import * as stopCommand from '../commands/stop.ts';
@@ -41,7 +43,7 @@ import { runBootedParkedPass, shutDownDeferredIosSim } from '../daemon/booted-pa
 import { runIdlePass, type IdlePassInput } from '../daemon/idle.ts';
 import type { DaemonLog } from '../daemon/step-timing.ts';
 import { getProject, loadConfig, saveConfig, upsertProject, writeConfigSetting } from '../workspace/config.ts';
-import { ensureWorkspaceStorage, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
+import { ensureWorkspaceStorage, workspaceDir, workspaceLogsDir, workspaceOutputDir } from '../workspace/paths.ts';
 import { LOCKED_REASON } from '../workspace/worktree.ts';
 import { readWorkspaceState, recordWorkspaceUse, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { liveClaimOwner, writeDerivedData } from './_factories.ts';
@@ -1194,3 +1196,19 @@ test.skipIf(process.platform !== 'darwin')(
     }
   },
 );
+
+test('a critical storage disk shortens idle time only for a workspace with output on it', async () => {
+  const { root } = bootedWorkspace('app', 20 * MINUTE_MS);
+  const disk = join(home, 'disk');
+  mkdirSync(disk);
+  expect(await prepareStorage(disk)).toBeNull();
+  const config = loadConfig();
+  assert(config);
+  saveConfig({ ...config, storage: { dir: disk } });
+  volume.short = { root: disk, dev: 4_242_424 };
+  const critical = { critical: new Set([4_242_424]) };
+  const outcome = async () => (await pass(false, undefined, undefined, critical)).map((entry) => entry.outcome);
+  expect(await outcome()).toEqual(['active']);
+  mkdirSync(workspaceOutputDir(root), { recursive: true });
+  expect(await outcome()).toEqual(['would-idle']);
+});

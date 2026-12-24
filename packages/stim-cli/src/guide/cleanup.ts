@@ -371,9 +371,9 @@ A daemon.json whose process is gone is stale and does not block removal.
 gc of a finished worktree does the same.
 stop closes owned-device sessions in that directory without deleting it.
 See stim guide logs for AGENT_DEVICE_STATE_DIR examples.
-Removing a checkout, by worktree remove, gc or maintenance, asks each build
-worker that built it to drop its area; one that does not answer within 5
-seconds is skipped and never fails the removal (\`guide settings\`).
+Removing a checkout by worktree remove, gc or maintenance asks each worker
+to drop its shared build and test area. A refusal or no answer within 5 seconds
+never fails removal (\`guide settings\`).
 
 WHAT RECLAIMS AN OWNED DEVICE
   stim worktree remove    parks eligible owned simulators and emulators
@@ -502,7 +502,8 @@ After updating Stim Host, unregister and register the helper again.`,
   Worktree removal, including the environment reclaim of a source checkout, and
   gc pruning a registered root that is gone keep
   state, ended agents, the error index, logs, closed recording segments and
-  workspace-local agent-device sessions under $STIM_HOME/archive.
+  remaining workspace agent-device sessions and journals under $STIM_HOME/archive.
+  agent-device 0.22.5 deletes journals on close, including during stim stop.
   Build outputs and open recording segments are deleted with the workspace.
   Archives have no checkout, devices, ports or running processes. A recreated
   path starts fresh; status links its earlier archives with replacedBy.
@@ -528,7 +529,7 @@ After updating Stim Host, unregister and register the helper again.`,
   exists, and in automatic maintenance's daily age sweep, so archives that
   outlive their limits go without another removal (a worktree archive that a
   claim holds stays). It deletes records past their age or count limit first, then expires
-  recordings, agent actions and logs by age from removedAt; trims per-workspace
+  recordings, retained agent actions and logs by age from removedAt; trims per-workspace
   logs (oldest rotated generations, then build logs, then oldest other files);
   and removes the largest kind of the oldest archive while over total caps.
   Archives with expired artifacts keep their record until the record limit. recording.enabled false at machine scope deletes archived
@@ -628,7 +629,8 @@ After updating Stim Host, unregister and register the helper again.`,
             dependency trees in idle linked worktrees, then main
             checkouts
   Never: anything building, driven, leased, hosted or pinned by
-  maintenance.keep; source, tracked or unignored files; uncommitted or
+  maintenance.keep (a hosted device still lets a linked worktree's marked
+  target/ and apps/*/.build go); source, tracked or unignored files; uncommitted or
   unpushed work; user-created simulators or emulators; what Stim only reports.
 
   WHAT gc DELETES, BY CATEGORY (N normal, H high, C critical; a level includes
@@ -691,8 +693,8 @@ After updating Stim Host, unregister and register the helper again.`,
     idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
     A linked worktree can lose its marked root target/ and apps/*/.build beside
     Package.swift after 2 idle hours at H or 2 idle minutes at C, even during
-    worktree grace or while held unpushed. Pins, active sessions, builds and
-    locks still protect it. Unmarked outputs wait.
+    worktree grace, while held unpushed or while its device is hosted on another
+    machine. Pins, active agent sessions, builds and locks still protect it. Unmarked outputs wait.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
   User data of an owned workspace AVD not booted for maintenance.olderThanDays
@@ -704,7 +706,7 @@ After updating Stim Host, unregister and register the helper again.`,
   trash, Xcode test clones and DerivedData (H: unused 2 hours; C: 2 minutes)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
     hours, Xcode builds or tests.
-  Every device recording and archived logs, recordings and agent actions
+  Every device recording and archived logs, recordings and retained agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
     native-run claim); worktree archives and archive records.
@@ -1280,8 +1282,9 @@ THE PRESSURE LADDER
   down after 2 idle minutes under memory pressure (else idle.minutes), and
   its owned devices are deleted after 10 at high. It never touches
   a workspace with a blocker (a build, a driver, a lease or lock, a live web
-  share, a hosted placement, unreadable evidence), and maintenance.keep
-  protects a workspace. Caches whose loss slows the next build go only for an idle
+  share, a hosted placement, unreadable evidence), except that a hosted iOS,
+  Android or macOS placement still lets rung 1 take a linked worktree's marked
+  target/ and apps/*/.build. maintenance.keep protects a workspace. Caches whose loss slows the next build go only for an idle
   workspace or at critical. \`stim revive\` resumes an idle workspace; the next
   \`stim ios\` or \`stim android\` creates the devices of a dormant one.
 
@@ -1301,6 +1304,10 @@ ORPHANED WORKSPACE DIRECTORIES
   root its maintenance log names maps to the directory name and is gone. Any
   other file (state.json, for one), a held lock or a log naming no root keeps
   it under Skipped. The empty directory report has no project root.
+  Build output in storage.dir goes with its workspace. If that directory could
+  not be used then, the removal recorded it, and gc lists the leftover here
+  and deletes it once the directory is back, unless the workspace was made
+  again (\`stim guide settings storage-dir\`).
 
 DISCOVERED CHECKOUTS
 A checkout no stim command ran in is managed like a registered workspace once
@@ -1934,9 +1941,10 @@ setting applies only to a newly created AVD; recreate the environment to adopt
 a changed value.
 
 WORKSPACE BUILD OUTPUTS
-  Each workspace directory holds derived-data/, gradle-build/, android-cas/,
+  Each workspace directory holds derived-data/, gradle-build/, plugin-build/, android-cas/,
   cache-provider/, js-swap-tmp/, macos/build, the staged macos/<Product>.app and macos/staging-*
-  leftovers. The project's own android/app/build, android/build,
+  leftovers. With storage.dir set, new output of all but the last two is in
+  the workspace's folder there, and the rules below cover both places. The project's own android/app/build, android/build,
   android/.gradle, .build, the CMake directories android/.cxx and
   android/<module>/.cxx, the build/ and .cxx of a Gradle module (a folder
   with build.gradle[.kts]) in the app or its android/, a .dd directory laid
@@ -2098,8 +2106,8 @@ SHARED BUILD CACHES
   (daemon.mode on), once no build, dev server or agent-device daemon holds
   it. An old folder left beside its new name stays, and gc measures and
   trims it like the cache.
-  A path that caches.metroCache, STIM_METRO_CACHE or server.workerRoot
-  names never moves; set server.workerRoot to a *.noindex path to keep
+  A path that caches.metroCache, STIM_METRO_CACHE, storage.dir or
+  server.workerRoot names never moves; set server.workerRoot to a *.noindex path to keep
   worker checkouts out of Spotlight.
 
   The Gradle build cache under GRADLE_USER_HOME (default ~/.gradle) is

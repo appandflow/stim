@@ -18,7 +18,7 @@ import {
   withIosOperationScope,
   type IosOperationScope,
 } from '../integrations/ios-operation-scope.ts';
-import { parseMachine } from '@stim-cli/core/state';
+import { parseMachine, checkStorage } from '@stim-cli/core/state';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
 import { easBuildFallbackProfile, isEasBuildFailure, resolveEasDevelopmentBuild } from '../engine/eas-build.ts';
@@ -82,7 +82,7 @@ import { claimFailure } from '../ownership-claim.ts';
 import { acquireBuildSlot, releaseBuildSlot } from '../engine/build-slots.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
 import { setRemoteLogSink } from '../remote-log.ts';
-import { resolveBuildPlacement, resolveBuildMachine } from '../build-placement.ts';
+import { resolveBuildMachine } from '../build-placement.ts';
 import { pidExists, resolveProjectMetro } from '../metro.ts';
 import { warmMetro } from '../engine/metro-warmup.ts';
 import {
@@ -176,7 +176,7 @@ import { settleArtifactCleanup, unresolvedCleanup } from '../engine/acquire-arti
 import { apkSimState } from '../apksim/state.ts';
 import { apkSimName, apkSimRemedy } from '../apksim/runtime.ts';
 import { finishAndroidRun, androidProcessRuntime, type AndroidRuntimePlan } from './android/launch.ts';
-import { androidDeviceSelectorRefusal, resolveAndroidRunPlan } from './android/plan.ts';
+import { androidDeviceSelectorRefusal, androidRunBuildPlacement, resolveAndroidRunPlan } from './android/plan.ts';
 import { planAndroid } from './android/next-build.ts';
 import { androidImageInstallPolicy, ensureSystemImage } from '../devices/android-image.ts';
 import {
@@ -362,10 +362,12 @@ export function runAndroidOperation(
     root,
     { command: 'android', platform: PLATFORM, slot: opts.slot ?? 'default' },
     async (claim) => {
-      const lightened = opts.installedApp ? null : await restoreLightenedDependencies(root, context);
-      if (lightened) {
-        printLightenedFailure(context, lightened, Boolean(opts.json));
-        return { ok: false, error: lightened };
+      const refusal = opts.installedApp
+        ? null
+        : ((await checkStorage({ fresh: true })) ?? (await restoreLightenedDependencies(root, context)));
+      if (refusal) {
+        printLightenedFailure(context, refusal, Boolean(opts.json));
+        return { ok: false, error: refusal };
       }
       await recordWorkspaceUseAsync(root, new Date(), context.env, context.cwd, context.signal);
       const progress = startBuildProgress({
@@ -1042,7 +1044,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   );
   if ('refusal' in loaded) return fail(...loaded.refusal, { setup: true });
   const integration = loaded;
-  const placement = resolveBuildPlacement(options.buildMachine);
+  const placement = androidRunBuildPlacement(settings, options.buildMachine, context.env);
   record.buildMachine = placement.selected;
   if (placement.failure) {
     const { code, message, remedy } = placement.failure;
@@ -1093,9 +1095,8 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         'Use its local Android build recipe.',
       );
     if (plan.apksim) {
-      if (installedApp || cleanAppState)
+      if (cleanAppState)
         return runPlanRefusal('APKSim requires a normal Android install with persistent app data.', apkSimRemedy);
-      record.buildMachine = 'local';
     }
     return result;
   }
@@ -1765,6 +1766,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     try {
       return await finishAndroidRun({
         apkSimWait: plan.apksim ? deviceSlotWait : undefined,
+        reviveApkSim: !!plan.apksim && !!expectedDevice,
         operation: context,
         runtime,
         runtimePreparation,

@@ -5,7 +5,7 @@ import { SLOT_NAME } from '../control.ts';
 import { type StimPlanOptions, StimError } from 'stim';
 import { createLocalStim } from 'stim/internal/api-self';
 import type { DesktopPlanRefusal } from '@stim-cli/core/protocol';
-import type { PairedDevice } from '../registry.ts';
+import { sharedWorkerId, type PairedDevice } from '../registry.ts';
 import { updateMethod } from './engine.ts';
 
 const MAX_RETAINED_PLANS = 4;
@@ -79,8 +79,11 @@ async function jobMethod(ctx: ConnectionContext, id: RequestId, params: unknown,
       );
   } else if (!ctx.buildAllowed(session)) {
     return ctx.error(id, 'forbidden', 'job.start needs build access, which this machine has not granted this device.');
-  } else ctx.builds.serve(session.id);
-  const answer = await ctx.jobs.start({ id: session.id, name: session.name }, ctx.socket, params);
+  }
+  const worker = isJsonObject(params) && params.sharedArea === true ? sharedWorkerId(session) : session.id;
+  if (!worker) return ctx.error(id, 'forbidden', 'This approval was removed.');
+  ctx.builds.serve(worker);
+  const answer = await ctx.jobs.start({ id: session.id, name: session.name, worker }, ctx.socket, params);
   send(ctx.socket, 'error' in answer ? { id, error: answer.error } : { id, result: answer.result });
 }
 
@@ -90,17 +93,17 @@ async function dropAreaMethod(
   params: unknown,
   session: PairedDevice,
 ): Promise<void> {
-  if (!ctx.buildAllowed(session)) {
+  if (!ctx.buildAllowed(session) && !ctx.testAllowed(session)) {
     return ctx.error(
       id,
       'forbidden',
-      'build.area.drop needs build access, which this machine has not granted this device.',
+      'build.area.drop needs build or test access, which this machine has not granted this device.',
     );
   }
   const repo = isJsonObject(params) ? params.repo : undefined;
   if (typeof repo !== 'string' || !new RegExp(BUILD_REPO_PATTERN).test(repo) || /\.claims$/i.test(repo))
     return ctx.error(id, 'bad-request', 'build.area.drop needs repo, the name of a build area.');
-  const result = await ctx.builds.dropArea(session.id, repo);
+  const result = await ctx.builds.dropArea(session.workerId ?? session.id, repo);
   send(ctx.socket, { id, result });
 }
 

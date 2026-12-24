@@ -25,7 +25,8 @@ interface MacosPrepareOptions {
 }
 
 export interface MacosArtifactRecipe {
-  outputPath?: string;
+  /** A folder on the volume the build writes most to, read when the build starts; the checkout when absent. */
+  outputPath?: () => string;
   configuration?: MacosBuildConfiguration;
   /** The bundle's executable name. A recipe whose build decides it sets it in `compile`; read it again after the build. */
   product: string;

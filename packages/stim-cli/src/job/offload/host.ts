@@ -43,6 +43,7 @@ import {
   maxOffloadedBuilds,
   saturation,
   stimBuildId,
+  StorageUnavailableError,
   tryAcquireBuildSlotClaim,
   sharedSccache,
 } from '@stim-cli/core/state';
@@ -647,6 +648,7 @@ export class BuildHost {
     client: string,
     params: unknown,
     signal: AbortSignal = new AbortController().signal,
+    checkout?: () => BuildOfferResult['area'],
   ): Promise<{ result: BuildOfferResult } | Refusal> {
     if (!isJsonObject(params) || !validRepo(params.repo)) {
       return refusal('bad-request', 'build.offer needs params.repo.');
@@ -732,14 +734,16 @@ export class BuildHost {
     const memory = available === null ? {} : { memoryTotalBytes: total, memoryUsedBytes: total - available };
     const built = warmth ? `${warmth.platform}:${warmth.project}` : null;
     const warmHere = built !== null && areaHomeCurrent(area) && areaBuilt(area).includes(built);
-    const capacity = this.capacity();
+    const state = checkout?.();
+    const capacity = this.assess(state === 'busy').capacity;
     return {
       result: {
         toolchain,
+        ...(state ? { area: state } : {}),
         capacity: {
           ...capacity,
           ...memory,
-          ...(!capacity.declined && areaBuilding(area)
+          ...(!state && !capacity.declined && areaBuilding(area)
             ? { declined: 'another build of this repository is running here' }
             : {}),
         },
@@ -969,6 +973,7 @@ export class BuildHost {
         if (entry.settled) this.queries.delete(entry);
       }
     } catch (error) {
+      if (error instanceof StorageUnavailableError) throw error;
       console.error(`stim-server: Completed artifact lookup failed for ${client}/${repo}: ${String(error)}`);
       throw new Error(
         'This machine could not verify the completed artifact inputs or their cleanup; inspect its server logs before retrying.',
@@ -1094,7 +1099,11 @@ export class BuildHost {
     return this.assess().capacity;
   }
 
-  private assess(): { capacity: BuildCapacity; numbers: string | null } {
+  busy(): string | null {
+    return this.assess().busy;
+  }
+
+  private assess(queue = false): { capacity: BuildCapacity; numbers: string | null; busy: string | null } {
     const machine = machineCapacity();
     const running = liveOffloadedClients().length + [...this.jobs].filter((job) => !job.slotted).length;
     const max = maxOffloadedBuilds();
@@ -1119,9 +1128,9 @@ export class BuildHost {
       builds,
       maxBuilds: machine.maxBuilds,
       maxLoadPerCore: machine.maxLoadPerCore,
-      declined: stopped ?? busy,
+      declined: stopped ?? (queue ? null : busy),
     };
-    return { capacity, numbers: busy && capacityLine(machine.loadPerCore, running, diskFreeBytes) };
+    return { capacity, busy, numbers: busy && capacityLine(machine.loadPerCore, running, diskFreeBytes) };
   }
 
   session(client: string, socket: BuildSocket, send: (event: BuildProgressEvent) => void): BuildSession {
@@ -1233,7 +1242,7 @@ export class BuildHost {
       const attempt = tryAcquireClaim({
         root: `${area}.claims`,
         mode: 'exclusive',
-        details: { client, repo },
+        details: { client, repo, kind: 'build' },
         label: 'build worker',
       });
       if (!attempt.acquired) {
@@ -1311,7 +1320,9 @@ export class BuildHost {
       return refusal('build-refused', (error as Error).message);
     }
     let child: ChildProcess;
+    let sccacheDir: string;
     try {
+      sccacheDir = sharedSccache();
       child = getExecutor().spawn(process.execPath, this.workerCommand('build'), {
         cwd: area,
         detached: true,
@@ -1405,7 +1416,7 @@ export class BuildHost {
         fingerprintTemp,
         blobs: join(clientDir, 'blobs'),
         swiftpmCache: join(clientDir, 'cache', 'swiftpm'),
-        sccacheDir: sharedSccache(),
+        sccacheDir,
         artifactCache: this.artifactCacheDir(client, repo),
       }),
     );
@@ -1848,8 +1859,8 @@ export class BuildSession {
     return join(this.host.clientDir(this.client), 'blobs');
   }
 
-  private blobPath(sha256: string): string {
-    return join(this.blobs(), sha256.slice(0, 2), sha256);
+  private blobPath(sha256: string, blobs = this.blobs()): string {
+    return join(blobs, sha256.slice(0, 2), sha256);
   }
 
   sync(params: unknown): { result: BuildSyncResult } | Refusal {
@@ -1872,6 +1883,7 @@ export class BuildSession {
       return refusal('limit-exceeded', `A manifest holds at most ${MAX_MANIFEST_FILES} files.`);
     }
     const missing: string[] = [];
+    const blobs = this.blobs();
     for (const file of params.files) {
       if (!validFile(file)) {
         return refusal('bad-request', `Invalid manifest entry ${JSON.stringify(file).slice(0, 200)}.`);
@@ -1881,7 +1893,7 @@ export class BuildSession {
       }
       this.bytes += file.size;
       this.files.set(file.path, file);
-      if (this.expected.has(file.sha256) || existsSync(this.blobPath(file.sha256))) continue;
+      if (this.expected.has(file.sha256) || existsSync(this.blobPath(file.sha256, blobs))) continue;
       this.expected.set(file.sha256, file.size);
       missing.push(file.sha256);
     }
@@ -1969,8 +1981,9 @@ export class BuildSession {
     if (this.incoming || [...this.files.values()].some((file) => this.expected.has(file.sha256))) {
       return refusal('bad-request', 'Some files of the manifest were not uploaded.');
     }
+    const blobs = this.blobs();
     for (const file of this.files.values()) {
-      if (!existsSync(this.blobPath(file.sha256))) {
+      if (!existsSync(this.blobPath(file.sha256, blobs))) {
         return refusal('bad-request', `The blob of ${file.path} is missing; sync again.`);
       }
     }

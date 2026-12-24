@@ -1,3 +1,4 @@
+export * from './apksim.ts';
 export * from './agent-actions.ts';
 export * from './agent-presence.ts';
 export * from './agent-device-usage.ts';
@@ -22,6 +23,7 @@ export * from './logs-query.ts';
 export * from './ndjson.ts';
 export * from './ndjson-tail.ts';
 export * from './paths.ts';
+export * from './storage.ts';
 export * from './metro-exit.ts';
 export * from './placement.ts';
 export * from './plugin-installs.ts';

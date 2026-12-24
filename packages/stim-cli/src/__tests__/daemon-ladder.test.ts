@@ -41,6 +41,7 @@ import {
   readIdleStage,
   readInteractions,
   readJsonObject,
+  readMacosRecord,
   sharedCompilationCache,
   workspaceLightenedFile,
   workspaceNativeRunClaim,
@@ -4260,6 +4261,37 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
   });
 
+  test('a session hosted on another machine does not keep a linked target, and an unreadable placement does', async () => {
+    const { app, target, profile, runOutputs } = await registeredCargoOutput(false, 1);
+    writeWorkspaceState(app, { ...readWorkspaceState(app), ios: { host: { machine: 'mini', session: '' } } });
+    const unreadable = await runOutputs(true);
+    expect(unreadable.actions).toContainEqual(expect.objectContaining({ target, outcome: 'kept' }));
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(true);
+
+    const macos = {
+      launchId: 'launch',
+      arguments: [],
+      product: 'App',
+      bundle: 'App.app',
+      bundleId: 'com.example.app',
+      executable: 'App',
+      build: { state: 'ok', startedAt: new Date(Date.now() - DAY_MS).toISOString() },
+      host: {
+        machine: 'mini',
+        session: '00000000-0000-4000-8000-000000000001',
+        appSlot: 1,
+        appAttempt: 'attempt',
+        bundleId: 'com.example.app.hosted1',
+        agent: { driver: 'none', setting: 'hosting.agentDriver' },
+      },
+    };
+    writeWorkspaceState(app, { ...readWorkspaceState(app), ios: undefined, macos });
+    expect(readMacosRecord(app)?.host?.machine).toBe('mini');
+    await runOutputs(true);
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
+    expect(readMacosRecord(app)?.host).toEqual(macos.host);
+  });
+
   test.each([
     { location: 'nested app', freeGb: 1 },
     { location: 'root on a high volume', freeGb: 25 },
@@ -4795,6 +4827,25 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
       expect(existsSync(modules)).toBe(!refreshed);
     },
   );
+
+  test('authorizes the saved mark of only the worktrees whose tree can qualify, and times both tiers', async () => {
+    const large = tree('large-tree', 2 * GIB);
+    const small = tree('small-tree', 0.5 * GIB);
+    await mark();
+    const authorize = vi.spyOn(marks, 'outputMark');
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: large, outcome: 'done' })]);
+    expect(existsSync(small)).toBe(true);
+    expect(new Set(authorize.mock.calls.map(([, root]) => root))).toEqual(new Set([join(projects, 'large-tree')]));
+    expect(log).toHaveBeenCalledWith(
+      'debug',
+      'daemon_step',
+      expect.any(String),
+      expect.objectContaining({ rung: 10, planMs: expect.any(Number), sourceMs: expect.any(Number) }),
+    );
+  }, 20_000);
 
   test('keeps a still-busy worktree and rewrites its dependency mark with the fresh keep reason', async () => {
     const modules = tree('still-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);

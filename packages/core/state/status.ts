@@ -832,6 +832,8 @@ export interface EnvironmentState {
   windows?: WindowsAppState | null;
   linux?: LinuxAppState | null;
   apksim?: {
+    selected?: boolean;
+    enginePid?: number;
     serial: string;
     appId: string;
     state: 'running' | 'stopped' | 'unverified' | 'exited' | 'crashed' | 'orphaned';
@@ -1029,6 +1031,8 @@ export interface StatusPayload {
   appleServices?: AppleServicesStatus;
   maintenance?: MaintenanceStatus;
   daemon?: DaemonStatus;
+  /** `storage.dir` and why it cannot be used: `checking`, else the reason. Absent while it is unset. */
+  storage?: { dir: string; problem: string | null };
   archived?: ArchivedWorkspace[];
   archivedUsage?: ArchivedUsage;
   /** `current` marks the workspace status ran in, the one the human view marks with `*`. */

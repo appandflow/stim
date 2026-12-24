@@ -1,6 +1,6 @@
 import type { StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import type { GcMark } from '@stim-cli/core/state';
+import { readGcMark, type GcMark } from '@stim-cli/core/state';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { reclaimKeysAsync } from '../commands/worktree.ts';
@@ -22,15 +22,17 @@ export function normalDependencySelection(
   {
     source = false,
     safeOnly = false,
-    refreshable,
-  }: { source?: boolean; safeOnly?: boolean; refreshable?: (path: string) => boolean } = {},
+    refresh = false,
+    qualifies,
+  }: { source?: boolean; safeOnly?: boolean; refresh?: boolean; qualifies?: (path: string) => boolean } = {},
 ) {
   const role = source ? 'source' : 'linked';
   const threshold = source ? sourceDormantAfterMs : dormantAfterMs;
-  const read = async (root: string): Promise<GcMark | null> => {
+  const read = async (root: string, only?: (path: string) => boolean): Promise<GcMark | null> => {
     const config = loadConfig();
     if (!config) return null;
     const path = await answered(root, () => realpathAsync(root), 3_000, operation?.signal);
+    if (only && !readGcMark(path)?.dependencies?.candidates.some((candidate) => only(candidate.path))) return null;
     const mark = await outputMark(config, path, operation);
     return mark && path === mark.root ? mark : null;
   };
@@ -41,13 +43,13 @@ export function normalDependencySelection(
   const paths = async (root: string): Promise<readonly string[] | undefined> => {
     await between();
     try {
-      const mark = await read(root);
+      const mark = await read(root, qualifies);
       const config = loadConfig();
       if (!config || threshold(config, operation?.env) !== idleMs) return [];
       const due = dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env));
-      if (refreshable && mark?.dependencies?.role === role) {
+      if (refresh && qualifies && mark?.dependencies?.role === role) {
         const stale = due ? mark.dependencies.candidates : mark.dependencies.candidates.filter(({ keep }) => keep);
-        if (stale.some(({ path }) => refreshable(path))) return undefined;
+        if (stale.some(({ path }) => qualifies(path))) return undefined;
         if (due) return [];
       }
       if (due) return safeOnly ? [] : undefined;

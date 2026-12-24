@@ -1,3 +1,4 @@
+import { storageBlocked } from '@stim-cli/core/state';
 import type { StimContext } from '@stim-cli/core';
 import { normalWorktreeSelection } from '../../daemon/normal-worktree-marks.ts';
 import { existsSync } from 'node:fs';
@@ -126,7 +127,9 @@ export async function planSweep({
         reason:
           orphan.projectRoot === null
             ? 'it is empty and has no workspace.json'
-            : `its project ${orphan.projectRoot} no longer exists`,
+            : orphan.stored
+              ? 'its workspace was removed while the storage directory could not be used'
+              : `its project ${orphan.projectRoot} no longer exists`,
         check: 'sweep',
       });
     for (const kept of orphans.skipped) skips.push({ target: kept.dir, reason: kept.reason });
@@ -163,6 +166,7 @@ export async function planSweep({
       }
   const mounted = listMountedVolumes();
   for (const cache of readManifest().caches) {
+    if (storageBlocked(cache.dir)) continue;
     if (!isAbsolute(cache.dir) || existsSync(cache.dir) || !isOnMountedVolume(cache.dir, mounted)) continue;
     actions.push({
       kind: 'would-unregister-cache',

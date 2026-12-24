@@ -90,7 +90,7 @@ import { workspaceLinks } from '../../devices/stim-desktop.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { DeviceAdmissionRefusal, type DeviceSlotWaitPolicy } from '../../engine/device-capacity.ts';
-import { ApkSimStartupCrash, launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
+import { ApkSimJnaError, ApkSimStartupCrash, launchApkSim, apkSimRemedy } from '../../apksim/runtime.ts';
 import { apkSimState } from '../../apksim/state.ts';
 import {
   getProject,
@@ -123,6 +123,7 @@ import type { HostedLaunchLogs } from '../../device-host/hosted-logs-sync.ts';
 import { deviceLogReadinessWait } from '../../daemon/client.ts';
 
 interface VerifyAndroidRunArgs {
+  checkApkSimCrash?: () => void;
   operation?: StimContext;
   root: string;
   slot?: string;
@@ -290,6 +291,7 @@ function apkSimAlive(root: string) {
 }
 
 async function verifyAndroidProcessRun({
+  checkApkSimCrash,
   operation,
   root,
   slot,
@@ -307,6 +309,7 @@ async function verifyAndroidProcessRun({
   if (serial.startsWith('apksim:')) {
     await delay(1500, undefined, { signal: operation?.signal });
     const alive = apkSimAlive(root);
+    checkApkSimCrash?.();
     phase('verify', alive ? 'APKSim engine alive after launch' : 'APKSim engine could not be confirmed alive.');
     return { state: alive === null ? LAUNCH_UNVERIFIED : alive ? true : LAUNCH_FATAL };
   }
@@ -383,13 +386,12 @@ async function verifyAndroidProcessRun({
   return { state: LAUNCH_FATAL };
 }
 
-function reloadRemedy(apksim: boolean, runCommand: string) {
-  return apksim
-    ? 'run `stim android` again.'
-    : `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
+function reloadRemedy(runCommand: string) {
+  return `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
 }
 
 export async function verifyAndroidMetroRun({
+  checkApkSimCrash,
   operation,
   root,
   slot,
@@ -419,7 +421,10 @@ export async function verifyAndroidMetroRun({
   let clockOffsetMs: number | undefined;
   const apksim = serial.startsWith('apksim:');
   const readNativeCrashes = async () => {
-    if (apksim) return [];
+    if (apksim) {
+      checkApkSimCrash?.();
+      return [];
+    }
     if (hostedLogs) return hostedLogs.readNativeCrashes();
     if (remoteDevice) return [];
     // One verification keeps one clock offset; a guest clock step during it is not re-measured.
@@ -551,7 +556,7 @@ export async function verifyAndroidMetroRun({
       phase(
         'remedy',
         chalk.yellow(
-          `The native app is still running. ${deliveryFailed ? 'Check the Metro logs and device connection, then' : 'Fix the JavaScript or TypeScript error, then'} ${reloadRemedy(apksim, runCommand)}`,
+          `The native app is still running. ${deliveryFailed ? 'Check the Metro logs and device connection, then' : 'Fix the JavaScript or TypeScript error, then'} ${reloadRemedy(runCommand)}`,
         ),
       );
     }
@@ -576,7 +581,7 @@ export async function verifyAndroidMetroRun({
       phase(
         'remedy',
         chalk.yellow(
-          `The native app is still running. Fix the JavaScript or TypeScript error; Fast Refresh should apply the edit. If the error screen remains, ${reloadRemedy(apksim, runCommand)}`,
+          `The native app is still running. Fix the JavaScript or TypeScript error; Fast Refresh should apply the edit. If the error screen remains, ${reloadRemedy(runCommand)}`,
         ),
       );
     }
@@ -670,6 +675,7 @@ function unverifiedDeviceLogs(
 
 interface FinishAndroidRunArgs {
   apkSimWait?: DeviceSlotWaitPolicy;
+  reviveApkSim?: boolean;
   operation?: StimContext;
   runtime: AndroidRuntimePlan;
   runtimePreparation: MobileRuntimePreparation;
@@ -925,31 +931,46 @@ function launchedIdentity(
   };
 }
 
-function readinessFailureMessage(root: string, serial: string) {
+function readinessFailure(root: string, serial: string, logsDir: string) {
   const exit = serial.startsWith('apksim:') && getProject(root)?.apksim?.exit;
-  return exit && exit.code !== 0
-    ? 'APKSim crashed during launch verification.'
-    : 'The app failed its launch readiness check.';
+  if (exit && exit.code !== 0 && exit.missingJna) return new ApkSimJnaError();
+  return {
+    message:
+      exit && exit.code !== 0
+        ? 'APKSim crashed during launch verification.'
+        : 'The app failed its launch readiness check.',
+    remedy: `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
+  };
 }
 
-function apkSimLaunchFailure(error: unknown, cancelled: boolean) {
+function apkSimLaunchFailure(error: unknown, cancelled: boolean, command: string) {
   if (error instanceof WorkspaceProcessCleanupError || cancelled) throw error;
   if (error instanceof DeviceAdmissionRefusal) return error;
+  if (error instanceof ApkSimJnaError) return { code: LAUNCH_FAILED, message: error.message, remedy: error.remedy };
   if (error instanceof ApkSimStartupCrash && error.windowed)
     return {
       code: LAUNCH_FAILED,
       message: error.message,
-      remedy: 'Run `stim settings set androidEmulatorApp stim-desktop` for headless APKSim, then retry `stim android`.',
+      remedy:
+        (error.relaunchesExhausted ? `Run \`${command}\` again. If it still crashes, run ` : 'Run ') +
+        '`stim settings set androidEmulatorApp stim-desktop` for headless APKSim, then retry `stim android`.',
+    };
+  if (error instanceof ApkSimStartupCrash && error.relaunchesExhausted)
+    return {
+      code: LAUNCH_FAILED,
+      message: error.message,
+      remedy: `Run \`${command}\` again. If it still crashes, run \`stim settings set android.runtime emulator --scope workspace\`, then \`stim android\`.`,
     };
   return { code: LAUNCH_FAILED, message: error instanceof Error ? error.message : String(error), remedy: apkSimRemedy };
 }
 
-function unsupportedApkSimRuntime(runtime: AndroidRuntimePlan) {
-  return runtime.devServer || Object.keys(runtime.launchExtras).length;
+function unsupportedApkSimRuntime(runtime: AndroidRuntimePlan, apk: string | null, revive?: boolean) {
+  return (!apk && !revive) || runtime.devServer || Object.keys(runtime.launchExtras).length;
 }
 
 export async function finishAndroidRun({
   apkSimWait,
+  reviveApkSim,
   operation,
   runtime,
   runtimePreparation,
@@ -1217,7 +1238,7 @@ export async function finishAndroidRun({
     return fail(LAUNCH_FAILED, androidPackageProblem, packageRemedy, { lastBuildStatus: true });
   }
 
-  const installation = apkSimWait ? { installSkipped: false } : await prepareInstall();
+  const installation = apkSimWait ? { installSkipped: !!reviveApkSim } : await prepareInstall();
   if ('ok' in installation) return installation;
   const { installSkipped } = installation;
 
@@ -1250,9 +1271,80 @@ export async function finishAndroidRun({
     physical,
     msg: `launching ${androidPackage} on ${serial}`,
   });
+  const recordLaunch = async (restartedPid?: LaunchResultLike['restartedPid']) => {
+    writer.write({
+      src: 'build',
+      level: 'info',
+      event: 'app_launched',
+      msg:
+        (runtime.kind === 'process'
+          ? `launched ${androidPackage} on ${serial} (${variant ?? 'debug'}, native process, no Metro)`
+          : runtime.kind === 'embedded-js'
+            ? `launched ${androidPackage} on ${serial} (${variant}, embedded JS bundle, no Metro)`
+            : `launched ${androidPackage} on ${serial} against Metro port ${metroPort}`) +
+        restartedAppNote(restartedPid, '; '),
+    });
+    phase('launch', `${androidPackage}${restartedAppNote(restartedPid)} ${launchTimer()}`);
+
+    if (physical && !remoteDevice) {
+      try {
+        await clearLaunch(root, 'android');
+      } catch (error) {
+        out(
+          phaseLine(
+            'state',
+            chalk.yellow(`could not clear Android launch: ${error instanceof Error ? error.message : error}`),
+          ),
+        );
+      }
+    }
+    if (!physical && !remoteDevice) {
+      try {
+        await writeLaunch(root, 'android', {
+          appId: androidPackage,
+          deviceId: serial,
+          metroPort,
+          release,
+          ...(runtime.kind === 'process' ? { runtime: 'process' as const } : {}),
+          launchedAt: new Date(launchedAt).toISOString(),
+          ...launchedIdentity(device, apkPath, variant, record, Boolean(installedApp)),
+          // @ref LLP 0023#project-plugin-launch-data -- a relaunch passes the recorded extras, never the manifest's
+          ...(Object.keys(runtime.launchExtras).length ? { launchExtras: { ...runtime.launchExtras } } : {}),
+          ...(runtime.devServer ? { devServer: runtime.devServer } : {}),
+        });
+      } catch (error) {
+        out(phaseLine('state', chalk.yellow(`could not record Android launch: ${(error as Error)?.message || error}`)));
+      }
+    }
+  };
+  const verify = (component?: string | null, deviceStreamId?: string | null, checkApkSimCrash?: () => void) =>
+    runtime.verify(runtimePreparation, {
+      operation,
+      root,
+      slot,
+      remoteDevice: Boolean(remoteDevice),
+      verifyReleaseLaunched,
+      verifyLaunched,
+      serial,
+      androidPackage,
+      variant,
+      metroCheck,
+      logsDir,
+      launchedAt,
+      metroPort,
+      physical,
+      device,
+      scheme,
+      component: component ?? null,
+      checkApkSimCrash,
+      phase,
+      enterActivity,
+      deviceStreamId,
+    });
+  let apkSimReadiness: RuntimeReadiness | undefined;
   let launched: LaunchResultLike;
   if (apkSimWait) {
-    if (!operation || !apkPath || unsupportedApkSimRuntime(runtime))
+    if (!operation || unsupportedApkSimRuntime(runtime, apkPath, reviveApkSim))
       return fail(
         LAUNCH_FAILED,
         'APKSim needs a local APK without plugin launch extras or reverse ports.',
@@ -1263,21 +1355,30 @@ export async function finishAndroidRun({
         root,
         name: serial.slice(7),
         appId: androidPackage,
-        apk: apkPath,
+        apk: reviveApkSim ? null : apkPath,
         port: metroPort,
         scheme,
         operation,
         wait: apkSimWait,
+        verify: async (checkCrash) => {
+          await recordLaunch();
+          phase('logs', 'capturing APKSim output in device.ndjson');
+          apkSimReadiness = await verify(null, null, checkCrash);
+        },
         out,
-        retry: (attempt) => {
+        retry: (attempt, limit) => {
           launchedAt = now();
-          const msg = 'APKSim crashed before resume (signal 11). Relaunch ' + attempt + ' of 2.';
+          const msg = 'APKSim crashed before resume (signal 11). Relaunch ' + attempt + ' of ' + limit + '.';
           phase('launch', msg);
           writer.write({ src: 'build', level: 'warn', event: 'apksim_retry', msg });
         },
       });
     } catch (error) {
-      const failure = apkSimLaunchFailure(error, operation.signal.aborted);
+      const failure = apkSimLaunchFailure(
+        error,
+        operation.signal.aborted,
+        reviveApkSim ? 'stim revive' : 'stim android',
+      );
       return fail(failure.code, failure.message, failure.remedy);
     }
     launched = {
@@ -1319,50 +1420,7 @@ export async function finishAndroidRun({
       },
     );
   }
-  writer.write({
-    src: 'build',
-    level: 'info',
-    event: 'app_launched',
-    msg:
-      (runtime.kind === 'process'
-        ? `launched ${androidPackage} on ${serial} (${variant ?? 'debug'}, native process, no Metro)`
-        : runtime.kind === 'embedded-js'
-          ? `launched ${androidPackage} on ${serial} (${variant}, embedded JS bundle, no Metro)`
-          : `launched ${androidPackage} on ${serial} against Metro port ${metroPort}`) +
-      restartedAppNote(launched.restartedPid, '; '),
-  });
-  phase('launch', `${androidPackage}${restartedAppNote(launched.restartedPid)} ${launchTimer()}`);
-
-  if (physical && !remoteDevice) {
-    try {
-      await clearLaunch(root, 'android');
-    } catch (error) {
-      out(
-        phaseLine(
-          'state',
-          chalk.yellow(`could not clear Android launch: ${error instanceof Error ? error.message : error}`),
-        ),
-      );
-    }
-  }
-  if (!physical && !remoteDevice) {
-    try {
-      await writeLaunch(root, 'android', {
-        appId: androidPackage,
-        deviceId: serial,
-        metroPort,
-        release,
-        ...(runtime.kind === 'process' ? { runtime: 'process' as const } : {}),
-        launchedAt: new Date(launchedAt).toISOString(),
-        ...launchedIdentity(device, apkPath, variant, record, Boolean(installedApp)),
-        // @ref LLP 0023#project-plugin-launch-data -- a relaunch passes the recorded extras, never the manifest's
-        ...(Object.keys(runtime.launchExtras).length ? { launchExtras: { ...runtime.launchExtras } } : {}),
-        ...(runtime.devServer ? { devServer: runtime.devServer } : {}),
-      });
-    } catch (error) {
-      out(phaseLine('state', chalk.yellow(`could not record Android launch: ${(error as Error)?.message || error}`)));
-    }
-  }
+  if (!apkSimWait) await recordLaunch(launched.restartedPid);
 
   if (!apkSimWait && runtime.kind === 'metro')
     reportMetroRoute({ launched, remote: Boolean(remoteDevice), metroPort, androidPackage, serial, phase, writer });
@@ -1387,7 +1445,7 @@ export async function finishAndroidRun({
 
   const remoteRelease = Boolean(remoteDevice && release);
   let deviceStreamId: string | null = null;
-  const stopPrevious = async () => {
+  if (remoteDevice || apkSimWait) {
     const previous = await stopPreviousDeviceLog(root, {
       slot,
       kill,
@@ -1398,19 +1456,15 @@ export async function finishAndroidRun({
     });
     if (previous.error)
       out(phaseLine('logs', chalk.yellow(`could not stop the previous device log stream: ${previous.error}`)));
-  };
-  if (apkSimWait) {
-    await stopPrevious();
-    phase('logs', 'capturing APKSim output in device.ndjson');
-  } else if (remoteDevice) {
-    await stopPrevious();
+  }
+  if (remoteDevice) {
     writer.write({
       src: 'build',
       level: 'info',
       event: 'collector_skipped',
       msg: `remote session ${serial}: device logs come from agent-device/EAS, so no adb logcat collector is attached`,
     });
-  } else {
+  } else if (!apkSimWait) {
     if (physical) raiseLeaseFor(0, false);
     deviceStreamId = await startCollector({
       root,
@@ -1432,35 +1486,13 @@ export async function finishAndroidRun({
     state: launchState,
     warning: launchWarning,
     unattributed,
-  } = await runtime.verify(runtimePreparation, {
-    operation,
-    root,
-    slot,
-    remoteDevice: Boolean(remoteDevice),
-    verifyReleaseLaunched,
-    verifyLaunched,
-    serial,
-    androidPackage,
-    variant,
-    metroCheck,
-    logsDir,
-    launchedAt,
-    metroPort,
-    physical,
-    device,
-    scheme,
-    component: launched.component ?? null,
-    phase,
-    enterActivity,
-    deviceStreamId,
-  });
+  } = apkSimReadiness ?? (await verify(launched.component, deviceStreamId));
   if (launchState === LAUNCH_FATAL) {
-    return fail(
-      LAUNCH_FAILED,
-      readinessFailureMessage(root, serial),
-      `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
-      { lastBuildStatus: !installedApp, logPath: displayPath(root, logsDir) },
-    );
+    const { message, remedy } = readinessFailure(root, serial, logsDir);
+    return fail(LAUNCH_FAILED, message, remedy, {
+      lastBuildStatus: !installedApp,
+      logPath: displayPath(root, logsDir),
+    });
   }
   writer.write(
     androidLaunchOutcomeRecord(runtime.kind, {

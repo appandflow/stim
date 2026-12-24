@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { basename, dirname, sep } from 'node:path';
 import chalk from 'chalk';
-import { listStatusCacheEntriesAsync, type StatusCacheEntry } from '@stim-cli/core/state';
+import { listStatusCacheEntriesAsync, storageBlocked, type StatusCacheEntry } from '@stim-cli/core/state';
 import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import type { GcSkip } from './types.ts';
 import { GC_OUTPUT, type GcOutput } from './results.ts';
@@ -32,6 +32,7 @@ function witnessPath(path: string): string {
 
 async function judgeAsync(path: string | null, mountedVolumes: string[], signal?: AbortSignal): Promise<Verdict> {
   if (path === null) return 'unreadable';
+  if (storageBlocked(path)) return 'unknown';
   const witness = witnessPath(path);
   const present = await rootPresenceAsync(witness, signal);
   if (present === null) return 'unknown';

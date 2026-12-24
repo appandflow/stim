@@ -849,7 +849,7 @@ function fakeBuildWorkers(areas: ReadonlyArray<{ machine: string }>): Array<[str
   return asked;
 }
 
-test('action: removing a worktree asks the workers that built it to drop its area and ignores one that cannot', async () => {
+test('action: removing a worktree drops both build and test areas and ignores a worker that refuses', async () => {
   const app = join(wtDir, 'apps/mobile');
   upsertProject(wtDir, { worktreeRoot: true });
   upsertProject(app, { platforms: {} });
@@ -860,7 +860,7 @@ test('action: removing a worktree asks the workers that built it to drop its are
     device: statSync(wtDir).dev,
   }));
   ensureWorkspaceStorage(app);
-  writeFileSync(workspaceStateFile(app), JSON.stringify({ buildAreas: areas }));
+  writeFileSync(workspaceStateFile(app), JSON.stringify({ buildAreas: [...areas, { ...areas[0], kind: 'test' }] }));
   const asked = fakeBuildWorkers(areas);
   const exec = makeExecutor({
     worktrees: porcelain([
@@ -888,10 +888,12 @@ test('action: removing a worktree asks the workers that built it to drop its are
   expect(getProject(wtDir)).toBe(null);
   expect(asked.toSorted()).toEqual([
     ['mini', 'build.area.drop', { repo: 'wt-0123456789ab' }],
+    ['mini', 'build.area.drop', { repo: 'wt-0123456789ab' }],
     ['studio', 'build.area.drop', { repo: 'wt-0123456789ab' }],
   ]);
-  expect(errs.filter((line) => /build area/.test(line))).toEqual([
+  expect(errs.filter((line) => /(build|test) area/.test(line))).toEqual([
     expect.stringMatching(/dropped its build area on mini/),
+    expect.stringMatching(/dropped its test area on mini/),
   ]);
 });
 

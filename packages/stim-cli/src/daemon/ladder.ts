@@ -13,6 +13,8 @@ import {
   type MaintenanceAction,
   type GcMark,
   type PressureLevel,
+  ifStorage,
+  storageBlocked,
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
 import { machineNumber } from '../machine-number.ts';
@@ -416,11 +418,7 @@ async function previewIdleOutputsRung(context: RungContext): Promise<void> {
   }
 }
 
-async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
-  const preview = !context.act && context.force;
-  if (preview) {
-    await previewIdleOutputsRung(context);
-  }
+function partTimes(tally?: StepTally) {
   const fields: Record<string, number | string> = tally ? (tally.fields = {}) : {};
   const time = async <T>(key: string, call: () => Promise<T>): Promise<T> => {
     const started = performance.now();
@@ -430,10 +428,20 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       fields[key] = Number(fields[key] ?? 0) + Math.round(performance.now() - started);
     }
   };
+  return { fields, time };
+}
+
+async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
+  const preview = !context.act && context.force;
+  if (preview) {
+    await previewIdleOutputsRung(context);
+  }
+  const { fields, time } = partTimes(tally);
   const sweep = async (marks: GcMark[]) => {
     const ranked = marks
       .flatMap((mark) =>
         [...mark.candidates, ...(mark.swiftBuilds ?? [])].flatMap((candidate) => {
+          if (storageBlocked(candidate.path)) return [];
           const linkedBuild =
             !context.target &&
             (candidate.kind === 'swiftpm-build' ||
@@ -838,6 +846,8 @@ async function cachesRung(context: RungContext): Promise<void> {
   await cargoTargetsStep(context);
 }
 
+const usable = (read: () => string): string[] => ifStorage(() => [read()]) ?? [];
+
 /**
  * Rung 3's shared caches: at high, each trimmed least recently used first to half its cap (the compilation cache,
  * which can only be emptied whole, emptied once over half its cap); at critical, the Metro cache and the compilation
@@ -849,10 +859,14 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
   const recentDays = critical ? 0 : context.settings.protectRecentHours / 24;
   const leftovers = leftoverNoindexCaches();
   const entries = [
-    { cache: rootCache('Build cache', buildCacheRoot(), 2), capGb: context.settings.buildCacheMaxGb },
-    ...[metroCacheRoot(), ...leftovers.filter((each) => each.category === 'metro-cache').map((each) => each.dir)].map(
-      (dir) => ({ cache: rootCache('Metro transform caches', dir, 3), capGb: context.settings.metroCacheMaxGb }),
-    ),
+    ...usable(buildCacheRoot).map((dir) => ({
+      cache: rootCache('Build cache', dir, 2),
+      capGb: context.settings.buildCacheMaxGb,
+    })),
+    ...[
+      ...usable(metroCacheRoot),
+      ...leftovers.filter((each) => each.category === 'metro-cache').map((each) => each.dir),
+    ].map((dir) => ({ cache: rootCache('Metro transform caches', dir, 3), capGb: context.settings.metroCacheMaxGb })),
   ];
   for (const { cache, capGb } of entries) {
     await actionBoundary(context);
@@ -890,7 +904,7 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
     );
   }
   const compilations = [
-    sharedCompilationCache(),
+    ...usable(sharedCompilationCache),
     ...leftovers.filter((each) => each.category === 'compilation-cache').map((each) => each.dir),
   ];
   for (const compilation of compilations) {
@@ -1282,7 +1296,7 @@ async function shortDevices(
   return shortVolumeDevices(await measureDisk(context.config, context.operation?.signal), thresholds, level);
 }
 
-async function criticalDependenciesRung(context: RungContext): Promise<void> {
+async function criticalDependenciesRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
   if (context.level === 'normal') return;
   const targetLevel: 'high' | 'critical' = context.level;
   const { act, config, operation, protectedRoot = '' } = context;
@@ -1307,10 +1321,13 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   };
   if (!(await stillShortAtLevel())) return;
   const pressureIdleMs = linkedDependencyStalenessMs(targetLevel, afterMs);
-  const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
-    idleMs: pressureIdleMs,
-    refresh: act,
-  });
+  const { time } = partTimes(tally);
+  const { take, problem } = await time('planMs', () =>
+    planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
+      idleMs: pressureIdleMs,
+      refresh: act,
+    }),
+  );
   const dormantTrees = new Set<string>();
   const reads = discoveredReads(operation?.signal);
   const dormantByPath = new Map<string, boolean>();
@@ -1413,7 +1430,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
       reason,
     );
   }
-  await criticalSourceDependencies(context, minBytes, onShortPath, between, stillShortAtLevel);
+  await time('sourceMs', () => criticalSourceDependencies(context, minBytes, onShortPath, between, stillShortAtLevel));
 }
 
 /** Rung 10's last tier: the trees of idle source checkouts, one checkout at a time, largest first. */

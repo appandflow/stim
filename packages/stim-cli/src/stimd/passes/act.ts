@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, sep } from 'node:path';
 import { buildCacheRoot, metroCacheRoot, type StimContext } from '@stim-cli/core';
-import { sharedCompilationCache, type MaintenanceAction } from '@stim-cli/core/state';
+import { sharedCompilationCache, type MaintenanceAction, ifStorage, storageBlocked } from '@stim-cli/core/state';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 import { cacheLabel, readVolumeSpaceAsync } from './budget.ts';
 import { unregister, readManifest } from '../../cache/cache-manifest.ts';
@@ -161,7 +161,7 @@ function outcomeOf(results: readonly GcResult[], fallbackBytes: number): ActionO
       status: 'done',
       bytes: partial ? bytes : bytes || fallbackBytes,
       ...(partial ? { partial: true } : {}),
-      detail: done.map((result) => result.label).join(', '),
+      detail: done.map(({ label, detail }) => (detail ? `${label}: ${detail}` : label)).join(', '),
     };
   }
   return kept(results.find((result) => result.detail)?.detail ?? 'nothing was eligible when the action ran');
@@ -174,9 +174,9 @@ const leftoverOf = (category: 'compilation-cache' | 'metro-cache') =>
 
 function rootCache(dir: string): CacheDescriptor | null {
   const name =
-    canonicalPath(dir) === canonicalPath(buildCacheRoot())
+    canonicalPath(dir) === ifStorage(() => canonicalPath(buildCacheRoot()))
       ? 'Build cache'
-      : [canonicalPath(metroCacheRoot()), ...leftoverOf('metro-cache')].includes(canonicalPath(dir))
+      : [ifStorage(() => canonicalPath(metroCacheRoot())), ...leftoverOf('metro-cache')].includes(canonicalPath(dir))
         ? 'Metro transform caches'
         : null;
   return name ? { name, dir, prune: 'entries', entriesDepth: name === 'Build cache' ? 2 : 3, note: '' } : null;
@@ -230,9 +230,8 @@ export async function trimCache(
 async function emptyCache(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   const dir = action.dir ?? sharedCompilationCache();
   const discovered = await discoverCachesAsync();
-  const compilation = [canonicalPath(sharedCompilationCache()), ...leftoverOf('compilation-cache')].includes(
-    canonicalPath(dir),
-  );
+  const shared = ifStorage(() => canonicalPath(sharedCompilationCache()));
+  const compilation = [shared, ...leftoverOf('compilation-cache')].includes(canonicalPath(dir));
   if (compilation) {
     const blocked = cacheBlocked({ name: 'Swift compilation cache', dir, category: 'compilation-cache' }, discovered);
     if (blocked) return kept(blocked);
@@ -317,7 +316,7 @@ async function removeOrphan(action: MaintenanceAction): Promise<ActionOutcome> {
   const orphan = orphans.orphaned.find((candidate) => candidate.dir === action.target);
   if (!orphan) return kept('it is no longer an orphaned workspace directory');
   const { results } = await quietly(() => deleteOrphanedWorkspaces([orphan]));
-  return outcomeOf(results, orphan.bytes ?? 0);
+  return outcomeOf(results, 0);
 }
 
 async function deleteParkedDevice(action: MaintenanceAction, operation?: StimContext): Promise<ActionOutcome> {
@@ -617,6 +616,7 @@ function unregisterCache(action: MaintenanceAction): ActionOutcome {
 
 export async function executeAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   forgetGitReads(context.operation);
+  if (action.dir && storageBlocked(action.dir)) return kept('the storage directory that holds it cannot be used now');
   switch (action.kind) {
     case 'would-clear-outputs':
       return clearOutputs(action, context);

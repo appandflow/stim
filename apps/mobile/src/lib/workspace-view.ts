@@ -329,7 +329,7 @@ export function deviceTitle(device: DeviceRef): DeviceTitle {
   if (device.platform === 'android') {
     return {
       name: device.physical ? device.name : t`Android`,
-      detail: join(device.physical ? t`USB` : t`Emulator`, slot),
+      detail: join(device.physical ? t`USB` : device.id?.startsWith('apksim:') ? device.model : t`Emulator`, slot),
     };
   }
   if (device.physical)

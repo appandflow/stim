@@ -645,7 +645,10 @@ struct WorkspaceDetail: View {
         .disabled(status.headerAction == nil || (!access.isLocal && !OwnedDevice(owner: access.owner, ref: device).isInteractive))
         .help(
           status.headerAction == nil
-            ? "" : canControl ? "Control \(device.label) or replay what it recorded" : "View \(device.label)"
+            ? ""
+            : canControl && device.isApkSim
+              ? "Control \(device.label)"
+              : canControl ? "Control \(device.label) or replay what it recorded" : "View \(device.label)"
         )
         .accessibilityLabel(status.headerAction.map { "\($0.rawValue) \(device.label)" } ?? device.label)
       }

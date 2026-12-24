@@ -443,6 +443,12 @@ when the `hello` predates `host.owner`.
 
 ## Device view
 
+A default Android slot running APKSim appears as an owned app. With control,
+tap or drag with one finger, type, rotate or press Back. Home, Apps, Lock,
+clipboard, two-finger input and replay are unavailable.
+
+![A live APKSim app under phone control](../../docs/images/apksim-phone.png)
+
 Tapping a running device's screen, on the workspace screen or in the devices
 grid, grows it into the full-screen viewer: the thumbnail expands into the
 screen's place while the backdrop, title and toolbars fade in, showing the

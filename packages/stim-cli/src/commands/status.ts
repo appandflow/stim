@@ -61,6 +61,9 @@ import {
   DEVICE_RECLAIM_REASON,
   loadPerCore,
   maxLoadPerCore,
+  storageStatus,
+  checkStorage,
+  watchStorage,
 } from '@stim-cli/core/state';
 import { type DeviceActivity } from '../devices/activity.ts';
 import {
@@ -194,9 +197,11 @@ const statusOp: Op = defineOp({
     if (current && !currentWorkspace(process.cwd()))
       return refuseNoProject({ json }, noCurrentWorkspace(process.cwd()));
     if (options.watch) return watchStatus(json, current);
+    watchStorage(1000);
     const [snapshot, daemonAnswer] = await Promise.all([
       readStatus({ probes: liveProbes({ sharedListing: true }) }),
       probeDaemonAnswer(daemonStatus()),
+      checkStorage(),
     ]);
     for (const line of renderStatus({ ...snapshot, daemonAnswer }, json, undefined, undefined, current))
       console.log(line);
@@ -330,6 +335,9 @@ function macosStatusLines(macos: NonNullable<EnvironmentState['macos']>): string
   return lines;
 }
 
+const storageLines = (storage = storageStatus()): string[] =>
+  storage?.problem ? [chalk.yellow(`storage: ${storage.problem} (${storage.dir})`)] : [];
+
 export function renderStatus(
   {
     archived,
@@ -391,6 +399,7 @@ export function renderStatus(
       maintenance,
       appleServices,
       daemon,
+      storage: storageStatus() ?? undefined,
     } satisfies StatusPayload;
     out.push(JSON.stringify(settle(current ? currentOnly(full) : full)));
     return out;
@@ -400,6 +409,7 @@ export function renderStatus(
   const now = Date.now();
   const snapshot = daemon.running ? readDaemonSnapshot() : null;
   out.push(chalk.dim(daemonLine(daemon, now)));
+  out.push(...storageLines());
   const remedy = stuckStimdRemedy(daemon, now);
   if (remedy) out.push(chalk.yellow(remedy));
   out.push(...sandboxLines(daemon).map((line) => chalk.yellow(line)));
@@ -598,6 +608,7 @@ export function runStatusWatch({
   emit: (text: string) => void;
   failed: (message: string) => void;
 }): StatusWatch {
+  watchStorage();
   let last: string | null = null;
   let lastPayload: StatusPayload | null = null;
   let archiveStamp: number | null = null;

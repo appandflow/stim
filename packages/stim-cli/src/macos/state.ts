@@ -2,13 +2,15 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readMacosRecord, type MacosAppRecord, type MacosProcess } from '@stim-cli/core/state';
 import { captureProcessToken, processStartMicros, sameProcessRecord } from '../process-identity.ts';
-import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
+import { workspaceDir, workspaceLogsDir, workspaceOutputDir } from '../workspace/paths.ts';
 import { readWorkspaceState, updateWorkspaceState } from '../workspace/workspace-state.ts';
 
 export const MACOS_OWNER_HINT =
   'Inspect the named process and the workspace record. Do not replace a PID or token with another running app. Run `stim stop` again.';
 
 export const macosDir = (root: string): string => join(workspaceDir(root), 'macos');
+/** The scratch directory of the Swift build. The app Stim runs stays in `macosDir`, so a disk that goes away does not take it along. */
+export const macosBuildDir = (root: string): string => join(workspaceOutputDir(root), 'macos', 'build');
 export const macosLogFile = (root: string): string => join(workspaceLogsDir(root), 'macos.ndjson');
 export const macosRuntimeClaim = (root: string): string => join(macosDir(root), 'runtime.lock');
 

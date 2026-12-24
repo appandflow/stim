@@ -417,7 +417,13 @@ default slot is `default`. Stim uses the running workspace's owned simulator,
 emulator, Chrome page or desktop window, including sessions on approved
 Stim hosts. It excludes physical phones and EAS Simulator.
 
-`screenshot [path]` writes a JPEG and reports its path, width, height and
+On [APKSim](./owned-devices.md#experimental-android-apksim), use
+`stim device screenshot screen.png --platform android`. It saves a PNG and
+supports taps, double taps with `--double`, scrolling, keys and Unicode text in a focused editor.
+A scroll can reach the app without moving a list at its boundary.
+If the app stopped, run `stim revive`.
+
+On other targets, `screenshot [path]` writes a JPEG and reports its path, width, height and
 format. Omit the path for a temporary `.jpg`. Use the image's pixels from the
 top left for `click <x> <y>` and `scroll <x> <y>`. Capture again after a
 resize or rotation. Click defaults to a left click or tap. Windows and macOS
@@ -456,7 +462,8 @@ stim device network android off
 
 Change this workspace's own simulator or emulator without looking up its id.
 They refuse on a phone, a hosted device or a device Stim does not own. Changing
-a permission can terminate the running app. See `stim guide lifecycle tools`.
+a permission can terminate the running app. APKSim only supports
+`stim device location android --set 45.5,-73.6` among these tools. See `stim guide lifecycle tools`.
 
 ### `device provision`
 

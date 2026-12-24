@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+  agentSessionDirs,
   agentActionGesture,
   agentActionTarget,
   createAgentActionReader,
@@ -51,7 +52,7 @@ export class HostedPresence {
       options.read ??
       ((session, since) =>
         createAgentActionReader({
-          sessionsDirs: [join(deviceHostArea(session), 'agent-device', 'sessions')],
+          sessionsDirs: agentSessionDirs(join(deviceHostArea(session), 'agent-device')),
           sinceTs: since,
         }));
   }

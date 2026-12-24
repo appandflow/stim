@@ -175,6 +175,7 @@ export const METHODS = [
   'build.artifact',
   'build.cached-artifact',
   'build.attach',
+  'area.wait',
   'test.offer',
   'test.start',
   'test.cancel',
@@ -237,7 +238,7 @@ export const METHODS = [
 export const ENGINE_UPDATE_METHODS = ['engine.update.status', 'engine.update', 'engine.update.chunk'] as const;
 
 /**
- * The methods a connection with the `build` capability may call; they need `build`, not `read`. `build.area.drop`
+ * A build or test connection starts jobs of its own kind. `build.area.drop`
  * asks the machine to drop the caller's own area for a checkout it removed.
  */
 export const BUILD_METHODS = ['job.start', 'build.area.drop'] as const;
@@ -255,6 +256,7 @@ export const OFFLOAD_JOB_METHODS = [
   'build.artifact',
   'build.cached-artifact',
   'build.attach',
+  'area.wait',
   'test.offer',
   'test.start',
   'test.cancel',
@@ -1631,6 +1633,7 @@ export interface BuildCapacity {
  * and `project` when another area of the same client did; both are false without `warmth`.
  */
 export interface BuildOfferResult {
+  area?: 'busy' | 'warm' | 'cold';
   toolchain: BuildToolchain;
   capacity: BuildCapacity;
   warm: { checkout: boolean; dependencies: boolean; build: boolean; project?: boolean };
@@ -1878,6 +1881,7 @@ export interface BuildJobParams {
 
 /** Why the worker would not take a test run now, or null when a test slot is free and its load is under its limit. */
 export interface TestOfferResult {
+  area?: BuildOfferResult['area'];
   declined: string | null;
 }
 
@@ -2300,6 +2304,8 @@ export type JobStartParams =
       build: string;
       repo: BuildRepo;
       wait?: boolean;
+      /** The job invalidates build inputs after tests and understands checkout admission. */
+      sharedArea?: boolean;
       pack?: boolean;
       package?: JobStartPackage;
       upload?: string;
@@ -2843,6 +2849,7 @@ export interface Methods {
     result: CachedBuildArtifact | null;
   };
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
+  'area.wait': { params: { repo: BuildRepo }; result: { waiting: string | null } };
   'test.offer': { params: { repo: BuildRepo; kind?: string; runner?: 'cargo' | 'nextest' }; result: TestOfferResult };
   'test.start': { params: TestStartParams; result: BuildJobParams };
   'test.cancel': { params: BuildJobParams; result: Record<string, never> };

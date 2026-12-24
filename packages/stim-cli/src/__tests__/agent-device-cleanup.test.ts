@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { workspaceAgentDeviceDir } from '../workspace/paths.ts';
 import {
   closeOwnedDeviceSessions,
+  stopAgentDeviceDaemon,
   isOwnDeviceSession,
   parseAgentDeviceSessions,
 } from '../devices/agent-device-cleanup.ts';
@@ -241,3 +242,15 @@ function executor(lists: string[], close?: (args: string[]) => string) {
   });
   return calls;
 }
+
+test('without agent-device, a daemon record blocks deletion but not a stop that keeps the directory', async ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'stim-agent-cleanup-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  setExecutor({ findExecutable: () => null });
+  const file = join(dir, 'daemon.json');
+  writeFileSync(file, '{}');
+  await stopAgentDeviceDaemon(dir, undefined, true);
+  await expect(stopAgentDeviceDaemon(dir)).rejects.toThrow('agent-device is not installed');
+});

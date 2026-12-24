@@ -7,10 +7,10 @@ If Stim is not installed globally, replace stim with npx stim.
 AGENT-DEVICE WORKSPACE STATE
 
 stim agent-device <args> runs agent-device in this workspace's state
-directory, on its device (guide agent, DRIVING THE DEVICE). Its actions appear
-in stim logs --source agent. For a hosted iOS or Android session, the wrapper
-records the command name and result locally. The host keeps the detailed action
-records. When you run agent-device directly on this machine instead, opt in
+directory, on its device (guide agent, DRIVING THE DEVICE). Read its actions
+in stim logs --source agent while the session is open. For hosted iOS and
+Android, the wrapper records the command name and result locally. The host
+keeps the details. When you run agent-device directly on this machine, opt in
 to the workspace's state directory reported as agentDevice.stateDir in the
 stim ios, android and macos output and in status. Read it once from status,
 run from the app root:
@@ -28,15 +28,15 @@ run of an app without Metro (Exact), creates it and writes boot-hook.json
 there: an agent-device that reads it runs stim revive
 (guide metro, IDLE STOP) instead of booting a shut-down simulator or emulator
 itself, so the device comes back through Stim's admission with this
-workspace's Metro. Sessions (including events, runner logs and request text), logs,
-metro-sessions, allocations and daemon files move there. The apple-runner build
-cache and device claims stay shared; do not set
-AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
-Each active workspace adds one agent-device daemon, which exits after five
-idle minutes with no open session. The variable is opt-in per command: forgetting it falls back to
-~/.agent-device.
-stim stop closes owned-device sessions there, stim logs --source agent reads
-them, and stim worktree remove stops the daemon and removes the directory.
+workspace's Metro. Sessions, journals, logs, metro-sessions, allocations
+and daemon files live there. The apple-runner build cache and device claims
+stay shared. Leave AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH and
+AGENT_DEVICE_CLAIMS_DIR unset.
+The workspace daemon exits after five idle minutes with no open session.
+Without the override, direct commands use ~/.agent-device.
+agent-device 0.22.5 deletes the journal on close, including when stim stop
+closes an owned-device session. Its actions then disappear from stim logs.
+stim worktree remove stops the daemon and removes the directory.
 Hosted/stim-server sessions use their own state directory and need none of this.
 
   stim logs [filters]
@@ -377,7 +377,8 @@ between its rung's startedAt and its end. Steps and what items counts:
   build_end_measure             folders walked
 Rung 1 adds ms per part: marksMs, queueMs (disk queue yields), authorizeMs,
 measureMs, clearMs, refreshDiscoverMs, refreshReadMs; targets, and
-slowestTarget and slowestRoot with their ms. A part that never ran is absent.
+slowestTarget and slowestRoot with their ms. Rung 10 adds planMs (linked
+worktrees) and sourceMs (main checkouts). A part that never ran is absent.
 A step writes one record. A normal tick writes one (dormant_candidates), a high
 one up to 16, a critical one up to 22; the dormant step adds ~7/hour,
 build_end_measure one a pass. None alter a pass.
@@ -754,22 +755,21 @@ WHAT WRITES WHAT
   agent                hosted and EAS iOS and Android command summaries are in
                        hosted-agent.ndjson. Agent input on the owned Chrome
                        page is in web.ndjson (\`guide web\`). For local
-                       devices, each query reads agent-device's
-                       session records (~/.agent-device/sessions, or
-                       AGENT_DEVICE_STATE_DIR, plus existing workspace
-                       agent-device directories) for this workspace's owned
-                       simulators, emulators and native Mac app, read-only. An action is
-                       info (msg is agent-device's summary, e.g. "Tapped
+                       devices, Stim reads events.ndjson in session-journals/<id>
+                       and legacy sessions/<name> under ~/.agent-device (or
+                       AGENT_DEVICE_STATE_DIR) and workspace state directories.
+                       An action is info (msg is the summary, e.g. "Tapped
                        (201, 731)"; event agent_action with command, session,
                        deviceId and details, and startedAt when agent-device
                        logged the command's start: ts is when it finished,
                        after any --settle wait); a failed command is error
                        (event agent_failed). A plain query includes them;
-                       --errors only with --source agent or all. iOS sessions
-                       match a simulator through their runner.log, Android
-                       sessions only while agent-device's claim on the
-                       emulator is live (released claims drop their
-                       actions from later queries). A macOS session opened
+                       --errors only with --source agent or all. iOS and Android
+                       journals need a live claim for the same state directory
+                       and session name. Events before the claim are skipped.
+                       APKSim uses its per-device journal directory. Legacy
+                       iOS sessions match via runner.log and legacy Android
+                       sessions need a live claim. A macOS session opened
                        with explicit --surface app matches its isolated
                        bundle ID and current launch (guide macos). App
                        switches, unrecorded opens and rotated event logs

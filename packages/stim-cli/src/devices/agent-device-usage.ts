@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { configDir } from '@stim-cli/core';
 import {
+  agentSessionDirs,
   agentDeviceStateDirsIn,
   agentDeviceUsageFile,
   readAgentDeviceUsageCache,
@@ -100,7 +101,7 @@ function assembleAgentDeviceUsage(
 ): AgentDeviceUsage {
   const size = (dir: string) => (tree.absent.has(dir) ? 0 : (sizes.get(dir) ?? null));
   const { stateDir, runnerRoot } = tree.roots;
-  const sessions = join(stateDir, 'sessions');
+  const [sessions, journals] = agentSessionDirs(stateDir);
   const logs = join(stateDir, 'logs');
   const runnerBytes = tree.runnerPresent ? size(runnerRoot) : 0;
   const platforms = largest(
@@ -111,7 +112,9 @@ function assembleAgentDeviceUsage(
     })),
   );
   const stateBytes = tree.statePresent ? size(stateDir) : 0;
-  const sessionsBytes = tree.statePresent ? size(sessions) : 0;
+  const legacyBytes = size(sessions);
+  const journalBytes = size(journals);
+  const sessionsBytes = legacyBytes === null || journalBytes === null ? null : legacyBytes + journalBytes;
   const logsBytes = tree.statePresent ? size(logs) : 0;
   const workspaces = largest(tree.workspaces.map((entry) => ({ ...entry, bytes: size(entry.dir) })));
   const hosted = tree.hosted ? { ...tree.hosted, bytes: size(tree.hosted.dir) } : null;
@@ -272,10 +275,10 @@ function discover(env?: NodeJS.ProcessEnv, cwd?: string): UsageTree {
   const statePresent = existsSync(stateDir);
   const runnerPresent = existsSync(runnerRoot);
   const absent = new Set(
-    [join(stateDir, 'sessions'), join(stateDir, 'logs'), derived].filter((dir) => !existsSync(dir)),
+    [...agentSessionDirs(stateDir), join(stateDir, 'logs'), derived].filter((dir) => !existsSync(dir)),
   );
   const otherChildren = children(stateDir)
-    .filter((name) => !['sessions', 'logs', 'apple-runner'].includes(name))
+    .filter((name) => !['sessions', 'session-journals', 'logs', 'apple-runner'].includes(name))
     .map((name) => {
       let bytes: number | null = null;
       try {
@@ -288,7 +291,7 @@ function discover(env?: NodeJS.ProcessEnv, cwd?: string): UsageTree {
     roots,
     statePresent,
     runnerPresent,
-    sessionsCount: directories(join(stateDir, 'sessions')).length,
+    sessionsCount: agentSessionDirs(stateDir).flatMap(directories).length,
     otherChildren,
     platforms,
     workspaces,

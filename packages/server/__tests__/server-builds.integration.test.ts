@@ -34,7 +34,7 @@ import { BuildHost } from '../../stim-cli/src/job/offload/host.ts';
 import { protocolJsonSchema } from '../src/protocol.ts';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { readAudit } from '../src/actions.ts';
-import { revokeDevice } from '../src/registry.ts';
+import { revokeDevice, sharedWorkerId } from '../src/registry.ts';
 import { type NoiseKeyPair } from '@stim-cli/core/noise';
 import { setupClient, type Client } from './noise-client.ts';
 import { workspaceStateDir } from '@stim-cli/core';
@@ -887,18 +887,32 @@ describe('offloaded builds', () => {
   );
 
   test.skipIf(!fakeTailscale)(
-    "a client drops only its own build area, by the area's name, and a connection without build access cannot",
+    'build and test sessions drop the same area while another client keeps its own checkout',
     async () => {
       const port = await startWorker();
-      const mine = await buildClient(port, '100.64.0.2', setupClient(['build'], 'Mine'), false);
+      const machine = setupClient(['build', 'test'], 'Mine');
+      assert(machine.records.build);
+      const owner = sharedWorkerId(machine.records.build);
+      assert(owner);
+      const mine = await buildClient(port, '100.64.0.2', machine, false);
+      const tester = await connect(port, '100.64.0.2', { keyPair: machine.keyPair });
+      expect(await tester.request('hello', { client: CLIENT, access: 'test' })).toHaveProperty('result');
+      assert(machine.records.test);
+      const testId = machine.records.test.id;
       const theirs = await buildClient(port, '100.64.0.3', setupClient(['build'], 'Theirs'), false);
       const areaOf = (id: string) => join(String(process.env.STIM_HOME), 'build-worker', id, 'repos', 'app-1');
-      for (const id of [mine.id, theirs.id]) mkdirSync(join(areaOf(id), 'src'), { recursive: true });
+      expect(testId).not.toBe(mine.id);
+      for (const id of [owner, theirs.id]) mkdirSync(join(areaOf(id), 'src'), { recursive: true });
 
+      expect(await tester.request('build.area.drop', { repo: 'app-1' })).toMatchObject({
+        result: { dropped: true },
+      });
+      await eventually(() => !existsSync(areaOf(owner)));
+      mkdirSync(join(areaOf(owner), 'src'), { recursive: true });
       expect(await mine.client.request('build.area.drop', { repo: 'app-1' })).toMatchObject({
         result: { dropped: true },
       });
-      await eventually(() => !existsSync(areaOf(mine.id)));
+      await eventually(() => !existsSync(areaOf(owner)));
       expect(existsSync(areaOf(theirs.id))).toBe(true);
       for (const repo of [`../../${theirs.id}/repos/app-1`, 'app-1.claims', 'app-1.CLAIMS'])
         expect(await mine.client.request('build.area.drop', { repo })).toMatchObject({

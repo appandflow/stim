@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
-import { workspaceLogsDir, type ApkSimRecord } from '@stim-cli/core/state';
+import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
+import type { ApkSimRecord } from '@stim-cli/core/state';
 import { cancellableSleep } from '../cancellation.ts';
 import { getExecutor } from '../exec.ts';
 import { createNdjsonWriter, logLines } from '../ndjson.ts';
@@ -27,6 +28,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
     maxBytes: LOG_ROTATE_BYTES,
     fields: { src: 'device', platform: 'android', deviceId: 'apksim:' + name, appId },
   });
+  const profile = join(workspaceDir(root), 'apksim-phone.json');
   const child = getExecutor().spawn(
     'android',
     [
@@ -38,6 +40,7 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       '--instance',
       name,
       visibility,
+      ...(visibility === '--headless' ? ['--profile', profile] : []),
       ...(deepLink ? ['--no-activity'] : []),
     ],
     {
@@ -47,6 +50,9 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
   );
   let engineSignal: number | undefined;
   let exception = false;
+  let missingJna: true | undefined;
+  let launchPending = false;
+  let rootBack = false;
   function line(text: string) {
     if (/\s(droidsim-ctl|droidsim-ime)\s*:/.test(text)) return;
     const entry = parseLogcatLine(
@@ -60,8 +66,15 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       const identity = captureProcessIdentity(pid);
       if (identity.ok) update({ engine: { pid, processToken: identity.token } });
     }
-    if (text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/')) update({ resumed: true });
+    if (text.startsWith('DROIDSIM-RUN launched component=' + appId + '/')) launchPending = true;
+    if (text.startsWith('DROIDSIM-RUN resumed component=' + appId + '/')) {
+      launchPending = false;
+      rootBack = false;
+      update({ resumed: true });
+    }
+    if (text.startsWith('DROIDSIM-RUN back component=' + appId + '/') && text.endsWith(' root=true')) rootBack = true;
     if (/FATAL EXCEPTION:|JavascriptException|ReactNativeJS\s*:\s*(?:\[Error|.*Error:)/.test(text)) exception = true;
+    if (/UnsatisfiedLinkError: .*\/libjnidispatch\.so\) not found in resource path/.test(text)) missingJna = true;
     const crash = /^DROIDSIM-RUN crash signal=(\d+)$/.exec(text);
     if (crash) engineSignal = Number(crash[1]);
   }
@@ -77,7 +90,16 @@ async function run(root: string, name: string, visibility: string, deepLink: boo
       signal,
     });
     writer.close();
-    update({ exit: { code, signal, engineSignal: exception ? undefined : engineSignal } });
+    update({
+      ...(launchPending ? { resumed: false } : {}),
+      exit: {
+        code,
+        signal,
+        missingJna,
+        engineSignal: exception ? undefined : engineSignal,
+        closedByBack: (code === 0 && rootBack) || undefined,
+      },
+    });
   });
 }
 

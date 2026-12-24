@@ -62,6 +62,7 @@ describe('scanEntryValid with a hand-edited scan result', () => {
         project('.stim', 'x'),
         project('.npm', 'x'),
         project('dev', 'node_modules', 'x'),
+        project('disk', 'stim-storage', 'x'),
         project('Desktop', 'x'),
       ])
         expect(await scanEntryValid(path, rules())).toBe('invalid');

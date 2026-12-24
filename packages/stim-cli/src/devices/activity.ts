@@ -11,6 +11,7 @@ import { leaseIsExpired, listLeaseFiles, type LeaseFileEntry } from '../engine/d
 import { workspaceLogsDir } from '../workspace/paths.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import {
+  agentSessionTime,
   agentDeviceStateDirs,
   readInteractions,
   readViewedDevices,
@@ -379,22 +380,13 @@ function agentDeviceDirs(
   ];
 }
 
-/**
- * When an agent-device session last recorded an event: its events file's modification time. agent-device names a
- * session's directory after the session with every character outside `[a-zA-Z0-9._-]` replaced by `_`.
- */
-function agentSessionActedAt(
-  home: string,
-  session: string,
-  stateDir: string | null,
-  env: NodeJS.ProcessEnv = process.env,
-): number | null {
+function agentSessionActedAt(home: string, record: AgentDeviceRecord, env: NodeJS.ProcessEnv): number | null {
+  const roots = record.stateDir ? [record.stateDir] : agentDeviceStateDirs(home, env);
+  const session = record.deviceId?.startsWith('apksim:') && record.stateDir ? null : record.session;
   let latest: number | null = null;
-  for (const root of stateDir ? [stateDir] : agentDeviceStateDirs(home, env)) {
-    try {
-      const at = statSync(join(root, 'sessions', session.replaceAll(/[^a-zA-Z0-9._-]/g, '_'), 'events.ndjson')).mtimeMs;
-      latest = latest === null ? at : Math.max(latest, at);
-    } catch {}
+  for (const root of roots) {
+    const at = agentSessionTime(root, session, record.createdAtMs);
+    if (at !== null) latest = Math.max(latest ?? at, at);
   }
   return latest;
 }
@@ -608,7 +600,7 @@ export function createActivityReaderAsync(
         : Promise.resolve(options.hostProcesses);
     hostValue = await host;
     options.signal?.throwIfAborted();
-    if (target.platform === 'android') {
+    if (target.platform === 'android' && !target.id.startsWith('apksim:')) {
       let pending = android.get(target.id);
       if (!pending) {
         pending = runOperationFileQuiet(
@@ -680,7 +672,7 @@ export function createActivityReader({
       const basis = record.kind === 'claim' ? 'agent-device-claim' : 'agent-device-lease';
       if (liveness === 'dead') continue;
       const actedAt = record.session
-        ? agentSessionActedAt(home, record.session, record.stateDir, env)
+        ? agentSessionActedAt(home, record, env)
         : record.sessionDir
           ? sessionDirActedAt(record.sessionDir)
           : null;
@@ -718,8 +710,9 @@ export function createActivityReader({
 
     viewed ??= viewers();
     for (const device of viewed) {
-      if (device.platform !== target.platform || device.id !== target.id || !device.lastInputAt) continue;
-      evidence.recency.push({ basis: 'viewer', at: Date.parse(device.lastInputAt) });
+      if (device.platform !== target.platform || device.id !== target.id) continue;
+      if (device.viewing && target.id.startsWith('apksim:')) evidence.recency.push({ basis: 'viewer', at: now });
+      else if (device.lastInputAt) evidence.recency.push({ basis: 'viewer', at: Date.parse(device.lastInputAt) });
     }
 
     const processes = tables.host();
@@ -728,6 +721,18 @@ export function createActivityReader({
       if (agentDevice.some(({ record }) => isClaimProtocolRunner(record, row))) continue;
       const tool = hostDriverTool(row.command, target.platform, target.id);
       if (tool === 'agent-device') {
+        if (
+          target.platform === 'ios' &&
+          row.command.includes('/snapshot-bridge serve ') &&
+          agentDevice.some(
+            ({ record, liveness }) =>
+              record.kind === 'claim' &&
+              record.deviceId === target.id &&
+              record.owner?.pid === row.ppid &&
+              liveness === 'live',
+          )
+        )
+          continue;
         evidence.drivers.push({ basis: 'agent-device-runner', tool, pid: row.pid, since: row.startedAt });
         const lease = agentDevice.find(
           ({ record }) => record.kind === 'runner-lease' && record.runner?.pid === row.pid,
@@ -738,7 +743,7 @@ export function createActivityReader({
       } else if (tool) evidence.drivers.push({ basis: 'driver-process', tool, pid: row.pid, since: row.startedAt });
     }
 
-    if (target.platform === 'android') {
+    if (target.platform === 'android' && !target.id.startsWith('apksim:')) {
       const output = tables.android(target.id);
       if (output === null) evidence.unknown.push('instrumentation');
       const claimed = agentDevice.some(
