@@ -106,6 +106,23 @@ test('asks each worker that built a removed checkout to drop its area, and none 
   expect(closed.toSorted()).toEqual(['mini', 'studio']);
 });
 
+test('drops both areas on one worker and backs off only for the unreachable approval', async () => {
+  pair('shared');
+  const build = record('shared', join(home, 'gone'));
+  const testArea = { ...build, kind: 'test' as const };
+  const { open } = workers({ shared: async () => ({ result: { dropped: true } }) });
+  open.mockResolvedValueOnce({ failure: 'offline', refused: false });
+  expect(await dropBuildAreas([build, { ...build, kind: 'build' }, testArea])).toMatchObject([
+    { skipped: 'offline' },
+    { dropped: true },
+  ]);
+  expect(await dropBuildAreas([build, testArea])).toMatchObject([
+    { skipped: 'it did not answer a recent request' },
+    { dropped: true },
+  ]);
+  expect(open.mock.calls.map((call) => call[3])).toEqual(['build', 'test', 'test']);
+});
+
 test('skips a worker that is older, closes, cannot be reached, never answers or is no longer paired, within one deadline, and a quiet one for a while after', async () => {
   pair('old', 'closing', 'offline', 'silent');
   const gone = join(home, 'gone');

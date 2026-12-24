@@ -27,6 +27,7 @@ import {
   windowsAppState,
   deviceHostMachinesFile,
   loadConfig,
+  readBuildAreas,
   readWorkspaceState,
   readWorkspaceTests,
   stimBuildId,
@@ -44,6 +45,7 @@ import { readBuildClients, revokeDevice, storeSetupSecret } from '../src/registr
 // The engine store installs the packed build's dependencies from the registry; a cache that survives runs keeps that
 // fast without naming the developer's own ~/.npm.
 const NPM_TEST_CACHE = fileURLToPath(new URL('../../../node_modules/.cache/stim-test-npm', import.meta.url));
+import { dropBuildAreas } from '../../stim-cli/src/offload/build-areas.ts';
 import { BuildConnection } from '../../stim-cli/src/offload/client.ts';
 import { reachMachine, realIo } from '../../stim-cli/src/offload/tailnet.ts';
 import { removeTree } from '../../stim-cli/src/engine-store/tree.ts';
@@ -622,12 +624,19 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
       join(home, 'build-machines.json'),
       JSON.stringify({ version: 2, machines: [{ ...requested, serverKey }] }),
     );
+    const app = checkout();
     const { code, stdout } = await stimTest(
-      checkout(),
+      app,
       null,
       "console.log('ran', require('node:path').basename(process.cwd()))",
     ).exited;
     expect({ code, stdout }).toEqual({ code: 0, stdout: 'ran src\n' });
+    const checkoutRoot = realpathSync(app);
+    const areas = readBuildAreas(readWorkspaceState(checkoutRoot));
+    expect(areas).toMatchObject([{ machine, kind: 'test', checkout: checkoutRoot }]);
+    await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
+    removeTree(app);
+    expect(await dropBuildAreas(areas)).toMatchObject([{ dropped: true }]);
   }, 180_000);
 
   test('a run whose dependency install fails there runs here under remote, and is refused for a named machine', async () => {

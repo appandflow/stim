@@ -887,14 +887,24 @@ describe('offloaded builds', () => {
   );
 
   test.skipIf(!fakeTailscale)(
-    "a client drops only its own build area, by the area's name, and a connection without build access cannot",
+    'build and test sessions drop only their own areas and a reader cannot drop either',
     async () => {
       const port = await startWorker();
-      const mine = await buildClient(port, '100.64.0.2', setupClient(['build'], 'Mine'), false);
+      const machine = setupClient(['build', 'test'], 'Mine');
+      const mine = await buildClient(port, '100.64.0.2', machine, false);
+      const tester = await connect(port, '100.64.0.2', { keyPair: machine.keyPair });
+      expect(await tester.request('hello', { client: CLIENT, access: 'test' })).toHaveProperty('result');
+      assert(machine.records.test);
+      const testId = machine.records.test.id;
       const theirs = await buildClient(port, '100.64.0.3', setupClient(['build'], 'Theirs'), false);
       const areaOf = (id: string) => join(String(process.env.STIM_HOME), 'build-worker', id, 'repos', 'app-1');
-      for (const id of [mine.id, theirs.id]) mkdirSync(join(areaOf(id), 'src'), { recursive: true });
+      for (const id of [mine.id, testId, theirs.id]) mkdirSync(join(areaOf(id), 'src'), { recursive: true });
 
+      expect(await tester.request('build.area.drop', { repo: 'app-1' })).toMatchObject({
+        result: { dropped: true },
+      });
+      await eventually(() => !existsSync(areaOf(testId)));
+      expect(existsSync(areaOf(mine.id))).toBe(true);
       expect(await mine.client.request('build.area.drop', { repo: 'app-1' })).toMatchObject({
         result: { dropped: true },
       });

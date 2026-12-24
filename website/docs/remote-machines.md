@@ -341,11 +341,15 @@ Mac's Build** only moves a worker forward.
 
 ### Worker disk
 
-Each checkout a client builds from gets its own area on the worker. The worker
-removes an area when:
+Each checkout has separate areas for builds and tests on the worker.
+Removing the checkout asks the worker to drop both areas immediately.
+The worker keeps areas in use. A refusal or no reply within 5 seconds
+doesn't block removal. Older workers may refuse test cleanup.
 
-- you remove that worktree here, or the client's `build` approval is revoked;
-- it saw no build for `server.workerAreaMaxAgeDays` days (7 by default, `0` turns it off);
+The worker also removes an area when:
+
+- the client's corresponding `build` or `test` approval is revoked;
+- the area has been idle for `server.workerAreaMaxAgeDays` days (7 by default, `0` turns it off);
 - the volume has under 50 GB free, least recently used first, sparing areas used
   in the last 3 hours.
 

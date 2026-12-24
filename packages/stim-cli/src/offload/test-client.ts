@@ -3,18 +3,13 @@ import { sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { StimContext } from '@stim-cli/core';
 import type { TestStartParams } from '@stim-cli/core/protocol';
-import {
-  isJsonObject,
-  placementWord,
-  readBuildMachines,
-  readDeviceHostMachines,
-  type MachineCredential,
-} from '@stim-cli/core/state';
+import { isJsonObject, placementWord, readBuildMachines, type MachineCredential } from '@stim-cli/core/state';
 import { configuredMachines } from '../device-host/machines.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { createTestOutputTail, formatTestErrorTail } from '../engine/test-history.ts';
 import { reportSignal } from '../report-runtime.ts';
-import { resolveEndpoint } from './build-machines.ts';
+import { recordBuildArea } from './build-areas.ts';
+import { resolveEndpoint, testCredentials } from './build-machines.ts';
 import {
   BuildConnection,
   CONNECT_TIMEOUT_MS,
@@ -82,13 +77,7 @@ export function testPlacement({
  */
 // @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled does not apply to test runs
 function testMachines(selected: string): Array<MachineCredential & { serverKey: string }> {
-  let hosting: MachineCredential[] = [];
-  try {
-    hosting = readDeviceHostMachines();
-  } catch {}
-  const pinned = [...readBuildMachines(), ...hosting]
-    .flatMap((each) => (each.serverKey ? [{ ...each, serverKey: each.serverKey }] : []))
-    .toSorted((a, b) => Number(b.state === 'approved') - Number(a.state === 'approved'));
+  const pinned = testCredentials(readBuildMachines());
   const entries = placementWord(selected) === null ? [selected] : (configuredMachines() ?? []);
   return entries.flatMap((entry) => pinned.find((each) => each.machine === entry) ?? []);
 }
@@ -153,6 +142,7 @@ type RemoteOutcome =
 export async function runRemoteTest(
   context: StimContext,
   selected: string,
+  workspace: string | null,
   run: RemoteTestRun,
   note: (text: string) => void,
   lead: string | null,
@@ -197,6 +187,8 @@ export async function runRemoteTest(
     };
   const { connection, machine } = opened;
   try {
+    if (workspace)
+      recordBuildArea(workspace, { kind: 'test', machine, repo: identity.repo, checkout: identity.repoRoot });
     // @ref LLP 0020#what-the-first-version-leaves-out -- a refusal after the offer does not move on to the next machine
     return await runOn(context, connection, machine, identity, run, note, lead, onStarted);
   } finally {

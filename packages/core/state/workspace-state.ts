@@ -728,6 +728,8 @@ export const BUILD_AREAS_KEY = 'buildAreas';
  * the worker to drop once the checkout is gone from that volume. A record without `device` is not read.
  */
 export interface BuildAreaRecord {
+  /** Records written before test cleanup used the build approval. */
+  kind?: 'build' | 'test';
   machine: string;
   repo: string;
   checkout: string;
@@ -740,6 +742,7 @@ export function readBuildAreas(state: WorkspaceState | null | undefined): BuildA
   return list.filter(
     (each): each is BuildAreaRecord =>
       isJsonObject(each) &&
+      (each.kind === undefined || each.kind === 'build' || each.kind === 'test') &&
       typeof each.machine === 'string' &&
       typeof each.repo === 'string' &&
       typeof each.checkout === 'string' &&
