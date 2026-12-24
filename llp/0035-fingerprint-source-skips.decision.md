@@ -78,12 +78,16 @@ file named by `ENVFILE`. Templates and Sentry's upload token file stay out.
 Declare indirect reads and dynamic paths in `cache.fingerprintInputs` or
 `extraSources`.
 
-Expo's own file reads and probes for shell overrides add no rows. Both resolved
-configs, inherited values read by project code and direct file reads still
-count. The local index checks the probes and files so edits can change the
-resolved config. Workers receive files needed for evaluation and bundling.
-`.fingerprintignore` removes file rows even for direct reads, so changes used
-only by a plugin to modify native files can leave a stale build.
+The coordinator chose to key the effective dotenv values that config, plugins
+or autolinking read. A plugin may capture a value before registering a mod
+without putting it in the resolved config. Reads only inside a mod callback
+still need explicit inputs. Expo's own file reads and shell probes add no
+rows. Each evaluator records a hash of the expanded value and the file that
+supplied it. An ignored `.env.local` overriding `.env` therefore contributes
+neither a file row nor a value hash. Shell overrides, direct reads of files
+outside `.fingerprintignore` and both resolved configs still count.
+The index checks files and probes before reusing the hashes. Workers receive
+files needed for evaluation and bundling.
 Debug and Release follow the same rule.
 [Release hits replace the bundle](./0014-native-builds.decision.md#release-cache-hits-use-current-javascript).
 

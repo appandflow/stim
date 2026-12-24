@@ -123,6 +123,7 @@ export interface Fingerprint {
 }
 interface Trace {
   probes: string[];
+  loaded: { name: string; path: string; hash: string; read: boolean }[];
   env: string[];
   enumerators: string[];
   /** `resolve` is a directory module resolution searched; `tree` a recursive listing, the only listing hashed. */
@@ -180,7 +181,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const isTrace = (value: unknown): value is Trace =>
   isRecord(value) &&
-  ['env', 'probes', 'enumerators', 'reads', 'modules', 'opaque'].every((key) => Array.isArray(value[key]));
+  ['env', 'probes', 'loaded', 'enumerators', 'reads', 'modules', 'opaque'].every((key) => Array.isArray(value[key]));
 const failed = (part: PartName, why: string): EvalUncertain => ({
   uncertain: `${LABELS[part][0]} ${why}`,
   evaluator: part,
@@ -448,6 +449,7 @@ function traceRows(
       return { uncertain: `${path} was read as a module this Node cannot capture; use Node 22.15 or later` };
     rows.push(dir && content(dir) ? contentRow(path, dir) : fileRow(path, roots));
   }
+  const enumerated = trace.enumerators.some(inApp);
   return {
     rows,
     packages: [...packages],
@@ -455,7 +457,10 @@ function traceRows(
     opaque: trace.opaque.map((call) => `${name}: ${call}`),
     probes: trace.probes,
     dotenv: trace.reads.filter((read) => read.dotenv).map((read) => pathForm(read.path, roots)),
-    enumerated: trace.enumerators.some(inApp),
+    effective: trace.loaded
+      .filter((value) => value.read || enumerated)
+      .map(({ name: key, path, hash }) => ({ name: key, path: pathForm(path, roots), hash })),
+    enumerated,
     portable,
   };
 }
@@ -1007,8 +1012,11 @@ async function evaluate(
   const configModules: string[] = [];
   const opaque: string[] = [];
   const syncFiles = new Set<string>();
+  const ignore = projectIgnore(root);
   const collect = (part: Part, prefix: string, pin: boolean) => {
     rows.push(...envRows(prefix, part.envNames, part.env, pin, form), ...part.derived.rows);
+    for (const { name, path, hash } of part.derived.effective ?? [])
+      if (!ignoredInput(ignore, path)) rows.push({ name: `dotenv@${part.name}:${name}`, kind: 'env', hash });
     if (part.derived.enumerated) rows.push({ ...enumerationRow(part.env, form, pin), name: `${prefix}*` });
     part.derived.packages.forEach((dir) => packages.add(dir));
     if (part.name === 'config' || part.name === 'configEmbedded') configModules.push(...part.derived.modules);
@@ -1121,6 +1129,7 @@ async function evaluate(
   const configText = keyedConfig(output.config, roots);
   return {
     rows,
+    ignore,
     syncFiles,
     config: output.config ? record(output.config) : null,
     sourceSkips: skips,
@@ -1264,8 +1273,7 @@ async function fingerprintOwned(
     target,
   );
   if (isUncertain(statics)) return statics;
-  const ignore = projectIgnore(project);
-  const { syncFiles } = evaluated;
+  const { ignore, syncFiles } = evaluated;
   const keyed = evaluated.rows.filter((row) => {
     if (row.kind !== 'file') return true;
     const name = row.name.replace(/^(?:exists|dir|tree|virtual):/, '');

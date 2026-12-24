@@ -202,6 +202,33 @@ describe.skipIf(process.platform === 'win32' || !existsSync(MOBILE_MODULES))(
       expect(override.hash).toBe(first.hash);
     });
 
+    const mapsPlugin = {
+      'app.config.js': "module.exports = ({ config }) => ({ ...config, plugins: ['./maps.js'] });",
+      'maps.js': `const { withInfoPlist } = require('expo/config-plugins');
+        module.exports = config => {
+          const key = process.env.MAPS_KEY;
+          return withInfoPlist(config, mod => { mod.modResults.MapsKey = key; return mod; });
+        };`,
+      '.env': 'MAPS_KEY=default\n',
+      '.env.local': 'MAPS_KEY=first\n',
+    };
+
+    test('a plugin reading a dotenv value for a native mod changes the key', SLOW, async () => {
+      const root = expoApp('app', mapsPlugin);
+      await settled();
+      const first = await key(root);
+      expect((await key(root)).hash).toBe(first.hash);
+      write(join(root, '.env.local'), 'MAPS_KEY=second\n');
+      expect((await key(root)).hash).not.toBe(first.hash);
+    });
+
+    test('an ignored .env.local supplies the plugin value ahead of .env', SLOW, async () => {
+      const root = expoApp('app', { ...mapsPlugin, '.fingerprintignore': '.env.local\n' });
+      const first = await key(root);
+      write(join(root, '.env.local'), 'MAPS_KEY=second\n');
+      expect((await key(root)).hash).toBe(first.hash);
+    });
+
     test('linked react-native-config keys dotenv unless the project excludes it', SLOW, async () => {
       const root = expoApp('app', {
         '.env': 'API=a\n',

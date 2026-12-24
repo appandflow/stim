@@ -47,18 +47,19 @@ of the key as `@expo/fingerprint` does, for example `ExpoConfigExtraSection`
 when `extra` holds a build time.
 
 Worktrees can share a native build when only a JavaScript URL in `.env.local`
-differs. Stim skips files loaded only by Expo dotenv. Values in the resolved
-app config still count, as do files that config, plugins or autolinking open
-directly. Build machines still receive files needed for evaluation or bundling.
+differs. Stim hashes the resolved Expo app config and the files and environment
+values that config, plugins or autolinking read. A plugin that reads `MAPS_KEY`
+before registering a mod counts the value Expo loaded, even if only the mod
+uses it. Build machines receive files needed for evaluation or bundling.
 
 In Expo and plain React Native apps, if an app or linked package build script
 mentions a dotenv file (as `react-native-config` does), Stim counts root
 `.env*` files except templates and `.env.sentry-build-plugin`, plus the file
 named by `ENVFILE`. If a Gradle or Xcode script builds the name dynamically
-or delegates the read, or a plugin uses a value only to change native files,
-list the file in `cache.fingerprintInputs` or `extraSources`.
-`.fingerprintignore` overrides file inputs, so ignoring such a file can
-leave plugin changes out of the cached build.
+or delegates the read, list the file in `cache.fingerprintInputs` or
+`extraSources`. Do the same for a read made only inside a mod callback.
+`.fingerprintignore` excludes a file and the dotenv values it supplies.
+The resolved config still counts.
 
 After editing an install script, reinstall before you build, so the cached
 build matches the new key. A build that misses
