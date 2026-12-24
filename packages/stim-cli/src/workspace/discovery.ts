@@ -12,7 +12,7 @@ import { answered } from './bounded-read.ts';
 import { inPrivacyProtectedFolder } from './git-summary.ts';
 import { isHomeLocation, isProtectedLocation } from './protected-locations.ts';
 import { absent, scanEntryValid, scanSkipper } from './scan-rules.ts';
-import { matchWorktreeEntry, resolveSourceCheckoutAsync } from './worktree.ts';
+import { gitCommonDirOnDiskAsync, matchWorktreeEntry, resolveSourceCheckoutAsync } from './worktree.ts';
 
 const DISCOVER_ROOTS_SETTING = 'maintenance.managedFolders';
 const AUTO_DISCOVER_SETTING = 'maintenance.autoDiscover';
@@ -430,6 +430,8 @@ function discovery(config: Config | null, known: readonly string[], operation?: 
   return found;
 }
 
+type RepositoryListing = Awaited<ReturnType<typeof resolveSourceCheckoutAsync>>;
+
 type DiscoveryRepository = { entries: { path: string }[]; main: string; node?: true; prunableTargets?: string[] };
 
 interface TargetedDiscovery {
@@ -468,35 +470,80 @@ async function scopeIdentity(
   return identity;
 }
 
+const GIT_DISCOVERY_ENV = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+];
+
+/** Whether git run in `folder` reaches the worktree root above it: no variable redirects or stops it, nor a mount point. */
+async function gitReachesRoot(folder: string, worktree: string, operation?: StimContext): Promise<boolean> {
+  if (GIT_DISCOVERY_ENV.some((name) => operation?.env[name])) return false;
+  const device = async (path: string) =>
+    (await within(path, () => stat(path), undefined, operation?.signal))?.dev ?? null;
+  const own = await device(folder);
+  return own !== null && own === (await device(worktree));
+}
+
+/** One targeted check asks git once per repository: every worktree of a repository gets the same list. */
+async function listRepository(
+  root: string,
+  listings: Map<string, RepositoryListing>,
+  list: () => Promise<RepositoryListing>,
+  operation?: StimContext,
+): Promise<RepositoryListing> {
+  const commonDir = await within(root, () => gitCommonDirOnDiskAsync(root), undefined, operation?.signal);
+  const shared = commonDir === null ? undefined : listings.get(commonDir);
+  const holder = shared?.entries
+    .filter((entry) => inside(root, entry.path))
+    .toSorted((a, b) => b.path.length - a.path.length)[0];
+  if (
+    shared &&
+    holder &&
+    !holder.bare &&
+    !holder.prunable &&
+    (holder.path === root || (await gitReachesRoot(root, holder.path, operation)))
+  )
+    return shared;
+  const listing = await list();
+  if (commonDir !== null && !('refusal' in listing)) listings.set(commonDir, listing);
+  return listing;
+}
+
 async function readRepository(
   root: string,
   operation?: StimContext,
   targets?: ReadonlySet<string>,
   unanswered?: () => void,
   managedRoots: readonly string[] = [],
+  listings?: Map<string, RepositoryListing>,
 ): Promise<DiscoveryRepository | null> {
   operation?.signal.throwIfAborted();
-  const { entries, ...source } = await resolveSourceCheckoutAsync(root, {
-    env: operation?.env ?? {},
-    signal: operation?.signal,
-    declareFor: operation,
-    cache: targets ? false : undefined,
-    timeoutMs: targets ? READ_TIMEOUT_MS : undefined,
-    onReadFailure:
-      unanswered &&
-      ((error) => {
-        if (
-          !(
-            error instanceof Error &&
-            'stderr' in error &&
-            /^fatal: not a git repository \(or any (?:of the parent directories\): \.git|parent up to mount point [^\r\n]+\))\r?$/m.test(
-              String(error.stderr),
+  const list = () =>
+    resolveSourceCheckoutAsync(root, {
+      env: operation?.env ?? {},
+      signal: operation?.signal,
+      declareFor: operation,
+      cache: targets ? false : undefined,
+      timeoutMs: targets ? READ_TIMEOUT_MS : undefined,
+      onReadFailure:
+        unanswered &&
+        ((error) => {
+          if (
+            !(
+              error instanceof Error &&
+              'stderr' in error &&
+              /^fatal: not a git repository \(or any (?:of the parent directories\): \.git|parent up to mount point [^\r\n]+\))\r?$/m.test(
+                String(error.stderr),
+              )
             )
           )
-        )
-          unanswered();
-      }),
-  });
+            unanswered();
+        }),
+    });
+  const { entries, ...source } = listings ? await listRepository(root, listings, list, operation) : await list();
   if ('refusal' in source) {
     if (entries.length) unanswered?.();
     return null;
@@ -548,9 +595,10 @@ export async function targetedCheckouts(
     identities,
   );
   const repositories = new Map<string, DiscoveryRepository | null>();
+  const listings = new Map<string, RepositoryListing>();
   const read = async (root: string) => {
     if (repositories.has(root)) return repositories.get(root) ?? null;
-    const repository = await readRepository(root, operation, paths, unanswered, selection.roots);
+    const repository = await readRepository(root, operation, paths, unanswered, selection.roots, listings);
     const main = repository
       ? await scopeIdentity(repository.main, identities, unanswered, undefined, operation?.signal)
       : null;

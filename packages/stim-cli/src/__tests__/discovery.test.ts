@@ -4,18 +4,20 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import { projectPluginAt } from '../integrations/projects.ts';
 import { FIXTURE_MARKER } from './_plugin-fixture.ts';
+import { openGitReads } from '../workspace/git-reads.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
 import { answered } from '../workspace/bounded-read.ts';
@@ -62,6 +64,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     readdir: vi.fn<typeof actual.readdir>(actual.readdir),
     lstat: vi.fn<typeof actual.lstat>(actual.lstat),
     realpath: vi.fn<typeof actual.realpath>(actual.realpath),
+    stat: vi.fn<typeof actual.stat>(actual.stat),
   };
 });
 
@@ -489,6 +492,92 @@ describe('discoverCheckouts', () => {
       expect(options).toEqual(expect.objectContaining({ timeoutMs: 3_000 }));
     }
     listing.mockRestore();
+  });
+
+  it('asks git once per repository in a targeted check, and again for a worktree the shared list leaves out', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    const repo = join(base, 'dev', 'repo');
+    app(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const [first, second, target, moved] = [
+      join(base, 'dev', 'first'),
+      join(base, 'dev', 'second'),
+      join(base, 'dev', 'target'),
+      join(base, 'dev', 'moved'),
+    ];
+    for (const path of [first, second, target, moved]) {
+      git(repo, 'worktree', 'add', '-q', '-b', basename(path), path);
+      app(path);
+    }
+    const away = join(base, 'dev', 'away');
+    renameSync(moved, away);
+    const config: Config = {
+      projects: { [repo]: {}, [first]: {}, [second]: {}, [away]: {} },
+      repos: {},
+      maintenance: { autoDiscover: true },
+    };
+    const listing = vi.spyOn(gitCommands, 'gitAsync');
+    const asked = [await realpath(target), await realpath(away)];
+
+    const found = await targetedCheckouts(config, [repo], [target]);
+
+    expect(found.map(({ path }) => path)).toEqual([target]);
+    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual(asked);
+    await targetedCheckouts(config, [repo], [target]);
+    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([...asked, ...asked]);
+    listing.mockRestore();
+  });
+
+  it('asks git itself for a registered app below a worktree root when a ceiling or a mount point can hide its repository', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    const repo = join(base, 'dev', 'repo');
+    const mobile = join(repo, 'apps', 'mobile');
+    app(mobile);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const marked = join(repo, '.worktrees', 'marked');
+    git(repo, 'worktree', 'add', '-q', '-b', 'marked', marked);
+    app(marked);
+    const config: Config = { projects: { [mobile]: {} }, repos: {}, maintenance: { autoDiscover: true } };
+    const check = async (env: NodeJS.ProcessEnv) =>
+      (await targetedCheckouts(config, [mobile], [marked], testContext({ env }))).map(({ path }) => path);
+
+    const listing = vi.spyOn(gitCommands, 'gitAsync');
+    expect(await check(process.env)).toEqual([marked]);
+    expect(listing).toHaveBeenCalledTimes(1);
+    expect(await check({ ...process.env, GIT_CEILING_DIRECTORIES: await realpath(repo) })).toEqual([]);
+
+    listing.mockClear();
+    const mounted = await realpath(mobile);
+    const read = vi.mocked(stat).getMockImplementation() ?? stat;
+    const info = await stat(mounted);
+    info.dev++;
+    vi.mocked(stat).mockImplementation(async (path, options) => (path === mounted ? info : read(path, options)));
+    await check(process.env);
+    expect(listing).toHaveBeenCalledTimes(2);
+    vi.mocked(stat).mockImplementation(read);
+    listing.mockRestore();
+  });
+
+  it('reads no other worktree path when git lists the checkout itself in an open read scope', async () => {
+    const repo = join(base, 'dev', 'repo');
+    app(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const linked = join(base, 'dev', 'linked');
+    const other = join(base, 'dev', 'other');
+    for (const path of [linked, other]) git(repo, 'worktree', 'add', '-q', '-b', basename(path), path);
+    const operation = testContext();
+    const close = openGitReads(operation);
+    try {
+      const listed = await worktree.listWorktreesAsync(repo, { declareFor: operation });
+      vi.mocked(realpath).mockClear();
+      expect(await worktree.listWorktreesAsync(linked, { declareFor: operation })).toEqual(listed);
+      expect(vi.mocked(realpath).mock.calls.map(([path]) => path)).not.toContain(other);
+    } finally {
+      close();
+    }
   });
 
   it('does not probe an unrelated worktree from a targeted Git listing', async () => {
