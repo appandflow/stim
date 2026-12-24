@@ -3,6 +3,8 @@ import { isScopedHome } from '@stim-cli/core';
 import {
   coerceSettingText,
   configuredSettingValue,
+  scaledDiskCriticalFreeGb,
+  scaledDiskMinFreeGb,
   settingValueAt,
   SETTING_SCOPES,
   SETTINGS,
@@ -14,7 +16,8 @@ import {
   type SettingScope,
   type SettingsPayload,
 } from '@stim-cli/core/state';
-import { getConfigPath, getProjectSettings, getRepoSettings, loadConfig, type Config } from './config.ts';
+import { getConfigDir, getConfigPath, getProjectSettings, getRepoSettings, loadConfig, type Config } from './config.ts';
+import { readVolumeSpace } from '../stimd/passes/volume-space.ts';
 import { gitPath, killOnAbort } from './git-read.ts';
 import { findCommandWorkspaceAsync } from './project.ts';
 import {
@@ -51,6 +54,7 @@ export interface SettingsContext {
   committed: { app: unknown; repository: unknown };
   env: NodeJS.ProcessEnv;
   desktopInstalled: () => boolean;
+  homeVolumeTotalGb?: () => number | null;
 }
 
 /** Reads layers using exactly `env`; `signal` kills Git children. `resolvedProject` pins a mutation's readback target. */
@@ -75,6 +79,7 @@ export async function readSettingsContext(
   const repository = repoRoot ?? projectPath;
   const committed = readCommittedSettings(app);
   let installed: boolean | undefined;
+  let totalGb: number | null | undefined;
   return {
     projectPath,
     gitCommonDir: common,
@@ -85,6 +90,11 @@ export async function readSettingsContext(
     committed: { app: committed, repository: repository === app ? committed : readCommittedSettings(repository) },
     env,
     desktopInstalled: () => (installed ??= stimDesktopInstalled(process.platform, env)),
+    homeVolumeTotalGb: () => {
+      if (totalGb !== undefined) return totalGb;
+      const space = readVolumeSpace([getConfigDir()])[0];
+      return (totalGb = space?.totalMb !== undefined ? space.totalMb / 1024 : null);
+    },
   };
 }
 
@@ -226,6 +236,13 @@ export function settingEntry(context: SettingsContext, setting: SettingDefinitio
     value = fallback.value;
     origin = 'default';
     defaultReason = fallback.reason;
+  } else if (setting.key === 'disk.minFreeGb' || setting.key === 'disk.criticalFreeGb') {
+    const totalGb = context.homeVolumeTotalGb?.() ?? undefined;
+    const isHigh = setting.key === 'disk.minFreeGb';
+    value = isHigh ? scaledDiskMinFreeGb(totalGb) : scaledDiskCriticalFreeGb(totalGb);
+    origin = 'default';
+    const volumeLabel = totalGb !== undefined ? ` of ${Math.round(totalGb)} GB volume` : ' of volume';
+    defaultReason = isHigh ? `15%${volumeLabel} (40-200 GB)` : `5%${volumeLabel} (15-60 GB)`;
   }
   return {
     key: setting.key,

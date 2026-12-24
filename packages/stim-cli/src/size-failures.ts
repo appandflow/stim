@@ -4,7 +4,7 @@ import { configDir, LOG_ROTATE_BYTES, withDirLock } from '@stim-cli/core';
 import { daemonNdjsonFile, sizeFailuresFile } from '@stim-cli/core/state';
 import { writeCacheFile } from './cache-file.ts';
 import { isTimeoutError } from './exec.ts';
-import { createNdjsonWriter } from './ndjson.ts';
+import { createTieredNdjsonWriter } from './ndjson.ts';
 
 const RECORD_EVERY_MS = 6 * 60 * 60_000;
 const RECORD_LOCK_WAIT_MS = 200;
@@ -138,7 +138,7 @@ export function noteSizeFailure(path: string, failure: SizeFailure, ms: number, 
     );
     if (!claimed) return;
     const caller = sizeCaller();
-    const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+    const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
     try {
       writer.write({
         src: 'size',

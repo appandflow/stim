@@ -1,5 +1,6 @@
 import { isSignificantCleanup } from '@stim-cli/core/cleanup';
 import { formatBytes, formatSize } from '../../fs-util.ts';
+import { describeFreeDiskChange } from '../../daemon/free-disk.ts';
 import type { LevelRun, LevelRunAction } from '../../stimd/passes/level-run.ts';
 import type { UnmanagedUsage } from './unmanaged.ts';
 
@@ -20,6 +21,7 @@ const CATEGORIES: Record<string, string> = {
   'booted-parked': 'Parked devices',
   'delete-hosted-devices': 'Parked devices',
   'delete-devices': 'Owned devices of idle workspaces',
+  'wipe-device-data': 'Data of owned emulators unused for days',
   'dormant-stage': 'Owned devices of idle workspaces',
   'delete-orphaned-devices': 'Owned devices of removed projects',
   'forget-stale-records': 'Stale records',
@@ -35,6 +37,9 @@ const CATEGORIES: Record<string, string> = {
   'stop-watchman': 'Idle daemons',
   'delete-gradle-version': 'Unpinned Gradle versions',
   'delete-temp-leftovers': 'Temporary leftovers and trash',
+  'delete-temp-folders': 'Old temporary folders',
+  'delete-derived-data': 'Xcode DerivedData',
+  'delete-test-clones': 'Xcode test clones',
   'delete-trash': 'Temporary leftovers and trash',
   'delete-runtime': 'Unused simulator runtimes',
   'delete-unavailable-sim': 'Owned simulators whose runtime is gone',
@@ -82,11 +87,12 @@ export function formatGcSummary(
   const taken = run.actions.filter((action) => action.outcome === (act ? 'done' : 'would'));
   const failed = run.actions.filter((action) => action.outcome === 'failed');
   const kept = run.actions.filter((action) => action.outcome === 'kept');
-  const bytes = taken.reduce((sum, action) => sum + action.bytes, 0);
-  const estimate = `${taken.some((action) => action.partial) ? 'at least' : 'about'} ${formatBytes(bytes)}`;
+  const counted = [...taken, ...failed];
+  const bytes = counted.reduce((sum, action) => sum + action.bytes, 0);
+  const estimate = `${counted.some((action) => action.partial) ? 'at least' : 'about'} ${formatBytes(bytes)}`;
   lines.push(
     act
-      ? `Removed ${estimate} in ${plural(taken.length, 'action')}; kept ${kept.length}; ${failed.length} failed.`
+      ? `Removed ${estimate} in ${plural(taken.length, 'action')}; kept ${kept.length}; ${failed.length} failed.${run.freeDisk?.length ? ` Measured ${describeFreeDiskChange(run.freeDisk)}.` : ''}`
       : `Dry run: would take ${plural(taken.length, 'action')}, ${estimate} where measured; ${kept.length} kept. Nothing was deleted.`,
   );
   const significant = taken.filter((action) =>

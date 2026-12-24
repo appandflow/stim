@@ -51,7 +51,7 @@
         {"environments":[
           {"path":"/home/bot/work/app/.worktrees/fix-login","live":true,"warnings":[],
            "ios":{"name":"stim-fix-login (iPhone 17 Pro 27.0)","udid":"","owned":false,"state":"ready",
-                  "host":{"machine":"janics-mac-mini-2:7443","session":"bot-ios-1",
+                  "host":{"machine":"mini-a-2:7443","session":"bot-ios-1",
                           "device":{"name":"iPhone 17 Pro","runtime":"iOS 27.0"}},
                   "activity":{"state":"driven","driver":{"tool":"Claude Code"},"basis":["driver"]}},
            "stage":{"kind":"building","platform":"android","since":"\#(started)","closedApps":[]},
@@ -63,7 +63,7 @@
                                       "state":"open","checks":{"passing":4,"failing":0,"pending":0}}},
            "build":{"platform":"android","slot":"default","state":"running","phase":"compile","startedAt":"\#(started)",
                     "phaseStartedAt":"\#(phase)","basis":0,
-                    "placement":{"host":"janics-mac-mini-2:7443","phase":"pods","startedAt":"\#(started)",
+                    "placement":{"host":"mini-a-2:7443","phase":"pods","startedAt":"\#(started)",
                                  "phaseStartedAt":"\#(phase)"}},
            "agents":[{"tool":"claude-code","sessionId":"a1","title":"Fix the login redirect","cwd":"/home/bot/work/app"}]},
           {"path":"/home/bot/work/app","live":false,"warnings":[]}

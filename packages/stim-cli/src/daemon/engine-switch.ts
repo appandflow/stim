@@ -47,6 +47,19 @@ export function switchedEngine(engine: StoreEngine | null = ownStoreEngine()): P
   return current && current.build !== engine.build ? current : null;
 }
 
+/** Who set the engine pointer, from `current.json`, for the line stimd logs when the engine switches under it. */
+export function engineSetBy(engine: StoreEngine): { setBy: string | null; pinReason: string | null } {
+  try {
+    const current = JSON.parse(readFileSync(join(engine.root, 'current.json'), 'utf8'));
+    return {
+      setBy: typeof current?.setBy === 'string' ? current.setBy : null,
+      pinReason: typeof current?.pinReason === 'string' ? current.pinReason : null,
+    };
+  } catch {
+    return { setBy: null, pinReason: null };
+  }
+}
+
 /** Confirms a retained store build is still selected while its store lock is held. */
 export function requireCurrentEngine(engine: StoreEngine): void {
   let current: unknown;

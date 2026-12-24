@@ -59,9 +59,9 @@ Or configure any Windows build explicitly in .stim.json:
 
   {
     "windows": {
-      "product": "Anvilpass",
-      "buildCommand": "dotnet build apps/windows/Anvilpass.App/Anvilpass.App.csproj -c Debug",
-      "executable": "apps/windows/Anvilpass.App/bin/Debug/net9.0-windows10.0.26100.0/Anvilpass.App.exe",
+      "product": "ProjectC",
+      "buildCommand": "dotnet build apps/windows/ProjectC.App/ProjectC.App.csproj -c Debug",
+      "executable": "apps/windows/ProjectC.App/bin/Debug/net9.0-windows10.0.26100.0/ProjectC.App.exe",
       "arguments": []
     }
   }

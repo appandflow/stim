@@ -1133,11 +1133,11 @@ it('keeps archives out of Live and Idle and shows them after current rows in All
   expect(everything.hiddenByActivity).toBe(0);
   expect(filterWorkspaces(entries, { ...DEFAULT_FILTERS, statuses: ['archived'] }, ['a', 'b']).shown).toEqual(archives);
   expect(
-    filterWorkspaces(entries, { ...DEFAULT_FILTERS, statuses: ['archived'], projects: ['tlon-apps'] }, [
+    filterWorkspaces(entries, { ...DEFAULT_FILTERS, statuses: ['archived'], projects: ['app-b'] }, [
       'a',
       'b',
     ]).shown.map((entry) => entry.project),
-  ).toEqual(['tlon-apps']);
+  ).toEqual(['app-b']);
   expect(mergeArchives([{ id: 'old', name: 'Old server', status: { ...status([]), archived: undefined } }])).toEqual(
     [],
   );

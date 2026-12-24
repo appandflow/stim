@@ -1,13 +1,15 @@
 import type { Config, ProjectRecord } from '@stim-cli/core/state';
 import type { StimContext } from '@stim-cli/core';
 import {
+  gcMarkFile,
   readGcMark,
   readGcMarks,
   readGcReportCache,
   GC_REPORT_STALE_MS,
   GC_REPORT_IDLE_REFRESH_MS,
 } from '@stim-cli/core/state';
-import { stat } from 'node:fs/promises';
+import { stat, unlink } from 'node:fs/promises';
+import { isAbsentPathBounded, isOnMountedVolume } from '../fs-util.ts';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
@@ -73,7 +75,20 @@ export interface MarkRefreshInput extends Pick<DeviceReading, 'devices' | 'simsF
 
 const MISSING_ROOT_RETRY_MS = 10 * 60_000;
 const missingRootRetryAt = new Map<string, number>();
+const reportedMissing = new Set<string>();
 let lastAttempted: string | undefined;
+
+/** Deletes the mark of a root that is gone from a mounted volume; false when it is kept or there is none to delete. */
+async function dropMissingMark(path: string, signal: AbortSignal): Promise<boolean> {
+  // @ref LLP 0001#the-lane-marks-what-each-checkout-could-free -- a root missing from an unmounted volume keeps its mark
+  if (!(await isAbsentPathBounded(path, signal)) || !isOnMountedVolume(path)) return false;
+  try {
+    await unlink(gcMarkFile(path));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Refreshes the due marks of known roots; false when pressure work took the disk or the config is unreadable. */
 export async function refreshKnownMarks(
@@ -84,6 +99,9 @@ export async function refreshKnownMarks(
   const known = new Set([...Object.keys(input.config.projects), ...input.known]);
   for (const path of missingRootRetryAt.keys()) {
     if (!known.has(path)) missingRootRetryAt.delete(path);
+  }
+  for (const path of reportedMissing) {
+    if (!known.has(path)) reportedMissing.delete(path);
   }
   const candidates = [...known];
   const start = lastAttempted ? candidates.indexOf(lastAttempted) + 1 : 0;
@@ -118,11 +136,20 @@ export async function refreshKnownMarks(
     if (operation.signal.aborted) cancel();
     try {
       await asked.result;
+      reportedMissing.delete(path);
     } catch (error) {
       if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
       operation.signal.throwIfAborted();
       if (error instanceof MarkInterrupted) return false;
-      if (error instanceof MissingMarkRoot) missingRootRetryAt.set(path, Date.now() + MISSING_ROOT_RETRY_MS);
+      if (error instanceof MissingMarkRoot) {
+        missingRootRetryAt.set(path, Date.now() + MISSING_ROOT_RETRY_MS);
+        if (reportedMissing.has(path)) continue;
+        reportedMissing.add(path);
+        if (await dropMissingMark(path, operation.signal)) {
+          log?.('info', 'gc_mark_dropped', `dropped the cleanup mark of ${path}: the checkout is gone`, { root: path });
+          continue;
+        }
+      }
       log?.('debug', 'gc_mark_refresh_failed', error instanceof Error ? error.message : String(error), { root: path });
       if (error instanceof Unanswered) return true;
     } finally {

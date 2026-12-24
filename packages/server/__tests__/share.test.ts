@@ -1711,6 +1711,23 @@ describe('a web share', () => {
     };
     const frame = { width: 1, height: 1, capturedAt: '', data: JPEG.toString('base64') };
 
+    it('reports an APKSim crash even when capture stopped before the exit record arrived', async () => {
+      const status = (state: string) =>
+        f.status({
+          environments: [
+            {
+              path: WORKSPACE,
+              apksim: { selected: true, state, enginePid: 23, serial: 'apksim:stim-012345abcdef', appId: 'dev.app' },
+            },
+          ],
+        });
+      status('running');
+      const { messages } = await signedIn({ platform: 'android' });
+      status('unverified');
+      status('crashed');
+      await vi.waitFor(() => expect(messages).toContainEqual({ type: 'stopped', message: 'APKSim crashed.' }));
+    });
+
     it('waits instead of ending: viewers stay connected and signed in, capture stops and control is released', async () => {
       const { share, url, cookie, socket, messages } = await signedIn({ control: true });
       socket.send(JSON.stringify({ type: 'touch', phase: 'down', x: 0.5, y: 0.5 }));
@@ -2383,6 +2400,17 @@ describe('a web share', () => {
       await vi.waitFor(() => expect(messages.map((message) => message.type)).toContain('resumed'));
       expect((await http(url, { cookie })).status).toBe(200);
       socket.close();
+    });
+
+    it('closes the opened source when opening the share route fails', async () => {
+      f.status(hostedPayload());
+      f.failRoute.open = true;
+      expect(await f.hub.start(shareRequest())).toMatchObject({
+        code: 'action-failed',
+        message: expect.stringContaining('tailscale is not running'),
+      });
+      expect(f.hostedSources).toHaveLength(1);
+      expect(f.hostedSources[0]?.closed).toBe(1);
     });
   });
 });

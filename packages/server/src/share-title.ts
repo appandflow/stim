@@ -37,6 +37,7 @@ export function androidModel(profile: string | null | undefined): string | null 
 }
 
 export interface TitleFacts {
+  apksim?: string;
   /** The app process id: a bundle id or an Android package. Never shown. */
   appId: string | null;
   model: string | null;
@@ -57,6 +58,8 @@ export function titleFacts(
     return { appId: ios?.app?.state === 'running' ? (ios.app.id ?? null) : null, model: deviceModel(ios?.name) };
   }
   if (request.platform === 'android') {
+    if (slot === 'default' && environment?.apksim?.selected)
+      return { appId: null, model: 'APKSim', apksim: environment.apksim.state };
     const android = devices?.android;
     return { appId: null, model: androidModel(android?.deviceProfile) };
   }

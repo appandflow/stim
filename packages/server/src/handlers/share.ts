@@ -1,27 +1,44 @@
 import { type ShareRequest, type StartedShare, SHARE_EXPIRY } from '../share.ts';
 import { saveShareLinkAsync, pauseShareLinkAsync, pauseShareLinksAsync } from 'stim/internal/share-links';
 import { shareLinkKey, isJsonObject, SHARE_TOKEN } from '@stim-cli/core/state';
-import { savedLinkIs, savedShareFor } from '../share-save.ts';
+import { savedLinkDigest, savedLinkIs, savedShareFor } from '../share-save.ts';
 import { SHARE_SLUG_PATTERN, RESERVED_SHARE_SLUGS, type RequestId } from '../protocol.ts';
 import { SLOT_NAME } from '../control.ts';
-import { send, registeredWorkspace, type ConnectionContext } from './context.ts';
+import { send, registeredWorkspace, type ConnectionContext, type SendSocket } from './context.ts';
 
-/** Saves a started share through the CLI's share-links module; false when it could not (nothing logs a password). */
-async function saveStartedShare(request: ShareRequest, started: StartedShare): Promise<boolean> {
+export type ShareMethodContext = Pick<ConnectionContext, 'local' | 'shares' | 'error'> & {
+  readonly socket: SendSocket;
+};
+
+class ShareStoppedDuringSave extends Error {}
+
+type SaveStartedResult = { stopped: true } | { stopped: false; digest: string } | null;
+
+async function saveStartedShare(
+  ctx: ShareMethodContext,
+  request: ShareRequest,
+  started: StartedShare,
+): Promise<SaveStartedResult> {
+  if (!ctx.shares.list().some((row) => row.id === started.id)) return { stopped: true };
   try {
-    let saved = false;
-    await saveShareLinkAsync(request.workspace, shareLinkKey(request), (existing) => {
+    const key = shareLinkKey(request);
+    let digest: string | null = null;
+    await saveShareLinkAsync(request.workspace, key, (existing) => {
+      if (!ctx.shares.list().some((row) => row.id === started.id)) throw new ShareStoppedDuringSave();
       const entry = savedShareFor(request, started, existing);
       if (!entry) throw new Error('its link or a password is not known');
-      saved = true;
+      const link = savedLinkDigest(entry);
+      if (!link) throw new Error('its link or a password is not known');
+      digest = link;
       return entry;
     });
-    return saved;
+    return digest === null ? null : { stopped: false, digest };
   } catch (cause) {
+    if (cause instanceof ShareStoppedDuringSave) return { stopped: true };
     console.error(
       `stim-server: could not save the web share ${started.id} for reuse and restart: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
-    return false;
+    return null;
   }
 }
 
@@ -117,7 +134,7 @@ export function parseShareStart(params: unknown): (Omit<ShareRequest, 'workspace
 }
 
 export async function shareMethod(
-  ctx: ConnectionContext,
+  ctx: ShareMethodContext,
   id: RequestId,
   method: 'share.start' | 'share.stop' | 'share.list',
   params: unknown,
@@ -148,36 +165,84 @@ export async function shareMethod(
     const row = params.id === undefined ? undefined : ctx.shares.list().find((each) => each.id === params.id);
     if (params.id !== undefined && (!row || row.workspace !== workspace))
       return ctx.error(id, 'bad-request', `No share ${params.id} in this workspace.`);
-    const unsaved = await markSavedStopped(() =>
-      row
-        ? pauseShareLinkAsync(workspace, shareLinkKey(row), (saved) => {
-            const digest = ctx.shares.liveLinkDigest(workspace, row.id);
-            return digest !== undefined && savedLinkIs(saved, digest);
-          })
-        : pauseShareLinksAsync(workspace, slot),
-    );
-    const stopped = row
-      ? [await ctx.shares.stopOne(workspace, row.id)]
-      : await ctx.shares.stop(workspace, undefined, slot);
-    if (unsaved)
-      return ctx.error(
-        id,
-        'action-failed',
-        `The share stopped, but its saved link could not be marked stopped (${unsaved}), so a stim-server restart can start it again. Run stim share stop --forget.`,
+    return ctx.shares.runBusy(async () => {
+      const preUnsaved = await markSavedStopped(() =>
+        row
+          ? pauseShareLinkAsync(workspace, shareLinkKey(row), (saved) => {
+              const digest = ctx.shares.liveLinkDigest(workspace, row.id);
+              return digest !== undefined && savedLinkIs(saved, digest);
+            })
+          : pauseShareLinksAsync(workspace, slot),
       );
-    return send(ctx.socket, { id, result: { stopped: stopped.filter((each) => each !== null) } });
+      const stopping = row
+        ? (() => {
+            const digest = ctx.shares.liveLinkDigest(workspace, row.id);
+            return digest === undefined ? [] : [{ key: shareLinkKey(row), digest }];
+          })()
+        : ctx.shares
+            .list()
+            .filter((each) => each.workspace === workspace && (slot === undefined || each.slot === slot))
+            .flatMap((each) => {
+              const digest = ctx.shares.liveLinkDigest(workspace, each.id);
+              return digest === undefined ? [] : [{ key: shareLinkKey(each), digest }];
+            });
+      const stopped = row
+        ? [await ctx.shares.stopOne(workspace, row.id)]
+        : await ctx.shares.stop(workspace, undefined, slot);
+      const postUnsaved = stopping.length
+        ? await markSavedStopped(async () => {
+            for (const { key, digest } of stopping) {
+              await pauseShareLinkAsync(
+                workspace,
+                key,
+                (saved) => savedLinkIs(saved, digest) && !ctx.shares.hasLiveLink(workspace, key, digest),
+              );
+            }
+          })
+        : null;
+      for (const { key, digest } of stopping) {
+        if (!ctx.shares.hasLiveLink(workspace, key, digest)) {
+          await ctx.shares.endRestoredLink(workspace, key, digest);
+        }
+      }
+      const unsaved = preUnsaved ?? postUnsaved;
+      if (unsaved)
+        return ctx.error(
+          id,
+          'action-failed',
+          `The share stopped, but its saved link could not be marked stopped (${unsaved}), so a stim-server restart can start it again. Run stim share stop --forget.`,
+        );
+      return send(ctx.socket, { id, result: { stopped: stopped.filter((each) => each !== null) } });
+    });
   }
   const parsed = parseShareStart(params);
   if (typeof parsed === 'string') return ctx.error(id, 'bad-request', parsed);
   const resolved = registeredWorkspace(parsed.workspace);
   if ('code' in resolved) return ctx.error(id, resolved.code, resolved.message);
   const request = { ...parsed, workspace: resolved.dir };
-  const started = await ctx.shares.start(request);
-  if ('code' in started) return send(ctx.socket, { id, error: started });
-  const saved = await saveStartedShare(request, started);
-  if (saved && !ctx.shares.list().some((row) => row.id === started.id)) {
-    await markSavedStopped(() => pauseShareLinkAsync(request.workspace, shareLinkKey(request)));
-  }
-  if (saved) await ctx.shares.endReplaced(request, started.id);
-  return send(ctx.socket, { id, result: saved ? { ...started, saved: true } : started });
+  return ctx.shares.runBusy(async () => {
+    const started = await ctx.shares.start(request);
+    if ('code' in started) return send(ctx.socket, { id, error: started });
+    const key = shareLinkKey(request);
+    const saved = await saveStartedShare(ctx, request, started);
+    if (saved?.stopped) {
+      return ctx.error(id, 'action-failed', 'The share was stopped while starting.');
+    }
+    if (saved && !ctx.shares.list().some((row) => row.id === started.id)) {
+      await markSavedStopped(() =>
+        pauseShareLinkAsync(
+          request.workspace,
+          key,
+          (entry) => savedLinkIs(entry, saved.digest) && !ctx.shares.hasLiveLink(request.workspace, key, saved.digest),
+        ),
+      );
+      if (!ctx.shares.hasLiveLink(request.workspace, key, saved.digest)) {
+        await ctx.shares.endRestoredLink(request.workspace, key, saved.digest);
+      }
+    }
+    if (saved) {
+      await ctx.shares.endReplaced(request, started.id);
+    }
+    return send(ctx.socket, { id, result: saved ? { ...started, saved: true } : started });
+  });
 }

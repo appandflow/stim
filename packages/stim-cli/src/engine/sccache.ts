@@ -7,7 +7,12 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import { cacheClaimRoot } from '../cache/cache-claim.ts';
 import { getExecutor, windowsSystemExecutable } from '../exec.ts';
 import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '../ownership-claim.ts';
-import { cargoConfigEnvMatching, cargoConfigEnvValue, cargoWrapperConfigured } from './cargo-config.ts';
+import {
+  cargoBuildIncremental,
+  cargoConfigEnvMatching,
+  cargoConfigEnvValue,
+  cargoWrapperConfigured,
+} from './cargo-config.ts';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
 
 const SCCACHE_STORAGE_ENV =
@@ -102,15 +107,21 @@ export async function withSccache<T>(
   {
     context,
     signal = context?.signal,
-    cacheDir = sharedSccache(),
+    cacheDir: override,
   }: { context?: StimContext; signal?: AbortSignal; cacheDir?: string } = {},
 ): Promise<T> {
+  const cargoIncremental = cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL');
+  const cargoBuildIncrementalEnv = cargoConfigEnvValue(cwd, env, 'CARGO_BUILD_INCREMENTAL');
+  const buildIncremental = cargoBuildIncremental(cwd, env);
+  const cargoOwnIncremental = env.CARGO_INCREMENTAL ?? env.CARGO_BUILD_INCREMENTAL;
   const incrementalRequested =
-    envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL')) ||
-    envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_BUILD_INCREMENTAL'));
+    envEnabled(cargoIncremental) ||
+    envEnabled(cargoBuildIncrementalEnv) ||
+    (cargoOwnIncremental === undefined && buildIncremental === true);
+  const allowIncremental = sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'));
   if (
     cargoConfigEnvValue(cwd, env, 'SCCACHE_NO_DAEMON') === '1' ||
-    (incrementalRequested && !sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'))) ||
+    (incrementalRequested && !allowIncremental) ||
     cargoWrapperConfigured(cwd, env)
   )
     return run(env);
@@ -121,6 +132,7 @@ export async function withSccache<T>(
   const defaultStorage = !customStorageConfigured(effectiveEnv);
   const defaultServer =
     defaultStorage && effectiveEnv.SCCACHE_SERVER_PORT === undefined && effectiveEnv.SCCACHE_SERVER_UDS === undefined;
+  const cacheDir = defaultStorage ? (override ?? sharedSccache()) : '';
   let claim: ClaimHandle | undefined;
   try {
     if (defaultStorage) {
@@ -137,8 +149,13 @@ export async function withSccache<T>(
       } catch {}
       if (!claim) return await run(env);
     }
+    // Cargo defaults dev/test profiles to incremental compilation, which sccache treats as non-cacheable.
+    // Disable Cargo's implicit incremental mode when wrapping unless Cargo's own incoming env or [build] set it.
+    const disableDefaultIncremental =
+      !allowIncremental && cargoOwnIncremental === undefined && buildIncremental === undefined;
     const configured: NodeJS.ProcessEnv = {
       ...env,
+      ...(disableDefaultIncremental ? { CARGO_INCREMENTAL: '0' } : {}),
       ...(defaultStorage ? { SCCACHE_DIR: cacheDir } : {}),
       ...(defaultServer ? defaultServerEnv(cacheDir) : {}),
       RUSTC_WRAPPER: binary,

@@ -78,7 +78,7 @@ export function normalWorktreeSelection(operation?: StimContext, idle = false) {
         if (
           !members.length &&
           !(await targetedCheckouts(config, registered, [candidate.path], operation, { nodeWorktrees: true })).some(
-            ({ path }) => path === candidate.path,
+            ({ path, reduceOnly }) => path === candidate.path && !reduceOnly,
           )
         )
           return 'its current scope does not authorize worktree removal';

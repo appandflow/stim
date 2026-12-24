@@ -13,7 +13,7 @@ import { cancelledError, throwIfCancelled } from '../cancellation.ts';
 import { macosConfigurationLabel, resolveMacosConfiguration } from '../integrations/macos-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { buildMacosBundle } from '../macos/build.ts';
-import { macosDir } from '../macos/state.ts';
+import { macosBuildDir } from '../macos/state.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
 import { resolveBuildPlacement } from '../build-placement.ts';
 import { ensureWorkspaceStorageAsync, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
@@ -94,7 +94,7 @@ export async function buildMacosOperation(
           recipe,
           bundle,
           identify: ({ bundleId }) => ({ bundleId }),
-          scratch: join(macosDir(root), 'build'),
+          scratch: macosBuildDir(root),
           writer,
           note,
           progress,

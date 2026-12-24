@@ -9,6 +9,7 @@ import { STIMD_THREADPOOL_SIZE } from '../daemon/client.ts';
 import { getExecutor } from '../exec.ts';
 import { claimsHeld, readBuildClaims } from './claims.ts';
 import { collectStore } from './gc.ts';
+import { recordEngineRequest } from './request-log.ts';
 import { takeLock } from './locks.ts';
 import { machineRoot, migrateSchema, readSchema, restoreSchema, schemaRefusal } from './schema.ts';
 import { badInMajor, majorOf, promotionRefusal } from './select.ts';
@@ -50,9 +51,19 @@ export type PromotionResult = { flipped: string } | { staged: string } | { refus
  * fetched), refuses unattended moves `promotionRefusal` names and builds the claimed homes' schema rules out, runs
  * the self-test, then flips at once for the current build or with no live resident process, stages otherwise, and
  * collects garbage. The pointer is written by the build it names: another build's tree is handed to that tree's own
- * `engine-select`.
+ * `engine-select`. A request, as opposed to the `locked` or `flip` step another process hands this one, is logged to
+ * `daemon.ndjson` with who asked.
  */
+// @ref LLP 0021#the-logs-name-who-switched-the-engine-or-changed-a-setting -- the requesting side logs who asked
 export async function promote(promotion: Promotion): Promise<PromotionResult> {
+  if (promotion.locked || promotion.flip) return runPromotion(promotion);
+  const from = readRecords(promotion.root).current;
+  const result = await runPromotion(promotion);
+  recordEngineRequest(promotion, from, result);
+  return result;
+}
+
+async function runPromotion(promotion: Promotion): Promise<PromotionResult> {
   const { root, source, ctx } = promotion;
   const lock = promotion.locked || promotion.flip ? { release: async () => {} } : await takeLock(root, '.lock.sock');
   if (!lock) return { busy: true };

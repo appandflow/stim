@@ -40,7 +40,26 @@ export interface PlatformRecords {
   [platform: string]: DeviceRecord | undefined;
 }
 
+export interface ApkSimRecord {
+  owned: true;
+  name: string;
+  directory: string;
+  inode: number;
+  appId: string;
+  engine?: { pid: number; processToken: string };
+  resumed?: boolean;
+  supervisor?: { pid: number; processToken: string };
+  exit?: {
+    code: number | null;
+    signal: string | null;
+    engineSignal?: number;
+    missingJna?: true;
+    closedByBack?: true;
+  };
+}
+
 export interface ProjectRecord {
+  apksim?: ApkSimRecord;
   ports?: Record<string, number>;
   metroPort?: number | null;
   platforms?: PlatformRecords;
@@ -107,6 +126,7 @@ export interface StimConfig {
   pool?: { iosParkedMax?: unknown; androidParkedMax?: unknown; bootedGraceMinutes?: unknown };
   parked?: { ios?: unknown; android?: unknown };
   caches?: { buildCache?: unknown; metroCache?: unknown };
+  storage?: { dir?: unknown };
   hosting?: { agentDriver?: unknown };
   debug?: { logs?: unknown };
   daemon?: { mode?: unknown; attachedExitWaitSeconds?: unknown };

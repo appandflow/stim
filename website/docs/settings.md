@@ -77,6 +77,10 @@ review a committed value the way you review a build script.
 
 ## Settings worth knowing
 
+`android.runtime` defaults to `emulator`. The [experimental APKSim
+runtime](./owned-devices.md#experimental-android-apksim) requires Apple
+Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim requires agent-device 0.22.11 or later.
+
 ### Cost
 
 - `remote.easMaxDurationMinutes` (default `30`): EAS stops each EAS Simulator
@@ -96,18 +100,30 @@ review a committed value the way you review a build script.
 
 ### Disk
 
-- `disk.minFreeGb` (`40`), `disk.criticalFreeGb` (`20`), `disk.hardFloorGb`
-  (`5`): below the first two, the Stim daemon starts reclaiming caches, devices
-  and dormant workspaces, deeper at critical. Below the hard floor, `start`,
-  `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
+- `disk.minFreeGb` (default `15%` of volume, clamped to `40`–`200` GB),
+  `disk.criticalFreeGb` (default `5%` of volume, clamped to `15`–`60` GB),
+  `disk.hardFloorGb` (`5`): below the first two, the Stim daemon starts
+  reclaiming caches, devices, build outputs, stale runtimes/system images and
+  dormant workspaces, with tighter staleness ages at critical. Below the hard
+  floor, `start`, `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a
+  threshold off.
 - `disk.criticalDependencyMinGb` (`1`, or
-  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): an idle linked worktree's
-  `node_modules` or Pods must exceed this private size in GiB for the
-  critical disk-pressure ladder to delete it.
+  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): an idle `node_modules` or Pods
+  tree, in a linked worktree or a main checkout, must exceed this private
+  size in GiB for the disk-pressure ladder to delete it.
   `stim gc --dry-run --pressure critical` can use a different minimum from the
   daemon, whose value governs acting runs it executes.
-- `caches.buildCache`, `caches.metroCache` and `tempDir` move the large
-  caches and temporary copies to another volume (absolute paths, machine only).
+- `storage.dir` (machine only): an existing absolute directory, usually on
+  another disk, for the build cache, Metro cache, compilation caches and each
+  workspace's build output. The command also sets `server.workerRoot`, where this machine builds for others, to
+  a folder in it, unless you chose another. The rest of the Stim home stays
+  where it is, and nothing is moved. When the directory
+  does not answer, builds and new dev servers refuse with
+  `STIM_STORAGE_UNAVAILABLE` and work again once it does.
+  `stim guide settings storage-dir` has the details and the steps to move a
+  Stim home off an external disk.
+- `caches.buildCache`, `caches.metroCache` and `tempDir` move one cache or the
+  temporary copies to another volume (absolute paths, machine only).
 - `ios.autoInstallRuntime` (default `false`): allow Stim to install an iOS
   runtime you asked for. A runtime download is typically 8 to 10 GB and needs
   20 GB free. Maintenance deletes an older runtime only when no
@@ -325,7 +341,8 @@ These live only in `~/.stim/config.json`.
 
 `daemon.mode` and the idle settings above control it. `stim status` shows the
 daemon's mode, its last action and each workspace's stage. Its log is
-`~/.stim/daemon/daemon.ndjson`.
+`~/.stim/daemon/daemon.ndjson`, which keeps weeks of what it did and why;
+`daemon-recent.ndjson` beside it keeps a few days of per-tick debugging.
 
 stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
 Changes reach stimd at its next start, but `stim status --json` reads status

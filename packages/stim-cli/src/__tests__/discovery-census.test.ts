@@ -37,6 +37,7 @@ vi.mock('../workspace/protected-locations.ts', async (original) => {
   return {
     ...real,
     isProtectedLocation: (path: string) => real.isProtectedLocation(path, { home: homedir(), temps: [] }),
+    isHomeLocation: (path: string) => real.isHomeLocation(path, { home: homedir(), temps: [] }),
   };
 });
 
@@ -153,9 +154,12 @@ describe('runDiscoveryCensusIfDue', () => {
     expect(census?.pending).toBe(false);
   });
 
-  it('lists what automatic discovery would add as untracked while it is off, and classifies again when it is turned on', async () => {
+  it('lists what automatic discovery would add as untracked while it is off, never a reduce-only worktree in a tool folder, and classifies again when it is turned on', async () => {
     const roots = { managedFolders: [join(home, 'dev', 'tools')] };
     const projects = registerSibling();
+    const toolWorktree = join(home, '.tool', 'worktrees', 'feature');
+    execFileSync('git', ['-C', join(home, 'dev', 'registered'), 'worktree', 'add', '-q', '--detach', toolWorktree]);
+    checkout(toolWorktree);
     saveConfig({ version: 2, projects, repos: {}, maintenance: roots });
     const { census: off } = await run(t0);
     expect(off?.autoDiscover).toBe(false);

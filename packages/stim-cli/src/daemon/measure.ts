@@ -1,9 +1,10 @@
+import { apkSimState } from '../apksim/state.ts';
 import { readHostProcessTableAsync } from '../devices/activity.ts';
 import { appleServicesStatus, helperStatus } from '../apple-services.ts';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
 import { type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import { INTERACTIONS_KEY, readInteractions, type DaemonMeasurement } from '@stim-cli/core/state';
+import { checkStorage, INTERACTIONS_KEY, readInteractions, type DaemonMeasurement } from '@stim-cli/core/state';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import { diskPressurePaths } from '../stimd/passes/measure.ts';
 import { processContext } from '../cli-operation.ts';
@@ -58,11 +59,12 @@ async function availableMemory(signal?: AbortSignal): Promise<number | null> {
 }
 
 /** Free disk on the volume of each of `diskPressurePaths`. */
-export function measureDisk(
+export async function measureDisk(
   config: Config | null,
   signal?: AbortSignal,
   options?: { timeoutMs?: number; deadline?: number },
 ): Promise<DaemonMeasurement['disk']> {
+  await checkStorage();
   return readVolumeSpaceAsync(diskPressurePaths(config), signal, options);
 }
 
@@ -106,9 +108,15 @@ export function focusedSlots(
   config: Config | null,
   devices: readonly OwnedDeviceActivity[],
 ): { root: string; key: string; id: string }[] {
+  if ('enginePid' in use)
+    return Object.entries(config?.projects ?? {}).flatMap(([root, { apksim }]) =>
+      apksim?.engine?.pid === use.enginePid && apkSimState(apksim) === 'running'
+        ? [{ root, key: 'android', id: 'apksim:' + apksim.name }]
+        : [],
+    );
   if ((use.platform === 'ios' ? use.udid : use.avdName) === null)
     return devices
-      .filter((device) => device.kind === use.platform && ownedHere(device))
+      .filter((device) => device.kind === use.platform && !device.id.startsWith('apksim:') && ownedHere(device))
       .map((device) => ({ root: device.project, key: deviceSlotKey(use.platform, device.slot), id: device.id }));
   return Object.entries(config?.projects ?? {}).flatMap(([root, project]) =>
     projectDeviceSlots(project).flatMap(({ slot, platforms }) => {

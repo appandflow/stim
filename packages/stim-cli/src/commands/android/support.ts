@@ -525,6 +525,7 @@ export async function androidBuildOptions({
   compiler,
   buildProfile,
   targetAbiOnly = true,
+  apksim = false,
   hostedAbi = null,
   gradleProject = null,
 }: {
@@ -536,6 +537,7 @@ export async function androidBuildOptions({
   compiler?: string;
   buildProfile?: string;
   targetAbiOnly?: boolean;
+  apksim?: boolean;
   hostedAbi?: string | null;
   gradleProject?: string | null;
 }): Promise<{
@@ -547,6 +549,7 @@ export async function androidBuildOptions({
   if (targetAbiOnly && !release && physical && device.serial) abi = await deviceAbi(device.serial);
   if (targetAbiOnly && !release && !physical) abi = androidSystemImageAbi(device.systemImage);
 
+  if (apksim) abi = 'arm64-v8a';
   const runOptions: AndroidRunOptions = {};
   if (variant) runOptions.variant = variant;
   if (gradleProject) runOptions.gradleProject = gradleProject;

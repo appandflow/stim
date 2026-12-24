@@ -181,7 +181,13 @@ public struct DeviceStorage: Identifiable, Hashable, Sendable {
 
 /// An iOS simulator runtime or an Android system image, and how many devices use it.
 public struct RuntimeStorage: Identifiable, Hashable, Sendable {
+  public enum Kind: Hashable, Sendable {
+    case iosRuntime
+    case androidSystemImage
+  }
+
   public var id: String
+  public var kind: Kind
   public var title: String
   public var detail: String?
   public var size: DiskSize
@@ -189,10 +195,19 @@ public struct RuntimeStorage: Identifiable, Hashable, Sendable {
   /// Where its bytes sit. An iOS runtime mounts as a volume of its own, but its disk image is stored under
   /// /Library/Developer/CoreSimulator on the startup volume.
   var directory: String
-  /// The vendor command that deletes it, for the user to run. Stim never runs it.
+  /// The vendor command that deletes it, or nil when simctl reports no delete command.
   public var command: String?
 
   public var unused: Bool { deviceCount == 0 }
+
+  /// The cleanup item Desktop sends to delete an unused runtime or system image directly, or nil when in use or not deletable.
+  public var deleteItem: GcItem? {
+    guard unused, command != nil else { return nil }
+    switch kind {
+    case .iosRuntime: return .runtime(id: id)
+    case .androidSystemImage: return .systemImage(package: id)
+    }
+  }
 }
 
 /// The workspaces and worktrees of one repository.
@@ -479,14 +494,14 @@ public struct StorageReport: Sendable {
 
     var runtimes = (inventory?.runtimes ?? []).map { runtime in
       RuntimeStorage(
-        id: runtime.identifier,
+        id: runtime.identifier, kind: .iosRuntime,
         title: runtime.version.map { "iOS \($0)" } ?? runtime.runtimeIdentifier.map(iosRuntimeTitle) ?? runtime.identifier,
         detail: runtime.build, size: runtime.bytes.map(DiskSize.size) ?? .notMeasured,
         deviceCount: runtime.deviceCount, directory: "/Library/Developer/CoreSimulator", command: runtime.command)
     }
     runtimes += (inventory?.systemImages ?? []).map { image in
       RuntimeStorage(
-        id: image.package, title: systemImageTitle(image.package),
+        id: image.package, kind: .androidSystemImage, title: systemImageTitle(image.package),
         detail: image.package.split(separator: ";").last.map(String.init),
         size: disk.measure(image.directory, in: paths.systemImages), deviceCount: image.avdCount,
         directory: image.directory, command: image.command)

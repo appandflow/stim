@@ -25,7 +25,7 @@ import {
   readViewedDevices,
   isJsonObject,
 } from '@stim-cli/core/state';
-import { ownedDevice } from '../src/frames.ts';
+import { deviceKey, ownedDevice } from '../src/frames.ts';
 import { PEER, protocolJsonSchema } from '../src/protocol.ts';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { readAudit } from '../src/actions.ts';
@@ -62,6 +62,30 @@ function deviceStatus(devices: Record<string, unknown>): StatusPayload {
 }
 
 describe('frames.subscribe', () => {
+  it('binds only the selected default launch and drops a replaced engine without falling through to an AVD', () => {
+    const target = { workspace, platform: 'android' as const };
+    const apk = {
+      selected: true,
+      serial: 'apksim:stim-012345abcdef',
+      appId: 'dev.app',
+      enginePid: 23,
+      state: 'running',
+    };
+    const android = { name: 'Pixel', serial: 'emulator-5554', owned: true, physical: false, state: 'detected' };
+    const payload = (apksim: typeof apk) => deviceStatus({ apksim, android, slots: [{ slot: 'two', android }] });
+    const current = ownedDevice(payload(apk), target, null);
+    if (typeof current === 'string') throw new Error(current);
+    expect(current).toMatchObject({ serial: apk.serial, apksim: { pid: 23 } });
+    const key = deviceKey(current);
+    const replacement = ownedDevice(payload({ ...apk, enginePid: 24 }), target, key);
+    if (typeof replacement === 'string') throw new Error(replacement);
+    expect(deviceKey(replacement)).not.toBe(key);
+    expect(ownedDevice(payload({ ...apk, state: 'crashed' }), target, key)).toContain('crashed');
+    expect(ownedDevice(payload(apk), { ...target, slot: 'two' }, null)).toMatchObject({ serial: android.serial });
+    expect(ownedDevice(payload({ ...apk, selected: false }), target, null)).toMatchObject({ serial: android.serial });
+    expect(ownedDevice(payload(apk), { ...target, physical: true }, null)).toBeTypeOf('string');
+  });
+
   it('preserves only the trusted AVD name when an attached emulator status becomes unknown', () => {
     const target = { workspace, platform: 'android' as const };
     const payload = (name: string) =>
@@ -1687,7 +1711,7 @@ describe('frames.subscribe', () => {
     'sends input to the helper under a device lease and releases the lease when the session ends',
     async () => {
       const leaseFile = controlLease(workspace, 'SIM-1');
-      const samePlatform = controlLease(workspace, 'SIM-2', 'ios', 'tablet');
+      const otherSlot = controlLease(workspace, 'SIM-2', 'ios', 'tablet');
       const otherPlatform = controlLease(workspace, 'EMULATOR', 'android');
       const foreign = controlLease(join(root, 'other'), 'FOREIGN');
       const port = await startControl({}, { shapeChangesPerSecond: 1 });
@@ -1734,11 +1758,11 @@ describe('frames.subscribe', () => {
         { input: 'touch', phase: 'up', x: 0.25, y: 0.75, display: 0 },
       ]);
       await until(() => !existsSync(leaseFile.path));
-      expect(existsSync(samePlatform.path)).toBe(false);
+      expect(existsSync(otherSlot.path)).toBe(true);
       expect(existsSync(otherPlatform.path)).toBe(true);
       expect(existsSync(foreign.path)).toBe(true);
       expect(readWorkspaceState(workspace)?.deviceLeases).toMatchObject({ android: { id: 'EMULATOR' } });
-      expect(lockCalls()).toEqual(['device lock ios SIM-1 --for 2m --wait 0 --json']);
+      expect(lockCalls()).toEqual(['device lock ios SIM-1 --for 2m --wait 0 --json --slot default']);
       expect(readAudit().map((record) => record.action)).toEqual(['control.begin', 'control.end']);
     },
     10_000,

@@ -4,6 +4,10 @@ This private workspace package implements the server bundled into `stim`.
 Users install `stim` and run `stim serve`, `stim pair`, `stim pairings`,
 `stim service` and `stim setup`.
 
+Desktop, paired phones and web shares use the same on-demand APKSim
+capture in the frame pool. The server checks ownership and handles input
+through ControlHub. Only the server connects to the engine for live viewing.
+
 User guidance lives in the website docs:
 
 - [Remote machines and worker setup](../../website/docs/remote-machines.md)

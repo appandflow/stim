@@ -561,10 +561,34 @@ fine there, which is why this is a warning and not a refusal.
 
 Maintainer decision: "Sure", 2026-12-08 ([#7169](https://github.com/appandflow/stim/issues/7169)).
 
+## The build ledger records compile-cache counts
+
+A build ledger record (`$STIM_HOME/builds/builds.ndjson`) of a run that
+compiled carries the counts its compile caches reported. `compilerCache
+{ kind, hits, total }` comes from Xcode's `N hits / M cacheable tasks` note
+(`xcode`) or the workspace's ccache stats log (`ccache`). `gradleTasks
+{ total, executed, fromCache, upToDate }` comes from Gradle's
+`N actionable tasks:` line. A field is absent when its cache reported nothing,
+so an artifact-cache hit has neither. The run's JSON payload keeps its
+`compilationCache` and `ccache` fields and gains no Gradle field.
+
+Reason: Stim printed these counts and dropped them, so nothing could say how
+often the compile layer hit over a day or a week. Gradle omits zero categories
+and writes `task` for one, so a missing category records 0. Only `fromCache` is
+a Gradle build-cache hit; `upToDate` is Gradle's incremental check in the same
+worktree. An offloaded Android build records the worker's ccache counts but no
+`gradleTasks`: the worker result has one compile-cache slot, and adding the
+Gradle counts to it would change the offload wire.
+
+Maintainer decision: "Can we try to save more stats for those caches? sccache, ccache, cas?", 2026-12-17
+([#7484](https://github.com/appandflow/stim/issues/7484#issuecomment-7825228909)).
+The field names and shapes are implementation choices.
+
 ## Code
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
+- [Build ledger record](../packages/stim-cli/src/engine/build-ledger.ts) and [Gradle task summary](../packages/stim-cli/src/engine/gradle.ts).
 - [Prebuild planning and the clean regeneration of a gitignored directory](../packages/stim-cli/src/engine/prebuild.ts).
 - [The doctor finding for a project under /tmp](../packages/stim-cli/src/diagnostics/doctor.ts).
 - [Native Xcode project selection](../packages/stim-cli/src/integrations/native-xcode-project.ts) and [native Xcode input fingerprinting](../packages/stim-cli/src/integrations/native-xcode-inputs.ts).

@@ -210,8 +210,8 @@ describe('build cache outcome', () => {
       'Cold build: app config changed \u00B7 1:23 \u00B7 <1m ago',
     );
     expect(lastBuildSummary({ ...last, cacheHit: 'local' }, now)).toBe('Cache hit (local) \u00B7 1:23 \u00B7 <1m ago');
-    expect(lastBuildSummary({ ...last, offloadedTo: 'janics-mac-mini:7869' }, now)).toBe(
-      'Built on janics-mac-mini:7869 \u00B7 1:23 \u00B7 <1m ago',
+    expect(lastBuildSummary({ ...last, offloadedTo: 'mini-a:7869' }, now)).toBe(
+      'Built on mini-a:7869 \u00B7 1:23 \u00B7 <1m ago',
     );
     expect(
       lastBuildSummary(
@@ -332,7 +332,7 @@ describe('build history rows', () => {
   test('the title says how the run ended, and where a finished app came from', () => {
     expect(historyTitle(entry({ cacheHit: 'local' }))).toBe('Cache hit (local)');
     expect(historyTitle(entry())).toBe('Cold build');
-    expect(historyTitle(entry({ offloadedTo: 'janics-mac-mini' }))).toBe('Built on janics-mac-mini');
+    expect(historyTitle(entry({ offloadedTo: 'mini-a' }))).toBe('Built on mini-a');
     expect(historyTitle(entry({ result: 'failed', status: 'failed', errorCode: 'STIM_BUILD_FAILED' }))).toBe(
       'Failed (STIM_BUILD_FAILED)',
     );

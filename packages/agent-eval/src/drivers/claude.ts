@@ -27,6 +27,7 @@ const ALLOWED = [
   'Bash(npx stim:*)',
   'Bash(cd:*)',
   'Bash(pwd)',
+  'Bash(echo:*)',
   'Bash(git status:*)',
   'Bash(git worktree list:*)',
   'Bash(git worktree add:*)',
@@ -47,7 +48,7 @@ const HOOK_WORKTREE_ALLOWED = [
   'Bash(git clean:*)',
 ];
 const HOOK_WORKTREE_NAME = 'eval';
-const BUILT_IN_SKILLS = ['design', 'doctor'];
+const BUILT_IN_SKILLS = ['design', 'doctor', 'plugin-authoring'];
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 

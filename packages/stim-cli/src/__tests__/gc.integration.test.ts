@@ -2315,6 +2315,7 @@ test('gc --json lists every device with its owner and every runtime and system i
     runFile(file, args: string[] = []) {
       const cmd = [file, ...args].join(' ');
       if (args[0] === '-list-avds') throw new Error(`unexpected runFile: ${cmd}`);
+      if (file === 'du' && args[0] === '-sk') return `8\t${args.at(-1)}`;
       execCalls.push(cmd);
       if (cmd === 'xcrun simctl list devices --json') return iosListJson(devices);
       if (cmd === 'xcrun simctl runtime list -j') return JSON.stringify(runtimes);
@@ -2322,7 +2323,7 @@ test('gc --json lists every device with its owner and every runtime and system i
         return JSON.stringify({
           runtimes: [
             { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-17-4', version: '17.4', buildversion: '21E213' },
-            { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-6', version: '18.6', buildversion: '22G86' },
+            { identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-6', version: '18.6', buildversion: '99Z999' },
             { identifier: 'com.apple.CoreSimulator.SimRuntime.watchOS-10-4', version: '10.4' },
           ],
         });
@@ -2358,6 +2359,7 @@ test('gc --json lists every device with its owner and every runtime and system i
       runtime: 'system-images;android-36;google_apis;arm64-v8a',
       directory: tabletDirectory,
       lastUsedAt: expect.any(String),
+      bytes: 8192,
     });
     expect(inventory.devices.find((d: { id: string }) => d.id === 'Pixel_9').lastUsedAt).toBe(null);
     expect(inventory.runtimes).toEqual([
@@ -3090,6 +3092,7 @@ describe('gc --json', () => {
       'swiftpmCache',
       'machineCaches',
       'tempLeftovers',
+      'tempFolders',
       'trash',
       'gradleVersions',
       'memory',

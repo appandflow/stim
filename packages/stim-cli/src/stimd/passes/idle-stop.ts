@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { rotatedLogPath, type StimContext } from '@stim-cli/core';
 import {
+  agentSessionDirs,
   coerceSettingText,
   deviceViewersDir,
   hostedNativeRecords,
@@ -162,8 +163,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 function agentSessionsActedAt(root: string): number | string {
   let latest = NaN;
-  for (const stateDir of workspaceAgentDeviceStateDirs(root)) {
-    const dir = join(stateDir, 'sessions');
+  for (const dir of workspaceAgentDeviceStateDirs(root).flatMap(agentSessionDirs)) {
     let names: string[];
     try {
       names = readdirSync(dir);
@@ -238,7 +238,13 @@ async function keepReasons(
     operation,
   }: { now: number; platform: NodeJS.Platform; locked: boolean; operation?: StimContext },
 ) {
-  const checks = { devServer: false, nativeRun: !locked, hosted: false, hostedMacos: false };
+  const checks = {
+    devServer: false,
+    nativeRun: !locked,
+    hosted: false,
+    hostedMacos: false,
+    apksim: !devices.some((device) => device.id.startsWith('apksim:')),
+  };
   const keep = operation
     ? await workspaceInUseAsync(root, checks, operation.signal, operation)
     : workspaceInUse(root, checks);
@@ -278,6 +284,7 @@ export async function idleStopEvidence(
     locked = false,
     serving = false,
     pressured = false,
+    hostedKeeps = true,
     operation,
   }: {
     now: number;
@@ -287,6 +294,8 @@ export async function idleStopEvidence(
     serving?: boolean;
     /** Memory or disk pressure is above normal: an agent-device command then still holds for 10 minutes. */
     pressured?: boolean;
+    /** Whether a hosted session that is not confirmed keeps the workspace; an unreadable placement always does. */
+    hostedKeeps?: boolean;
     operation?: StimContext;
   },
 ): Promise<IdleStopEvidence> {
@@ -318,8 +327,9 @@ export async function idleStopEvidence(
   const metro = metroRequestAt(root, now - idleMs, serving);
   if (typeof metro === 'string') return { activity, keep: [metro] };
   if (Number.isFinite(metro)) activity.push({ basis: 'Metro request', at: metro });
+  const hosted = hostedFacts(root);
   if (!activity.some(({ at, basis }) => now - at < activityWindowMs(basis, idleMs, pressured)))
-    keep.push(...(await hostedKeepReasons(hostedFacts(root))));
+    keep.push(...(await hostedKeepReasons(hostedKeeps ? hosted : { ...hosted, placements: [] })));
   return { activity, keep };
 }
 
@@ -387,7 +397,7 @@ async function candidate(
   });
   const slots = projectDeviceSlots(project);
   const ownsIos = slots.some(({ platforms }) => platforms.ios?.owned === true);
-  const owns = ownsIos || slots.some(({ platforms }) => platforms.android?.owned === true);
+  const owns = !!project.apksim || ownsIos || slots.some(({ platforms }) => platforms.android?.owned === true);
   const hosted = hostedFacts(path);
   const isHosted = hosted.placements.length > 0 || hosted.unreadable.length > 0;
   if (hostedOnly && !isHosted) return null;
@@ -568,7 +578,7 @@ export async function stopIdleWorkspace(
         throw error;
       }
     },
-    { purpose: 'automatic maintenance', devServer: false, hosted: false, hostedMacos: false, operation },
+    { purpose: 'automatic maintenance', devServer: false, hosted: false, hostedMacos: false, apksim: false, operation },
   );
   return run.ran ? run.value : kept(`in use: ${run.reasons.join('; ')}`);
 }

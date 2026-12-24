@@ -40,9 +40,9 @@ import Testing
   @Test func namesAFolderInsideAWorkspaceByItsProject() throws {
     let status = try #require(
       try daemon(
-        #"{"mode":"on","recent":[{"rung":1,"kind":"delete-build-outputs","target":"/w/lanefall/.godot","workspace":"/w/lanefall","outcome":"done","bytes":2048,"detail":"","at":"2026-11-02T10:00:00.000Z"}]}"#
+        #"{"mode":"on","recent":[{"rung":1,"kind":"delete-build-outputs","target":"/w/project-e/.godot","workspace":"/w/project-e","outcome":"done","bytes":2048,"detail":"","at":"2026-11-02T10:00:00.000Z"}]}"#
       ))
-    #expect(status.lastActions().map(\.title) == ["Deleted build outputs of lanefall"])
+    #expect(status.lastActions().map(\.title) == ["Deleted build outputs of project-e"])
   }
 
   @Test func savedInventoryKeepsSubtypeAgesAndUnknownWorktreeSizes() throws {

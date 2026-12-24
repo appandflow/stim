@@ -8,10 +8,12 @@ const cleanup: GuideTopic = {
 stim worktree list shows linked worktrees, real and apparent sizes, idle age,
 old/large marks and cleanup verdicts. --all uses saved maintenance observations
 across repositories. Both only report and never delete. --json prints one payload
-(guide facts payloads). It prints saved sizes and measures missing or stale
-ones after it returns. node_modules and Pods sizes last until
+(guide facts payloads). It prints saved sizes, then measures missing or stale
+ones; --refresh measures them first. The summary counts stale sizes and the
+oldest one's age. node_modules and Pods sizes last until
 their install or clone group changes (a day at most); the rest is walked
-hourly, a worktree with a local .pnpm-store or linked ios whole.
+hourly or once target/ or .build changes, a worktree with a local .pnpm-store
+or linked ios whole.
 stim doctor notes the same summary from saved data only.
 Real size sums the parts' private bytes; apparent size is allocated bytes.
 A partial walk prints "at least", as do totals with it. Neither includes Stim
@@ -148,10 +150,10 @@ In on mode a pass runs, cheapest to rebuild first:
      trimmed only), in a registered workspace or
      a discovered checkout, over maintenance.cargoTargetMaxGb
      (default 25, 0 no cap; one du walk per target/, at most 6 discovered
-     ones per size scan, least recently measured first; each is
-     reached within a few scans; one that times out
-     records no size, only its stale profiles are trimmed, and it is reported
-     as needing a person). Only directories with Cargo's profile shape
+     ones per size scan at normal, unlimited at high or critical, least
+     recently measured first; each is reached within a few scans; one that
+     times out records no size, only its stale profiles are trimmed, and it is
+     reported as needing a person). Only directories with Cargo's profile shape
      (.fingerprint) are profiles; other directories in target/, and a nested
      target/ inside it, are never removed, though they count in its size. A
      target triple directory holding anything besides Cargo's CACHEDIR.TAG and
@@ -167,7 +169,8 @@ In on mode a pass runs, cheapest to rebuild first:
      its stale profiles and all incremental/ data whatever the cap. An explicit stim gc --pressure high|critical applies the level
      to every target/. At high or critical the trim is planned
      from the folders alone, with no size scan, no du and no load gate first: the
-     pressure ladder runs it last in rung 3, largest target first (the stim-daemon's at most every 10 minutes at high; the one
+     pressure ladder runs it last in rung 3, largest target first (the stim-daemon's at most every 10 minutes at high, or once
+     free space is 256 MB under its level before the last trim; the one
      start, ios and android run before they build runs it once and leaves the
      workspace being built alone), and an acting stim gc runs
      it before it measures anything. At normal the cap is planned at the hourly
@@ -219,7 +222,13 @@ In on mode a pass runs, cheapest to rebuild first:
   8. the age sweep also runs pressure ladder rung 6: idle Gradle and Kotlin
      daemons, an unused watchman over 2 GiB (\`guide cleanup memory\`), unpinned Gradle versions unmodified for
      maintenance.gradleVersionIdleDays, Stim TMPDIR leftovers unmodified for 24
-     hours, and the worktree trash.
+     hours, old temp folder entries (TEMP FOLDERS), the worktree trash, Xcode's
+     parallel-testing simulator clones (xcrun simctl --set testing delete
+     <udid>) shut down and unused for maintenance.olderThanDays, and Xcode
+     DerivedData project folders whose workspace is gone, unused that long;
+     under disk pressure, every DerivedData project folder unused for 2 hours
+     at high or 2 minutes at critical. Neither while an Xcode build or test
+     runs; Xcode being open does not count.
   9. the age sweep also prunes what outlived the thing it describes, by the
      rules gc applies: status cache files (disk-usage, pull-request,
      git-merge) of folders and worktrees that are provably gone, process lock
@@ -236,9 +245,15 @@ In on mode a pass runs, cheapest to rebuild first:
      newest stays. Also kept: a runtime a project's ios.runtime pins, every
      runtime with the major version of the active Xcode's simulator SDK
      (xcrun --sdk iphonesimulator --show-sdk-version), and every runtime
-     whose simctl lastUsedAt is within the larger of maintenance.olderThanDays
-     and 7 days or that
-     simctl records no use of (Stim keeps no record of its own). When the SDK
+     whose simctl lastUsedAt (or disk image birthtime/mtime when simctl omits
+     lastUsedAt) is within the pressure-scaled staleness window: at least 14
+     days at normal (or maintenance.olderThanDays when larger), 3 days at high,
+     1 day at critical. An image whose age is still unknown on disk stays at
+     normal and goes at high or critical. Unused Android system images follow
+     the same 14d/3d/1d staleness rule. A runtime
+     \`xcrun simctl list runtimes\` shows that is not a registered image, and
+     the root-owned dyld caches of runtimes no longer installed, are only
+     reported. When the SDK
      version cannot be read, a registered project's path cannot be reached or
      its .stim.json cannot be parsed, no runtime is deleted and the run
      reports why under "Needs a person". Owned simulators whose runtime is
@@ -271,11 +286,13 @@ DISK PRESSURE
   Disk and memory pressure are the stim-daemon's: one level per tick and one
   ladder (stim guide lifecycle budget), not maintenance levels. The ladder
   reuses maintenance's removal code for parked devices, the Swift compilation
-  cache and Gradle daemons and versions. No rung deletes a whole worktree or
-  a main checkout's dependencies. Rung 9 cleans other tools' caches, Xcode's
-  CompilationCache.noindex included, only at critical and only while the
-  earlier rungs left the disk short. Rung 10 can then delete large dependency
-  trees of idle linked worktrees (\`stim guide cleanup gc\`); the rest of
+  cache and Gradle daemons and versions. No rung deletes a whole worktree.
+  Rung 9 removes unused toolchains, cleans other tools' caches (Xcode's
+  CompilationCache.noindex included) and removes unused Android system images
+  at high (stopping once high clears) and critical, only while the earlier
+  rungs left the disk short. Rung 10 can then delete large stale dependency
+  trees of idle linked worktrees, then of idle main checkouts at high and
+  critical (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
 
@@ -354,9 +371,9 @@ A daemon.json whose process is gone is stale and does not block removal.
 gc of a finished worktree does the same.
 stop closes owned-device sessions in that directory without deleting it.
 See stim guide logs for AGENT_DEVICE_STATE_DIR examples.
-Removing a checkout, by worktree remove, gc or maintenance, asks each build
-worker that built it to drop its area; one that does not answer within 5
-seconds is skipped and never fails the removal (\`guide settings\`).
+Removing a checkout by worktree remove, gc or maintenance asks each worker
+to drop its shared build and test area. A refusal or no answer within 5 seconds
+never fails removal (\`guide settings\`).
 
 WHAT RECLAIMS AN OWNED DEVICE
   stim worktree remove    parks eligible owned simulators and emulators
@@ -485,7 +502,8 @@ After updating Stim Host, unregister and register the helper again.`,
   Worktree removal, including the environment reclaim of a source checkout, and
   gc pruning a registered root that is gone keep
   state, ended agents, the error index, logs, closed recording segments and
-  workspace-local agent-device sessions under $STIM_HOME/archive.
+  remaining workspace agent-device sessions and journals under $STIM_HOME/archive.
+  agent-device 0.22.5 deletes journals on close, including during stim stop.
   Build outputs and open recording segments are deleted with the workspace.
   Archives have no checkout, devices, ports or running processes. A recreated
   path starts fresh; status links its earlier archives with replacedBy.
@@ -511,7 +529,7 @@ After updating Stim Host, unregister and register the helper again.`,
   exists, and in automatic maintenance's daily age sweep, so archives that
   outlive their limits go without another removal (a worktree archive that a
   claim holds stays). It deletes records past their age or count limit first, then expires
-  recordings, agent actions and logs by age from removedAt; trims per-workspace
+  recordings, retained agent actions and logs by age from removedAt; trims per-workspace
   logs (oldest rotated generations, then build logs, then oldest other files);
   and removes the largest kind of the oldest archive while over total caps.
   Archives with expired artifacts keep their record until the record limit. recording.enabled false at machine scope deletes archived
@@ -566,14 +584,15 @@ After updating Stim Host, unregister and register the helper again.`,
   unmeasured. An acting \`stim gc\` never reads the cache: it reads every
   candidate fresh before it deletes. The CLI cannot pick one item to delete. Single
   items (one cache, the build outputs of idle workspaces, one archive or one
-  part of it, watchman, Gradle daemons) are deleted from Stim Desktop, which
+  part of it, watchman, Gradle daemons, or an unused simulator runtime or
+  Android system image) are deleted from Stim Desktop, which
   asks stim-server for them (desktop.gc.item.subscribe on its Unix-socket
   connection); the library API has deleteGarbageItem({ item }) (\`guide api\`).
   Items queue separately after pressure, before the lane.
 
   Plain output is short, in this order:
-    - the level the run used, and one summary line: what it freed, or what it
-      would free
+    - the level the run used, and one summary line: the file size it removed,
+      or would remove, and after acting each volume's measured free disk
     - totals per category, each with its 3 largest items; actions under
       1 MB that remove no worktree fold into one housekeeping line
     - "Needs a person:" lists every failure, every reason the run could not
@@ -607,9 +626,11 @@ After updating Stim Host, unregister and register the helper again.`,
             every unpinned Gradle version,
             every device recording not being written, archived logs,
             recordings and agent actions, other tools' caches, and large
-            dependency trees in idle linked worktrees
+            dependency trees in idle linked worktrees, then main
+            checkouts
   Never: anything building, driven, leased, hosted or pinned by
-  maintenance.keep; source, tracked or unignored files; uncommitted or
+  maintenance.keep (a hosted device still lets a linked worktree's marked
+  target/ and apps/*/.build go); source, tracked or unignored files; uncommitted or
   unpushed work; user-created simulators or emulators; what Stim only reports.
 
   WHAT gc DELETES, BY CATEGORY (N normal, H high, C critical; a level includes
@@ -623,8 +644,10 @@ After updating Stim Host, unregister and register the helper again.`,
     maintenance sweep, N. Kept: any simulator on the machine uses it, simctl
     does not mark it deletable, it is the only installed runtime, it is the
     newest when none is used, a project's ios.runtime pins it, it has the
-    major version of the active Xcode's simulator SDK, simctl's lastUsedAt
-    for it is within the larger of maintenance.olderThanDays and 7 days or absent; an unreadable SDK
+    major version of the active Xcode's simulator SDK, simctl's lastUsedAt (or
+    runtime disk image birthtime/mtime when absent) is within 14 days at N
+    (or maintenance.olderThanDays when larger), 3 days at H, or 1 day at C, or
+    age is unreadable on disk (at N only; H/C take it); an unreadable SDK
     version, an unreachable project path or an unparsable .stim.json (reported
     under "Needs a person"); a scoped STIM_HOME; a failed listing.
   Owned simulators whose runtime is gone
@@ -668,35 +691,50 @@ After updating Stim Host, unregister and register the helper again.`,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers (idle 2 minutes) and outputs on a short volume
     idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
-    At H only registered workspaces lose a whole Cargo target/. At C a
-    linked worktree can lose its marked root target/ and apps/*/.build
-    beside Package.swift even during worktree grace. Pins, active sessions,
-    builds and locks still protect it. Unmarked outputs wait.
+    A linked worktree can lose its marked root target/ and apps/*/.build beside
+    Package.swift after 2 idle hours at H or 2 idle minutes at C, even during
+    worktree grace, while held unpushed or while its device is hosted on another
+    machine. Pins, active agent sessions, builds and locks still protect it. Unmarked outputs wait.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
+  User data of an owned workspace AVD not booted for maintenance.olderThanDays
+    rung 4 after the dormant stage, H; the next stim android cold boots it.
+    Kept: its emulator runs, the workspace is in use or pinned with
+    maintenance.keep.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
-  all unpinned), TMPDIR leftovers, worktree trash
+  all unpinned), TMPDIR leftovers, old temp folder entries (C: 1 day), worktree
+  trash, Xcode test clones and DerivedData (H: unused 2 hours; C: 2 minutes)
     rung 6, H. Kept: a build running, a project pins it, modified within 24
-    hours.
-  Every device recording and archived logs, recordings and agent actions
+    hours, Xcode builds or tests.
+  Every device recording and archived logs, recordings and retained agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
     native-run claim); worktree archives and archive records.
-  Caches Stim does not own: npm (npm cache clean --force), Yarn (yarn cache
-  clean), pnpm (pnpm store prune), CocoaPods (pod cache clean --all), Gradle
-  caches/modules-2, caches/transforms-N, caches/<version>/transforms and
-  caches/build-cache-N under GRADLE_USER_HOME, Xcode's CompilationCache.noindex
-    rung 9, C only, never in a STIM_HOME-scoped home or in the in-process
+  Caches Stim does not own: npm (npm cache clean --force), npx folders no
+  running process names, Yarn 2+'s global cache, Yarn (yarn cache clean),
+  pnpm (pnpm store prune), Bun (bun pm cache rm), CocoaPods (pod cache clean
+  --all), ccache (ccache --dir <dir> --clear), Homebrew (brew cleanup
+  --prune=all, with HOMEBREW_NO_AUTOREMOVE=1), Gradle caches/modules-2,
+  caches/transforms-N, caches/<version>/transforms and caches/build-cache-N
+  under GRADLE_USER_HOME, Xcode's CompilationCache.noindex, Cargo's
+  registry/src and git/checkouts under CARGO_HOME, sccache's local cache,
+  React Native's downloads in ~/Library/Caches/ReactNative except
+  spm-artifacts
+    rung 9, H and C, never in a STIM_HOME-scoped home or in the in-process
     ladder a build runs at disk.hardFloorGb; only the stim-daemon (at most
-    hourly, while the disk is still short) and stim gc run it. stim gc with
-    no --pressure that measures critical measures free disk again after the
-    earlier rungs and runs it only if the disk is still under the critical
-    level; stim gc --pressure critical always runs it. Each through the
+    hourly per level on separate clocks, while the disk is still short) and
+    stim gc run it, stopping at H once the high target clears. stim gc with
+    no --pressure that measures H or C measures free disk again after the
+    earlier rungs and runs it only if the disk is still short; stim gc
+    --pressure high|critical always runs it. Each through the
     tool's own command, listed with its size before and after. Kept: the tool
     is not installed, a process of that tool runs, processes cannot be
-    listed. Gradle (modules-2, transforms-N, <version>/transforms,
-    build-cache-N), SwiftPM and
-    Xcode's compilation cache have no command, so Stim renames each
+    listed. npx folders also stay while their Stim runs from them or an npm
+    exec runs that no process under it ties to a folder. Plug'n'Play projects
+    need yarn install after Yarn 2+'s global cache goes. npx folders, Yarn 2+'s
+    global cache, Gradle (modules-2, transforms-N, <version>/transforms,
+    build-cache-N), SwiftPM, Xcode's compilation cache, Cargo, sccache and
+    React Native have no command, so Stim renames each
     directory aside to a .stim-delete-* sibling on the same volume and deletes it, only while
     no Stim build lock or build slot is live or unresolved and no matching
     tool process runs (rung 6 stops idle daemons first); a cache directory that is itself a symbolic link is kept
@@ -705,16 +743,34 @@ After updating Stim Host, unregister and register the helper again.`,
     YARN_CACHE_FOLDER or the platform default; pnpm by PNPM_HOME/store or the
     platform default, so no package manager runs on a dry run; only an acting
     run executes the clean commands, with COREPACK_ENABLE_NETWORK=0.
-  Android NDKs (sdkmanager --uninstall "ndk;<version>"), Android system images
-  no AVD uses (the sdkmanager command), ~/.cache/exact
-    rung 9, reported only, with the command, never deleted.
-  Idle linked worktrees' node_modules and ios/Pods
-    rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)
-    first, then idle 2 minutes, largest private size first in each tier.
-    Kept: main checkout, in use, idle under 2 minutes, no safe dependency mark after the rung refreshed it,
+  Node versions under nvm, rustup toolchains and Android NDKs no known
+  project uses
+    rung 9, H and C, after the other rungs, while the volume is short. Kept:
+    what a known project pins (Node pin files, rust-toolchain(.toml),
+    ndkVersion), nvm aliases, rustup's default, a version a process uses, a
+    Node version with global packages besides npm and corepack; all of a
+    tool while a pin cannot be read. At most hourly in the daemon. Through rustup toolchain
+    uninstall; a Node or NDK directory is deleted while no Stim build runs.
+  Android system images no AVD uses
+    maintenance sweep at N (14 days) and rung 9 at H (3 days) and C (1 day),
+    with sdkmanager --uninstall (else the directory is deleted). Kept:
+    modified within the staleness window, an emulator or SDK tool runs,
+    maintenance.olderThanDays is 0, or an AVD cannot be read.
+  ~/.cache/exact,
+  Bun's cache while its global store is used, a .pnpm-store beside known
+  projects, React Native's spm-artifacts and
+  ~/Library/Caches/sentry-react-native, which app builds link into
+    rung 9, C only, reported only, with the command, never deleted.
+  Idle node_modules and ios/Pods
+    rung 10, H and C, on a still-short volume: linked worktrees (dormant for
+    idle.dormantDays first; at H min(2 days, idle.dormantDays), at C 2
+    minutes), then main checkouts (at H min(5 days, idle.sourceDormantDays),
+    at C min(1 day, idle.sourceDormantDays); off when idle.sourceDormantDays
+    is 0), largest private size first in each tier. Kept: in use, idle under
+    the staleness window, no safe dependency mark after the rung refreshed it,
     or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
-    Setting idle.dormantDays to 0 turns off rung 10 entirely (both tiers,
+    Setting idle.dormantDays to 0 turns off rung 10 entirely (every tier,
     including stim gc --pressure critical).
 
   At idle.dormantDays the dormant reduction and stage are the same work: a workspace
@@ -898,14 +954,17 @@ other entry here is report only:
   transforms of a version a registered project pins are not listed.
 - iOS simulator runtimes with their simulator count. Only a deletable
   runtime no simulator uses gets xcrun simctl runtime delete <id>, which gc
-  runs at every level; the only installed runtime stays.
+  runs at every level; the only installed runtime stays. A runtime simctl
+  lists without a registered image is sized from its MobileAsset and has no
+  remedy, since simctl cannot delete it.
 - Xcode device support entries under ~/Library/Developer/Xcode/*DeviceSupport.
   Xcode copies an entry again when that device next connects.
 - Xcode DerivedData directories (~/Library/Developer/Xcode/DerivedData) whose
   info.plist WorkspacePath is gone from a mounted volume, with the size, the
   recorded path and the remedy rm -rf <dir>; Xcode builds the project again if
   it returns. A directory without a readable WorkspacePath, with a relative
-  path, or whose path is on a volume that is not mounted is not listed.
+  path, or whose path is on a volume that is not mounted is not listed. The
+  age sweep (rung 6) deletes a listed one unused for maintenance.olderThanDays.
 - agent-device runner builds grouped by agent-device and Xcode build version,
   compared with the installed agent-device and Xcode. agent-device has no
   prune command; remove an entry not in use by hand.
@@ -1207,11 +1266,13 @@ THE PRESSURE LADDER
     4  the dormant stage: owned devices deleted and logs archived for
        workspaces idle 10 minutes (high) or 2 minutes (critical)
     6  idle Gradle and Kotlin daemons, an unused watchman, unpinned Gradle
-       versions (critical: all unpinned), TMPDIR leftovers, the worktree trash
+       versions (critical: all unpinned), TMPDIR leftovers, old temp folder
+       entries (critical: 1 day), the worktree trash, Xcode test clones and
+       DerivedData, unused simulator runtimes
     8  critical only: device recordings not being written, and archived logs,
        recordings and agent actions
-    9  critical only: caches Stim does not own, and the Android NDKs, system
-       images and ~/.cache/exact it only reports
+    9  toolchains no known project uses; critical only: caches Stim does not
+       own and unused system images; ~/.cache/exact is only reported
    10  critical only: measured dependency trees above the minimum in idle
        linked worktrees (dormant first, then idle 2 minutes), while their
        volume is still critical
@@ -1221,8 +1282,9 @@ THE PRESSURE LADDER
   down after 2 idle minutes under memory pressure (else idle.minutes), and
   its owned devices are deleted after 10 at high. It never touches
   a workspace with a blocker (a build, a driver, a lease or lock, a live web
-  share, a hosted placement, unreadable evidence), and maintenance.keep
-  protects a workspace. Caches whose loss slows the next build go only for an idle
+  share, a hosted placement, unreadable evidence), except that a hosted iOS,
+  Android or macOS placement still lets rung 1 take a linked worktree's marked
+  target/ and apps/*/.build. maintenance.keep protects a workspace. Caches whose loss slows the next build go only for an idle
   workspace or at critical. \`stim revive\` resumes an idle workspace; the next
   \`stim ios\` or \`stim android\` creates the devices of a dormant one.
 
@@ -1242,6 +1304,10 @@ ORPHANED WORKSPACE DIRECTORIES
   root its maintenance log names maps to the directory name and is gone. Any
   other file (state.json, for one), a held lock or a log naming no root keeps
   it under Skipped. The empty directory report has no project root.
+  Build output in storage.dir goes with its workspace. If that directory could
+  not be used then, the removal recorded it, and gc lists the leftover here
+  and deletes it once the directory is back, unless the workspace was made
+  again (\`stim guide settings storage-dir\`).
 
 DISCOVERED CHECKOUTS
 A checkout no stim command ran in is managed like a registered workspace once
@@ -1259,11 +1325,11 @@ still scans and measures, and stim doctor --discovered reports a note
 hold at least 10 GiB of measured build output, with both commands: turn it on,
 or add their folders to maintenance.managedFolders. Rules below for siblings
 and worktrees outside roots apply only with it on. The
-node_modules and Pods of a checkout only automatic discovery found stay while
-the checkout does unless
+node_modules and Pods of a main checkout only automatic discovery found stay
+while the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
-finished worktree removal do not wait for it. The setting never affects
-registered workspaces or maintenance.managedFolders checkouts. A child counts only when Stim's project detection recognises it as
+finished worktree removal do not wait for it. It never affects registered
+workspaces, maintenance.managedFolders checkouts or linked worktrees. A child counts only when Stim's project detection recognises it as
 a project it handles, or it matches the godot, exact or nitro-ui plugin
 (installed or not), itself or through a direct child of its apps, examples or
 packages folder; a folder only a plugin manifest recognises gets no build
@@ -1271,14 +1337,15 @@ output except what that manifest declares, so a Godot project's android/build
 stays and only the installed godot plugin empties .godot/ of what Godot
 rebuilds (export_credentials.cfg, the keystore secrets, and editor state stay), while its dependency folders and finished linked worktrees follow the
 usual rules; of a plain Node checkout (git, a root package.json) only its
-finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree is acted on only
-inside its repository's main checkout folder, a folder holding a known project,
-or a maintenance.managedFolders folder; every other worktree (another tool's
-home, a pin checkout) is listed by stim gc --dry-run as outside the folders Stim
-manages and gets no action of any kind. Nothing under the system temporary
-directory or a dot-folder directly inside the home directory is ever touched,
-except inside a maintenance.managedFolders folder, which is always considered;
-a worktree in ~/.codex/worktrees is acted on only through such a folder.
+finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree gets the full
+rules only inside its repository's main checkout folder, a folder holding a
+known project, or a maintenance.managedFolders folder; another one in the home
+directory and volume (~/.codex/worktrees) is cleaned, never removed, unless its
+repository is plain Node. Nothing under the system temporary directory, and
+nothing else in a dot-folder directly inside the home directory, is ever
+touched, except inside a maintenance.managedFolders folder, which is always
+considered; stim gc --dry-run lists the rest as outside the folders Stim
+manages.
 A worktree nested in a registered root is left to that workspace. The home
 directory and / are never a folder that holds known projects. A scoped
 STIM_HOME discovers only from its own maintenance.managedFolders, whatever
@@ -1348,9 +1415,10 @@ maintenance.keep, a source scan that does not finish within 15 seconds, or
 evidence that cannot be read keeps it. Its regenerable build outputs go when it is idle, and its
 node_modules and Pods go too: a linked worktree's after idle.dormantDays (default
 1 day), a main (source) checkout's after idle.sourceDormantDays (default 7 days; 0
-never), by the same evidence, even where no stim command ever ran. For a
+never), by the same evidence, even where no stim command ever ran. For a main
 checkout maintenance.managedFolders does not reach, their going needs
-maintenance.cleanAutoDiscoveredDependencies. A
+maintenance.cleanAutoDiscoveredDependencies. A linked worktree inside a
+registered checkout is reduced the same way but never removed (not-registered). A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
@@ -1411,6 +1479,22 @@ TMPDIR LEFTOVERS
   With STIM_HOME set it neither reports nor deletes them, because TMPDIR is
   shared by every Stim home. Pressure ladder rung 6 runs the same deletion
   daily in the age sweep, and at once under disk pressure.
+
+TEMP FOLDERS
+  The daily age sweep and rung 6 delete your own top-level entries in
+  TMPDIR and /tmp (/private/tmp on macOS) whose whole tree, by mtime and
+  ctime, is untouched for maintenance.olderThanDays (3; 1 at critical; 0
+  turns it off), as macOS does at a restart. gc keeps an entry a running
+  process has open or uses as its working directory (one lsof, or /proc on
+  Linux, read again just before deleting), one holding a socket or pipe, one
+  on another filesystem than its root, one it cannot read, one that holds or
+  sits in a folder Stim manages, and one holding, at any depth, a git
+  checkout with uncommitted changes or a commit on HEAD, a branch or the
+  stash that no remote-tracking ref has (or more than 50 checkouts). It
+  never lists symlinks, other users' entries, com.apple.*, TemporaryItems,
+  names with "lock" or ending in .pid, Metro file maps, Jest's cache or the
+  TMPDIR leftovers above. \`gc --dry-run --json\` reports them under
+  tempFolders. Not on Windows, and not with STIM_HOME set.
 
 STALE STATUS CACHE ENTRIES
   \`stim status\` caches each folder's size under $STIM_HOME/disk-usage and
@@ -1857,12 +1941,16 @@ setting applies only to a newly created AVD; recreate the environment to adopt
 a changed value.
 
 WORKSPACE BUILD OUTPUTS
-  Each workspace directory holds derived-data/, gradle-build/, android-cas/,
+  Each workspace directory holds derived-data/, gradle-build/, plugin-build/, android-cas/,
   cache-provider/, js-swap-tmp/, macos/build, the staged macos/<Product>.app and macos/staging-*
-  leftovers. The project's own android/app/build, android/build,
+  leftovers. With storage.dir set, new output of all but the last two is in
+  the workspace's folder there, and the rules below cover both places. The project's own android/app/build, android/build,
   android/.gradle, .build, the CMake directories android/.cxx and
-  android/<module>/.cxx, a .dd directory laid out as Xcode DerivedData
-  (a Build/ directory beside ModuleCache.noindex or Logs/), and an Exact
+  android/<module>/.cxx, the build/ and .cxx of a Gradle module (a folder
+  with build.gradle[.kts]) in the app or its android/, a .dd directory laid
+  out as Xcode DerivedData (a Build/ directory beside ModuleCache.noindex or
+  Logs/), DerivedData in the build/ beside an Xcode project (root or ios/),
+  a Next.js .next (kept while a process works in its app), and an Exact
   app's Cargo target/ (beside its exact.mjs; or any target/ directly in the checkout with Cargo's CACHEDIR.TAG; kept while
   another process, such as a shell or an exact.mjs command, runs from or
   works in the app, and on Windows, where processes cannot be listed) count
@@ -1870,9 +1958,9 @@ WORKSPACE BUILD OUTPUTS
   when git ignores every file in the directory and tracks none; one that
   fails that check, or is not in a
   git checkout, stays, and \`gc\` prints why when the check fails
-  between the report and the deletion. ios/build stays: React Native's pod
-  install writes podspec facades and codegen output there that only pod
-  install recreates. \`gc --dry-run\` reports them as one
+  between the report and the deletion. ios/build itself stays, only the
+  entries xcodebuild writes in it go: React Native's pod install writes
+  podspec facades and codegen output there that only pod install recreates. \`gc --dry-run\` reports them as one
   detected cache, "Workspace build outputs", with a per-workspace size, last
   use and verdict. An acting \`gc\` clears them once the outputs of all
   workspaces together pass maintenance.workspaceOutputsMaxGb, until they are
@@ -2018,8 +2106,8 @@ SHARED BUILD CACHES
   (daemon.mode on), once no build, dev server or agent-device daemon holds
   it. An old folder left beside its new name stays, and gc measures and
   trims it like the cache.
-  A path that caches.metroCache, STIM_METRO_CACHE or server.workerRoot
-  names never moves; set server.workerRoot to a *.noindex path to keep
+  A path that caches.metroCache, STIM_METRO_CACHE, storage.dir or
+  server.workerRoot names never moves; set server.workerRoot to a *.noindex path to keep
   worker checkouts out of Spotlight.
 
   The Gradle build cache under GRADLE_USER_HOME (default ~/.gradle) is

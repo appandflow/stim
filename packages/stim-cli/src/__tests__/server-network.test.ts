@@ -52,7 +52,7 @@ describe('Tailscale and the serve route', () => {
     const stopped = network({ tailscaleStatus: { BackendState: 'Stopped' } });
     const [finding] = serverNetworkFindings(setup({ network: stopped, services: [withRecorded(7443)] }));
     expect(finding).toMatchObject({ code: 'server-tailscale', level: 'cost' });
-    expect(finding?.fix).toContain('Turn on Tailscale on Janics-Mac-mini');
+    expect(finding?.fix).toContain('Turn on Tailscale on Mini-A');
     expect(serverNetworkFindings(setup({ network: stopped, services: [] }))).toEqual([]);
     expect(
       serverNetworkFindings(

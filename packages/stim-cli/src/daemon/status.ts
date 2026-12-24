@@ -8,6 +8,7 @@ import {
   parseUnverifiedConsoles,
   readDaemonSnapshot,
   readStimdBoots,
+  shortTermLogFile,
   type DaemonStatus,
   UNKNOWN_DEATHS,
   UPGRADE_GUIDE_URL,
@@ -315,7 +316,7 @@ export function daemonFindings(
             level: 'cost',
             title: 'The stim-daemon is late with its ticks',
             detail: `stim-daemon pid ${status.running.pid} holds its claim and answered, but its last tick was ${last}, so idle workspaces and dev servers are not stopped until it ticks. A long pass or a busy machine can delay a tick. Its log is ${daemonNdjsonFile()}.`,
-            fix: `Read ${daemonNdjsonFile()} for the pass it is in, or run \`stim doctor\` again later.`,
+            fix: `Read ${daemonNdjsonFile()}, and the step timings in ${shortTermLogFile(daemonNdjsonFile())}, for the pass it is in, or run \`stim doctor\` again later.`,
           }
         : {
             level: 'cost',

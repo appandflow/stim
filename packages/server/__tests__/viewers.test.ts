@@ -42,6 +42,20 @@ describe('DeviceViewers', () => {
   });
 });
 
+test('only active APKSim viewers keep the device awake after input', () => {
+  const viewers = new DeviceViewers(dir);
+  const device = { platform: 'android' as const, serial: 'apksim:demo' };
+  const leave = viewers.add(device);
+  const endControl = viewers.add(device);
+  viewers.input(device);
+  vi.advanceTimersByTime(1000);
+  leave();
+  expect(readViewedDevices(dir)[0]).toMatchObject({ viewing: true, lastInputAt: expect.any(String) });
+  endControl();
+  expect(readViewedDevices(dir)[0]?.viewing).toBeUndefined();
+  expect(readViewedDevices(dir)[0]?.lastInputAt).toBeDefined();
+});
+
 describe('forwarded input', () => {
   test('dates the device, keeps the record once frames stop, and writes at most once a second', () => {
     let now = Date.parse('2026-11-02T10:00:00.000Z');

@@ -1,7 +1,7 @@
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { DiskPacerVolume } from '@stim-cli/core/state';
 import { createDiskPacer } from './pacer.ts';
-import { diskPressure, diskThresholds } from './pressure.ts';
+import { diskPressure, diskThresholds, volumeThresholds } from './pressure.ts';
 import type { DiskPassInput, DiskPassResult, HomePasses } from './passes.ts';
 import type { IdlePassInput } from './idle.ts';
 
@@ -40,7 +40,12 @@ export async function runDiskPacer({
   let pressure = passes.pressure;
   if (passes.ladder || !act || !config || !diskPass || pressure.level !== 'normal') pacer.endPredictive();
   if (config && diskPass && pressure.level === 'normal') {
-    for (const target of pacer.targets(thresholds.highMb, intervalMs)) {
+    const targetFor = (device: number) =>
+      volumeThresholds(
+        thresholds,
+        measured.measurement.disk.find((entry) => entry.device === device),
+      ).highMb;
+    for (const target of pacer.targets(targetFor, intervalMs)) {
       operation.signal.throwIfAborted();
       try {
         const result = await diskPass({

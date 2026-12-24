@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import {
   appendFileSync,
@@ -682,9 +682,9 @@ syncBuiltinESMExports();`,
         .map((line) => JSON.parse(line));
       const runId = records.find((entry) => entry.event === 'daemon_started')?.runId;
       expect(runId).toEqual(expect.any(String));
-      const diagnostics = records.filter((entry) =>
-        ['device_lease_acquire', 'log_writer_dropped'].includes(entry.event),
-      );
+      const diagnostics = records
+        .filter((entry) => ['device_lease_acquire', 'log_writer_dropped'].includes(entry.event))
+        .toSorted((a, b) => a.event.localeCompare(b.event));
       expect(diagnostics).toMatchObject([
         { event: 'device_lease_acquire', runId, operation: 'lease.acquire', waitMs: 0, outcome: 'refused' },
         { event: 'log_writer_dropped', runId, dropped: 1, lastError: 'fixture daemon write failed' },
@@ -1292,6 +1292,50 @@ require('node:http')
       if (alive(old.pid)) process.kill(-oldPid, 'SIGKILL');
     }
   }, 30_000);
+
+  // A FIFO without a writer holds a read as macOS holds one of a volume until a person answers its dialog.
+  test('while reads of the storage directory never return, stimd answers, keeps a running Metro and refuses a new one', async () => {
+    const root = bareProject();
+    const port = await freePort();
+    await startStimd();
+    const metro = await ask('metro.ensure', { root, port });
+    const storage = join(dir, 'disk', 'stim-storage');
+    mkdirSync(storage, { recursive: true });
+    expect(spawnSync('mkfifo', [join(storage, 'stim-storage.json')]).status).toBe(0);
+    writeFileSync(
+      join(home, 'config.json'),
+      JSON.stringify({
+        ...JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')),
+        storage: { dir: join(dir, 'disk') },
+      }),
+    );
+    const claim = claimFile(root, 'metro');
+    await stopStimd();
+    const held = JSON.parse(readFileSync(claim, 'utf8'));
+    writeFileSync(claim, JSON.stringify({ ...held, details: { ...held.details, digest: 'other-injected' } }));
+    await startStimd();
+    let slowest = 0;
+    const poll = setInterval(() => {
+      const asked = Date.now();
+      void ask('hello', {}).then(() => (slowest = Math.max(slowest, Date.now() - asked)));
+    }, 200);
+    try {
+      expect(await ask('metro.ensure', { root, port, launch: true })).toMatchObject({ pid: metro.pid, foreign: true });
+      await stopSupervisor(root);
+      expect(alive(metro.pid)).toBe(false);
+      expect(await ask('metro.ensure', { root, port })).toMatchObject({
+        op: 'error',
+        code: 'STIM_STORAGE_UNAVAILABLE',
+        remedy: expect.stringContaining('Ask the user before you change'),
+      });
+      const status = await cliRun(root, ['status', '--json']);
+      expect(JSON.parse(status.out).storage).toEqual({ dir: join(dir, 'disk'), problem: expect.any(String) });
+    } finally {
+      clearInterval(poll);
+    }
+    expect(slowest).toBeGreaterThan(0);
+    expect(slowest).toBeLessThan(5000);
+  }, 60_000);
 
   test('a restarted stimd re-adopts its Metro and tunnel by claim and reads the output it missed; a Metro of other injected files is foreign until a launch restarts it', async () => {
     const root = bareProject();

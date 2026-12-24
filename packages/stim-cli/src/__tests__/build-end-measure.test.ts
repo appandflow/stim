@@ -476,3 +476,22 @@ it('backs off while passes leave their markers and resets after one that consume
   expect(starts).toHaveLength(5);
   stop();
 });
+
+it('waits for the first storage check of a watching thread, then measures the stored output too', async () => {
+  const disk = join(base, 'disk');
+  mkdirSync(disk);
+  vi.resetModules();
+  const core = await import('@stim-cli/core/state');
+  const { measureBuildEnds: measure } = await import('../daemon/dependencies.ts');
+  expect(await core.prepareStorage(disk)).toBeNull();
+  writeFileSync(
+    join(base, 'home', 'config.json'),
+    JSON.stringify({ version: 2, projects: { [app]: {} }, repos: {}, storage: { dir: disk } }),
+  );
+  markBuildEnded(app);
+  core.watchStorage();
+  expect(core.storageStatus()?.problem).toBe('checking');
+  await measure(operation());
+  expect(walked()).toContain(core.workspaceOutputDir(app));
+  expect(listBuildEndMarkers()).toHaveLength(0);
+});

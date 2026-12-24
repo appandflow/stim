@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isJsonObject, readJsonObject } from './json-file.ts';
 import { agentSessionOf } from './status-measures.ts';
@@ -728,6 +728,8 @@ export const BUILD_AREAS_KEY = 'buildAreas';
  * the worker to drop once the checkout is gone from that volume. A record without `device` is not read.
  */
 export interface BuildAreaRecord {
+  /** Records written before test cleanup used the build approval. */
+  kind?: 'build' | 'test';
   machine: string;
   repo: string;
   checkout: string;
@@ -740,6 +742,7 @@ export function readBuildAreas(state: WorkspaceState | null | undefined): BuildA
   return list.filter(
     (each): each is BuildAreaRecord =>
       isJsonObject(each) &&
+      (each.kind === undefined || each.kind === 'build' || each.kind === 'test') &&
       typeof each.machine === 'string' &&
       typeof each.repo === 'string' &&
       typeof each.checkout === 'string' &&
@@ -787,6 +790,54 @@ export function lastTestRunFrom(state: WorkspaceState | null | undefined): numbe
 
 export const MAINTENANCE_LOG_NAME = 'maintenance.ndjson';
 
+/** Workspace `metro.ndjson` events written by Stim's own idle, dormant, or pressure maintenance passes. */
+export const CLEANUP_METRO_EVENTS: ReadonlySet<string> = new Set([
+  'workspace_idle',
+  'workspace_services_stop',
+  'workspace_dormant',
+  'dormant_dependencies',
+  'pressure_action',
+  'device_idle_shutdown',
+  'device_idle_shutdown_failed',
+]);
+
+export function isMetroLogName(name: string): boolean {
+  return name === 'metro.ndjson' || name.startsWith('metro.ndjson.');
+}
+
+/**
+ * Newest non-cleanup activity timestamp in a workspace's `metro.ndjson` (or rotated sibling), in epoch milliseconds.
+ * Returns `null` when the file is absent, empty, or holds only Stim cleanup events; falls back to the file's mtime
+ * for non-cleanup lines without a finite numeric `ts`. Throws on non-ENOENT read errors.
+ */
+export function metroLogActivityAt(path: string): number | null {
+  let mtimeMs: number;
+  let text: string;
+  try {
+    mtimeMs = statSync(path).mtimeMs;
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+  let newest = NaN;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (isJsonObject(parsed)) {
+        if (typeof parsed.event === 'string' && CLEANUP_METRO_EVENTS.has(parsed.event)) continue;
+        const at = typeof parsed.ts === 'number' && Number.isFinite(parsed.ts) ? parsed.ts : mtimeMs;
+        if (!(at <= newest)) newest = at;
+        continue;
+      }
+    } catch {}
+    if (!(mtimeMs <= newest)) newest = mtimeMs;
+  }
+  return Number.isFinite(newest) ? newest : null;
+}
+
 /**
  * When the workspace was last used, in epoch milliseconds. A workspace that recorded no use falls back to the mtime
  * of its workspace.json, which is written once when the workspace is created, so it is a lower bound on the last
@@ -809,8 +860,13 @@ function recordedLastUse(root: string): number {
   try {
     mtimes = readdirSync(logs).flatMap((name) => {
       if (name.startsWith(MAINTENANCE_LOG_NAME)) return [];
+      const file = join(logs, name);
       try {
-        return [statSync(join(logs, name)).mtimeMs];
+        if (isMetroLogName(name)) {
+          const at = metroLogActivityAt(file);
+          return at === null ? [] : [at];
+        }
+        return [statSync(file).mtimeMs];
       } catch {
         return [];
       }

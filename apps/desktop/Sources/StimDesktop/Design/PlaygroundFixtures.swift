@@ -165,15 +165,15 @@
             "result": failed ? "failed" : "succeeded", "slot": "default", "configuration": "Debug",
             "phases": failed ? phases.filter { !["install", "launch"].contains($0.key) } : phases,
           ]
-          if cacheHit is Bool { build["builtOn"] = index.isMultiple(of: 2) ? "here" : "janics-mac-mini:7744" }
+          if cacheHit is Bool { build["builtOn"] = index.isMultiple(of: 2) ? "here" : "mini-a:7744" }
           if cacheHit as? String == "remote" {
             build["buildMachine"] = "remote-only"
-            build["builtOn"] = "janics-mac-mini:7744"
+            build["builtOn"] = "mini-a:7744"
           }
           if scenario == .largeData && index == 0 {
             build["missReason"] = miss
             build["offloadFallback"] =
-              "janics-mac-mini: busy with another native build; no less loaded than this Mac, so compilation ran here."
+              "mini-a: busy with another native build; no less loaded than this Mac, so compilation ran here."
           }
           if failed {
             build["missReason"] = miss
@@ -188,7 +188,7 @@
             }
           }
           if scenario == .error && index == 0 {
-            build["buildMachine"] = "janics-mac-mini:7744"
+            build["buildMachine"] = "mini-a:7744"
             build.removeValue(forKey: "builtOn")
             build.removeValue(forKey: "diagnostics")
             build["errorCode"] = "STIM_OFFLOAD_REFUSED"
@@ -215,7 +215,7 @@
           "startedAt": date, "phaseStartedAt": date, "basis": 3, "expectedMs": 120000,
           "expectedPhaseMs": 100000, "outcome": "cold", "outcomeKnown": true,
           "cacheLookupOutcome": "miss", "missReason": miss, "missProvisional": true,
-          "placement": ["host": "janics-mac-mini", "phase": "build", "startedAt": date, "phaseStartedAt": date],
+          "placement": ["host": "mini-a", "phase": "build", "startedAt": date, "phaseStartedAt": date],
           "plannedPhases": phases.map { ["phase": $0.key, "expectedMs": $0.value] as [String: Any] },
           "waitingFor": [
             "kind": "device-slot", "inUse": 2, "max": 2, "since": now.addingTimeInterval(-42).ISO8601Format(),

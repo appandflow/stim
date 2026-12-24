@@ -296,7 +296,7 @@ export interface BuildPlanPayload {
   /** On a predicted miss with cache reads on, why the cache has no app; `baseline` omits `cacheKey`. */
   missReason?: BuildMissReason;
   refusal?: { code: string; message: string; remedy: string };
-  /** With ios.remote or android.remote set to auto or a Mac, where the plan assumes the device runs, such as `this machine; auto may use janics-mac-mini`. */
+  /** With ios.remote or android.remote set to auto or a Mac, where the plan assumes the device runs, such as `this machine; auto may use mini-a`. */
   placement?: string;
   /** Resolved build preference; automatic worker availability and compatibility are checked at run time. */
   buildPlacement?: { preference: string; reason: string };
@@ -831,6 +831,15 @@ export interface EnvironmentState {
   macos?: MacosAppState | null;
   windows?: WindowsAppState | null;
   linux?: LinuxAppState | null;
+  apksim?: {
+    selected?: boolean;
+    enginePid?: number;
+    serial: string;
+    appId: string;
+    state: 'running' | 'stopped' | 'unverified' | 'exited' | 'crashed' | 'orphaned';
+    exitCode?: number | null;
+    signal?: string | null;
+  };
   supervisor?: { pid: number | null; mode: string | null; startedAt: string | null; healthy: boolean } | null;
   logs?: { dir: string; errorsSinceMarker: number } | null;
   /** `installed` is whether the agent-device executable is on the PATH of the process that ran status. */
@@ -1022,6 +1031,8 @@ export interface StatusPayload {
   appleServices?: AppleServicesStatus;
   maintenance?: MaintenanceStatus;
   daemon?: DaemonStatus;
+  /** `storage.dir` and why it cannot be used: `checking`, else the reason. Absent while it is unset. */
+  storage?: { dir: string; problem: string | null };
   archived?: ArchivedWorkspace[];
   archivedUsage?: ArchivedUsage;
   /** `current` marks the workspace status ran in, the one the human view marks with `*`. */

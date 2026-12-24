@@ -22,6 +22,9 @@ export type MaintenanceActionKind =
   | 'would-stop-watchman'
   | 'would-delete-gradle-version'
   | 'would-delete-temp-leftovers'
+  | 'would-delete-temp-folders'
+  | 'would-delete-derived-data'
+  | 'would-delete-test-clones'
   | 'would-delete-trash'
   | 'would-delete-status-caches'
   | 'would-delete-process-locks'
@@ -37,6 +40,7 @@ export type MaintenanceActionKind =
   | 'would-delete-eas-sessions'
   | 'would-delete-archives'
   | 'would-delete-runtime'
+  | 'would-delete-system-image'
   | 'would-delete-unavailable-sim';
 
 /** Disk pressure: 0 above every threshold, 1 under the budget floor, 2 under the urgent threshold, 3 under the critical threshold or the hard floor. */
@@ -53,7 +57,7 @@ export interface MaintenanceAction {
   /** For a Cargo target trim: the bytes the target is over its cap, which the trim still covers after its first steps. */
   overBytes?: number;
   check?: 'worktree' | 'sweep' | 'disk' | 'idle';
-  /** The disk level that planned a Cargo target trim, 2 for high and 3 for critical, which selects how much it removes. */
+  /** The disk level that planned a Cargo target trim, a runtime or a DerivedData deletion, 2 for high and 3 for critical, which selects what it removes. */
   level?: 2 | 3;
   /** Why the last acting pass that ran this action kept its target. */
   held?: string;
@@ -90,7 +94,7 @@ export interface MemoryCulprit {
 }
 
 export interface MaintenancePressure {
-  disk: { volume: string; freeMb: number }[];
+  disk: { volume: string; freeMb: number; totalMb?: number }[];
   memory: {
     level: 'normal' | 'warning' | 'critical' | null;
     availableBytes: number | null;
@@ -198,6 +202,9 @@ const KINDS: readonly string[] = [
   'would-stop-watchman',
   'would-delete-gradle-version',
   'would-delete-temp-leftovers',
+  'would-delete-temp-folders',
+  'would-delete-derived-data',
+  'would-delete-test-clones',
   'would-delete-trash',
   'would-delete-status-caches',
   'would-delete-process-locks',
@@ -213,6 +220,7 @@ const KINDS: readonly string[] = [
   'would-delete-eas-sessions',
   'would-delete-archives',
   'would-delete-runtime',
+  'would-delete-system-image',
   'would-delete-unavailable-sim',
 ];
 
@@ -328,7 +336,13 @@ export function parseMaintenanceState(value: unknown): MaintenanceState | null {
     if (
       !isJsonObject(pressure) ||
       !Array.isArray(pressure.disk) ||
-      !pressure.disk.every((disk) => isJsonObject(disk) && typeof disk.volume === 'string' && finite(disk.freeMb)) ||
+      !pressure.disk.every(
+        (disk) =>
+          isJsonObject(disk) &&
+          typeof disk.volume === 'string' &&
+          finite(disk.freeMb) &&
+          (disk.totalMb === undefined || finite(disk.totalMb)),
+      ) ||
       !nullableNumber(pressure.warningSince) ||
       (pressure.diskLevel !== undefined && ![0, 1, 2, 3].some((level) => level === pressure.diskLevel)) ||
       !isJsonObject(pressure.memory) ||

@@ -1,9 +1,9 @@
 import type { StimContext } from '@stim-cli/core';
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { plural } from '../../command-output.ts';
 import type { DiskMeasure } from '@stim-cli/core/state';
-import { freshMeasure, isDependencyTree, refreshMeasure } from '../../disk-usage.ts';
+import { freshMeasure, isDependencyTree, refreshMeasure, unchangedSince } from '../../disk-usage.ts';
 import { measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { appRoots } from '../../stimd/passes/artifacts.ts';
 import { ARTIFACT_DIRS, discoveredBuildDirs, xcodebuildOutputDirs } from '../../workspace/regenerable-dirs.ts';
@@ -84,15 +84,6 @@ async function buildStateDirs(path: string, keys: readonly string[], operation?:
 interface DirSize {
   bytes: number;
   privateBytes: number | null;
-}
-
-/** Whether the directory is unchanged since it was measured: nothing was added to or removed from it. */
-function unchangedSince(dir: string, measure: DiskMeasure): boolean {
-  try {
-    return statSync(dir).mtimeMs <= Date.parse(measure.measuredAt);
-  } catch {
-    return false;
-  }
 }
 
 function sizeOptions(dir: string) {

@@ -392,7 +392,7 @@ in the worker's private Stim home. Physical builds stay local.
 
 Native Xcode apps can install on an already approved hosting Mac with
 process-mode support:
-  stim ios --scheme MyApp --configuration Debug --remote janics-mac-mini --json
+  stim ios --scheme MyApp --configuration Debug --remote mini-a --json
 
 --remote auto skips incompatible hosts, but an existing session stays on its
 recorded host until stim stop. Debug, Release and custom configurations use the
@@ -793,9 +793,9 @@ README for result types, cancellation, cache policy, and coordination findings.`
 
 If Stim is not installed globally, replace stim with npx stim.
 
-  stim remote add janics-mac-mini
+  stim remote add mini-a
   stim remote list
-  stim android --remote janics-mac-mini --device-profile pixel_7
+  stim android --remote mini-a --device-profile pixel_7
   stim status --json
   stim reload android
   stim stop
@@ -930,10 +930,10 @@ remain readable after stop.`,
 
 If Stim is not installed globally, replace stim with npx stim.
 
-  stim remote add janics-mac-mini
+  stim remote add mini-a
   # A person there runs the stim setup command it printed.
   stim remote list
-  stim ios --remote janics-mac-mini --device-type "iPhone 17 Pro" --runtime "iOS 27.0"
+  stim ios --remote mini-a --device-type "iPhone 17 Pro" --runtime "iOS 27.0"
   stim status --json
   stim reload ios
   stim stop
@@ -2473,7 +2473,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   the run. auto, the default, sends it to a paired machine that approved test
   runs (stim setup --test) when every slot here is taken, load per core is at
   or above server.maxLoadPerCore, or a detected kind is unavailable on this
-  host. The worker syncs the files git does not ignore
+  host. Remote runs prefer the worker using this checkout, then one with
+  a copy. Builds and tests of the checkout wait there in arrival order
+  without holding a slot. Ctrl-C cancels the wait.
+  The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here, except under
   remote-only or a machine name.
@@ -2587,12 +2590,12 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   registered project, the build worker root) and memory:
 
     normal    otherwise
-    high      free disk under disk.minFreeGb (40 GB) on any volume,
-              macOS memory pressure warning for 10 minutes, or available
-              memory under 10% of RAM
-    critical  free disk under disk.criticalFreeGb (20 GB), or under
-              disk.hardFloorGb when that is higher, or macOS memory
-              pressure critical
+    high      free disk under disk.minFreeGb (default 15% of volume, clamped
+              to 40-200 GB) on any volume, macOS memory pressure warning for
+              10 minutes, or available memory under 10% of RAM
+    critical  free disk under disk.criticalFreeGb (default 5% of volume,
+              clamped to 15-60 GB), or under disk.hardFloorGb when that is
+              higher, or macOS memory pressure critical
 
   The daemon line of \`stim status\` and \`daemon.pressure\` in its --json show
   the level and why. Above normal, the tick runs the ladder in the order below,
@@ -2643,38 +2646,50 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        automatic maintenance's daily sweep runs this rung at normal
     8. critical only: every device recording not
        being written, except those of workspaces pinned with maintenance.keep
-       or in use, and archived logs, recordings and agent actions
-    9. at critical only, never in a STIM_HOME-scoped home and never in
-       the in-process ladder a build command runs at disk.hardFloorGb: caches
-       Stim does not own, each
-       through the tool's own command and only when that tool is installed and
-       no process of that tool runs, each listed with its size before and
-       after: \`npm cache clean --force\`, \`yarn cache clean\`, \`pnpm store
-       prune\`, \`pod cache clean --all\`, and Gradle's shared
-       caches (caches/modules-2, caches/transforms-N,
+       or in use, and archived logs, recordings and retained agent actions
+    9. at high and critical, never in a STIM_HOME-scoped home and never in
+       the in-process ladder a build command runs at disk.hardFloorGb: first
+       Node versions, rustup toolchains and Android NDKs no known project uses
+       (stim guide cleanup gc), then caches Stim does not own (stopping at high
+       once the high target clears), each through the tool's own command and
+       only when that tool is installed and no process of that tool runs, each
+       listed with its size before and after: \`npm cache clean --force\`,
+       \`yarn cache clean\`, \`pnpm store prune\`, \`bun pm cache rm\`,
+       \`pod cache clean --all\`, \`ccache --dir <dir> --clear\`, \`brew
+       cleanup --prune=all\`, and, which Stim removes itself because the tool
+       has no command, npx folders no running process names, Yarn 2+'s global
+       cache, Gradle's shared caches (caches/modules-2, caches/transforms-N,
        caches/<version>/transforms and caches/build-cache-N under
-       GRADLE_USER_HOME, which Stim removes itself because Gradle has no
-       command) and SwiftPM's cache, those two only while no Stim build lock
-       or build slot is live or unresolved and no matching tool process runs,
-       by renaming the directory aside to a .stim-delete-* sibling on the same
-       volume and deleting it; rung 6 stops the idle daemons first). npm, Yarn
-       and pnpm caches are found by path (npm_config_cache or ~/.npm,
+       GRADLE_USER_HOME), SwiftPM's cache, Xcode's CompilationCache.noindex,
+       Cargo's registry/src and git/checkouts, sccache's local cache and React
+       Native's downloads except spm-artifacts, those only while no Stim build
+       lock or build slot is live or unresolved and no matching tool process
+       runs, by renaming the directory aside to a .stim-delete-* sibling on
+       the same volume and deleting it; rung 6 stops the idle daemons first).
+       npm, Yarn and pnpm caches are found by path (npm_config_cache or ~/.npm,
        YARN_CACHE_FOLDER, PNPM_HOME/store, else the platform default), so no
        package manager runs on a dry run, and the clean commands run with
-       COREPACK_ENABLE_NETWORK=0. Android NDKs, Android system images no AVD
-       uses and ~/.cache/exact are only reported, with the command that
-       removes them, and never deleted. Only the stim-daemon and \`stim gc\`
-       run this rung. The daemon runs it at most hourly, while the disk is
-       still short. \`stim gc\` with no --pressure that measures critical
-       measures free disk again after the earlier rungs and runs it only if
-       the disk is still under the critical level; an explicit
-       \`stim gc --pressure critical\` always runs it
-   10. at critical only: node_modules and ios/Pods from idle linked worktrees
-       (dormant for idle.dormantDays first, then idle for 2 minutes), when a
-       safe dependency mark, refreshed by the rung when it runs, and measured
-       private size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
-       in each tier, only while the volume is still critical. High and the
-       main checkout are excluded. Freed bytes are the gain on that volume.
+       COREPACK_ENABLE_NETWORK=0. It also removes Android system images no AVD
+       uses once past the pressure-scaled staleness age (3 days at high, 1 day
+       at critical; 14 days in the normal sweep), through sdkmanager
+       --uninstall, while no emulator or SDK tool runs. At critical,
+       ~/.cache/exact, Bun's cache while its global store is used, a
+       .pnpm-store beside known projects, React Native's spm-artifacts and
+       Sentry's xcframeworks, which app builds link into, are only reported,
+       with the command that removes them, and never deleted. Only the
+       stim-daemon and \`stim gc\` run this rung. The daemon paces high and
+       critical on separate hourly clocks so a high run never blocks an
+       immediate critical escalation.
+   10. at high and critical: node_modules and ios/Pods from idle linked
+       worktrees (dormant for idle.dormantDays first; at high min(2 days,
+       idle.dormantDays), at critical 2 minutes), when a safe dependency mark,
+       refreshed by the rung when it runs, and measured private size above
+       disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
+       in each tier, only while the volume is still short for that level.
+       Then, last, the same trees of main checkouts (at high min(5 days,
+       idle.sourceDormantDays), at critical min(1 day,
+       idle.sourceDormantDays)), unless idle.sourceDormantDays is 0. Freed
+       bytes are the gain on that volume.
 
   A level raised only by memory runs only what frees memory: rung 0, the
   idle stage of rung 1, which shuts devices down, and the Gradle daemons and watchman of
@@ -2683,9 +2698,13 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
 
   Every action that was taken, planned or failed goes to $STIM_HOME/daemon/daemon.ndjson and to the workspace's
   metro.ndjson as a pressure_action record with its reason, bytes freed and
-  the command that brings back what it removed. A kept target is not logged each tick; the
+  the command that brings back what it removed; a build output deletion that freed nothing and a planned action that measured nothing go to daemon-recent.ndjson instead of daemon.ndjson. A kept target is not logged each tick; the
   daemon snapshot and \`stim gc --dry-run\` list it with its reason. daemon.mode report logs each
   action it would take and acts on nothing; daemon.mode off runs no rung.
+  Each pass also writes a pressure_pass record: per volume, the free bytes
+  the ladder measured first and last and freeDeltaBytes, the volume's net
+  change, which other writers move too, so it can be negative. bytes counts
+  clones in full and rebuilt outputs again on each pass.
   \`stim gc --dry-run\` shows what a run would do now, with
   sizes; \`stim gc\` runs the ladder at the measured level,
   \`stim gc --pressure high\` at high whatever the level,
@@ -2890,6 +2909,28 @@ THE OPTION SURFACE
   rules --help cannot: slots, the device selectors and Android variants.
   Worktree add and warm, including the warm lock line: stim guide lifecycle
   worktrees.
+
+EXPERIMENTAL ANDROID APKSIM
+  Apple Silicon macOS, Android CLI 1.1.17205650+ on PATH. Initialize
+  the APKSim pack first. Stim never accepts terms.
+
+    stim settings set android.runtime apksim --scope workspace
+    stim android
+    stim logs --source device
+    stim stop
+
+  API 37, arm64, default slot, one app. No Play Services or JNA (UniFFI).
+  Local even with android.remote or remote.build on auto.
+  Windowed mode crashes more. For headless 720x1600 at 280 dpi set
+  androidEmulatorApp=stim-desktop. Desktop, phones and shares support one
+  finger, Back, text, keys and rotation. No Home, Recents, Power, clipboard
+  or multitouch. Back at root exits. Stim retries pre-resume SIGSEGV
+  across launches (4x headless, 2x windowed). Removal, gc and package
+  ID changes wipe data. Stops keep it.
+
+  stim reload android uses Metro and may crash APKSim after ~40s.
+  After an exit, crash or idle stop: stim revive. Controls: stim guide
+  lifecycle tools. Attach: stim guide agent.
 
 DEVICE SLOTS
   --slot <name> on ios or android keeps any number of simulators, emulators
@@ -3540,12 +3581,19 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   targets. Run from the app directory. Stim uses the local viewer or the
   recorded hosted session. Phones and EAS Simulator are excluded.
 
-  Screenshot saves a JPEG (a temporary .jpg by default) and prints path,
+  APKSim uses its own control socket. Screenshot saves a PNG. Click
+  sends a tap or two with --double. Scroll reports delivery even at a
+  list boundary and accepts pixel deltas. Type commits Unicode to the
+  focused editor. Use device location android --set to set a position.
+  Permissions are always granted. No network toggle, push, clipboard,
+  second app, Home, Recents, Power or free multitouch.
+
+  Otherwise screenshot saves a JPEG (a temporary .jpg by default) and prints path,
   width, height and format. Measure x and y in those pixels from the top
   left. Capture again after resizing, rotating or switching windows.
 
-  Click sends a left click or tap. Right and middle buttons and scroll
-  require a desktop app. Both scroll deltas are pixels from -1000 to 1000.
+  Click sends a left click or tap. Right and middle buttons require a
+  desktop app. Scroll works on desktop and APKSim. Both scroll deltas are pixels from -1000 to 1000.
   Type sends up to 256 UTF-16 units, ASCII on simulators and emulators.
   Key takes a lowercase letter, digit, arrow (left/right/up/down), escape,
   tab, return or backspace. Separate command, shift, option and control with

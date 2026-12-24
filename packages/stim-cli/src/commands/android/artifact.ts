@@ -34,6 +34,7 @@ import {
 } from '../../engine/acquire-artifact.ts';
 import type { ReadyArtifact } from '../../engine/artifact-lifecycle.ts';
 import { CCACHE_NOT_RUN, CCACHE_UNAVAILABLE, ccacheActivityLine } from '../../engine/ccache.ts';
+import { ledgerCompilerCache } from '../../engine/build-ledger.ts';
 import type { EasBuildResult } from '../../engine/eas-build.ts';
 import { admitOrBuildOnEas } from '../../engine/eas-build-fallback.ts';
 import { formatDiagnostic } from '../../engine/errors-gradle.ts';
@@ -65,7 +66,7 @@ import {
   OffloadRefusal,
   requireLocalBuild,
 } from '../../build-placement.ts';
-import { workspaceDir } from '../../workspace/paths.ts';
+import { workspaceDir, workspaceOutputDir } from '../../workspace/paths.ts';
 import type { CcacheActivity, WaitedForBuild } from '../../engine/build-facts.ts';
 import type { AndroidBuildPlan } from './plan.ts';
 import { displayPath, PLATFORM } from './support.ts';
@@ -307,7 +308,7 @@ export async function acquireAndroidArtifact(
         local: recipe.cache(),
         loadProvider: loadTieredProvider,
         target: { projectRoot: root, platform: PLATFORM, key: cacheKey },
-        destinationDir: providerDownloadPath(workspaceDir(root)),
+        destinationDir: providerDownloadPath(workspaceOutputDir(root)),
         ensureDestination: (dir) => prepareProviderDownloadDir(dir, root),
         skipRead: !useBuildCache,
         warn: cacheWarn,
@@ -810,6 +811,7 @@ export async function acquireAndroidArtifact(
       buildMs: timings.totalMs,
     });
     ccacheActivity = outcome.ccache;
+    record.compilerCache = ledgerCompilerCache(ccacheActivity);
     phase(
       'build',
       `${outcome.cacheHit ? 'reused from' : 'built on'} ${outcome.machine} in ${formatDuration(timings.totalMs)}: offer ${formatDuration(timings.offerMs)}, ` +
@@ -860,7 +862,7 @@ export async function acquireAndroidArtifact(
       const late = useBuildCache
         ? await recipe
             .cache()
-            .resolve({ ...cacheTarget(storeKey), destinationDir: providerDownloadPath(workspaceDir(root)) })
+            .resolve({ ...cacheTarget(storeKey), destinationDir: providerDownloadPath(workspaceOutputDir(root)) })
         : null;
       if (late) {
         const prepared = await installableCachedApk(storeKey, late);
@@ -924,6 +926,8 @@ export async function acquireAndroidArtifact(
     phase('build', `compiling ${variant || 'debug'} with ${recipe.compiler ?? 'Gradle'}`);
     const built = await recipe.compile();
     ccacheActivity = built.ccache ?? CCACHE_UNAVAILABLE;
+    record.compilerCache = ledgerCompilerCache(ccacheActivity);
+    record.gradleTasks = built.gradleTasks;
     phase('cache', `compilation cache ${ccacheActivityLine(ccacheActivity)}`);
     if (!built.ok) {
       const diagnostics = built.diagnostics;

@@ -1,3 +1,4 @@
+import { sep } from 'node:path';
 import { existsSync } from 'node:fs';
 import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os';
 import { configDir, metroCacheRoot, buildCacheRoot, type StimContext } from '@stim-cli/core';
@@ -12,6 +13,8 @@ import {
   type MaintenancePressure,
   type DiskMeasure,
   type MaintenanceSize,
+  ifStorage,
+  storageRoot,
 } from '@stim-cli/core/state';
 import { readVolumeSpace, readVolumeSpaceAsync, type VolumeSpace } from './budget.ts';
 import { memoryPressure } from '../../daemon/pressure.ts';
@@ -26,7 +29,10 @@ import { cacheUser } from '../../cache/cache-claim.ts';
 import { inMacosHomePrivacyFolder } from '../../workspace/git-summary.ts';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 
-/** The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root and every registered project. */
+/**
+ * The paths whose volumes disk pressure reads: the config dir, build worker root, Metro cache root, every registered
+ * project, and the storage directory while it can be used.
+ */
 export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string[] {
   const home = process.platform === 'darwin' ? homedir() : null;
   const canonicalHome = home ? canonicalPath(home) : null;
@@ -36,7 +42,8 @@ export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string
       ? home
       : path,
   );
-  return [...new Set([configDir(), buildWorkerRoot(config), metroCacheRoot(), ...projects])];
+  const stored = [() => buildWorkerRoot(config), storageRoot, metroCacheRoot].map((read) => ifStorage(() => read()));
+  return [...new Set([configDir(), ...stored.filter((path) => path !== null), ...projects])];
 }
 
 export function measureDisk(): MaintenancePressure['disk'] {
@@ -169,36 +176,40 @@ export async function measureSizes(
     dir: string;
     category: MaintenanceSize['category'];
     blocked?: string;
-  }[] = [
+  }[] = [];
+  for (const { name, read, category } of [
     {
       name: 'shared build cache',
-      dir: buildCacheRoot(),
+      read: buildCacheRoot,
       category: 'build-cache',
     },
     {
       name: 'Metro transform caches',
-      dir: metroCacheRoot(),
+      read: metroCacheRoot,
       category: 'metro-cache',
     },
-    { name: 'ccache', dir: sharedCcache(), category: 'ccache' },
+    { name: 'ccache', read: sharedCcache, category: 'ccache' },
     {
       name: 'Swift compilation cache',
-      dir: sharedCompilationCache(),
+      read: sharedCompilationCache,
       category: 'compilation-cache',
     },
-  ];
+  ] as const) {
+    const dir = ifStorage(read);
+    if (dir !== null) known.push({ name, dir, category });
+  }
   for (const leftover of leftoverNoindexCaches())
     known.push({
       name: known.find((entry) => entry.category === leftover.category)?.name ?? leftover.dir,
       ...leftover,
     });
   const caches = discovered ?? (await discoverCachesAsync());
+  const own = [configDir(), ifStorage(storageRoot)].flatMap((dir) => (dir === null ? [] : [canonicalPath(dir) + sep]));
   for (const cache of caches) {
-    if (cache.source !== 'registered' && !canonicalPath(cache.dir).startsWith(`${canonicalPath(configDir())}/`))
-      continue;
+    if (cache.source !== 'registered' && !own.some((dir) => canonicalPath(cache.dir).startsWith(dir))) continue;
     if (cache.prune === 'report-only') continue;
     const dir = canonicalPath(cache.dir);
-    if (known.some((item) => dir === canonicalPath(item.dir) || dir.startsWith(`${canonicalPath(item.dir)}/`)))
+    if (known.some((item) => dir === canonicalPath(item.dir) || dir.startsWith(canonicalPath(item.dir) + sep)))
       continue;
     const category = cache.name.startsWith('Metro transform cache')
       ? 'metro-cache'

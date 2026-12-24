@@ -4,11 +4,13 @@ import {
   type DaemonPressure,
   type MaintenanceAction,
   type PressureLevel,
+  storageStatus,
 } from '@stim-cli/core/state';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../../workspace/config.ts';
 import { measureDisk, measureMemory } from '../../daemon/measure.ts';
 import { classifyPressure, diskThresholds } from '../../daemon/pressure.ts';
+import type { FreeDiskChange } from '../../daemon/free-disk.ts';
 import { previewIdleStage, runDormantReduction, runForcedLadder } from '../../daemon/passes.ts';
 import { discoveredKeepReason, dormantAfterMs } from '../../daemon/stages.ts';
 import { PRESSURE_IDLE_MS } from '../../daemon/idle.ts';
@@ -69,6 +71,8 @@ export interface LevelRun {
   cachePaths: string[];
   /** @internal Carries no compatibility: the folders and files of every cache the run discovered, did not measure, and sweeps by entry. */
   sweptCachePaths: string[];
+  /** On an acting `stim gc` pass, each volume's free disk before and after it. */
+  freeDisk?: FreeDiskChange[];
 }
 
 /** Measures disk and memory once and classifies them as the daemon would. */
@@ -235,7 +239,7 @@ export async function runMaintenanceAtLevel({
   const caches = await discoverCachesAsync();
   const sizes = [
     ...(await measureSizes(now, measureFailed, operation, caches)),
-    ...(await measureCargoTargets(now, operation)),
+    ...(await measureCargoTargets(now, operation, [], { pressure: level })),
     ...(deviceSweepIsScoped(env) ? [] : await measureOwnedDevices(now, measureFailed)),
   ];
   const plan = await plannedMaintenance(sizes, settings, {
@@ -345,6 +349,9 @@ export async function runMaintenanceAtLevel({
       );
     discovered.push({ ...checkout, actions: mine, ...(kept ? { kept } : {}) });
   }
+  const storage = storageStatus();
+  if (storage?.problem)
+    blocked.push(`Skipped the storage directory, so nothing in it was counted or deleted: ${storage.problem}`);
   const measuredCaches = caches.filter((cache) => sizes.some((size) => size.dir === cache.dir));
   const sweptCaches = caches.filter((cache) => cache.prune === 'entries' && !measuredCaches.includes(cache));
   const usage = sizes

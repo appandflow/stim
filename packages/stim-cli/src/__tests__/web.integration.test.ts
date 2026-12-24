@@ -252,6 +252,7 @@ test('gc names a ledgered browser profile whose directory is gone, never one on 
     ios: new Set<string>(),
     android: new Set<string>(),
     web: new Set([gone, kept, unmounted]),
+    apksim: new Set<string>(),
     systemImages: new Set<string>(),
   };
   const present = new Set(['/stim/workspaces', kept]);
@@ -269,6 +270,7 @@ test.skipIf(process.platform === 'win32')(
       ios: new Set<string>(),
       android: new Set<string>(),
       web: new Set([profile]),
+      apksim: new Set<string>(),
       systemImages: new Set<string>(),
     };
     expect(staleBrowserProfiles(ledger)).toEqual([]);

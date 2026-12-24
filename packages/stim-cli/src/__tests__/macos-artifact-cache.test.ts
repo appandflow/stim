@@ -6,6 +6,7 @@ import * as providers from '@stim-cli/cache';
 import { swiftpmArtifactCache } from '../macos/artifact-cache.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { resolveMacosConfiguration } from '../integrations/macos-project.ts';
+import { workspaceOutputDir } from '../workspace/paths.ts';
 import { swiftpmMacosProject } from '../integrations/swiftpm-macos.ts';
 import { makeExecutor } from './_factories.ts';
 import { testContext } from './_context.ts';
@@ -346,6 +347,7 @@ test('Release macOS builds use an isolated cache key, skip debug-only peer cache
   const project = swiftpmMacosProject(root);
   const macos = { ...settings.macos, product: build.product, infoPlist: build.infoPlist };
   const debugRecipe = await project.prepare(testContext(), { macos }, { configuration: 'debug' });
+  expect(debugRecipe.outputPath?.()).toBe(workspaceOutputDir(root));
   const releaseRecipe = await project.prepare(testContext(), { macos }, { configuration: 'release' });
   assert(debugRecipe.cache && releaseRecipe.cache);
   assert(!('unsupported' in debugRecipe.offload) && !('unsupported' in releaseRecipe.offload));

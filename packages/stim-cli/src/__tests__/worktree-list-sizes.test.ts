@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { diskUsageCacheFile } from '@stim-cli/core/state';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -45,6 +45,8 @@ beforeEach(() => {
     if (index) git(['worktree', 'add', '-q', '-b', `branch-${index}`, root]);
     mkdirSync(join(root, 'node_modules'));
     writeFileSync(join(root, 'node_modules', '.modules.yaml'), 'initial\n');
+    mkdirSync(join(root, '.build'));
+    for (const dir of [root, join(root, '.build')]) utimesSync(dir, new Date(start), new Date(start));
   }
   vi.mocked(measureTree).mockReset();
   vi.mocked(measureTree).mockResolvedValue({ bytes: 100, privateBytes: 50 });
@@ -66,11 +68,29 @@ it.each([
   { rule: 'sibling reinstall invalidates after six hours', hours: 7, change: 'sibling', dependency: true, rest: true },
   { rule: 'unchanged clone group stays cached', hours: 7, change: false, dependency: false, rest: true },
   { rule: 'one day backstop', hours: 25, change: false, dependency: true, rest: true },
+  {
+    rule: 'a build output emptied or rebuilt invalidates the rest',
+    hours: 0.5,
+    change: '.build',
+    dependency: false,
+    rest: true,
+  },
+  {
+    rule: 'an entry created at the worktree root invalidates the rest',
+    hours: 0.5,
+    change: 'root',
+    dependency: false,
+    rest: true,
+  },
 ])('$rule', async ({ hours, change, dependency, rest }) => {
   await listing();
   vi.mocked(measureTree).mockClear();
   vi.setSystemTime(start + hours * 60 * 60_000);
-  if (change) reinstall(change === 'own' ? roots[1] : roots[2]);
+  if (change === 'own' || change === 'sibling') reinstall(change === 'own' ? roots[1] : roots[2]);
+  if (change === '.build' || change === 'root') {
+    const written = new Date(start + 60_000);
+    utimesSync(change === 'root' ? roots[1] : join(roots[1], '.build'), written, written);
+  }
   await listing();
   const calls = vi.mocked(measureTree).mock.calls;
   expect(calls.some(([path]) => path === join(roots[1], 'node_modules'))).toBe(dependency);
@@ -137,4 +157,49 @@ it('does not start measuring a dependency tree past six hours while its clone gr
   process.exitCode = 0;
   expect(vi.mocked(startWorktreeSizes)).not.toHaveBeenCalled();
   expect(JSON.parse(output[0] ?? '').repositories[0].worktrees[0].measuring).toBeUndefined();
+});
+
+const run = async (options: { json?: true; refresh?: true }) => {
+  vi.spyOn(process, 'cwd').mockReturnValue(roots[0]);
+  const output: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((value) => void output.push(String(value)));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await listOp.run?.({ options, args: [], parent: {}, version: 'test' });
+  vi.restoreAllMocks();
+  process.exitCode = 0;
+  return output;
+};
+
+it('counts the sizes past their freshness and names the oldest age while totalling them as before', async () => {
+  await listing();
+  vi.setSystemTime(start + 5 * 60 * 60_000);
+  vi.mocked(measureTree).mockImplementation(async (path) =>
+    path.startsWith(roots[1]) ? null : { bytes: 100, privateBytes: 50 },
+  );
+  await measureWorktreeSizes([roots[0]]);
+  vi.setSystemTime(start + (5 * 60 + 12) * 60_000);
+  const payload = JSON.parse((await run({ json: true }))[0] ?? '');
+  const rows = payload.repositories[0].worktrees;
+  expect(rows.find((entry: { path: string }) => entry.path === roots[1]).stale).toBe(true);
+  expect(rows.find((entry: { path: string }) => entry.path === roots[2]).stale).toBeUndefined();
+  expect(payload.total).toMatchObject({
+    realBytes: 200,
+    stale: 1,
+    oldestStaleMeasuredAt: new Date(start).toISOString(),
+  });
+  const plain = await run({});
+  expect(plain.find((line) => line.startsWith(`${roots[1]} `))).toContain('measured 5h12m ago');
+  expect(plain.at(-1)).toContain('; 1 size out of date, oldest measured 5h12m ago;');
+  expect(plain.at(-1)).toMatch(/; run with --refresh to measure them now$/);
+});
+
+it('--refresh measures the out-of-date sizes before printing them', async () => {
+  await listing();
+  vi.setSystemTime(start + 2 * 60 * 60_000);
+  vi.mocked(measureTree).mockResolvedValue({ bytes: 1000, privateBytes: 500 });
+  vi.mocked(startWorktreeSizes).mockClear();
+  const payload = JSON.parse((await run({ json: true, refresh: true }))[0] ?? '');
+  expect(payload.repositories[0].worktrees.map((entry: { realBytes: number }) => entry.realBytes)).toEqual([550, 550]);
+  expect(payload.total).toMatchObject({ realBytes: 1100, stale: 0, oldestStaleMeasuredAt: null });
+  expect(vi.mocked(startWorktreeSizes)).not.toHaveBeenCalled();
 });

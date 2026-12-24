@@ -39,6 +39,17 @@
 [*] declare function inspectDeviceHostMachines({ fix, forget, version, tickets, operation, confirmKey }: { @@1p version?: string;
 [*] declare function inspectDeviceHostMachines({ fix, forget, version, tickets, operation, confirmKey }: { @branch1 @@0p }, io?: TailnetMachineIo, entries?: string[] | null): Promise<Inspection>;
 [*] declare function maintenanceStatus(env?: NodeJS.ProcessEnv): MaintenanceStatus;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): {
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 count: number;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 deleteBytes: number;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 deleteCount: number;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 kept: {
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 olderThanDays: number;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 roots: string[];
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@1 }[];
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@2 count: number;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @@2 reason: string;
+[*] declare function tempFolderSection(report: TempFolderReport | null | undefined): { @branch1 @@0 } | null;
 [*] declare function tempLeftoverSection(report: TempLeftoverReport | null | undefined): {
 [*] declare function tempLeftoverSection(report: TempLeftoverReport | null | undefined): { @@1 groups: TempLeftoverGroup[];
 [*] declare function tempLeftoverSection(report: TempLeftoverReport | null | undefined): { @@1 root: string;
@@ -428,6 +439,12 @@
 [*] interface Finding { @@1 fix: string | null;
 [*] interface Finding { @@1 level: "cost" | "note";
 [*] interface Finding { @@1 title: string;
+[*] interface FreeDiskChange {
+[*] interface FreeDiskChange { @@1 device?: number;
+[*] interface FreeDiskChange { @@1 freeAfterBytes: number;
+[*] interface FreeDiskChange { @@1 freeBeforeBytes: number;
+[*] interface FreeDiskChange { @@1 freeDeltaBytes: number;
+[*] interface FreeDiskChange { @@1 volume: string;
 [*] interface GcCandidateCoverage {
 [*] interface GcCandidateCoverage { @@1 count?: number;
 [*] interface GcCandidateCoverage { @@1 knownBytes?: number;
@@ -490,6 +507,7 @@
 [*] interface GcJsonSections { @@1 staleLedgerEntries: {
 [*] interface GcJsonSections { @@1 staleStatusCaches: {
 [*] interface GcJsonSections { @@1 swiftpmCache: SwiftpmCacheUsage | null;
+[*] interface GcJsonSections { @@1 tempFolders: ReturnType<typeof tempFolderSection>;
 [*] interface GcJsonSections { @@1 tempLeftovers: ReturnType<typeof tempLeftoverSection>;
 [*] interface GcJsonSections { @@1 trash: TrashReport | null;
 [*] interface GcJsonSections { @@1 unlistedWorktreeDirectories: {
@@ -603,6 +621,7 @@
 [*] interface GcRunPayload { @@1 blocked: string[];
 [*] interface GcRunPayload { @@1 discovered: LevelRun["discovered"];
 [*] interface GcRunPayload { @@1 failures: number | null;
+[*] interface GcRunPayload { @@1 freeDisk?: FreeDiskChange[];
 [*] interface GcRunPayload { @@1 inventory?: GcInventory | null;
 [*] interface GcRunPayload { @@1 joined?: GcPassReply["joined"];
 [*] interface GcRunPayload { @@1 level: PressureLevel;
@@ -841,6 +860,7 @@
 [*] interface LevelRun { @@1 actions: LevelRunAction[];
 [*] interface LevelRun { @@1 blocked: string[];
 [*] interface LevelRun { @@1 discovered: (DiscoveredCheckout & {
+[*] interface LevelRun { @@1 freeDisk?: FreeDiskChange[];
 [*] interface LevelRun { @@1 level: PressureLevel;
 [*] interface LevelRun { @@1 outside: {
 [*] interface LevelRun { @@1 pressure: DaemonPressure;
@@ -1027,6 +1047,7 @@
 [*] interface MaintenancePressure { @@2 freeMb: number;
 [*] interface MaintenancePressure { @@2 level: "normal" | "warning" | "critical" | null;
 [*] interface MaintenancePressure { @@2 pressured: boolean;
+[*] interface MaintenancePressure { @@2 totalMb?: number;
 [*] interface MaintenancePressure { @@2 volume: string;
 [*] interface MaintenanceRecord extends NdjsonRecord {
 [*] interface MaintenanceRecord extends NdjsonRecord { @@1 event: "maintenance_pass" | "maintenance_action" | "maintenance_skip" | "maintenance_failure" | "maintenance_check";
@@ -1426,6 +1447,7 @@
 [*] interface StimReloadOptions { @@1 platform?: ReloadPlatform;
 [*] interface StimReloadOptions { @@1 signal?: AbortSignal;
 [*] interface StimSettingWriteOptions extends StimReadOptions {
+[*] interface StimSettingWriteOptions extends StimReadOptions { @@1 @internal source?: string;
 [*] interface StimSettingWriteOptions extends StimReadOptions { @@1 beforeWrite?: (workspace: string | null) => void;
 [*] interface StimSettingWriteOptions extends StimReadOptions { @@1 scope?: SettingScope;
 [*] interface StimStartOptions {
@@ -1504,6 +1526,19 @@
 [*] interface TailnetMachineIo { @@1 rawStatus?: () => unknown;
 [*] interface TailnetMachineIo { @@1 startup?: (endpoint: Endpoint) => Promise<PeerStartup | null>;
 [*] interface TailnetMachineIo { @@1 status: () => unknown;
+[*] interface TempFolder {
+[*] interface TempFolder { @@1 bytes: number;
+[*] interface TempFolder { @@1 kept: string | null;
+[*] interface TempFolder { @@1 path: string;
+[*] interface TempFolder { @@1 reason: string | null;
+[*] interface TempFolder { @@1 root: string;
+[*] interface TempFolder { @@1 stamp: string;
+[*] interface TempFolder { @@1 willDelete: boolean;
+[*] interface TempFolderReport {
+[*] interface TempFolderReport { @@1 entries: TempFolder[];
+[*] interface TempFolderReport { @@1 olderThanDays: number;
+[*] interface TempFolderReport { @@1 privateBytes: Record<string, number | null>;
+[*] interface TempFolderReport { @@1 roots: string[];
 [*] interface TempLeftover {
 [*] interface TempLeftover { @@1 bytes: number;
 [*] interface TempLeftover { @@1 kept: string | null;
@@ -1724,10 +1759,16 @@
 [*] type GcItem = { @branch3 @@1 kind: "watchman";
 [*] type GcItem = { @branch4 @@0 } | {
 [*] type GcItem = { @branch4 @@1 kind: "gradle-daemons";
+[*] type GcItem = { @branch5 @@0 } | {
+[*] type GcItem = { @branch5 @@1 id: string;
+[*] type GcItem = { @branch5 @@1 kind: "runtime";
+[*] type GcItem = { @branch6 @@0 } | {
+[*] type GcItem = { @branch6 @@1 kind: "system-image";
+[*] type GcItem = { @branch6 @@1 package: string;
 [*] type GcPayload = GcRunPayload | GcRefusal;
 [*] type GcReadOptions = Pick<GcOptions, "pressure" | "measureBuildState">;
 [*] type GcReportPart = "plan" | "sections" | "inventory";
-[*] type GcResultKind = "archive" | "device" | "parkedDevice" | "parkedHostedDevice" | "idleDevice" | "deviceRecord" | "workspaceOutputs" | "worktreeDependencies" | "recording" | "workspaceDirectory" | "project" | "buildLock" | "buildSlot" | "deviceLease" | "easSession" | "worktree" | "cache" | "statusCache" | "tempLeftover" | "trash" | "watchmanRoot" | "watchman" | "gradleDaemon" | "gradleVersion" | "kotlinDaemon" | "devServer" | "workspaceLogs" | "ledgerEntry" | "easLedgerEntry" | "homeEntry" | "runtime" | "toolCache";
+[*] type GcResultKind = "archive" | "device" | "parkedDevice" | "parkedHostedDevice" | "idleDevice" | "deviceRecord" | "workspaceOutputs" | "worktreeDependencies" | "recording" | "workspaceDirectory" | "project" | "buildLock" | "buildSlot" | "deviceLease" | "easSession" | "worktree" | "cache" | "statusCache" | "tempLeftover" | "tempFolder" | "trash" | "watchmanRoot" | "watchman" | "gradleDaemon" | "gradleVersion" | "kotlinDaemon" | "devServer" | "workspaceLogs" | "ledgerEntry" | "easLedgerEntry" | "homeEntry" | "runtime" | "toolCache";
 [*] type GcResultStatus = "done" | "kept" | "failed" | "pending";
 [*] type GeneratedTickets = Map<string, {
 [*] type GeneratedTickets = Map<string, { @@1 expiresAt: string;
@@ -1817,7 +1858,7 @@
 [*] type MacosBuildOptions = Omit<Extract<PlatformBuildOptions, {
 [*] type MacosBuildOptions = Omit<Extract<PlatformBuildOptions, { @@1 platform: "macos";
 [*] type MacosBuildOptions = Omit<Extract<PlatformBuildOptions, { @branch1 @@0 }>, "platform">;
-[*] type MaintenanceActionKind = "would-clear-outputs" | "would-trim-cache" | "would-empty-cache" | "would-shutdown-device" | "would-stop-workspace" | "would-remove-worktree" | "would-remove-orphan" | "would-unregister-cache" | "would-delete-parked-device" | "would-delete-devices" | "would-clear-build-dirs" | "would-delete-dependencies" | "would-stop-gradle-daemons" | "would-stop-watchman" | "would-delete-gradle-version" | "would-delete-temp-leftovers" | "would-delete-trash" | "would-delete-status-caches" | "would-delete-process-locks" | "would-delete-device-lease" | "would-delete-expired-archives" | "would-dormant-stage" | "would-prune-project" | "would-delete-orphaned-devices" | "would-forget-stale-records" | "would-trim-workspace-logs" | "would-delete-recordings" | "would-delete-hosted-devices" | "would-delete-eas-sessions" | "would-delete-archives" | "would-delete-runtime" | "would-delete-unavailable-sim";
+[*] type MaintenanceActionKind = "would-clear-outputs" | "would-trim-cache" | "would-empty-cache" | "would-shutdown-device" | "would-stop-workspace" | "would-remove-worktree" | "would-remove-orphan" | "would-unregister-cache" | "would-delete-parked-device" | "would-delete-devices" | "would-clear-build-dirs" | "would-delete-dependencies" | "would-stop-gradle-daemons" | "would-stop-watchman" | "would-delete-gradle-version" | "would-delete-temp-leftovers" | "would-delete-temp-folders" | "would-delete-derived-data" | "would-delete-test-clones" | "would-delete-trash" | "would-delete-status-caches" | "would-delete-process-locks" | "would-delete-device-lease" | "would-delete-expired-archives" | "would-dormant-stage" | "would-prune-project" | "would-delete-orphaned-devices" | "would-forget-stale-records" | "would-trim-workspace-logs" | "would-delete-recordings" | "would-delete-hosted-devices" | "would-delete-eas-sessions" | "would-delete-archives" | "would-delete-runtime" | "would-delete-system-image" | "would-delete-unavailable-sim";
 [*] type MaintenanceCheck = "pressure" | "size" | "worktree" | "sweep" | "idle";
 [*] type MaintenanceMode = "off" | "report" | "on";
 [*] type MemoryCacheKind = typeof WATCHMAN_KIND | typeof GRADLE_DAEMONS_KIND;

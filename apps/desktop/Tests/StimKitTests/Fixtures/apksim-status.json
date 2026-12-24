@@ -1,0 +1,133 @@
+{
+  "environments": [
+    {
+      "path": "/proj/apksim",
+      "workspaceId": "5c40a38dbc9fc6cd",
+      "live": true,
+      "memoryMb": 0,
+      "memorySource": "estimate",
+      "warnings": [],
+      "issues": [],
+      "ios": null,
+      "android": null,
+      "metro": null,
+      "supervisor": null,
+      "agentDevice": {
+        "stateDir": "/tmp/stim-home/workspaces/apksim--5c40a38dbc9fc6cd/agent-device.noindex",
+        "installed": false
+      },
+      "argent": {
+        "installed": false
+      },
+      "logs": null,
+      "worktree": null,
+      "remoteDevices": [],
+      "checkout": null,
+      "apksim": {
+        "selected": true,
+        "enginePid": 12345,
+        "serial": "apksim:stim-012345abcdef",
+        "appId": "dev.fixture",
+        "state": "running"
+      },
+      "build": null,
+      "phase": "live",
+      "phaseSince": null,
+      "platforms": [],
+      "devServer": false,
+      "agentDriver": {
+        "setting": "auto",
+        "resolved": "agent-device"
+      },
+      "recording": {
+        "enabled": true
+      },
+      "stage": {
+        "kind": "running",
+        "since": null,
+        "platform": null,
+        "closedApps": []
+      }
+    }
+  ],
+  "archived": [],
+  "archivedUsage": {
+    "count": 0,
+    "bytes": 0,
+    "byKind": {
+      "logs": 0,
+      "recordings": 0,
+      "agentActions": 0,
+      "record": 0
+    }
+  },
+  "capacity": {
+    "liveCount": 1,
+    "committedMb": 0,
+    "totalMemoryMb": 49152,
+    "overCapacity": false,
+    "builds": {
+      "max": 2,
+      "inUse": 0,
+      "holders": []
+    },
+    "devices": {
+      "max": 29,
+      "inUse": 1,
+      "holders": [
+        {
+          "platform": "android",
+          "label": "apksim",
+          "workspace": "/proj/apksim",
+          "slot": "default"
+        }
+      ]
+    },
+    "load": {
+      "cpus": 14,
+      "loadPerCore": 8.5,
+      "busyAt": 2,
+      "limit": null,
+      "state": "busy"
+    }
+  },
+  "deviceLeases": [],
+  "unprovisionedWorktrees": [],
+  "simctlAvailable": true,
+  "machine": null,
+  "maintenance": {
+    "mode": "off",
+    "lastChecks": {
+      "pressure": null,
+      "size": null,
+      "worktree": null,
+      "sweep": null
+    },
+    "pressure": null,
+    "sizes": [],
+    "lastPass": null,
+    "running": null,
+    "queued": 0,
+    "recent": [],
+    "plan": [],
+    "pendingDelete": {
+      "count": 0,
+      "bytes": 0
+    }
+  },
+  "appleServices": {
+    "helper": "Stim Host missing",
+    "heartbeat": {
+      "at": 1797997065000,
+      "ok": true
+    },
+    "warnings": [],
+    "restarts": []
+  },
+  "daemon": {
+    "mode": "off",
+    "running": null,
+    "lastTickAt": null,
+    "intervalMs": null
+  }
+}

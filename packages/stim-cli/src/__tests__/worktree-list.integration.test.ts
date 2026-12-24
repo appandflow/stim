@@ -75,6 +75,8 @@ beforeEach(() => {
     const path = join(roots[index], 'node_modules');
     mkdirSync(path);
   }
+  const measured = new Date(Date.now() - 60_000);
+  for (const root of roots) utimesSync(root, measured, measured);
   const gitDir = readFileSync(join(roots[1], '.git'), 'utf8').trim().slice(8);
   const old = new Date(Date.now() - 31 * 86_400_000);
   for (const name of ['index', 'HEAD', 'logs/HEAD']) utimesSync(join(gitDir, name), old, old);
@@ -139,6 +141,7 @@ test('JSON is one payload and splits kept totals by gc reason', async () => {
       'old',
       'large',
       'measuring',
+      'stale',
     ].toSorted(),
   );
   await measureWorktreeSizes([repository]);

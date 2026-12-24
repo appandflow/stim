@@ -646,6 +646,7 @@ async function runResolvedTest(
     const remote = await runRemoteTest(
       context,
       selected,
+      workspaceRoot,
       { argv, dir, script, manager, extra, ...(kind ? { kind } : {}) },
       (text) => note(context, text),
       placement.note,

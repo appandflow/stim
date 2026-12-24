@@ -28,6 +28,89 @@ With Stim Desktop installed, devices open in its viewer. To use the platform's
 own window instead, set `iosSimulatorApp` to `xcode` or `androidEmulatorApp` to
 `emulator`.
 
+## Experimental Android APKSim
+
+On Apple Silicon macOS, put
+Google's Android CLI 1.1.17205650 or later on PATH. Initialize the APKSim pack yourself
+and review any terms before running Stim. Stim uses the regular local arm64
+APK build and cache. Set the existing machine preference
+`androidEmulatorApp` to `emulator` for a standalone window. With
+`stim-desktop`, APKSim runs headless at 720 × 1600 and 280 dpi. This keeps
+the same layout in density-independent pixels as the default window.
+Watch the app in [Desktop](./desktop.md), on a [paired phone](./phone-app.md)
+or with [a share link](./share.md). With control, you can tap, drag, type,
+press Back and rotate the display. APKSim has no replay recording.
+
+<StimTabs
+code={`stim settings set android.runtime apksim --scope workspace
+stim android
+stim device screenshot screen.png --platform android
+stim device location android --set 45.5,-73.6
+stim reload android
+stim logs --source device
+stim stop
+stim settings unset android.runtime --scope workspace`}
+/>
+
+Each workspace has one instance in the default slot. It counts against
+`concurrency.maxDevices`. Stop keeps app data. Removing the workspace
+reclaims the sandbox. Running `stim android` again replaces the app. Stim
+captures stdout, stderr and the exit code.
+
+agent-device 0.22.11 or later attaches to the instance Stim launched. With an
+older version, use `stim logs` and `stim device`.
+
+```sh
+stim agent-device open com.example.app --platform android
+stim agent-device snapshot --platform android
+stim agent-device close --platform android
+```
+
+Replace `com.example.app` with the Android application ID. Close leaves the app
+running. Use `stim android` for installation and development links,
+`stim reload android` for updates and `stim revive` after a stop. Repeat
+the open command if the session needs to attach again.
+
+The preview engine crashes more often on startup with a window than
+headless. Use `stim settings set androidEmulatorApp stim-desktop` for
+headless launches. Until launch verification finishes, Stim retries SIGSEGV
+before an activity resumes, including a second launch by the development
+client. The total limit is four retries headless or two with a window. Each retry
+preserves app data and starts 500 ms after the engine exits. Stim logs each
+retry. If every retry crashes, run the same command again before
+switching to the emulator.
+
+Idle cleanup stops the instance and keeps its app data. Run `stim revive`
+to resume the installed app. Changing the package ID clears the previous
+app data. `stim reload android` asks Metro to reload JavaScript. Verify the
+result with a screenshot.
+
+Recent input in the focused APKSim window counts as activity. A live APKSim
+viewer or controller also keeps the workspace awake.
+The preview engine crashed on 4 of about 95 reloads, all more than about
+40 seconds after launch or the previous reload. At 75 seconds, 2 of 9
+reloads crashed. The logs showed SIGPIPE, then a JNI environment error
+and SIGABRT. Stim checks the engine for one second after the request.
+If it exits, run `stim revive` to restart the app.
+
+Use `stim device screenshot` for a PNG, then `click` and `scroll` at its
+pixel coordinates. Focus an editor before `type`. Use `key` for keys such as
+`backspace`. APKSim accepts location updates and grants every permission.
+It has no permission changes, push, network toggle, clipboard, second app,
+Home, Recents, Power or free multitouch. With no home screen to return to,
+Back at the root screen closes the app. Run `stim revive` to open it again.
+
+This preview supports API 37 and one process per app. It lacks Google Play
+Services and physical device support. Apps that use JNA, including those with
+UniFFI Kotlin bindings, cannot run on APKSim. Switch this workspace to the
+emulator with `stim settings set android.runtime emulator --scope workspace`.
+
+APKSim builds and runs locally.
+With `android.remote` or `remote.build` set to `auto`, Stim uses this Mac.
+Stim refuses explicit remote targets, including named machines.
+The undocumented control protocol can change with
+Android CLI updates. Choose `emulator` (the default) for ordinary AVD support.
+
 ## Several devices in one workspace
 
 A slot is a named device in the same workspace. Slots share one Metro server

@@ -14,6 +14,7 @@ import { capDiagnostics, type Diagnostic, extractGradleDiagnostics } from './err
 import { CCACHE_UNAVAILABLE, type CcacheSetup, readCcacheActivity } from './ccache.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat } from './xcode.ts';
 import type { CcacheActivity } from './build-facts.ts';
+import type { BuildLedgerGradleTasks } from '@stim-cli/core/state';
 import type { AndroidCasSetup } from './android-cas.ts';
 import { ambientContext } from '@stim-cli/core';
 import { withReleaseMetroCache } from './release-metro.ts';
@@ -379,6 +380,7 @@ export type BuildAndroidResult = {
   lastLines: string[];
   durationMs: number;
   ccache?: CcacheActivity;
+  gradleTasks?: BuildLedgerGradleTasks;
 } & (
   | { ok: true; apkPath: string; apkNote: string | null; androidPackage?: string }
   | {
@@ -397,6 +399,24 @@ function shimScript(name: string): string {
     .find((path) => existsSync(path));
   if (!script) throw new Error(`Stim installation is missing shim/${name}.`);
   return script;
+}
+
+// Gradle's TaskExecutionStatisticsReporter prints this at LIFECYCLE level, omits zero categories and writes `task` for one.
+const GRADLE_TASK_SUMMARY =
+  /^(\d+) actionable tasks?: (\d+ (?:executed|from cache|up-to-date)(?:, \d+ (?:executed|from cache|up-to-date))*)$/;
+
+export function parseGradleTaskSummary(line: string): BuildLedgerGradleTasks | null {
+  const match = GRADLE_TASK_SUMMARY.exec(line.trim());
+  if (!match?.[1] || !match[2]) return null;
+  const counts = new Map<string, number>();
+  for (const [, n, outcome] of match[2].matchAll(/(\d+) (executed|from cache|up-to-date)/g))
+    counts.set(String(outcome), Number(n));
+  return {
+    total: Number(match[1]),
+    executed: counts.get('executed') ?? 0,
+    fromCache: counts.get('from cache') ?? 0,
+    upToDate: counts.get('up-to-date') ?? 0,
+  };
 }
 
 export function gradleArgs(
@@ -535,9 +555,11 @@ async function buildGradleWithEnv(
   const startedAt = now();
   const tail: string[] = [];
   const window: string[] = [];
+  let gradleTasks: BuildLedgerGradleTasks | null = null;
   const push = (line: unknown) => {
     const msg = stripAnsi(String(line)).trimEnd();
     if (!msg.trim()) return;
+    gradleTasks = parseGradleTaskSummary(msg) ?? gradleTasks;
     tail.push(msg);
     if (tail.length > LAST_LINES) tail.shift();
     window.push(msg);
@@ -594,13 +616,16 @@ async function buildGradleWithEnv(
   errReader.flush();
   const durationMs = now() - startedAt;
   const transcript = window.join('\n');
-  const ccacheActivity = ccache ? readCcacheActivity(ccache.statsLog) : CCACHE_UNAVAILABLE;
+  const counters = {
+    ccache: ccache ? readCcacheActivity(ccache.statsLog) : CCACHE_UNAVAILABLE,
+    ...(gradleTasks ? { gradleTasks } : {}),
+  };
 
   if (result.error)
     return {
       ...spawnFailure(result.error, root, project, durationMs),
       lastLines: tail.slice(),
-      ccache: ccacheActivity,
+      ...counters,
     };
 
   if (result.code !== 0) {
@@ -614,7 +639,7 @@ async function buildGradleWithEnv(
       truncated,
       lastLines: tail.slice(),
       durationMs,
-      ccache: ccacheActivity,
+      ...counters,
     };
   }
 
@@ -627,7 +652,7 @@ async function buildGradleWithEnv(
       truncated: 0,
       lastLines: tail.slice(),
       durationMs,
-      ccache: ccacheActivity,
+      ...counters,
     };
   if (!located.apkPath && located.candidates?.length) {
     return {
@@ -639,7 +664,7 @@ async function buildGradleWithEnv(
       truncated: 0,
       lastLines: located.candidates.map((c) => relative(project.directory, c)),
       durationMs,
-      ccache: ccacheActivity,
+      ...counters,
     };
   }
   if (!located.apkPath) {
@@ -656,7 +681,7 @@ async function buildGradleWithEnv(
       truncated: 0,
       lastLines: tail.slice(),
       durationMs,
-      ccache: ccacheActivity,
+      ...counters,
     };
   }
   const apkPath = located.apkPath;
@@ -668,7 +693,7 @@ async function buildGradleWithEnv(
     ...(located.androidPackage ? { androidPackage: located.androidPackage } : {}),
     durationMs,
     lastLines: tail.slice(),
-    ccache: ccacheActivity,
+    ...counters,
   };
 }
 

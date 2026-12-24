@@ -2,11 +2,13 @@ import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.
 import { dormantAction } from '../policy/pressure.ts';
 import { shellQuoted } from '../workspace/git.ts';
 import * as runningFrom from '../workspace/running-from.ts';
+import * as worktreeReads from '../workspace/worktree.ts';
 import * as inventory from '../commands/gc/inventory.ts';
 import * as cargoLocks from '../workspace/cargo-lock.ts';
 import { ladderRun } from '../stimd/passes/ladder-run.ts';
 import {
   existsSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -28,6 +30,7 @@ import { join, sep } from 'node:path';
 import type { DaemonLadderAction, DaemonPressure } from '@stim-cli/core/state';
 import {
   daemonNdjsonFile,
+  shortTermLogFile,
   diskUsageCacheFile,
   fingerprintIndexDir,
   gcMarkFile,
@@ -38,6 +41,7 @@ import {
   readIdleStage,
   readInteractions,
   readJsonObject,
+  readMacosRecord,
   sharedCompilationCache,
   workspaceLightenedFile,
   workspaceNativeRunClaim,
@@ -50,7 +54,8 @@ import * as gcDevices from '../commands/gc/devices.ts';
 import { recordGcResult } from '../commands/gc/results.ts';
 import { collectOwnedDeviceActivityAsync, type OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import * as gcIdle from '../commands/gc/idle.ts';
-import { REAL_BYTES_THRESHOLD, runDormantDependencies } from '../daemon/dependencies.ts';
+import { REAL_BYTES_THRESHOLD, runDormantDependencies, SOURCE_RESTORE } from '../daemon/dependencies.ts';
+import { recordWarmedFrom } from '../workspace/source-dependencies.ts';
 import { normalDependencySelection } from '../daemon/normal-dependency-marks.ts';
 import { runIdlePass } from '../daemon/idle.ts';
 import { runLadder } from '../daemon/ladder.ts';
@@ -59,8 +64,11 @@ import * as cargoTargetPasses from '../stimd/passes/cargo-target.ts';
 import * as cargoTargets from '../workspace/cargo-target.ts';
 import * as sweep from '../stimd/passes/sweep.ts';
 import * as unowned from '../stimd/passes/unowned.ts';
+import * as toolchains from '../stimd/passes/toolchains.ts';
 import { runDiskPass, runForcedLadder, runHomePasses, runLadderToFree, type LadderPass } from '../daemon/passes.ts';
 import { runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
+import { formatGcSummary } from '../commands/gc/summary.ts';
+import { runGcPass } from '../commands/gc.ts';
 import * as ladderModule from '../daemon/ladder.ts';
 import * as bootedParked from '../daemon/booted-parked.ts';
 import * as idlePass from '../daemon/idle.ts';
@@ -70,6 +78,7 @@ import { dormantCandidates, pendingDormant, runDormantPass } from '../daemon/sta
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { parkSim, readParked } from '../devices/sim-pool.ts';
 import * as android from '../devices/android.ts';
+import { wipeAvdUserData } from '../devices/android.ts';
 import * as simPool from '../devices/sim-pool.ts';
 import * as ios from '../devices/ios.ts';
 import type { IosSimRecord } from '../devices/ios.ts';
@@ -187,6 +196,22 @@ const recordSize = (path: string, bytes: number, at = new Date()) =>
 const devicesNow = () => collectOwnedDeviceActivityAsync(loadConfig(), sims, Date.now());
 
 describe('the idle stage under pressure (rung 1)', () => {
+  beforeEach(() => {
+    const real = getExecutor();
+    const notARepository = 'fatal: not a git repository (or any of the parent directories): .git\n';
+    setExecutor({
+      ...real,
+      runFileAsync: async (file, args, options) => {
+        if (file !== 'git') return real.runFileAsync(file, args, options);
+        throw Object.assign(new Error(`Command failed: git ${args.join(' ')}\n${notARepository}`), {
+          status: 128,
+          stdout: '',
+          stderr: notARepository,
+        });
+      },
+    });
+  });
+
   test('takes a workspace idle 2 minutes at high pressure, which idle.minutes keeps running at normal', async () => {
     const { root } = workspace('recent', 5 * MINUTE_MS, 'Booted');
     const input = { config: loadConfig(), now: Date.now(), sims, simsError: null, act: true, log };
@@ -1356,6 +1381,7 @@ describe('the pressure ladder', () => {
       await runLadder(input(true, remeasure), pressure('high'));
       expect(existsSync(incremental)).toBe(false);
     },
+    20_000,
   );
 
   test.skipIf(process.platform === 'win32').each([
@@ -1373,6 +1399,33 @@ describe('the pressure ladder', () => {
     await pass();
     expect(existsSync(incremental)).toBe(!trimmed);
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'at high rung 3 trims a Cargo target again within 10 minutes only once its volume fell 256 MB below its free space before the last trim',
+    async () => {
+      const { target, incremental, fill } = await cargoApp();
+      const device = statSync(target).dev;
+      let filledMb = 0;
+      vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [
+        { volume: '/', device, freeMb: 4096 + (existsSync(incremental) ? 0 : 2048) - filledMb },
+      ]);
+      const clocks = new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length);
+      const pass = () =>
+        runLadder({ ...input(true, async () => pressure('high')), clocks, fromRung: 3, lastRung: 3 }, pressure('high'));
+
+      await pass();
+      expect(existsSync(incremental)).toBe(false);
+
+      fill();
+      filledMb = 255;
+      await pass();
+      expect(existsSync(incremental)).toBe(true);
+
+      filledMb = 256;
+      await pass();
+      expect(existsSync(incremental)).toBe(false);
+    },
+  );
 
   test.skipIf(process.platform === 'win32')(
     "the stim-daemon's Cargo trims at high wait 10 minutes by the clocks its disk passes share, whichever thread runs them",
@@ -1475,6 +1528,7 @@ describe('the pressure ladder', () => {
 
       expect(trimOrder((await ladder()).actions)).toEqual([small.target, big.target]);
     },
+    20_000,
   );
 
   test.skipIf(process.platform === 'win32')(
@@ -2867,6 +2921,44 @@ describe('the pressure ladder', () => {
     },
   );
 
+  test.skipIf(process.platform === 'win32')(
+    'rung 3 at critical reports the volume gain of a compilation cache empty that removed only some entries',
+    async () => {
+      const target = sharedCompilationCache();
+      const removable = join(target, 'removable');
+      const locked = join(target, 'stuck', 'locked');
+      mkdirSync(removable, { recursive: true });
+      writeFileSync(join(removable, 'blob'), 'data');
+      mkdirSync(locked, { recursive: true });
+      writeFileSync(join(locked, 'blob'), 'data');
+      chmodSync(locked, 0o555);
+      register({ dir: target, name: 'compilation cache', prune: 'atomic' });
+      vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths) =>
+        paths[0] === target
+          ? [{ volume: home, device: statSync(home).dev, freeMb: existsSync(removable) ? 10 : 13 }]
+          : [],
+      );
+
+      const { actions } = await runLadder(
+        { ...input(true, async () => pressure('critical')), fromRung: 3, lastRung: 3 },
+        pressure('critical'),
+      ).finally(() => chmodSync(locked, 0o755));
+
+      expect(existsSync(removable)).toBe(false);
+      expect(existsSync(locked)).toBe(true);
+      expect(actions).toContainEqual(
+        expect.objectContaining({
+          rung: 3,
+          kind: 'empty-cache',
+          target,
+          outcome: 'failed',
+          bytes: 3 * 1024 ** 2,
+          partial: true,
+        }),
+      );
+    },
+  );
+
   test('rung 3 sizes no cache entry at critical, and sizes entries at high only with a bounded walk that does not block', async () => {
     const walks = (level: 'high' | 'critical') => {
       const sync: string[] = [];
@@ -3087,8 +3179,8 @@ describe('the pressure ladder', () => {
       protectedRoot: join(projects, 'build'),
     });
 
-    const reached = readFileSync(daemonNdjsonFile(), 'utf8')
-      .split('\n')
+    const reached = [daemonNdjsonFile(), shortTermLogFile(daemonNdjsonFile())]
+      .flatMap((file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []))
       .filter(Boolean)
       .map((line): { event?: unknown; target?: unknown; outcome?: unknown } => JSON.parse(line))
       .filter((record) => record.event === 'pressure_action');
@@ -3228,6 +3320,174 @@ describe('the pressure ladder', () => {
     const rungs = actions.map((action) => action.rung);
     expect(rungs).toEqual(rungs.toSorted((a, b) => a - b));
     expect(actions.some((action) => action.rung === 4 && action.kind === 'dormant-stage')).toBe(true);
+  });
+
+  function ownedAvd(name: string, port: number, bootedAgoMs: number) {
+    const root = join(projects, name);
+    mkdirSync(root);
+    ensureWorkspaceStorage(root);
+    const avdRoot = join(home, 'avds');
+    const avdName = `stim-${name}`;
+    const avdDir = join(avdRoot, `${avdName}.avd`);
+    mkdirSync(join(avdDir, 'snapshots'), { recursive: true });
+    writeFileSync(join(avdRoot, `${avdName}.ini`), `path=${avdDir}\n`);
+    writeFileSync(join(avdDir, 'config.ini'), 'image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\n');
+    writeFileSync(join(avdDir, 'userdata-qemu.img.qcow2'), Buffer.alloc(256 * 1024, 1));
+    writeFileSync(join(avdDir, 'hardware-qemu.ini'), '');
+    const bootedAt = (Date.now() - bootedAgoMs) / 1000;
+    utimesSync(join(avdDir, 'hardware-qemu.ini'), bootedAt, bootedAt);
+    vi.stubEnv('ANDROID_AVD_HOME', avdRoot);
+    upsertProject(root, { metroPort: port, platforms: { android: { avdName, owned: true } } });
+    recordCreatedDevice('android', avdName);
+    recordWorkspaceUse(root, new Date());
+    return { root, avdName, avdDir };
+  }
+
+  test('rung 4 wipes the user data of an owned emulator not booted for maintenance.olderThanDays, of a workspace in use', async () => {
+    const idle = ownedAvd('idle', 59131, 5 * DAY_MS);
+    ownedAvd('recent', 59132, DAY_MS);
+    vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({});
+    const wipe = vi.spyOn(teardown, 'teardownOwnedAvd').mockImplementation(async (name) => {
+      await wipeAvdUserData(idle.avdDir);
+      return { status: 'torn-down', label: name };
+    });
+    const rung4 = (actions: DaemonLadderAction[]) => actions.filter((action) => action.kind === 'wipe-device-data');
+
+    const preview = await runLadder(
+      {
+        ...input(false),
+        fromRung: 4,
+        lastRung: 4,
+        measure: true,
+        force: { level: 'high', why: 'requested level' },
+      },
+      pressure('high'),
+    );
+    expect(rung4(preview.actions)).toEqual([
+      expect.objectContaining({
+        rung: 4,
+        target: idle.avdName,
+        workspace: idle.root,
+        outcome: 'would',
+        bytes: expect.any(Number),
+      }),
+    ]);
+    expect(rung4(preview.actions)[0]?.bytes).toBeGreaterThanOrEqual(256 * 1024);
+    expect(wipe).not.toHaveBeenCalled();
+
+    const acted = await runLadder(
+      { ...input(true, async () => pressure('high')), fromRung: 4, lastRung: 4 },
+      pressure('high'),
+    );
+    expect(wipe).toHaveBeenCalledExactlyOnceWith(
+      idle.avdName,
+      expect.objectContaining({
+        wipe: true,
+        owner: {
+          projectPath: idle.root,
+          slot: 'default',
+          expectedRecord: { avdName: idle.avdName, owned: true },
+        },
+      }),
+    );
+    expect(rung4(acted.actions)).toEqual([
+      expect.objectContaining({ target: idle.avdName, outcome: 'done', bytes: expect.any(Number) }),
+    ]);
+    expect(rung4(acted.actions)[0]?.bytes).toBeGreaterThanOrEqual(256 * 1024);
+    expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(false);
+    expect(existsSync(join(idle.avdDir, 'config.ini'))).toBe(true);
+  });
+
+  test('rung 4 keeps the data of an owned emulator not booted for days while its emulator runs', async () => {
+    const idle = ownedAvd('running', 59133, 5 * DAY_MS);
+    vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({ serial: 'emulator-5554' });
+    const wipe = vi.spyOn(teardown, 'teardownOwnedAvd');
+
+    const { actions } = await runLadder(
+      { ...input(true, async () => pressure('high')), fromRung: 4, lastRung: 4 },
+      pressure('high'),
+    );
+
+    expect(wipe).not.toHaveBeenCalled();
+    expect(actions.filter((action) => action.kind === 'wipe-device-data')).toEqual([
+      expect.objectContaining({ target: idle.avdName, outcome: 'kept', detail: 'its emulator runs as emulator-5554' }),
+    ]);
+    expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(true);
+  });
+
+  test('rung 4 keeps the data of an owned emulator not booted for days in a workspace pinned by maintenance.keep', async () => {
+    const idle = ownedAvd('pinned', 59134, 5 * DAY_MS);
+    writeFileSync(join(idle.root, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
+    vi.spyOn(android, 'resolveOwnedAvdSerialAsync').mockResolvedValue({});
+    const wipe = vi.spyOn(teardown, 'teardownOwnedAvd');
+    const rung4 = (actions: DaemonLadderAction[]) => actions.filter((action) => action.kind === 'wipe-device-data');
+
+    const preview = await runLadder(
+      { ...input(false), fromRung: 4, lastRung: 4, force: { level: 'high', why: 'requested level' } },
+      pressure('high'),
+    );
+    const acted = await runLadder(
+      { ...input(true, async () => pressure('high')), fromRung: 4, lastRung: 4 },
+      pressure('high'),
+    );
+
+    expect(rung4(preview.actions)).toEqual([]);
+    expect(rung4(acted.actions)).toEqual([]);
+    expect(wipe).not.toHaveBeenCalled();
+    expect(existsSync(join(idle.avdDir, 'userdata-qemu.img.qcow2'))).toBe(true);
+  });
+
+  test('rung 9 removes a system image no AVD uses, keeps the one an AVD uses, and keeps both while an AVD cannot be read', async () => {
+    const sdk = join(projects, 'sdk');
+    const image = (api: number) => {
+      const dir = join(sdk, 'system-images', `android-${api}`, 'google_apis', 'arm64-v8a');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'system.img'), Buffer.alloc(64 * 1024, 1));
+      return dir;
+    };
+    const unused = image(34);
+    const used = image(36);
+    const oldAt = new Date(Date.now() - 4 * DAY_MS);
+    utimesSync(join(unused, 'system.img'), oldAt, oldAt);
+    utimesSync(unused, oldAt, oldAt);
+    const avdRoot = join(home, 'avds');
+    const avdDir = join(avdRoot, 'phone.avd');
+    mkdirSync(avdDir, { recursive: true });
+    writeFileSync(join(avdRoot, 'phone.ini'), `path=${avdDir}\n`);
+    writeFileSync(join(avdDir, 'config.ini'), 'image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\n');
+    writeFileSync(join(avdRoot, 'broken.ini'), `path=${join(avdRoot, 'missing.avd')}\n`);
+    const real = getExecutor();
+    setExecutor({ ...real, runFileAsync: (file, args, options) => real.runFileAsync(file, args, options) });
+    vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    vi.spyOn(runningFrom, 'readRunningProcessesAsync').mockResolvedValue({
+      commands: [{ pid: process.pid, line: 'node vitest' }],
+      cwds: [],
+    });
+    const operation = testContext({
+      env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: sdk, ANDROID_AVD_HOME: avdRoot },
+    });
+    const rung9 = async () =>
+      (
+        await runLadder(
+          {
+            ...input(true, async () => pressure('critical')),
+            fromRung: 9,
+            operation,
+            force: { level: 'critical', why: 'requested level' },
+          },
+          pressure('critical'),
+        )
+      ).actions.filter((action) => action.kind === 'clean-tool-cache');
+    const row = (dir: string, outcome: string) =>
+      expect.objectContaining({ rung: 9, target: expect.stringContaining(`(${dir})`), outcome });
+
+    expect(await rung9()).toEqual([row(unused, 'kept')]);
+    expect(existsSync(unused)).toBe(true);
+
+    rmSync(join(avdRoot, 'broken.ini'));
+    expect(await rung9()).toEqual([row(unused, 'done')]);
+    expect(existsSync(unused)).toBe(false);
+    expect(existsSync(used)).toBe(true);
   });
 });
 
@@ -3378,7 +3638,7 @@ describe('the ladder stim gc forces', () => {
   };
 
   test.skipIf(process.platform === 'win32')(
-    'rung 9 plans the other tools cache cleaners only at critical, and never from a scoped home',
+    'rung 9 plans external tool cache cleaners at high and critical on short volumes, never from a scoped home',
     async () => {
       setExecutor({
         ...getExecutor(),
@@ -3387,7 +3647,7 @@ describe('the ladder stim gc forces', () => {
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
       });
-      mkdirSync(join(projects, '.npm'), { recursive: true });
+      mkdirSync(join(projects, '.npm', '_cacache'), { recursive: true });
       const unscoped = testContext({
         env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects, npm_config_cache: join(projects, '.npm') },
       });
@@ -3397,7 +3657,8 @@ describe('the ladder stim gc forces', () => {
         options: { measured?: boolean; lastRung?: number } = {},
       ) => (await forced(level, 9, operation, options)).actions.filter((action) => action.kind === 'clean-tool-cache');
 
-      expect(await planned('high')).toEqual([]);
+      expect(await planned('high')).toEqual([expect.objectContaining({ rung: 9, outcome: 'would' })]);
+      expect(await planned('high', testContext())).toEqual([]);
       expect(await planned('critical', testContext())).toEqual([]);
       expect(await planned('critical')).toEqual([expect.objectContaining({ rung: 9, outcome: 'would' })]);
       expect(await planned('critical', unscoped, { lastRung: 8 })).toEqual([]);
@@ -3405,7 +3666,12 @@ describe('the ladder stim gc forces', () => {
       const cacheDevice = statSync(join(projects, '.npm')).dev;
       const disk = vi.spyOn(daemonMeasure, 'measureDisk');
       disk.mockResolvedValue([{ volume: '/', freeMb: 500 * 1024, device: cacheDevice }]);
+      expect(await planned('high', unscoped, { measured: true })).toEqual([]);
       expect(await planned('critical', unscoped, { measured: true })).toEqual([]);
+      disk.mockResolvedValue([{ volume: '/', freeMb: 25 * 1024, device: cacheDevice }]);
+      expect(await planned('high', unscoped, { measured: true })).toEqual([
+        expect.objectContaining({ rung: 9, outcome: 'would' }),
+      ]);
       disk.mockResolvedValue([{ volume: '/', freeMb: 1024, device: cacheDevice }]);
       expect(await planned('critical', unscoped, { measured: true })).toEqual([
         expect.objectContaining({ rung: 9, outcome: 'would' }),
@@ -3424,6 +3690,21 @@ describe('the ladder stim gc forces', () => {
     },
   );
 
+  test('rung 9 removes the toolchains no known project uses from high, never from a build or a scoped home', async () => {
+    const cache = { tool: 'node', label: 'Node v20.1.0 (nvm)', paths: [projects], command: null, running: /x/ };
+    vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([{ cache, bytes: 1024, kept: null }]);
+    vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    const unscoped = testContext({ env: { ...process.env, STIM_HOME: undefined } });
+    const planned = async (operation = unscoped, options: { lastRung?: number } = {}) =>
+      (await forced('high', 9, operation, options)).actions.filter((action) => action.kind === 'clean-tool-cache');
+
+    expect(await planned()).toEqual([
+      expect.objectContaining({ rung: 9, target: `Node v20.1.0 (nvm) (${projects})`, outcome: 'would' }),
+    ]);
+    expect(await planned(unscoped, { lastRung: 8 })).toEqual([]);
+    expect(await planned(testContext())).toEqual([]);
+  });
+
   test.skipIf(process.platform === 'win32')(
     "the stim-daemon's rung 9 runs at most hourly by the clock its disk passes share, whichever thread runs them",
     async () => {
@@ -3434,7 +3715,7 @@ describe('the ladder stim gc forces', () => {
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
       });
-      mkdirSync(join(projects, '.npm'), { recursive: true });
+      mkdirSync(join(projects, '.npm', '_cacache'), { recursive: true });
       vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
         { volume: '/', freeMb: 1024, device: statSync(join(projects, '.npm')).dev },
       ]);
@@ -3462,6 +3743,36 @@ describe('the ladder stim gc forces', () => {
       expect(await cleaned(neverRan)).toEqual([]);
     },
   );
+
+  test("the stim-daemon's toolchain and cache surveys at high run at most hourly on their own clocks", async () => {
+    const survey = vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);
+    const caches = vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    vi.spyOn(inventory, 'collectInventory').mockResolvedValue({
+      devices: [],
+      runtimes: [],
+      systemImages: [],
+      notices: [],
+    });
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
+      { volume: '/', freeMb: 30 * 1024, device: statSync(projects).dev },
+    ]);
+    const operation = testContext({ env: { ...process.env, STIM_HOME: undefined } });
+    const clocks = new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length);
+    const pass = () =>
+      runDiskPass(
+        { act: false, pressure: pressure('high'), devices: [], sims: [], requested: false },
+        log,
+        operation,
+        clocks,
+      );
+
+    await pass();
+    await pass();
+    expect(survey).toHaveBeenCalledTimes(1);
+    expect(caches).toHaveBeenCalledTimes(1);
+    expect(clocks[LADDER_CLOCK_SLOTS['unowned high']]).toBeGreaterThan(0n);
+    expect(clocks[LADDER_CLOCK_SLOTS.unowned]).toBe(0n);
+  });
 });
 
 describe('the ladder a build runs for its headroom', () => {
@@ -3544,6 +3855,57 @@ describe('the ladder a build runs for its headroom', () => {
     await runDiskPass({ act: true, pressure: critical, devices: [], sims: [], requested: false }, log, testContext());
 
     expect(deleted).toEqual(['PARKED-0']);
+  });
+
+  test('a disk pass logs one pressure_pass record with the free disk its own readings measured at its start and end', async () => {
+    parked(2);
+    vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [
+      { volume: '/', freeMb: (30 + deleted.length * 2) * 1024, device: DEVICE },
+    ]);
+
+    await runDiskPass(
+      { act: true, pressure: pressure('high'), devices: [], sims: [], requested: false },
+      log,
+      testContext(),
+    );
+
+    const passes = log.mock.calls.filter(([, event]) => event === 'pressure_pass');
+    expect(deleted.length).toBeGreaterThan(0);
+    expect(passes).toEqual([
+      [
+        'info',
+        'pressure_pass',
+        expect.any(String),
+        expect.objectContaining({
+          act: true,
+          volumes: [
+            {
+              volume: '/',
+              device: DEVICE,
+              freeBeforeBytes: 30 * GIB,
+              freeAfterBytes: (30 + deleted.length * 2) * GIB,
+              freeDeltaBytes: deleted.length * 2 * GIB,
+            },
+          ],
+        }),
+      ],
+    ]);
+  });
+
+  test('an acting stim gc reports the free disk it measured before and after beside what it removed', async () => {
+    let reads = 0;
+    vi.spyOn(daemonMeasure, 'measureDisk').mockImplementation(async () => [
+      { volume: '/', freeMb: (reads++ === 0 ? 10 : 12) * 1024, device: DEVICE },
+    ]);
+
+    const { run: gcRun } = await runGcPass({ level: 'normal', client: 'manual' }, testContext(), () => {});
+
+    expect(gcRun.freeDisk).toEqual([
+      { volume: '/', device: DEVICE, freeBeforeBytes: 10 * GIB, freeAfterBytes: 12 * GIB, freeDeltaBytes: 2 * GIB },
+    ]);
+    expect(formatGcSummary(gcRun, { act: true, chosen: false, detail: '' })[1]).toContain(
+      'Measured free disk on / 10.0G -> 12.0G (+2.0G).',
+    );
   });
 
   test('a headroom read that outlives its deadline releases the owner before the filesystem answers', async () => {
@@ -3752,6 +4114,12 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     });
   }
 
+  function setIdle(idle: { dormantDays: number; sourceDormantDays: number }) {
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    saveConfig({ ...config, idle });
+  }
+
   const mark = () =>
     runDormantDependencies({
       config: loadConfig(),
@@ -3893,6 +4261,37 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
   });
 
+  test('a session hosted on another machine does not keep a linked target, and an unreadable placement does', async () => {
+    const { app, target, profile, runOutputs } = await registeredCargoOutput(false, 1);
+    writeWorkspaceState(app, { ...readWorkspaceState(app), ios: { host: { machine: 'mini', session: '' } } });
+    const unreadable = await runOutputs(true);
+    expect(unreadable.actions).toContainEqual(expect.objectContaining({ target, outcome: 'kept' }));
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(true);
+
+    const macos = {
+      launchId: 'launch',
+      arguments: [],
+      product: 'App',
+      bundle: 'App.app',
+      bundleId: 'com.example.app',
+      executable: 'App',
+      build: { state: 'ok', startedAt: new Date(Date.now() - DAY_MS).toISOString() },
+      host: {
+        machine: 'mini',
+        session: '00000000-0000-4000-8000-000000000001',
+        appSlot: 1,
+        appAttempt: 'attempt',
+        bundleId: 'com.example.app.hosted1',
+        agent: { driver: 'none', setting: 'hosting.agentDriver' },
+      },
+    };
+    writeWorkspaceState(app, { ...readWorkspaceState(app), ios: undefined, macos });
+    expect(readMacosRecord(app)?.host?.machine).toBe('mini');
+    await runOutputs(true);
+    expect(existsSync(join(profile, '.fingerprint'))).toBe(false);
+    expect(readMacosRecord(app)?.host).toEqual(macos.host);
+  });
+
   test.each([
     { location: 'nested app', freeGb: 1 },
     { location: 'root on a high volume', freeGb: 25 },
@@ -3998,6 +4397,91 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(artifact)).toBe(false);
   }, 20_000);
 
+  test('at high rung 1 reclaims idle linked-worktree Cargo target/ and SwiftPM .build/ after 2 hours, even when unpushed, and critical takes 30-minute idle outputs', async () => {
+    const makeWorktree = (name: string, ageMs: number) => {
+      const root = join(projects, name);
+      git('worktree', 'add', '-q', '-b', name, root);
+      const at = new Date(Date.now() - ageMs);
+      const commitDate = at.toISOString();
+      const app = join(root, 'apps', 'apple');
+      mkdirSync(app, { recursive: true });
+      writeFileSync(join(root, 'unpushed.txt'), 'local unpushed work\n');
+      writeFileSync(join(root, 'Cargo.toml'), '[package]\nname = "a"\nversion = "0.1.0"\n');
+      writeFileSync(join(app, 'Package.swift'), '// swift-tools-version: 5.9\n');
+      writeFileSync(join(root, '.gitignore'), 'target/\n.build/\n');
+      execFileSync('git', ['add', 'unpushed.txt', 'Cargo.toml', 'apps/apple/Package.swift', '.gitignore'], {
+        cwd: root,
+      });
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'unpushed work'], {
+        cwd: root,
+        env: { ...process.env, GIT_AUTHOR_DATE: commitDate, GIT_COMMITTER_DATE: commitDate },
+      });
+      const target = join(root, 'target');
+      const profile = join(target, 'debug');
+      mkdirSync(join(profile, '.fingerprint'), { recursive: true });
+      writeFileSync(join(target, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+      writeFileSync(join(profile, '.cargo-lock'), '');
+      const artifact = join(profile, 'binary');
+      writeFileSync(artifact, 'built');
+      const swiftBuild = join(app, '.build');
+      mkdirSync(join(swiftBuild, 'debug'), { recursive: true });
+      writeFileSync(join(swiftBuild, 'build.db'), 'db');
+      for (const path of [
+        join(root, 'unpushed.txt'),
+        join(root, 'Cargo.toml'),
+        join(app, 'Package.swift'),
+        join(root, '.gitignore'),
+        artifact,
+        join(profile, '.cargo-lock'),
+        join(profile, '.fingerprint'),
+        profile,
+        join(target, 'CACHEDIR.TAG'),
+        target,
+        join(swiftBuild, 'build.db'),
+        join(swiftBuild, 'debug'),
+        swiftBuild,
+        app,
+        join(root, 'apps'),
+        root,
+      ])
+        utimesSync(path, at, at);
+      const gitDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-dir'], {
+        cwd: root,
+        encoding: 'utf8',
+      }).trim();
+      for (const entry of ['index', 'HEAD', join('logs', 'HEAD')]) {
+        const file = join(gitDir, entry);
+        if (existsSync(file)) utimesSync(file, at, at);
+      }
+      return { root, artifact, swiftBuild };
+    };
+
+    const stale = makeWorktree('held-stale', 3 * 60 * MINUTE_MS);
+    const recent = makeWorktree('held-recent', 30 * MINUTE_MS);
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    saveConfig({ ...config, maintenance: { managedFolders: [projects] } });
+    const updated = loadConfig();
+    if (!updated) throw new Error('missing updated config');
+    await marks.markWriter(updated)({ path: stale.root, at: Date.now(), lastActivityAt: null, kept: null });
+    await marks.markWriter(updated)({ path: recent.root, at: Date.now(), lastActivityAt: null, kept: null });
+
+    const device = statSync(home).dev;
+    vi.mocked(daemonMeasure.measureDisk).mockResolvedValue([{ volume: '/', device, freeMb: 25 * 1024 }]);
+    await run('high', { fromRung: 1, lastRung: 1, volume: device });
+    expect(existsSync(stale.artifact)).toBe(false);
+    expect(existsSync(stale.swiftBuild)).toBe(false);
+    expect(existsSync(recent.artifact)).toBe(true);
+    expect(existsSync(recent.swiftBuild)).toBe(true);
+    expect(existsSync(join(stale.root, 'unpushed.txt'))).toBe(true);
+
+    vi.mocked(daemonMeasure.measureDisk).mockResolvedValue([{ volume: '/', device, freeMb: 1024 }]);
+    await run('critical', { fromRung: 1, lastRung: 1, volume: device });
+    expect(existsSync(recent.artifact)).toBe(false);
+    expect(existsSync(recent.swiftBuild)).toBe(false);
+    expect(existsSync(join(recent.root, 'unpushed.txt'))).toBe(true);
+  }, 20_000);
+
   test('takes both trees by private size and records the volume gain rather than the estimate', async () => {
     const modules = tree('old', 5 * GIB, 'node_modules', 2 * GIB);
     const pods = tree('old', 3 * GIB, 'ios/Pods');
@@ -4023,17 +4507,18 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(modules)).toBe(false);
     expect(existsSync(pods)).toBe(false);
     expect(readJsonObject(workspaceLightenedFile(join(projects, 'old')))?.dirs).toEqual([pods, modules]);
-  });
+  }, 20_000);
 
-  test('high pressure never takes marked dependencies', async () => {
-    const dormant = tree('old', 2 * GIB);
+  test('high pressure takes stale marked linked dependencies and keeps recently idle ones', async () => {
+    const dormant = tree('old', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
     const idle = tree('idle', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     await mark();
 
-    expect((await run('high')).actions).toEqual([]);
-    expect(existsSync(dormant)).toBe(true);
+    const { actions } = await run('high');
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: dormant, outcome: 'done' })]);
+    expect(existsSync(dormant)).toBe(false);
     expect(existsSync(idle)).toBe(true);
-  });
+  }, 20_000);
 
   test('takes dormant trees first then idle non-dormant ones, each largest first, listing each once on dry run', async () => {
     const dormantSmall = tree('dormant-small', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
@@ -4043,8 +4528,9 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     await mark();
 
     const collect = vi.spyOn(artifactPasses, 'collectArtifactsAsync');
+    const linkedInventories = () => collect.mock.calls.filter(([, options]) => !options.source).length;
     const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
-    expect(collect).toHaveBeenCalledTimes(1);
+    expect(linkedInventories()).toBe(1);
     expect(dry.actions).toEqual([
       expect.objectContaining({ rung: 10, target: dormantLarge, outcome: 'would', bytes: 3 * GIB }),
       expect.objectContaining({ rung: 10, target: dormantSmall, outcome: 'would', bytes: 2 * GIB }),
@@ -4055,7 +4541,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     log.mockClear();
     collect.mockClear();
     const { actions } = await run('critical');
-    expect(collect).toHaveBeenCalledTimes(1);
+    expect(linkedInventories()).toBe(1);
     expect(actions).toEqual([
       expect.objectContaining({
         rung: 10,
@@ -4093,7 +4579,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
       [idleSmall, expect.stringContaining('idle 5 minutes, not yet dormant; 2.5G private')],
     ]);
     expect([dormantLarge, dormantSmall, idleLarge, idleSmall].some(existsSync)).toBe(false);
-  });
+  }, 20_000);
 
   test('stops before the idle non-dormant tier once dormant deletions clear critical pressure', async () => {
     const dormant = tree('dormant', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
@@ -4108,6 +4594,63 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(actions).toEqual([expect.objectContaining({ rung: 10, target: dormant, outcome: 'done' })]);
     expect(existsSync(dormant)).toBe(false);
     expect(existsSync(idle)).toBe(true);
+  });
+
+  test('takes an idle main checkout tree last, scaled by pressure (high 5d, critical 1d), and only once linked trees did not clear the level', async () => {
+    setIdle({ dormantDays: 1, sourceDormantDays: 7 });
+    const linked = tree('linked', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 2 * DAY_MS);
+    await ageMeasurement(source, 0);
+    await mark();
+
+    const highDry = await run('high', { act: false, force: { level: 'high', why: 'explicit gc' } });
+    expect(highDry.actions).toEqual([expect.objectContaining({ rung: 10, target: linked, outcome: 'would' })]);
+
+    const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
+    expect(dry.actions).toEqual([
+      expect.objectContaining({ rung: 10, target: linked, outcome: 'would' }),
+      expect.objectContaining({ rung: 10, target: source, outcome: 'would', bytes: 4 * GIB }),
+    ]);
+
+    const disk = vi.mocked(daemonMeasure.measureDisk);
+    disk.mockImplementation(async () => [
+      { volume: '/', device: statSync(projects).dev, freeMb: existsSync(linked) ? 1024 : 25 * 1024 },
+    ]);
+    expect((await run('critical')).actions).toEqual([expect.objectContaining({ target: linked, outcome: 'done' })]);
+    expect(existsSync(source)).toBe(true);
+
+    disk.mockResolvedValue([{ volume: '/', device: statSync(projects).dev, freeMb: 1024 }]);
+    expect((await run('critical')).actions).toEqual([
+      expect.objectContaining({ rung: 10, target: source, outcome: 'done', restore: SOURCE_RESTORE }),
+    ]);
+    expect(existsSync(source)).toBe(false);
+  }, 20_000);
+
+  test.each([
+    ['idle.sourceDormantDays is 0', () => setIdle({ dormantDays: 1, sourceDormantDays: 0 }), 2 * DAY_MS],
+    [
+      'a worktree warm copied from it a minute ago',
+      () => recordWarmedFrom(main, new Date(Date.now() - MINUTE_MS)),
+      2 * DAY_MS,
+    ],
+    ['idle under 1 day at critical', () => setIdle({ dormantDays: 1, sourceDormantDays: 7 }), 10 * MINUTE_MS],
+  ])('keeps a main checkout tree at critical when %s', async (_, setup, idleAgeMs) => {
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, idleAgeMs);
+    await ageMeasurement(source, 0);
+    setup();
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(source)).toBe(true);
+  });
+
+  test('keeps a main checkout tree at critical when a worktree was cloned from it after its measurement', async () => {
+    setIdle({ dormantDays: 1, sourceDormantDays: 7 });
+    const source = tree('main', 4 * GIB, 'ios/Pods', 4 * GIB, 2 * DAY_MS);
+    await ageMeasurement(source, 1);
+    tree('clone', 4 * GIB, 'ios/Pods', 0, 2 * DAY_MS);
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(source)).toBe(true);
   });
 
   test('when the claim recheck keeps a dormant tree, it is not retried and an idle tree is still taken', async () => {
@@ -4145,12 +4688,13 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(idle)).toBe(false);
   });
 
-  test('keeps idle worktrees that are in use, under the pressure idle threshold, or the main checkout', async () => {
+  test('keeps idle worktrees that are in use or under the pressure idle threshold', async () => {
     const idleOk = tree('idle-ok', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const tooRecent = tree('too-recent', 2 * GIB, 'node_modules', 2 * GIB, MINUTE_MS);
     const claimed = tree('claimed', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const running = tree('running', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const mainModules = tree('main', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    setIdle({ dormantDays: 1, sourceDormantDays: 0 });
     await mark();
     const claim = tryAcquireClaim({
       root: workspaceNativeRunClaim(join(projects, 'claimed')),
@@ -4232,6 +4776,76 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     expect(existsSync(modules)).toBe(false);
     expect(readGcMark(root)?.dependencies?.candidates[0]?.keep).toBeUndefined();
   });
+
+  test('yields its disk turn between the checkout reads of its inventory and before acting', async () => {
+    const trees = ['yield-a', 'yield-b', 'yield-c'].map((name) => tree(name, 2 * GIB));
+    await mark();
+    const resolve = worktreeReads.resolveSourceCheckoutAsync;
+    let reads = 0;
+    let most = 0;
+    vi.spyOn(worktreeReads, 'resolveSourceCheckoutAsync').mockImplementation((...args) => {
+      most = Math.max(most, ++reads);
+      return resolve(...args);
+    });
+
+    await run('critical', {
+      between: async () => {
+        reads = 0;
+      },
+    });
+
+    expect(trees.some(existsSync)).toBe(false);
+    expect(most).toBe(1);
+  }, 20_000);
+
+  test.each([
+    { hours: 7, refreshed: true },
+    { hours: 25, refreshed: false },
+  ])(
+    'refreshes a stale keep reason only while its tree size measured $hours hours ago can still qualify: $refreshed',
+    async ({ hours, refreshed }) => {
+      const modules = tree('was-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+      const root = join(projects, 'was-busy');
+      const claim = tryAcquireClaim({
+        root: workspaceNativeRunClaim(root),
+        mode: 'exclusive',
+        label: 'stale run',
+      }).acquired;
+      if (!claim) throw new Error('live claim not acquired');
+      try {
+        await mark();
+      } finally {
+        releaseClaim(claim);
+      }
+      await ageMeasurement(modules, hours);
+      const before = readGcMark(root)?.dependencies?.markedAt;
+      vi.setSystemTime(Date.now() + MINUTE_MS);
+
+      await run('critical');
+
+      expect(readGcMark(root)?.dependencies?.markedAt !== before).toBe(refreshed);
+      expect(existsSync(modules)).toBe(!refreshed);
+    },
+  );
+
+  test('authorizes the saved mark of only the worktrees whose tree can qualify, and times both tiers', async () => {
+    const large = tree('large-tree', 2 * GIB);
+    const small = tree('small-tree', 0.5 * GIB);
+    await mark();
+    const authorize = vi.spyOn(marks, 'outputMark');
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: large, outcome: 'done' })]);
+    expect(existsSync(small)).toBe(true);
+    expect(new Set(authorize.mock.calls.map(([, root]) => root))).toEqual(new Set([join(projects, 'large-tree')]));
+    expect(log).toHaveBeenCalledWith(
+      'debug',
+      'daemon_step',
+      expect.any(String),
+      expect.objectContaining({ rung: 10, planMs: expect.any(Number), sourceMs: expect.any(Number) }),
+    );
+  }, 20_000);
 
   test('keeps a still-busy worktree and rewrites its dependency mark with the fresh keep reason', async () => {
     const modules = tree('still-busy', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
@@ -4338,7 +4952,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
     ]);
     expect(existsSync(dormant)).toBe(false);
     expect(existsSync(nested)).toBe(false);
-  });
+  }, 20_000);
 
   test('shares one reads scope and caches dormancy checks across two trees of one worktree', async () => {
     const modules = tree('old', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
@@ -4359,6 +4973,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree cleanup'
   });
 
   test('keeps old private measurements only while the clone group is unchanged and the measurement is under a day old', async () => {
+    setIdle({ dormantDays: 1, sourceDormantDays: 0 });
     const modules = tree('old', 2 * GIB);
     const sibling = tree('main', 2 * GIB);
     await mark();

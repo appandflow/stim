@@ -1144,6 +1144,31 @@ STIM_WORKTREE_WARM_FAILED, STIM_WORKTREE_REMOVE_FAILED
   Wait for a running action before retrying, or run the matching stim command
   in the workspace to see its full output.`,
     },
+    STIM_STORAGE_UNAVAILABLE: {
+      summary: 'the directory in storage.dir did not answer, is missing, or cannot be written',
+      body: () => `STIM_STORAGE_UNAVAILABLE
+  Stim reads the directory in storage.dir in a child process with a 10 s
+  limit, when a command starts and every 30 s in stimd and stim-server. While
+  it does not answer, is missing, lost the marker file Stim keeps there, or
+  the setting is not an absolute path, builds, new dev servers and cached test
+  runs refuse, also those of other machines, and gc leaves its data alone. Status, logs, pairing and
+  running dev servers go on. Stim never writes the caches to the Stim home
+  instead, and it uses the directory again by itself once a check passes.
+
+  Connect the disk that holds the directory, then run the command again. On
+  macOS, a directory that does not answer often means macOS waits for a
+  person: a person answers the permission dialog on that Mac's screen, or
+  gives Stim Host Full Disk Access, which skips the check. An agent asks the
+  user and never answers the dialog itself.
+
+  Ask the user before you run either of these; both start with empty folders:
+
+    stim settings set storage.dir <dir>   # another directory, or an emptied one
+    stim settings unset storage.dir       # data in the Stim home again
+
+  \`stim guide settings
+  storage-dir\` lists what the directory holds.`,
+    },
     STIM_NODE_UNSUPPORTED: {
       summary: 'stim or stim-server started on a Node older than 22.12.0, often a project pin',
       body: () => `STIM_NODE_UNSUPPORTED  ("Stim needs Node <floor> or later; this is Node <version> at <path>")

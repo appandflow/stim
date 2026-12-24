@@ -7,6 +7,7 @@ import type { Config, ConcurrencyLimits, PlatformDeviceLimits, ProjectRecord } f
 import { machineSettingValue } from './settings-registry.ts';
 import { isJsonObject, readJsonFile } from './json-file.ts';
 import { configLockPath, getConfigPath } from './paths.ts';
+import { inStorageFolder, storageRoot } from './storage.ts';
 
 export function withConfigLock<T>(fn: () => T): T {
   return withDirLock(configLockPath(), fn, {
@@ -37,10 +38,16 @@ function configCorrupt(reason: string, path: string = getConfigPath()): Error {
   return Object.assign(corrupt, { repair });
 }
 
-/** The build worker root: `server.workerRoot` when it is absolute, else `$STIM_HOME/build-worker`. */
+/**
+ * The build worker root: `server.workerRoot` when it is absolute, else `$STIM_HOME/build-worker`. One in a storage
+ * directory throws `STIM_STORAGE_UNAVAILABLE` as `storageRoot` does.
+ */
 export function buildWorkerRoot(config: Config | null = loadConfig()): string {
   const configured = config?.server?.workerRoot;
-  return typeof configured === 'string' && isAbsolute(configured) ? configured : join(configDir(), 'build-worker');
+  const root =
+    typeof configured === 'string' && isAbsolute(configured) ? configured : join(configDir(), 'build-worker');
+  if (inStorageFolder(root)) storageRoot();
+  return root;
 }
 
 /**

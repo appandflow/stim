@@ -1,5 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
-import { isJsonObject } from '@stim-cli/core/state';
+import { checkStorage, isJsonObject, storageBlocked } from '@stim-cli/core/state';
 import { discoverCaches, sizeCaches } from '../../cache/caches.ts';
 import { canonicalPath } from './paths.ts';
 import { emptyCaches, planCacheEmptying } from './caches.ts';
@@ -18,17 +18,21 @@ import { listMountedVolumes } from '../../fs-util.ts';
 import { createGcResults, type GcOutput, type GcResult } from './results.ts';
 import { stageItemTrash } from '../../workspace/item-trash.ts';
 import { openGcLog } from './log.ts';
+import { deleteRuntimeItem, deleteSystemImageItem, RUNTIME_ITEM_TIMEOUT_MS } from './runtime-item.ts';
 
 /**
  * One item Stim Desktop deletes as its own queue unit: a registered shared cache emptied whole, the
- * build outputs of idle workspaces, one archived workspace or one kind of its content, or a helper daemon's memory.
+ * build outputs of idle workspaces, one archived workspace or one kind of its content, a helper daemon's memory,
+ * or an unused iOS simulator runtime or Android system image.
  */
 export type GcItem =
   | { kind: 'cache'; dir: string }
   | { kind: 'workspace-outputs' }
   | { kind: 'archive'; id: string; part?: ArchiveKind }
   | { kind: 'watchman' }
-  | { kind: 'gradle-daemons' };
+  | { kind: 'gradle-daemons' }
+  | { kind: 'runtime'; id: string }
+  | { kind: 'system-image'; package: string };
 
 const GC_ITEM_KINDS: readonly GcItem['kind'][] = [
   'cache',
@@ -36,8 +40,16 @@ const GC_ITEM_KINDS: readonly GcItem['kind'][] = [
   'archive',
   'watchman',
   'gradle-daemons',
+  'runtime',
+  'system-image',
 ];
 const ARCHIVE_PARTS: readonly ArchiveKind[] = ['logs', 'recordings', 'agentActions'];
+const RUNTIME_ID = /^[A-Za-z0-9][\w.-]{0,199}$/;
+const SYSTEM_IMAGE_PACKAGE = /^system-images;android-\d+;[\w.-]{1,100};[\w.-]{1,50}$/;
+
+export function gcItemTimeoutMs(item: GcItem): number {
+  return item.kind === 'runtime' || item.kind === 'system-image' ? RUNTIME_ITEM_TIMEOUT_MS : 60_000;
+}
 
 export interface GcItemRequest {
   item: GcItem;
@@ -57,6 +69,10 @@ export function validGcItem(item: unknown): item is GcItem {
       /^[\w.-]{1,200}$/.test(item.id) &&
       (item.part === undefined || ARCHIVE_PARTS.some((part) => part === item.part))
     );
+  if (item.kind === 'runtime')
+    return only('id') && typeof item.id === 'string' && item.id !== 'all' && RUNTIME_ID.test(item.id);
+  if (item.kind === 'system-image')
+    return only('package') && typeof item.package === 'string' && SYSTEM_IMAGE_PACKAGE.test(item.package);
   return only();
 }
 
@@ -83,7 +99,8 @@ export async function deleteGcItem(
   let failures = 0;
   switch (item.kind) {
     case 'cache': {
-      const dir = canonicalPath(item.dir);
+      const problem = await checkStorage();
+      const dir = storageBlocked(item.dir) ? '' : canonicalPath(item.dir);
       const caches = discoverCaches(env, operation?.cwd).filter(
         (cache) => !isInsideWorkspaces(cache.dir) && canonicalPath(cache.dir) === dir,
       );
@@ -91,7 +108,7 @@ export async function deleteGcItem(
         return {
           results: [],
           failures: 0,
-          refusal: {
+          refusal: (!dir && problem) || {
             code: 'STIM_BAD_ARG',
             message: `${item.dir} is not a shared cache Stim registered.`,
             remedy: 'Choose a cache from the storage report.',
@@ -165,6 +182,18 @@ export async function deleteGcItem(
         operation,
       );
       failures = await reclaimMemory(kind, report, output, operation);
+      break;
+    }
+    case 'runtime': {
+      const outcome = await deleteRuntimeItem(item.id, output, operation);
+      if (outcome.refusal) return { results: [], failures: 0, refusal: outcome.refusal };
+      failures = outcome.failures;
+      break;
+    }
+    case 'system-image': {
+      const outcome = await deleteSystemImageItem(item.package, output, operation);
+      if (outcome.refusal) return { results: [], failures: 0, refusal: outcome.refusal };
+      failures = outcome.failures;
       break;
     }
   }

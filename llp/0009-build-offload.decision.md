@@ -45,13 +45,11 @@ reports its load, load below `server.maxLoadPerCore`. Use the client's limit
 when the worker does not report a limit. In `auto`, a worker with unknown load
 can take a build when local is disabled or every local slot is busy.
 A matching completed artifact ranks before fresh build offers and skips
-build capacity checks. The workers that can take a fresh build rank by what
-they hold for it: first one whose area for this checkout completed a build of
-this project and platform, then one with this checkout's dependency install
-reusable or another checkout of the project built there, then the rest;
-`remote.machines` order breaks ties. A warm worker with no free slot or with
-its load at or above its limit is skipped like a cold one, and no build waits
-for a busy warm worker. An explicit machine selects only that worker and
+build capacity checks. For a fresh build, prefer a worker running a job
+for this checkout, then one that built this checkout for the requested
+platform, then one with the checkout on disk. Reusable dependencies and a
+build of another checkout of the project rank next. Machine order breaks ties. A busy checkout queues even
+when the slot or load limit would decline a fresh start. An explicit machine selects only that worker and
 bypasses the automatic load filter. `auto` and `remote` fall back after an offload
 failure only while local placement is enabled. `remote-only` and named
 placement refuse when remote placement fails. No failure path writes the cache.
@@ -75,11 +73,13 @@ cache is emptied there, never in the machine owner's Stim home
 The worker records each successful build's platform and project id (a hash of
 the client's canonical git common directory and the app's path in the
 repository, so every worktree of a repository, bare or not, shares it) in
-`built.json` in the area, and answers `build.offer` from it. An offer from an
-area whose claim another build or a concurrent artifact query holds declines a
-fresh build there, which `build.start` would refuse, while an exact artifact is
-still served. An unresolved claim is left to `build.start`, whose refusal names
-the claim and how to clear it. The record goes
+`built.json` in the area, and answers `build.offer` from it. A test leaves
+this record in place. After a test the worker verifies manifest content and
+executable bits, restores missing or changed entries and removes untracked,
+non-ignored files. Unchanged sources keep their timestamps. Ignored output
+stays available under the existing install, fingerprint and native transfer
+checks. The npm install marker includes the hidden lockfile in node_modules
+so a test that prunes dev dependencies invalidates that install. The record goes
 with the area when stim-server evicts it, is deleted when the area's home is
 replaced for another schema, and is deleted when a build fails on a corrupt
 compilation cache, which empties that cache. The worker's own maintenance
@@ -100,9 +100,25 @@ Recorded in [#5960](https://github.com/appandflow/stim/issues/5960):
 
 Maintainer decision: "can machines have project afinity so it strongly prefers them since they will very likely have cache for that project or machines be able to advert what cache they have", 2026-11-19
 
-The project-level rank, the rule that warmth never overrides the slot and load
-gates, and no waiting for a busy warm worker were chosen by the coordinating
-session for #5960, not by the maintainer.
+Recorded in [#7602](https://github.com/appandflow/stim/issues/7602):
+
+Maintainer decision: "could we keep 1 per workspace?", confirmed with "Ok", 2026-12-23.
+
+Maintainer decision: "Lets try to have concurrent runs usr the same build worker and just wait. Sincr it has everything setup it is prob fasyer than getting another worker, and usually an agent will only do 1 thing at once", 2026-12-23.
+
+The coordinator interpreted #7602 as applying once placement seeks a worker.
+Local-first auto placement stays in effect. A named worker also waits.
+After sync, before start, the client polls `area.wait` when the job advertised
+`area` in its offer. Each job takes one numbered wait ticket under the
+client folder, in arrival order across builds and tests. Only the head may
+start when the area is free and the worker has capacity. It takes the
+exclusive area claim before a slot. No waiter holds a slot. The client
+prints the blocking job and worker on stderr. Closing the connection releases
+the ticket, including on Ctrl-C. An unresolved claim refuses with its recovery
+instructions. An unreachable worker or lost connection follows the usual
+fallback rules. A resident that omits the repository from the job spec or
+a job that omits the offer field keeps the previous decline behavior.
+
 [Placement rules](https://github.com/appandflow/stim/pull/4331),
 [Remote artifact reuse](https://github.com/appandflow/stim/pull/3594).
 
@@ -491,12 +507,13 @@ whose Gradle home is deleted.
 
 Cancelling a build used to stop another repository’s Gradle daemon when both shared a Gradle home. Repository-local identities and claims let the sibling build continue. The eviction record has a name-only identity because the build can write inside the directory being evicted. [Gradle cancellation](https://github.com/appandflow/stim/pull/4725), [Area eviction](https://github.com/appandflow/stim/pull/5207).
 
-A client records, in each workspace's state (`buildAreas`), every worker an offloaded build of that workspace
-went to, with the area's name there, the checkout's canonical root and the device id of the volume that holds it,
+A client records, in each workspace's state (`buildAreas`), each worker it sends a build or test to,
+the approval kind (missing means build), the area's name, the checkout's canonical root and its volume's device id,
 before it syncs or fetches. Once that checkout is proven gone (`stim worktree remove` of a linked worktree, which `gc`
 and maintenance also run, or the reclaim of a project whose folder is already gone), it asks each recorded worker, in
-parallel and within 5 seconds, to drop that area with `build.area.drop`, a method of the `build` capability that names
-only the area. Proven gone means the root is absent and its nearest existing ancestor is on the recorded device, so a
+parallel and within 5 seconds, to drop each area with `build.area.drop`. The request names only the area and uses
+the corresponding build or test approval. Both can name the same area.
+Proven gone means the root is absent and its nearest existing ancestor is on the recorded device, so a
 checkout on an unmounted volume, whose mount point then sits on its parent's volume, is never taken for removed; a
 record without the device is not read. The client checks again just before it sends the request, and a connection
 that opens after the deadline is closed unasked, since the area name hashes only the path and a checkout recreated
@@ -509,10 +526,9 @@ lists, or a process list it cannot read), with the same claim-guarded move aside
 `repos/`, and deletes it after. The planner's age, free-space and newest-area rules do not apply. It prunes the
 client's unreferenced blobs only while another area of that client remains, so the next checkout of a
 worktree-per-task client reuses them. Removal never waits longer or fails for it: a worker that is unreachable,
-unpaired, refuses or answers late is skipped, as is one older than this method, which answers `forbidden` to a
-build-only connection; that worker's `server.workerAreaMaxAgeDays` still applies. A worker that could not be reached
-or did not answer in time is not asked again by the same process for 10 minutes, so a `gc` pass or a long-running
-stimd that removes many worktrees waits for it once.
+unpaired, refuses or answers late is skipped. Older workers can refuse the method or require build access for it.
+Their `server.workerAreaMaxAgeDays` still applies. After a connection failure or timeout the process skips that
+worker for 10 minutes for the affected approval only.
 
 A worktree per task leaves one area per removed worktree on the worker, each 14 to 28 GB, for the full age limit.
 A worker serving one agent machine held 670 GB of such areas at 94% disk while the least-recently-used floor never
@@ -528,6 +544,15 @@ Maintainer decision: "can u file and implement too", 2026-11-24.
 The method name, the record in workspace state, the 5-second deadline and 10-minute skip, dropping a client's
 newest area, keeping its blobs when no area remains, and answering before the deletion finishes were chosen by the
 implementer of #6289, not by the maintainer.
+
+The first job requesting `sharedArea` gives the build and test approvals
+for the authenticated public key a fresh worker-generated `workerId`.
+Later approvals of that key inherit it. The job receives this folder id
+for storage and claims, and its own approval id for audit, cancellation and
+reattachment. Old clients run their own engine without post-test source verification,
+so they keep using their separate approval folders. Once the key has a
+shared folder, maintenance retires the old areas under the same retain
+rules as checkout removal. The last revocation retires the shared folder.
 
 A revocation removes a client's folder under `server.workerRoot` only when a job of that client ran in the stimd that
 sees it, so the registry records each build client id it drops (a revocation, or the record a fresh setup of the same

@@ -386,10 +386,17 @@ including when only one has it set, the caller reads status itself. See
 
 ```bash
 stim stats
+stim stats --since 7d
 ```
 
 Shows how many `ios` and `android` runs this project and this machine recorded,
 how many hit the build cache, and an estimate of the time saved.
+
+`--since 7d`, `--since 30d` or `--since 2026-12-01` instead shows the native
+builds of every platform from that local day on: hits, misses, cache bypasses,
+time saved, where they were built and, when recorded, compiler-cache counts.
+Stim keeps a year of builds per day in `~/.stim/builds/daily.json`. See
+`stim guide facts stats`.
 
 ## Devices
 
@@ -410,7 +417,13 @@ default slot is `default`. Stim uses the running workspace's owned simulator,
 emulator, Chrome page or desktop window, including sessions on approved
 Stim hosts. It excludes physical phones and EAS Simulator.
 
-`screenshot [path]` writes a JPEG and reports its path, width, height and
+On [APKSim](./owned-devices.md#experimental-android-apksim), use
+`stim device screenshot screen.png --platform android`. It saves a PNG and
+supports taps, double taps with `--double`, scrolling, keys and Unicode text in a focused editor.
+A scroll can reach the app without moving a list at its boundary.
+If the app stopped, run `stim revive`.
+
+On other targets, `screenshot [path]` writes a JPEG and reports its path, width, height and
 format. Omit the path for a temporary `.jpg`. Use the image's pixels from the
 top left for `click <x> <y>` and `scroll <x> <y>`. Capture again after a
 resize or rotation. Click defaults to a left click or tap. Windows and macOS
@@ -449,7 +462,8 @@ stim device network android off
 
 Change this workspace's own simulator or emulator without looking up its id.
 They refuse on a phone, a hosted device or a device Stim does not own. Changing
-a permission can terminate the running app. See `stim guide lifecycle tools`.
+a permission can terminate the running app. APKSim only supports
+`stim device location android --set 45.5,-73.6` among these tools. See `stim guide lifecycle tools`.
 
 ### `device provision`
 
@@ -566,12 +580,18 @@ folder with the worktree path.
 ```bash
 stim worktree list
 stim worktree list --all
+stim worktree list --refresh
 ```
 
 Lists linked worktrees by real size, with branch, idle age and whether cleanup
 would remove each. It deletes nothing. It prints the sizes it already has and
 measures missing or stale ones after it returns, so a worktree without a size
-shows `measuring` and an old size shows its age until the next run.
+shows `measuring` and an old size shows its age until the next run. A size is
+stale after an hour, or sooner once a build creates or empties a build output
+folder such as `target/` or `.build`. Stale sizes still count in the totals;
+the summary line says how many there are and how old the oldest is.
+`--refresh` measures them before printing instead, within the same time budget
+of about two minutes; a size it cannot measure in time keeps its age.
 
 ### `gc`
 
@@ -599,7 +619,7 @@ edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`
 deletes more; `critical` empties every shared cache Stim registered and cleans
 other tools' caches. If the volume is still critical, it can also remove
-large dependency trees in idle linked worktrees.
+large dependency trees in idle linked worktrees, then in idle main checkouts.
 
 `gc` never touches a workspace that is building, driven, leased, hosted or
 pinned with `maintenance.keep`, unpushed work, or a simulator or emulator you

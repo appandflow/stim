@@ -75,9 +75,9 @@ linux.buildCommand and linux.executable together (linux.executable alone is refu
 
   {
     "linux": {
-      "product": "Anvilpass",
+      "product": "ProjectC",
       "buildCommand": "cargo build --manifest-path apps/linux/Cargo.toml",
-      "executable": "apps/linux/target/debug/anvilpass-linux",
+      "executable": "apps/linux/target/debug/project-c-linux",
       "arguments": []
     }
   }

@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -168,6 +168,23 @@ export function knownPrivateBytes(path: string): number | null {
   return trustedMeasure(path)?.privateBytes ?? null;
 }
 
+/** Private bytes that `freshDependencyPrivateBytes` can still admit once its clone group matches, read without one. */
+export function admissiblePrivateBytes(path: string): number | null {
+  return freshMeasure(path, { cloneGroup: readDiskUsageCloneGroup(path) ?? undefined })?.privateBytes ?? null;
+}
+
+/**
+ * Whether nothing was added to or removed from the directory `dir` since `measure` was taken: its mtime is not newer.
+ * A directory that cannot be read counts as changed.
+ */
+export function unchangedSince(dir: string, measure: DiskMeasure): boolean {
+  try {
+    return statSync(dir).mtimeMs <= Date.parse(measure.measuredAt);
+  } catch {
+    return false;
+  }
+}
+
 /** A fresh trusted measurement, requiring a supplied matching clone-group stamp for dependencies past six hours. */
 export function freshMeasure(
   path: string,
@@ -201,6 +218,18 @@ function needsCloneGroup(path: string, now: number): boolean {
 export async function freshDependencyPrivateBytes(path: string, signal?: AbortSignal): Promise<number | null> {
   const cloneGroup = needsCloneGroup(path, Date.now()) ? await dependencyCloneGroup(path, signal) : null;
   return freshMeasure(path, { cloneGroup: cloneGroup ?? undefined })?.privateBytes ?? null;
+}
+
+/**
+ * A dependency tree's cached private bytes only while its recorded clone-group stamp matches the current one, at any
+ * age under the one-day backstop, so a clone made from the tree since it was measured reads as unknown.
+ */
+export async function cloneCheckedPrivateBytes(path: string, signal?: AbortSignal): Promise<number | null> {
+  const measure = trustedMeasure(path);
+  const recorded = readDiskUsageCloneGroup(path);
+  if (!measure || recorded === null || Date.now() - Date.parse(measure.measuredAt) >= DEPENDENCY_BACKSTOP_MS)
+    return null;
+  return (await dependencyCloneGroup(path, signal)) === recorded ? (measure.privateBytes ?? null) : null;
 }
 
 function holdOn(claim: ClaimHandle): (child: ChildProcess) => void {

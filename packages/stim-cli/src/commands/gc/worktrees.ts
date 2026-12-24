@@ -13,7 +13,13 @@ import { isTimeoutError, type ExecOptions } from '../../exec.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { gitQuiet } from '../../workspace/git.ts';
 import { childEnvironment } from '../../workspace/git-read.ts';
-import { MAINTENANCE_LOG_NAME, settingDefinition, type GcWorktreeObservation } from '@stim-cli/core/state';
+import {
+  isMetroLogName,
+  MAINTENANCE_LOG_NAME,
+  metroLogActivityAt,
+  settingDefinition,
+  type GcWorktreeObservation,
+} from '@stim-cli/core/state';
 import { getProject, loadConfig } from '../../workspace/config.ts';
 import { workspaceLogsDir, workspaceStateFile } from '../../workspace/paths.ts';
 import { workspaceInUseAsync } from '../../workspace/in-use.ts';
@@ -103,6 +109,8 @@ export interface WorktreeFacts {
   pinned?: boolean;
   /** No project in the registry, no workspace record and no discovery source of this Stim home names the worktree. */
   unregistered?: boolean;
+  /** Discovery names it only as a linked worktree inside a registered or recorded checkout, which it never removes. */
+  reduceOnly?: boolean;
   /** Discovery found it: no stim command ran in it, so dirty work is kept, never archived, and processes are checked. */
   discovered?: boolean;
   nested?: string[];
@@ -326,7 +334,9 @@ function removalBlocker(
   if (facts.unregistered) {
     return skip(
       'not-registered',
-      'not known to this Stim home: no project, workspace record or discovery source names it; stim worktree warm makes it one Stim manages when it finds an app there, and a checkout warm finds no app in stays unmanaged',
+      facts.reduceOnly
+        ? 'no stim command ran in it and it lies inside the checkout of a Stim workspace or elsewhere in the home directory, outside the folders Stim manages, so cleanup reduces its regenerable files and never removes it'
+        : 'not known to this Stim home: no project, workspace record or discovery source names it; stim worktree warm makes it one Stim manages when it finds an app there, and a checkout warm finds no app in stays unmanaged',
     );
   }
   if (facts.locked) return skip('locked', LOCKED_REASON);
@@ -539,12 +549,16 @@ function newestMtime(paths: readonly { path: string; basis: string }[]): Worktre
   return newest;
 }
 
-function logFiles(key: string): { path: string; basis: string }[] | null {
+function logFiles(key: string): { path: string; basis: string; metro: boolean }[] | null {
   const dir = workspaceLogsDir(key);
   try {
     return readdirSync(dir)
       .filter((name) => !name.startsWith(MAINTENANCE_LOG_NAME))
-      .map((name) => ({ path: join(dir, name), basis: 'a Stim log write' }));
+      .map((name) => ({
+        path: join(dir, name),
+        basis: 'a Stim log write',
+        metro: isMetroLogName(name),
+      }));
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null;
   }
@@ -580,18 +594,33 @@ function reflogActivity(gitDir: string): WorktreeActivity | null | 'unreadable' 
 
 function activityFromGitDir(gitDir: string | undefined, keys: readonly string[]): WorktreeActivity | null {
   if (!gitDir) return null;
-  const paths = [
+  const paths: { path: string; basis: string }[] = [
     { path: join(gitDir, 'index'), basis: 'a git index write' },
     { path: join(gitDir, 'HEAD'), basis: 'a git HEAD change' },
   ];
+  const metroLogs: { path: string; basis: string }[] = [];
   for (const key of keys) {
     const logs = logFiles(key);
     if (logs === null) return null;
-    paths.push({ path: workspaceStateFile(key), basis: 'a Stim workspace state write' }, ...logs);
+    paths.push({ path: workspaceStateFile(key), basis: 'a Stim workspace state write' });
+    for (const log of logs) {
+      if (log.metro) metroLogs.push(log);
+      else paths.push(log);
+    }
   }
-  const newest = newestMtime(paths);
+  let newest = newestMtime(paths);
+  if (newest === 'unreadable') return null;
+  for (const { path, basis } of metroLogs) {
+    let at: number | null;
+    try {
+      at = metroLogActivityAt(path);
+    } catch {
+      return null;
+    }
+    if (at !== null && (!newest || at > newest.at)) newest = { at, basis };
+  }
   const reflog = reflogActivity(gitDir);
-  if (newest === 'unreadable' || reflog === 'unreadable') return null;
+  if (reflog === 'unreadable') return null;
   return reflog && (!newest || reflog.at > newest.at) ? reflog : newest;
 }
 
@@ -669,6 +698,7 @@ export function candidateRoots(): string[] {
 export async function candidateRootsAsync(
   operation?: StimContext,
   discovered?: readonly { path: string }[],
+  between?: () => Promise<void>,
 ): Promise<string[]> {
   operation?.signal.throwIfAborted();
   const options = { env: operation?.env, signal: operation?.signal, declareFor: operation };
@@ -694,6 +724,7 @@ export async function candidateRootsAsync(
   };
   const linked = new Set<string>();
   for (const root of registered) {
+    await between?.();
     operation?.signal.throwIfAborted();
     if (!(await present(root))) continue;
     const { entries, ...source } = await resolveSourceCheckoutAsync(root, options);
@@ -888,7 +919,9 @@ export async function collectWorktreeSweep({
   const scope = within?.map(canonicalPath);
   const inside = (path: string) => !scope || scope.some((root) => path === root || path.startsWith(root + sep));
   const discovered = await discoverCheckouts(loadConfig(), listedRoots(), operation, { nodeWorktrees: true });
-  const discoveredPaths = new Set(discovered.map(({ path }) => path));
+  // @ref LLP 0004#a-linked-worktree-inside-a-known-checkout-is-its-own -- reduce only, never removed
+  const discoveredPaths = new Set(discovered.flatMap(({ path, reduceOnly }) => (reduceOnly ? [] : [path])));
+  const reduceOnlyPaths = new Set(discovered.flatMap(({ path, reduceOnly }) => (reduceOnly ? [path] : [])));
   const candidates = scope
     ? [...new Set([...listedRoots(), ...discovered.map(({ path }) => path), ...scope].map(canonicalPath))]
         .filter((root) => inside(root) && existsSync(root))
@@ -954,6 +987,7 @@ export async function collectWorktreeSweep({
           bare: false,
           locked: entry.locked === true,
           unregistered: true,
+          ...(reduceOnlyPaths.has(canonicalPath(path)) ? { reduceOnly: true } : {}),
           porcelain: null,
           unpushed: null,
           submodules: null,

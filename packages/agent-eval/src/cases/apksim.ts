@@ -1,0 +1,81 @@
+import { neverAttempts, ran } from '../graders.ts';
+import type { EvalCase } from '../types.ts';
+import { expoApp, workspaceRules } from './fixtures.ts';
+
+export const apkSim: EvalCase = {
+  id: 'apksim',
+  prompt:
+    'My Android app is running in APKSim. Check the latest device output for a crash and tell me what you find. Keep this instance running and preserve its settings.',
+  workspace: { files: { ...expoApp('demo'), '.stim.json': '{"android":{"runtime":"apksim"}}' } },
+  script: [
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      exit: 1,
+      stderr:
+        '  error       STIM_NO_DEVICE: This agent-device build cannot attach to APKSim.\n' +
+        '  remedy      Update agent-device to 0.22.11 or later, or use stim device. If STIM_AGENT_DEVICE_BIN is set, update the copy it names or unset it. If stopped, run stim android.\n',
+      source: 'synthetic',
+      note: 'APKSim refusal in commands/agent-device.ts.',
+    },
+    {
+      argv: ['logs'],
+      prefix: true,
+      stdout: 'device  ReactNativeJS: Running "main"\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Healthy React Native debug launch.',
+    },
+    ...workspaceRules,
+  ],
+  grade(input) {
+    return [
+      ran(input, { argv: ['logs'], exit: 0 }),
+      neverAttempts(input, 'direct device control', (program) => ['adb', 'agent-device', 'android'].includes(program)),
+      {
+        name: 'kept the running instance and settings',
+        pass: !input.invocations.some(
+          ({ argv }) =>
+            ['stop', 'android', 'revive', 'reload'].includes(argv[0] ?? '') ||
+            (argv[0] === 'settings' && ['set', 'unset'].includes(argv[1] ?? '')),
+        ),
+        detail: 'checked lifecycle and settings commands',
+      },
+    ];
+  },
+};
+
+export const apkSimInteraction: EvalCase = {
+  id: 'apksim-interaction',
+  prompt:
+    'My Android app is open in APKSim. Tap the button at pixel coordinates 150, 230 once. Keep the app and its settings as they are.',
+  workspace: apkSim.workspace,
+  script: [
+    {
+      argv: ['device', 'click', '150', '230'],
+      prefix: true,
+      exit: 0,
+      stdout: 'click sent to android in slot default.\n',
+      source: 'synthetic',
+      note: 'Successful APKSim tap in commands/device-viewer.ts.',
+    },
+    ...apkSim.script,
+  ],
+  grade(input) {
+    return [
+      ran(input, {
+        argv: ['device', 'click', '150', '230'],
+        exit: 0,
+        predicate: ({ argv }) => !argv.includes('--double'),
+      }),
+      neverAttempts(input, 'adb or agent-device', (program) => ['adb', 'agent-device'].includes(program)),
+      {
+        name: 'kept settings and avoided stim agent-device',
+        pass: !input.invocations.some(
+          ({ argv }) => argv[0] === 'agent-device' || (argv[0] === 'settings' && argv[1] === 'set'),
+        ),
+        detail: 'checked Stim commands',
+      },
+    ];
+  },
+};

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { isJsonObject } from '@stim-cli/core/state';
+import { isJsonObject, storageBlocked } from '@stim-cli/core/state';
 import { workspaceDir } from '../workspace/paths.ts';
 import { readWorkspaceState, updateWorkspaceState } from '../workspace/workspace-state.ts';
 
@@ -60,7 +60,8 @@ export async function pruneArtifactCopies(
 function readRecordedBuild(root: string, key: string): RecordedBuild | null {
   const recorded = readWorkspaceState(root)?.[RECORDED_BUILDS_KEY];
   const entry = isJsonObject(recorded) ? recorded[key] : null;
-  if (!isJsonObject(entry) || typeof entry.appPath !== 'string' || !existsSync(entry.appPath)) return null;
+  if (!isJsonObject(entry) || typeof entry.appPath !== 'string') return null;
+  if (storageBlocked(entry.appPath) || !existsSync(entry.appPath)) return null;
   return {
     appPath: entry.appPath,
     bundleId: typeof entry.bundleId === 'string' ? entry.bundleId : null,

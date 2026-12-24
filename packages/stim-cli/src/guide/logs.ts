@@ -7,10 +7,10 @@ If Stim is not installed globally, replace stim with npx stim.
 AGENT-DEVICE WORKSPACE STATE
 
 stim agent-device <args> runs agent-device in this workspace's state
-directory, on its device (guide agent, DRIVING THE DEVICE). Its actions appear
-in stim logs --source agent. For a hosted iOS or Android session, the wrapper
-records the command name and result locally. The host keeps the detailed action
-records. When you run agent-device directly on this machine instead, opt in
+directory, on its device (guide agent, DRIVING THE DEVICE). Read its actions
+in stim logs --source agent while the session is open. For hosted iOS and
+Android, the wrapper records the command name and result locally. The host
+keeps the details. When you run agent-device directly on this machine, opt in
 to the workspace's state directory reported as agentDevice.stateDir in the
 stim ios, android and macos output and in status. Read it once from status,
 run from the app root:
@@ -28,15 +28,15 @@ run of an app without Metro (Exact), creates it and writes boot-hook.json
 there: an agent-device that reads it runs stim revive
 (guide metro, IDLE STOP) instead of booting a shut-down simulator or emulator
 itself, so the device comes back through Stim's admission with this
-workspace's Metro. Sessions (including events, runner logs and request text), logs,
-metro-sessions, allocations and daemon files move there. The apple-runner build
-cache and device claims stay shared; do not set
-AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
-Each active workspace adds one agent-device daemon, which exits after five
-idle minutes with no open session. The variable is opt-in per command: forgetting it falls back to
-~/.agent-device.
-stim stop closes owned-device sessions there, stim logs --source agent reads
-them, and stim worktree remove stops the daemon and removes the directory.
+workspace's Metro. Sessions, journals, logs, metro-sessions, allocations
+and daemon files live there. The apple-runner build cache and device claims
+stay shared. Leave AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH and
+AGENT_DEVICE_CLAIMS_DIR unset.
+The workspace daemon exits after five idle minutes with no open session.
+Without the override, direct commands use ~/.agent-device.
+agent-device 0.22.5 deletes the journal on close, including when stim stop
+closes an owned-device session. Its actions then disappear from stim logs.
+stim worktree remove stops the daemon and removes the directory.
 Hosted/stim-server sessions use their own state directory and need none of this.
 
   stim logs [filters]
@@ -350,10 +350,13 @@ Each record has src: gc, level (info, or error for a failed item), msg and
 Records of one run share runId. See stim guide cleanup, WHAT WAS CLEARED.
 
 DAEMON LOG TIMING
-$STIM_HOME/daemon/daemon.ndjson (rotated at 8 MiB, one older file kept as
-daemon.ndjson.1) carries one debug record, event daemon_step, for each timed
-step. It is written when the step ends, whether it finished, threw or was
-aborted, so a step that took hours shows where the time went. Fields: step,
+$STIM_HOME/daemon/daemon.ndjson keeps weeks: starts, exits, warnings, errors,
+rung steps and pressure_action records of actions taken or failed.
+daemon-recent.ndjson keeps days: ticks, other steps, engine pins, build
+output deletions that freed nothing and planned actions that measured
+nothing, once per target until the message changes. Each rotates at 8 MiB, keeping one .1 file. Each timed step writes
+one debug record, event daemon_step, when it ends, whether it finished, threw
+or was aborted, so a step that took hours shows where the time went. Fields: step,
 startedAt (ISO time), durationMs, items (when the step counts any), outcome
 (finished, threw or aborted), error (threw only, at most 200 characters), and
 for a rung: rung and pressureLevel (the level the rung ran at). A loop's record falls
@@ -374,7 +377,8 @@ between its rung's startedAt and its end. Steps and what items counts:
   build_end_measure             folders walked
 Rung 1 adds ms per part: marksMs, queueMs (disk queue yields), authorizeMs,
 measureMs, clearMs, refreshDiscoverMs, refreshReadMs; targets, and
-slowestTarget and slowestRoot with their ms. A part that never ran is absent.
+slowestTarget and slowestRoot with their ms. Rung 10 adds planMs (linked
+worktrees) and sourceMs (main checkouts). A part that never ran is absent.
 A step writes one record. A normal tick writes one (dormant_candidates), a high
 one up to 16, a critical one up to 22; the dormant step adds ~7/hour,
 build_end_measure one a pass. None alter a pass.
@@ -405,6 +409,15 @@ being trimmed (with root, the cache); du failing on a folder that does not exist
 limitMs, exit with status, signal with signal, aborted, error with code, or
 no-output) and ms. A walk the walk claim kept from starting is not a failure.
 A disk-usage failure record (*.failed.json) carries the same reason fields.
+disk_full (warn): stimd, a stim command or a native build ran out of disk
+(ENOSPC, EDQUOT); once per volume every 10 minutes across the home. Fields:
+volume, operation (the event or command that failed), path, freeMb.
+engine_switch_requested (warn for an older version): an engine request, in
+the requesting home's log. Fields: setBy, request (dir, version or packages),
+from, to, outcome (flipped, staged, refused, busy), downgrade, pinReason, requester (path and version of the copy
+that asked, ppid, desktopApp and desktopVersion).
+engine_switched (warn for a downgrade): stimd saw the engine switch. Fields:
+from, to, build, and the pointer's setBy and pinReason.
 Each disk-usage cache entry written after a walk also records walkMs, in milliseconds, from just
 before the install signature and target reads to the end of the folder walk;
 status --watch reads it.
@@ -453,6 +466,10 @@ msg and
                   directory walk. Writes of other processes in that time
                   count, and a drop that is not positive records nothing.
                   Absent for a cache hit, an offloaded or failed build.
+  compilerCache   { kind: xcode | ccache, hits, total } of a compile whose
+                  compiler cache reported; absent for a cache hit
+  gradleTasks     { total, executed, fromCache, upToDate } from Gradle's
+                  "N actionable tasks" line of a local Android build
   offloadPhases   milliseconds on the build machine: sync, deps, prebuild,
                   pods, build, fetch
   outcome         succeeded, failed or cancelled
@@ -467,8 +484,8 @@ msg and
                   and the load per core then. Absent when the run booted
                   nothing.
   stimVersion     the stim that ran the build
-Records written before these fields existed lack loadPerCore, boot, projectKey and
-bytesWritten.
+Records written before these fields existed lack loadPerCore, boot, projectKey,
+bytesWritten, compilerCache and gradleTasks.
 A run that stopped before it had an app to build (a refused flag, a missing
 project) writes no record. Writing the record never changes the run's result.
 
@@ -502,12 +519,14 @@ lines. Search the run id in both logs.
 
 DEBUG LOGS
 With debug.logs on or STIM_DEBUG=1 (stim guide settings), the CLI also appends
-debug records to STIM_HOME/logs/debug/cli.ndjson, outside any workspace, so
-stim logs does not show them. Read them with jq:
-  jq -c 'select(.event=="exec" and .ms>1000)' ~/.stim/logs/debug/cli.ndjson
-Events: run_start, run_end { exit, ms }, exec { program, ms, ok, exit? }, and
+debug records to STIM_HOME/logs/debug/, outside any workspace, so stim logs does
+not show them. cli.ndjson keeps days: run_start, run_end { exit, ms }, and
 remote_connect and remote_request { ms, ok, code? } for requests to another
-machine. They carry no arguments, tokens or tickets.
+machine. cli-recent.ndjson keeps hours: exec { program, ms, ok, exit? } for a
+child that failed or took 1 s, after an exec.start at 1 s (at once for a
+synchronous child with a budget of 60 s or more).
+  jq -c 'select(.event=="exec" and .ms>1000)' ~/.stim/logs/debug/cli-recent.ndjson
+They carry no arguments, tokens or tickets.
 On a build worker, server.ndjson follows each offloaded build by job id:
 build.job.start, build.job.cancel { reason, silentMs, lastOutput, group: the
 build's processes before the first signal }, build.job.signal, build.job.exit
@@ -580,6 +599,12 @@ WHAT WRITES WHAT
                        summary, skips and failures (stim logs --source gc)
   $STIM_HOME/builds/builds.ndjson  machine-wide: the last 500 native builds
                        (stim logs --source builds)
+  $STIM_HOME/logs/settings.ndjson  one setting_changed record per change:
+                       key, scope, target, old, new (absent when unset,
+                       [redacted] when sensitive, [changed] for URLs and
+                       commands), members (object settings: changed member
+                       names, no values), source (cli, desktop,
+                       remote <device>, stim command), pid
   metro.ndjson         the bundler, in every supervisor mode. Stim's
                        middleware adds one record per bundle request
                        (bundle_response_started, _progress, _finished,
@@ -598,7 +623,10 @@ WHAT WRITES WHAT
                        there.
   device.ndjson        the device-log collector uses \`simctl log stream\`
                        predicated on the app, or \`adb logcat\` filtered to
-                       the app's pid. Local iOS simulator capture starts
+                       the app's pid. Experimental APKSim captures
+                       stdout and stderr through the supervisor, including
+                       the exit code or signal after both streams close.
+                       Local iOS simulator capture starts
                        before launch; Android attaches once the pid is known
                        and reads buffered logcat records. This
                        is where a native crash that never reached JS shows up
@@ -727,22 +755,21 @@ WHAT WRITES WHAT
   agent                hosted and EAS iOS and Android command summaries are in
                        hosted-agent.ndjson. Agent input on the owned Chrome
                        page is in web.ndjson (\`guide web\`). For local
-                       devices, each query reads agent-device's
-                       session records (~/.agent-device/sessions, or
-                       AGENT_DEVICE_STATE_DIR, plus existing workspace
-                       agent-device directories) for this workspace's owned
-                       simulators, emulators and native Mac app, read-only. An action is
-                       info (msg is agent-device's summary, e.g. "Tapped
+                       devices, Stim reads events.ndjson in session-journals/<id>
+                       and legacy sessions/<name> under ~/.agent-device (or
+                       AGENT_DEVICE_STATE_DIR) and workspace state directories.
+                       An action is info (msg is the summary, e.g. "Tapped
                        (201, 731)"; event agent_action with command, session,
                        deviceId and details, and startedAt when agent-device
                        logged the command's start: ts is when it finished,
                        after any --settle wait); a failed command is error
                        (event agent_failed). A plain query includes them;
-                       --errors only with --source agent or all. iOS sessions
-                       match a simulator through their runner.log, Android
-                       sessions only while agent-device's claim on the
-                       emulator is live (released claims drop their
-                       actions from later queries). A macOS session opened
+                       --errors only with --source agent or all. iOS and Android
+                       journals need a live claim for the same state directory
+                       and session name. Events before the claim are skipped.
+                       APKSim uses its per-device journal directory. Legacy
+                       iOS sessions match via runner.log and legacy Android
+                       sessions need a live claim. A macOS session opened
                        with explicit --surface app matches its isolated
                        bundle ID and current launch (guide macos). App
                        switches, unrecorded opens and rotated event logs

@@ -53,6 +53,10 @@ Viewers see the device live, as video or JPEG, and see who else is watching.
 With control they can click, type and use hardware buttons. A physical iPhone
 is always view-only.
 
+For a local [APKSim app](./owned-devices.md#experimental-android-apksim),
+use `stim share android`. A controller can tap, drag with one pointer,
+type, use Back and rotate. Clipboard and system controls are unavailable.
+
 While a share runs, Stim keeps its workspace and device up, even when nobody
 watches, so idle stop and cleanup wait until you stop it. If the device goes
 away during a rebuild, the page says the share is stopped and resumes when the
@@ -60,7 +64,7 @@ device is back, within the original expiry.
 
 ## Requirements
 
-- macOS or Linux, with a running simulator, emulator or leased device.
+- macOS or Linux, with a running simulator, emulator, APKSim app or leased device.
 - A public route: Tailscale with Funnel allowed on this machine by your
   tailnet policy, or your own reverse proxy (below).
 

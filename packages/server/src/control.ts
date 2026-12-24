@@ -1,3 +1,5 @@
+import { androidTextParts } from './android-text.ts';
+import { supportsApkSim } from './apksim.ts';
 import { spawn } from 'node:child_process';
 import { createLocalStim } from 'stim/internal/api-self';
 import {
@@ -476,7 +478,7 @@ export function parseInput(
   return { value: { session, command: { input: 'button', button: button as InputButton } } };
 }
 
-const ANDROID_KEYS: Record<InputButton | DeviceKey | '\n' | '\t' | '\b', string> = {
+const ANDROID_KEYS: Record<InputButton | DeviceKey, string> = {
   home: 'KEYCODE_HOME',
   back: 'KEYCODE_BACK',
   'app-switch': 'KEYCODE_APP_SWITCH',
@@ -486,9 +488,6 @@ const ANDROID_KEYS: Record<InputButton | DeviceKey | '\n' | '\t' | '\b', string>
   up: 'KEYCODE_DPAD_UP',
   down: 'KEYCODE_DPAD_DOWN',
   escape: 'KEYCODE_ESCAPE',
-  '\n': 'KEYCODE_ENTER',
-  '\t': 'KEYCODE_TAB',
-  '\b': 'KEYCODE_DEL',
 };
 
 /** Command acts as Control on Android, where Control is the shortcut key, as Command is on a Mac. */
@@ -527,10 +526,9 @@ export function adbInputArgs(command: Extract<InputCommand, { input: 'text' | 'b
     return [['shell', 'input', ...(modifiers.length ? ['keycombination', ...modifiers] : ['keyevent']), key]];
   }
   const calls: string[][] = [];
-  for (const part of command.text.split(/([\n\t\b]+)/)) {
-    if (!part) continue;
-    if (/^[\n\t\b]+$/.test(part)) {
-      calls.push(['shell', 'input', 'keyevent', ...Array.from(part, (key) => ANDROID_KEYS[key as '\n' | '\t' | '\b'])]);
+  for (const part of androidTextParts(command.text)) {
+    if (Array.isArray(part)) {
+      calls.push(['shell', 'input', 'keyevent', ...part.map(androidKeycode)]);
       continue;
     }
     calls.push(['shell', 'input', 'text', `'${part.replaceAll(' ', '%s').replaceAll("'", "'\\''")}'`]);
@@ -666,6 +664,7 @@ function activityOf(payload: StatusPayload, target: ControlBeginParams): DeviceA
   const environment = payload.environments?.find((candidate) => candidate.path === target.workspace);
   const slot = target.slot ?? 'default';
   const devices = slot === 'default' ? environment : environment?.slots?.find((candidate) => candidate.slot === slot);
+  if (target.platform === 'android' && slot === 'default' && environment?.apksim?.selected) return undefined;
   if (target.platform === 'web') return slot === 'default' ? environment?.web?.activity : undefined;
   return target.platform === 'ios' ? devices?.ios?.activity : devices?.android?.activity;
 }
@@ -747,6 +746,7 @@ interface DeviceControl {
   renew: NodeJS.Timeout;
   unwatch: () => void;
   renewing: Promise<void>;
+  renewInFlight: boolean;
   adb: Promise<void>;
   pasteTimer: NodeJS.Timeout | null;
   pasteTypingUntil: number;
@@ -862,6 +862,7 @@ export class ControlHub {
     if (this.closing) return { code: 'action-failed', message: 'stim-server is stopping.' };
     const status = await this.status();
     if ('code' in status) return status;
+    if (this.closing) return { code: 'action-failed', message: 'stim-server is stopping.' };
     const resolve = { adbEmulators: this.options.adbEmulators === true };
     const device = ownedDevice(status, target, null, resolve);
     if (typeof device === 'string') return { code: 'action-failed', message: device };
@@ -870,9 +871,12 @@ export class ControlHub {
       if ('code' in held) return held;
     }
     const driver = otherDriver(activityOf(status, target), this.ownLeases);
+    const releaseKeys = [deviceKey(device), this.leaseScopeKey(target, cwd)];
     for (;;) {
-      const opened = await this.deviceControl(deviceKey(device), () =>
-        this.openDevice(device, target, cwd, beganAt, status),
+      const opened = await this.deviceControl(
+        deviceKey(device),
+        () => this.openDevice(device, target, cwd, beganAt, status),
+        releaseKeys,
       );
       if ('code' in opened) return opened;
       if (this.closing || !stillAllowed()) {
@@ -910,21 +914,37 @@ export class ControlHub {
     }
   }
 
+  private leaseScopeKey(target: ControlBeginParams, cwd: string): string {
+    return `lease:${JSON.stringify([cwd, target.platform, target.slot ?? 'default'])}`;
+  }
+
   /**
    * The device's open control, or the one being opened, so concurrent `begin`s share one lease and input. A control
    * can close before its caller resumes, when every other caller gave up; the caller then opens it again.
    */
-  private async deviceControl(key: string, open: () => Promise<Opened>): Promise<Opened> {
+  private async deviceControl(
+    key: string,
+    open: () => Promise<Opened>,
+    releaseKeys: readonly string[] = [key],
+  ): Promise<Opened> {
     const current = this.byDevice.get(key);
     if (current) return { control: current };
     const starting = this.opening.get(key);
     if (starting) {
       const outcome = await starting;
-      return 'code' in outcome ? this.deviceControl(key, open) : outcome;
+      return 'code' in outcome ? this.deviceControl(key, open, releaseKeys) : outcome;
     }
     const attempt = this.pending.track(
-      (async () => {
-        await this.releasing.get(key);
+      (async (): Promise<Opened> => {
+        await Promise.resolve();
+        for (;;) {
+          const pending = releaseKeys
+            .map((releaseKey) => this.releasing.get(releaseKey))
+            .filter((promise): promise is Promise<void> => promise !== undefined);
+          if (pending.length === 0) break;
+          await Promise.allSettled(pending);
+        }
+        if (this.closing) return { code: 'action-failed', message: 'stim-server is stopping.' };
         return open();
       })(),
     );
@@ -955,10 +975,16 @@ export class ControlHub {
         : null;
     const granted = lease === null || 'code' in lease ? null : lease;
     if (lease !== null && !granted && (!target.takeOver || target.physical)) return lease as Refusal;
-    const opened = this.open(device, target, cwd, beganAt, postures, granted, simulator, this.options.frames);
+    let opened: Opened;
+    try {
+      opened = this.open(device, target, cwd, beganAt, postures, granted, simulator, this.options.frames);
+    } catch (cause) {
+      if (granted?.mine) void this.releaseLease(deviceKey(device), target, cwd);
+      throw cause;
+    }
     if (!('code' in opened) && lease !== null && 'code' in lease) opened.control.leaseRefused = lease;
     if ('code' in opened) {
-      if (granted?.mine) void this.pending.track(this.unlock(target, cwd));
+      if (granted?.mine) void this.releaseLease(deviceKey(device), target, cwd);
       return opened;
     }
     const control = opened.control;
@@ -1022,6 +1048,7 @@ export class ControlHub {
       renew: setInterval(() => this.renew(control), this.options.renewMs),
       unwatch: () => {},
       renewing: Promise.resolve(),
+      renewInFlight: false,
       adb: Promise.resolve(),
       pasteTimer: null,
       pasteTypingUntil: 0,
@@ -1092,13 +1119,18 @@ export class ControlHub {
   }
 
   private renew(control: DeviceControl): void {
-    if (control.closed || !control.lease?.mine) return;
+    if (control.closed || !control.lease?.mine || control.renewInFlight) return;
+    control.renewInFlight = true;
     control.renewing = this.pending.track(
       (async () => {
-        const renewed = await this.lock(control.device, control.target, control.cwd, control.beganAt);
-        if (renewed === null) return;
-        if ('code' in renewed) console.error(`stim-server: could not renew the device lease: ${renewed.message}`);
-        else if (control.lease) control.lease.expiresAt = renewed.expiresAt;
+        try {
+          const renewed = await this.lock(control.device, control.target, control.cwd, control.beganAt);
+          if (renewed === null) return;
+          if ('code' in renewed) console.error(`stim-server: could not renew the device lease: ${renewed.message}`);
+          else if (control.lease) control.lease.expiresAt = renewed.expiresAt;
+        } finally {
+          control.renewInFlight = false;
+        }
       })(),
     );
   }
@@ -1124,6 +1156,12 @@ export class ControlHub {
       void this.end(session, 'device-gone', 'The hosted session is no longer available.');
       return Promise.resolve({ code: 'forbidden', message: 'The hosted session is no longer available.' });
     }
+    const apk = control.device.platform === 'android' && control.device.apksim;
+    if (apk && !supportsApkSim(command))
+      return Promise.resolve({
+        code: 'bad-request',
+        message: 'APKSim supports one pointer, Back, rotation, text and keys without clipboard shortcuts.',
+      });
     const reads = command.input === 'clipboard-get';
     if (!reads) session.idle.refresh();
     if (control.target.physical && control.lease && Date.parse(control.lease.expiresAt) <= Date.now()) {
@@ -1152,6 +1190,7 @@ export class ControlHub {
       return folded;
     }
     if (
+      apk ||
       control.device.platform !== 'android' ||
       control.device.physical ||
       command.input === 'touch' ||
@@ -1163,7 +1202,7 @@ export class ControlHub {
         command.input === 'touch' && command.display === undefined && command.duoRevision === undefined
           ? { ...command, display: control.frames.litDisplay(control.device) }
           : command;
-      if (confirm && control.input.confirm) {
+      if ((apk || confirm) && control.input.confirm) {
         return control.input.confirm(input).then(
           () => null,
           (cause: Error) => ({ code: 'action-failed' as const, message: cause.message }),
@@ -1492,14 +1531,30 @@ export class ControlHub {
     control.input.detach();
     if (this.byDevice.get(control.key) === control) this.byDevice.delete(control.key);
     if (!control.lease?.mine) return Promise.resolve();
+    return this.releaseLease(control.key, control.target, control.cwd, control.renewing);
+  }
+
+  private releaseLease(key: string, target: ControlBeginParams, cwd: string, after?: Promise<void>): Promise<void> {
+    const scope = this.leaseScopeKey(target, cwd);
+    const keys = [key, scope];
+    const prior = [
+      ...new Set(
+        [...keys.map((entry) => this.releasing.get(entry)), after].filter(
+          (promise): promise is Promise<void> => promise !== undefined,
+        ),
+      ),
+    ];
+    const wait = prior.length ? Promise.allSettled(prior) : Promise.resolve();
     const released: Promise<void> = this.pending.track(
-      control.renewing
-        .then(() => this.unlock(control.target, control.cwd))
+      wait
+        .then(() => this.unlock(target, cwd))
         .finally(() => {
-          if (this.releasing.get(control.key) === released) this.releasing.delete(control.key);
+          for (const entry of keys) {
+            if (this.releasing.get(entry) === released) this.releasing.delete(entry);
+          }
         }),
     );
-    this.releasing.set(control.key, released);
+    for (const entry of keys) this.releasing.set(entry, released);
     return released;
   }
 
@@ -1538,9 +1593,8 @@ export class ControlHub {
     cwd: string,
     beganAt: number,
   ): Promise<Lease | Refusal | null> {
-    if (device.platform === 'web' || 'app' in device) return null;
+    if (device.platform === 'web' || 'app' in device || (device.platform === 'android' && device.apksim)) return null;
     const id = device.platform === 'ios' ? device.udid : device.serial;
-    const slot = target.slot && target.slot !== 'default' ? ['--slot', target.slot] : [];
     const args = [
       'device',
       'lock',
@@ -1551,7 +1605,8 @@ export class ControlHub {
       '--wait',
       '0',
       '--json',
-      ...slot,
+      '--slot',
+      target.slot ?? 'default',
     ];
     const outcome = await runStim(this.options.stimCli, this.options.env, args, cwd, this.options.lockLimits).outcome;
     const printed = actionOutcome(outcome);
@@ -1573,7 +1628,7 @@ export class ControlHub {
     try {
       await createLocalStim({ projectRoot: cwd, env: this.options.env, admission: 'none' }).unlockDevice({
         platform: target.platform,
-        ...(target.slot && target.slot !== 'default' ? { slot: target.slot } : {}),
+        slot: target.slot ?? 'default',
         signal: abort.signal,
       });
     } catch (cause) {

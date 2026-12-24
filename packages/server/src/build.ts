@@ -25,8 +25,10 @@ import {
 } from '@stim-cli/core/ownership-claim';
 import {
   buildWorkerRoot,
+  ifStorage,
   isJsonObject,
   liveOffloadedClients,
+  StorageUnavailableError,
   windowsShortDir,
   windowsShortDirKey,
   workerAreaMaxAgeDays,
@@ -55,6 +57,10 @@ export { listCommandLines } from './processes.ts';
 export { notRealDirectory, readWorkerRecord, recordAreaUse } from './worker-areas.ts';
 export { appendAudit } from './actions.ts';
 export { signalChild } from './stim-command.ts';
+
+export function areaWaitRoot(clientDir: string, repo: string): string {
+  return join(clientDir, 'waits', repo, 'tickets');
+}
 
 export interface BuildLimits {
   /** Free bytes the worker root's volume must keep for a build to start there. */
@@ -178,6 +184,7 @@ export function workerGradleDaemons(
   return daemons;
 }
 
+const UNAVAILABLE = 'the storage directory that holds it cannot be used now';
 const isMissing = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 const areaKey = (client: string, repo: string): string => `${client}/${repo}`;
@@ -339,6 +346,7 @@ export interface LiveJob {
 }
 
 export interface BuildWorkerRootOptions {
+  legacy?: () => ReadonlySet<string>;
   limits?: Partial<BuildLimits>;
   /** Whether a client still holds `build`; the Gradle daemons of one that does not are stopped. */
   allowed?: (client: string) => boolean;
@@ -404,7 +412,7 @@ export class BuildWorkerRoot {
 
   /** Why this machine takes no new offload job now, or null. */
   get drained(): string | null {
-    return this.draining;
+    return this.draining ?? (ifStorage(() => this.root()) === null ? `Its build worker root: ${UNAVAILABLE}.` : null);
   }
 
   /** Whether `client`'s areas are being removed, so it takes no new job. */
@@ -435,18 +443,19 @@ export class BuildWorkerRoot {
   }
 
   private async sweep(forced: ReadonlySet<string>): Promise<void> {
-    if (this.closed) return;
+    const root = ifStorage(() => this.root());
+    if (this.closed || root === null) return;
     const available = await readAvailableMemory();
     const low = available !== null && available < this.limits.minFreeMemoryBytes;
     let clients: string[] = [];
     if (process.platform === 'win32') {
       try {
-        clients = readdirSync(this.root());
+        clients = readdirSync(root);
       } catch {}
     }
     const daemons = workerGradleDaemons(
       await listCommandLines().catch(() => ''),
-      this.root(),
+      root,
       process.platform,
       clients.flatMap((client) => this.gradleScopes(client)),
     );
@@ -496,9 +505,14 @@ export class BuildWorkerRoot {
     this.draining = reason;
   }
 
+  /** The free bytes of the worker root's volume, or null when they or the root cannot be read now. */
+  private freeBytes(): number | null {
+    return ifStorage(() => workerFreeBytes(this.root()));
+  }
+
   /** Why the worker root's volume cannot take `bytes` more, or null when it can. */
   lowDisk(bytes = 0): string | null {
-    const free = workerFreeBytes(this.root());
+    const free = this.freeBytes();
     return free !== null && free - bytes < this.limits.minFreeBytes
       ? `${gb(free)} GB free, builds need ${gb(this.limits.minFreeBytes)} GB`
       : null;
@@ -667,7 +681,7 @@ export class BuildWorkerRoot {
   }
 
   private diskSpace(): DiskSpace {
-    const free = workerFreeBytes(this.root());
+    const free = this.freeBytes();
     if (free === null || free >= this.limits.minFreeBytes + this.limits.evictionMarginBytes) return 'ok';
     return free < this.limits.minFreeBytes ? 'floor' : 'low';
   }
@@ -690,8 +704,8 @@ export class BuildWorkerRoot {
 
   private async measureRoot(): Promise<void> {
     this.lastMeasure = Date.now();
-    const path = this.root();
-    if (!existsSync(path)) {
+    const path = ifStorage(() => this.root());
+    if (path === null || !existsSync(path)) {
       this.lastMeasure = 0;
       return;
     }
@@ -719,7 +733,12 @@ export class BuildWorkerRoot {
           this.lastMeasure = 0;
         }
         this.rootUsage ??= readRootUsage(path);
-      } catch {}
+      } catch (error) {
+        if (error instanceof StorageUnavailableError) {
+          this.rootUsage = null;
+          this.lastMeasure = 0;
+        }
+      }
     }
     return this.rootUsage;
   }
@@ -755,6 +774,12 @@ export class BuildWorkerRoot {
       if (this.closed) return;
       await this.resumeEvicted(client);
     }
+    const legacy = this.options.legacy?.();
+    if (legacy?.size)
+      for (const { client, repo } of this.workerAreas()) {
+        if (legacy.has(client)) await this.dropArea(client, repo, 'the client uses a shared area');
+      }
+    if (legacy) for (const client of legacy) this.pruneBlobs(client);
     const refused = new Set<string>();
     const emptied = new Set<string>();
     const unrefused = (area: AreaEviction) => !refused.has(areaKey(area.client, area.repo));
@@ -784,7 +809,7 @@ export class BuildWorkerRoot {
       const failure =
         outcome.failure ?? (await this.serialized(next.client, () => this.deleteEvicted(next.client, eviction)));
       processes = null;
-      const free = workerFreeBytes(this.root());
+      const free = this.freeBytes();
       if (failure) {
         this.reported.set(eviction.id, failure);
         console.error(
@@ -811,20 +836,25 @@ export class BuildWorkerRoot {
    * area under the same per-area rules as eviction and moves it aside the same way; the deletion goes on after this
    * resolves, as eviction's does.
    */
-  async dropArea(client: string, repo: string): Promise<BuildAreaDropResult> {
+  async dropArea(
+    client: string,
+    repo: string,
+    reason = 'its client removed the checkout',
+  ): Promise<BuildAreaDropResult> {
     // @ref LLP 0009#repository-ownership-and-cleanup -- a removed checkout's area goes under eviction's per-area rules
     const key = areaKey(client, repo);
     const refuse = (kept: string): BuildAreaDropResult => {
-      console.error(`stim-server: retaining the build area ${key} its client removed: ${kept}.`);
+      console.error(`stim-server: retaining the build area ${key} (${reason}): ${kept}.`);
       return { dropped: false, kept };
     };
-    const repos = join(this.clientDir(client), 'repos');
     const check = (): string | boolean => {
       if (this.closed) return 'this machine is stopping';
       if (!(this.options.ready?.() ?? true)) return 'this machine is not ready';
       if (this.removals.has(client)) return "this client's areas are being removed";
-      if (notRealDirectory(this.clientDir(client)) || notRealDirectory(repos))
-        return `${repos} is not a real directory`;
+      const clientDir = ifStorage(() => this.clientDir(client));
+      if (clientDir === null) return UNAVAILABLE;
+      const repos = join(clientDir, 'repos');
+      if (notRealDirectory(clientDir) || notRealDirectory(repos)) return `${repos} is not a real directory`;
       try {
         return readdirSync(repos, { withFileTypes: true }).some((entry) => entry.name === repo && isAreaEntry(entry));
       } catch (error) {
@@ -851,12 +881,12 @@ export class BuildWorkerRoot {
       if (failure) {
         this.reported.set(eviction.id, failure);
         console.error(
-          `stim-server: moved the build area ${key} out of repos (its client removed the checkout) but could not delete it: ${failure}. ${this.evictedRemedy(client, eviction.id)}`,
+          `stim-server: moved the build area ${key} out of repos (${reason}) but could not delete it: ${failure}. ${this.evictedRemedy(client, eviction.id)}`,
         );
         return;
       }
       if (this.workerAreas().some((each) => each.client === client)) this.pruneBlobs(client);
-      console.error(`stim-server: removed the build area ${key}: its client removed the checkout.`);
+      console.error(`stim-server: removed the build area ${key}: ${reason}.`);
     })().catch((error: unknown) =>
       console.error(`stim-server: could not delete the build area ${key}: ${String(error)}`),
     );
@@ -882,7 +912,7 @@ export class BuildWorkerRoot {
   private workerClients(all = false): string[] {
     let entries: Dirent[];
     try {
-      entries = readdirSync(this.root(), { withFileTypes: true });
+      entries = ifStorage(() => readdirSync(this.root(), { withFileTypes: true })) ?? [];
     } catch (error) {
       if (!isMissing(error)) throw error;
       return [];
@@ -945,7 +975,9 @@ export class BuildWorkerRoot {
     { client, repo }: Pick<WorkerArea, 'client' | 'repo'>,
     processes: string,
   ): { kept: string } | { eviction: Eviction; failure: string | null } {
-    const area = join(this.clientDir(client), 'repos', repo);
+    const clientDir = ifStorage(() => this.clientDir(client));
+    if (clientDir === null) return { kept: UNAVAILABLE };
+    const area = join(clientDir, 'repos', repo);
     const busy = this.areaBusy(client, repo);
     if (busy) return { kept: busy };
     try {
@@ -957,8 +989,8 @@ export class BuildWorkerRoot {
     } catch (error) {
       return { kept: `its Gradle processes could not be checked: ${String(error)}` };
     }
-    if (notRealDirectory(join(this.clientDir(client), EVICTED_DIR)))
-      return { kept: `${join(this.clientDir(client), EVICTED_DIR)} is not a real directory` };
+    if (notRealDirectory(join(clientDir, EVICTED_DIR)))
+      return { kept: `${join(clientDir, EVICTED_DIR)} is not a real directory` };
     const claims = `${area}.claims`;
     const claim = this.areaClaim(client, repo);
     if (typeof claim === 'string') return { kept: claim };
@@ -969,7 +1001,7 @@ export class BuildWorkerRoot {
     }
     const uuid = randomUUID();
     const eviction: Eviction = { id: `${repo}-${uuid}`, repo, uuid };
-    const parked = join(this.clientDir(client), EVICTED_DIR, eviction.id);
+    const parked = join(clientDir, EVICTED_DIR, eviction.id);
     let failure: string | null;
     try {
       mkdirSync(dirname(parked), { recursive: true, mode: 0o700 });

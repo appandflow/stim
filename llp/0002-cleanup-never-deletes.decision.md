@@ -14,12 +14,22 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
 - source: tracked files, and untracked files git does not ignore;
 - uncommitted or unpushed work. A finished registered worktree with
   uncommitted files is archived under `$STIM_HOME/archive` before removal; a
-  discovered one is kept instead (LLP 0004);
-- anything building, driven, leased, hosted, or pinned with `maintenance.keep`;
+  discovered one is kept instead (LLP 0004). Such work keeps the checkout, not
+  its regenerable folders: the dependencies and build outputs of a dirty or
+  unpushed worktree follow the dormant rules like any other (#7429);
+- anything building, driven, leased, hosted, or pinned with `maintenance.keep`,
+  except that a session on another machine does not keep an idle linked
+  worktree's marked root Cargo `target/` or `apps/*/.build` in rung 1 at high or
+  critical. The app runs there from its own copy. The session, its placement and
+  the worktree stay, and a placement that cannot be read keeps everything.
+  Maintainer decision: "sounds good lets go with that", 2026-12-23, on the
+  recommendation to accept this exception (#7576);
 - simulators and emulators a person created (`AGENTS.md`, invariant 2);
 - the dependencies (`node_modules` and Pods) of a source (main) checkout,
-  except after `idle.sourceDormantDays` without activity, and always after
-  every linked worktree's (LLP 0001, the main checkout goes last).
+  except after `idle.sourceDormantDays` without activity or, for a large tree,
+  under disk pressure (`min(5 days, idle.sourceDormantDays)` at high,
+  `min(1 day, idle.sourceDormantDays)` at critical), and always after every
+  linked worktree's (LLP 0001, the main checkout goes last).
 
 Only git-ignored regenerable directories go: a real directory inside the
 checkout whose files git ignores, with no tracked or unignored file, not reached
@@ -34,6 +44,47 @@ Work a person made cannot. The git-ignored files of a finished linked worktree
 are the exception the maintainer accepted: "I think new rule should just be
 anything gitignored outside the main checkout is diposable state", 2026-11-28
 ([#6643 comment](https://github.com/appandflow/stim/issues/6643#issuecomment-7245188583)).
+
+## Build outputs outside the fixed names
+
+Besides the fixed names (`android/app/build`, `android/build`,
+`android/.gradle`, `.build`) and the discovered Android `.cxx`, `.dd` and Cargo
+`target/`, these count as build output of an app root (a workspace, a checkout,
+and each folder directly in its `apps` and `packages`). They go under the
+checks above and the same idle rules, in-use holds and ladder rungs as the
+other build outputs:
+
+- the `build` and `.cxx` of a Gradle module: a folder directly in the root or
+  in its `android/` that holds `build.gradle` or `build.gradle.kts`, such as
+  React Native's `ReactAndroid`;
+- in the `build` folder beside an `.xcodeproj` or `.xcworkspace`, at the root or
+  in `ios/`: a folder laid out as DerivedData, and the entries xcodebuild writes
+  there (`Build` when it holds `Products` or `Intermediates.noindex`,
+  `Index.noindex`, `ModuleCache.noindex`, `CompilationCache.noindex`,
+  `SDKExplicitPrecompiledModules`). Each entry is recognised by itself, not by
+  its siblings, so deleting one leaves the others recognised. The `build`
+  folder itself stays: `pod install` writes React Native's codegen output and
+  podspec facades there, and only `pod install` recreates them (#4440);
+- a Next.js `.next`, whole, beside a `next.config.*` or a `package.json` that
+  declares `next`, at the root or in a folder directly in it. Like a SwiftPM
+  `.build` and a Cargo `target/`, it stays while a process runs from or works
+  in its app: `next dev` and `next start` run outside Stim and keep writing it.
+
+Being dirty or unpushed adds no rule here (Never deleted).
+
+Reason: a disk audit (#7437) found gitignored output that no report listed: a
+React Native checkout's `ReactAndroid/.cxx` (6.8 GB) and `ReactAndroid/build`
+(3.4 GB), 2.1 GB of DerivedData in `rn-tester/build/derived`, an example app's
+`ios/build` (1.6 GB, 1.5 GB of it in the xcodebuild entries above), and several
+GB of `.next` in each checkout of one Next.js app. `.next` goes whole because
+Next 16's `next dev` writes most of it outside `.next/cache` (3.0 GB in
+`.next/dev` against 257 MB in `.next/cache` in one checkout).
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17
+([#7460](https://github.com/appandflow/stim/issues/7460)). Which layouts count,
+`.next` whole and the xcodebuild entry list were chosen by the pull request for
+#7460, not the maintainer.
 
 ## Rescue copies
 
@@ -141,9 +192,10 @@ whether this includes discovered checkouts
 
 ## Machine-wide deletion refuses in a scoped home
 
-Deleting an unused iOS simulator runtime and rung 9 (LLP 0003) act on the whole
-machine, not on one Stim home. Both do nothing in a home that `STIM_HOME`
-scopes, and under the test runner while the real process executor is active.
+Deleting an unused iOS simulator runtime, Xcode's DerivedData and test clones
+(LLP 0003, LLP 0013) and rung 9 (LLP 0003) act on the whole machine, not on one
+Stim home. They do nothing in a home that `STIM_HOME` scopes, and under the
+test runner while the real process executor is active.
 
 Reason: a scoped home is a test or scratch home, and its runs must not delete
 the real machine's runtimes or tool caches.
@@ -153,17 +205,54 @@ the real machine's runtimes or tool caches.
 An unused simulator runtime is the exception to device ownership. A runtime
 stays if any simulator on the machine uses it, simctl lacks its runtime
 identifier or does not mark it deletable, a project's `ios.runtime` pins it,
-or it shares the major version of the active Xcode's simulator SDK. It also
-stays if simctl records a use within `maintenance.olderThanDays` (at least
-7 days), or its last use is unknown. Setting `maintenance.olderThanDays` to
-zero disables runtime deletion. If every installed runtime would otherwise be
-removed, keep the newest. Recheck these conditions before each deletion.
+or it shares the major version of the active Xcode's simulator SDK. Recency
+scales with disk pressure (#7508): at `normal`, at least 14 days (or
+`maintenance.olderThanDays` when larger); at `high`, 3 days; at `critical`,
+1 day. Setting `maintenance.olderThanDays` to zero disables runtime deletion.
+When simctl omits `lastUsedAt` (for images downloaded before simctl recorded
+use), Stim falls back to the runtime disk image's filesystem `birthtime`/`mtime`
+(`parentImagePath`, `path`, `runtimeBundlePath`, `mountPath`) instead of
+treating its age as unknown forever. An image whose age is still unreadable on
+disk stays at normal and goes under disk pressure. If every installed runtime
+would otherwise be removed, keep the newest. Recheck these conditions before
+each deletion.
 
 The SDK and recency checks avoid making the active Xcode or a recently used
 workflow download a runtime again. Keeping at least one installed image
 leaves a runtime available for new simulators. [Runtime safeguards](https://github.com/appandflow/stim/pull/5540).
 
 Maintainer decision: "Yes delete old runtimes", 2026-11-11.
+
+Maintainer decision: "Can GC delete the unsused runtimes too?", 2026-12-18,
+quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "I wonder if we should simplify some rules where disk
+pressure just changes how recently used things that are going to be deleted
+can be. So if we take old runtimes for example, lets say at normal pressure
+we delete after 14 days, high 3, and critical 1", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Under disk pressure an unknown last use no longer keeps a runtime. At high and
+critical, ladder rung 6 also deletes a runtime that simctl records no use of,
+when every other keep above still holds: no simulator uses it, no pin, a
+different major version from the active SDK, deletable, and not the last one.
+simctl records no `lastUsedAt` for images added before it began recording
+use, so without this rule such a runtime stays forever. The deletion carries
+its level, so the recheck before `simctl runtime delete` applies the same rule.
+
+A runtime that `xcrun simctl list runtimes` shows but `xcrun simctl runtime
+list` does not is not a registered image, and `simctl runtime delete` cannot
+name it by build, runtime identifier or bundle. Stim reports it, sized from the
+MobileAsset whose `Info.plist` names its build, and never deletes it. The dyld
+shared caches under `/Library/Developer/CoreSimulator/Caches/dyld` of runtimes
+no longer installed are owned by root, so Stim reports them with the command a
+person runs.
+
+Maintainer decision: "Start work on all those, as well as any bugs that causes
+disk space that should be reclaimable", 2026-12-17, on #7445. The tracking
+issue #7437 proposed the pressure rule. The quote approves the work, not the
+rule: the high level as its threshold and the report-only handling were chosen
+by the implementer of #7445.
 
 ## Fail closed
 
@@ -204,12 +293,13 @@ Maintainer decision: "use your recs for rest and git it merged", 2026-11-28
 
 ## Links
 
-- Issues: #5492, #5512, #5520, #5581, #6638, #6645. Pull requests: #5514, #5519, #5526, #5615.
+- Issues: #5492, #5512, #5520, #5581, #6638, #6645, #7437, #7460. Pull requests: #5514, #5519, #5526, #5615.
 - Code: `packages/stim-cli/src/stimd/passes/runtimes.ts` (`planRuntimes`),
   `packages/stim-cli/src/stimd/passes/unowned.ts` (`machineCleanupRefusal`),
   `packages/stim-cli/src/commands/worktree.ts` (`provenPodChurn`),
   `packages/stim-cli/src/workspace/hidden-edits.ts`,
   `packages/stim-cli/src/workspace/rescue.ts`,
+  `packages/stim-cli/src/workspace/regenerable-dirs.ts`,
   `packages/stim-cli/src/workspace/pull-request.ts` (`selectCommitPullRequestAsync`).
 
 ## Kept worktrees are listed, never acted on

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import chalk from 'chalk';
 import type { StimContext } from '@stim-cli/core';
-import type { SettingsObject } from '@stim-cli/core/state';
+import { checkStorage, type SettingsObject } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import {
   describeAuth,
@@ -96,7 +96,9 @@ async function selectXcode(
   if (selected.id === 'native-xcode') {
     try {
       const native = selectNativeXcodeProject(root, scheme ?? undefined, configuration);
-      const packages = nativeXcodePackages(root);
+      const storage = nativeXcodeHasPackages(native) ? await checkStorage({ fresh: true }) : null;
+      if (storage) return storage;
+      const packages = nativeXcodeHasPackages(native) ? nativeXcodePackages(root) : '';
       if (nativeXcodeHasPackages(native) && !existsSync(join(packages, 'workspace-state.json'))) {
         return {
           code: 'STIM_PROVISION_FAILED',

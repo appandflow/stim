@@ -15,6 +15,7 @@ import {
   type DaemonMode,
   readJsonObject,
   type DevServerStopRecord,
+  checkStorage,
 } from '@stim-cli/core/state';
 import {
   markClaimChildPending,
@@ -790,6 +791,7 @@ async function start(
         message: `the managed tunnel could not be stopped before Expo's own tunnel: ${String(stopped.reason ?? stopped.message)}`,
       };
   }
+  await checkStorage();
   ensureWorkspaceStorage(root);
   const logsDir = workspaceLogsDir(root);
   mkdirSync(logsDir, { recursive: true });
@@ -1130,7 +1132,7 @@ async function ensure(
   const recorded = child && child.port === port ? (child.launch.server ?? null) : null;
   if (child && child.port === port && running(child)) {
     // compat C6 permanent
-    if (launch && child.digest !== injectedDigest())
+    if (launch && child.digest !== injectedDigest() && !(await checkStorage()))
       await stopChild(child, 'a launch restarts a Metro of other injected files');
     // compat end
     // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an adopted Metro that was still starting is waited for, not restarted
@@ -1616,6 +1618,7 @@ function restartAt(
 ): Promise<Answer> {
   return serialize(child.root, async () => {
     if (children.get(child.root) !== child || child.gone || child.ensuredAt >= decidedAt) return {};
+    if (again && (await checkStorage())) return {};
     const devices = idleMs ? await shutDownIdle(child, idleMs, log, DEVICE_METRO_IDLE_STOP_REASON) : [];
     await stopChild(child, [why, ...devices].join('; '));
     writeWorkspaceState(child.root, state);

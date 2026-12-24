@@ -33,7 +33,8 @@ export type IosCompileResult = Pick<BuildIosResult, 'durationMs' | 'transcriptLi
   );
 
 export interface IosArtifactRecipe {
-  outputPath?: string;
+  /** A folder on the volume the build writes most to, read when the build starts; the checkout when absent. */
+  outputPath?: () => string;
   /** The tool named in local build progress and failures; xcodebuild when absent. */
   buildTool?: string;
   /** The app is cached only in this machine's store: no cache provider and no build machine's artifact cache. */

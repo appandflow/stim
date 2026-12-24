@@ -21,7 +21,13 @@ import {
   gradlewPath,
   productFlavorRefusal,
 } from '../integrations/react-native-build.ts';
-import { BUILD_ERROR, buildGradle, locateApk as locateProjectApk, parseProductFlavors } from '../engine/gradle.ts';
+import {
+  BUILD_ERROR,
+  buildGradle,
+  locateApk as locateProjectApk,
+  parseGradleTaskSummary,
+  parseProductFlavors,
+} from '../engine/gradle.ts';
 import { makeChildProcess, makeWriter } from './_factories.ts';
 import { defaultAndroidLayout } from '../workspace/settings.ts';
 
@@ -524,6 +530,7 @@ describe('buildAndroid', () => {
           expect(existsSync(statsLog)).toBe(false);
           return fakeChild({
             code: exitCode,
+            lines: ['1034 actionable tasks: 526 executed, 508 from cache'],
             onExit: () => {
               writeFileSync(statsLog, ['# a.cpp', 'direct_cache_hit', '# b.cpp', 'cache_miss'].join('\n'));
               writeApk();
@@ -543,6 +550,7 @@ describe('buildAndroid', () => {
     expect(spawnEnv.STIM_ANDROID_NATIVE_PROFILE).toMatch(/^[a-f0-9]{16}$/);
     expect(spawnEnv.TERM).toBe('dumb');
     expect(result.ccache).toEqual({ status: 'reported', hits: 1, misses: 1, hitRatePercent: 50 });
+    expect(result.gradleTasks).toEqual({ total: 1034, executed: 526, fromCache: 508, upToDate: 0 });
     expect(notes.some((line) => line.includes('PCH off by default'))).toBe(true);
   });
 
@@ -628,6 +636,23 @@ const DIMENSIONED_GRADLE = `android {
     }
 }
 `;
+
+describe('parseGradleTaskSummary', () => {
+  test.each([
+    [
+      '412 actionable tasks: 20 executed, 380 from cache, 12 up-to-date',
+      { total: 412, executed: 20, fromCache: 380, upToDate: 12 },
+    ],
+    [
+      '1034 actionable tasks: 526 executed, 508 from cache',
+      { total: 1034, executed: 526, fromCache: 508, upToDate: 0 },
+    ],
+    ['1 actionable task: 1 from cache', { total: 1, executed: 0, fromCache: 1, upToDate: 0 }],
+    ['3 actionable tasks: 3 executed (configuration cache)', null],
+  ])('%s', (line, expected) => {
+    expect(parseGradleTaskSummary(line)).toEqual(expected);
+  });
+});
 
 describe('parseProductFlavors', () => {
   test('commented-out blocks are ignored and the real block is read', () => {

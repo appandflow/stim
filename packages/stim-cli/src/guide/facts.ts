@@ -192,11 +192,11 @@ leased until <time>" for each one.`,
     { scope: "repository" | "machine", daemonMode: "on" | "report" | "off",
       repositories: [{ repository, checkedAt, oldestCheckedAt,
       worktrees: [{ path, branch, idleDays, realBytes, apparentBytes, partial?,
-        measuredAt, measuring?, willRemove, reason, detail, checkedAt, old, large }],
+        measuredAt, stale?, measuring?, willRemove, reason, detail, checkedAt, old, large }],
       summary: Summary }], total: Summary }
-    Summary = { count, realBytes, realPartial?, unmeasured, unchecked,
-      removeBytes, removePartial?, keptBytes, keptPartial?,
-      kept: [{ reason, count, realBytes, partial? }] }
+    Summary = { count, realBytes, realPartial?, unmeasured, stale,
+      oldestStaleMeasuredAt, unchecked, removeBytes, removePartial?, keptBytes,
+      keptPartial?, kept: [{ reason, count, realBytes, partial? }] }
     Paths are absolute. Unknown values are null; reason is the kept gc code or removal-off.
     Repository checkedAt/oldestCheckedAt are the newest/oldest observation times
     (--all), or now (current check); null when never checked. --all uses saved
@@ -204,7 +204,8 @@ leased until <time>" for each one.`,
     Real size sums node_modules, Pods and the rest's private bytes, or one whole walk's (APFS, ext4, btrfs or XFS),
     unknown when unavailable; apparent size is allocated bytes. partial and the
     *Partial fields mark lower bounds. Neither includes Stim workspace data outside the checkout.
-    measuredAt is when its oldest measured part was walked; measuring: being measured after this call.
+    measuredAt is when its oldest measured part was walked; stale: a saved size past
+    its freshness rule, still in the totals; measuring: being measured after this call.
 
   stim start --json
 
@@ -954,11 +955,16 @@ RULES
                   delete-parked-device, trim-cache, empty-cache,
                   dormant-stage, delete-dependencies, stop-gradle-daemons,
                   stop-watchman, delete-gradle-version,
-                  delete-temp-leftovers, delete-trash, remove-worktree,
+                  delete-temp-leftovers, delete-temp-folders,
+                  delete-derived-data (Xcode DerivedData),
+                  delete-test-clones (Xcode test clones),
+                  delete-trash, remove-worktree,
                   delete-runtime (an unused iOS simulator runtime),
                   delete-unavailable-sim (an owned simulator whose runtime
                   is gone), clean-tool-cache (rung 9: another tool's cache,
-                  through its own command), report-tool-cache (rung 9: a
+                  through its own command, an unused system image or an
+                  unused toolchain), wipe-device-data (rung 4: an idle
+                  owned AVD's user data), report-tool-cache (rung 9: a
                   cache Stim only reports, with its command in detail) and
                   the maintenance plan's own kinds. restore says how to
                   rebuild what a delete removed, where that applies
@@ -974,19 +980,22 @@ RULES
                   workspaceOutputs, worktreeDependencies, recording,
                   workspaceDirectory, project,
                   buildLock, buildSlot, deviceLease, easSession, worktree,
-                  cache, gradleVersion, tempLeftover, trash, archive,
+                  cache, gradleVersion, tempLeftover, tempFolder, trash,
+                  archive,
                   runtime, toolCache, watchman, workspaceLogs, ledgerEntry, statusCache and
                   homeEntry.
                   label is a device, path or cache name; id is the UDID,
                   AVD name or path behind it, or null
   joined          { startedAt, trigger, level } of the pass it joined,
                   whose actions it lists
+  freeDisk        acting runs: { volume, device, freeBeforeBytes,
+                  freeAfterBytes, freeDeltaBytes } per volume
   measured        on a dry run, { from, at, parts }: from is cache
                   (the cached report) or scan (this process); at is
                   when the reading started; parts gives plan, sections
                   and inventory times for a shared report
   inventory       present on a dry run only. Report only, except the
-                  unused simulator runtimes gc deletes.
+                  unused simulator runtimes and system images gc deletes.
                   { devices, runtimes, systemImages, notices }
     devices       { kind, id, name, model, runtime, state, lastUsedAt, bytes,
                     directory, owner, project, slot }  every available iOS
@@ -994,7 +1003,8 @@ RULES
                     runtime identifier or the AVD's system image package.
                     lastUsedAt is simctl's last use, or when the emulator
                     last wrote the AVD's hardware-qemu.ini. bytes is the
-                    simulator's data size from simctl; null for AVDs.
+                    simulator's data size from simctl, or the AVD
+                    directory's size; null when unmeasured.
                     owner is workspace (project and slot say which),
                     parked, orphaned (this Stim home created it and no
                     workspace holds it), otherStimHome (a stim-* device this
@@ -1013,7 +1023,8 @@ RULES
                     is the AVDs whose image.sysdir.1 names it;
                     stimInstalled is true when this Stim home installed it
                     (android.installImages); command is the
-                    \`sdkmanager --uninstall\` line. Stim never runs it
+                    \`sdkmanager --uninstall\` line. gc runs it at critical
+                    for an image no AVD uses
     notices       why a listing is missing or partial, such as simctl
                     timing out or an AVD or system image folder Stim
                     cannot read. A macOS privacy denial (EPERM) names the
@@ -1044,9 +1055,11 @@ RULES
                               dependency directories automatic maintenance
                               clears (android/app/build, android/build,
                               android/.gradle, .build, android/.cxx,
-                              android/<module>/.cxx, a .dd laid out as
-                              DerivedData, an Exact app's target/,
-                              node_modules,
+                              android/<module>/.cxx, a Gradle module's
+                              build/ and .cxx, a .dd laid out as
+                              DerivedData, DerivedData in an Xcode
+                              project's build/, a Next.js .next, an Exact
+                              app's target/, node_modules,
                               ios/Pods, at the root, a
                               project root, or apps/* and packages/* for
                               build directories) and a root .pnpm-store,
@@ -1188,7 +1201,9 @@ RULES
                               lists the project's android/app/build,
                               android/build,
                               android/.gradle, .build, android/.cxx,
-                              android/<module>/.cxx, .dd and an Exact
+                              android/<module>/.cxx, a Gradle module's
+                              build/ and .cxx, .dd, DerivedData in an Xcode
+                              project's build/, a Next.js .next and an Exact
                               app's target/ that a run
                               clears with them, every file in them
                               ignored by git and none tracked, and
@@ -1258,6 +1273,13 @@ RULES
                               for 2.0.0-rc.3 daemon state. deleteCount
                               is what a run removes. null with STIM_HOME
                               set
+    tempFolders             { roots, olderThanDays, count, deleteCount,
+                              deleteBytes, kept: [{ reason, count }] } |
+                              null  your top-level TMPDIR and /tmp
+                              entries untouched for olderThanDays
+                              (maintenance.olderThanDays); deleteBytes is
+                              what deleting them frees. null with
+                              STIM_HOME set, on Windows, or at 0 days
     trash                   { root, entries: [{ path, worktree, removedAt,
                               bytes, willDelete, kept }] } | null  ignored
                               directories worktree remove moved out of a
@@ -1558,8 +1580,7 @@ RULES
                    device-log, metro-bundle, workspace-use, supervisor-start,
                    page-log or viewer, each rounded down to the minute.
                    device-log is shown but is not activity. viewer is the
-                   last input a stim-server client sent the device; frames it
-                   only streams leave it out
+                   last input from stim-server or an active APKSim viewer
   unknown          for "driven" only: the checks that could not be read, in
                    basis's vocabulary, plus agent-device-undated for a live
                    agent-device claim, lease or runner whose last command
@@ -1838,7 +1859,7 @@ RULES
   Plain \`stim status\` prints the same as one line per workspace:
 
     build: ios compile, 1m10s elapsed -- about 3 min left (median of 4 cold runs)
-    build: ios compile on janics-mac-mini (build, 2m10s), 3m05s elapsed
+    build: ios compile on mini-a (build, 2m10s), 3m05s elapsed
     build: ios launch (bundling JS 45%, 12s), 58s elapsed
 
   The machine keeps every native build run, not only the latest, in
@@ -2276,6 +2297,24 @@ RULES
   integers. Optional coldCleanupMs, hitCleanupMs and offloadedCleanupMs
   carry the cleanup within those raw totals; comparison averages and cache
   credit subtract it.
+
+BY DAY
+  stim stats --since 7d|30d|YYYY-MM-DD [--json]
+
+  { "version": 1, "since": "<first day>", "earliest": "<day>" | null,
+    "days": { "<YYYY-MM-DD>": { "<platform>": <day bucket> } },
+    "platforms": { "<platform>": <day bucket> + timeSavedMs } }
+
+  Native builds of every platform from that local day on (7d is today and
+  the six days before). Days come from $STIM_HOME/builds/daily.json, a year
+  of buckets folded from build-ledger lines as the ledger evicts them, plus
+  the live ledger; a build is in one or the other. A day bucket carries
+  builds, failed, hits, remoteHits, misses, bypassed (cache results of
+  succeeded builds), hitRunMs, coldRuns, coldRunMs (succeeded local misses),
+  local, fellBack, offloaded { "<machine>": n }, and compilerCache
+  { xcode|ccache: { hits, total } } and gradleTasks when recorded.
+  timeSavedMs is hits times the mean cold run over every kept day, less
+  hitRunMs, pooled across projects. earliest is the first day on record.
 
 CAPACITY REFUSALS
   capacityRefusals?: [{ at, kind: "device", platform: "ios" | "android",

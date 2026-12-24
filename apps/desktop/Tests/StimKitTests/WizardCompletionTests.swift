@@ -316,7 +316,7 @@ final class WizardCompletionTests: XCTestCase {
     XCTAssertEqual(WizardMode.defaultChoice(changedMode: false, current: "remote"), .remote)
     XCTAssertEqual(WizardMode.defaultChoice(changedMode: false, current: nil), .auto)
     XCTAssertNil(WizardMode.defaultChoice(changedMode: false, current: "remote-only"))
-    XCTAssertNil(WizardMode.defaultChoice(changedMode: false, current: "janics-mac-mini"))
+    XCTAssertNil(WizardMode.defaultChoice(changedMode: false, current: "mini-a"))
   }
 
   func testSampleRemovalRejectsOtherFoldersAndSymlinkEscapes() throws {

@@ -240,7 +240,7 @@ export interface AgentActionReaderOptions {
   targets?: AgentTarget[] | (() => AgentTarget[]);
   sinceTs?: number;
   now?: () => number;
-  claimedDevice?: (session: string, sessionsDir: string) => string | null;
+  claimedDevice?: (session: string, sessionsDir: string, ts: number) => string | null;
 }
 
 export interface AgentRecordSelection {
@@ -383,8 +383,8 @@ function agentActionReads({
       // agent-device starts an iOS runner lazily, on the first command that needs it, so the runner log dates a
       // device change late. A session that closes and reopens on another simulator changes device at the close.
       const spans = sessionSpans(cursor.runner.spans, cursor.closes);
-      const deviceAt = (ts: number) =>
-        spans.length ? spanDevice(spans, ts) : session && claimedDevice(session, sessionsDir);
+      const deviceAt = (event: AgentEvent) =>
+        spans.length ? spanDevice(spans, event.ts) : claimedDevice(event.session, sessionsDir, event.ts);
       cursor.platform ??= parsed.events.map(platformOf).find((platform) => platform !== undefined);
       cursor.platform ??= spans.length ? 'ios' : undefined;
       // agent-device session files retain no Stim slot assignment; live targets get it from the workspace registry.
@@ -394,7 +394,8 @@ function agentActionReads({
       });
 
       if (parsed.unknownVersion && !cursor.unknownReported) {
-        const deviceId = spans.at(-1)?.deviceId ?? (session && claimedDevice(session, sessionsDir));
+        const deviceId =
+          spans.at(-1)?.deviceId ?? (session && claimedDevice(session, sessionsDir, parsed.unknownVersion.ts ?? now()));
         const target = !targets
           ? retainedTarget()
           : cursor.macos
@@ -436,7 +437,7 @@ function agentActionReads({
         }
         if (event.ts < sinceTs) continue;
         if (!targets) cursor.platform = platformOf(event) ?? cursor.platform;
-        const deviceId = !targets && cursor.platform === 'android' ? null : deviceAt(event.ts);
+        const deviceId = !targets && cursor.platform === 'android' ? null : deviceAt(event);
         const target = targets ? (deviceId ? byId.get(deviceId) : undefined) : retainedTarget();
         const startedAt = event.requestId ? matched.get(event.requestId) : undefined;
         if (target) keep(agentRecord(event, deviceId || null, target, startedAt));

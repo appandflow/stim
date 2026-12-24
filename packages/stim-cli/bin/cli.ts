@@ -4,7 +4,7 @@ import { runId, trace } from '@stim-cli/core/state';
 import { debugLog } from '../src/debug-log.ts';
 import { CliExit } from '../src/cli-operation.ts';
 import { CliUsageError, defineOp, runCli, type Op } from '../src/cli/define-op.ts';
-import { refuseRelativeStimPaths } from '../src/workspace/config.ts';
+import { getConfigDir, refuseRelativeStimPaths } from '../src/workspace/config.ts';
 import { hungRead } from '../src/workspace/bounded-read.ts';
 
 if (process.argv[2] === '__stimd') {
@@ -166,6 +166,15 @@ export async function main(argv: string[], ctx: MainContext = {}): Promise<void>
     } else {
       const code = (err as { code?: unknown })?.code;
       const message = err instanceof Error ? err.message : String(err);
+      try {
+        const { isDiskFull, reportDiskFull } = await import('../src/disk-full.ts');
+        const path = err instanceof Error && 'path' in err ? err.path : undefined;
+        if (isDiskFull(err))
+          reportDiskFull(
+            commands.has(argv[2] ?? '') ? `stim ${argv[2]}` : 'stim',
+            typeof path === 'string' ? path : getConfigDir(),
+          );
+      } catch {}
       if (typeof code === 'string' && code.startsWith('STIM_')) {
         const remedy = err instanceof Error && 'remedy' in err && typeof err.remedy === 'string' ? err.remedy : null;
         console.error(`${code}: ${message}`);

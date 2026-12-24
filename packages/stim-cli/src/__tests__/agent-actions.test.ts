@@ -59,6 +59,25 @@ function read(targets: AgentTarget[], options: { sinceTs?: number; startOf?: typ
   return createAgentActionReader({ targets, home, startOf: options.startOf ?? live, ...options })();
 }
 
+test('APKSim actions come from the selected instance even after close releases the claim', async () => {
+  const name = 'stim-012345abcdef';
+  const dir = join(home, '.apksim', 'run', name, 'agent-device', 'session-journals', 'unique-session');
+  mkdirSync(dir, { recursive: true });
+  const event = {
+    version: 1,
+    ts: new Date().toISOString(),
+    session: 'stim-default-android',
+    kind: 'action.recorded',
+    command: 'scroll',
+    summary: 'Scrolled down',
+    details: { flags: { platform: 'android' } },
+  };
+  writeFileSync(join(dir, 'events.ndjson'), JSON.stringify(event) + '\n');
+  const target: AgentTarget = { platform: 'android', slot: 'default', name, id: 'apksim:' + name };
+  expect((await read([target])).map((r) => r.command)).toEqual(['scroll']);
+  expect(await read([{ ...target, name: 'stim-000000000000', id: 'apksim:stim-000000000000' }])).toEqual([]);
+});
+
 describe('native macOS actions', () => {
   const target: AgentTarget = {
     platform: 'macos',

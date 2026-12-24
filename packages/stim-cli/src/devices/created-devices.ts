@@ -25,6 +25,7 @@ function update(platform: CreatedDevicePlatform | 'systemImages', change: (entri
         ios: [...current.ios],
         android: [...current.android],
         web: [...current.web],
+        ...(current.apksim.size ? { apksim: [...current.apksim] } : {}),
         ...(current.systemImages.size ? { systemImages: [...current.systemImages] } : {}),
         [platform]: [...entries],
       };

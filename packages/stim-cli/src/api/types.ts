@@ -311,6 +311,8 @@ export interface StimSettingWriteOptions extends StimReadOptions {
   scope?: SettingScope;
   /** Runs once with the resolved workspace before mutation; throwing refuses the write. */
   beforeWrite?: (workspace: string | null) => void;
+  /** @internal For stim-server: who asked for the write, as the settings log records it. */
+  source?: string;
 }
 
 export type StimStats = StatsReport;
@@ -341,7 +343,7 @@ export interface StimClient {
   previewGarbage(options?: StimGcOptions): Promise<StimGcReport>;
   /** Runs one maintenance pass at the measured or given pressure level and deletes, preserving partial results and waiting for owned cleanup before releasing maintenance admission. */
   collectGarbage(options?: StimGcMutationOptions): Promise<StimGcMutationResult>;
-  /** @internal For Stim Desktop and stim-server; not part of the `stim` API and may change in any release. Deletes one shared cache, the idle workspaces' build outputs, one archive or part of it, or a helper daemon's memory, under maintenance admission. */
+  /** @internal For Stim Desktop and stim-server; not part of the `stim` API and may change in any release. Deletes one shared cache, the idle workspaces' build outputs, one archive or part of it, a helper daemon's memory, or an unused simulator runtime or Android system image, under maintenance admission. */
   deleteGarbageItem(options: StimGcItemOptions): Promise<StimGcItemResult>;
   /** Creates a linked worktree with `git worktree add` semantics and warms it from the source checkout. */
   addWorktree(options: StimWorktreeAddOptions): Promise<StimWorktreeAddResult>;

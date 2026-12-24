@@ -166,6 +166,14 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
   public var warnings: [String]
   public var issues: [StatusIssue]?
   public var ios: IosDevice?
+  public struct ApkSim: Decodable, Hashable, Sendable {
+    public var selected: Bool?
+    public var serial: String
+    public var state: String
+    public var enginePid: Int?
+  }
+
+  public var apksim: ApkSim?
   public var android: AndroidDevice?
   public var web: WebBrowser?
   public var macos: MacosApp?
@@ -204,8 +212,7 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
 
   enum CodingKeys: String, CodingKey {
     case path, workspaceId, platforms, devServer, live, hidden, phase, phaseSince, warmStep, memoryMb, memorySource, warnings,
-      issues, ios,
-      android,
+      issues, ios, apksim, android,
       web, metro
     case pathMissing, macos, windows, linux, supervisor, logs, slots, remoteDevices, physicalDevices, build
     case lastBuilds, builds, tests, services, checkout, worktree, recording
@@ -249,7 +256,14 @@ public struct Workspace: Decodable, Identifiable, Hashable, Sendable {
   public var devices: [DeviceRef] {
     var out: [DeviceRef] = []
     if let ios { out.append(.ios(slot: DeviceRef.defaultSlot, ios)) }
-    if let android { out.append(.android(slot: DeviceRef.defaultSlot, android)) }
+    if let apksim, apksim.selected == true {
+      let app = AndroidDevice(
+        name: "APKSim", owned: true, physical: false, serial: apksim.serial, state: apksim.state,
+        apkSimPid: apksim.enginePid)
+      out.append(.android(slot: DeviceRef.defaultSlot, app))
+    } else if let android {
+      out.append(.android(slot: DeviceRef.defaultSlot, android))
+    }
     if let web { out.append(.web(web)) }
     if let macos { out.append(.macos(macos)) }
     if let windows { out.append(.windows(windows)) }
@@ -549,6 +563,7 @@ public struct AndroidDevice: Decodable, Hashable, Sendable {
   public var disk: DeviceDisk?
   public var model: String?
   public var leaseExpiresAt: String?
+  public var apkSimPid: Int?
 }
 
 /// A physical phone or tablet the workspace leases with `ios --device`, `android --device` or `device lock`.

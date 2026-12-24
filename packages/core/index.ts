@@ -6,7 +6,10 @@ import { createHash } from 'node:crypto';
 import { withDirLock } from './dir-lock.ts';
 import { isJsonObject } from './state/json-file.ts';
 import { machineSettingValue } from './state/settings-registry.ts';
+import { storageConfigured, storageRoot } from './state/storage.ts';
+import { absoluteEnvPath, configDir } from './config-dir.ts';
 import { ambientContext, ambientEnv } from './context.ts';
+export { configDir } from './config-dir.ts';
 export { withDirLock, withDirLockAsync, withDirLockTransaction, type DirLockOptions } from './dir-lock.ts';
 export {
   ambientContext,
@@ -30,26 +33,6 @@ export {
   type MetroLink,
   type MetroLinks,
 } from './metro-bridge.ts';
-
-const warnedRelative = new Set<string>();
-
-function absoluteEnvPath(
-  name: 'STIM_HOME' | 'STIM_BUILD_CACHE' | 'STIM_METRO_CACHE',
-  env = ambientEnv(),
-): string | null {
-  const value = env[name];
-  if (!value) return null;
-  if (path.isAbsolute(value)) return value;
-  if (!warnedRelative.has(name)) {
-    warnedRelative.add(name);
-    process.emitWarning(`${name}=${value} is not an absolute path and is ignored.`, { code: 'STIM_RELATIVE_PATH' });
-  }
-  return null;
-}
-
-export function configDir(): string {
-  return ambientContext()?.home ?? (absoluteEnvPath('STIM_HOME') || path.join(os.homedir(), '.stim'));
-}
 
 /**
  * Whether `STIM_HOME` scopes this Stim home, whatever path it names, `~/.stim` included. A scoped home owns only the
@@ -143,7 +126,7 @@ export function buildCacheRoot(home?: string, env?: NodeJS.ProcessEnv): string {
   return (
     absoluteEnvPath('STIM_BUILD_CACHE', env) ||
     cachePathSetting('buildCache', home) ||
-    path.join(home ?? configDir(), 'build-cache')
+    path.join(storageRoot(home) ?? home ?? configDir(), 'build-cache')
   );
 }
 
@@ -181,22 +164,33 @@ export function isNoindexLink(legacy: string, dir: string): boolean {
   }
 }
 
+/**
+ * The `*.noindex` folder `name` of the storage directory, or of the Stim home while `storage.dir` is unset. The storage
+ * directory never held the names from before the rename, so nothing there is read to resolve one.
+ */
+export function storedCache(name: string): string {
+  const storage = storageRoot();
+  return storage === null ? noindexDir(path.join(configDir(), name)) : path.join(storage, name);
+}
+
 function configuredMetroCacheRoot(): string | null {
   return absoluteEnvPath('STIM_METRO_CACHE') || cachePathSetting('metroCache');
 }
 
-const homeMetroCacheRoot = () => path.join(configDir(), `metro-cache${NOINDEX_SUFFIX}`);
+const METRO_CACHE_DIR = `metro-cache${NOINDEX_SUFFIX}`;
+
+const homeMetroCacheRoot = () => path.join(configDir(), METRO_CACHE_DIR);
 
 /**
- * The home's own Metro cache root at its `*.noindex` path, or null when `STIM_METRO_CACHE` or `caches.metroCache` names
- * the root instead.
+ * The home's own Metro cache root at its `*.noindex` path, or null when `STIM_METRO_CACHE`, `caches.metroCache` or
+ * `storage.dir` names the root instead.
  */
 export function defaultMetroCacheRoot(): string | null {
-  return configuredMetroCacheRoot() === null ? homeMetroCacheRoot() : null;
+  return configuredMetroCacheRoot() === null && !storageConfigured() ? homeMetroCacheRoot() : null;
 }
 
 export function metroCacheRoot(name?: string | null): string {
-  const root = configuredMetroCacheRoot() ?? noindexDir(homeMetroCacheRoot());
+  const root = configuredMetroCacheRoot() ?? storedCache(METRO_CACHE_DIR);
   return name === undefined || name === null || name === '' ? root : path.join(root, cacheNameSegment(name));
 }
 
@@ -399,3 +393,4 @@ function matchesCache(cache: Record<string, unknown>, match: CacheRegistrationMa
 }
 export { reactNativeArtifactQuery, reactNativeArtifactIdentity } from './react-native-artifact.ts';
 export { swiftpmArtifactQuery } from './swiftpm-artifact.ts';
+export { ApkSimRejection, apkSimKey, apkSimRequest, apkSimRequests } from './apksim.ts';

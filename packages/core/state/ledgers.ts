@@ -11,7 +11,7 @@ import {
   stimHomesRoot,
 } from './paths.ts';
 
-export type CreatedDevicePlatform = 'ios' | 'android' | 'web';
+export type CreatedDevicePlatform = 'ios' | 'android' | 'web' | 'apksim';
 
 /**
  * `web` lists the absolute paths of browser profile directories Stim created. `systemImages` lists the canonical
@@ -21,6 +21,7 @@ export interface CreatedDevices {
   ios: ReadonlySet<string>;
   android: ReadonlySet<string>;
   web: ReadonlySet<string>;
+  apksim: ReadonlySet<string>;
   systemImages: ReadonlySet<string>;
 }
 
@@ -34,15 +35,17 @@ function ids(value: unknown): string[] {
 export function readCreatedDevices(home?: string): CreatedDevices {
   try {
     const parsed: unknown = JSON.parse(readStateFile(createdDevicesFile(home)));
-    if (!isJsonObject(parsed)) return { ios: new Set(), android: new Set(), web: new Set(), systemImages: new Set() };
+    if (!isJsonObject(parsed))
+      return { ios: new Set(), android: new Set(), web: new Set(), apksim: new Set(), systemImages: new Set() };
     return {
       ios: new Set(ids(parsed.ios)),
       android: new Set(ids(parsed.android)),
       web: new Set(ids(parsed.web)),
+      apksim: new Set(ids(parsed.apksim)),
       systemImages: new Set(ids(parsed.systemImages)),
     };
   } catch {
-    return { ios: new Set(), android: new Set(), web: new Set(), systemImages: new Set() };
+    return { ios: new Set(), android: new Set(), web: new Set(), apksim: new Set(), systemImages: new Set() };
   }
 }
 

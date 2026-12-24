@@ -87,6 +87,10 @@ stim pairings grant <id> --read      # back to view only`} />
 The phone cannot grant itself access. It cannot start a build, create a
 worktree, edit files, set up a remote machine or approve access requests.
 
+The Android tile also shows a running [APKSim app](./owned-devices.md#experimental-android-apksim).
+With control, use one finger to tap or drag. You can type, go back and
+rotate the screen. APKSim has no clipboard or system buttons beyond Back.
+
 ## Notifications
 
 On the phone, open **Settings > Notifications** and turn them on. Every category

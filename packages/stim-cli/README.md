@@ -43,6 +43,13 @@ when a script needs structured data. `doctor`, `worktree warm`, `start`, `ios` a
 `android` run project code, such as `fingerprint.config.js`,
 so run them only in a checkout you trust.
 
+On Apple Silicon Macs, `stim settings set android.runtime apksim --scope workspace`
+opts into [experimental APKSim](https://stim.appandflow.com/docs/owned-devices#experimental-android-apksim).
+It requires Android CLI 1.1.17205650+. Attaching agent-device requires
+0.22.11 or later. APKSim runs one process per app on API 37 without Google Play
+Services. Watch it in Stim Desktop, on a paired phone or with
+`stim share android`. Control supports one pointer, Back, text, keys and rotation.
+
 ## Inspect and control a running app
 
 From the app directory, capture the owned window or device and click using

@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileS
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
-import { isJsonObject, loadConfig, stimBuildId } from '@stim-cli/core/state';
+import { buildWorkerRoot, ifStorage, isJsonObject, loadConfig, stimBuildId } from '@stim-cli/core/state';
 import {
   OFFLOAD_JOB_KINDS,
   STIM_BUILD_ID_PATTERN,
@@ -13,7 +13,8 @@ import {
   type OffloadJobKind,
   type ProtocolError,
 } from './protocol.ts';
-import type { BuildLimits } from './build.ts';
+import { areaWaitRoot, type BuildLimits } from './build.ts';
+import { readClaimSet } from '@stim-cli/core/ownership-claim';
 import type { ServerSocket as NoiseSocket } from './handlers/context.ts';
 
 const MAX_PACKAGE_BYTES = 256 * 1024 ** 2;
@@ -39,15 +40,20 @@ const refused = (code: ProtocolError['code'], message: string, reason?: Protocol
 
 /** A connection's client: its build approval's id and name. */
 export interface JobClient {
+  worker?: string;
   id: string;
   name: string;
 }
 
-interface Job {
+interface JobScope {
+  client: string;
+  approval: string;
+  repo: string;
+}
+
+interface Job extends JobScope {
   id: string;
   kind: OffloadJobKind;
-  client: string;
-  repo: string;
   child: ChildProcess;
   socket: NoiseSocket | null;
   grace: NodeJS.Timeout | null;
@@ -124,8 +130,8 @@ export class OffloadJobs {
   }
 
   /** The repositories the running jobs use, by client and kind. */
-  live(): { client: string; repo: string; kind: OffloadJobKind }[] {
-    return [...this.jobs.values()].map(({ client, repo, kind }) => ({ client, repo, kind }));
+  live(): { approval: string; client: string; repo: string; kind: OffloadJobKind }[] {
+    return [...this.jobs.values()].map(({ approval, client, repo, kind }) => ({ approval, client, repo, kind }));
   }
 
   /** The `offload-build` jobs running now, or the `offload-test` jobs with `kind`. */
@@ -161,20 +167,30 @@ export class OffloadJobs {
     return true;
   }
 
+  private clearUpload(socket: object): void {
+    const upload = this.uploads.get(socket);
+    if (!upload) return;
+    this.uploads.delete(socket);
+    try {
+      rmSync(upload.dir, { recursive: true, force: true });
+    } catch {}
+  }
+
   /**
    * Ends the job of a closed connection: its stdin ends, or after `detachGraceMs` when the connection of a job that can
    * reattach dropped. A test client never reattaches.
    */
   disconnected(socket: object, code: number): void {
-    const upload = this.uploads.get(socket);
-    if (upload) rmSync(upload.dir, { recursive: true, force: true });
-    this.uploads.delete(socket);
+    this.clearUpload(socket);
     if (this.starting.delete(socket)) this.count();
     const job = this.spliced.get(socket);
     if (!job) return;
     this.spliced.delete(socket);
     job.socket = null;
     if (code !== CLOSE_ABNORMAL || this.closed || job.kind === 'offload-test') return void job.child.stdin?.end();
+    const root = ifStorage(() => areaWaitRoot(join(buildWorkerRoot(), job.client), job.repo));
+    if (root && readClaimSet(root).live.some((ticket) => ticket.owner.pid === job.child.pid))
+      return void job.child.stdin?.end();
     job.grace = setTimeout(() => job.child.stdin?.end(), this.options.limits.detachGraceMs);
     job.grace.unref();
   }
@@ -256,7 +272,7 @@ export class OffloadJobs {
     const late = this.refusal(client, kind);
     if (late) return refused('build-busy', late.message, late.reason);
     if (socket.readyState !== socket.OPEN) return refused('build-refused', 'The connection closed.');
-    const job = this.spawn(kind, client, repo, entry);
+    const job = this.spawn(kind, { client: client.worker ?? client.id, approval: client.id, repo }, client.name, entry);
     void job.exited?.then(() => this.count());
     this.attachSocket(job, socket);
     return { result: { job: job.id } };
@@ -330,8 +346,7 @@ export class OffloadJobs {
         'bad-request',
         `A package is a .tgz name, a size up to ${MAX_PACKAGE_BYTES} bytes and its sha256.`,
       );
-    const previous = this.uploads.get(socket);
-    if (previous) rmSync(previous.dir, { recursive: true, force: true });
+    this.clearUpload(socket);
     const id = randomUUID();
     const dir = join(this.root(), `.tmp-${process.pid}-upload-${id}`);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -388,13 +403,13 @@ export class OffloadJobs {
 
   // compat C14 permanent
   // @ref LLP 0009#run-the-client-build -- the worker runs the client engine and passes frames through
-  private spawn(kind: OffloadJobKind, client: JobClient, repo: string, entry: { cli: string; node: string }): Job {
-    const spec = { client: client.id, clientName: client.name, limits: this.options.limits };
+  private spawn(kind: OffloadJobKind, scope: JobScope, clientName: string, entry: { cli: string; node: string }): Job {
+    const spec = { ...scope, clientName, limits: this.options.limits };
     const child = spawn(entry.node, [entry.cli, '__job', kind], {
       env: { ...this.options.env(), STIM_JOB_SPEC: JSON.stringify(spec) },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
-    const job: Job = { id: randomUUID(), kind, client: client.id, repo, child, socket: null, grace: null };
+    const job: Job = { id: randomUUID(), kind, ...scope, child, socket: null, grace: null };
     this.jobs.set(job.id, job);
     child.stdin.on('error', () => {});
     const reader = new JobFrameReader();
@@ -435,6 +450,7 @@ export class OffloadJobs {
   // compat end
 
   private attachSocket(job: Job, socket: NoiseSocket): void {
+    this.clearUpload(socket);
     if (job.grace) clearTimeout(job.grace);
     job.grace = null;
     job.socket = socket;
@@ -443,7 +459,7 @@ export class OffloadJobs {
 
   private attach(client: JobClient, socket: NoiseSocket, id: string): Answer {
     const job = this.jobs.get(id);
-    if (!job || job.client !== client.id || !job.child.stdin?.writable)
+    if (!job || job.approval !== client.id || !job.child.stdin?.writable)
       return refused('bad-request', 'No such job for this device; it ended.');
     if (job.socket) this.spliced.delete(job.socket);
     this.attachSocket(job, socket);
@@ -451,8 +467,10 @@ export class OffloadJobs {
   }
 
   /** Cancels the jobs of `client`, ending their input and, off Windows, with SIGTERM; resolves once each has exited. */
-  stop(client: string | null): Promise<void> {
-    const jobs = [...this.jobs.values()].filter((job) => client === null || job.client === client);
+  stop(client: string | null, approval?: string): Promise<void> {
+    const jobs = [...this.jobs.values()].filter(
+      (job) => (client === null || job.client === client) && (!approval || job.approval === approval),
+    );
     for (const job of jobs) {
       job.child.stdin?.end();
       // Node's SIGTERM on Windows is TerminateProcess, which skips the job's cancellation of its builds; EOF runs it.

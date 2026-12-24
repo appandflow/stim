@@ -1,9 +1,13 @@
+import { stopOwnedProcess } from '../engine/spawn-owned.ts';
+import { createConnection } from 'node:net';
+import { apkSimSocket, assertOwnedApkSim, ownedApkSimExists } from '../apksim/state.ts';
 import type { StimContext } from '@stim-cli/core';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from '../engine/spawn-claims.ts';
 import { rm } from 'node:fs/promises';
 import { cancellableSleep } from '../cancellation.ts';
 import { withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
-import { closeOwnedDeviceSessions } from './agent-device-cleanup.ts';
+import { agentDeviceDaemon } from './activity.ts';
+import { closeOwnedDeviceSessions, stopAgentDeviceDaemon } from './agent-device-cleanup.ts';
 import { deviceSlotPlatforms, projectDeviceSlots } from './device-slots.ts';
 import { recordDeferredShutdown } from './deferred-shutdown.ts';
 import {
@@ -17,12 +21,12 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, lstatSync, realpathSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { getConfigDir, getProject, loadConfig, withConfigLockAsync } from '../workspace/config.ts';
+import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { pidExists, signalProcessTreeAsync } from '../metro.ts';
 import { releaseBrowserPort } from '../named-ports.ts';
 import { inspectProcessIdentity, waitForProcessExit } from '../process-identity.ts';
-import { waitForGroupExit } from '../process-group-exit.ts';
+import { waitForGroupExit, waitForTreeExit } from '../process-group-exit.ts';
 import { chromeProcessStateAsync, liveProfileHolder, removeSingletonFiles } from '../web/profile.ts';
 import {
   CDP_PORT_LABEL,
@@ -34,6 +38,7 @@ import {
 } from '../web/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { findAgentDevice, getExecutor } from '../exec.ts';
+import { runOperationFile } from '../engine/operation-exec.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
   deleteParkedIosSim,
@@ -228,6 +233,7 @@ const ADB_RELEASE_WAIT_MS = 3_000;
 // `adb devices` unanswered for bursts of usually 5-10 s, occasionally past 15 s:
 // https://github.com/appandflow/stim/issues/3086
 const AVD_INVENTORY_TIMEOUT_MS = 15_000;
+const TEST_CLONE_DELETE_TIMEOUT_MS = 120_000;
 
 // A deleted workspace has no git to name the repository above it, so sessions claimed from that repository's root stay
 // open; the close before shutdown still ends the sessions claimed inside the workspace.
@@ -522,6 +528,16 @@ export async function teardownUnavailableOwnedIosSim(
     operation?.signal.throwIfAborted();
     return { status: 'failed', reason: String((e as Error)?.message || e) };
   }
+}
+
+// @ref LLP 0013#xcode-test-clones -- Xcode's parallel-testing set, which Stim deletes from but does not own
+/** Deletes one of Xcode's parallel-testing clones from simctl's `testing` device set. */
+export async function deleteXcodeTestClone(udid: string, operation?: StimContext): Promise<void> {
+  await runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', '--set', 'testing', 'delete', udid], {
+    timeoutMs: TEST_CLONE_DELETE_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    cwd: operation?.cwd,
+  });
 }
 
 type AvdOwner = { projectPath: string; slot?: string; expectedRecord?: object } | { pool: true };
@@ -1045,4 +1061,81 @@ export async function teardownBrowserHeld(
     signal?.throwIfAborted();
     return { status: 'failed', reason: String((error as Error)?.message || error) };
   }
+}
+
+async function staleApkSimSocket(path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection(path);
+    const finish = (stale: boolean) => {
+      socket.destroy();
+      resolve(stale);
+    };
+    socket.once('connect', () => finish(false));
+    socket.once('error', (error: NodeJS.ErrnoException) => finish(error.code === 'ECONNREFUSED'));
+    socket.setTimeout(1000, () => finish(false));
+  });
+}
+
+export async function teardownApkSim(root: string, remove: boolean, operation?: StimContext): Promise<boolean> {
+  const instance = getProject(root)?.apksim;
+  if (!instance) return false;
+  const { name, directory, engine, supervisor } = instance;
+  if (!ownedApkSimExists(instance)) {
+    if (
+      (engine && !(await waitForProcessExit(engine, 0))) ||
+      (supervisor && !(await waitForTreeExit(supervisor, 0))) ||
+      ownedApkSimExists(instance)
+    )
+      throw new Error(
+        'APKSim sandbox missing while processes may still be running. Restore the directory and retry stim stop.',
+      );
+    await forgetCreatedDeviceAsync('apksim', directory);
+    await withConfigLockAsync(() => upsertProject(root, { apksim: undefined }));
+    return false;
+  }
+  const agentState = join(directory, 'agent-device');
+  if (agentDeviceDaemon(agentState) !== 'dead') await stopAgentDeviceDaemon(agentState, operation, !remove);
+  const live = [engine, supervisor].some((process) => process && inspectProcessIdentity(process) === 'same');
+  if (engine && inspectProcessIdentity(engine) === 'same') {
+    const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', apkSimSocket(name)], {
+      timeoutMs: 5000,
+    });
+    if (Number(pid) === engine.pid && inspectProcessIdentity(engine) === 'same') {
+      assertOwnedApkSim(instance);
+      await getExecutor().runFileQuietAsync('android', ['--no-metrics', 'apksim', '--', 'ctl', name, 'quit'], {
+        timeoutMs: 5000,
+        env: { ANDROID_CLI_APKSIM: '1' },
+      });
+    }
+  }
+  if (supervisor) {
+    await waitForProcessExit(supervisor, 5000);
+    if (!(await stopOwnedProcess(supervisor)))
+      throw new Error(
+        `Cannot confirm APKSim process group ${supervisor.pid} stopped. Inspect it with ps -axo pid,pgid,command and retry stim stop after it exits.`,
+      );
+  }
+  if (engine && !(await waitForProcessExit(engine, 5000)))
+    throw new Error('Could not confirm APKSim stopped. Inspect ' + directory + ' and retry stim stop.');
+  assertOwnedApkSim(instance);
+  const path = apkSimSocket(name);
+  const socket = lstatSync(path, { throwIfNoEntry: false });
+  if (socket) {
+    if (!socket.isSocket() || !(await staleApkSimSocket(path)) || lstatSync(path).ino !== socket.ino)
+      throw new Error('Cannot confirm APKSim socket is unused. Inspect ' + path + ' and retry stim stop.');
+    assertOwnedApkSim(instance);
+    await rm(path);
+  }
+  if (remove) {
+    await rm(directory, { recursive: true });
+    await forgetCreatedDeviceAsync('apksim', directory);
+  }
+  await withConfigLockAsync(() =>
+    upsertProject(root, {
+      apksim: remove
+        ? undefined
+        : { ...instance, engine: undefined, supervisor: undefined, exit: undefined, resumed: undefined },
+    }),
+  );
+  return live;
 }

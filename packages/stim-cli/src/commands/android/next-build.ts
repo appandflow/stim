@@ -8,6 +8,7 @@ import { projectRegistry } from '../../integrations/projects.ts';
 import type { ProjectRegistry } from '../../integrations/project-registry.ts';
 import { unsupportedPlan } from '../../integrations/project-plan.ts';
 import { planFlagRefusal, plannedBuildPlacement, printPlan, refusePlan } from '../build-plan.ts';
+import { androidRunBuildPlacement } from './plan.ts';
 import { resolveBuildPlacement } from '../../build-placement.ts';
 import { isPhysicalDeviceRequest } from '../native-runtime.ts';
 
@@ -67,7 +68,10 @@ export async function readBuildPlan<Options extends AndroidPlanOptions>(
   const planner = project.plan;
   if (!planner) return { refusal: unsupportedPlan(platform) };
   operation.signal.throwIfAborted();
-  const build = resolveBuildPlacement(opts.remoteBuild);
+  const build =
+    platform === 'android'
+      ? androidRunBuildPlacement(resolved.settings, opts.remoteBuild, operation.env)
+      : resolveBuildPlacement(opts.remoteBuild);
   if (build.failure) return { refusal: build.failure };
   const options = { ...opts, remoteBuild: build.selected };
   const plan = await (platform === 'ios'

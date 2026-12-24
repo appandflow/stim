@@ -1,15 +1,16 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { teardownUnavailableOwnedIosSim } from '../devices/teardown.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
-import type { SimRuntimeRecord } from '../commands/gc/inventory.ts';
+import { parseSimRuntimeList, runtimeAssetBytes, type SimRuntimeRecord } from '../commands/gc/inventory.ts';
 import { collectsEngineStore } from '../commands/gc.ts';
 import { testContext } from './_context.ts';
 import {
   deleteRuntimeAction,
   deleteUnavailableSimAction,
+  goneRuntimeDyldCaches,
   planRuntimes,
   selectUnusedRuntimes,
 } from '../stimd/passes/runtimes.ts';
@@ -60,6 +61,13 @@ test.each([
     take: [],
   },
   {
+    name: 'under disk pressure a runtime simctl records no use of goes, and a recently used one stays',
+    runtimes: [runtime('26.2', { lastUsedAt: '2026-06-01T00:00:00Z' }), runtime('26.1'), runtime('27.0')],
+    sims: [sim('27.0')],
+    recent: { sdk: '27.0', since: Date.parse('2026-01-01T00:00:00Z'), pressure: true },
+    take: ['IMG-26.1'],
+  },
+  {
     name: 'a runtime a project pins with ios.runtime stays though no simulator uses it',
     runtimes: [runtime('26.2'), runtime('27.0')],
     sims: [sim('27.0')],
@@ -89,7 +97,7 @@ describe('deleting a runtime', () => {
     lastUsedAt: '2020-01-01T00:00:00Z',
     platformIdentifier: 'com.apple.platform.iphonesimulator',
   });
-  const runtimesJson = JSON.stringify({ 'IMG-26.2': image('26.2'), 'IMG-27.0': image('27.0') });
+  let runtimesJson = '';
   const device = (runtimeId: string, isAvailable = true) =>
     JSON.stringify({
       devices: {
@@ -97,10 +105,14 @@ describe('deleting a runtime', () => {
       },
     });
   const unscoped = () => testContext({ env: { ...process.env, STIM_HOME: undefined } });
-  const remove = (operation = unscoped()) =>
-    deleteRuntimeAction({ kind: 'would-delete-runtime', target: 'IMG-26.2', bytes: 0, reason: '' }, operation);
+  const remove = (operation = unscoped(), level?: 2) =>
+    deleteRuntimeAction(
+      { kind: 'would-delete-runtime', target: 'IMG-26.2', bytes: 0, reason: '', ...(level ? { level } : {}) },
+      operation,
+    );
 
   beforeEach(() => {
+    runtimesJson = JSON.stringify({ 'IMG-26.2': image('26.2'), 'IMG-27.0': image('27.0') });
     home = mkdtempSync(join(tmpdir(), 'stim-runtime-delete-'));
     vi.stubEnv('STIM_HOME', home);
     calls.length = 0;
@@ -125,6 +137,18 @@ describe('deleting a runtime', () => {
     simsJson = device('com.apple.CoreSimulator.SimRuntime.iOS-27-0');
     expect((await remove()).status).toBe('done');
     expect(calls).toContainEqual(['xcrun', 'simctl', 'runtime', 'delete', 'IMG-26.2']);
+  });
+
+  test.each<{ name: string; level?: 2; status: string }>([
+    { name: 'keeps it outside disk pressure', status: 'kept' },
+    { name: 'deletes it when disk pressure planned the deletion', level: 2, status: 'done' },
+  ])('for an image simctl records no use of, $name', async ({ level, status }) => {
+    runtimesJson = JSON.stringify({
+      'IMG-26.2': { ...image('26.2'), lastUsedAt: undefined },
+      'IMG-27.0': image('27.0'),
+    });
+    simsJson = device('com.apple.CoreSimulator.SimRuntime.iOS-27-0');
+    expect((await remove(unscoped(), level)).status).toBe(status);
   });
 
   test.each([
@@ -251,12 +275,16 @@ describe.skipIf(process.platform !== 'darwin')('planning runtime cleanup', () =>
     expect(result.blocked).toEqual([expect.stringContaining('settings can be read')]);
   });
 
-  test.each([
-    { usedDaysAgo: 5, planned: [] },
-    { usedDaysAgo: 9, planned: ['IMG-26.2'] },
+  test.each<{ level: 2 | 3 | undefined; usedDaysAgo: number; planned: string[] }>([
+    { level: undefined, usedDaysAgo: 10, planned: [] },
+    { level: undefined, usedDaysAgo: 15, planned: ['IMG-26.2'] },
+    { level: 2, usedDaysAgo: 2, planned: [] },
+    { level: 2, usedDaysAgo: 4, planned: ['IMG-26.2'] },
+    { level: 3, usedDaysAgo: 0.5, planned: [] },
+    { level: 3, usedDaysAgo: 2, planned: ['IMG-26.2'] },
   ])(
-    'keeps a runtime simctl recorded as used $usedDaysAgo days ago only when that is within 7 days, whatever maintenance.olderThanDays is',
-    async ({ usedDaysAgo, planned: expected }) => {
+    'scales runtime staleness with pressure ($level): used $usedDaysAgo days ago -> $planned',
+    async ({ level, usedDaysAgo, planned: expected }) => {
       vi.stubEnv('STIM_MAINTENANCE_OLDER_THAN_DAYS', '3');
       const lastUsedAt = new Date(Date.now() - usedDaysAgo * 86_400_000).toISOString();
       setExecutor({
@@ -273,9 +301,47 @@ describe.skipIf(process.platform !== 'darwin')('planning runtime cleanup', () =>
               : '',
         runFileQuietAsync: async (file, args) => (file === 'xcrun' && args[0] === '--sdk' ? '27.1\n' : null),
       });
-      expect(await planned()).toEqual(expected);
+      const result = await planRuntimes(
+        testContext({ env: { ...process.env, STIM_HOME: undefined } }),
+        level ? { pressure: level } : {},
+      );
+      expect(result.actions.map((action) => action.target)).toEqual(expected);
     },
   );
+
+  test('falls back to runtime disk image mtime when simctl omits lastUsedAt', async () => {
+    const oldImg = join(projects, 'old-runtime.dmg');
+    const newImg = join(projects, 'new-runtime.dmg');
+    writeFileSync(oldImg, 'old');
+    writeFileSync(newImg, 'new');
+    const oldAt = new Date(Date.now() - 20 * 86_400_000);
+    utimesSync(oldImg, oldAt, oldAt);
+    const parsed = parseSimRuntimeList(
+      JSON.stringify({
+        'IMG-18.3': {
+          ...image('18.3'),
+          lastUsedAt: undefined,
+          parentImagePath: oldImg,
+        },
+        'IMG-18.6': {
+          ...image('18.6'),
+          lastUsedAt: undefined,
+          parentImagePath: newImg,
+        },
+        'IMG-27.0': {
+          ...image('27.0'),
+          lastUsedAt: new Date().toISOString(),
+        },
+      }),
+    );
+    const { take, kept } = selectUnusedRuntimes(parsed, [], [], {
+      sdk: '27.1',
+      since: Date.now() - 14 * 86_400_000,
+      days: 14,
+    });
+    expect(take.map((entry) => entry.identifier)).toEqual(['IMG-18.3']);
+    expect(kept.find((entry) => entry.runtime.identifier === 'IMG-18.6')?.reason).toMatch(/within 14 days/);
+  });
 
   test('keeps every runtime while maintenance.olderThanDays is 0', async () => {
     vi.stubEnv('STIM_MAINTENANCE_OLDER_THAN_DAYS', '0');
@@ -318,5 +384,49 @@ describe('the shared engine store', () => {
     mkdirSync(store, { recursive: true });
     mkdirSync(home, { recursive: true });
     expect(collectsEngineStore(scoped ? { STIM_HOME: home } : {}, store, home)).toBe(collects);
+  });
+});
+
+describe('runtimes simctl cannot delete', () => {
+  let root = '';
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-runtime-assets-')));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test('an unregistered runtime is sized from the MobileAsset that names its build', () => {
+    for (const [hash, build] of [
+      ['a1', '22G86'],
+      ['b2', '23F77'],
+    ]) {
+      mkdirSync(join(root, `${hash}.asset`, 'AssetData'), { recursive: true });
+      writeFileSync(
+        join(root, `${hash}.asset`, 'Info.plist'),
+        `<plist><dict><key>MobileAssetProperties</key><dict><key>Build</key>\n<string>${build}</string></dict></dict></plist>`,
+      );
+      writeFileSync(
+        join(root, `${hash}.asset`, 'AssetData', 'runtime.dmg'),
+        Buffer.alloc(build === '22G86' ? 65_536 : 1),
+      );
+    }
+    expect(runtimeAssetBytes('22G86', root)).toBeGreaterThanOrEqual(65_536);
+    expect(runtimeAssetBytes('21A1', root)).toBeNull();
+  });
+
+  test('reports the dyld caches of runtimes that are no longer installed', () => {
+    const host = join(root, '26A428');
+    for (const name of [
+      'com.apple.CoreSimulator.SimRuntime.iOS-18-6.22G86',
+      'com.apple.CoreSimulator.SimRuntime.iOS-17-5.21F79',
+      'inc',
+    ])
+      mkdirSync(join(host, name), { recursive: true });
+    const installed = runtime('18.6', {
+      runtimeIdentifier: 'com.apple.CoreSimulator.SimRuntime.iOS-18-6',
+      build: '22G86',
+    });
+    expect(goneRuntimeDyldCaches([installed], root)).toEqual([
+      join(host, 'com.apple.CoreSimulator.SimRuntime.iOS-17-5.21F79'),
+    ]);
   });
 });

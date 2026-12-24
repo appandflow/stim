@@ -4,11 +4,21 @@ import { randomUUID } from 'node:crypto';
 import { withDirLock, workspaceName } from '@stim-cli/core';
 import {
   BUILD_LEDGER_CAP,
+  buildDailyFile,
   buildLedgerFile,
   buildLedgerLock,
+  type BuildLedgerCompilerCache,
+  type BuildLedgerGradleTasks,
+  decodeBuildDaily,
+  emptyBuildDaily,
+  foldBuild,
+  isBuildLedgerRecord,
+  parseNdjsonText,
+  pruneBuildDays,
   type BuildLedgerOutcome,
   type BuildLedgerRecord,
 } from '@stim-cli/core/state';
+import type { CcacheActivity, CompilationCacheActivity } from './build-facts.ts';
 import { formatElapsed } from '../command-output.ts';
 import { STIM_VERSION } from '../stim-version.ts';
 import { gitQuiet } from '../workspace/git.ts';
@@ -22,6 +32,19 @@ export interface BuildLedgerExtras {
   remedy?: string | null;
   /** The device's display name and runtime; never its serial or UDID. */
   device?: { name: string; runtime?: string | null } | null;
+  compilerCache?: BuildLedgerCompilerCache;
+  gradleTasks?: BuildLedgerGradleTasks;
+}
+
+/** The ledger's counts for a compiler cache that reported; absent when it did not run or reported nothing. */
+export function ledgerCompilerCache(
+  activity: CompilationCacheActivity | CcacheActivity,
+): BuildLedgerCompilerCache | undefined {
+  if (activity.status !== 'reported') return undefined;
+  const hits = activity.hits ?? 0;
+  return 'misses' in activity
+    ? { kind: 'ccache', hits, total: hits + (activity.misses ?? 0) }
+    : { kind: 'xcode', hits, total: activity.cacheableTasks ?? 0 };
 }
 
 const LOCK_WAIT_MS = 2_000;
@@ -143,6 +166,8 @@ export function buildLedgerRecord(run: BuildLedgerRun): BuildLedgerRecord {
     cache,
     durationMs,
     ...(run.bytesWritten === undefined ? {} : { bytesWritten: Math.round(run.bytesWritten) }),
+    ...(extras.compilerCache ? { compilerCache: extras.compilerCache } : {}),
+    ...(extras.gradleTasks ? { gradleTasks: extras.gradleTasks } : {}),
     phases: wholePhaseMs(run.phases),
     ...(Object.keys(offloadPhases).length ? { offloadPhases } : {}),
     outcome,
@@ -165,29 +190,54 @@ function lineId(line: string): unknown {
   }
 }
 
-function appendCapped(existing: string, line: string, cap: number = BUILD_LEDGER_CAP): string {
+function appendCapped(
+  existing: string,
+  line: string,
+  cap: number = BUILD_LEDGER_CAP,
+): { kept: string; evicted: string[] } {
   const id = lineId(line);
   const lines = existing.split('\n').filter((each) => each.trim() !== '' && (id === undefined || lineId(each) !== id));
   lines.push(line);
-  return `${lines.slice(-cap).join('\n')}\n`;
+  return { kept: `${lines.slice(-cap).join('\n')}\n`, evicted: lines.slice(0, -cap) };
+}
+
+function writeAtomic(file: string, content: string): void {
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  writeFileSync(tmp, content);
+  try {
+    renameSync(tmp, file);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, 'utf-8');
+  } catch {
+    return null;
+  }
+}
+
+/** Folds the lines the ledger just evicted into the per-day rollup, so each build counts there exactly once. */
+function foldEvicted(lines: string[], now: number, file: string = buildDailyFile()): void {
+  const existing = readText(file);
+  const daily = existing === null ? emptyBuildDaily() : decodeBuildDaily(existing);
+  if (!daily) return;
+  for (const record of parseNdjsonText(`${lines.join('\n')}\n`).filter(isBuildLedgerRecord))
+    foldBuild(daily.days, record);
+  pruneBuildDays(daily.days, now);
+  writeAtomic(file, `${JSON.stringify(daily)}\n`);
 }
 
 function appendBuildLedger(record: BuildLedgerRecord, file: string = buildLedgerFile()): void {
   withDirLock(
     buildLedgerLock(),
     () => {
-      let existing = '';
-      try {
-        existing = readFileSync(file, 'utf-8');
-      } catch {}
-      const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-      writeFileSync(tmp, appendCapped(existing, JSON.stringify(record)));
-      try {
-        renameSync(tmp, file);
-      } catch (error) {
-        rmSync(tmp, { force: true });
-        throw error;
-      }
+      const { kept, evicted } = appendCapped(readText(file) ?? '', JSON.stringify(record));
+      writeAtomic(file, kept);
+      if (evicted.length) foldEvicted(evicted, record.ts);
     },
     {
       waitMs: LOCK_WAIT_MS,

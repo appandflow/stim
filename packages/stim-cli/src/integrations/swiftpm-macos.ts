@@ -9,7 +9,8 @@ import { macosToolchainAsync } from '../engine/toolchain.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
-import { configDir, type StimContext } from '@stim-cli/core';
+import type { StimContext } from '@stim-cli/core';
+import { workspaceOutputDir } from '../workspace/paths.ts';
 import { compileSwiftpm } from './swiftpm-compilation-cache.ts';
 
 export function swiftpmMacosProject(root: string): MacosProject {
@@ -33,7 +34,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
       const extras = resolveBundleExtras(root, repository, macos.resources, macos.assetCatalog);
       const optimizations = resolveOptimizations(settings, context.env).ios;
       const recipe: MacosArtifactRecipe = {
-        outputPath: configDir(),
+        outputPath: () => workspaceOutputDir(root),
         configuration,
         product,
         arguments: macos.arguments ?? [],

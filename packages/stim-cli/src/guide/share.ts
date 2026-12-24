@@ -4,7 +4,9 @@ export default {
 
 The link is public: share only when the user asks for it. Viewers open, in any
 browser, the app already running on this workspace's Stim-owned simulator or
-emulator, or on the physical device it leases. With no booted device it refuses
+emulator, a local APKSim app or the physical device it leases. APKSim
+accepts one pointer, Back, text, keys and rotation, without clipboard,
+Home, Recents or Power. With no running target it refuses
 with STIM_SHARE_REFUSED; stim ios or stim android boots one.
 
   stim share ios        # or stim share android
@@ -379,9 +381,9 @@ stage, whether or not anyone watches; with no stim-daemon, the dev server's
 supervisor keeps it up too. The daemon never shuts its device down for a run
 waiting for a device slot; that run keeps waiting and its progress line names
 the share. Automatic maintenance and stim gc keep the devices of its finished
-worktree. Frames streamed to viewers are not activity, so the share alone
-holds it. The stage line of stim status and the daemon's workspace_kept log
-name the share. stim share stop or the share's expiry lets the idle stage
+worktree. Watching APKSim also counts as activity. The stage line of stim
+status and the daemon's workspace_kept log name the share. stim share stop
+or the share's expiry lets the idle stage
 proceed: a workspace with no activity for idle.minutes goes idle on the next
 tick. When stim-server cannot list its shares, the workspace stays up (guide
 lifecycle budget).

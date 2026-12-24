@@ -418,6 +418,8 @@ export class ShareHub {
   private next = 1;
   private nextViewer = 1;
   private starting = 0;
+  private busy = 0;
+  private deferredIdle = false;
   private retrying: NodeJS.Timeout | null = null;
 
   constructor(deps: ShareDeps) {
@@ -467,6 +469,19 @@ export class ShareHub {
     }
   }
 
+  async runBusy<T>(work: () => Promise<T>): Promise<T> {
+    this.busy++;
+    try {
+      return await work();
+    } finally {
+      this.busy--;
+      if (!this.busy && this.deferredIdle) {
+        this.deferredIdle = false;
+        void this.closingRoute.then(() => this.checkIdle());
+      }
+    }
+  }
+
   /**
    * Whether nothing is shared, starting or still public: no share, no listener, no start in progress and no route
    * that could not be removed.
@@ -478,12 +493,17 @@ export class ShareHub {
       !this.listener &&
       !this.starting &&
       !this.opening &&
+      !this.busy &&
       this.deps.route.stranded() === null
     );
   }
 
-  private checkIdle(): void {
+  checkIdle(): void {
     if (this.closed) return;
+    if (this.busy) {
+      this.deferredIdle = true;
+      return;
+    }
     if (this.isIdle()) {
       if (this.idleReported) return;
       this.idleReported = true;
@@ -586,6 +606,7 @@ export class ShareHub {
     try {
       base = await this.open(false, origin);
     } catch (cause) {
+      source?.close();
       return { code: 'action-failed', message: cause instanceof Error ? cause.message : String(cause) };
     }
     if (this.closed || this.base !== base) {
@@ -828,6 +849,23 @@ export class ShareHub {
     return this.shareById(workspace, id)?.key;
   }
 
+  hasLiveLink(workspace: string, key: string, linkDigest: string): boolean {
+    const share = this.shares.get(linkDigest);
+    return (
+      share !== undefined &&
+      !share.restored &&
+      share.request.workspace === workspace &&
+      shareLinkKey(share.request) === key
+    );
+  }
+
+  async endRestoredLink(workspace: string, key: string, linkDigest: string): Promise<void> {
+    const share = this.shares.get(linkDigest);
+    if (!share || !share.restored || share.request.workspace !== workspace || shareLinkKey(share.request) !== key)
+      return;
+    await this.end(share, 'The share was stopped.');
+  }
+
   private shareById(workspace: string, id: string): Share | undefined {
     return [...this.shares.values()].find((share) => share.id === id && share.request.workspace === workspace);
   }
@@ -1021,7 +1059,10 @@ export class ShareHub {
   private reconcile(share: Share, payload: StatusPayload): void {
     share.latest = payload;
     if (share.ended) return;
+    const previous = share.facts.apksim;
     this.followTitle(share, payload);
+    if (share.state === 'waiting' && previous !== 'crashed' && share.facts.apksim === 'crashed')
+      this.notifyStopped(share);
     const bound = this.resolve(payload, share.request, share.state === 'live' ? share.bound : null);
     if (typeof bound === 'string') {
       share.failingSince = null;
@@ -1049,10 +1090,8 @@ export class ShareHub {
     for (const viewer of share.viewers) {
       viewer.detach?.();
       source?.presence?.leave(viewer.who.id);
-      if (viewer.socket.readyState === viewer.socket.OPEN) {
-        viewer.socket.send(JSON.stringify({ type: 'stopped', message: VIEWER_TEXT.stopped }));
-      }
     }
+    this.notifyStopped(share);
     share.source = null;
     share.bound = null;
     share.device = null;
@@ -1063,6 +1102,16 @@ export class ShareHub {
     source?.close();
     this.releaseRecording(share);
     this.arm(share);
+  }
+
+  private stoppedMessage(share: Share) {
+    return { type: 'stopped', message: share.facts.apksim === 'crashed' ? 'APKSim crashed.' : VIEWER_TEXT.stopped };
+  }
+
+  private notifyStopped(share: Share) {
+    const message = JSON.stringify(this.stoppedMessage(share));
+    for (const viewer of share.viewers)
+      if (viewer.socket.readyState === viewer.socket.OPEN) viewer.socket.send(message);
   }
 
   private resume(share: Share, bound: Bound): void {
@@ -1242,6 +1291,7 @@ export class ShareHub {
       if (admitted) {
         const { platform, control, physical } = share.request;
         const access = this.accessOf(share, admitted.login);
+        const apksim = share.facts.apksim !== undefined;
         const rotate = !physical && !(share.hosted && platform === 'android');
         return this.respond(
           response,
@@ -1252,7 +1302,8 @@ export class ShareHub {
             viewOnly: control && access === 'view',
             upgrade: control && access === 'view' && share.viewDigest !== null,
             platform,
-            buttons: BUTTONS[platform],
+            apksim,
+            buttons: apksim ? ['back'] : BUTTONS[platform],
             rotate,
           }),
         );
@@ -1431,7 +1482,7 @@ export class ShareHub {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
     };
     json({ type: 'hello', expiresAt: new Date(share.expiresAt).toISOString(), title: this.titleOf(share) });
-    if (share.state === 'waiting') json({ type: 'stopped', message: VIEWER_TEXT.stopped });
+    if (share.state === 'waiting') json(this.stoppedMessage(share));
     this.identify(share, viewer);
     share.viewers.add(viewer);
     this.introduce(share, viewer);

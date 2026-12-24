@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, sep } from 'node:path';
 import { buildCacheRoot, metroCacheRoot, type StimContext } from '@stim-cli/core';
-import { sharedCompilationCache, type MaintenanceAction } from '@stim-cli/core/state';
+import { sharedCompilationCache, type MaintenanceAction, ifStorage, storageBlocked } from '@stim-cli/core/state';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 import { cacheLabel, readVolumeSpaceAsync } from './budget.ts';
 import { unregister, readManifest } from '../../cache/cache-manifest.ts';
@@ -11,10 +11,12 @@ import { canonicalPath } from '../../commands/gc/paths.ts';
 import { deleteGradleVersion, waitForGradleExit } from '../../commands/gc/gradle-versions.ts';
 import { stopIdleGradleDaemons, stopUnusedWatchman } from '../../commands/gc/memory.ts';
 import { deleteTempLeftovers } from '../../commands/gc/temp-leftovers.ts';
+import { deleteTempFolders } from '../../commands/gc/temp-folders.ts';
+import { deleteDerivedData, deleteTestClones } from '../../commands/gc/xcode-leftovers.ts';
 import { deleteTrash } from '../../commands/gc/trash.ts';
 import { collectStaleStatusCachesAsync, deleteStaleStatusCaches } from '../../commands/gc/status-caches.ts';
 import { archivesPastRetention, enforceArchiveRetention } from '../../archive.ts';
-import { enterDormantStage } from '../../daemon/stages.ts';
+import { dormantAfterMs, enterDormantStage } from '../../daemon/stages.ts';
 import { removeExpiredLeaseAsync } from '../../engine/device-lease.ts';
 import { pruneEmptyProcessLockDirs } from '../../engine/tunnel.ts';
 import { plural } from '../../command-output.ts';
@@ -72,6 +74,8 @@ import { forgetGitReads } from '../../workspace/git-reads.ts';
 import type { FirstFreeObserver } from '../../daemon/pacer.ts';
 
 import { deleteRuntimeAction, deleteUnavailableSimAction } from './runtimes.ts';
+import { deleteSystemImageAction } from './system-images.ts';
+import { buildOutputStalenessMs } from '../../policy/staleness.ts';
 
 export interface ActionOutcome {
   status: 'done' | 'kept' | 'failed';
@@ -157,7 +161,7 @@ function outcomeOf(results: readonly GcResult[], fallbackBytes: number): ActionO
       status: 'done',
       bytes: partial ? bytes : bytes || fallbackBytes,
       ...(partial ? { partial: true } : {}),
-      detail: done.map((result) => result.label).join(', '),
+      detail: done.map(({ label, detail }) => (detail ? `${label}: ${detail}` : label)).join(', '),
     };
   }
   return kept(results.find((result) => result.detail)?.detail ?? 'nothing was eligible when the action ran');
@@ -170,9 +174,9 @@ const leftoverOf = (category: 'compilation-cache' | 'metro-cache') =>
 
 function rootCache(dir: string): CacheDescriptor | null {
   const name =
-    canonicalPath(dir) === canonicalPath(buildCacheRoot())
+    canonicalPath(dir) === ifStorage(() => canonicalPath(buildCacheRoot()))
       ? 'Build cache'
-      : [canonicalPath(metroCacheRoot()), ...leftoverOf('metro-cache')].includes(canonicalPath(dir))
+      : [ifStorage(() => canonicalPath(metroCacheRoot())), ...leftoverOf('metro-cache')].includes(canonicalPath(dir))
         ? 'Metro transform caches'
         : null;
   return name ? { name, dir, prune: 'entries', entriesDepth: name === 'Build cache' ? 2 : 3, note: '' } : null;
@@ -226,9 +230,8 @@ export async function trimCache(
 async function emptyCache(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   const dir = action.dir ?? sharedCompilationCache();
   const discovered = await discoverCachesAsync();
-  const compilation = [canonicalPath(sharedCompilationCache()), ...leftoverOf('compilation-cache')].includes(
-    canonicalPath(dir),
-  );
+  const shared = ifStorage(() => canonicalPath(sharedCompilationCache()));
+  const compilation = [shared, ...leftoverOf('compilation-cache')].includes(canonicalPath(dir));
   if (compilation) {
     const blocked = cacheBlocked({ name: 'Swift compilation cache', dir, category: 'compilation-cache' }, discovered);
     if (blocked) return kept(blocked);
@@ -246,7 +249,10 @@ async function emptyCache(action: MaintenanceAction, context: ActContext): Promi
     return sample;
   });
   const outcome = outcomeOf(results, action.bytes);
-  if (context.critical && outcome.status === 'done') outcome.bytes = await cacheBytesFreed(dir, before, signal);
+  if (context.critical && outcome.status !== 'kept') {
+    outcome.bytes = await cacheBytesFreed(dir, before, signal);
+    if (outcome.status === 'failed' && outcome.bytes > 0) outcome.partial = true;
+  }
   return outcome;
 }
 
@@ -310,7 +316,7 @@ async function removeOrphan(action: MaintenanceAction): Promise<ActionOutcome> {
   const orphan = orphans.orphaned.find((candidate) => candidate.dir === action.target);
   if (!orphan) return kept('it is no longer an orphaned workspace directory');
   const { results } = await quietly(() => deleteOrphanedWorkspaces([orphan]));
-  return outcomeOf(results, orphan.bytes ?? 0);
+  return outcomeOf(results, 0);
 }
 
 async function deleteParkedDevice(action: MaintenanceAction, operation?: StimContext): Promise<ActionOutcome> {
@@ -530,6 +536,37 @@ async function deleteTempLeftoversAction(context: ActContext): Promise<ActionOut
   return done.count ? { status: 'done', bytes: done.bytes, detail: `${done.count} deleted` } : kept('none is idle now');
 }
 
+async function deleteTempFoldersAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  const { value: done } = await quietly(() =>
+    deleteTempFolders({
+      olderThanDays: action.olderThanDays ?? 0,
+      roots: [action.target],
+      env: context.operation?.env,
+      signal: context.operation?.signal,
+      operation: context.operation,
+    }),
+  );
+  if (done.failures) return { status: 'failed', bytes: done.bytes, detail: `${done.failures} could not be deleted` };
+  return done.count
+    ? { status: 'done', bytes: done.bytes, detail: `${done.count} deleted` }
+    : kept('none is untouched and unused now');
+}
+
+function deleteDerivedDataAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  const dormantMs = dormantAfterMs(loadConfig(), context.operation?.env);
+  const pressureIdleDays =
+    action.level && dormantMs > 0
+      ? buildOutputStalenessMs(action.level === 3 ? 'critical' : 'high', context.settings.olderThanDays || 3) /
+        86_400_000
+      : null;
+  return deleteDerivedData({
+    now: Date.now(),
+    olderThanDays: context.settings.olderThanDays,
+    pressureIdleDays,
+    operation: context.operation,
+  });
+}
+
 async function deleteStatusCachesAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   const signal = context.operation?.signal;
   const { stale } = await collectStaleStatusCachesAsync(listMountedVolumes(), signal);
@@ -579,6 +616,7 @@ function unregisterCache(action: MaintenanceAction): ActionOutcome {
 
 export async function executeAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
   forgetGitReads(context.operation);
+  if (action.dir && storageBlocked(action.dir)) return kept('the storage directory that holds it cannot be used now');
   switch (action.kind) {
     case 'would-clear-outputs':
       return clearOutputs(action, context);
@@ -633,6 +671,16 @@ export async function executeAction(action: MaintenanceAction, context: ActConte
       return deleteGradleVersionAction(action, context);
     case 'would-delete-temp-leftovers':
       return deleteTempLeftoversAction(context);
+    case 'would-delete-temp-folders':
+      return deleteTempFoldersAction(action, context);
+    case 'would-delete-derived-data':
+      return deleteDerivedDataAction(action, context);
+    case 'would-delete-test-clones':
+      return deleteTestClones({
+        now: Date.now(),
+        olderThanDays: context.settings.olderThanDays,
+        operation: context.operation,
+      });
     case 'would-delete-trash':
       return deleteTrashAction(context);
     case 'would-delete-status-caches':
@@ -647,6 +695,8 @@ export async function executeAction(action: MaintenanceAction, context: ActConte
       return enterDormantStage(action, context.operation, context.deletable, context.skipCompletedDormant);
     case 'would-delete-runtime':
       return deleteRuntimeAction(action, context.operation);
+    case 'would-delete-system-image':
+      return deleteSystemImageAction(action, context.operation);
     case 'would-delete-unavailable-sim':
       return deleteUnavailableSimAction(action, context.operation);
     case 'would-prune-project':

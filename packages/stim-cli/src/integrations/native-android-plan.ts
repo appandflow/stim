@@ -62,7 +62,7 @@ export async function planNativeAndroid(
     if (!planned.ok) return { refusal: planned };
     const { build, target } = planned.plan;
     if (target.kind !== 'emulator') throw new Error('Native Android planning requires a local emulator target.');
-    const recorded = deviceSlotPlatforms(getProject(root), slot)?.android;
+    const recorded = planned.plan.apksim ? undefined : deviceSlotPlatforms(getProject(root), slot)?.android;
     let reuseRecorded = Boolean(
       recorded?.owned && recorded.avdName && !recorded.setupIncomplete && ownedAvdDirectory(recorded.avdName),
     );
@@ -91,7 +91,8 @@ export async function planNativeAndroid(
         };
     }
     let abi: string | null = null;
-    if (build.targetAbiOnly && !build.release) {
+    if (planned.plan.apksim) abi = 'arm64-v8a';
+    else if (build.targetAbiOnly && !build.release) {
       if (recorded?.avdName && !recorded.owned)
         return {
           refusal: {

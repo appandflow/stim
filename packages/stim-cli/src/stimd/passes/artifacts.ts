@@ -149,15 +149,17 @@ function artifactWorktree(
 /** The worktrees whose artifacts maintenance may clear, read without blocking when an operation is given. */
 export function artifactWorktreesFor(
   operation: StimContext | undefined,
+  between?: () => Promise<void>,
 ): ArtifactWorktree[] | Promise<ArtifactWorktree[]> {
   forgetGitReads(operation);
-  return operation ? artifactWorktreesAsync(operation.signal, operation) : artifactWorktrees();
+  return operation ? artifactWorktreesAsync(operation.signal, operation, undefined, between) : artifactWorktrees();
 }
 
 export async function artifactCheckoutsAsync(
   signal: AbortSignal,
   operation?: StimContext,
   supplied?: readonly DiscoveredCheckout[],
+  between?: () => Promise<void>,
 ): Promise<ArtifactWorktree[]> {
   const found = new Map<string, ArtifactWorktree>();
   const config = loadConfig();
@@ -165,7 +167,8 @@ export async function artifactCheckoutsAsync(
   const explicit = new Set<string>();
   const discoveredRoots = new Map(discovered.map((checkout) => [checkout.path, checkout]));
   const known = new Set([...listedRoots(), ...discoveredRoots.keys()]);
-  for (const root of (await candidateRootsAsync(operation, discovered)).filter((entry) => known.has(entry))) {
+  for (const root of (await candidateRootsAsync(operation, discovered, between)).filter((entry) => known.has(entry))) {
+    await between?.();
     signal.throwIfAborted();
     const { entries, ...source } = await resolveSourceCheckoutAsync(root, {
       env: operation?.env,
@@ -195,9 +198,10 @@ export async function artifactWorktreesAsync(
   signal: AbortSignal,
   operation?: StimContext,
   supplied?: readonly DiscoveredCheckout[],
+  between?: () => Promise<void>,
 ): Promise<ArtifactWorktree[]> {
   const found = new Map(
-    (await artifactCheckoutsAsync(signal, operation, supplied)).map((entry) => [entry.path, entry]),
+    (await artifactCheckoutsAsync(signal, operation, supplied, between)).map((entry) => [entry.path, entry]),
   );
   const checkouts = [...found.values()];
   if (checkouts.length) {
@@ -447,6 +451,8 @@ export async function collectArtifactsAsync(
     /** Saved normal dependency paths; undefined requests a complete inventory for publication. */
     dependencyPaths?: (worktree: ArtifactWorktree) => Promise<readonly string[] | undefined>;
     onInventory?: (inventory: ArtifactInventory) => Promise<void>;
+    /** A disk turn boundary, taken before each checkout's read. */
+    between?: () => Promise<void>;
   },
   signal: AbortSignal,
   operation?: StimContext,
@@ -460,7 +466,7 @@ export async function collectArtifactsAsync(
         ? (listed = await readRunningProcessesAsync(signal))
         : listed
       : null;
-  const all = await artifactWorktreesAsync(signal, operation, options.discovered);
+  const all = await artifactWorktreesAsync(signal, operation, options.discovered, options.between);
   for (const worktree of all) {
     if (kind === 'dependencies' && worktree.linked === Boolean(options.source)) continue;
     const selected = kind === 'dependencies' ? await options.dependencyPaths?.(worktree) : undefined;
@@ -485,11 +491,14 @@ export async function collectArtifactsAsync(
           signal.throwIfAborted();
         }
       }
+    const seen = new Set<string>();
     for (const base of bases)
       for (const path of selected === undefined
         ? await artifactPathsAsync(base, kind)
         : ARTIFACT_DIRS.dependencies.map((dir) => join(base, dir)).filter((target) => selected.includes(target))) {
         signal.throwIfAborted();
+        if (seen.has(path)) continue;
+        seen.add(path);
         try {
           await pathStat(path);
         } catch (error) {
@@ -571,8 +580,11 @@ export function collectArtifacts(
     if (kind === 'dependencies' && !worktree.linked) continue;
     const root = canonicalPath(worktree.path);
     const protectedHere = options.protectedRoot === root || options.protectedRoot.startsWith(`${root}${sep}`);
+    const seen = new Set<string>();
     for (const base of appRoots(worktree, kind))
       for (const path of artifactPaths(base, kind)) {
+        if (seen.has(path)) continue;
+        seen.add(path);
         try {
           statSync(path);
         } catch {

@@ -61,14 +61,22 @@ logs and recordings stay under **Archived**.
 | -------------------------------- | -------------------------------------------------------------- |
 | Check what my agents are running | **Overview**, or a workspace in the sidebar.                   |
 | Use a simulator or emulator      | Open its device tile, then **Control**.                        |
-| See what an agent did            | **Agent Actions**, or play the recording in the device viewer. |
+| Follow a live agent              | **Agent Actions**.                                             |
 | Diagnose a build or app error    | **Builds** for timings and cache results, **Logs** for output. |
 | Start or stop workspace services | The workspace's **Services** section.                          |
 | Review an agent's changes        | The workspace's Git chip, then **Review Changes**.             |
 | Free disk space                  | **Machines > This Mac**.                                       |
 | Share a live device in a browser | **Share…** in the device menu. See [Web shares](./share.md).   |
 
+agent-device 0.22.5 deletes the session journal on close, including during
+`stim stop`. To review a past session, play its recording in the device viewer
+if one is available.
+
 **Help > Discover Stim** has more workflows and agent prompts.
+
+For [APKSim](./owned-devices.md#experimental-android-apksim), open the
+Android tile to see the app even when it runs headless. Click, drag,
+type, use Back or rotate the screen. APKSim has no system UI or clipboard.
 
 ## Connections
 

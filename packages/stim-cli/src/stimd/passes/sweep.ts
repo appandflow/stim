@@ -1,3 +1,4 @@
+import { storageBlocked } from '@stim-cli/core/state';
 import type { StimContext } from '@stim-cli/core';
 import { normalWorktreeSelection } from '../../daemon/normal-worktree-marks.ts';
 import { existsSync } from 'node:fs';
@@ -32,6 +33,8 @@ import {
   watchmanStopBytes,
 } from '../../commands/gc/memory.ts';
 import { collectTempLeftovers } from '../../commands/gc/temp-leftovers.ts';
+import { collectTempFolders, tempFolderBytes } from '../../commands/gc/temp-folders.ts';
+import { collectDerivedData, collectTestClones, type XcodeLeftovers } from '../../commands/gc/xcode-leftovers.ts';
 import { collectTrash } from '../../commands/gc/trash.ts';
 import { listBuildLocks } from '../../engine/build-lock.ts';
 import { listBuildSlots } from '../../engine/build-slots.ts';
@@ -41,6 +44,7 @@ import type { MaintenancePlan } from './plan.ts';
 import { planPrune } from './prune.ts';
 import { planRecords } from './records.ts';
 import { planRuntimes } from './runtimes.ts';
+import { planSystemImages } from './system-images.ts';
 import type { MaintenanceSettings } from './settings.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import { endedPullRequest } from '../../workspace/pull-request.ts';
@@ -123,7 +127,9 @@ export async function planSweep({
         reason:
           orphan.projectRoot === null
             ? 'it is empty and has no workspace.json'
-            : `its project ${orphan.projectRoot} no longer exists`,
+            : orphan.stored
+              ? 'its workspace was removed while the storage directory could not be used'
+              : `its project ${orphan.projectRoot} no longer exists`,
         check: 'sweep',
       });
     for (const kept of orphans.skipped) skips.push({ target: kept.dir, reason: kept.reason });
@@ -160,6 +166,7 @@ export async function planSweep({
       }
   const mounted = listMountedVolumes();
   for (const cache of readManifest().caches) {
+    if (storageBlocked(cache.dir)) continue;
     if (!isAbsolute(cache.dir) || existsSync(cache.dir) || !isOnMountedVolume(cache.dir, mounted)) continue;
     actions.push({
       kind: 'would-unregister-cache',
@@ -187,6 +194,15 @@ export async function planSweep({
   );
   skips.push(...runtimes.skips);
   blocked.push(...runtimes.blocked);
+  const systemImages = devices ? await planSystemImages(operation, { now }) : { actions: [], skips: [], blocked: [] };
+  actions.push(
+    ...systemImages.actions.map((action) => ({
+      ...action,
+      check: 'sweep' as const,
+    })),
+  );
+  skips.push(...systemImages.skips);
+  blocked.push(...systemImages.blocked);
   const sweep = await planRung6(settings, { operation });
   actions.push(...sweep.actions.map((action) => ({ ...action, check: 'sweep' as const })));
   skips.push(...sweep.skips);
@@ -215,18 +231,31 @@ async function planGradleDaemonStop(
  * Pressure ladder rung 6, which the daily sweep also runs: stop the idle Gradle and Kotlin daemons, shut down an
  * unused watchman whose footprint is over its threshold (a lower one with `memory` pressure), and with `disk`
  * delete the unpinned Gradle versions unmodified for `maintenance.gradleVersionIdleDays`, the recognized TMPDIR
- * leftovers unmodified for 24 hours, and the worktree trash. Gradle and TMPDIR are machine-global, so a scoped
+ * leftovers unmodified for 24 hours, the user's temp folder entries untouched for `maintenance.olderThanDays` (at most
+ * one day at critical), the worktree trash, Xcode's test clones unused for `maintenance.olderThanDays`, and the
+ * DerivedData of gone workspaces unused that long, or under disk pressure (`pressureIdleDays`, the ladder's
+ * `idle.dormantDays`) any DerivedData unused that long. Gradle, TMPDIR and Xcode's data are machine-global, so a scoped
  * Stim home leaves them alone.
  */
 export async function planRung6(
-  settings: Pick<MaintenanceSettings, 'gradleVersionIdleDays'>,
+  settings: Pick<MaintenanceSettings, 'gradleVersionIdleDays' | 'olderThanDays'>,
   {
     disk = true,
     memory = false,
     everyGradleVersion = false,
+    critical = false,
+    pressureIdleDays = null,
     now = Date.now(),
     operation,
-  }: { disk?: boolean; memory?: boolean; everyGradleVersion?: boolean; now?: number; operation?: StimContext } = {},
+  }: {
+    disk?: boolean;
+    memory?: boolean;
+    everyGradleVersion?: boolean;
+    critical?: boolean;
+    pressureIdleDays?: number | null;
+    now?: number;
+    operation?: StimContext;
+  } = {},
 ): Promise<MaintenancePlan> {
   const actions: MaintenanceAction[] = [];
   const skips: MaintenancePlan['skips'] = [];
@@ -316,6 +345,25 @@ export async function planRung6(
       reason:
         "Stim temp directories, stopped hosted agent-device launches, xctrace recordings, SwiftPM temp and scratch directories and Metro's default cache unmodified for 24 hours",
     });
+  // @ref LLP 0001#the-users-temp-folders-are-disposable -- untouched for maintenance.olderThanDays, one day at critical
+  const tempDays = critical ? Math.min(settings.olderThanDays, 1) : settings.olderThanDays;
+  const folders = await collectTempFolders({
+    olderThanDays: tempDays,
+    now,
+    env: operation?.env,
+    signal: operation?.signal,
+    operation,
+  });
+  for (const root of folders?.roots ?? []) {
+    if (!folders?.entries.some((entry) => entry.root === root && entry.willDelete)) continue;
+    actions.push({
+      kind: 'would-delete-temp-folders',
+      target: root,
+      bytes: tempFolderBytes(folders, root),
+      olderThanDays: tempDays,
+      reason: `your own entries untouched for ${tempDays} ${tempDays === 1 ? 'day' : 'days'}, with nothing in them open or in use`,
+    });
+  }
   const trash = await collectTrash({ signal: operation?.signal, operation });
   const trashed = trash?.entries.filter((entry) => entry.willDelete) ?? [];
   if (trash && trashed.length)
@@ -325,6 +373,32 @@ export async function planRung6(
       bytes: trashed.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0),
       reason: 'worktree removals finished moving these entries out of their worktrees',
     });
+  const level: 2 | 3 | undefined = pressureIdleDays === null ? undefined : critical ? 3 : 2;
+  const xcode = async (
+    kind: 'would-delete-derived-data' | 'would-delete-test-clones',
+    found: XcodeLeftovers | null,
+  ) => {
+    if (!found?.entries.length) return;
+    if (found.kept) {
+      skips.push({ target: found.root, reason: found.kept });
+      return;
+    }
+    actions.push({
+      kind,
+      target: found.root,
+      bytes: found.entries.reduce((sum, entry) => sum + entry.bytes, 0),
+      reason: found.reason,
+      ...(level ? { level } : {}),
+    });
+  };
+  await xcode(
+    'would-delete-test-clones',
+    await collectTestClones({ now, olderThanDays: settings.olderThanDays, operation }),
+  );
+  await xcode(
+    'would-delete-derived-data',
+    await collectDerivedData({ now, olderThanDays: settings.olderThanDays, pressureIdleDays, operation }),
+  );
   return { actions, blocked: [], skips };
 }
 

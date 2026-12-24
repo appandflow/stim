@@ -4,20 +4,24 @@ import { REMOVED_SETTINGS, SETTINGS, SETTINGS_SCHEMA_URL, UPGRADE_GUIDE_URL } fr
 const DISK_PRESSURE = `DISK PRESSURE THRESHOLDS ARE MACHINE-LEVEL AND ON BY DEFAULT
 In ~/.stim/config.json, or the environment, which overrides the file:
 
-  disk.minFreeGb          STIM_DISK_MIN_FREE_GB          default 40
-  disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 20
+  disk.minFreeGb          STIM_DISK_MIN_FREE_GB          default 15% of volume (40-200 GB)
+  disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 5% of volume (15-60 GB)
   disk.hardFloorGb        STIM_DISK_HARD_FLOOR_GB        default 5
 
 Under disk.minFreeGb on a volume Stim writes to the pressure level is high,
 under disk.criticalFreeGb critical, and under disk.hardFloorGb start, ios and
-android refuse with STIM_LOW_DISK after the pressure ladder ran. 0 turns a
-threshold off. They apply in every Stim home, STIM_HOME ones included. A value
-of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
-has no threshold to set: it never refuses, and the ladder's memory level is
-fixed. At critical only, an idle linked worktree's node_modules or Pods
-can go when its private size exceeds disk.criticalDependencyMinGb (1 GiB,
+android refuse with STIM_LOW_DISK after the pressure ladder ran. When unset,
+minFreeGb and criticalFreeGb scale per volume (256 GB: 40/15 GB, 512 GB:
+77/26 GB, 1 TB: 150/50 GB, 2 TB+: 200/60 GB). 0 turns a threshold off. They
+apply in every Stim home, STIM_HOME ones included. A value of the wrong shape
+refuses start, ios and android with STIM_BAD_ARG. Memory has no threshold to
+set: it never refuses, and the ladder's memory level is fixed. At high and
+critical, the node_modules or Pods of an idle linked worktree, and last of an
+idle main checkout, can go once past the pressure-scaled staleness age when
+its private size exceeds disk.criticalDependencyMinGb (1 GiB,
 STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). Setting idle.dormantDays to 0 turns
-off rung 10 entirely (both tiers, including stim gc --pressure critical).
+off rung 10 entirely (every tier, including stim gc --pressure critical);
+idle.sourceDormantDays 0 turns off its main checkout tier.
 See \`guide lifecycle budget\` for the ladder.`;
 
 const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL
@@ -84,11 +88,11 @@ REMOTE MACHINES ARE MACHINE-LEVEL
 simulator sessions on, by MagicDNS name with an optional serve port (default
 7443). Name each node and port once. From any directory:
 
-  stim remote add janics-mac-mini
+  stim remote add mini-a
   stim remote list
-  stim remote remove janics-mac-mini
-  stim remote update janics-mac-mini [--channel next | --to <version>]
-  stim remote update janics-mac-mini --name "Office Mini"
+  stim remote remove mini-a
+  stim remote update mini-a [--channel next | --to <version>]
+  stim remote update mini-a --name "Office Mini"
 
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
@@ -157,7 +161,7 @@ CocoaPods and disk checks (stim guide settings build-toolchain). A build goes
 first to a machine that holds the exact completed artifact, which skips the
 slot, load, toolchain, plugin, CocoaPods and disk checks (a SwiftPM app keeps
 the toolchain check). A fresh build ranks the machines that qualify by what
-they hold: this checkout's last build, then this checkout's dependency install
+they hold: this checkout in use, then built for the platform, then on disk, then its dependency install
 or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
 device or app and --remote-build <machine> for the build. A project plugin's
@@ -178,7 +182,7 @@ configured remote. The equivalent machine settings list the excluded members;
 both default to []:
 
   stim settings set remote.buildPoolDisabled '["local"]'
-  stim settings set remote.devicePoolDisabled '["janics-mac-mini"]'
+  stim settings set remote.devicePoolDisabled '["mini-a"]'
   stim settings unset remote.buildPoolDisabled
 
 Use local for this machine and exact remote.machines entries for remotes, including
@@ -377,6 +381,10 @@ const IOS = `IOS SETTINGS
                         interface.`;
 
 const ANDROID = `ANDROID DEVICE SETTINGS
+  android.runtime       emulator (default) or experimental apksim. Project
+                        scope. Requires Apple Silicon macOS, Android CLI
+                        1.1.17205650+. For agent-device support see
+                        stim guide lifecycle options.
   android.systemImage   e.g. "system-images;android-36;google_apis;arm64-v8a"
                         -- the sdkmanager package id the owned AVD is created
                         from. Readable from the machine layer too, so one
@@ -1108,13 +1116,14 @@ restart. The Desktop, phone and crash-hold checks keep their one-hour floor.
 DEBUG LOGS ARE MACHINE-LEVEL AND OFF BY DEFAULT
 debug.logs STIM_DEBUG  default false. STIM_DEBUG=1 (or 0) overrides the setting
 for one command. While on, the CLI writes debug records to
-STIM_HOME/logs/debug/cli.ndjson (run_start, run_end, exec with the program name,
-duration and exit status but never arguments, remote_connect and
-remote_request with durations and codes); stim-server writes server.ndjson there
+STIM_HOME/logs/debug/cli.ndjson (run_start, run_end, remote_connect and
+remote_request with durations and codes) and cli-recent.ndjson (failed, slow
+or long children: program, duration, exit status, never arguments);
+stim-server writes server.ndjson there
 with request timings; errors still reach the service log. A build worker
 also records each offloaded build's start, cancel reason, the process group
 running at the cancel, signals, exit with the worker process's last stderr
-lines, and claim release in server.ndjson. The file rotates at about 8 MiB and keeps one previous
+lines, and claim release in server.ndjson. Each file rotates at about 8 MiB and keeps one previous
 generation, and nothing is sent anywhere. Keys named like a secret are redacted.
   stim settings set debug.logs true --scope machine
 See \`guide logs\` for reading the files.`;
@@ -1186,6 +1195,98 @@ IDLE AND DORMANT SETTINGS
                         workspace in the source. Machine layer. See \`guide
                         cleanup disk\`.`;
 
+const STORAGE_DIR = `LARGE DATA ON ANOTHER DISK
+storage.dir is an existing absolute directory, usually on another disk. The
+Stim home keeps the engine, settings, approvals, claims, logs, workspace
+state. A stim-storage folder in the directory holds the shared caches:
+build-cache, metro-cache.noindex, compilation-cache.noindex, ccache.noindex
+and cache/sccache.noindex. Its workspaces/<id of the home>/<workspace> folders
+hold derived-data, xcode-packages, gradle-build, plugin-build, android-cas,
+cache-provider, js-swap-tmp and macos/build. Unset, all are in the Stim home.
+caches.buildCache, caches.metroCache and their environment variables win for
+their own folder. Give each Stim home a directory of its own.
+
+The command also sets server.workerRoot, where this machine builds for others,
+to stim-storage/build-worker in the directory, and unsets it with storage.dir.
+It leaves a server.workerRoot you chose alone. After you edit config.json by
+hand, set server.workerRoot yourself.
+
+Not covered: output in the project itself, such as node_modules or ios/build,
+and the staged macOS app, which stays in the Stim home.
+
+  stim settings set storage.dir /Volumes/<disk>
+
+The command checks the directory, creates stim-storage in it and refuses with
+STIM_STORAGE_UNAVAILABLE, changing nothing, when that fails. It moves no
+data: the caches, a build worker root it changes and each workspace's build
+output start empty, so the next build is a full one. Change it while nothing
+builds.
+
+What stays behind:
+  - Build output already in the Stim home is still measured, and cleaned by
+    the usual rules; xcode-packages goes with its workspace.
+  - Nothing cleans the stim-storage folder of a directory you change from or
+    unset, and no gc trims all the old shared caches or an old build-worker,
+    not even when you revoke its client. Delete those by hand once no build
+    uses them.
+  - An older Stim on the same home ignores storage.dir: it builds in the home
+    and does not see or delete output in the directory.
+
+While the directory does not answer, builds and new dev servers refuse, gc
+prints that it skipped it and \`stim status\` says why; see
+\`stim guide errors STIM_STORAGE_UNAVAILABLE\`. Removing a workspace still
+works: Stim says that its build output stays there and records it in
+removed-outputs in the Stim home, and a later gc deletes it. gc deletes no
+other output there on its own account, so output of a workspace that an older
+Stim removed, or whose folder in the home was deleted by hand, stays until a
+person deletes it.
+
+MOVE A STIM HOME OFF AN EXTERNAL DISK
+\`stim doctor\` and \`stim service status\` report a Stim home on another
+volume. Nothing of Stim answers while macOS or the disk holds its reads. There
+is no command for the move; a person does it when ~/.stim is a link, with <old>
+the real folder and <disk> its volume:
+
+  1. Update Stim. Keep the output of \`stim service status\` and
+     \`stim settings\`; \`ls -l ~/.stim\` shows <old>.
+  2. Let every build end, also those for other machines. Run \`stim stop\` in
+     each workspace, then \`stim service uninstall\`, and quit Stim Desktop.
+     Check that nothing of Stim runs:
+       pgrep -f 'stimd|[/.]stim/|stim-server|Stim Host|Stim[.]app'
+     It must print nothing; \`ps -p <pid>\` names what is left. Run no stim
+     command until step 5. A claim, lock or state.json copied while its
+     process runs can name a finished run as live, or miss one that started.
+  3. Replace the link with a folder:
+       rm ~/.stim && mkdir -m 700 ~/.stim
+     \`rm\` without -r removes only a link. If it refuses, ~/.stim is a real
+     folder and these steps do not apply.
+  4. Copy all but the data Stim can rebuild. Run it with -an --stats in place
+     of -a first to see the size:
+       rsync -a --exclude /run --exclude /trash --exclude /build-cache \\
+         --exclude '/metro-cache*' --exclude '/compilation-cache*' \\
+         --exclude '/ccache*' --exclude /cache/sccache.noindex \\
+         --exclude /build-worker --exclude '/workspaces/*/derived-data' \\
+         --exclude '/workspaces/*/xcode-packages' \\
+         --exclude '/workspaces/*/gradle-build' \\
+         --exclude '/workspaces/*/plugin-build' \\
+         --exclude '/workspaces/*/android-cas' \\
+         --exclude '/workspaces/*/cache-provider' \\
+         --exclude '/workspaces/*/js-swap-tmp' \\
+         --exclude '/workspaces/*/macos/build' <old>/ ~/.stim/
+     Repeat the check of step 2. If it prints anything, stop that process,
+     empty the new ~/.stim and copy again.
+  5. If server.workerRoot is in <old>, run
+     \`stim settings unset server.workerRoot\`. Then run
+     \`stim settings set storage.dir /Volumes/<disk>\`, or a folder there that
+     exists and is not in <old>.
+  6. Run \`stim service install\` with the options it had. A person answers the
+     macOS dialogs, or gives Stim Host Full Disk Access.
+  7. Run \`stim doctor\` and \`stim status\`, and build one app. The id of the
+     home does not change, since its path is ~/.stim before and after.
+  8. Delete <old> by hand after some days without trouble; gc never does. To go
+     back before that, repeat step 2, then
+     \`mv ~/.stim ~/.stim-internal && ln -s <old> ~/.stim\` and step 6.`;
+
 const STORAGE = `TEMPORARY STORAGE
 Large temporary copies for iOS app preparation, release JS/APK
 swaps, and the doctor fingerprint checkout select a writable directory on the
@@ -1219,6 +1320,7 @@ the filesystem supports it; it does not prove cloning occurred. On macOS,
 cp -c can silently fall back to copying and exit successfully.
 
 CACHE LOCATIONS ARE MACHINE-LEVEL
+To move all shared caches at once, see \`guide settings storage-dir\`.
 The shared build cache and Metro transform cache default to living under
 ~/.stim. To relocate them (say, to an external disk), set a top-level
 \`caches\` key in ~/.stim/config.json (\`stim settings set caches.buildCache
@@ -1562,7 +1664,7 @@ const BUILDS = `REMOTE BUILDS
 The \`remote.machines\` list (stim guide settings remote) also names the machines that may build for this one:
 
   {
-    "remote": { "machines": ["janics-mac-mini"] }
+    "remote": { "machines": ["mini-a"] }
   }
 
 \`stim remote add <machine>\`, run in any directory, makes a setup ticket for
@@ -1669,7 +1771,7 @@ or rerun with --remote-build auto or --remote-build local. Ctrl-C cancels
 the remote build without a local xcodebuild, Gradle or SwiftPM compile.
 
 Copyable agent prompt:
-  Run stim ios --remote-build janics-mac-mini. If it refuses, report the
+  Run stim ios --remote-build mini-a. If it refuses, report the
   STIM_OFFLOAD_REFUSED reason and remedy; do not retry with another placement.`;
 
 const BUILD_RANKING = `REMOTE BUILD RANKING AND NODE
@@ -1679,8 +1781,8 @@ toolchain, and a load per core under its own \`server.maxLoadPerCore\`. A machin
 past its limit is skipped like a full one. A machine that holds the exact
 completed artifact goes first and skips the capacity, toolchain, plugin and
 CocoaPods checks (a SwiftPM app keeps the toolchain check), since
-that needs no build. Among the machines that accept a fresh build, one where this
-checkout last built goes first, then one with this checkout's dependency install
+that needs no build. A fresh build prefers this checkout in use, then built for the platform,
+then on disk, then a worker with this checkout's dependency install
 or another checkout of the project built; \`remote.machines\` order breaks ties.
 With \`auto\` the
 build leaves this machine only when it is busy:
@@ -1752,7 +1854,8 @@ verified compile; remote output is not published under an unverified client key.
 An offloaded iOS/Android build first runs prebuild (and \`pod install\` for iOS) here,
 then asks every paired machine what it can build. It takes one whose Stim
 build matches this Mac and, for iOS and macOS, CPU matches the target simulator, with enough disk, that does not decline,
-preferring one that built this checkout, then the project, then
+preferring one using this checkout, then one that built it for the platform,
+then one holding it, then the project, then
 remote.machines order, and moves to the next one when a machine that offered
 fails the sync or refuses to start the build.
 After a local and configured-provider miss, native Xcode simulator builds can
@@ -1816,7 +1919,7 @@ Gradle downloads the package on the first build there (the NDK is about 1-2 GB).
 Otherwise it blocks, and doctor's fix is the sdkmanager commands to run on that
 machine; a stim-server that does not report its licenses keeps that rule. When
 no machine takes the build in auto placement, the run prints one line with each machine's
-reason, such as \`janics-mac-mini: busy (load at or above 2/core; load
+reason, such as \`mini-a: busy (load at or above 2/core; load
 8.2/core, 2 builds) -> building here\`, and compiles here. It sends the files
 \`git ls-files -co --exclude-standard\` lists (the machine keeps only files it
 lacks, so an unignored secret such as \`.env\` is sent too), builds with
@@ -1849,8 +1952,12 @@ fails the offload fingerprint check: auto builds here; a named placement refuses
 const WORKER = `BUILD WORKERS
 On a remote machine that builds for others, stim-server keeps each client's checkouts, dependencies,
 DerivedData, compilation cache, ccache and Gradle home under
-\`server.workerRoot\` (absolute; default $STIM_HOME/build-worker), one area
-and Stim home per client and repository, and one Gradle home per client. It
+\`server.workerRoot\` (absolute; default $STIM_HOME/build-worker; setting
+\`storage.dir\` points it there), one area
+and Stim home per client key and checkout. Builds and tests share that area.
+A job for a busy checkout waits there in arrival order before taking a slot.
+Ctrl-C cancels the wait. After a test, the next build restores changed
+sources and reuses valid installs and ignored output. The worker
 runs as many offloaded builds at once as \`server.maxOffloadedBuilds\` allows
 (default 0, no limit of its own). Offloaded builds share the worker's build
 cap with its own native builds: \`concurrency.maxBuilds\` on the worker, derived
@@ -1875,7 +1982,7 @@ when a build is cancelled or the client is revoked. The low-memory sweep waits
 until no offloaded build is running and the machine has less than 2 GB of
 memory available. Deleting the client's directory under the worker root stops it too.
 The worker removes repository areas of approved clients by itself: any area with
-no build or cached artifact fetch for \`server.workerAreaMaxAgeDays\` (default 7,
+no build, test or cached artifact fetch for \`server.workerAreaMaxAgeDays\` (default 7,
 0 turns this off) and, while its volume has less than 50 GB free, the least
 recently used until it has that much, sparing areas used in the last 3 hours
 unless the volume is under its 10 GB floor. It keeps each client's most recently used
@@ -1883,9 +1990,9 @@ area and retains an area with a running or unfetched build, a bundle a hosted
 session can take, an open connection sending it a manifest, a running Gradle
 daemon, or a held or unresolved claim; its log names each removal and why an
 area stays. When a client removes a checkout (\`guide cleanup\`), each worker
-that built it drops its area at once under those retain rules; one that does not
-answer within 5 seconds, or runs an older Stim, keeps it until the age limit.
-A client revoked there loses its areas at the next pass, unless the
+drops the shared area at once, even the newest, unless in use or
+protected as above. Older or unreachable workers still apply the age limit.
+After the last build or test approval is revoked, areas go at the next pass unless the
 worker cannot read its approvals.
 The next build of a removed area starts cold.
 \`stim service status\` prints a \`worker root:\` line with the root's size
@@ -2201,6 +2308,10 @@ ${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide se
     storage: {
       summary: 'tempDir, cache locations, registering a cache with gc, archive.*, gc.worktreeGraceMinutes',
       body: (): string => STORAGE,
+    },
+    'storage-dir': {
+      summary: 'storage.dir: caches and build output on another disk, moving a Stim home',
+      body: (): string => STORAGE_DIR,
     },
     optimizations: {
       summary: 'optimizations.* switches, and the caches Stim supplies with no project change',

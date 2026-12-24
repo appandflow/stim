@@ -1,5 +1,5 @@
 import { ensurePrivateDir, rotateLog } from '@stim-cli/core';
-import { runId, type NdjsonRecord } from '@stim-cli/core/state';
+import { isJsonObject, logTier, runId, shortTermLogFile, type NdjsonRecord } from '@stim-cli/core/state';
 import { closeSync, openSync, writeSync } from 'fs';
 import { dirname } from 'path';
 import { StringDecoder } from 'node:string_decoder';
@@ -156,6 +156,58 @@ export function createNdjsonWriter(
     },
     get lastError() {
       return lastError;
+    },
+  };
+}
+
+const lastShortTerm = new Map<string, string>();
+
+/**
+ * A writer for a two-tier log: long-term records go to `file`, short-term ones ({@link logTier}) to its
+ * `-recent.ndjson` sibling. A short-term record with a `target` that repeats the last one of its event and target,
+ * numbers aside, is dropped; a long-term record for that target logs the next one again.
+ */
+export function createTieredNdjsonWriter(
+  file: string,
+  options: Omit<Parameters<typeof createNdjsonWriter>[1] & {}, 'truncate'> = {},
+): NdjsonWriter {
+  const long = createNdjsonWriter(file, options);
+  let short: NdjsonWriter | null = null;
+  const both = () => (short ? [long, short] : [long]);
+  return {
+    file,
+    write(record) {
+      if (!isJsonObject(record)) return long.write(record);
+      const key = typeof record.target === 'string' ? `${file}\0${String(record.event)}\0${record.target}` : null;
+      if (logTier(record) === 'long') {
+        if (key) lastShortTerm.delete(key);
+        return long.write(record);
+      }
+      if (key) {
+        const text = JSON.stringify(record.msg ?? record).replace(/\d+(\.\d+)?/g, '#');
+        if (lastShortTerm.get(key) === text) return true;
+        lastShortTerm.set(key, text);
+      }
+      short ??= createNdjsonWriter(shortTermLogFile(file), options);
+      return short.write(record);
+    },
+    close() {
+      const closed = both().map((writer) => writer.close());
+      return {
+        file,
+        written: closed.reduce((sum, each) => sum + each.written, 0),
+        dropped: closed.reduce((sum, each) => sum + each.dropped, 0),
+        lastError: closed.find((each) => each.lastError)?.lastError ?? null,
+      };
+    },
+    get written() {
+      return both().reduce((sum, writer) => sum + writer.written, 0);
+    },
+    get dropped() {
+      return both().reduce((sum, writer) => sum + writer.dropped, 0);
+    },
+    get lastError() {
+      return both().find((writer) => writer.lastError)?.lastError ?? null;
     },
   };
 }

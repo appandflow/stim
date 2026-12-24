@@ -516,9 +516,9 @@ import Testing
   @Test func mapsAnOffloadedMacosBuildToItsWorker() throws {
     let run = try #require(
       macosRuns(
-        #"{"platform":"macos","status":"ok","cacheHit":false,"cacheSkipped":false,"durationMs":50000,"startedAt":"2026-10-08T10:00:00Z","finishedAt":"2026-10-08T10:00:50Z","offloadedTo":"janics-mac-mini","result":"succeeded","slot":"default","configuration":"Debug","phases":{"prepare":0,"compile":45000,"install":5000}}"#
+        #"{"platform":"macos","status":"ok","cacheHit":false,"cacheSkipped":false,"durationMs":50000,"startedAt":"2026-10-08T10:00:00Z","finishedAt":"2026-10-08T10:00:50Z","offloadedTo":"mini-a","result":"succeeded","slot":"default","configuration":"Debug","phases":{"prepare":0,"compile":45000,"install":5000}}"#
       ).first)
-    #expect(run.offloadedTo == "janics-mac-mini")
+    #expect(run.offloadedTo == "mini-a")
     #expect(run.summary.hasPrefix("Built on "))
     #expect(run.outcome.hasPrefix("Built on "))
     #expect(run.history?.compileSteps == nil)

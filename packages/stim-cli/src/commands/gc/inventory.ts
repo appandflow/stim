@@ -16,6 +16,7 @@ import {
 } from '../../devices/android.ts';
 import { readParked } from '../../devices/sim-pool.ts';
 import { DEVICE_LIST_TIMEOUT_MS } from './devices.ts';
+import { measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { describeError } from './eas-sessions.ts';
 import type { StimContext } from '@stim-cli/core';
 import { runOperationFile } from '../../engine/operation-exec.ts';
@@ -74,6 +75,7 @@ interface AvdRecord {
   systemImage: string | null;
   deviceProfile: string | null;
   lastUsedAt: string | null;
+  bytes: number | null;
 }
 
 export interface SimRuntimeRecord {
@@ -84,6 +86,10 @@ export interface SimRuntimeRecord {
   sizeBytes: number | null;
   deletable: boolean;
   lastUsedAt: string | null;
+  /** Paths of the runtime disk image or bundle on disk, used to infer age when `lastUsedAt` is absent. */
+  imagePaths?: string[];
+  /** A runtime `simctl list runtimes` shows that is not a registered image, so `simctl runtime delete` cannot name it. */
+  unregistered?: true;
 }
 
 const IOS_SIMULATOR_PLATFORM = 'com.apple.platform.iphonesimulator';
@@ -102,6 +108,12 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
     if (!isJsonObject(value)) continue;
     const entry = value;
     if (entry.platformIdentifier !== IOS_SIMULATOR_PLATFORM) continue;
+    const imagePaths = [
+      text(entry.parentImagePath),
+      text(entry.path),
+      text(entry.runtimeBundlePath),
+      text(entry.mountPath),
+    ].filter((path): path is string => path !== null);
     runtimes.push({
       identifier: text(entry.identifier) ?? key,
       runtimeIdentifier: text(entry.runtimeIdentifier),
@@ -110,12 +122,47 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
       sizeBytes: typeof entry.sizeBytes === 'number' && Number.isFinite(entry.sizeBytes) ? entry.sizeBytes : null,
       deletable: entry.deletable === true,
       lastUsedAt: text(entry.lastUsedAt),
+      ...(imagePaths.length ? { imagePaths } : {}),
     });
   }
   return runtimes;
 }
 
-function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntimeRecord[]): SimRuntimeRecord[] {
+const RUNTIME_ASSETS = '/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime';
+const ASSET_BUILD = /<key>Build<\/key>\s*<string>([^<]+)<\/string>/;
+
+/** The disk the MobileAsset holding the runtime of `build` uses, or null when no readable asset names that build. */
+export function runtimeAssetBytes(build: string | null, root: string = RUNTIME_ASSETS): number | null {
+  if (!build) return null;
+  let names: string[];
+  try {
+    names = readdirSync(root).filter((name) => name.endsWith('.asset'));
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    let plist: string;
+    try {
+      plist = readFileSync(join(root, name, 'Info.plist'), 'utf8');
+    } catch {
+      continue;
+    }
+    if (ASSET_BUILD.exec(plist)?.[1] !== build) continue;
+    const data = join(root, name, 'AssetData');
+    try {
+      return readdirSync(data).reduce((total, file) => {
+        const stat = statSync(join(data, file));
+        return total + (stat.isFile() ? stat.blocks * 512 : 0);
+      }, 0);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The iOS runtimes `simctl list runtimes` shows that are not among the registered `images`, sized from their MobileAsset. */
+export function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntimeRecord[]): SimRuntimeRecord[] {
   const known = new Set(images.map((image) => image.runtimeIdentifier));
   const parsed = JSON.parse(jsonOutput) as { runtimes?: unknown };
   if (!Array.isArray(parsed.runtimes)) throw new Error('Expected simctl list runtimes to return a runtimes array.');
@@ -124,15 +171,17 @@ function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntimeRecord[
     const entry = value as Record<string, unknown>;
     const identifier = text(entry.identifier);
     if (!identifier || !/\.iOS-/.test(identifier) || known.has(identifier)) return [];
+    const build = text(entry.buildversion);
     return [
       {
         identifier,
         runtimeIdentifier: identifier,
         version: text(entry.version),
-        build: text(entry.buildversion),
-        sizeBytes: null,
+        build,
+        sizeBytes: runtimeAssetBytes(build),
         deletable: false,
         lastUsedAt: null,
+        unregistered: true,
       },
     ];
   });
@@ -225,7 +274,7 @@ function buildInventory({
       runtime: avd.systemImage,
       state: null,
       lastUsedAt: avd.lastUsedAt,
-      bytes: null,
+      bytes: avd.bytes,
       directory: avd.directory,
       ...owner(`android:${avd.name}`, avd.name, () => isStimOwnedAvd(avd.name)),
     })),
@@ -279,7 +328,7 @@ function unreadableNotice(what: string, error: unknown, env: NodeJS.ProcessEnv):
   return `${notice}. macOS privacy protection blocked the read; allow ${app} under System Settings > Privacy & Security > Files and Folders (Removable Volumes for an external disk) or Full Disk Access`;
 }
 
-function listAvdRecords(notices: string[], env: NodeJS.ProcessEnv): AvdRecord[] {
+export function listAvdRecords(notices: string[], env: NodeJS.ProcessEnv): AvdRecord[] {
   const records = new Map<string, AvdRecord>();
   for (const root of avdStorageRoots(env)) {
     let names: string[];
@@ -320,6 +369,7 @@ function listAvdRecords(notices: string[], env: NodeJS.ProcessEnv): AvdRecord[] 
         deviceProfile: parseAvdDeviceProfile(config),
         // The Android Emulator rewrites hardware-qemu.ini each time it boots the AVD.
         lastUsedAt: directory ? modifiedAt(join(directory, 'hardware-qemu.ini')) : null,
+        bytes: null,
       });
     }
   }
@@ -333,6 +383,38 @@ function simctl(args: string[], env: Record<string, string>, operation?: StimCon
     env,
     cwd: operation?.cwd,
   });
+}
+
+/** Fast Android-only inventory for system image sweeps without invoking `simctl` or sizing AVD directories. */
+export function collectAndroidInventory(config: Config | null, env: NodeJS.ProcessEnv = process.env): GcInventory {
+  const notices: string[] = [];
+  const imagesRoot = join(androidHome(env), 'system-images');
+  const installedByStim = readCreatedDevices().systemImages;
+  const images = listInstalledSystemImages(
+    (error) => notices.push(unreadableNotice('Android system images', error, env)),
+    env,
+    { includePartial: true },
+  ).map((image) => {
+    const directory = join(imagesRoot, `android-${image.api}`, image.tag, image.arch);
+    let canonical = directory;
+    try {
+      canonical = realpathSync(directory);
+    } catch {}
+    return { pkg: image.pkg, directory, stimInstalled: installedByStim.has(canonical) };
+  });
+  const avds = listAvdRecords(notices, env);
+  return {
+    ...buildInventory({
+      sims: [],
+      avds,
+      runtimes: [],
+      systemImages: images,
+      config,
+      deadProjects: [],
+      env,
+    }),
+    notices,
+  };
 }
 
 export async function collectInventory(
@@ -388,10 +470,19 @@ export async function collectInventory(
     } catch {}
     return { pkg: image.pkg, directory, stimInstalled: installedByStim.has(canonical) };
   });
+  const avds = listAvdRecords(notices, env);
+  for (const avd of avds) {
+    operation?.signal.throwIfAborted();
+    if (avd.directory)
+      avd.bytes = await measuredDirectorySizeAsync(avd.directory, {
+        timeoutMs: DEVICE_LIST_TIMEOUT_MS,
+        signal: operation?.signal,
+      });
+  }
   return {
     ...buildInventory({
       sims,
-      avds: listAvdRecords(notices, env),
+      avds,
       runtimes,
       systemImages: images,
       config,

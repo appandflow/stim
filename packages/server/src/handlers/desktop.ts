@@ -132,8 +132,8 @@ function writeDesktopSetting(ctx: ConnectionContext, id: RequestId, params: unkn
       };
       const result =
         value === undefined
-          ? await client.unsetSetting(key, { scope, signal: abort.signal, beforeWrite })
-          : await client.setSetting(key, value, { scope, signal: abort.signal, beforeWrite });
+          ? await client.unsetSetting(key, { scope, signal: abort.signal, beforeWrite, source: 'desktop' })
+          : await client.setSetting(key, value, { scope, signal: abort.signal, beforeWrite, source: 'desktop' });
       finish({ result });
       return undefined;
     })

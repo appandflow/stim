@@ -2105,6 +2105,11 @@ describe.skipIf(process.platform === 'win32')('Desktop GC mutation', () => {
       { kind: 'cache', dir: fixture.cache, extra: 1 },
       { kind: 'archive', id: '../x' },
       { kind: 'archive', id: 'a', part: 'everything' },
+      { kind: 'runtime', id: 'all' },
+      { kind: 'runtime', id: '--outdated' },
+      { kind: 'runtime', id: 'IMG-1', extra: 1 },
+      { kind: 'system-image', package: 'platforms;android-36' },
+      { kind: 'system-image', package: 'system-images;android-36;../bad;arm64-v8a' },
       { kind: 'parked' },
     ])
       expect(
@@ -2116,6 +2121,32 @@ describe.skipIf(process.platform === 'win32')('Desktop GC mutation', () => {
     expect(readFileSync(fixture.artifact, 'utf8')).toBe('keep until requested cleanup');
     expect(stimCalls()).toEqual([]);
   });
+
+  it.each([
+    { kind: 'runtime', id: '7C099809-1234-5678-9ABC-DEF012345678' },
+    { kind: 'system-image', package: 'system-images;android-34;google_apis;arm64-v8a' },
+  ] as const)(
+    'routes runtime and system-image items ($kind) through desktop.gc.item.subscribe and fails closed in a scoped home',
+    async (item) => {
+      const fixture = cacheFixture();
+      await start({ env: fixture.env });
+      const client = await desktop();
+      expect(
+        await client.request('desktop.gc.item.subscribe', {
+          cwd: workspace,
+          item,
+        }),
+      ).toHaveProperty('result.subscription');
+      const done = await ended(client);
+      expect(done.exitCode).toBe(1);
+      expect(JSON.parse(done.stdout)).toMatchObject({ code: 'STIM_BAD_ARG' });
+      await until(() => {
+        const queue = cleanupQueue();
+        return isJsonObject(queue) && queue.running === null;
+      });
+      expect(stimCalls()).toEqual([]);
+    },
+  );
 
   it.each(['unsubscribe', 'disconnect', 'shutdown', 'timeout'] as const)(
     '%s drains the actual GC native child and preserves files before releasing admission',

@@ -125,6 +125,48 @@ export async function readRunningProcessesAsync(
   return runningFrom(ps, lsof === null ? null : parseLsof(lsof));
 }
 
+const OPEN_EXECUTABLES_TIMEOUT_MS = 30_000;
+
+/**
+ * The executable of each running process and, on macOS, each library it has mapped: `/proc/<pid>/exe` on Linux, `lsof
+ * -d txt` on macOS. Null when they cannot be listed.
+ */
+export async function readOpenExecutablesAsync(
+  signal?: AbortSignal,
+  platform: NodeJS.Platform = process.platform,
+  proc = '/proc',
+): Promise<string[] | null> {
+  if (platform === 'linux') {
+    let pids: string[];
+    try {
+      pids = readdirSync(proc).filter((name) => /^\d+$/.test(name));
+    } catch {
+      return null;
+    }
+    return pids.flatMap((pid) => {
+      try {
+        return [readlinkSync(join(proc, pid, 'exe'))];
+      } catch {
+        return [];
+      }
+    });
+  }
+  if (platform !== 'darwin') return null;
+  const lsof = await getExecutor().runFileQuietAsync('lsof', ['-w', '-d', 'txt', '-Fn'], {
+    timeoutMs: OPEN_EXECUTABLES_TIMEOUT_MS,
+    signal,
+  });
+  return lsof === null ? null : lsof.split('\n').flatMap((line) => (line.startsWith('n') ? [line.slice(1)] : []));
+}
+
+/** The command line of each process this user runs, from `ps` alone, or null when `ps` cannot list this process. */
+export async function readCommandLinesAsync(signal?: AbortSignal): Promise<RunningProcesses['commands'] | null> {
+  const ps = await getExecutor().runFileQuietAsync('ps', PS_ARGS, { timeoutMs: LIST_TIMEOUT_MS, signal });
+  if (ps === null) return null;
+  const commands = parsePs(ps);
+  return listsSelf(commands) ? commands : null;
+}
+
 /** The process table once for a pass, which every checkout then reads instead of running `ps` and `lsof` again. */
 export function processReader(signal?: AbortSignal): () => Promise<RunningProcesses | null> {
   let table: Promise<RunningProcesses | null> | undefined;

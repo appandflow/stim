@@ -80,7 +80,7 @@ export class TestRuns {
     this.options = options;
   }
 
-  offer(params: unknown): { result: TestOfferResult } | Refusal {
+  offer(params: unknown, area?: TestOfferResult['area']): { result: TestOfferResult } | Refusal {
     if (
       !isJsonObject(params) ||
       !validRepo(params.repo) ||
@@ -97,7 +97,12 @@ export class TestRuns {
             ? 'cargo-nextest not on PATH'
             : null
         : null;
-    return { result: { declined: missing ?? testSaturation() ?? this.options.host.lowDisk() } };
+    return {
+      result: {
+        ...(area ? { area } : {}),
+        declined: missing ?? (area === 'busy' ? null : testSaturation()) ?? this.options.host.lowDisk(),
+      },
+    };
   }
 
   cancel(params: unknown): { result: Record<string, never> } | Refusal {
@@ -154,7 +159,7 @@ export class TestRuns {
       const attempt = tryAcquireClaim({
         root: `${area}.claims`,
         mode: 'exclusive',
-        details: { client, repo },
+        details: { client, repo, kind: 'test' },
         label: 'test worker',
       });
       if (!attempt.acquired) {
@@ -187,7 +192,9 @@ export class TestRuns {
     const releaseClaims = () => [slot ? releaseClaim(slot) : true, releaseClaim(claim)].every(Boolean);
     let child: ChildProcess;
     let winJob: ReturnType<typeof spawnWindowsJob> = null;
+    let sccacheDir: string;
     try {
+      sccacheDir = sharedSccache();
       // @ref LLP 0020#what-the-first-version-leaves-out -- a test run takes no claim on the engine build it runs from
       if (process.platform === 'win32') {
         winJob = spawnWindowsJob(process.execPath, [...this.options.worker, 'test'], {
@@ -226,7 +233,7 @@ export class TestRuns {
       JSON.stringify({
         area,
         blobs: join(clientDir, 'blobs'),
-        sccacheDir: sharedSccache(),
+        sccacheDir,
         manifest,
         dir: params.dir,
         argv: params.argv,

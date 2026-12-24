@@ -73,9 +73,13 @@ const EXECUTION_ORDER: Partial<Record<MaintenanceAction['kind'], number>> = {
   'would-delete-eas-sessions': 5,
   'would-delete-unavailable-sim': 5,
   'would-delete-runtime': 6,
+  'would-delete-system-image': 6,
   'would-clear-outputs': 1,
   'would-delete-parked-device': 2,
   'would-delete-temp-leftovers': 2,
+  'would-delete-temp-folders': 2,
+  'would-delete-derived-data': 2,
+  'would-delete-test-clones': 2,
   'would-delete-trash': 2,
   'would-delete-status-caches': 2,
   'would-delete-process-locks': 2,
@@ -137,6 +141,12 @@ function describeDone(action: MaintenanceAction): string {
       return `Deleted the parked device ${action.target}`;
     case 'would-delete-temp-leftovers':
       return `Deleted the recognized leftovers in ${action.target}`;
+    case 'would-delete-temp-folders':
+      return `Deleted the old temporary entries in ${action.target}`;
+    case 'would-delete-derived-data':
+      return `Deleted unused Xcode DerivedData in ${action.target}`;
+    case 'would-delete-test-clones':
+      return `Deleted unused Xcode test clones in ${action.target}`;
     case 'would-delete-trash':
       return `Deleted the worktree trash in ${action.target}`;
     case 'would-delete-status-caches':
@@ -177,6 +187,8 @@ function describeDone(action: MaintenanceAction): string {
       return `Deleted the archived ${action.target}`;
     case 'would-delete-runtime':
       return `Deleted the unused simulator runtime ${action.target}`;
+    case 'would-delete-system-image':
+      return `Deleted the unused Android system image ${action.target}`;
     case 'would-delete-unavailable-sim':
       return `Deleted the owned simulator ${action.target}, whose runtime is gone`;
     case 'would-stop-workspace':
@@ -318,7 +330,8 @@ async function deferIfLoaded(
   cap: { ran: boolean },
   between?: () => Promise<void>,
 ): Promise<boolean> {
-  if (!deferCheck(state, check, Date.now(), sizeScanDeferred(), recordedDiskLevel(state, operation?.env))) return false;
+  const level = recordedDiskLevel(state, operation?.env);
+  if (!deferCheck(state, check, Date.now(), sizeScanDeferred(), level)) return false;
   record('maintenance_skip', 'debug', `${check} check deferred: host load exceeds 4 per core`, {
     target: check,
     reason: 'host load exceeds 4 per core',
@@ -327,7 +340,7 @@ async function deferIfLoaded(
   keepState();
   if (check !== 'size') return true;
   try {
-    cap.ran = await measureCapOnly(state, Date.now(), operation, between);
+    cap.ran = await measureCapOnly(state, Date.now(), operation, between, level);
   } catch (error) {
     throwUnverifiedCleanup(error);
     operation?.signal.throwIfAborted();
@@ -349,11 +362,13 @@ async function measureCapOnly(
   now: number,
   operation: StimContext | undefined,
   between: (() => Promise<void>) | undefined,
+  pressure: PressureLevel = 'normal',
 ): Promise<boolean> {
   if (!capDue(state, now)) return false;
   state.capAt = now;
   const cargo = await measureCargoTargets(now, operation, state.sizes, {
     lowPriority: true,
+    pressure,
     ...(between ? { between } : {}),
   });
   state.sizes = [...state.sizes.filter((size) => size.name !== 'Cargo target'), ...cargo];
@@ -366,10 +381,11 @@ async function measureAllSizes(
   operation: StimContext | undefined,
   recorded: readonly MaintenanceSize[],
   between: (() => Promise<void>) | undefined,
+  pressure: PressureLevel = 'normal',
 ): Promise<MaintenanceSize[]> {
   return [
     ...(await measureSizes(now, failure, operation, undefined, between)),
-    ...(await measureCargoTargets(now, operation, recorded, between ? { between } : {})),
+    ...(await measureCargoTargets(now, operation, recorded, { pressure, ...(between ? { between } : {}) })),
   ];
 }
 
@@ -513,8 +529,19 @@ export async function runMaintenance(
               ...(workspace ? { workspace } : {}),
             });
           };
+          const pressureLevel = tick
+            ? diskPressure(tick.measured.measurement.disk, diskThresholds(loadConfig(), tick.operation.env).thresholds)
+                .level
+            : recordedDiskLevel(state);
           state.sizes = [
-            ...(await measureAllSizes(state.lastAt[check]!, measureFailed, tick?.operation, state.sizes, between)),
+            ...(await measureAllSizes(
+              state.lastAt[check]!,
+              measureFailed,
+              tick?.operation,
+              state.sizes,
+              between,
+              pressureLevel,
+            )),
             ...(deviceSweepIsScoped()
               ? []
               : await measureOwnedDevices(state.lastAt[check]!, measureFailed, tick && tickDeviceReads(tick, between))),
@@ -707,7 +734,7 @@ export async function runMaintenance(
         record(
           'maintenance_pass',
           state.lastPass.blocked.length ? 'warn' : 'info',
-          `Pass: ${done.length} actions, ${formatSize(freed)} freed${state.lastPass.blocked.length ? `; ${state.lastPass.blocked.join('; ')}` : ''}`,
+          `Pass: ${done.length} actions, ${formatSize(freed)} removed${state.lastPass.blocked.length ? `; ${state.lastPass.blocked.join('; ')}` : ''}`,
           { ...state.lastPass },
         );
     } else {

@@ -1,4 +1,7 @@
-import type { NdjsonRecord } from '@stim-cli/core/state';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deviceHostArea, type NdjsonRecord } from '@stim-cli/core/state';
 import { HostedPresence } from '../src/hosted-presence.ts';
 import type { PresenceParticipant } from '../src/protocol.ts';
 
@@ -162,4 +165,36 @@ test('measures the device again at the next action when the first measuring fail
   f.records[A]?.push(action('press', { x: 100, y: 100 }));
   await vi.advanceTimersByTimeAsync(POLL_MS);
   expect(events.at(-1)?.[0]?.gesture).toEqual({ kind: 'tap', from: { x: 0.5, y: 0.25 }, durationMs: 0 });
+});
+
+test('the hosted follower picks up a new journal only in the subscribed session', () => {
+  const home = mkdtempSync(join(tmpdir(), 'stim-hosted-journal-'));
+  vi.stubEnv('STIM_HOME', home);
+  const presence = new HostedPresence({ now: () => 0 });
+  const events: PresenceParticipant[][] = [];
+  try {
+    presence.subscribe(A, (participants) => events.push(participants));
+    for (const session of [A, B]) {
+      const dir = join(deviceHostArea(session), 'agent-device', 'session-journals', 'lifetime');
+      mkdirSync(dir, { recursive: true });
+      const command = session === A ? 'press' : 'type';
+      writeFileSync(
+        join(dir, 'events.ndjson'),
+        JSON.stringify({
+          version: 1,
+          session,
+          kind: 'action.recorded',
+          command,
+          summary: command,
+          ts: new Date().toISOString(),
+        }) + '\n',
+      );
+    }
+    vi.advanceTimersByTime(POLL_MS);
+    expect(events.flat().map((p) => p.name)).toEqual(['Agent · press']);
+  } finally {
+    presence.close();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
 });

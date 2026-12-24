@@ -319,6 +319,18 @@ private func bootstrapChallenge(_ key: DesktopBootstrapKey, nonce: String = Stri
       ["item": .object(["kind": .string("cache"), "dir": .string("/s/build-cache")])]
     ),
     (GcItem.workspaceOutputs.arguments, "desktop.gc.item.subscribe", ["item": .object(["kind": .string("workspace-outputs")])]),
+    (
+      GcItem.runtime(id: "IMG-18.3.1").arguments, "desktop.gc.item.subscribe",
+      ["item": .object(["kind": .string("runtime"), "id": .string("IMG-18.3.1")])]
+    ),
+    (
+      GcItem.systemImage(package: "system-images;android-34;google_apis;arm64-v8a").arguments, "desktop.gc.item.subscribe",
+      [
+        "item": .object([
+          "kind": .string("system-image"), "package": .string("system-images;android-34;google_apis;arm64-v8a"),
+        ])
+      ]
+    ),
   ])
   func cleanupKeepsOptionsOrderedProgressAndPartialFailureReports(
     arguments: [String], method: String, options: [String: JSONValue]

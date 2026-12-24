@@ -118,7 +118,9 @@ export function androidFacts({
     debugHttpHostNote: debugHttpHostNote ?? null,
     devClientUrl: devClientUrl ?? null,
     logs: logs ?? null,
-    ...(root && !host ? { agentDevice: { stateDir: workspaceAgentDeviceDir(root) } } : {}),
+    ...(root && !host && !serial?.startsWith('apksim:')
+      ? { agentDevice: { stateDir: workspaceAgentDeviceDir(root) } }
+      : {}),
     durationMs: typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : null,
     ...(lease === undefined ? {} : { lease }),
     ...(devServer ? { devServer } : {}),
@@ -150,7 +152,11 @@ export function lastBuildRecord({
   message = null,
   remedy = null,
   deviceSerial = null,
+  compilerCache,
+  gradleTasks,
 }: {
+  compilerCache?: BuildLedgerExtras['compilerCache'];
+  gradleTasks?: BuildLedgerExtras['gradleTasks'];
   deviceSerial?: string | null;
   message?: string | null;
   remedy?: string | null;
@@ -206,6 +212,8 @@ export function lastBuildRecord({
     ...(device && device !== deviceSerial ? { device: { name: device } } : {}),
     ...(message ? { message } : {}),
     ...(remedy ? { remedy } : {}),
+    ...(compilerCache ? { compilerCache } : {}),
+    ...(gradleTasks ? { gradleTasks } : {}),
   };
   if (Object.keys(ledger).length) record.ledger = ledger;
   return record;
@@ -353,8 +361,9 @@ export function reportAndroidResult({
       command: 'stim agent-device <command>',
     };
   const { physical, adapter, device: localDevice } = agentDevicePlacement ?? {};
+  const apksim = serial?.startsWith('apksim:');
   const openCommand =
-    launchState === true && !host && !physical && !adapter && localDevice?.owned && serial
+    launchState === true && !apksim && !host && !physical && !adapter && localDevice?.owned && serial
       ? mobileAgentOpenCommand('android', androidPackage, serial, slot)
       : null;
   const argentCommand =
@@ -365,6 +374,7 @@ export function reportAndroidResult({
     !adapter &&
     localDevice?.owned &&
     serial &&
+    !apksim &&
     agentDriver() === 'argent'
       ? mobileArgentCommand('android', serial, slot)
       : null;
@@ -410,17 +420,19 @@ export function reportAndroidResult({
         phaseLine('cache', cacheResult),
         ...(ccache.status === 'not-run' ? [phaseLine('compilation cache', ccacheActivityLine(ccache))] : []),
         phaseLine('logs', logsDir || 'unavailable (remote device)'),
-        ...(host
-          ? 'command' in host.agent
-            ? [phaseLine(host.agent.driver === 'argent' ? 'argent' : 'agent-device', host.agent.command)]
-            : []
-          : [
-              argentLine ??
-                phaseLine(
-                  'agent-device',
-                  facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
-                ),
-            ]),
+        ...(apksim
+          ? []
+          : host
+            ? 'command' in host.agent
+              ? [phaseLine(host.agent.driver === 'argent' ? 'argent' : 'agent-device', host.agent.command)]
+              : []
+            : [
+                argentLine ??
+                  phaseLine(
+                    'agent-device',
+                    facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
+                  ),
+              ]),
       ].join('\n'),
     );
     if (links) out(chalk.dim(workspaceLinkLine(links)));

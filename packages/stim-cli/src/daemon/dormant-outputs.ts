@@ -4,13 +4,13 @@ import { stat, utimes } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { StimContext } from '@stim-cli/core';
-import type { DaemonLadderAction, GcMark, GcMarkCandidate } from '@stim-cli/core/state';
+import { type DaemonLadderAction, type GcMark, type GcMarkCandidate, storageBlocked } from '@stim-cli/core/state';
 import { workspaceOutputPaths } from '../commands/gc/workspaces.ts';
 import { RESERVE_RELEASED, releaseReserveWhenFull } from '../disk-reserve.ts';
 import { withWorkspaceProcessLock, workspaceProcessLockError } from '../engine/workspace-process-lock.ts';
 import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import { projectOutputMembers } from '../integrations/project-outputs.ts';
-import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
+import { usableMetroStore } from '../stimd/metro/metro-store.ts';
 import {
   deleteCargoTarget,
   ownerKeep,
@@ -137,7 +137,9 @@ async function reduceWorkspace(
   const signal = operation?.signal;
   if (input.marks) {
     try {
-      const outputs = mark?.candidates.some((entry) => entry.kind === 'outputs' && entry.path !== metroStoreRoot(path));
+      const outputs = mark?.candidates.some(
+        (entry) => entry.kind === 'outputs' && entry.path !== usableMetroStore(path),
+      );
       if (!outputs && !(await cargoTargetDirsAsync(path, signal)).length) return null;
     } catch (error) {
       if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
@@ -286,7 +288,8 @@ async function savedOutputs(
     }
     result.mark = mark;
     for (const candidate of mark.candidates) {
-      if (candidate.kind !== 'outputs' || candidate.path === metroStoreRoot(path)) continue;
+      const { kind, path: output } = candidate;
+      if (kind !== 'outputs' || output === usableMetroStore(path) || storageBlocked(output)) continue;
       const problem =
         (await markedIdentityProblem(path, candidate.path, mark, candidate, operation)) ??
         (await outputProblem(path, candidate.path, false, operation?.signal));
@@ -314,11 +317,11 @@ async function eligible(
   input: Input,
   mark: GcMark | null | undefined,
 ): Promise<Plan> {
-  const store = metroStoreRoot(candidate.path);
+  const store = usableMetroStore(candidate.path);
   const outputs: { paths: string[]; targets: string[]; kept: string[]; mark?: GcMark } = input.marks
     ? await savedOutputs(candidate.path, config, input, mark)
     : await idleOutputs(candidate.path, config, (output) => output !== store);
-  const kept = outputs.kept.filter((reason) => !reason.includes(store));
+  const kept = outputs.kept.filter((reason) => store === null || !reason.includes(store));
   const plan: Plan = { paths: [], removable: new Map(), targets: new Set(), kept, keptTarget: false };
   plan.mark = outputs.mark;
   const targets = [...outputs.targets];
@@ -366,7 +369,7 @@ async function outputProblem(
   cargo: boolean,
   signal: AbortSignal | undefined,
 ): Promise<string | null> {
-  if (output === metroStoreRoot(path)) return 'the shared Metro store is not a dormant output';
+  if (output === usableMetroStore(path)) return 'the shared Metro store is not a dormant output';
   if (cargo && !(await cargoTargetDirsAsync(path)).includes(output))
     return 'it is no longer a Cargo target/ Stim recognises';
   if (!cargo && basename(output) === 'target') return 'a Cargo target/ goes only through the Cargo delete';

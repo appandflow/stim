@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { configDir, NOINDEX_SUFFIX, noindexDir, workspaceStateDir as workspaceDir } from '../index.ts';
+import { basename, join } from 'node:path';
+import {
+  configDir,
+  NOINDEX_SUFFIX,
+  noindexDir,
+  storedCache,
+  workspaceId,
+  workspaceName,
+  workspaceStateDir as workspaceDir,
+} from '../index.ts';
+import { storageRoot } from './storage.ts';
 
 export function getConfigPath(): string {
   return join(configDir(), 'config.json');
@@ -65,8 +74,26 @@ export function workspaceLogErrorIndex(projectRoot: string): string {
   return join(workspaceDir(projectRoot), 'log-error-index.json');
 }
 
+/** The folder in the storage directory for the build output of this home's workspaces, or null while there is no such directory. */
+// @ref LLP 0041#build-output-per-workspace -- two homes hold separate claims on one project, so they never share its output
+export function storedOutputsRoot(): string | null {
+  const storage = storageRoot();
+  return storage === null ? null : join(storage, 'workspaces', workspaceId(configDir()));
+}
+
+/** The folder that holds a workspace's build output: its folder in the storage directory, or else its workspace directory. */
+export function workspaceOutputDir(projectRoot: string): string {
+  const stored = storedOutputsRoot();
+  return stored === null ? workspaceDir(projectRoot) : join(stored, workspaceName(projectRoot));
+}
+
+/** Records that a workspace was removed while its folder in the storage directory could not be deleted. */
+export function removedOutputRecord(projectRoot: string): string {
+  return join(configDir(), 'removed-outputs', `${workspaceName(projectRoot)}.json`);
+}
+
 export function workspaceDerivedData(projectRoot: string): string {
-  return join(workspaceDir(projectRoot), 'derived-data');
+  return join(workspaceOutputDir(projectRoot), 'derived-data');
 }
 
 /** The file digests a build key's input walk keeps for its next walk in the workspace, one file per kind of key. */
@@ -75,7 +102,7 @@ export function workspaceInputMemoFile(projectRoot: string, name: string): strin
 }
 
 export function workspaceGradleBuild(projectRoot: string): string {
-  return join(workspaceDir(projectRoot), 'gradle-build');
+  return join(workspaceOutputDir(projectRoot), 'gradle-build');
 }
 
 export function workspaceBuildDetailFile(projectRoot: string): string {
@@ -127,21 +154,21 @@ export function emulatorLogFile(projectRoot: string): string {
   return join(workspaceLogsDir(projectRoot), 'emulator.log');
 }
 
-/** The `*.noindex` paths of the shared compilation cache and the shared ccache, whichever name each folder has now. */
+/** The Stim home's `*.noindex` paths of the shared compilation cache and ccache, whichever name each folder has now. */
 export function sharedNoindexCaches(): [compilationCache: string, ccache: string] {
   return [join(configDir(), `compilation-cache${NOINDEX_SUFFIX}`), join(configDir(), `ccache${NOINDEX_SUFFIX}`)];
 }
 
 export function sharedCompilationCache(): string {
-  return noindexDir(sharedNoindexCaches()[0]);
+  return storedCache(basename(sharedNoindexCaches()[0]));
 }
 
 export function sharedCcache(): string {
-  return noindexDir(sharedNoindexCaches()[1]);
+  return storedCache(basename(sharedNoindexCaches()[1]));
 }
 
 export function sharedSccache(): string {
-  return join(configDir(), 'cache', `sccache${NOINDEX_SUFFIX}`);
+  return join(storageRoot() ?? configDir(), 'cache', `sccache${NOINDEX_SUFFIX}`);
 }
 
 export function sharedGradle(): string {
@@ -326,6 +353,11 @@ export function buildLedgerFile(): string {
   return join(buildLedgerDir(), 'builds.ndjson');
 }
 
+/** The per-day rollup of the builds the ledger evicted. */
+export function buildDailyFile(): string {
+  return join(buildLedgerDir(), 'daily.json');
+}
+
 export function buildLedgerLock(): string {
   return join(buildLedgerDir(), 'builds.lock');
 }
@@ -427,6 +459,11 @@ export function legacyDaemonSocket(): string {
 /** The machine-local log of final disk-floor refusals. */
 export function lowDiskRefusalLogFile(): string {
   return join(configDir(), 'logs', 'low-disk.ndjson');
+}
+
+/** One record per effective setting change, kept long because it grows only when a setting changes. */
+export function settingsLogFile(): string {
+  return join(configDir(), 'logs', 'settings.ndjson');
 }
 
 /** The daemon's own log, rotated like workspace logs. */

@@ -48,7 +48,7 @@ enum BenchmarkProbe {
 Call `BenchmarkProbe.run()` at the start of `ScreenPlaygroundApp.init()` in `Design/ScreenPlayground.swift`. Append `--playground` and `--benchmark-overview` to the existing `macos.arguments` in `apps/desktop/.stim.json`. From that directory, run:
 
 ```sh
-stim macos --remote-build janics-mac-mini --remote janics-mac-mini --json
+stim macos --remote-build mini-a --remote mini-a --json
 stim logs --source client --json
 ```
 

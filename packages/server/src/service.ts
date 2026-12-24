@@ -22,7 +22,14 @@ import {
   type ClaimHolder,
 } from '@stim-cli/core/ownership-claim';
 import { inspectProcessIdentity, sameProcessRecord, waitForProcessExit } from '@stim-cli/core/process-identity';
-import { readJsonObject, stimBuildDigest, stimdClaimRoot, stimdRecordFile, tailscaleEnv } from '@stim-cli/core/state';
+import {
+  readJsonObject,
+  stimBuildDigest,
+  stimdClaimRoot,
+  stimdRecordFile,
+  tailscaleEnv,
+  externalHome,
+} from '@stim-cli/core/state';
 import type { WorkerRootUsage } from './worker-areas.ts';
 import {
   DEFAULT_LABEL,
@@ -312,6 +319,7 @@ interface Health {
   lan?: { addresses: string[]; port: number };
   keepAwake?: KeepAwakeStatus;
   workerRoot?: WorkerRootUsage | null;
+  storage?: { dir: string; problem: string | null };
 }
 
 export async function fetchHealth(port: number): Promise<Health | null> {
@@ -695,6 +703,8 @@ export interface ServiceStatus {
     keepAwake: KeepAwakeStatus | null;
     /** The last measurement of `server.workerRoot`; null before the first, and on Windows. */
     workerRoot: WorkerRootUsage | null;
+    /** The server's `storage.dir` directory and why it cannot be used now; absent while the setting is unset. */
+    storage?: { dir: string; problem: string | null };
   } | null;
   serve: ServeRecord | null;
   logPath: string | null;
@@ -814,6 +824,7 @@ export async function serviceStatus(label: string): Promise<ServiceStatus> {
           route: routeText(health.route),
           keepAwake: health.keepAwake ?? null,
           workerRoot: health.workerRoot ?? null,
+          ...(health.storage ? { storage: health.storage } : {}),
         }
       : null,
     serve: installed?.serve ?? null,
@@ -943,6 +954,15 @@ export function statusLines(status: ServiceStatus, panes: { screen: string; cont
   if (status.health?.route) lines.push(`  tailscale route: ${status.health.route}`);
   if (status.health?.keepAwake) lines.push(`  keep awake: ${keepAwakeText(status.health.keepAwake)}`);
   if (status.health) lines.push(`  worker root: ${workerRootText(status.health.workerRoot)}`);
+  if (status.health?.storage)
+    lines.push(`  storage: ${status.health.storage.problem ?? `ok, ${status.health.storage.dir}`}`);
+  if (status.health) {
+    const external = externalHome(status.health.stimHome);
+    if (external)
+      lines.push(
+        `  stim home: on another volume (${external}), so nothing of Stim answers while macOS or the disk holds its reads. \`stim guide settings storage-dir\` has the steps to move it to the internal disk.`,
+      );
+  }
   if (status.serve) {
     lines.push(
       `  serve route: https ${status.serve.port} (${status.serve.created ? 'created by install' : 'not created by install'})`,

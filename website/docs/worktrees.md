@@ -155,7 +155,7 @@ worktree as above before you merge and leave `--delete-branch` out.
 
 `stim worktree list` shows each worktree's size, age and what cleanup would do,
 without deleting anything. Sizes it has not measured yet show `measuring` and
-appear on the next run.
+appear on the next run; `stim worktree list --refresh` measures them first.
 
 <StimTabs
 code={`stim gc --dry-run

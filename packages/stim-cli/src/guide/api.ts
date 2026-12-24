@@ -146,7 +146,8 @@ The CLI's scoped-home rules apply.
 deleteGarbageItem({ item, signal? }) deletes one item, for Stim Desktop's
 Storage page, and returns { results, exitCode }. item is { kind: 'cache', dir },
 { kind: 'workspace-outputs' }, { kind: 'archive', id, part? }, { kind:
-'watchman' } or { kind: 'gradle-daemons' }; the CLI has no command for it.
+'watchman' }, { kind: 'gradle-daemons' }, { kind: 'runtime', id } or { kind:
+'system-image', package }; the CLI has no command for it.
 
 Items queue after pressure, before maintenance; none join.
 Cache/archive estimates await physical removal: maintenance.pendingDelete.

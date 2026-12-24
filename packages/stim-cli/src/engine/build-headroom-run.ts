@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { readBuildLedger, type BuildLedgerPlatform } from '@stim-cli/core/state';
 import { phaseLine } from '../command-output.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
-import { diskThresholds } from '../daemon/pressure.ts';
+import { diskThresholds, volumeThresholds } from '../daemon/pressure.ts';
 import { readVolumeSpaceAsync, type VolumeSpace } from '../stimd/passes/budget.ts';
 import { PLUGIN_PROJECT_ID, pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { bundledProjectIds, projectRegistry } from '../integrations/projects.ts';
@@ -54,12 +54,12 @@ export interface BuildHeadroom {
  */
 export function createBuildHeadroom({
   root,
-  outputPath = root,
+  outputPath = () => root,
   platform,
   context,
 }: {
   root: string;
-  outputPath?: string;
+  outputPath?: () => string;
   platform: BuildLedgerPlatform;
   context: StimContext;
 }): BuildHeadroom {
@@ -70,7 +70,7 @@ export function createBuildHeadroom({
   let short: { estimate: BuildEstimate; requiredMb: number; criticalMb: number } | null = null;
   const projectKey = () => statsProjectKey({ root, commonDir: gitCommonDir(root), repoRoot: repoRoot(root) });
   const space = async (readSignal = signal) => {
-    const volume = (await readVolumeSpaceAsync([outputPath], readSignal))[0] ?? null;
+    const volume = (await readVolumeSpaceAsync([outputPath()], readSignal))[0] ?? null;
     readSignal.throwIfAborted();
     return volume;
   };
@@ -86,11 +86,12 @@ export function createBuildHeadroom({
       type: buildProjectType(root, platform),
       now: Date.now(),
     });
-    const requiredMb = (estimate.bytes + thresholds.criticalMb * MB) / MB;
     const volume = await space(stop);
     const device = volume?.device;
+    const { criticalMb } = volumeThresholds(thresholds, volume ?? undefined);
+    const requiredMb = (estimate.bytes + criticalMb * MB) / MB;
     if (!volume || device === undefined || volume.freeMb >= requiredMb) return;
-    short = { estimate, requiredMb, criticalMb: thresholds.criticalMb };
+    short = { estimate, requiredMb, criticalMb };
     try {
       await runGcThroughStimd(
         {

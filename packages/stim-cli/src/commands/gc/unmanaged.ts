@@ -2,7 +2,7 @@ import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { configDir, isScopedHome, type StimContext } from '@stim-cli/core';
-import { buildWorkerRoot, userHome } from '@stim-cli/core/state';
+import { buildWorkerRoot, ifStorage, userHome } from '@stim-cli/core/state';
 import { getExecutor, isTimeoutError } from '../../exec.ts';
 import { formatBytes } from '../../fs-util.ts';
 import { lowPriorityCommand } from '../../io-priority.ts';
@@ -412,7 +412,7 @@ export async function unmanagedUsage(
   const managed = roots
     ? await resolved([
         configDir(),
-        buildWorkerRoot(config),
+        ...(ifStorage(() => [buildWorkerRoot(config)]) ?? []),
         ...Object.keys(config?.projects ?? {}),
         ...run.usage.map((entry) => entry.dir),
         ...run.cachePaths,

@@ -1,13 +1,16 @@
 import { join } from 'node:path';
-import { rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { StimContext } from '@stim-cli/core';
 import {
+  diskUsageCacheDir,
+  gcLogDir,
   listBuildEndMarkers,
   readDiskUsageFailureSignature,
   readDiskUsagePartial,
   readDiskUsagePrivateUnknown,
+  checkStorage,
   type DaemonLadderAction,
   type BuildEndMarker,
 } from '@stim-cli/core/state';
@@ -27,16 +30,18 @@ import {
 } from '../stimd/passes/artifacts.ts';
 import { maintenancePinnedReader } from '../stimd/passes/protect.ts';
 import {
+  cloneCheckedPrivateBytes,
   dependencyCloneGroup,
   freshDependencyPrivateBytes,
   freshMeasure,
+  admissiblePrivateBytes,
   knownPrivateBytes,
   refreshMeasure,
   trustedMeasure,
 } from '../disk-usage.ts';
 import { treeSignature } from '../private-size.ts';
 import { workspaceKeys } from '../workspace/lightened.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { workspaceFolders } from '../workspace/stored-outputs.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
 import { buildOutputDirs, dependencyTreeSignature } from '../workspace/discovery-census.ts';
@@ -271,6 +276,14 @@ export async function rankDependencies(
 
 type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number; idleMs: number };
 
+function hasDirectoryEntries(dir: string): boolean {
+  try {
+    return readdirSync(dir).length > 0;
+  } catch (error) {
+    return !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
+  }
+}
+
 // @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by private size
 export async function planCriticalDependencies(
   input: DeviceReading & { config: Config },
@@ -282,11 +295,14 @@ export async function planCriticalDependencies(
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
-  const worthRefreshing = (path: string) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes;
+  const qualifies = (path: string) => onShort(path) && (admissiblePrivateBytes(path) ?? 0) > minBytes;
   const saved = normalDependencySelection(operation, between, dormantMs, {
     safeOnly: true,
-    ...(refresh ? { refreshable: worthRefreshing } : {}),
+    refresh,
+    qualifies,
   });
+  if (!refresh && (!hasDirectoryEntries(join(gcLogDir(), 'marks')) || !hasDirectoryEntries(diskUsageCacheDir())))
+    return { take: [], problem: saved.problem };
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
   const inventory = await collectArtifactsAsync(
@@ -297,18 +313,17 @@ export async function planCriticalDependencies(
       protectedRoot,
       pinned: maintenancePinnedReader(operation),
       discovered,
+      between,
       ...(refresh ? { onInventory: dependencyMarkObserver(config, input, between, { force: true }) } : {}),
       dependencyPaths: async (worktree) => {
         const paths = await saved.paths(worktree);
-        return paths?.filter((path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes);
+        return paths?.filter(qualifies);
       },
     },
     signal,
     operation,
   );
-  const candidates = inventory.candidates.filter(
-    (candidate) => onShort(candidate.path) && (knownPrivateBytes(candidate.path) ?? 0) > minBytes,
-  );
+  const candidates = inventory.candidates.filter((candidate) => qualifies(candidate.path));
   const holders = new Set(candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
   if (!holders.size) return { take: [], problem: saved.problem };
   const idle = await idleStageCandidates(config, input, idleMs, {
@@ -352,6 +367,76 @@ export async function planCriticalDependencies(
     take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes, idleMs: candidateIdleMs });
   }
   return { take: take.toSorted((a, b) => b.privateBytes - a.privateBytes), problem: saved.problem };
+}
+
+// @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- the main checkout's trees are the last tier
+/**
+ * The node_modules and Pods of source checkouts idle `idleMs` by the source rule's checks, on a short volume with
+ * measured private bytes above `minBytes` under an unchanged clone group, largest first.
+ */
+export async function planCriticalSourceDependencies(
+  input: DeviceReading & { config: Config },
+  idleMs: number,
+  minBytes: number,
+  onShort: (path: string) => boolean,
+  between: () => Promise<void>,
+): Promise<{ dependency: RankedDependency; privateBytes: number }[]> {
+  if (!hasDirectoryEntries(diskUsageCacheDir())) return [];
+  const { config, operation } = input;
+  const protectedRoot = input.protectedRoot ?? '';
+  const discovered = await discoverCheckouts(config, listedRoots(), operation);
+  const qualifies = (path: string) => (knownPrivateBytes(path) ?? 0) > minBytes && onShort(path);
+  const signal = operation?.signal ?? new AbortController().signal;
+  const inventory = await collectArtifactsAsync(
+    'dependencies',
+    {
+      now: Date.now(),
+      windowMs: 0,
+      protectedRoot,
+      pinned: maintenancePinnedReader(operation),
+      source: true,
+      discovered,
+      between,
+      dependencyPaths: async ({ path, keys }) =>
+        [...new Set([path, ...keys])]
+          .flatMap((base) => ARTIFACT_DIRS.dependencies.map((dir) => join(base, dir)))
+          .filter(qualifies),
+    },
+    signal,
+    operation,
+  );
+  inventory.candidates = inventory.candidates.filter((candidate) => qualifies(candidate.path));
+  inventory.skips = [];
+  const holders = new Set(
+    inventory.candidates.flatMap(({ keys, worktree }) => [worktree, ...keys].map(canonicalOrNull)),
+  );
+  if (!holders.size) return [];
+  const keeps = new Map<string, string>();
+  const idle = await idleStageCandidates(config, input, idleMs, {
+    full: true,
+    discovered,
+    between,
+    onKept: (path, reason) => keeps.set(canonicalOrNull(path) ?? path, reason),
+    reclaimable: (path) => holders.has(canonicalOrNull(path)),
+    skipRegistered: async (path) => !holders.has(canonicalOrNull(path)),
+  });
+  await between();
+  const { ranked } = await rankSourceDependencies(
+    idle,
+    keeps,
+    protectedRoot,
+    { dormantMs: idleMs, thresholdMs: idleMs, setting: 'idle.sourceDormantDays' },
+    operation,
+    undefined,
+    inventory,
+  );
+  const take: { dependency: RankedDependency; privateBytes: number }[] = [];
+  for (const dependency of ranked) {
+    await between();
+    const privateBytes = await cloneCheckedPrivateBytes(dependency.candidate.path, signal);
+    if (privateBytes && privateBytes > minBytes) take.push({ dependency, privateBytes });
+  }
+  return take.toSorted((a, b) => b.privateBytes - a.privateBytes);
 }
 
 export interface SourceRule {
@@ -1000,7 +1085,9 @@ export async function measureBuildEnds(
         if (hungRead() !== null) return walked;
         continue;
       }
-      const folders = found === 'absent' ? [] : [...found, { dir: workspaceDir(root), private: false }];
+      await checkStorage();
+      const own = workspaceFolders(root);
+      const folders = found === 'absent' ? [] : [...found, ...own.map((dir) => ({ dir, private: false }))];
       for (const { dir, private: withPrivate } of folders) {
         const { outcome } = await refreshMeasure(dir, {
           timeoutMs: WALK_TIMEOUT_MS,
@@ -1008,7 +1095,7 @@ export async function measureBuildEnds(
           claim: true,
           operation,
           private: withPrivate,
-          ...(dir === workspaceDir(root) ? {} : { knownToExist: true as const }),
+          ...(own.includes(dir) ? {} : { knownToExist: true as const }),
         });
         if (outcome === 'busy') return walked;
         walked++;

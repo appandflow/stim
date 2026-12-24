@@ -1,4 +1,5 @@
 import { packagedHistoryHelper, startHistoryFeed } from '../fsevents-helper.ts';
+import { flushDiskFull, isDiskFull, reportDiskFull } from '../disk-full.ts';
 import { validGcItem } from '../commands/gc/item.ts';
 import { pendingItemTrash } from '../workspace/item-trash.ts';
 import { runDirRemoved } from './run-dir.ts';
@@ -31,6 +32,7 @@ import {
   daemonClaimRoot,
   daemonDir,
   daemonNdjsonFile,
+  shortTermLogFile,
   daemonSnapshotFile,
   crashLoop,
   isJsonObject,
@@ -67,6 +69,7 @@ import {
   type GcMarkHealth,
   type PressureLevel,
   type BuildEndMarker,
+  watchStorage,
 } from '@stim-cli/core/state';
 import { startBuildEndTimer } from './build-end-timer.ts';
 import {
@@ -84,7 +87,7 @@ import { workspaceBuildInProgress } from '../commands/gc/idle.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { projectDeviceSlots } from '../devices/device-slots.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
-import { createNdjsonWriter } from '../ndjson.ts';
+import { createTieredNdjsonWriter } from '../ndjson.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { readWebRecord, webFacts } from '../web/state.ts';
@@ -178,7 +181,8 @@ import {
   updateBoot,
 } from './crash-hold.ts';
 import { ASKED_MS, autoUpdateOn, checkForUpdate, lastUpdateCheck, updateCheckMs, updateDue } from './auto-update.ts';
-import { ownStoreEngine, requireCurrentEngine, type StoreEngine } from '../daemon/engine-switch.ts';
+import { compareVersions } from '../../bin/route.mjs';
+import { engineSetBy, ownStoreEngine, requireCurrentEngine, type StoreEngine } from '../daemon/engine-switch.ts';
 import { readRecords } from '../engine-store/store.ts';
 import {
   ATTACHED_ARG,
@@ -236,15 +240,19 @@ function launcherKind(attached: boolean, service: boolean, desktop: boolean): st
   return process.env.INVOCATION_ID ? 'systemd' : 'direct';
 }
 
-/** The `runId` of the last record in the daemon log, which the previous stimd wrote; null without one. */
+/** The `runId` of the newest record in either daemon log file, which the previous stimd wrote; null without one. */
 function previousRunId(file: string): string | null {
-  try {
-    const text = readFileSync(file, 'utf8').trimEnd();
-    const runId: unknown = JSON.parse(text.slice(text.lastIndexOf('\n') + 1)).runId;
-    return typeof runId === 'string' ? runId : null;
-  } catch {
-    return null;
+  let newest: { ts: number; runId: string } | null = null;
+  for (const path of [file, shortTermLogFile(file)]) {
+    try {
+      const text = readFileSync(path, 'utf8').trimEnd();
+      const record: unknown = JSON.parse(text.slice(text.lastIndexOf('\n') + 1));
+      if (!isJsonObject(record) || typeof record.runId !== 'string') continue;
+      const ts = typeof record.ts === 'number' ? record.ts : 0;
+      if (!newest || ts > newest.ts) newest = { ts, runId: record.runId };
+    } catch {}
   }
+  return newest?.runId ?? null;
 }
 
 /** Records this stimd's boot as abnormal and keeps its home claim; set while `runStimd` holds that claim. */
@@ -959,13 +967,26 @@ async function runStimdInner(
   mkdirSync(daemonDir(), { recursive: true, mode: 0o700 });
   mkdirSync(stimdRunDir(), { recursive: true, mode: 0o700 });
   const previousRun = previousRunId(daemonNdjsonFile());
-  const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
+  const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES, reportFailures: true });
   const daemonRunId = currentRunId();
   const inDaemonContext = AsyncLocalStorage.snapshot();
-  const log = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) =>
+  const writeLog = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) =>
     writer.write({ src: 'stimd', level, event, msg, ...fields });
+  const log = (level: Level, event: string, msg: string, fields: Record<string, unknown> = {}) => {
+    const written = writeLog(level, event, msg, fields);
+    if (written) flushDiskFull();
+    const full = !written && isDiskFull(writer.lastError);
+    if (event !== 'disk_full' && (full || isDiskFull(msg)))
+      reportDiskFull(
+        full ? 'appending to daemon.ndjson' : event,
+        full ? daemonNdjsonFile() : (/'(\/[^']+)'/.exec(msg)?.[1] ?? getConfigDir()),
+        (text, extra) => writeLog('warn', 'disk_full', text, extra),
+      );
+    return written;
+  };
   toolchainErrors.forEach((message) => log('warn', 'toolchain_discovery_failed', message));
   setReportChildLog(log);
+  watchStorage();
   const path = stimdSocket();
   const bootAt = Date.now();
   const leftover = readClaimSet(stimdClaimRoot()).dead;
@@ -1630,6 +1651,7 @@ async function runStimdInner(
       return;
     }
     if (!next || switchedTo || closing) return;
+    if (!heldSwitch) logEngineSwitch(follower.engine, next);
     if (!pinned()) {
       relaunchDone = relaunch(next, join(follower.engine.root, next.build, 'dist', 'cli.mjs')).catch(relaunchFailed);
     } else if (!heldSwitch) {
@@ -1641,6 +1663,23 @@ async function runStimdInner(
         `the engine switched to ${next.version} under pinned work; relaunching after it`,
       );
     }
+  };
+  const logEngineSwitch = (engine: StoreEngine, next: { build: string; version: string }) => {
+    const { setBy, pinReason } = engineSetBy(engine);
+    const downgrade = (compareVersions(next.version, identity.version) ?? 0) < 0;
+    log(
+      downgrade ? 'warn' : 'info',
+      'engine_switched',
+      `the engine switched from ${identity.version} to ${next.version} (${next.build}), set by ${setBy ?? 'an unrecorded request'}${pinReason ? ` (${pinReason})` : ''}${downgrade ? '; a downgrade' : ''}`,
+      {
+        from: identity.version,
+        to: next.version,
+        build: next.build,
+        setBy,
+        ...(pinReason ? { pinReason } : {}),
+        downgrade,
+      },
+    );
   };
   // @ref LLP 0021#a-handover-with-no-successor -- log it and leave the marker a client starts a stimd for
   const successorMissing = (next: { build: string; version: string }, reason: string, level: Level = 'error') => {
@@ -2963,7 +3002,7 @@ function workspaceEngineDirs(config: Config | null): string[] {
  */
 function hostedNativeWork(session: HostedDeviceSession): boolean {
   if (session.state === 'preparing') return true;
-  if (!session.appAttempt) return false;
+  if (session.state === 'stopped' || !session.appAttempt) return false;
   try {
     return ['receiving', 'installing'].includes(readHostedAppMetadata(session.id, session.appAttempt).state);
   } catch {
@@ -3076,7 +3115,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
       console.error(error);
     } catch {}
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',
@@ -3120,7 +3159,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
           : String(error);
     markAbnormal?.(message, error);
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({ src: 'stimd', level: 'error', event: 'daemon_failed', msg: message });
       writer.close();
     } catch {}
@@ -3173,7 +3212,7 @@ export async function endStimdWorkers(): Promise<void> {
   // @ref LLP 0021#a-shutdown-has-a-deadline -- a worker that does not exit cannot hold the process alive
   await endWorkers(WORKER_EXIT_MS, (count) => {
     try {
-      const writer = createNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
+      const writer = createTieredNdjsonWriter(daemonNdjsonFile(), { maxBytes: LOG_ROTATE_BYTES });
       writer.write({
         src: 'stimd',
         level: 'error',

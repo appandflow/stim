@@ -168,6 +168,87 @@ function* cxxDirs(root: string): DirReads<string[]> {
   return found;
 }
 
+const GRADLE_BUILD = ['build.gradle', 'build.gradle.kts'];
+const GRADLE_OUTPUTS = ['build', CXX_NAME];
+
+function* gradleOutputs(module: string, names: string[]): DirReads<string[]> {
+  if (!names.some((name) => GRADLE_BUILD.includes(name))) return [];
+  const found: string[] = [];
+  for (const name of GRADLE_OUTPUTS)
+    if (names.includes(name) && (yield* realDirectory(join(module, name)))) found.push(join(module, name));
+  return found;
+}
+
+const NEXT_NAME = '.next';
+const NEXT_CONFIG = /^next\.config\.[cm]?[jt]s$/;
+
+function* nextOutput(app: string, names: string[]): DirReads<string[]> {
+  if (!names.includes(NEXT_NAME) || !(yield* realDirectory(join(app, NEXT_NAME)))) return [];
+  if (names.some((name) => NEXT_CONFIG.test(name))) return [join(app, NEXT_NAME)];
+  if (!names.includes('package.json')) return [];
+  return (yield* declaredPackages(join(app, 'package.json')))?.includes('next') ? [join(app, NEXT_NAME)] : [];
+}
+
+function* moduleOutputDirs(root: string): DirReads<string[]> {
+  const names = yield* namesIn(root);
+  const found = yield* nextOutput(root, names);
+  for (const name of names) {
+    const child = join(root, name);
+    if (NOT_SCANNED.has(name) || !(yield* realDirectory(child))) continue;
+    const childNames = yield* namesIn(child);
+    found.push(...(yield* gradleOutputs(child, childNames)), ...(yield* nextOutput(child, childNames)));
+  }
+  const android = join(root, 'android');
+  for (const name of yield* namesIn(android)) {
+    const module = join(android, name);
+    if (ANDROID_OUTPUT.has(name) || name === CXX_NAME || !(yield* realDirectory(module))) continue;
+    found.push(...(yield* gradleOutputs(module, yield* namesIn(module))));
+  }
+  return found;
+}
+
+const XCODE_BUILD = 'build';
+const XCODEBUILD_ENTRIES = [
+  'Build',
+  'Index.noindex',
+  'ModuleCache.noindex',
+  'CompilationCache.noindex',
+  'SDKExplicitPrecompiledModules',
+];
+
+function* xcodeProjectDir(dir: string): DirReads<boolean> {
+  for (const name of yield* namesIn(dir))
+    if (XCODE_CONTAINER.test(name) && (yield* realDirectory(join(dir, name)))) return true;
+  return false;
+}
+
+function* xcodebuildEntry(path: string): DirReads<boolean> {
+  if (!(yield* realDirectory(path))) return false;
+  if (basename(path) !== 'Build') return true;
+  const names = yield* namesIn(path);
+  return names.includes('Products') || names.includes('Intermediates.noindex');
+}
+
+// @ref LLP 0002#build-outputs-outside-the-fixed-names -- only xcodebuild's own entries, never what pod install writes there
+function* xcodeBuildOutputs(dir: string): DirReads<string[]> {
+  const build = join(dir, XCODE_BUILD);
+  if (!(yield* realDirectory(build)) || !(yield* xcodeProjectDir(dir))) return [];
+  const names = yield* namesIn(build);
+  const found: string[] = [];
+  for (const name of XCODEBUILD_ENTRIES)
+    if (names.includes(name) && (yield* xcodebuildEntry(join(build, name)))) found.push(join(build, name));
+  for (const name of names) {
+    if (XCODEBUILD_ENTRIES.includes(name) || name === 'Logs') continue;
+    const path = join(build, name);
+    if ((yield* realDirectory(path)) && (yield* derivedDataLayout(path))) found.push(path);
+  }
+  return found;
+}
+
+function* xcodeBuildDirs(root: string): DirReads<string[]> {
+  return [...(yield* xcodeBuildOutputs(root)), ...(yield* xcodeBuildOutputs(join(root, 'ios')))];
+}
+
 function* derivedDataDirs(root: string): DirReads<{ path: string; named: boolean }[]> {
   const found: { path: string; named: boolean }[] = [];
   for (const name of yield* namesIn(root)) {
@@ -294,10 +375,14 @@ function* discoveredBuildDirKindsReads(root: string): DirReads<{ dirs: string[];
     const declared = yield* declaredOutputDirs(root);
     return { dirs: declared, cargo: declared };
   }
+  const fixed = ARTIFACT_DIRS.build.map((dir) => join(root, dir));
   const cxx = yield* cxxDirs(root);
+  const modules = (yield* moduleOutputDirs(root)).filter((path) => !fixed.includes(path));
   const derived = yield* derivedDataDirs(root);
+  const xcode = yield* xcodeBuildDirs(root);
   const cargo = yield* wholeCargoTargetDirsReads(root);
-  return { dirs: [...cxx, ...derived.filter(({ named }) => named).map(({ path }) => path), ...cargo], cargo };
+  const dd = derived.filter(({ named }) => named).map(({ path }) => path);
+  return { dirs: [...new Set([...cxx, ...modules, ...dd, ...xcode, ...cargo])], cargo };
 }
 
 function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
@@ -306,10 +391,14 @@ function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
 
 /**
  * The directories under `root` that hold only what a build regenerates and that the fixed `ARTIFACT_DIRS.build` names
- * cannot list: the Android CMake directories `android/.cxx` and `android/<module>/.cxx`, a `.dd` directory laid
- * out as DerivedData, and a Cargo `target/` directly under `root`: a project type's declared output or one that
- * carries Cargo's `CACHEDIR.TAG` with its signature line. A `.dd` that is not laid out as DerivedData is not one, nor is
- * a `target/` anywhere else.
+ * cannot list: the Android CMake directories `android/.cxx` and `android/<module>/.cxx`; the `build` and `.cxx` of a
+ * Gradle module (a directory holding `build.gradle` or `build.gradle.kts`) directly under `root` or `android/`; a `.dd`
+ * directory laid out as DerivedData; in the `build` folder beside an Xcode project at `root` or in `ios/`, a directory
+ * laid out as DerivedData and each entry xcodebuild writes there (`Build` only when it holds `Products` or
+ * `Intermediates.noindex`), each recognised without its siblings; a Next.js `.next` (beside a
+ * `next.config.*` or a `package.json` declaring `next`) at `root` or in a directory directly under it; and a Cargo
+ * `target/` directly under `root`: a project type's declared output or one that carries Cargo's `CACHEDIR.TAG` with
+ * its signature line. A `.dd` that is not laid out as DerivedData is not one, nor is a `target/` anywhere else.
  */
 export function discoveredBuildDirs(root: string): string[] {
   return readSync(discoveredBuildDirsReads(root));
@@ -346,10 +435,12 @@ export function existingBuildDirKindsAsync(
 /**
  * The xcodebuild output directly under `root` that is laid out as DerivedData under a name other than `.dd`, such as
  * a rn-tester `build-device`. The project chose the name and what else uses it, so Stim reports it and never deletes it.
+ * The `build` beside an Xcode project is not one: `discoveredBuildDirs` lists the entries xcodebuild writes in it.
  */
 export function xcodebuildOutputDirs(root: string): string[] {
+  const xcodeBuild = readSync(xcodeProjectDir(root)) ? join(root, XCODE_BUILD) : null;
   return readSync(derivedDataDirs(root))
-    .filter(({ named }) => !named)
+    .filter(({ named, path }) => !named && path !== xcodeBuild)
     .map(({ path }) => path);
 }
 
@@ -360,10 +451,21 @@ function* buildDirPathReads(path: string): DirReads<boolean> {
   if (name === CXX_NAME) {
     const parent = dirname(path);
     if (basename(parent) === 'android') return !(yield* pluginOnlyReads(dirname(parent)));
-    return basename(dirname(parent)) === 'android' && !(yield* pluginOnlyReads(dirname(dirname(parent))));
+    if (basename(dirname(parent)) === 'android' && !(yield* pluginOnlyReads(dirname(dirname(parent))))) return true;
   }
   if (cargoName(name)) return (yield* wholeCargoTargetDirsReads(dirname(path))).includes(path);
-  return name === DERIVED_DATA_NAME && !(yield* pluginOnlyReads(dirname(path))) && (yield* derivedDataLayout(path));
+  if (name === DERIVED_DATA_NAME) return !(yield* pluginOnlyReads(dirname(path))) && (yield* derivedDataLayout(path));
+  const parent = dirname(path);
+  const app =
+    GRADLE_OUTPUTS.includes(name) || basename(parent) === XCODE_BUILD
+      ? dirname(parent)
+      : name === NEXT_NAME
+        ? parent
+        : null;
+  if (!app) return false;
+  for (const root of [app, dirname(app)])
+    if ((yield* discoveredBuildDirKindsReads(root)).dirs.includes(path)) return true;
+  return false;
 }
 
 /** Whether `path` is a directory that `existingBuildDirsAsync` lists for the checkout or app containing it. */
@@ -404,8 +506,8 @@ function recentTopWrite(path: string, recentMs: number): string | null {
 
 /**
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
- * directory inside `root` whose every file git ignores and, for a Cargo `target/` or SwiftPM `.build` deleted whole
- * (`processes`), no other process runs from or works in that app: the project's own commands build into the same
+ * directory inside `root` whose every file git ignores and, for a Cargo `target/`, SwiftPM `.build` or Next.js `.next`
+ * deleted whole (`processes`), no other process runs from or works in that app: the project's own commands build into the same
  * directory without Stim seeing them. Where the processes cannot be listed (Windows), that directory is kept. With
  * `recentMs`, a SwiftPM `.build` is also kept when it or a top-level entry in it was written within that time, which
  * covers the gaps between builds no process outlives.
@@ -438,7 +540,9 @@ export async function regenerableDirProblem(
   if (processes) {
     const base = basename(path);
     const wholeAppBuildDir =
-      base === '.build' || (cargoName(base) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path));
+      base === '.build' ||
+      base === NEXT_NAME ||
+      (cargoName(base) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path));
     if (wholeAppBuildDir) {
       if (base === '.build' && recentMs !== undefined) {
         const written = recentTopWrite(path, recentMs);

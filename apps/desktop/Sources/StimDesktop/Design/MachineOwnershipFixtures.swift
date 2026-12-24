@@ -37,7 +37,7 @@
         [{"id":"h1","client":{"id":"c1","name":"build-box"},"platform":"ios","device":"iPhone 17 Pro","app":"Floco",
           "state":"ready","parked":false,"since":"\(since)","workspace":"/home/bot/app"},
          {"id":"h2","client":{"id":"c2","name":"janics-laptop"},"platform":"android","device":"Pixel 9","app":"Stim Mobile",
-          "state":"preparing","parked":false,"since":"\(since)","workspace":"/Users/janic/stim"}]
+          "state":"preparing","parked":false,"since":"\(since)","workspace":"/Users/me/stim"}]
         """
       return (try? JSONDecoder().decode([HostedSession].self, from: Data(json.utf8))) ?? []
     }

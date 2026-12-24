@@ -85,9 +85,9 @@ describe('parseLinuxRecord', () => {
     const valid: LinuxAppRecord = {
       launchId: 'launch-1',
       arguments: ['--dev'],
-      product: 'Anvilpass',
+      product: 'ProjectC',
       appDir: '/tmp/stim/linux/app',
-      executable: '/tmp/stim/linux/app/anvilpass',
+      executable: '/tmp/stim/linux/app/project-c',
       build: {
         state: 'ok',
         startedAt: '2026-12-12T00:00:00.000Z',
@@ -799,9 +799,9 @@ describe('planLinux and runLinux refusals', () => {
       join(root, '.stim.json'),
       JSON.stringify({
         linux: {
-          product: 'Anvilpass',
+          product: 'ProjectC',
           buildCommand: 'cargo build',
-          executable: 'target/debug/anvilpass',
+          executable: 'target/debug/project-c',
           arguments: ['--dev'],
         },
       }),
@@ -811,11 +811,11 @@ describe('planLinux and runLinux refusals', () => {
     const planned = await planLinux(ctx, root, undefined, 'local', 'Debug');
     expect(planned).toEqual({
       platform: 'linux',
-      product: 'Anvilpass',
+      product: 'ProjectC',
       configuration: 'Debug',
       buildMachine: 'local',
       buildCommand: ['cargo', 'build'],
-      executable: join(root, 'target', 'debug', 'anvilpass'),
+      executable: join(root, 'target', 'debug', 'project-c'),
       arguments: ['--dev'],
       remote: null,
     });
@@ -855,9 +855,9 @@ describe('planLinux and runLinux refusals', () => {
       join(root, '.stim.json'),
       JSON.stringify({
         linux: {
-          product: 'Anvilpass',
+          product: 'ProjectC',
           buildCommand: 'cargo build',
-          executable: 'target/debug/anvilpass',
+          executable: 'target/debug/project-c',
         },
       }),
     );

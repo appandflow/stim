@@ -234,7 +234,8 @@ the detected kind is unavailable on this host (such as `rust` without `cargo` on
 `PATH`). An unloaded `auto` run whose kind is locally available makes no network
 call. A loaded or locally unavailable `auto` run, and every `remote` run, asks
 the machines in `remote.machines` order whose credential pins the machine's
-server key, and the first that takes it runs it. A build
+server key. It prefers a worker busy with this checkout, then one that
+already has it, with the configured order breaking ties. A build
 or device-host credential pins the key; a worker that approved only `test`
 refuses the build hello after the ticket handshake, so that check then sends
 a `test` hello with the key the handshake proved and, once it grants `test`
@@ -252,7 +253,7 @@ start an `offload-build` or `offload-probe` job. stimd stops a running job
 only when its client loses the approval of that job's kind. The job answers
 `build.sync` and `test.offer`, `test.start` and `test.cancel`. It syncs the
 checkout the way a build does, tracked and untracked files without gitignored
-ones, into an area under the test record's own folder in
+ones, into the same area as builds from that key in
 `server.workerRoot`. Signing files go too: in review of
 [#6960](https://github.com/appandflow/stim/pull/6960) the maintainer asked
 for no signing filter on syncs to paired machines, which are trusted. A Bun project stays here, since the
@@ -263,11 +264,29 @@ is sized, and runs the whole command in the worker's process group. Its
 stdout and stderr stream back as `test.output` events and its exit status as
 `test.exit`, which the job sends only after the output closed. The claims are
 released only once that group is empty. `busy.tests` in `/health` counts these
-runs. The areas of an approved test record age out with build areas, and
-revoking or replacing the record removes its folder the way a build
-revocation does: the registry records its id with the dropped build ids. A
+runs. Before sync the client records the test area in the workspace's
+`buildAreas`. When the checkout is removed, a `test` connection asks the
+worker to drop the checkout's area under the [same retain rules as builds](./0009-build-offload.decision.md#repository-ownership-and-cleanup).
+Older clients left no record. Their areas still age out. The folder survives
+replacement or revocation while another build or test approval names it. A
 worker that never approved builds has no `build-clients.json`; a registry
 that is missing counts as naming no client when the other one is there.
+
+Recorded in [#7602](https://github.com/appandflow/stim/issues/7602):
+
+Maintainer decision: "could we keep 1 per workspace?", confirmed with "Ok", 2026-12-23.
+
+Maintainer decision: "Lets try to have concurrent runs usr the same build worker and just wait. Sincr it has everything setup it is prob fasyer than getting another worker, and usually an agent will only do 1 thing at once", 2026-12-23.
+
+The coordinator read #7602 as superseding the separate-folder part of
+#5529 and applying worker preference only after the local-first decision.
+An unloaded machine still makes no network request for an available kind in
+`auto`. A remote run joins the [same checkout queue as builds](./0009-build-offload.decision.md#placement-and-fallback),
+including on a named worker. Ctrl-C while waiting closes the connection.
+The run takes no test slot and writes no test history until admitted.
+The next sync verifies the files the test could have changed. A build can
+reuse the install and ignored output, including Pods and Cargo targets,
+subject to the [build checks](./0009-build-offload.decision.md#placement-and-fallback).
 
 A run the worker refused before the command started falls back here as
 above; once the command started, the client never runs it again here. A lost

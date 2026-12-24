@@ -487,7 +487,7 @@ function watchmanReport(bytes: number, detail: string | null = null) {
 }
 
 const plan = (options: { memory?: boolean } = {}) =>
-  planRung6({ gradleVersionIdleDays: 0 }, { disk: false, ...options });
+  planRung6({ gradleVersionIdleDays: 0, olderThanDays: 0 }, { disk: false, ...options });
 
 test('an unused watchman over 2 GiB is planned for a shutdown by the daily sweep', async () => {
   watchmanReport(9 * GIB);

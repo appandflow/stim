@@ -1,4 +1,12 @@
-import { classifyPressure, diskThresholds, type DiskThresholds } from '../daemon/pressure.ts';
+import {
+  classifyPressure,
+  diskPressure,
+  diskThresholds,
+  shortVolumeDevices,
+  volumeThresholds,
+  type DiskThresholds,
+} from '../daemon/pressure.ts';
+import { scaledDiskCriticalFreeGb, scaledDiskMinFreeGb } from '@stim-cli/core/state';
 
 const GIB = 1024 ** 3;
 const NOW = Date.parse('2026-11-02T12:00:00Z');
@@ -73,11 +81,57 @@ describe('diskThresholds', () => {
     );
     expect(diskThresholds({ projects: {}, repos: {} }, {}).thresholds).toEqual({
       highMb: 40 * 1024,
-      criticalMb: 20 * 1024,
+      criticalMb: 15 * 1024,
       hardFloorMb: 5 * 1024,
+      highAuto: true,
+      criticalAuto: true,
     });
     expect(diskThresholds({ projects: {}, repos: {} }, { STIM_DISK_HARD_FLOOR_GB: 'lots' }).error).toMatch(
       /STIM_DISK_HARD_FLOOR_GB/,
     );
+  });
+
+  test.each([
+    { totalGb: 256, highGb: 40, criticalGb: 15 },
+    { totalGb: 512, highGb: 77, criticalGb: 26 },
+    { totalGb: 1000, highGb: 150, criticalGb: 50 },
+    { totalGb: 2000, highGb: 200, criticalGb: 60 },
+    { totalGb: 4000, highGb: 200, criticalGb: 60 },
+  ])(
+    'clamped volume-scaled defaults for a $totalGb GB volume are $highGb GB high / $criticalGb GB critical',
+    ({ totalGb, highGb, criticalGb }) => {
+      expect(scaledDiskMinFreeGb(totalGb)).toBe(highGb);
+      expect(scaledDiskCriticalFreeGb(totalGb)).toBe(criticalGb);
+      const { thresholds: auto } = diskThresholds({ projects: {}, repos: {} }, {});
+      expect(volumeThresholds(auto, { totalMb: totalGb * 1024 })).toEqual({
+        highMb: highGb * 1024,
+        criticalMb: criticalGb * 1024,
+        hardFloorMb: 5 * 1024,
+      });
+      expect(diskPressure([{ volume: '/', freeMb: (highGb - 1) * 1024, totalMb: totalGb * 1024 }], auto).level).toBe(
+        'high',
+      );
+      expect(diskPressure([{ volume: '/', freeMb: (highGb + 1) * 1024, totalMb: totalGb * 1024 }], auto).level).toBe(
+        'normal',
+      );
+      expect(
+        diskPressure([{ volume: '/', freeMb: (criticalGb - 1) * 1024, totalMb: totalGb * 1024 }], auto).level,
+      ).toBe('critical');
+    },
+  );
+
+  test('explicit overrides (including 0) bypass volume scaling, and shortVolumeDevices scales per volume', () => {
+    const { thresholds: off } = diskThresholds(
+      { projects: {}, repos: {}, disk: { minFreeGb: 0, criticalFreeGb: 0, hardFloorGb: 0 } },
+      {},
+    );
+    expect(diskPressure([{ volume: '/', freeMb: 1024, totalMb: 1000 * 1024 }], off).level).toBe('normal');
+    const { thresholds: auto } = diskThresholds({ projects: {}, repos: {} }, {});
+    const disks = [
+      { volume: '/small', device: 1, freeMb: 45 * 1024, totalMb: 256 * 1024 },
+      { volume: '/large', device: 2, freeMb: 100 * 1024, totalMb: 1000 * 1024 },
+    ];
+    expect(shortVolumeDevices(disks, auto, 'high')).toEqual(new Set([2]));
+    expect(shortVolumeDevices(disks, auto, 'critical')).toEqual(new Set());
   });
 });

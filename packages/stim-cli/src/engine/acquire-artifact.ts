@@ -47,7 +47,7 @@ export interface ArtifactAdapter<Artifact, Preparation, Placement, Failure> {
 
 export interface ArtifactRequest {
   root: string;
-  outputPath?: string;
+  outputPath?: () => string;
   /** The run's context; without it the local compile gets no disk headroom check and no size measurement. */
   context?: StimContext;
   logFile: string;

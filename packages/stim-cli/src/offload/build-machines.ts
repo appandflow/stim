@@ -15,6 +15,7 @@ import {
   readBuildMachines,
   readDeviceHostMachines,
   type BuildMachineCredential,
+  type MachineCredential,
   type TailnetIdentity,
   wrongTailnet,
 } from '@stim-cli/core/state';
@@ -52,6 +53,17 @@ export type BuildMachineIo = TailnetMachineIo;
 export function pairedMachines(entries: string[] = configuredMachines() ?? []): BuildMachineCredential[] {
   const credentials = readBuildMachines().filter((each) => each.state === 'approved');
   return entries.flatMap((entry) => credentials.filter((each) => each.machine === entry));
+}
+
+/** A test approval can use a key pinned by either pairing, even a pending build pairing. */
+export function testCredentials(builds: MachineCredential[]): Array<MachineCredential & { serverKey: string }> {
+  let hosting: MachineCredential[] = [];
+  try {
+    hosting = readDeviceHostMachines();
+  } catch {}
+  return [...builds, ...hosting]
+    .flatMap((each) => (each.serverKey ? [{ ...each, serverKey: each.serverKey }] : []))
+    .toSorted((a, b) => Number(b.state === 'approved') - Number(a.state === 'approved'));
 }
 
 async function updateCredentials(

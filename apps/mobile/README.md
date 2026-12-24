@@ -443,6 +443,12 @@ when the `hello` predates `host.owner`.
 
 ## Device view
 
+A default Android slot running APKSim appears as an owned app. With control,
+tap or drag with one finger, type, rotate or press Back. Home, Apps, Lock,
+clipboard, two-finger input and replay are unavailable.
+
+![A live APKSim app under phone control](../../docs/images/apksim-phone.png)
+
 Tapping a running device's screen, on the workspace screen or in the devices
 grid, grows it into the full-screen viewer: the thumbnail expands into the
 screen's place while the backdrop, title and toolbars fade in, showing the
@@ -1096,21 +1102,21 @@ emulators with every owner kind, runtimes and system images with unused ones,
 Safe to free now, Simulators and emulators, Recordings and Caches sections have
 more than 10 rows to fold. Its `buildMachines` lists one build machine ready, one
 busy and one on another Stim build. Its `stats` carries an `offload` part with placements
-here, on `janics-mac-mini` and back from `old-mini`, and `buildClients` lists
+here, on `mini-a` and back from `old-mini`, and `buildClients` lists
 one machine that built here. The `a4-offloading`, `a4-offloaded` and
 `a4-offload-fallback` workspaces show an iOS build running on
-`janics-mac-mini`, a last build that machine compiled, and a local build after
+`mini-a`, a last build that machine compiled, and a local build after
 it was busy.
 `linux-owner.json` adds two workspaces a Linux `stim-server` could report, which
 has no simulators of its own: `bot/onboarding-copy`, an iOS simulator hosted on
-`janics-mac-mini-2` and driven by Claude Code, and `bot/upgrade-pods`, an iOS build
-running on `janics-mac-mini-2`. `pnpm run mock-server --linux-owner --name floco`
+`mini-a-2` and driven by Claude Code, and `bot/upgrade-pods`, an iOS build
+running on `mini-a-2`. `pnpm run mock-server --linux-owner --name floco`
 lists only them as workspaces, with `simctlAvailable` false, no device leases and no archives;
 the machine's usage, `machine.details` and notifications stay the captured machine's.
 `exact.json` adds `exact-app`, an Exact app running on its owned iOS simulator with no Metro and
 `devServer` false, as `stim status --json` reports it; its menu offers Stop and no Reload.
 The `a4-multi-device` workspace also carries a macOS app that
-`stim macos --remote janics-mac-mini` placed on another machine, added by hand in the
+`stim macos --remote mini-a` placed on another machine, added by hand in the
 `macos.host` shape.
 
 The mock server and `apps/demo-server` share the phone RPC handlers in
@@ -1167,7 +1173,7 @@ To try the home screen with two machines, run two mock servers on different port
 `--free-gb <n>` sets the free disk `machine.get` reports:
 
 ```bash
-node mock-server/server.mjs --port 7797 --name "MacBook Pro" --workspaces tlon-apps
+node mock-server/server.mjs --port 7797 --name "MacBook Pro" --workspaces app-b
 node mock-server/server.mjs --port 7798 --name "Mac mini" --workspaces 'Developer/stim|hinges' --free-gb 14
 ```
 

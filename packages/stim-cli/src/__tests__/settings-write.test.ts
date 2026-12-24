@@ -83,6 +83,63 @@ test('sensitive writes mask returned values and refuse committed literals', asyn
   expect(existsSync(join(project, '.stim.json'))).toBe(false);
 });
 
+test('each effective change appends one settings log record with its source, and secrets stay out', async () => {
+  const home = join(directory, 'home');
+  const stim = client(home);
+  const workspace = { scope: 'workspace' } as const;
+  await stim.setSetting('concurrency.maxBuilds', '2', { source: 'desktop' });
+  await stim.setSetting('concurrency.maxBuilds', '2');
+  await stim.unsetSetting('concurrency.maxBuilds');
+  await stim.setSetting('android.keystorePassword', 'hunter2-secret', workspace);
+  await stim.setSetting(
+    'services',
+    '{"db":{"start":"run-db","env":{"accountKey":"camel-secret","SESSION_SIGNING":"plain-secret"}}}',
+    workspace,
+  );
+  await stim.setSetting(
+    'services',
+    '{"db":{"start":"run-db","env":{"accountKey":"camel-secret-2","SESSION_SIGNING":"plain-secret"}}}',
+    workspace,
+  );
+  await stim.setSetting(
+    'cache.options',
+    '{"sasUrl":"https://b.example.com/c?sv=1&sig=signed-secret","connectionString":"AccountName=a;AccountKey=conn-secret"}',
+    workspace,
+  );
+  await stim.setSetting('cache.options', '{"sasUrl":"https://b.example.com/c?sv=2&sig=signed-secret-2"}', workspace);
+  await stim.unsetSetting('cache.options', workspace);
+  await stim.setSetting('web.url', 'https://app.example.com/?sig=web-secret', workspace);
+  await stim.setSetting('remote.build', 'local');
+  await stim.setSetting('remote.build', 'auto');
+  const text = readFileSync(join(home, 'logs', 'settings.ndjson'), 'utf8');
+  for (const secret of ['hunter2', 'camel-secret', 'plain-secret', 'signed-secret', 'conn-secret', 'web-secret'])
+    expect(text).not.toContain(secret);
+  const records = text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(records).toMatchObject([
+    { event: 'setting_changed', key: 'concurrency.maxBuilds', scope: 'machine', new: 2, source: 'desktop' },
+    { event: 'setting_changed', key: 'concurrency.maxBuilds', scope: 'machine', old: 2, source: 'cli' },
+    {
+      event: 'setting_changed',
+      key: 'android.keystorePassword',
+      scope: 'workspace',
+      target: project,
+      new: '[redacted]',
+    },
+    { key: 'services', members: { added: ['db'], removed: [], changed: [] } },
+    { key: 'services', members: { added: [], removed: [], changed: ['db.env.accountKey'] } },
+    { key: 'cache.options', members: { added: ['sasUrl', 'connectionString'], removed: [], changed: [] } },
+    { key: 'cache.options', members: { added: [], removed: ['connectionString'], changed: ['sasUrl'] } },
+    { key: 'cache.options', members: { added: [], removed: ['sasUrl'], changed: [] } },
+    { key: 'web.url', new: '[changed]' },
+    { key: 'remote.build', new: 'local' },
+    { key: 'remote.build', old: 'local', new: 'auto' },
+  ]);
+  expect(records[1]).not.toHaveProperty('new');
+});
+
 test('a settings admission keeps its resolved project when registered monorepo apps change', async () => {
   getExecutor().runFile('git', ['init'], { cwd: project, timeoutMs: 5000 });
   const first = join(project, 'first');

@@ -236,7 +236,7 @@ test('a pass records why it kept each action, and status counts them with the mo
     ['/c', 'it is pinned'],
   ]);
   expect(maintenanceLine(maintenanceStatus())).toContain(
-    '1 actions, 0.0 GB freed; 3 planned actions held: a build uses it',
+    '1 actions, 0.0 GB removed; 3 planned actions held: a build uses it',
   );
 });
 
@@ -264,10 +264,10 @@ test('a maintenance pass retains a zero-byte partial total in state, log and sta
       event: 'maintenance_pass',
       freedBytes: 0,
       freedPartial: true,
-      msg: expect.stringContaining('at least 0K freed'),
+      msg: expect.stringContaining('at least 0K removed'),
     }),
   );
-  expect(maintenanceLine(maintenanceStatus())).toContain('at least 0.0 GB freed');
+  expect(maintenanceLine(maintenanceStatus())).toContain('at least 0.0 GB removed');
 });
 
 test.skipIf(process.platform === 'win32')(

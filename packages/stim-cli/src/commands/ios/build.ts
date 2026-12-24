@@ -14,7 +14,8 @@ import { acquireBuildSlot, releaseBuildSlot } from '../../engine/build-slots.ts'
 import { recordFinishedBuild, startBuildProgress, tapBuildLog } from '../../engine/build-progress.ts';
 import { artifactErrorCode, settleArtifactCleanup, unresolvedCleanup } from '../../engine/acquire-artifact.ts';
 import type { CompilationCacheActivity } from '../../engine/build-facts.ts';
-import { readBundleId } from '../../engine/xcode.ts';
+import { COMPILATION_CACHE_NOT_RUN, readBundleId } from '../../engine/xcode.ts';
+import { ledgerCompilerCache } from '../../engine/build-ledger.ts';
 import { runCancellationSignal, withNativeBuildRun } from '../../engine/native-run.ts';
 import { cancelledError, throwIfCancelled } from '../../cancellation.ts';
 import { checkEasAuth, resolveRemote, uploadRemote } from '../../engine/remote-cache.ts';
@@ -181,13 +182,14 @@ export async function buildIosOperation(
         let artifactFailure: unknown;
         let directory: string | undefined;
         let built: IosBuildFacts | null = null;
+        let compilation: CompilationCacheActivity = COMPILATION_CACHE_NOT_RUN;
         let failureAfterCleanup: ReturnType<typeof cancelledError> | null = null;
         const finish = (status: string, appPath?: string, errorCode?: string, message?: string) => {
           try {
             recordFinishedBuild(
               root,
               lastBuildRecord({
-                ledger: { scheme: buildScheme, message },
+                ledger: { scheme: buildScheme, message, compilerCache: ledgerCompilerCache(compilation) },
                 startedAt,
                 status,
                 appPath,
@@ -297,6 +299,7 @@ export async function buildIosOperation(
               now: Date.now,
             },
           );
+          compilation = acquired.ok ? acquired.artifact.cache.compilation : acquired.compilationCache;
           if (!acquired.ok)
             throw Object.assign(new Error(acquired.failure.message ?? 'The iOS build failed.'), acquired.failure);
           artifact = acquired.artifact;

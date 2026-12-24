@@ -176,7 +176,8 @@ describe('the Cargo target cap over a root target/', () => {
     { label: 'over cap', bytes: 1024 ** 3 + 1, hours: 1, fresh: true },
     { label: 'expired', bytes: 100, hours: 6, fresh: true },
     { label: 'partial under cap', bytes: 100, hours: 1, fresh: true, partial: true },
-  ])('Cargo reuse: $label', async ({ bytes, hours, fresh, partial }) => {
+    { label: 'under cap, emptied or rebuilt since', bytes: 100, hours: 1, fresh: true, changed: true },
+  ])('Cargo reuse: $label', async ({ bytes, hours, fresh, partial, changed }) => {
     vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
     const dir = monorepoTarget(main);
     upsertProject(main, {});
@@ -184,6 +185,8 @@ describe('the Cargo target cap over a root target/', () => {
     const file = diskUsageCacheFile(dir);
     mkdirSync(join(file, '..'), { recursive: true });
     const at = Date.now() - hours * 3_600_000;
+    const written = new Date(at + (changed ? 60_000 : -60_000));
+    utimesSync(dir, written, written);
     writeFileSync(
       file,
       JSON.stringify({
@@ -273,6 +276,30 @@ describe('the Cargo target cap over a root target/', () => {
     expect(await trimCargoTargetAction(action)).toMatchObject({ status: 'done' });
     expect(readdirSync(join(target, 'debug'))).toEqual(['.cargo-lock']);
     expect(['release', 'bake/out.bin', 'clients'].filter((path) => !existsSync(join(target, path)))).toEqual([]);
+  });
+
+  it('re-measures a Cargo target on the next scan after Stim trims it', async () => {
+    const wt = linked('trimmed', join(base, 'roots'));
+    const target = monorepoTarget(wt);
+    noProcesses();
+    vi.setSystemTime(vi.getRealSystemTime() + 60_000);
+    const [action] = (
+      await planCargoTargets({
+        sizes: await measureCargoTargets(Date.now()),
+        settings,
+        pinned: () => false,
+        now: Date.now(),
+      })
+    ).actions;
+    if (!action) throw new Error('no trim was planned');
+    expect(existsSync(diskUsageCacheFile(target))).toBe(true);
+
+    expect(await trimCargoTargetAction(action)).toMatchObject({ status: 'done' });
+
+    const walk = vi.spyOn(privateSize, 'measureTree').mockResolvedValue({ bytes: 50, privateBytes: null });
+    const sizes = await measureCargoTargets(Date.now());
+    expect(sizes.find((size) => size.dir === target)).toMatchObject({ bytes: 50 });
+    expect(walk.mock.calls.filter(([path]) => path === target)).toHaveLength(1);
   });
 
   it('measures the root target of a registered checkout, and not a discovered worktree outside the managed folders', async () => {

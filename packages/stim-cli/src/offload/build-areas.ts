@@ -18,7 +18,13 @@ const QUIET_SKIP_MS = 10 * 60_000;
 const quietUntil = new Map<string, number>();
 
 const same = (a: BuildAreaRecord, b: BuildAreaRecord): boolean =>
-  a.machine === b.machine && a.repo === b.repo && a.checkout === b.checkout && a.device === b.device;
+  (a.kind ?? 'build') === (b.kind ?? 'build') &&
+  a.machine === b.machine &&
+  a.repo === b.repo &&
+  a.checkout === b.checkout &&
+  a.device === b.device;
+
+const quietKey = (record: BuildAreaRecord) => `${record.kind ?? 'build'}:${record.machine}`;
 
 const missing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
@@ -88,11 +94,15 @@ async function askWorkers(records: readonly BuildAreaRecord[], signal?: AbortSig
     (each, at) => records.findIndex((other) => same(other, each)) === at && checkoutGone(each),
   );
   if (!gone.length) return [];
-  const credentials = readBuildMachines().filter((each) => each.state === 'approved');
-  const [{ BuildConnection }, { resolveEndpoint }] = await Promise.all([
+  const [{ BuildConnection }, { resolveEndpoint, testCredentials }] = await Promise.all([
     import('./client.ts'),
     import('./build-machines.ts'),
   ]);
+  const builds = readBuildMachines();
+  const credentials = {
+    build: builds.filter((each) => each.state === 'approved'),
+    test: gone.some((each) => each.kind === 'test') ? testCredentials(builds) : [],
+  };
   const deadline = new AbortController();
   const stop = () => deadline.abort();
   signal?.addEventListener('abort', stop, { once: true });
@@ -101,21 +111,22 @@ async function askWorkers(records: readonly BuildAreaRecord[], signal?: AbortSig
     deadline.signal.addEventListener('abort', () => resolve('deadline'), { once: true }),
   );
   const late = (record: BuildAreaRecord): BuildAreaDrop => {
-    quietUntil.set(record.machine, Date.now() + QUIET_SKIP_MS);
+    quietUntil.set(quietKey(record), Date.now() + QUIET_SKIP_MS);
     return { ...record, skipped: 'it did not answer in time' };
   };
   const drop = async (record: BuildAreaRecord): Promise<BuildAreaDrop> => {
-    const credential = credentials.find((each) => each.machine === record.machine);
+    const kind = record.kind ?? 'build';
+    const credential = credentials[kind].find((each) => each.machine === record.machine);
     const serverKey = credential?.serverKey;
-    if (!credential || !serverKey) return { ...record, skipped: 'it is no longer paired for builds' };
-    if ((quietUntil.get(record.machine) ?? 0) > Date.now())
+    if (!credential || !serverKey) return { ...record, skipped: `it is no longer paired for ${kind}s` };
+    if ((quietUntil.get(quietKey(record)) ?? 0) > Date.now())
       return { ...record, skipped: 'it did not answer a recent request' };
     const target = await resolveEndpoint(credential, undefined, deadline.signal);
     if (typeof target === 'string') return { ...record, skipped: target };
-    const connection = await BuildConnection.open(target, serverKey, DROP_DEADLINE_MS, 'build', deadline.signal);
+    const connection = await BuildConnection.open(target, serverKey, DROP_DEADLINE_MS, kind, deadline.signal);
     if (!(connection instanceof BuildConnection)) {
       if (deadline.signal.aborted) return late(record);
-      if (!connection.refused) quietUntil.set(record.machine, Date.now() + QUIET_SKIP_MS);
+      if (!connection.refused) quietUntil.set(quietKey(record), Date.now() + QUIET_SKIP_MS);
       return { ...record, skipped: connection.failure };
     }
     try {

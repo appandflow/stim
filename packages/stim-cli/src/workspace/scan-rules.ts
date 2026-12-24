@@ -2,7 +2,7 @@ import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { configDir } from '@stim-cli/core';
-import { buildWorkerRoot } from '@stim-cli/core/state';
+import { buildWorkerRoot, ifStorage, STORAGE_FOLDER } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, hungRead, Unanswered } from './bounded-read.ts';
@@ -24,7 +24,7 @@ const HOME_SKIPPED = new Set(
 /**
  * Dot-folders directly in the home folder that hold many files and no projects: tool homes, package and build caches,
  * runtimes, editor state and other tools' own state. Counted on one machine (entries to depth four): .gradle 67k,
- * .agent-device 45k, .member-app-metro-cache 25k, .dartwords-metro-cache 17k, .npm 16k, .bun 16k, .rvm 15k, .yarn 15k,
+ * .agent-device 45k, .member-app-metro-cache 25k, .app-a-metro-cache 17k, .npm 16k, .bun 16k, .rvm 15k, .yarn 15k,
  * .android 7k, .vscode 6k, .cursor 5k, .claude 3k, .cache 2k, .ivy2 2k, .cargo 2k. `.volta`, `.asdf`, `.mise`, `.fnm`, `.pyenv`, `.rbenv`, `.sdkman`, `.deno`, `.pub-cache` and `.fvm` are
  * version managers and package caches whose installs hold thousands of files and no checkouts of the user's. Every other home dot-folder is entered, such as `.exact`, except those starting with `.stim`: the
  * Stim home and every other Stim state folder (`.stim-agent`, `.stim-release`, `.stim-npm`) hold no checkouts the user owns,
@@ -76,7 +76,7 @@ const HOME_DOT_PRUNED = new Set([
   '.fvm',
 ]);
 
-/** Folders at any depth that hold many files and no projects: dependencies, build output and tool caches. */
+/** Folders at any depth that hold many files and no projects: dependencies, build output, tool caches and the storage directory. */
 const PRUNED = new Set([
   'node_modules',
   'Pods',
@@ -92,6 +92,7 @@ const PRUNED = new Set([
   'site-packages',
   'coverage',
   'Library',
+  STORAGE_FOLDER,
 ]);
 
 // @ref LLP 0004#tool-folders-and-the-full-scan -- what the scan prunes
@@ -116,7 +117,8 @@ function skipScanPaths(home: string, paths: readonly string[]): (path: string) =
 }
 
 function scanExclusions(): string[] {
-  return [configDir(), buildWorkerRoot(loadConfig()), tmpdir(), '/tmp', '/var/tmp', '/var/folders'];
+  const workerRoot = ifStorage(() => buildWorkerRoot(loadConfig())) ?? configDir();
+  return [configDir(), workerRoot, tmpdir(), '/tmp', '/var/tmp', '/var/folders'];
 }
 
 /**

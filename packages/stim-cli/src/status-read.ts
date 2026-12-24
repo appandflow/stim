@@ -1,3 +1,5 @@
+import { recordedApkSim } from './apksim/control.ts';
+import { apkSimState } from './apksim/state.ts';
 import { readAppleServicesStatus } from './apple-services.ts';
 import type { readHostedAndroidStatus } from './device-host/hosted-android-status.ts';
 import { pendingItemTrash } from './workspace/item-trash.ts';
@@ -69,7 +71,7 @@ import {
 } from './engine/build-progress.ts';
 import { workspacePhase } from './engine/warm-progress.ts';
 import { workspaceRecordingEnabled } from './workspace/recordings.ts';
-import { resolveSettings, workspaceHiddenSetting } from './workspace/settings.ts';
+import { resolveSettings, settingValueAt, workspaceHiddenSetting } from './workspace/settings.ts';
 import { listLeaseFiles, parseWorkspaceLeases } from './engine/device-lease.ts';
 import { readIosDevices, type IosDeviceEntry } from './engine/ios-device.ts';
 import { readEasSessionLedger } from './engine/eas-session-ledger.ts';
@@ -401,6 +403,31 @@ async function readLinuxAppState(path: string): Promise<ReturnType<typeof linuxA
   return linuxAppState(linuxRecord);
 }
 
+function applyApkSimStatus(
+  state: EnvironmentState,
+  proj: ProjectRecord,
+  launch: { deviceId: string; appId: string } | undefined,
+  configured: boolean,
+) {
+  if (proj.apksim) {
+    const runtime = apkSimState(proj.apksim);
+    state.apksim = {
+      selected: launch ? recordedApkSim(proj.apksim, launch) : !state.android && configured,
+      enginePid: proj.apksim.engine?.pid,
+      serial: 'apksim:' + proj.apksim.name,
+      appId: proj.apksim.appId,
+      state: runtime,
+      exitCode: proj.apksim.exit?.code,
+      signal: proj.apksim.exit?.signal,
+    };
+    if (configured && state.agentDevice) state.agentDevice.stateDir = join(proj.apksim.directory, 'agent-device');
+    state.live ||= ['running', 'unverified', 'orphaned'].includes(runtime);
+    if (runtime === 'crashed') state.warnings.push('APKSim crashed. See stim logs --source device.');
+    if (runtime === 'orphaned')
+      state.warnings.push('APKSim supervision was interrupted. Run stim stop before retrying.');
+  }
+}
+
 async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: string): Promise<StatusSnapshot> {
   const cfg = loadConfig();
   const projects = Object.entries(cfg?.projects || {});
@@ -555,6 +582,12 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
         repoRoot: state.worktree?.path ?? path,
       };
       const settings = resolveSettings(settingsContext);
+      applyApkSimStatus(
+        state,
+        proj,
+        launches[deviceSlotKey('android', 'default')],
+        settingValueAt(settings, 'android.runtime') === 'apksim',
+      );
       await applyServiceStatuses(state, saved, declaredServicesOrNone(settings, state));
       for (const [slot, record] of Object.entries(hostedIosRecords(saved))) {
         if (!parseHostedIosPlacement(record)) state.warnings.push(unreadableHostedIos(slot));

@@ -43,8 +43,13 @@ export function savedShareFor(
   };
 }
 
+/** Hex digest of the token or slug a saved entry holds, or undefined when it holds neither. */
+export function savedLinkDigest(saved: SavedShare): string | undefined {
+  const secret = saved.token ?? saved.slug;
+  return secret === undefined ? undefined : digest(secret).toString('hex');
+}
+
 /** Whether a saved entry holds the link a running share has, given as the hex digest of its token or slug. */
 export function savedLinkIs(saved: SavedShare, linkDigest: string): boolean {
-  const secret = saved.token ?? saved.slug;
-  return secret !== undefined && digest(secret).toString('hex') === linkDigest;
+  return savedLinkDigest(saved) === linkDigest;
 }

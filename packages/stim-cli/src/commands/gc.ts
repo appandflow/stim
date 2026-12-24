@@ -32,6 +32,8 @@ import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
 import { measureLevel, runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
 import type { GcPassReply } from '../daemon/disk-owner.ts';
+import { describeFreeDiskChange, freeDiskReadings, type FreeDiskChange } from '../daemon/free-disk.ts';
+import { measureDisk } from '../daemon/measure.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { writeCacheFile } from '../cache-file.ts';
 import { discoverCaches, sizeCaches } from '../cache/caches.ts';
@@ -50,6 +52,8 @@ import { classifyStatusCachesAsync } from './gc/status-caches.ts';
 import { collectWorkspaceLogs } from './gc/logs.ts';
 import { collectRecordings } from './gc/recordings.ts';
 import { collectTempLeftovers } from './gc/temp-leftovers.ts';
+import { collectTempFolders } from './gc/temp-folders.ts';
+import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { collectTrash } from './gc/trash.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { collectInventory, type GcInventory } from './gc/inventory.ts';
@@ -122,6 +126,8 @@ export interface GcRunPayload {
   rescued?: RescuedCopy[];
   /** The pass already under way that this acting run joined instead of starting its own, and whose actions it lists. */
   joined?: GcPassReply['joined'];
+  /** On an acting run, each volume's free disk before and after it; the change counts every writer, not only Stim. */
+  freeDisk?: FreeDiskChange[];
   /**
    * On a dry run, where its answer comes from: the cached report or a scan in this process; `at` is when the reading
    * started, and `parts` when each part of a cached report started.
@@ -165,6 +171,13 @@ async function collectGcReport(
   const swiftpmCacheUsage = await getSwiftpmCacheUsage({ operation });
   const machineCaches = await getMachineCacheReport(agentDeviceUsage, { operation });
   const tempLeftovers = await collectTempLeftovers({ now, env, signal: operation?.signal, operation });
+  const tempFolders = await collectTempFolders({
+    olderThanDays: resolveMaintenanceSettings(loadConfig(), env).olderThanDays,
+    now,
+    env,
+    signal: operation?.signal,
+    operation,
+  });
   const trash = await collectTrash({ signal: operation?.signal, operation });
   const mountedVolumes = listMountedVolumes();
   const cfg = loadConfig();
@@ -236,6 +249,7 @@ async function collectGcReport(
     swiftpmCacheUsage,
     machineCaches,
     tempLeftovers,
+    tempFolders,
     trash,
   };
 }
@@ -253,6 +267,7 @@ function runPayload(run: LevelRun, act: boolean): GcRunPayload {
     discovered: run.discovered,
     outside: run.outside,
     results: act ? run.actions.filter((action) => action.outcome !== 'would').map(resultOf) : [],
+    ...(run.freeDisk ? { freeDisk: run.freeDisk } : {}),
   };
 }
 
@@ -272,6 +287,7 @@ const RESULT_KINDS: Record<string, GcResult['kind']> = {
   'delete-parked-device': 'parkedDevice',
   'delete-hosted-devices': 'parkedHostedDevice',
   'delete-devices': 'device',
+  'wipe-device-data': 'device',
   'dormant-stage': 'device',
   'delete-orphaned-devices': 'device',
   'forget-stale-records': 'ledgerEntry',
@@ -287,6 +303,9 @@ const RESULT_KINDS: Record<string, GcResult['kind']> = {
   'stop-watchman': 'watchman',
   'delete-gradle-version': 'gradleVersion',
   'delete-temp-leftovers': 'tempLeftover',
+  'delete-temp-folders': 'tempFolder',
+  'delete-derived-data': 'cache',
+  'delete-test-clones': 'device',
   'delete-trash': 'trash',
   'delete-runtime': 'runtime',
   'delete-unavailable-sim': 'device',
@@ -423,6 +442,8 @@ export async function runGcPass(
     let log: GcLog | null = null;
     const id = `gc-${randomBytes(6).toString('hex')}`;
     const since = Date.now();
+    const readings = freeDiskReadings();
+    readings.observe(await measureDisk(loadConfig(), operation?.signal));
     const run = await runMaintenanceAtLevel({
       level: request.level,
       act: true,
@@ -445,7 +466,9 @@ export async function runGcPass(
       },
     });
     await expireRescued(Date.now());
-    phase('gc', passSummary(run.actions, Date.now() - since), operation);
+    readings.observe(await measureDisk(loadConfig(), operation?.signal));
+    run.freeDisk = readings.change() ?? [];
+    phase('gc', passSummary(run, Date.now() - since), operation);
     return { run, rescued: rescuedSince(since) };
   } finally {
     closeGitReads();
@@ -453,11 +476,17 @@ export async function runGcPass(
   }
 }
 
-function passSummary(actions: readonly LevelRunAction[], elapsedMs: number): string {
+function passSummary({ actions, freeDisk }: LevelRun, elapsedMs: number): string {
   const done = actions.filter((action) => action.outcome === 'done');
   const failed = actions.filter((action) => action.outcome === 'failed').length;
-  const freed = formatBytes(done.reduce((sum, action) => sum + action.bytes, 0));
-  return `finished: ${plural(done.length, 'action')} taken, ${freed} freed${failed ? `, ${failed} failed` : ''} in ${formatElapsed(elapsedMs)}`;
+  const freed = formatBytes(
+    actions.reduce(
+      (sum, action) => sum + (action.outcome === 'done' || action.outcome === 'failed' ? action.bytes : 0),
+      0,
+    ),
+  );
+  const measured = freeDisk?.length ? `; ${describeFreeDiskChange(freeDisk)}` : '';
+  return `finished: ${plural(done.length, 'action')} taken, ${freed} removed${failed ? `, ${failed} failed` : ''}${measured} in ${formatElapsed(elapsedMs)}`;
 }
 
 const gcClient = (env: NodeJS.ProcessEnv = process.env): GcPassRequest['client'] =>
@@ -705,7 +734,7 @@ export function collectsEngineStore(env: NodeJS.ProcessEnv, store: string, home:
 const gc: Op = defineOp({
   name: 'gc',
   description:
-    "Run one automatic maintenance pass now at the measured pressure level, or the level --pressure names, and delete what it takes. At every level: workspace build outputs and shared caches over their caps, what the age sweep removes (on macOS and Linux, Jest's default cache directory in the temp directory included), unused iOS simulator runtimes, registry entries and owned devices of removed projects, stale records, workspace logs over their cap, finished linked worktrees past their grace period, and every workspace idle for idle.dormantDays reduced to its minimal size: build outputs, owned devices, and a linked worktree's node_modules and Pods; a source (main) checkout's node_modules and Pods go after those, once it is idle for idle.sourceDormantDays (7 days). At high, the pressure ladder to its end as well: parked devices, shared caches trimmed to half their caps, Cargo targets trimmed, idle dev servers and their build outputs, idle workspaces made dormant, idle Gradle daemons, unpinned Gradle versions and temporary leftovers. At critical, every shared cache Stim registered emptied, every device recording and archived content, then the caches of other tools (npm, Yarn, pnpm, CocoaPods, Gradle, SwiftPM) and large node_modules and Pods trees of idle linked worktrees, when --pressure critical names the level, or when a measured critical still leaves the disk under the critical level after the earlier rungs. Finished worktrees go only while maintenance.removeFinishedWorktrees is true, and clean pushed idle ones only while maintenance.removeIdleWorktrees is true. It never touches a workspace that is building, driven, leased, hosted or pinned by maintenance.keep.",
+    "Run one automatic maintenance pass now at the measured pressure level, or the level --pressure names, and delete what it takes. At every level: workspace build outputs and shared caches over their caps, what the age sweep removes (old entries of your temp folder, Xcode's parallel-testing simulator clones and the DerivedData of removed workspaces included, and on macOS and Linux, Jest's default cache directory in the temp directory), unused iOS simulator runtimes, registry entries and owned devices of removed projects, stale records, workspace logs over their cap, finished linked worktrees past their grace period, and every workspace idle for idle.dormantDays reduced to its minimal size: build outputs, owned devices, and a linked worktree's node_modules and Pods; a source (main) checkout's node_modules and Pods go after those, once it is idle for idle.sourceDormantDays (7 days). At high, the pressure ladder to its end as well: parked devices, shared caches trimmed to half their caps, Cargo targets trimmed, idle dev servers and their build outputs, idle workspaces made dormant, idle Gradle daemons, unpinned Gradle versions, temporary leftovers, Xcode DerivedData unused for idle.dormantDays and the user data of owned emulators not booted for maintenance.olderThanDays. At critical, every shared cache Stim registered emptied, every device recording and archived content, then the caches of other tools (npm, Yarn, pnpm, CocoaPods, Gradle, SwiftPM), Android system images no AVD uses and large node_modules and Pods trees of idle linked worktrees, then of idle main checkouts, when --pressure critical names the level, or when a measured critical still leaves the disk under the critical level after the earlier rungs. Finished worktrees go only while maintenance.removeFinishedWorktrees is true, and clean pushed idle ones only while maintenance.removeIdleWorktrees is true. It never touches a workspace that is building, driven, leased, hosted or pinned by maintenance.keep.",
   options: {
     dryRun: {
       flags: '--dry-run',

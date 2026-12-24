@@ -5,6 +5,10 @@ grouped by project, with its Metro port, supervisor health, errors, build cache
 stats, live frames from its iOS simulators and Android emulators, and its CPU
 and memory (the physical footprint `stim status` measures).
 
+A local APKSim tile streams through the matching Stim server, including
+when the app runs headless. It accepts clicks, drags, text, keys, Back
+and rotation. It does not use emulator discovery, adb or the clipboard.
+
 It reads live status and explicit refreshes only through the matching local server's workspace, machine and archive views. Refresh requests fresh subscriptions and coalesces repeated requests; connection or view errors retain the last good display and report the error until fresh data arrives. It never starts a CLI status child. Build and cleanup history use the local report service's `builds` and `gc-history` targets, requiring `desktop-machine-history` support. Other reads use `stats.get`,
 `logs.query` / `logs.subscribe` / `desktop.logs.subscribe`, `desktop.settings.get` / `desktop.settings.schema`, `desktop.plan.get`, `desktop.machine-access.subscribe`, and the local server's `desktop.reports` doctor and GC dry runs, and never reads or writes `$STIM_HOME`.
 Project stats and build-machine placements use fresh `stats.get` requests when the existing loopback
@@ -304,7 +308,7 @@ Control** for a `--control` pairing), and its
 workspaces with the same grouping, status filter and row layout as this machine's: the status sits beside the name when the whole name fits and on its own line below it otherwise. Hidden, expanded and collapsed state for those
 rows is kept in memory only, keyed by the owner and path, and this machine's hidden paths never apply to them. A paired
 row opens a page: the status, the path as text, the agent and device lines with the machine each runs on
-("Running on janics-mac-mini-2"), the build and where it compiles, and "Viewing floco · read-only" or "Controlled by
+("Running on mini-a-2"), the build and where it compiles, and "Viewing floco · read-only" or "Controlled by
 floco". An iOS or Android device row, own or hosted, and a hosted macOS app open `DeviceViewer` with the pairing's
 owner: `DeviceTile` streams it through `PhysicalDeviceScreen` on that server's `ServerSession`, with messages from
 `PhysicalScreen(pairedDevice:)`, which never offer a command to run here. The viewer has no replay, agent action list,
@@ -858,10 +862,15 @@ remove` in it, with what that frees: its `node_modules`, build outputs and
 - **Runtimes and System Images**: iOS simulator runtimes with the size simctl
   reports, and Android system images sized with `du` of the SDK's
   `system-images`, each with the number of devices that use it. Unused ones
-  come first and are marked. **Copy** copies the `xcrun simctl runtime delete`
-  or `sdkmanager --uninstall` command the CLI reports. `stim gc` itself runs the
-  runtime command for a runtime no simulator uses, at every level; Stim never
-  runs the `sdkmanager` command.
+  come first and are marked. Unused deletable runtimes and system images offer
+  a direct **Delete** button (behind confirmation, running
+  `desktop.gc.item.subscribe` with `{ kind: "runtime", id }` or
+  `{ kind: "system-image", package }`, which re-verifies zero devices use it
+  before running `xcrun simctl runtime delete` or `sdkmanager --uninstall`)
+  alongside **Copy** for the vendor command; in-use rows keep **Copy**.
+  `stim gc` itself runs the runtime command for a runtime no simulator uses,
+  at every level, and the `sdkmanager` command for a system image no AVD uses,
+  at critical only.
 - **Other tools**: Xcode DerivedData, Gradle caches and `~/Library/Caches`,
   measured with `du` for information, with **Reveal**. A Stim cache inside one
   of them is subtracted and counted under Stim instead.

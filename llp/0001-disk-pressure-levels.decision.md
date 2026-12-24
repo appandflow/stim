@@ -152,11 +152,26 @@ merge target or idle days.
 
 Free disk on any volume Stim writes to sets the level:
 
-| Level    | Free disk under                       | Setting               | Default |
-| -------- | ------------------------------------- | --------------------- | ------- |
-| high     | the high level                        | `disk.minFreeGb`      | 40 GB   |
-| critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 20 GB   |
-| refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB    |
+| Level    | Free disk under                       | Setting               | Default                                      |
+| -------- | ------------------------------------- | --------------------- | -------------------------------------------- |
+| high     | the high level                        | `disk.minFreeGb`      | 15% of volume total, clamped to 40 to 200 GB |
+| critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 5% of volume total, clamped to 15 to 60 GB   |
+| refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB                                         |
+
+Unset thresholds scale per volume (`256 GB -> 40 GB / 15 GB`, `512 GB -> 77 GB / 26 GB`,
+`1 TB -> 150 GB / 50 GB`, `2 TB+ -> 200 GB / 60 GB`); setting an explicit number (or `0` to turn a
+level off) overrides scaling for every volume. When a volume's total size is unavailable, the
+minimum clamp (`40 GB` high, `15 GB` critical) applies.
+
+Maintainer decision: "Also I wonder if our default disk tresholds should be based on disk size",
+2026-12-18, quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "maybe with a min / max", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "Lets focus on these stim issues, implement it, release and see if it
+improves our space to our ~200gb target", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
 
 Of these levels, only the hard floor refuses a command (`start`, `ios` and
 `android` with `STIM_LOW_DISK`). High and critical only reclaim. The separate
@@ -219,23 +234,97 @@ adds no timeout, refusal or setting.
 
 ## What each level deletes
 
-Each level includes the ones below it.
+Each level includes the ones below it. Cleanup follows a two-bucket rule (#7508):
+
+1. **Age-trackable regenerable artifacts** tighten their staleness age threshold smoothly with disk
+   pressure (`normal -> high -> critical`) while keeping all hard safety guards (in-use processes,
+   active sessions, active Xcode SDK, pins, locks, uncommitted/unpushed user source files):
+   - Build outputs (`target/`, SwiftPM `.build/`, Gradle `build/`, `.cxx`, `.next`, DerivedData),
+     including idle non-in-use linked worktrees held for unpushed/unmerged commits: `normal: 3d`,
+     `high: 2h`, `critical: 2m` (0m target with a 2-minute active-write safety floor).
+   - Linked worktree `node_modules` and `Pods` (including un-warmed discovered linked worktrees):
+     `normal: idle.dormantDays` (restorable only), `high: min(2d, idle.dormantDays)` (rung 10,
+     above `disk.criticalDependencyMinGb`), `critical: 2m`.
+   - Source (main) checkout `node_modules` and `Pods`: `normal: idle.sourceDormantDays`,
+     `high: min(5d, idle.sourceDormantDays)` (rung 10), `critical: min(1d, idle.sourceDormantDays)`.
+   - Unused iOS Simulator runtimes and unused Android system images (0 devices/AVDs attached,
+     keeping active Xcode SDK): `normal: max(olderThanDays, 14d)`, `high: 3d`, `critical: 1d`.
+2. **Global shared / external caches** (non-age-trackable or cap-based) use pressure-based cap/LRU
+   trimming and rung 9 cleaning at both `high` (stopping once the high target clears) and
+   `critical`.
+
+No rung removes a whole worktree.
+
+Maintainer decision: "Can we try moving more things to high pressure instead of waiting for
+critical", 2026-12-18, quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "I wonder if we should simplify some rules where disk pressure just changes
+how recently used things that are going to be deleted can be. So if we take old runtimes for
+example, lets say at normal pressure we delete after 14 days, high 3, and critical 1", 2026-12-18,
+quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "Basically stuff that we cant track age, or age doesnt make sense can stay
+pressure based only", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "But generally everything stim tracks should be subject to deletion",
+2026-12-18, quoted on [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Earlier history:
 
 - normal: the automatic maintenance plan (caps, the age sweep, orphans, stale
   records, finished linked worktrees after `gc.worktreeGraceMinutes`, unused
-  simulator runtimes), and every workspace idle `idle.dormantDays` reduced to
-  its minimal size.
-- high: the pressure ladder, rungs 0 to 6; every Cargo `target/` on the
-  volume loses its stale profiles and `incremental/` data (LLP 0005).
-- critical: shorter idle times, device recordings and archives, other tools'
-  caches (LLP 0003), then large dependency trees in idle linked worktrees.
-
-High never takes `node_modules` or Pods. No rung takes the main checkout's
-dependencies or removes a whole worktree.
+  simulator runtimes and Android system images), and every workspace idle `idle.dormantDays`
+  reduced to its minimal size.
+- high: the pressure ladder, rungs 0 to 6, 9 and 10 (with pressure-scaled staleness ages); every
+  Cargo `target/` on the volume loses its stale profiles and `incremental/` data (LLP 0005), idle
+  linked worktree build outputs go after 2 hours, unused toolchains and external caches/system
+  images run in rung 9 while short, and large stale dependency trees go in rung 10.
+- critical: shorter staleness ages, device recordings and archives (rung 8), and full rung 9/10
+  reclamation.
 
 Maintainer decision: "make sure all things we can delete are actually deleted
-at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, and #7189
-restores only the critical dependency case below.
+at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, #7189 restored
+critical dependencies, and #7508 generalizes reclamation across high and critical via
+pressure-scaled staleness ages.
+
+## The user's temp folders are disposable
+
+The daily age sweep and rung 6 delete the user's own top-level entries in
+`$TMPDIR` and `/tmp` (`/private/tmp` on macOS) whose whole tree, by mtime and
+ctime, is untouched for `maintenance.olderThanDays` (3), and for one day at
+critical. An entry stays when a running process has something in it open or
+uses it as its working directory (one `lsof`, or one `/proc` read on Linux,
+taken again just before the deletions start), when it holds a socket or pipe,
+is on or crosses onto another filesystem than its root, or cannot be read,
+when it holds or sits inside a folder Stim manages, and when any git checkout
+in its tree has uncommitted changes or unpushed work. For a repository, whose
+`.git` goes with the entry, unpushed work is a commit on any ref but a tag
+(HEAD, a branch, the stash) that no remote-tracking ref contains; a linked
+worktree gets the worktree sweep's check. An entry with more than 50
+checkouts is kept whole. Symlinks, other users' entries,
+`com.apple.*`, `TemporaryItems`, lock and pid files, and what other rules
+manage there (TMPDIR leftovers, Metro file maps, Jest's cache) are never
+listed. A scoped Stim home and Windows skip it.
+
+Reason: macOS removes old temp items only at a restart, so a Mac that is
+rarely restarted keeps everything tools and agents leave there. On 2026-12-17
+a Mac held about 20 GB of such entries untouched for three days, beside the
+208 KB Stim's named TMPDIR leftovers covered (#7437, #7466). The whole tree's
+newest time keeps a folder in use whole; a container such as an agent's
+scratchpad root, written by some session every minute, is never taken.
+
+Maintainer decision: "Start work on all those, as well as any bugs that
+causes disk space that should be reclaimable", 2026-12-17, quoted on
+[#7466](https://github.com/appandflow/stim/issues/7466#issuecomment-7822050504).
+
+The maintainer asked about #7437's temp folders, quoted on the same comment:
+"what is the plan to handle these? Should we just wathc the tmp folder by
+default? Assuming what is there is disposable", 2026-12-17.
+
+Chosen by the coordinator in answer, not yet approved by the maintainer: the
+rule above, its three days through `maintenance.olderThanDays` and one day at
+critical with no new setting, and the git checkout guard.
 
 ## The ladder runs by yield
 
@@ -261,15 +350,13 @@ volume again and skips the target once its volume is no longer short, since a
 larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
-At high, rung 1 skips a discovered checkout whose only output is a Cargo
-`target/`. If the volume is still critical after trimming, a linked worktree's
-marked root Cargo target and Swift package builds under `apps/*/.build` qualify
-after two idle minutes (#7335). The sweep takes the workspace locks and checks
-activity and pins across the checkout, including registered nested apps.
-The grace period still gates removal of the worktree itself.
-A registered workspace whose only output is its
-`target/` stays a candidate, so `stim gc --dry-run` lists what the acting pass
-deletes.
+At high and critical, rung 1 takes a linked worktree's marked root Cargo target
+and Swift package builds under `apps/*/.build` using the pressure-scaled build
+output staleness age: 2 hours at high, 2 minutes at critical (#7335, #7508). The
+sweep takes the workspace locks and checks activity and pins across the checkout,
+including registered nested apps. The grace period still gates removal of the
+worktree itself. A registered workspace whose only output is its `target/` stays
+a candidate, so `stim gc --dry-run` lists what the acting pass deletes.
 
 Reason: on 2026-11-19 a pass at high spent 327 s and then 132 s in rung 1's
 evidence reads of 174 checkouts and took nothing. Rung 3 then spent 622 of its
@@ -351,9 +438,26 @@ trim runs on every pass, with no 10-minute wait. On 2026-12-16 free space fell
 from 38.4 GB to 18.5 GB within 10 minutes of a trim at high while the wait held
 the next one. The wait stays at high, where a rebuild of a checkout in use
 rewrites its `incremental/` data with no net fill, so a waiver keyed on lost
-free space would trim that checkout on nearly every pass. A rise to critical
+free space would trim that checkout on nearly every pass; the next paragraph
+keys the waiver on the free space recorded before the trim instead. A rise to critical
 restarts the pass into rung 3 (The ladder runs by yield), so the trim follows
 at once.
+
+Chosen by the implementer of #7394, not the maintainer: at high the stim-daemon
+records the lowest free space of the short volumes just before each Cargo trim,
+and the next pass trims again within the 10 minutes once that free space has
+fallen 256 MB below the recorded value, the drop that already lets a volume at
+high bypass the ladder's pacing (A ladder pass that frees nothing waits). The
+value is taken before the trim, so a checkout that rebuilds the `incremental/`
+data the trim removed only brings free space back to it, and that rebuild alone
+does not waive the wait. Data absent or partial at the baseline, such as a
+target not yet rebuilt since an earlier trim or one mid-build, does count as fill
+when it is rebuilt, so with several checkouts building at different times a
+checkout in use can lose `incremental/` a few times within the 10 minutes. Each
+such trim needs 256 MB more on disk than at the previous baseline, so the repeats
+are bounded by the full size of the targets. A baseline taken after the trim re-armed on
+every rebuild (#7406 review). A predictive pass keeps the wait. The value lives
+with the stim-daemon's clocks; with none recorded, the wait holds.
 
 ## A ladder pass that frees nothing waits
 
@@ -362,7 +466,10 @@ bytes. An action that freed no bytes, such as a Gradle stop, a parked simulator
 shut down for memory, or a Cargo trim whose volume gained nothing because other
 writers filled it meanwhile, does not count, and it does not drop the git reads
 the rungs share. A cache emptied at critical counts only when its volume
-reports a gain in free space.
+reports a gain in free space. An action that failed after removing part of its
+target counts the bytes it freed: a critical cache empty that removed some
+entries records its volume's gain on the failed action, marked partial, and
+`stim gc` adds those bytes to the total it removed (#7210).
 
 After a daemon ladder pass that freed nothing, the next pass waits four times
 that pass's duration, at most 15 minutes, or at most one minute at critical. A
@@ -426,23 +533,58 @@ both the critical-pressure bypass and the falling-free-space bypass of the
 ladder's pacing wait
 ([#6011 comment](https://github.com/appandflow/stim/issues/6011#issuecomment-7031008184)).
 
+## A pass logs its measured free disk
+
+Each ladder pass, the daemon's disk pass and a command's own ladder, writes one
+info `pressure_pass` record to `daemon.ndjson` when it ends: per volume the free
+bytes of the first and the last reading the ladder took, their difference
+`freeDeltaBytes`, and `bytes`, the summed size its actions removed. It takes no
+reading of its own. An acting `stim gc` reads free disk when it starts and ends
+and prints the change beside the size it removed (`freeDisk` in `--json`).
+Totals of `bytes` shown to a person say "removed", not "freed".
+
+`bytes` stays the size of what an action deleted: APFS clones count in full,
+and build outputs agents rebuild between passes count again on every pass. The
+measured change counts every writer on the volume during the pass, so it can be
+negative and is never split across actions. Actions get no per-action
+measurement: with agents building in parallel, a delta around one action is
+mostly other writers.
+
+Reason: on 2026-12-17 the daemon recorded 383 GB of `delete-build-outputs` and
+97 GB of `trim-cargo` in one day on a 1 TB disk, and the logs could not say when
+free space rose or by how much (#7480).
+
+Chosen by the implementer of #7480, not the maintainer: one record per pass
+rather than per rung, no per-action delta, and no count of build outputs
+deleted again within hours, which needs a per-target record of past deletions
+that Stim does not keep.
+
 ## Only critical takes linked worktree dependencies
 
-Rung 10 takes `node_modules` and `ios/Pods` in linked worktrees dormant for
-`idle.dormantDays` first, then those in linked worktrees idle for the pressure
-idle threshold (`PRESSURE_IDLE_MS`, 2 minutes) but not yet dormant, largest
-private size first in each tier. When `idle.dormantDays` is 0 (the dormant
-stage is disabled), rung 10 returns early and deletes no dependencies at all.
-It requires a current dependency mark with no keep reason and rechecks
-worktree identity, idle evidence at the tier's threshold, in-use protections
-and regenerability. Both the Git worktree root and every registered workspace
-inside it must be idle by the full evidence, including when warm recorded the
-root but only a nested app is registered. Merely reading files in an editor is
-not activity. High never takes dependencies, no rung takes the main checkout's
-dependencies or removes a whole worktree, and the ordinary dormant and
-worktree removal rules stay unchanged, including `idle.sourceDormantDays` for
-the main checkout. Rung 8 still holds only device recordings and archived
-history.
+Update (#7508): Rung 10 now runs at both **high** and **critical** disk pressure using
+pressure-scaled staleness ages (heading kept for `@ref` link stability):
+
+- Linked worktree `node_modules` and `ios/Pods` (including un-warmed discovered linked worktrees):
+  `min(2 days, idle.dormantDays)` at `high`, `min(2 minutes, idle.dormantDays)` at `critical`.
+- Source (main) checkout `node_modules` and `ios/Pods` (last tier, only when linked trees do not
+  clear the level): `min(5 days, idle.sourceDormantDays)` at `high`,
+  `min(1 day, idle.sourceDormantDays)` at `critical`.
+- At `high`, rung 10 stops as soon as the volume clears the `high` free-space target; at `critical`,
+  it stops once `critical` clears. All hard guards remain unchanged (`idle.dormantDays: 0` disables
+  rung 10, `idle.sourceDormantDays: 0` disables the main checkout tier, `disk.criticalDependencyMinGb`
+  minimum private size, safe dependency mark, in-use/lock/pin/warm-copy/clone-group checks).
+
+Historical context (#7189, #7222, #7458):
+Rung 10 originally ran at critical only, taking `node_modules` and `ios/Pods` in linked worktrees
+dormant for `idle.dormantDays` first, then those idle for `PRESSURE_IDLE_MS` (2 minutes), largest
+private size first in each tier. When `idle.dormantDays` is 0 (the dormant stage is disabled), rung
+10 returns early and deletes no dependencies at all. It requires a current dependency mark with no
+keep reason and rechecks worktree identity, idle evidence at the tier's threshold, in-use
+protections and regenerability. Both the Git worktree root and every registered workspace inside it
+must be idle by the full evidence, including when warm recorded the root but only a nested app is
+registered. Merely reading files in an editor is not activity. No rung removes a whole worktree, and
+the ordinary dormant and worktree removal rules stay unchanged, including `idle.sourceDormantDays`
+for the main checkout. Rung 8 still holds only device recordings and archived history.
 
 The rung runs last to avoid reinstalling dependencies if earlier cleanup is
 enough. It checks each candidate's volume again and stops when no volume is
@@ -490,15 +632,53 @@ since. In an acting run it first runs a complete dependency inventory of those
 worktrees (a due mark whose saved trees include one on a short volume above the
 minimum, or a current mark with a keep reason on such a tree), which recomputes
 each tree's keep reason from live evidence, and rewrites only the dependency
-section of the mark whether or not it was due. A worktree with no mark is not
+section of the mark whether or not it was due. A tree counts toward that
+refresh, and toward the rung's candidates, only while its cached private size
+could still pass the freshness check before deletion (under 6 hours old, or
+under a day with a recorded clone group); an older size cannot qualify the tree
+until a walk measures it again, so it no longer forces a full inventory on every
+acting critical pass (#7262). When none of a mark's saved trees passes that size
+and short-volume check, the rung skips the worktree before it authorizes the
+mark, which reads git and can only remove trees. A worktree with no mark is not
 refreshed, since writing one would also publish output marks, and a dry run
 reads saved marks only and writes none. The checks under the deletion claim are
 unchanged. Ranking reads one shared process and agent-session scope, checks
 each workspace once, and checks the Git worktree root as well as its registered
 workspaces.
 
+Chosen by the implementer of #7222, not the maintainer: the rung's planning and
+the worktree list it reads before acting take the disk-turn boundary before each
+checkout's Git read, so a hard-floor or other higher-ranked request waits for at
+most one checkout read instead of a whole inventory. Discovery itself does not
+yield yet.
+
 Chosen by the implementer of #6962, not the maintainer: the remaining rungs
 keep their numbers, and 5 and 7 are not reused.
+
+When both linked tiers leave a volume critical, rung 10 takes the same trees
+of source (main) checkouts, registered or discovered, as its last tier: idle
+for the pressure idle threshold and above `disk.criticalDependencyMinGb` by a
+private size whose recorded clone-group stamp still matches, one checkout at a
+time, the checkout with the largest tree first, while the volume stays
+critical. It selects and deletes through the `idle.sourceDormantDays` path
+(The main checkout goes last): the full idle evidence of the checkout and of
+every workspace in it, a `stim worktree warm` that copied from it within the
+threshold or is copying from it now, the same-path link check, and the warm
+claim held exclusively during deletion. `idle.sourceDormantDays` 0 turns this
+tier off, and `idle.dormantDays` 0 turns off the whole rung.
+`maintenance.cleanAutoDiscoveredDependencies` still keeps the trees of
+auto-found checkouts (LLP 0004). Its dependency inventory reads only main
+checkout trees whose cached private size already exceeds the minimum, after
+listing the worktrees and discovered checkouts as the linked tiers do.
+
+Chosen by the coordinator of #7458, not the maintainer, after the maintainer
+asked on 2026-12-17: "Also I wonder if we should clean regenerable stuff from
+the main checkouts on critital / long idle period like 7+ days". The long idle
+part was already in force through `idle.sourceDormantDays`. This tier brings
+back the 2026-11-12 decision quoted in The main checkout goes last. #6025 and
+#6962 had removed the rungs that took main checkout dependencies because their
+evidence walk over every checkout cost much and freed little; this tier reads
+only the trees whose cached size already qualifies, and runs last.
 
 ## One task runs every gc deletion
 
@@ -593,7 +773,8 @@ so none ever runs beside another.
   that child, which stimd watches as it does one of the tick's. An abort of
   the passes thread reaches a disk pass as well as the lane's job.
 - The ladder's clocks live as long as stimd, like the dormant step's: rung 9's
-  hourly limit and each level's 10-minute Cargo trim limit. A new passes thread does not run them again early.
+  hourly limit, each level's 10-minute Cargo trim limit and the free space
+  recorded before a Cargo trim at high (`'cargo high free mb'`). A new passes thread does not run them again early.
 
 The fingerprint precompute deletes nothing and runs beside a disk pass. The
 idle stage's output deletion and the dormant stage's device and archive work
@@ -794,6 +975,14 @@ also holds the newest activity the walk read, and the walk reads at
   offline roots do not retire marks. An in-flight mark writer can republish
   this rebuildable record after retirement; its later sweep still requires
   current scope, root and device proof. Retirement adds no lock or tombstone.
+- stimd's mark refresh deletes the mark of a root that is gone: realpath
+  fails with ENOENT, a bounded stat confirms the absence and the root's volume
+  is mounted. It logs one `gc_mark_dropped` info record. A root missing
+  from a volume that is not mounted keeps its mark and logs one
+  `gc_mark_refresh_failed`. Either way the root is retried quietly every
+  10 minutes while it stays known, so one that comes back is marked again. Reason: deleted worktrees and temporary checkouts left marks
+  that the refresh retried forever, about 1,400 failure records a day on a busy
+  machine (#7480).
 - A `dirtyAt` newer than the start of the checkout's reads stays, so a
   change seen while the walk read the checkout is not lost.
 - Output rung 1 sweeps the recorded output paths, without a new candidate
@@ -1283,9 +1472,11 @@ checkout's dependencies are deleted, `stim worktree warm` in a linked worktree
 says on stderr that the source has no installed dependencies to copy, and
 `stim status` shows the same, until they are installed again.
 
-A main checkout's `node_modules` and Pods go in one case only, after those of
-every linked worktree: no activity for `idle.sourceDormantDays` (default 7, 0
-for never), at any level.
+A main checkout's `node_modules` and Pods go only after those of every linked
+worktree: after no activity for `idle.sourceDormantDays` (default 7, 0 for
+never), at any level, or, for a tree above `disk.criticalDependencyMinGb`, at
+critical after the pressure idle threshold (Only critical takes linked
+worktree dependencies).
 
 Activity is the newest of a Stim command, a source file write, a git index,
 HEAD or reflog write and the last commit, in the checkout and in every Stim
@@ -1324,8 +1515,9 @@ worktree are created from, ideally it will also be clear that when a main
 checkout is cleaned it should be rebuilt first", 2026-11-12.
 
 Maintainer decision: "I think we should consider deleting main checkout deps
-and pods on critical", 2026-11-12. Superseded by #6025 and #6962: no rung
-takes the main checkout's dependencies (Only critical takes linked worktree dependencies).
+and pods on critical", 2026-11-12. #6025 and #6962 superseded it; #7458
+brings it back as rung 10's last tier (Only critical takes linked worktree
+dependencies).
 
 Maintainer decision: "I think a main checkout could also be considered idle but
 with maybe like 7 d", 2026-11-12. Maintainer decision: "I meant deps yes",
@@ -1344,9 +1536,17 @@ requires a complete cached measurement under 6 hours old for every existing
 entry and a total at or under the nonzero cap, decided once before the scan's
 walks; otherwise the whole category is measured fresh. Uncapped
 categories and a cap of zero use the age limit alone. Cargo targets reuse sizes
-at or under their cap for 6 hours; over-cap targets are measured fresh. Growth
-makes these sizes stale low, delaying a trim safely; fresh over-cap totals avoid
-stale high sizes trimming more after removals. The folders a Cargo trim will
+at or under their cap for 6 hours while the `target/` directory's mtime is not
+newer than the measurement; over-cap targets, and a target that gained or lost
+a direct entry since (a build that recreated a profile), and a target Stim
+trimmed since are measured fresh. A Stim trim forgets the target's saved size
+because its profile trims keep `.cargo-lock` and move no `target/` mtime. Growth inside an existing profile moves no mtime
+and makes these sizes stale low, delaying a trim safely; fresh over-cap totals avoid
+stale high sizes trimming more after removals. The mtime check keeps
+"Where the disk goes" and the rung 3 order from showing a target Stim already
+emptied at its old size (#7444); the gc worktree report's build-state sizes
+already applied the same check (`unchangedSince`). The mtime
+check was chosen by the implementer of #7444, not by the maintainer. The folders a Cargo trim will
 remove still get fresh walks, since stale low there could delete more. Other
 Stim homes and private machine-cache report folders reuse sizes for 1 hour;
 either stale direction affects display only. An acting `stim gc` plans its
@@ -1389,11 +1589,18 @@ sibling clone is removed or reinstalled. Each of those changes a member's
 signature or existence, so an unchanged stamp means nothing Stim can relate
 changed. Removals and reinstalls make a cached private size read too small,
 which under-reports what deleting frees and deletes nothing wrongly. The only
-case that reads too large is the source checkout right after a warm clones
-from it; the ordinary dormant stage uses that private size for up to 6 hours.
-Rung 10 also requires private bytes for eligibility and counts the volume's
-gain after deletion. The day bounds clones made outside Stim that no member
-records.
+case that reads too large is the source checkout right after `stim worktree
+add` or a warm clones from it. The ordinary dormant stage uses that private
+size for up to 6 hours, which mattered little while a main checkout needed 7
+idle days. Rung 10's main checkout tier acts after 2 idle minutes, when such a
+clone is likely, so it uses a private size only while the recorded stamp still
+matches, whatever the measurement's age. A sibling removed since the
+measurement, including by rung 10's linked tiers in the same pass, also
+changes the stamp, so that tree waits until the daemon walks it again once the
+measurement is 6 hours old. Its size then reads too small, not too large, but
+the stamp cannot tell a removal from a clone, so the tier keeps it. Rung 10
+also requires private bytes for eligibility and counts the volume's gain after
+deletion. The day bounds clones made outside Stim that no member records.
 
 Maintainer decision: "can we avoid remesuring when we know smt didnt change
 tho?", 2026-11-25 (#6378).
@@ -1408,9 +1615,17 @@ old 6 hour expiry did.
 
 `stim worktree list` sizes a linked worktree as its `node_modules` and
 `ios/Pods` under this rule plus a walk of the rest of the worktree when that is
-over an hour old. Reason: ignored build output in the rest changes by gigabytes
-without moving git or any install signature, so no cheap signal holds it
-longer. A worktree with a project-local `.pnpm-store` is walked whole hourly,
+over an hour old, or sooner once the worktree root, its root `target/` or a
+fixed build output folder (`ARTIFACT_DIRS.build`) has an mtime newer than the
+walk. Reason: ignored build output in the rest changes by gigabytes without
+moving git or any install signature, so no cheap signal holds it longer than
+the hour, and a build that creates or empties one of those folders moves an
+mtime (#7444). Growth inside an existing profile and build output elsewhere (a
+nested app's `.build`, `android/app/.cxx`) move none of them and wait for the
+hour, which keeps the check to a few stats per worktree in the listing's
+foreground. The root's mtime also moves when a top-level entry is added,
+removed or replaced, so an active worktree is walked again more often. The
+mtime check was chosen by the implementer of #7444, not by the maintainer. A worktree with a project-local `.pnpm-store` is walked whole hourly,
 because real-size counts a file shared between two measured paths as private in
 neither, and the store shares its files with `node_modules`. So is one whose
 `node_modules`, `ios` or `ios/Pods` is anything but an absent path or a plain
@@ -1431,6 +1646,26 @@ private bytes of the rest are still measured, and a lower bound tells more
 than an unknown size. The JSON field names (`partial` on a worktree and a kept
 group, `realPartial`, `removePartial` and `keptPartial` on a summary) were
 chosen by the implementer of #6415, after `freedPartial`.
+
+The listing totals a saved size past those rules as it totals a fresh one. The
+row prints the size's age, and the summary line counts such sizes and gives the
+oldest one's age, with a pointer to `--refresh`. `--refresh` walks them in the
+foreground before printing, through the detached job's code, walk claim and
+two-minute budget. A size it cannot finish, because the budget ran out or
+another process holds the claim, keeps its age as without the flag. Reason: a
+total that mixes old sizes reads as current; naming the old ones keeps the
+total and the cost of the listing unchanged, and the flag lets a caller who
+needs current numbers wait for them ([#7464](https://github.com/appandflow/stim/issues/7464)).
+
+Maintainer decision: "Ya maybe can just mention the age of old ones", 2026-12-17 (#7464).
+
+Maintainer decision: "maybe a flag to refresh sizes?", 2026-12-17 (#7464).
+
+A size counts as old when its worktree has a part these rules would walk again,
+not when its oldest part is over an hour old: a `node_modules` size can stay
+valid for a day, so that age alone would count rows `--refresh` cannot change.
+That reading and the JSON field names (`stale` on a worktree, `stale` and
+`oldestStaleMeasuredAt` on a summary) were chosen by the implementer of #7464.
 
 ## No step samples a tree for hard links
 
@@ -1457,7 +1692,7 @@ the 2026-11-18 decision.
 
 ## Links
 
-- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6063, #6067, #6685, #6962. Pull requests: #5514, #5540.
+- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6063, #6067, #6685, #6962, #7480. Pull requests: #5514, #5540.
 - Code: `packages/stim-cli/src/policy/checkout-order.ts`,
   `packages/stim-cli/src/workspace/source-dependencies.ts`,
   `packages/stim-cli/src/stimd/passes/artifacts.ts`,

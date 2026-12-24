@@ -68,7 +68,9 @@ function bun(version: string, prepare = 'exit 0', pair = false): void {
     `  [ -f "${root}/svgs-$f" ] || { echo "Could not resolve ./App" >&2; exit 1; }`,
     ...(pair
       ? [
-          `  k=2; mkdir "${root}/first" 2>/dev/null && k=1; : > "${root}/started-$k"`,
+          // Not a mkdir lock: uutils mkdir 0.10.0 (Ubuntu 26.04) exits 0 when another process creates the directory
+          // between its stat and mkdir(2), so both bundles can take it (uutils/coreutils#16344). noclobber opens O_EXCL.
+          `  k=2; (set -C; : > "${root}/first") 2>/dev/null && k=1; : > "${root}/started-$k"`,
           `  until [ -f "${root}/started-1" ] && [ -f "${root}/started-2" ]; do sleep 0.05; done`,
         ]
       : []),

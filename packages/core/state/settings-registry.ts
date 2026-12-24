@@ -241,6 +241,28 @@ export function machineNameError(name: string): string | null {
   return null;
 }
 
+export const DISK_MIN_FREE_SHARE = 0.15;
+export const DISK_MIN_FREE_MIN_GB = 40;
+export const DISK_MIN_FREE_MAX_GB = 200;
+export const DISK_CRITICAL_FREE_SHARE = 0.05;
+export const DISK_CRITICAL_FREE_MIN_GB = 15;
+export const DISK_CRITICAL_FREE_MAX_GB = 60;
+
+/** Default high disk-pressure target in GB for a volume of `totalGb` GB (15%, clamped to 40..200 GB). */
+export function scaledDiskMinFreeGb(totalGb?: number): number {
+  if (totalGb === undefined || !Number.isFinite(totalGb) || totalGb <= 0) return DISK_MIN_FREE_MIN_GB;
+  return Math.min(DISK_MIN_FREE_MAX_GB, Math.max(DISK_MIN_FREE_MIN_GB, Math.round(totalGb * DISK_MIN_FREE_SHARE)));
+}
+
+/** Default critical disk-pressure threshold in GB for a volume of `totalGb` GB (5%, clamped to 15..60 GB). */
+export function scaledDiskCriticalFreeGb(totalGb?: number): number {
+  if (totalGb === undefined || !Number.isFinite(totalGb) || totalGb <= 0) return DISK_CRITICAL_FREE_MIN_GB;
+  return Math.min(
+    DISK_CRITICAL_FREE_MAX_GB,
+    Math.max(DISK_CRITICAL_FREE_MIN_GB, Math.round(totalGb * DISK_CRITICAL_FREE_SHARE)),
+  );
+}
+
 const STRING = { kind: 'string' } as const;
 const PATH = { kind: 'path' } as const;
 const ABSOLUTE_PATH = { kind: 'path', absolute: true } as const;
@@ -395,6 +417,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
     },
     scopes: PROJECT,
     description: "Address a phone uses to reach this workspace's Metro",
+  },
+  {
+    key: 'android.runtime',
+    type: { kind: 'choice', choices: ['emulator', 'apksim'] },
+    scopes: PROJECT,
+    default: 'emulator',
+    description: 'Android runtime for local launches (apksim is experimental on Apple Silicon Macs)',
   },
   { key: 'android.systemImage', type: STRING, scopes: EVERY, description: 'SDK system image for owned AVDs' },
   {
@@ -553,7 +582,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: 7,
     description:
-      "Days without activity before a source (main) checkout's node_modules and Pods are deleted, at any pressure level. No activity means no Stim command, source file write, git write or commit in the checkout or in any workspace in it, and no process or agent session working in it; a stim worktree warm copying from it counts as activity when the warmed app has a Stim workspace in the source. Linked worktrees follow idle.dormantDays and go first. Fractions of a day are allowed; 0 never",
+      "Days without activity before a source (main) checkout's node_modules and Pods are deleted, at any pressure level. No activity means no Stim command, source file write, git write or commit in the checkout or in any workspace in it, and no process or agent session working in it; a stim worktree warm copying from it counts as activity when the warmed app has a Stim workspace in the source. Linked worktrees follow idle.dormantDays and go first. At critical disk pressure the ladder can take large ones after 2 idle minutes. Fractions of a day are allowed; 0 never, at critical too",
   },
   {
     key: 'macos.product',
@@ -961,10 +990,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'disk.minFreeGb',
     type: GIGABYTES,
     scopes: MACHINE,
-    default: 40,
     env: 'STIM_DISK_MIN_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; 0 turns the high disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; unset scales to 15% of each volume, clamped to 40 to 200 GB; 0 turns the high disk level off',
   },
   {
     key: 'disk.hardFloorGb',
@@ -979,10 +1007,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'disk.criticalFreeGb',
     type: GIGABYTES,
     scopes: MACHINE,
-    default: 20,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical. If earlier cleanup leaves it short, the ladder can delete large dependency trees in idle linked worktrees, never the main checkout. 0 turns the critical disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 5% of each volume, clamped to 15 to 60 GB; 0 turns the critical disk level off',
   },
   {
     key: 'disk.criticalDependencyMinGb',
@@ -991,7 +1018,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 1,
     env: 'STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB',
     description:
-      'Private size, in GiB, that an idle linked worktree node_modules or Pods tree must exceed for deletion by the critical disk-pressure ladder',
+      'Private size, in GiB, that an idle node_modules or Pods tree, in a linked worktree or a main checkout, must exceed for deletion by the disk-pressure ladder',
   },
   {
     key: 'maintenance.logMaxMb',
@@ -1049,7 +1076,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 3,
     env: 'STIM_MAINTENANCE_OLDER_THAN_DAYS',
     description:
-      'Days unused before the age sweep removes it: workspace build outputs, shared cache entries, parked simulators and emulators, and, with maintenance.removeIdleWorktrees, clean pushed linked worktrees; 0 turns those age removals off',
+      'Days unused before the age sweep removes it: workspace build outputs, shared cache entries, parked simulators and emulators, your own TMPDIR and /tmp entries no process uses (at most 1 at critical disk pressure), and, with maintenance.removeIdleWorktrees, clean pushed linked worktrees; under high disk pressure, the user data of owned emulators not booted for that long; 0 turns those age removals off',
   },
   {
     key: 'maintenance.protectRecentHours',
@@ -1104,7 +1131,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
     gate: true,
     description:
-      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.managedFolders reaches (a direct child of one of those folders, or a linked worktree inside one whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
+      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of main checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran, those maintenance.managedFolders reaches as a direct child of one of those folders, or linked worktrees, whose dependencies are cleaned either way. Off, the auto-found main checkouts keep them while the checkout stays; their build outputs and finished worktrees are cleaned either way',
   },
   {
     key: 'maintenance.managedFolders',
@@ -1255,7 +1282,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: false,
     env: 'STIM_DEBUG',
     description:
-      'Debug-level logging. While on, the CLI records its commands, child processes and requests to other machines, and stim-server records every request with its timings, under STIM_HOME/logs/debug/ with rotation. Nothing is sent anywhere, and records never carry arguments, tokens or tickets',
+      'Debug-level logging. While on, the CLI records its commands, child processes and requests to other machines, and stim-server records every request with its timings, under STIM_HOME/logs/debug/ with rotation; child processes go to a short-term file of their own. Nothing is sent anywhere, and records never carry arguments, tokens or tickets',
   },
   {
     key: 'hosting.agentDriver',
@@ -1452,7 +1479,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     gate: true,
     description:
-      'Directory where stim-server keeps the checkouts, dependencies and build state of the machines that build here; default $STIM_HOME/build-worker',
+      'Directory where stim-server keeps the checkouts, dependencies and build state of the machines that build here; default build-worker in the Stim home. Setting storage.dir points it there',
   },
   {
     key: 'server.workerAreaMaxAgeDays',
@@ -1461,6 +1488,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 7,
     description:
       "Days since its last build or cached artifact fetch after which stim-server removes a repository area under server.workerRoot, keeping each client's most recently used one; 0 turns this age removal off. Areas are still removed, least recently used first, while the volume nears its free disk floor",
+  },
+  {
+    key: 'storage.dir',
+    type: ABSOLUTE_PATH,
+    scopes: MACHINE,
+    gate: true,
+    description:
+      'Existing directory, usually on another disk, where Stim keeps the build cache, Metro cache, compilation caches and the build output of each workspace in a stim-storage folder; unset keeps them in the Stim home. Setting it also sets server.workerRoot to build-worker in that folder, unless that names another directory. caches.buildCache and caches.metroCache take precedence for their folder',
   },
   {
     key: 'caches.buildCache',

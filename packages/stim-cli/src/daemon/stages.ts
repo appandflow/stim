@@ -38,7 +38,7 @@ import {
   survivingServer,
   unseenEmulatorError,
 } from '../stimd/passes/idle-stop.ts';
-import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
+import { usableMetroStore } from '../stimd/metro/metro-store.ts';
 import { linkedFirst, type CheckoutRole } from '../policy/checkout-order.ts';
 import { dormantAction, dormantThresholdMs, longestIdleFirst } from '../policy/pressure.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
@@ -138,12 +138,17 @@ function sameRoot(path: string, root: string | undefined): boolean {
  * placement (whose own automatic stop covers it), an owned simulator while `simctl list` failed, or an owned emulator
  * `adb devices` cannot rule out.
  */
-async function runsSomething(path: string, project: ProjectRecord, reading: DeviceReading): Promise<boolean> {
+async function runsSomething(
+  path: string,
+  project: ProjectRecord,
+  reading: DeviceReading,
+  hostedKeeps = true,
+): Promise<boolean> {
   if (reading.devices.some((device) => device.project === path)) return true;
   const slots = projectDeviceSlots(project);
   if (reading.simsFailed && slots.some(({ platforms }) => platforms.ios?.owned)) return true;
   const hosted = hostedFacts(path);
-  if (hosted.placements.length || hosted.unreadable.length) return true;
+  if ((hostedKeeps && hosted.placements.length) || hosted.unreadable.length) return true;
   const state = readWorkspaceState(path);
   const supervisor = resolveSupervisorTarget({
     state: state?.supervisor,
@@ -178,6 +183,7 @@ async function idleVerdict(
     reads = discoveredReads(operation?.signal),
     full = false,
     checkout = path,
+    hostedKeeps = true,
   }: {
     locked?: boolean;
     operation?: StimContext;
@@ -185,13 +191,23 @@ async function idleVerdict(
     full?: boolean;
     /** The checkout whose source and git writes, processes and agent sessions count; default `path`. */
     checkout?: string;
+    /** Whether a device or app this workspace runs on another machine keeps it. */
+    hostedKeeps?: boolean;
   },
 ): Promise<{ idleMs: number; lastAt: number } | { kept: string; lastAt: number | null; active?: true }> {
   const now = Date.now();
   const pressured = setting === PRESSURE_THRESHOLD;
-  const stim = await idleStopEvidence(path, [], { now, idleMs: thresholdMs, locked, pressured, operation });
+  const stim = await idleStopEvidence(path, [], {
+    now,
+    idleMs: thresholdMs,
+    locked,
+    pressured,
+    hostedKeeps,
+    operation,
+  });
+  const registered = Boolean(getProject(path) || existsSync(workspaceMetadataFile(path)));
   const evidence =
-    !full && (getProject(path) || existsSync(workspaceMetadataFile(path)))
+    !full && registered && (!pressured || stim.activity.length > 0 || stim.keep.length > 0)
       ? stim
       : mergeEvidence(stim, await discoveredEvidence(checkout, { now, idleMs: thresholdMs, reads, operation }));
   const decision = decideIdleStop(evidence, { idleMs: thresholdMs, now, setting, pressured });
@@ -393,7 +409,10 @@ async function readIdleWorkspaces(
   }
   const idle = longestIdleFirst(readings);
   const candidates: StageCandidate[] = [];
-  for (const entry of idle) candidates.push(Object.assign(entry, await checkoutOwnerOf(entry.path, reading.operation)));
+  for (const entry of idle) {
+    await between?.();
+    candidates.push(Object.assign(entry, await checkoutOwnerOf(entry.path, reading.operation)));
+  }
   return linkedFirst(candidates);
 }
 
@@ -410,7 +429,8 @@ function recordedOnly(config: Config): [string, ProjectRecord][] {
 
 /** Whether the checkout holds an output rung 1 deletes, a Cargo `target/` only in a registered workspace. */
 async function hasOutputs(path: string, config: Config): Promise<boolean> {
-  if (workspaceOutputPaths(workspaceDir(path)).length > 0 || existsSync(metroStoreRoot(path))) return true;
+  const store = usableMetroStore(path);
+  if (workspaceOutputPaths(workspaceDir(path)).length > 0 || (store && existsSync(store))) return true;
   const { dirs, cargo } = await existingBuildDirKindsAsync(path);
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, path)) return dirs.length > 0;
@@ -600,7 +620,11 @@ export async function clearStoppedOutputs(
   });
   if (backedOff.length && backedOff.every(Boolean)) return { outcome: 'kept', bytes: 0, detail: backedOff.join('; ') };
   const recentMs =
-    reading?.level === undefined ? undefined : reading.level === 'critical' ? PRESSURE_IDLE_MS : HIGH_RECENT_WRITE_MS;
+    reading?.level === undefined
+      ? undefined
+      : reading.level === 'critical'
+        ? PRESSURE_IDLE_MS
+        : Math.max(HIGH_RECENT_WRITE_MS, candidate.criticalBuild ? thresholdMs : 0);
   const safetyFailure = (error: unknown): StageResult => {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     operation?.signal.throwIfAborted();
@@ -631,14 +655,17 @@ export async function clearStoppedOutputs(
           return { outcome: 'kept', bytes: 0, detail: 'marked checkout moved or changed volume' };
       }
       const reads = discoveredReads(operation?.signal, candidate.criticalBuild ? operation : undefined);
+      // @ref LLP 0002#never-deleted -- a session on another machine does not use a linked worktree's Cargo or Swift output
+      const hostedKeeps = !candidate.criticalBuild;
       for (const key of keys) {
-        if (reading && (await runsSomething(key, getProject(key) ?? config.projects[key] ?? {}, reading)))
+        if (reading && (await runsSomething(key, getProject(key) ?? config.projects[key] ?? {}, reading, hostedKeeps)))
           return { outcome: 'kept', bytes: 0, detail: 'something of it runs' };
         if (
           (await idleFor(key, thresholdMs, PRESSURE_THRESHOLD, {
             locked: true,
             full: Boolean(candidate.criticalBuild),
             checkout: path,
+            hostedKeeps,
             reads,
             operation,
           })) === null
@@ -718,6 +745,7 @@ export async function clearStoppedOutputs(
       targets: outputs.targets,
       kept: outputs.kept,
       removed,
+      ...(candidate.criticalBuild && reading?.level === 'high' ? { cargoIdleMs: thresholdMs } : {}),
     });
     if (!removed.length && !freed.partial && outputs.kept.length)
       return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') };
@@ -934,7 +962,9 @@ export async function enterDormantStage(
         deletedDevices: deleted,
         archived,
       };
-      await updateWorkspaceStateAsync(path, (state) => ({ ...state, [DORMANT_STAGE_KEY]: record }));
+      await updateWorkspaceStateAsync(path, (state) => ({ ...state, [DORMANT_STAGE_KEY]: record }), undefined, {
+        preserveMtime: true,
+      });
       const restore = dormantRestore(path, deleted);
       const detail = `no activity for ${Math.floor(idleMs / MINUTE_MS)} minutes (${action.reason}): ${deleted.length ? `deleted ${deleted.join(', ')}` : 'no owned device to delete'}${unmeasured.length ? ` (freed size not counted for ${unmeasured.join(', ')}: its data directory could not be measured)` : ''}${failures ? `; ${failures} could not be deleted and stay recorded` : ''}; ${archived ? 'archived its logs' : 'kept its logs (archiving is off, refused or had nothing to move)'}; node_modules and Pods that are copy-on-write clones stay. ${deleted.length ? 'The next stim ios or stim android creates a device.' : `${restore} resumes it.`}`;
       writeWorkspaceEvent(path, failures ? 'warn' : 'info', 'workspace_dormant', detail, {

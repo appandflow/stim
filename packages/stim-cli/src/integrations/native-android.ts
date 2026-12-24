@@ -10,7 +10,7 @@ import { explainBuildMiss, skippedMissReason } from '../cache/miss-reason.ts';
 import { androidProcessRuntime } from '../commands/android/launch.ts';
 import { buildGradle, androidSdkRefusal, type GradlePreflightFailure, type LocateApkResult } from '../engine/gradle.ts';
 import { resolveCcache } from '../engine/ccache.ts';
-import { workspaceDir } from '../workspace/paths.ts';
+import { workspaceGradleBuild } from '../workspace/paths.ts';
 import { androidToolchainAsync } from '../engine/toolchain.ts';
 import { settingValueAt } from '../workspace/settings.ts';
 import { gradleOffloadInputs, nativeGradleTransfer, type GradleTransfer } from './native-gradle-inputs.ts';
@@ -165,7 +165,7 @@ export function nativeAndroidProject(root: string): AndroidProject {
         return scoped;
       };
       let transfer: GradleTransfer | null = null;
-      const modelFile = join(workspaceDir(root), 'gradle-build', `native-apk-${encodeURIComponent(variant)}.json`);
+      const modelFile = join(workspaceGradleBuild(root), `native-apk-${encodeURIComponent(variant)}.json`);
       return {
         providerCache: (provider) => {
           if (!provider.files) return undefined;

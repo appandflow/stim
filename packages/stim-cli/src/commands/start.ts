@@ -17,6 +17,7 @@ import { resolveSupervisorTarget, type SupervisorStateRecord } from '../stimd/me
 import type { MetroResolution } from '../metro.ts';
 import { IDLE_STOP_KEY, queryLogs, trace } from '@stim-cli/core/state';
 import { levelRank } from '../ndjson.ts';
+import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import {
   workspaceStateRemedy,
   ensureWorkspaceStorage,
@@ -696,6 +697,7 @@ export async function startDevServer(
         if (budget.refusal) return fail(budget.refusal);
       };
       if (resetCache) {
+        metroStoreRoot(root);
         await gateBudget();
         const pin = metroPortSetting(settings, ambientEnv());
         if (pin.port !== null || pin.error) {

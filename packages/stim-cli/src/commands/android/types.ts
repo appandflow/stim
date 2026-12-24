@@ -1,4 +1,4 @@
-import type { BuildMissReason } from '@stim-cli/core/state';
+import type { BuildLedgerCompilerCache, BuildLedgerGradleTasks, BuildMissReason } from '@stim-cli/core/state';
 import type { LaunchErrorRecord } from '../../command-output.ts';
 import type { LeaseFacts } from '../../engine/device-lease-run.ts';
 import type { AndroidFacts } from '../../engine/build-facts.ts';
@@ -84,6 +84,8 @@ export interface AndroidRecord {
   offloadFallback?: string | null;
   /** Why `offloadedTo` took the build. */
   offloadReason?: string | null;
+  compilerCache?: BuildLedgerCompilerCache;
+  gradleTasks?: BuildLedgerGradleTasks;
 }
 
 export interface RunAndroidResult {

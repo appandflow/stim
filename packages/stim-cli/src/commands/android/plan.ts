@@ -1,3 +1,5 @@
+import { resolveBuildPlacement } from '../../build-placement.ts';
+import { apkSimPreflight, apkSimRemedy } from '../../apksim/runtime.ts';
 import { productFlavorRefusal, readProductFlavors } from '../../integrations/react-native-build.ts';
 import { lookupRecordedBuild, type RecordedBuildRequest } from '../../engine/recorded-build.ts';
 import type { CacheProviderConfig } from '@stim-cli/cache';
@@ -41,6 +43,7 @@ import {
   parseAndroidRemote,
   resolveCacheProviderConfig,
   SETTING_SHAPE_REMEDY,
+  settingValueAt,
   settingFile,
   settingOriginScope,
   settingShapeErrors,
@@ -130,6 +133,7 @@ export interface AndroidBuildPlan {
 }
 
 export interface AndroidRunPlan extends AndroidBuildPlan {
+  readonly apksim?: boolean;
   readonly target: AndroidTargetPlan;
   /** An explicit `--wait` in milliseconds, 0 for `--no-wait`; absent, the queue's liveness ceiling applies. */
   readonly deviceSlotWaitMs: number | undefined;
@@ -316,6 +320,27 @@ export async function resolveAndroidBuildPlan(
   };
 }
 
+export function androidRunBuildPlacement(
+  settings: SettingsObject,
+  flag: string | undefined,
+  env: NodeJS.ProcessEnv,
+): ReturnType<typeof resolveBuildPlacement> {
+  const placement = resolveBuildPlacement(flag);
+  if (settingValueAt(settings, 'android.runtime') !== 'apksim') return placement;
+  const { selected } = placement;
+  if (selected === 'auto' || selected === 'local') return { ...placement, selected: 'local' };
+  const source =
+    flag !== undefined ? '--remote-build' : env.STIM_REMOTE_BUILD?.trim() ? 'STIM_REMOTE_BUILD' : 'remote.build';
+  return {
+    selected,
+    failure: {
+      code: 'STIM_BAD_ARG',
+      message: `APKSim builds locally, but ${source} selects ${selected}.`,
+      remedy: 'Run with --remote-build local or set android.runtime to emulator.',
+    },
+  };
+}
+
 export async function resolveAndroidRunPlan(
   {
     settings,
@@ -439,15 +464,53 @@ export async function resolveAndroidRunPlan(
   }
   const waitSeconds = waitParsed.seconds;
 
-  const remoteTarget =
+  let remoteTarget =
     commandRemoteBackend !== null
       ? parseAndroidRemote(commandRemoteBackend)
       : physical
         ? null
         : remoteAndroidSetting(settings);
+  const apksim = settingValueAt(settings, 'android.runtime') === 'apksim';
+  if (
+    expectedDevice?.startsWith('apksim:') &&
+    (!apksim || expectedDevice !== 'apksim:' + getProject(root)?.apksim?.name)
+  )
+    return fail(
+      'STIM_DEVICE_LOST',
+      'The recorded APKSim device or Android runtime changed.',
+      'Run `stim android` again.',
+    );
+  if (apksim) {
+    if (remoteTarget?.kind === 'machine' && remoteTarget.placement === 'auto') remoteTarget = null;
+    if (remoteTarget) {
+      const source = commandRemoteBackend !== null ? '--remote' : 'android.remote';
+      const selected =
+        remoteTarget.kind === 'backend' ? remoteTarget.backend : (remoteTarget.placement ?? remoteTarget.machine);
+      return fail(
+        'STIM_BAD_ARG',
+        `APKSim runs locally, but ${source} selects ${selected}.`,
+        'Run with --remote local or set android.runtime to emulator.',
+      );
+    }
+    if (
+      physical ||
+      (expectedDevice && !expectedDevice.startsWith('apksim:')) ||
+      systemImageFlag ||
+      deviceProfileFlag ||
+      slot !== 'default' ||
+      easProfile
+    )
+      return fail(
+        'STIM_BAD_ARG',
+        'Experimental APKSim only supports a local build and the default local slot without device or AVD selectors.',
+        apkSimRemedy,
+      );
+    const reason = apkSimPreflight();
+    if (reason) return fail('STIM_BAD_ARG', reason, apkSimRemedy);
+  }
   const machine = remoteTarget?.kind === 'machine' ? remoteTarget.machine : null;
   const remoteBackend = !physical && remoteTarget?.kind === 'backend' ? remoteTarget.backend : null;
-  if (!machine && !expectedDevice) {
+  if (!apksim && !machine && !expectedDevice) {
     const refusal = await androidDeviceSelectorRefusal(
       {
         settingsContext,
@@ -487,6 +550,7 @@ export async function resolveAndroidRunPlan(
     ok: true,
     plan: {
       ...plannedBuild.plan,
+      ...(apksim ? { apksim } : {}),
       target,
       deviceSlotWaitMs: noWait ? 0 : waitFlag === undefined && !physical ? undefined : waitSeconds * 1000,
       isExpo,

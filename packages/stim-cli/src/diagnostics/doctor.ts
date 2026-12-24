@@ -29,6 +29,7 @@ import {
   type StatsPlacement,
   type SettingsObject,
   type WorkspaceState,
+  ifStorage,
 } from '@stim-cli/core/state';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import { tailscaleStatus } from '../tailscale-status.ts';
@@ -238,7 +239,8 @@ export function podsManifestState(podfileLock: string, podManifest: string): 'mi
 
 function hasIosWarmOutput(root: string, iosRoot: string): boolean {
   if (existsSync(join(iosRoot, 'build'))) return true;
-  const derivedData = workspaceDerivedData(root);
+  const derivedData = ifStorage(() => workspaceDerivedData(root));
+  if (derivedData === null) return false;
   if (existsSync(join(derivedData, 'Build', 'Products'))) return true;
   try {
     return readdirSync(derivedData).some(

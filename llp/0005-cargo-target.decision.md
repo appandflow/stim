@@ -33,9 +33,10 @@ open and each profile whose lock a build holds (below).
 
 Ladder rung 1, for a checkout with nothing running, leaves a `target/` to the
 trim of rung 3, except in a registered Stim workspace, where it deletes a
-recognised one whole through the Cargo delete. If the volume remains critical,
-rung 1 can also take a marked root target of any of the three kinds in an
-idle linked worktree through that same remover (#7335, LLP 0001).
+recognised one whole through the Cargo delete, and in an idle linked worktree
+under disk pressure, where rung 1 takes a marked root target of any of the three
+kinds after 2 hours at high or 2 minutes at critical through that same remover
+(#7335, #7508, LLP 0001).
 
 Maintainer decision: "Yes leys have same rules for cargo as exact", 2026-11-19
 (#5958). Reason for the third kind: a Cargo `target/` can lack the root tag.
@@ -252,10 +253,14 @@ targets at normal. Chosen by the lane of #6025, not by the maintainer: idle
 means the process and lock evidence above, the same evidence that keeps a path
 or profile under pressure.
 
-Each size scan measures every registered target and at most 6 discovered ones,
-the least recently measured first, so every target is reached within a few
-scans. Reason: a size walk of a large `target/` can take its full 120-second
-limit, and the walks run one at a time.
+At normal pressure, each size scan measures every registered target and at most
+6 discovered ones, the least recently measured first, so every target is reached
+within a few scans. Under high or critical disk pressure, that 6-per-scan cap is
+lifted so every discovered target is measured in one scan (#7508).
+
+Maintainer decision: "But generally everything stim tracks should be subject to
+deletion", 2026-12-18, quoted on
+[#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
 
 At normal, the cap is planned at the hourly size scan, and hourly on its own
 while host load defers that scan; the size scan itself runs after at most 3 hours of
@@ -279,7 +284,9 @@ load). The pressure ladder, the daemon's and the one a build command runs before
 builds, plans it from folder structure, lock files
 and Exact's ledger at the end of rung 3, after the shared caches, and runs it
 largest target first by its last recorded size (LLP 0001, The ladder runs by
-yield); the daemon runs it at most every 10 minutes at high, a command
+yield); the daemon runs it at most every 10 minutes at high, or sooner once
+the volume's free space falls 256 MB below where it was before the last trim
+(LLP 0001, Pressure acts without waiting for measurement or load), a command
 once, and a command leaves its own workspace's `target/` alone. An acting `stim gc` runs it
 before it measures anything. It reports the bytes the trim removed. Cap 0,
 `maintenance.keep` and the lock, `lsof` and `ps` checks apply unchanged. Two
@@ -514,7 +521,13 @@ the lane of #6025, not by the maintainer.
 
 `stim test` and the Exact plugin can use `sccache` on the host that executes
 the run (#7270). Stim skips the optimization when a Cargo wrapper is already
-configured or when it cannot start the sccache server. It preserves explicit
+configured, when incremental compilation is explicitly enabled without
+`SCCACHE_ALLOW_INCREMENTAL`, or when it cannot start the sccache server. When
+Stim enables `sccache` and incremental compilation is neither explicitly
+configured (`CARGO_INCREMENTAL`, `CARGO_BUILD_INCREMENTAL`, or
+`[build] incremental`) nor allowed via `SCCACHE_ALLOW_INCREMENTAL`, Stim sets
+`CARGO_INCREMENTAL=0` so Cargo's default dev/test incremental builds do not
+bypass `sccache` (#7512). It preserves explicit
 sccache storage and server settings. For default local storage it uses the
 Stim home cache (LLP 0028) and a separate endpoint so a server using ordinary
 sccache defaults does not take precedence over the Stim cache. Before

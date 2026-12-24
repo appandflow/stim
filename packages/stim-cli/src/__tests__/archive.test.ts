@@ -13,7 +13,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readArchives, archiveDir, pullRequestCacheFile, type ArchivedWorkspace } from '@stim-cli/core/state';
+import {
+  createAgentActionReader,
+  readArchives,
+  archiveDir,
+  pullRequestCacheFile,
+  type ArchivedWorkspace,
+} from '@stim-cli/core/state';
 import { runGcItem } from '../stimd/gc-item.ts';
 import { archiveWorkspace, enforceArchiveRetention, sweepArchiveStaging } from '../archive.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
@@ -288,6 +294,25 @@ test.each([
   for (const [session, from] of Object.entries(archived_))
     expect(readFileSync(join(sessions, session, 'events.ndjson'), 'utf8')).toBe(from);
   expect(existsSync(dir)).toBe(false);
+});
+
+test('workspace removal retains both layouts even when the journal id collides with a session name', async () => {
+  const dir = live();
+  for (const [layout, version] of [
+    ['sessions', '0.21.30'],
+    ['session-journals', '0.22.5'],
+  ] as const) {
+    const path = join(dir, 'agent-device.noindex', layout, 'same');
+    mkdirSync(path, { recursive: true });
+    writeFileSync(
+      join(path, 'events.ndjson'),
+      readFileSync(join(import.meta.dirname, 'fixtures', `agent-device-${version}`, 'android.ndjson')),
+    );
+  }
+  await reclaimProject(root, { archive: { removedBy: 'worktree-remove' } });
+  const sessions = join(archiveDir(readArchives()[0]?.id ?? ''), 'agent-device', 'sessions');
+  const records = createAgentActionReader({ sessionsDirs: [sessions] })();
+  expect(records.map((r) => r.command)).toEqual(['open', 'close', 'open', 'press', 'type']);
 });
 
 function cachePullRequest(worktree: string, state: 'merged' | 'open') {

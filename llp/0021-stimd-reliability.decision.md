@@ -525,6 +525,83 @@ empty tick, wall time across sleep, holding for disk pressure and not memory,
 the 5-minute cadence after a ladder pass that freed nothing, and the same hold
 in report mode.
 
+## The logs name who switched the engine or changed a setting
+
+An engine switch, a setting change and a full disk each leave a record that says
+what happened and who asked, so an incident can be read from the logs instead of
+reconstructed from code. Reason: on 2026-12-17 the engine moved to an older
+version and back within 15 s, a machine setting held a value nobody remembered
+setting, and a full disk left only a debug line (#7480).
+
+- **Engine requests** are logged by the process that asks (`promote` when it is
+  not a step another process handed it), as `engine_switch_requested` in that
+  home's `daemon.ndjson`, with `setBy`, the requested source, the requesting copy's path and version,
+  and Stim Desktop's bundle when it ran the request. The record is written on
+  the requesting side because the pointer is written by the target build, which
+  can be older than this logging and would drop new fields. stimd adds
+  `engine_switched` when it sees the pointer move, with the pointer's `setBy`.
+  Both are warn records when the engine moves to an older version.
+- **Setting changes** are recorded where a config layer is written
+  (`applyConfigSetting` for `config.json`, the committed `.stim.json` writer), so
+  every surface is covered: `stim settings`, Stim Desktop, another machine or a
+  phone through stim-server, and Stim's own writes. One record per effective
+  change goes to `$STIM_HOME/logs/settings.ndjson`, which grows only when a
+  setting changes. A sensitive setting, or a key the registry does not define,
+  records `[redacted]` for its values. An object setting, such as `services` or
+  `cache.options`, records only the member paths added, removed or changed,
+  never a member's value, because its members are free-form and can hold
+  credentials under any name. Other settings record old and new values only
+  when the registry types them as a boolean, number, choice, path or plugin
+  reference, or the key holds a host, a placement, a build or device name, a
+  branch or a list of paths or hosts; a URL, a command line or an argument list
+  records `[changed]`. The rule is a list of keys that may show values, not a
+  pattern for secrets, so a new setting shows no value until it is listed. A
+  file edited by hand is not seen.
+- **A full disk** (ENOSPC or EDQUOT) seen by stimd's logger, a command's
+  top-level error or a failed native build's transcript is logged once per
+  volume every 10 minutes as `disk_full`. The limit holds across the home's
+  processes by reading the tail of `daemon.ndjson`, so it needs no state file
+  that the full disk could refuse; a record that cannot be written does not
+  count.
+
+Chosen by the implementing agent, not the maintainer: the event names, the
+settings log file and its fields, the source labels, the 10 minute limit, and
+logging engine requests on the requesting side.
+
+## Logs keep two tiers
+
+stimd's log and the CLI debug log each have a long-term file and a short-term
+file beside it. `core/state/log-tiers.ts` routes every record by its event. An
+event not in its table goes to the long-term file, so a new event is long-term
+unless it is added there. The long-term files hold what happened and why, sized
+to keep weeks: `daemon/daemon.ndjson` keeps starts, exits, warnings, errors,
+each ladder rung's `daemon_step` and every `pressure_action` that acted; `logs/debug/cli.ndjson` keeps runs and requests to other machines. The
+short-term files, `daemon-recent.ndjson` and `cli-recent.ndjson`, hold
+per-event debugging and keep hours to days: ticks, step timings, engine
+pin and drain records, build-output deletions that freed nothing (not a
+partial one, whose size walk timed out), report-mode
+previews that measured nothing, and child processes. Other actions that report
+0 bytes, such as stopping Gradle, Kotlin or watchman daemons or a dormant stage
+that archived logs, did act, so they stay long-term. Each file rotates at 8 MiB and keeps one older generation.
+
+Records with no debugging value are not written at all. A child that ended
+in under a second with success writes nothing; a failed or slow one writes
+its `exec` record. An async child still running after 1 s writes `exec.start`
+then, and a synchronous child whose budget is 60 s or more, or unbounded,
+writes it before it runs (no timer fires during a synchronous call), so a child
+that outlives its caller's deadline is still named (#3087). A short-term `pressure_action` is not
+written again for the same target until its message changes apart from its
+numbers, or until the target frees something.
+
+Reason: on a busy machine the CLI debug log kept 25 minutes and the daemon log
+2.7 days, because routine records filled both (#7480).
+
+Maintainer decision: "maybe can have different log files so we can keep spammy ones for short term event debugging but dont lose longer term ones", 2026-12-17.
+Maintainer decision: "unless the spammy ones are just completly useless amybe jsut remove", 2026-12-17.
+[Decision on #7480](https://github.com/appandflow/stim/issues/7480#issuecomment-7825707995).
+The table's contents, the file names, the 1 s and 60 s exec thresholds and
+the repeat rule were chosen by the implementing lane, not the maintainer.
+
 ## Provenance
 
 Maintainer decision: "I approve of all fixes", 2026-11-12.
@@ -552,4 +629,10 @@ another claim holder. The maintainer's "Work on all those and lmk tomorrow",
 2026-11-15, made #5774 part of the 2.0 work; it did not choose these. The
 socket-presence check that fix 1 of #5579 names is not part of this change.
 
-Related: #5579.
+Maintainer decision: "Start work on all those, as well as any bugs that causes disk space that should be reclaimable", 2026-12-17.
+
+That decision made the logging items of issue #7480 work to do. It did not choose how the
+section on naming who switched the engine or changed a setting is built; see the paragraph
+that closes that section.
+
+Related: #5579, #7480.
