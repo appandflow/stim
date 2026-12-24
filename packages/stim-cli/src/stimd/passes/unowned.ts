@@ -594,6 +594,8 @@ export async function cleanToolCache(
       after: plan.bytes,
       detail: plan.kept,
     };
+  const empty = { outcome: 'kept' as const, before: 0, after: 0, detail: 'it is empty' };
+  if (!act && cache.command && plan.bytes === 0) return empty;
   if (!act)
     return {
       outcome: 'would',
@@ -601,8 +603,6 @@ export async function cleanToolCache(
       after: null,
       detail: `stim gc would run ${how}${cache.note ? ` ${cache.note}` : ''}`,
     };
-  if (cache.command && plan.bytes === 0)
-    return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: 'it is empty' };
   const signal = operation?.signal;
   const refusal = machineCleanupRefusal(operation?.env ?? process.env, cache.paths);
   if (refusal) return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: refusal };
@@ -635,6 +635,7 @@ export async function cleanToolCache(
       detail: again.kept,
     };
   const before = await pathsBytes(cache.paths, signal);
+  if (cache.command && before === 0) return empty;
   const held = await cache.holds?.();
   if (held) return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: held };
   const asides: string[] = [];

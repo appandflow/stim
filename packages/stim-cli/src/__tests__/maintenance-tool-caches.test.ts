@@ -51,18 +51,20 @@ test.each([
 describe('cleaning a tool cache', () => {
   const calls: string[][] = [];
   let ps = '';
+  let kilobytes = 0;
   let root = '';
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-tool-caches-')));
     mkdirSync(join(root, '.npm', '_cacache'), { recursive: true });
     vi.stubEnv('npm_config_cache', join(root, '.npm'));
     calls.length = 0;
+    kilobytes = 8;
     ps = `${process.pid} 1 node vitest\n`;
     setExecutor({
       ...getExecutor(),
       runFileAsync: async (file, args) => {
         calls.push([file, ...args]);
-        return '';
+        return file === 'du' ? `${kilobytes}\t${root}\n` : '';
       },
       runFileQuietAsync: async (file, args) =>
         file === 'ps'
@@ -88,7 +90,7 @@ describe('cleaning a tool cache', () => {
     if (!plan) return;
     expect((await cleanToolCache(plan, false)).outcome).toBe('would');
     expect(calls.filter(([file]) => file === 'npm')).toEqual([]);
-    expect((await cleanToolCache({ ...plan, bytes: 1024 }, true)).outcome).toBe('done');
+    expect((await cleanToolCache(plan, true)).outcome).toBe('done');
     expect(calls.filter(([file]) => file === 'npm')).toEqual([['npm', 'cache', 'clean', '--force']]);
   });
 
@@ -146,12 +148,16 @@ describe('cleaning a tool cache', () => {
     expect(existsSync(folder)).toBe(true);
   });
 
-  test('runs no command for a cache that is already empty', async () => {
-    const [plan] = await surveyToolCaches();
-    assert(plan);
-    expect(plan.bytes).toBe(0);
-    expect((await cleanToolCache(plan, true)).outcome).toBe('kept');
+  test('neither runs nor promises a command for an empty cache, by its size now when acting', async () => {
+    const [full] = await surveyToolCaches();
+    kilobytes = 0;
+    const [empty] = await surveyToolCaches();
+    assert(full && empty);
+    expect((await cleanToolCache(empty, false)).outcome).toBe('kept');
+    expect((await cleanToolCache(full, true)).outcome).toBe('kept');
     expect(calls.filter(([file]) => file === 'npm')).toEqual([]);
+    kilobytes = 8;
+    expect((await cleanToolCache(empty, true)).outcome).toBe('done');
   });
 
   test('keeps the cache when an install started after the plan', async () => {
@@ -523,7 +529,7 @@ test('clears ccache through its own command, on exactly the directory Stim measu
     findExecutable: (name) => (name === 'ccache' ? '/usr/local/bin/ccache' : null),
     runFileAsync: async (file, args) => {
       calls.push([file, ...args]);
-      return '';
+      return file === 'du' ? `8\t${dir}\n` : '';
     },
     runFileQuietAsync: async (file) =>
       file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
@@ -532,6 +538,6 @@ test('clears ccache through its own command, on exactly the directory Stim measu
 
   const plan = (await surveyToolCaches()).find((entry) => entry.cache.tool === 'ccache');
   assert(plan);
-  expect((await cleanToolCache({ ...plan, bytes: 1024 }, true)).outcome).toBe('done');
+  expect((await cleanToolCache(plan, true)).outcome).toBe('done');
   expect(calls.filter(([file]) => file === 'ccache')).toEqual([['ccache', '--dir', dir, '--clear']]);
 });

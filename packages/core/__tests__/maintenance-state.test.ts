@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { maintenanceDir, maintenanceStateFile } from '../state/paths.ts';
+import { readCleanupRests } from '../state/cleanup-rests.ts';
+import { cleanupRestsFile, gcLogDir, maintenanceDir, maintenanceStateFile } from '../state/paths.ts';
 import { readMaintenanceState, type MaintenanceState } from '../state/maintenance.ts';
 
 let home: string;
@@ -45,4 +46,17 @@ test('status readers ignore missing, corrupt and unsupported maintenance state i
   }
   writeFileSync(maintenanceStateFile(), JSON.stringify(state));
   expect(readMaintenanceState()).toEqual(state);
+});
+
+test('a cleanup record of the wrong shape reads as empty, and a wrong entry is dropped', () => {
+  mkdirSync(gcLogDir(), { recursive: true });
+  const rest = { at: Date.now(), mark: 5 };
+  for (const [payload, rests] of [
+    ['{', {}],
+    ['null', {}],
+    [JSON.stringify({ a: null, b: { at: 'now', mark: 1 }, c: { at: rest.at, mark: {} }, d: rest }), { d: rest }],
+  ] as const) {
+    writeFileSync(cleanupRestsFile(), payload);
+    expect(readCleanupRests()).toEqual(rests);
+  }
 });

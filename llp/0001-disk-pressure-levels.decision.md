@@ -410,7 +410,9 @@ Cargo data at critical.
 
 Chosen by the implementer of #7636, not the maintainer: the same restart from
 within a rung. On 2026-12-24 one pass ran rung 1 at high for 10 minutes and
-started again at critical only once that rung ended.
+started again at critical only once that rung ended. Rung 9 still finishes
+first: its hourly clocks move when it starts, so a pass that left it halfway
+would skip the rest for an hour.
 
 A summary table lives in `website/docs/maintenance.md` and the full one in
 `stim guide cleanup`; this document records why the levels are shaped this

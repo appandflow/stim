@@ -5,6 +5,7 @@ import { buildCacheRoot, configDir, isScopedHome, metroCacheRoot, withDirLock, t
 import {
   fingerprintIndexDir,
   fingerprintIndexLock,
+  readCleanupRests,
   readDiskUsagePartial,
   settingDefinition,
   sharedCompilationCache,
@@ -18,7 +19,7 @@ import {
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
 import { machineNumber } from '../machine-number.ts';
-import { readCleanupRests, recordCleanupRest } from '../cleanup-rests.ts';
+import { recordCleanupRest } from '../cleanup-rests.ts';
 import { deviceSweepIsScoped, SCOPED_PARKED_KEEP } from '../commands/gc/devices.ts';
 import { readCreatedDevices } from '../devices/created-devices.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
@@ -138,7 +139,7 @@ export interface LadderInput {
    * Whether the pass leaves alone what a cleanup in the last day failed on or freed nothing from. Absent for a cleanup
    * someone asked for, which tries everything.
    */
-  restsCleanups?: () => boolean;
+  restsCleanups?: () => Promise<boolean>;
   /** The first rung to run; a command with no daemon starts at 2, since rung 1 belongs to the activity pass. */
   fromRung?: number;
   /**
@@ -313,7 +314,7 @@ async function run(
         : {}),
       protectedRoot: context.protectedRoot ? (canonicalOrNull(context.protectedRoot) ?? '') : '',
       operation: context.operation,
-      rests: context.restsCleanups?.() ?? false,
+      rests: (await context.restsCleanups?.()) ?? false,
       ...(context.firstFree ? { firstFree: context.firstFree } : {}),
       ...(context.stop ? { stop: context.stop } : {}),
       ...(context.rung === 4 && context.between ? { skipCompletedDormant: true } : {}),
@@ -1139,6 +1140,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
   const dormantMs = dormantAfterMs(context.config, context.operation?.env);
   const pressureIdleDays =
     dormantMs > 0 ? buildOutputStalenessMs(context.level, context.settings.olderThanDays || 3) / 86_400_000 : 0;
+  const rests = (await context.restsCleanups?.()) ?? false;
   const plan = await timedStep(
     context.log,
     'plan_rung6',
@@ -1149,7 +1151,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
         everyGradleVersion: context.level === 'critical',
         critical: context.level === 'critical',
         pressureIdleDays,
-        rests: context.restsCleanups?.() ?? false,
+        rests,
         operation: context.operation,
       }),
     { signal: context.operation?.signal, items: (planned) => planned?.actions.length },
@@ -1206,7 +1208,7 @@ async function cleanOnShortVolume(
   // @ref LLP 0003#only-on-the-short-volume -- a full external disk must not empty another volume
   const keep = !onShortVolume(plan.cache.paths, short)
     ? `its volume is not under the ${level} level`
-    : !plan.kept && context.act && context.restsCleanups?.()
+    : !plan.kept && context.act && (await context.restsCleanups?.())
       ? restingCache(target, plan.bytes)
       : null;
   const result = keep
@@ -1219,7 +1221,7 @@ async function cleanOnShortVolume(
         ? (result.before ?? 0)
         : 0;
   if (result.outcome === 'failed' || (result.outcome === 'done' && result.before !== null && result.after !== null))
-    recordCleanupRest(target, freed > 0 ? undefined : result.after);
+    recordCleanupRest(target, result.outcome === 'done' && freed > 0 ? undefined : result.after);
   recordAction(
     context,
     {
@@ -1614,7 +1616,14 @@ export async function runLadder(
     let rose = false;
     const stillShort = async () => {
       current = await input.remeasure();
-      rose = !input.target && !restarted && relievesDisk && decision.level === 'high' && current.disk === 'critical';
+      // @ref LLP 0001#the-ladder-runs-by-yield -- rung 9 finishes, since its hourly clocks already moved
+      rose =
+        rung !== 9 &&
+        !input.target &&
+        !restarted &&
+        relievesDisk &&
+        decision.level === 'high' &&
+        current.disk === 'critical';
       if (rose) return false;
       if (input.target) {
         const currentFreeMb = input.target.available();

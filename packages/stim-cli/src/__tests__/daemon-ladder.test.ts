@@ -1117,47 +1117,80 @@ describe('the pressure ladder', () => {
     expect(taken).toEqual(['first at high', 'first at critical', 'second at critical']);
   });
 
-  test.each([
-    ['failed', null],
-    ['freed nothing', 4 * GIB],
-  ])('rung 9 leaves a tool cache whose clean %s alone for a day, or until it grows', async (_, after) => {
-    const cache = { tool: 'pnpm', label: 'pnpm store', paths: [projects], command: ['pnpm'], running: /x/ };
-    let bytes = 4 * GIB;
-    vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);
-    vi.spyOn(unowned, 'surveyToolCaches').mockImplementation(async () => [{ cache, bytes, kept: null }]);
-    const clean = vi.spyOn(unowned, 'cleanToolCache').mockImplementation(async () => ({
-      outcome: after === null ? 'failed' : 'done',
-      before: bytes,
-      after: after === null ? bytes : after,
-      detail: 'x',
-    }));
-    const cleans = async (restsCleanups: boolean) => {
-      clean.mockClear();
-      await runLadder(
-        {
-          ...input(true, async () => pressure('high')),
-          volume: statSync(projects).dev,
-          operation: testContext({ env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects } }),
-          clocks: new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length),
-          restsCleanups: () => restsCleanups,
-          fromRung: 9,
-          lastRung: 9,
-        },
-        pressure('high'),
-      );
-      return clean.mock.calls.length;
-    };
+  test('rung 9 finishes when the disk rises to critical in it, and the pass starts again after it', async () => {
+    vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue(
+      ['first', 'second'].map((label) => ({
+        cache: { tool: 'node', label, paths: [projects], command: null, running: /x/ },
+        bytes: 1024,
+        kept: null,
+      })),
+    );
+    const surveys = vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    const cleaned: string[] = [];
+    vi.spyOn(unowned, 'cleanToolCache').mockImplementation(async ({ cache }) => {
+      cleaned.push(cache.label);
+      return { outcome: 'done', before: 1024, after: 0, detail: 'x' };
+    });
 
-    expect(await cleans(true)).toBe(1);
-    bytes += GIB / 8;
-    expect(await cleans(true)).toBe(0);
-    expect(await cleans(false)).toBe(1);
-    bytes += GIB;
-    expect(await cleans(true)).toBe(1);
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + DAY_MS);
-    expect(await cleans(true)).toBe(1);
+    await runLadder(
+      {
+        ...input(true, async () => pressure(cleaned.length ? 'critical' : 'high')),
+        volume: statSync(projects).dev,
+        operation: testContext({ env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects } }),
+        clocks: new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length),
+        fromRung: 9,
+      },
+      pressure('high'),
+    );
+
+    expect(cleaned).toEqual(['first', 'second']);
+    expect(surveys).toHaveBeenCalledTimes(2);
   });
+
+  test.each([
+    ['failed', 0],
+    ['failed', GIB],
+    ['done', 0],
+  ] as const)(
+    'rung 9 leaves a tool cache alone for a day, or until it grows, after a clean that %s and freed %d bytes',
+    async (outcome, freed) => {
+      const cache = { tool: 'pnpm', label: 'pnpm store', paths: [projects], command: ['pnpm'], running: /x/ };
+      let bytes = 4 * GIB;
+      vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);
+      vi.spyOn(unowned, 'surveyToolCaches').mockImplementation(async () => [{ cache, bytes, kept: null }]);
+      const clean = vi.spyOn(unowned, 'cleanToolCache').mockImplementation(async () => {
+        const before = bytes;
+        bytes -= freed;
+        return { outcome, before, after: bytes, detail: 'x' };
+      });
+      const cleans = async (restsCleanups: boolean) => {
+        clean.mockClear();
+        await runLadder(
+          {
+            ...input(true, async () => pressure('high')),
+            volume: statSync(projects).dev,
+            operation: testContext({ env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects } }),
+            clocks: new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length),
+            restsCleanups: async () => restsCleanups,
+            fromRung: 9,
+            lastRung: 9,
+          },
+          pressure('high'),
+        );
+        return clean.mock.calls.length;
+      };
+
+      expect(await cleans(true)).toBe(1);
+      bytes += GIB / 8;
+      expect(await cleans(true)).toBe(0);
+      expect(await cleans(false)).toBe(1);
+      bytes += GIB;
+      expect(await cleans(true)).toBe(1);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + DAY_MS);
+      expect(await cleans(true)).toBe(1);
+    },
+  );
 
   test("the tick's memory pass does not restart when the disk rises to critical", async () => {
     let measured = 0;
@@ -3714,7 +3747,7 @@ describe('the ladder stim gc forces', () => {
     async () => {
       setExecutor({
         ...getExecutor(),
-        runFileAsync: async () => '',
+        runFileAsync: async (file) => (file === 'du' ? `8\t${projects}\n` : ''),
         runFileQuietAsync: async (file) =>
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
@@ -3782,7 +3815,7 @@ describe('the ladder stim gc forces', () => {
     async () => {
       setExecutor({
         ...getExecutor(),
-        runFileAsync: async () => '',
+        runFileAsync: async (file) => (file === 'du' ? `8\t${projects}\n` : ''),
         runFileQuietAsync: async (file) =>
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
@@ -3820,8 +3853,10 @@ describe('the ladder stim gc forces', () => {
     vi.stubEnv('STIM_DISK_HARD_FLOOR_GB', '5');
     const rests: (boolean | undefined)[] = [];
     let joins = false;
+    let falls = false;
     vi.spyOn(ladderModule, 'runLadder').mockImplementation(async (ladder, level) => {
       await ladder.remeasure();
+      if (falls) free(4);
       if (joins)
         void requestGcPass(
           'high',
@@ -3831,7 +3866,7 @@ describe('the ladder stim gc forces', () => {
           },
           () => {},
         );
-      rests.push(ladder.restsCleanups?.());
+      rests.push(await ladder.restsCleanups?.());
       return { actions: [], pressure: level };
     });
     const disk = vi.spyOn(daemonMeasure, 'measureDisk');
@@ -3846,7 +3881,7 @@ describe('the ladder stim gc forces', () => {
     joins = true;
     await pass(false);
     joins = false;
-    free(4);
+    falls = true;
     await pass(false);
     expect(rests).toEqual([true, false, false, false]);
   });

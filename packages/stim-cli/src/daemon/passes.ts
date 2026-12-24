@@ -173,8 +173,10 @@ export async function runDiskPass(
         simsFailed: input.sims === null,
         operation,
         only: 'disk',
-        restsCleanups: () =>
-          !input.requested && !passIsJoined() && !latestDisk.some(({ freeMb }) => freeMb < thresholds.hardFloorMb),
+        restsCleanups: async () =>
+          !input.requested &&
+          !passIsJoined() &&
+          !(await measureDisk(config, operation.signal)).some(({ freeMb }) => freeMb < thresholds.hardFloorMb),
         between: input.target
           ? async () => {
               await turn.boundary();

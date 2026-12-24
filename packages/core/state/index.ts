@@ -63,6 +63,7 @@ export * from './discovery-scan.ts';
 export * from './discovery-census.ts';
 export * from './gc-log.ts';
 export * from './gc-marks.ts';
+export * from './cleanup-rests.ts';
 export * from './build-ledger.ts';
 export * from './build-daily.ts';
 export * from './agent-device.ts';
