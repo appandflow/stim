@@ -538,34 +538,24 @@ Old sccache releases cannot distinguish a live server with zero requests from
 a disconnected statistics query, so a run can skip caching if startup loses
 the race with another run and there are still no recorded requests.
 
-In its own cache Stim lets worktrees share the crates of the workspace (#7615).
-It sets these options, except one the environment or Cargo's `[env]` sets
-already, so `SCCACHE_BASEDIRS_GIT_ROOT=false` or `SCCACHE_CACHE_PROC_MACROS=0`
-opts a project out. sccache before 0.23 ignores them for Rust, and `stim doctor`
-suggests the upgrade.
+For its own cache Stim sets `SCCACHE_CACHE_PROC_MACROS=1` (#7615), unless the
+environment or Cargo's `[env]` sets it. The key does not cover the system
+libraries a procedural macro links, so custom storage, which machines may share,
+keeps its settings. sccache before 0.22 ignores it.
 
-- `SCCACHE_BASEDIRS_GIT_ROOT=true` leaves the checkout's root out of the key.
-- `SCCACHE_CACHE_PROC_MACROS=1` caches procedural macros. The key does not cover
-  the system libraries they link, so Stim sets it only for its cache on this
-  machine, never for custom storage that machines may share.
-- `SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS` keeps the values of `CARGO_MANIFEST_DIR`,
-  `CARGO_MANIFEST_PATH` and `OUT_DIR` in the key of a crate that reads them with
-  `env!`, so no worktree gets a crate that holds another's path.
+**Worktrees do not share the workspace's own crates by default.** sccache 0.23
+can leave the checkout's root out of the key (`SCCACHE_BASEDIRS_GIT_ROOT=true`).
+A procedural macro that reads `CARGO_MANIFEST_DIR`, or a file below it, through
+`std::env` and `std::fs` leaves no record in the dep-info, so nothing in the key
+then separates two worktrees. In a debug build with `rust-embed` 8.14, and with a
+small macro that reads a file, a worktree got the program with the other
+worktree's content and no error. The absolute path in the key prevents that. A
+project without such macros can set the option itself; the guide names the
+variables, among them `OUT_DIR`, which a crate can keep as a path
+(mozilla/sccache#3208).
 
-`OUT_DIR` is in that list because sccache cannot tell a crate that includes
-generated code from one that keeps the path (mozilla/sccache#3208, open). Without
-it, a crate that read a file in `OUT_DIR` at run time read the other worktree's
-file. The cost: a crate that includes generated code, such as serde, and every
-crate that depends on it, is shared only between worktrees whose `target/` holds
-the same copy of it, as after a clone (#7613). When sccache tells the two apart,
-`OUT_DIR` leaves the list.
-
-Known limits: a shared crate's debug info names the checkout that compiled it. A
-procedural macro that reads one of these variables with `std::env::var` leaves no
-record, so its crate can hold another worktree's path.
-
-Chosen by the pull request for #7615, not by the maintainer: `OUT_DIR` in the
-list, and the options only with Stim's own storage.
+Chosen by the coordinator under #7615, not by the maintainer: no sharing by
+default, and no detection of such macros.
 
 The bootstrap has its own process group and no inherited output. The server
 belongs to sccache, not to Stim or the test slot, and may outlive either

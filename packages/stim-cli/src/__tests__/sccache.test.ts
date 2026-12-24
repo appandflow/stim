@@ -368,16 +368,12 @@ test.each([true, false])('reuses the daemon that won startup only if storage mat
   expect(result.RUSTC_WRAPPER).toBe(matches ? bin : undefined);
 });
 
-test('the shared cache reuses crates between worktrees, except where the caller set the option', async () => {
-  write('repo/.cargo/config.toml', '[env]\nSCCACHE_BASEDIRS_GIT_ROOT = "false"\n');
-  const opted = await withSccache(cwd, { ...env, SCCACHE_CACHE_PROC_MACROS: '0' }, received);
-  expect(opted).toMatchObject({ RUSTC_WRAPPER: bin, SCCACHE_CACHE_PROC_MACROS: '0' });
-  expect(opted.SCCACHE_BASEDIRS_GIT_ROOT).toBeUndefined();
-  rmSync(join(home, 'repo/.cargo'), { recursive: true });
-  expect(await withSccache(cwd, env, received)).toMatchObject({
-    SCCACHE_BASEDIRS_GIT_ROOT: 'true',
-    SCCACHE_CACHE_PROC_MACROS: '1',
-  });
+test('caches proc macros in the shared cache unless the caller set the option', async () => {
+  expect(await withSccache(cwd, env, received)).toMatchObject({ SCCACHE_CACHE_PROC_MACROS: '1' });
+  write('repo/.cargo/config.toml', '[env]\nSCCACHE_CACHE_PROC_MACROS = "0"\n');
+  const opted = await withSccache(cwd, env, received);
+  expect(opted.RUSTC_WRAPPER).toBe(bin);
+  expect(opted.SCCACHE_CACHE_PROC_MACROS).toBeUndefined();
 });
 
 test.each([

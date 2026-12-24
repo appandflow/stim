@@ -2470,9 +2470,14 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   test gets --jobs, and --parallel --num-workers unless a test imports Testing. Explicit
   flags, env, build.jobs or nextest test-threads leave it unchanged, as do
   unknown commands. Cargo uses sccache unless wrapped, incremental, or
-  no matching daemon is available. With sccache 0.23 or later, worktrees also
-  share workspace crates and proc macros; SCCACHE_BASEDIRS_GIT_ROOT=false and
-  SCCACHE_CACHE_PROC_MACROS=0 turn that off.
+  no matching daemon is available. SCCACHE_CACHE_PROC_MACROS=0 stops it
+  caching proc macros. Worktrees share the crates of dependencies, not the
+  workspace's own. With sccache 0.23 or later a project can share those too: set
+  SCCACHE_BASEDIRS_GIT_ROOT=true and SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=
+  CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH,OUT_DIR in the environment or in
+  Cargo's [env]. Do not when a proc macro reads files or CARGO_MANIFEST_DIR
+  itself, as rust-embed does: a worktree can then get another
+  worktree's content with no error.
 
   The command runs in its own process group, with no stdin, so a watch run has
   no prompt and holds its slot until stopped. SIGINT, SIGTERM and SIGHUP reach

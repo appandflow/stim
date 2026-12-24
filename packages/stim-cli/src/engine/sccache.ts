@@ -56,18 +56,11 @@ function customStorageConfigured(env: NodeJS.ProcessEnv): boolean {
 
 const TIMEOUT_MS = 12_000;
 
-/** @ref LLP 0005#the-shared-rust-compiler-cache -- which crates share between worktrees; sccache before 0.23 ignores these */
-const SHARED_BETWEEN_WORKTREES = {
-  SCCACHE_BASEDIRS_GIT_ROOT: 'true',
-  SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS: 'CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH,OUT_DIR',
-  SCCACHE_CACHE_PROC_MACROS: '1',
-};
-
 function findSccache(cwd: string, env: NodeJS.ProcessEnv): string | null {
   return getExecutor().findExecutable('sccache', { cwd, env });
 }
 
-/** Doctor's note when Rust runs in `cwd` go without sccache, or with one too old to share a workspace's own crates. */
+/** Doctor's note when Rust runs in `cwd` go without sccache, or with a version that has known security advisories. */
 export async function sccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Promise<Finding | null> {
   if (cargoWrapperConfigured(cwd, env)) return null;
   const binary = findSccache(cwd, env);
@@ -85,9 +78,8 @@ export async function sccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Promi
     ? {
         code: 'sccache-outdated',
         level: 'note',
-        title: `sccache ${version[1]} does not share workspace crates between worktrees`,
-        detail:
-          'It keys each crate by the absolute path of its checkout. Versions before 0.23.0 also have known security advisories.',
+        title: `sccache ${version[1]} has known security advisories`,
+        detail: 'sccache 0.23.0 fixes them, one of them in the server that Rust runs on this machine use.',
         fix: 'Upgrade sccache to 0.23.0 or later.',
       }
     : null;
@@ -174,13 +166,13 @@ export async function withSccache<T>(
     // Disable Cargo's implicit incremental mode when wrapping unless Cargo's own incoming env or [build] set it.
     const disableDefaultIncremental =
       !allowIncremental && cargoOwnIncremental === undefined && buildIncremental === undefined;
-    const unsetOnly = Object.fromEntries(
-      Object.entries(SHARED_BETWEEN_WORKTREES).filter(([name]) => effectiveEnv[name] === undefined),
-    );
+    // @ref LLP 0005#the-shared-rust-compiler-cache -- only for a cache no other machine shares
+    const cacheProcMacros = defaultStorage && effectiveEnv.SCCACHE_CACHE_PROC_MACROS === undefined;
     const configured: NodeJS.ProcessEnv = {
       ...env,
       ...(disableDefaultIncremental ? { CARGO_INCREMENTAL: '0' } : {}),
-      ...(defaultStorage ? { SCCACHE_DIR: cacheDir, ...unsetOnly } : {}),
+      ...(defaultStorage ? { SCCACHE_DIR: cacheDir } : {}),
+      ...(cacheProcMacros ? { SCCACHE_CACHE_PROC_MACROS: '1' } : {}),
       ...(defaultServer ? defaultServerEnv(cacheDir) : {}),
       RUSTC_WRAPPER: binary,
     };
