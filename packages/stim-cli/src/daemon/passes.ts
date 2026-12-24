@@ -583,6 +583,7 @@ export function createMaintenanceLane(
           holding = false;
         };
         try {
+          operation.signal.throwIfAborted();
           const maintain = (onAction?: (action: LevelRunAction) => void) =>
             runMaintenance('daemon', {
               report: !act,
@@ -632,6 +633,7 @@ export function createMaintenanceLane(
             closeGitReads();
           }
         } finally {
+          if (act) keepReserve();
           dependencyTurn.release();
         }
         const dependenciesMs = lap();
