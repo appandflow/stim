@@ -36,6 +36,8 @@ const macosHosted: AgentDeviceWorkspaceDevice = {
   agent: { driver: 'agent-device', command: 'stim agent-device' },
 };
 
+const iosHosted: AgentDeviceWorkspaceDevice = { ...macosHosted, platform: 'ios', bundleId: 'com.acme.app' };
+
 const easIos: AgentDeviceWorkspaceDevice = {
   platform: 'ios',
   slot: 'default',
@@ -338,6 +340,61 @@ describe('planHostedAgentDevice', () => {
     ).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });
   });
 
+  test.each([
+    [['open', '--relaunch']],
+    [['open', 'dev.stim.fixture.hosted1', '--relaunch=true']],
+    [['launch', '--relaunch']],
+    [['relaunch']],
+    [['Relaunch', 'dev.stim.fixture.hosted1']],
+  ])('refuses to relaunch a hosted macOS app, on the host and before the request is sent: %j', (args) => {
+    expect(planHostedAgentDevice(macosTarget, args, { artifactPath })).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy:
+          'Run `stim macos --remote <machine>` to restart the app inside its session, then `stim agent-device open --platform macos` to attach to it.',
+      },
+    });
+    expect(planAgentDevice([macosHosted], args)).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        remedy:
+          'Run `stim macos --remote mac-mini` to restart the app inside its session, then `stim agent-device open --platform macos` to attach to it.',
+      },
+    });
+  });
+
+  test.each([
+    [macosTarget, macosHosted, ['open', '--json --relaunch']],
+    [macosTarget, macosHosted, ['open', '--relaunch ']],
+    [iosTarget, iosHosted, ['snapshot', '--json --state-dir=/tmp/other']],
+    [iosTarget, iosHosted, ['snapshot', '--json\t--session other']],
+    [iosTarget, iosHosted, ['snapshot', '--daemon-auth-token fixture-token']],
+  ])(
+    'refuses several flags in one argument on a hosted device without printing it (case %#)',
+    (target, device, args) => {
+      for (const planned of [planHostedAgentDevice(target, args, { artifactPath }), planAgentDevice([device], args)]) {
+        expect(planned).toMatchObject({
+          refusal: {
+            code: 'STIM_BAD_ARG',
+            message: 'Refused argument 2 after stim agent-device: a hosted device takes one flag per argument.',
+          },
+        });
+        expect(JSON.stringify(planned)).not.toContain(args[1]);
+      }
+    },
+  );
+
+  test.each([
+    [['fill', '@e1', 'use --relaunch']],
+    [['fill', '@e1', 'a - b']],
+    [['wait', '--text=two words --relaunch']],
+  ])('keeps text with spaces on a hosted device: %j', (args) => {
+    expect(unwrap(planHostedAgentDevice(macosTarget, args, { artifactPath })).args).toEqual(
+      expect.arrayContaining(args),
+    );
+    expect(unwrap(planAgentDevice([macosHosted], args)).args).toEqual(expect.arrayContaining(args));
+  });
+
   test('refuses full host-path/XCTest/device-set flags, fullscreen aliases, diff screenshot, leading-token bypasses, and duplicate/foreign flags', () => {
     for (const args of [
       // Host-path / XCTest / device-set flags
@@ -483,7 +540,7 @@ describe('planHostedAgentDevice', () => {
       refusal: {
         code: 'STIM_BAD_ARG',
         remedy:
-          'Run `stim agent-device open --relaunch --platform macos --session qa` first, then batch the remaining steps.',
+          'Run `stim macos --remote <machine>` to restart the app inside its session, then `stim agent-device open --platform macos --session qa` to attach to it, then batch the remaining steps.',
       },
     });
   });

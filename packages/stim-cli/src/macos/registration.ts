@@ -1,5 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { readMacosRecord, type MacosAppRecord } from '@stim-cli/core/state';
+import { cancellableSleep } from '../cancellation.ts';
+import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
+import { getExecutor } from '../exec.ts';
 import { inspectProcessIdentity } from '../process-identity.ts';
 
 export function waitForMacosRegistration(
@@ -77,4 +80,35 @@ export function waitForMacosRegistration(
     check();
     if (!settled) repairTimer = setTimeout(repair, 100);
   });
+}
+
+const LAUNCH_SERVICES_CALL_MS = 2_000;
+
+export async function waitForLaunchServices(
+  record: MacosAppRecord,
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<'listed' | 'timeout' | 'skipped' | 'exited'> {
+  if (record.host || !record.app) return 'skipped';
+  const app = record.app;
+  const exited = () => {
+    const identity = inspectProcessIdentity(app);
+    return identity === 'gone' || identity === 'different';
+  };
+  const args = ['find', `bundleid=${record.bundleId}`, `pid=${app.pid}`];
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    const out = await getExecutor()
+      .runFileAsync('lsappinfo', args, { timeoutMs: LAUNCH_SERVICES_CALL_MS, signal })
+      .catch((error: unknown) => {
+        if (error instanceof WorkspaceProcessCleanupError || (error instanceof Error && 'reportCleanup' in error))
+          throw error;
+        return '';
+      });
+    signal?.throwIfAborted();
+    if (exited()) return 'exited';
+    if (out.includes('ASN:')) return 'listed';
+    await cancellableSleep(100, { signal, what: 'LaunchServices' });
+  }
+  return exited() ? 'exited' : 'timeout';
 }

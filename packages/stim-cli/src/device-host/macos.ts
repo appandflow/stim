@@ -31,7 +31,7 @@ import { getExecutor } from '../exec.ts';
 import { readHostMemoryPressure } from '../host-memory.ts';
 import { macosProcess, requiredMacosRecord } from '../macos/state.ts';
 import { stopHostedBundleInstances, stopMacosAppHeld } from '../macos/stop.ts';
-import { waitForMacosRegistration } from '../macos/registration.ts';
+import { waitForLaunchServices, waitForMacosRegistration } from '../macos/registration.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 import { ensureWorkspaceStorage } from '../workspace/paths.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
@@ -240,8 +240,19 @@ export async function runHostedMacosApp(
     }
     const deadline = Date.now() + 20_000;
     const current = await waitForMacosRegistration(canonicalRunRoot, launch.launchId, child, deadline);
-    if (current?.app) return { state: 'installed', device, launched: true, pid: current.app.pid };
-    throw new Error('The hosted macOS app did not register. See macos-supervisor.log in the worker home.');
+    if (!current?.app)
+      throw new Error('The hosted macOS app did not register. See macos-supervisor.log in the worker home.');
+    const listing = await waitForLaunchServices(current, deadline);
+    if (listing !== 'listed') {
+      await stopMacosAppHeld(runRoot);
+      await stopHostedBundleInstances(area);
+      throw new Error(
+        listing === 'exited'
+          ? 'The hosted macOS app exited before macOS listed it as running.'
+          : 'macOS did not list the hosted app as running in time, so Stim stopped it.',
+      );
+    }
+    return { state: 'installed', device, launched: true, pid: current.app.pid };
   } catch (error) {
     return {
       state:
