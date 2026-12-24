@@ -80,6 +80,8 @@ import {
   SOURCE_RESTORE,
 } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
+import { answered, READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
+import { removablePaths } from '../workspace/cargo-target.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
 import { checkoutOwnerOf } from '../workspace/checkout-role.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
@@ -431,12 +433,24 @@ function partTimes(tally?: StepTally) {
   return { fields, time };
 }
 
+/** Whether the Cargo `target` holds nothing its delete would remove. False when it cannot be read in time. */
+async function holdsNothing(target: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const removable = await answered(target, () => removablePaths(target), READ_TIMEOUT_MS, signal);
+    return 'paths' in removable && !removable.paths.length;
+  } catch {
+    signal?.throwIfAborted();
+    return false;
+  }
+}
+
 async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
   const preview = !context.act && context.force;
   if (preview) {
     await previewIdleOutputsRung(context);
   }
   const { fields, time } = partTimes(tally);
+  const settled = new Set<string>();
   const sweep = async (marks: GcMark[]) => {
     const ranked = marks
       .flatMap((mark) =>
@@ -463,16 +477,28 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       if (context.act && context.between) await time('queueMs', context.between);
       context.stop?.throwIfAborted();
       context.operation?.signal.throwIfAborted();
+      const key = [mark.root, candidate.path, mark.device, candidate.device].join('\0');
+      if (settled.has(key)) continue;
+      if (
+        context.act &&
+        candidate.kind === 'cargo-target' &&
+        (await time('emptyMs', () => holdsNothing(candidate.path, context.operation?.signal)))
+      ) {
+        fields.empty = Number(fields.empty ?? 0) + 1;
+        settled.add(key);
+        continue;
+      }
       let linkedRoot = false;
       if (linkedBuild) {
         let hold: string | undefined;
         try {
-          const owner = await checkoutOwnerOf(mark.root, context.operation);
+          const owner = await time('ownerMs', () => checkoutOwnerOf(mark.root, context.operation));
           linkedRoot = owner.role === 'linked' && owner.checkout === mark.root;
           if (!linkedRoot && (preview || !registeredCargo)) continue;
           if (linkedRoot) {
             const current = loadConfig();
-            const allowed = current && (await outputMark(current, mark.root, context.operation));
+            const allowed =
+              current && (await time('savedMarkMs', () => outputMark(current, mark.root, context.operation)));
             const entries = candidate.kind === 'swiftpm-build' ? allowed?.swiftBuilds : allowed?.candidates;
             if (
               allowed?.markedAt !== mark.markedAt ||
@@ -527,7 +553,7 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       const linkedBuildActive =
         linkedRoot &&
         ((context.force && !context.force.measured) ||
-          (await shortDevices(context, linkedBuildLevel)).has(candidate.device));
+          (await time('measureMs', () => shortDevices(context, linkedBuildLevel))).has(candidate.device));
       if (linkedRoot && !linkedBuildActive && !registeredCargo) continue;
       const protectedRoot = context.protectedRoot && canonicalOrNull(context.protectedRoot);
       if (protectedRoot === mark.root || (linkedBuildActive && protectedRoot?.startsWith(`${mark.root}${sep}`))) {
@@ -564,8 +590,10 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       if (preview && result.outcome === 'would') {
         result.detail = wouldDetail(context);
       }
-      if (context.act && result.outcome === 'kept')
+      if (context.act && result.outcome === 'kept') {
+        settled.add(key);
         keepMarkCandidate(mark, candidate, result.detail ?? 'kept at sweep');
+      }
       recordAction(
         context,
         {

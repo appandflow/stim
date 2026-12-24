@@ -94,19 +94,22 @@ const isKeypairDir = (name: string): boolean => name.toLowerCase() === KEYPAIR_D
  * earlier engine's `.stim-trimmed` or `.stim-not-restored-*`.
  * Null when `target` cannot be listed.
  */
-function targetEntries(target: string): { output: string[]; kept: string[] } | null {
-  const entries = entriesOf(target);
+async function targetEntries(target: string): Promise<{ output: string[]; kept: string[] } | null> {
+  const entries = await readdir(target, { withFileTypes: true }).catch(() => null);
   if (!entries) return null;
   const output: string[] = [];
   const kept: string[] = [];
   for (const entry of entries.toSorted((a, b) => a.name.localeCompare(b.name))) {
-    const keypairs = isKeypairDir(entry.name) && entry.isDirectory() && holdsKeypair(join(target, entry.name));
+    const keypairs = isKeypairDir(entry.name) && entry.isDirectory() && (await holdsKeypair(join(target, entry.name)));
     (entry.isSymbolicLink() || keypairs || entry.name === CACHEDIR_TAG || staging(entry.name) ? kept : output).push(
       entry.name,
     );
   }
   return { output, kept };
 }
+
+/** Why a `target/` for which `removablePaths` lists nothing stays. */
+export const NOTHING_TO_REMOVE = 'it holds nothing the Cargo delete removes';
 
 /**
  * What the dormant delete would remove from `target`, as absolute paths: each top-level entry of `targetEntries`' output
@@ -121,7 +124,7 @@ export async function removablePaths(target: string): Promise<{ paths: string[] 
 
 /** The top-level entries of `target` that `removablePaths` lists, or null when `target` cannot be listed. */
 async function removableEntries(target: string, rules: OutputRules): Promise<string[] | null> {
-  const entries = targetEntries(target);
+  const entries = await targetEntries(target);
   if (!entries) return null;
   const output: string[] = [];
   for (const name of entries.output) if (!(await leftAlone(join(target, name), rules))) output.push(name);
@@ -190,9 +193,9 @@ async function leftAlone(path: string, rules: OutputRules): Promise<boolean> {
 }
 
 /** Whether the directory at `path` holds a `*-keypair.json` in any letter case, or cannot be read to tell. */
-function holdsKeypair(path: string): boolean {
-  const entries = entriesOf(path);
-  return !entries || entries.some((entry) => isKeypairName(entry.name));
+async function holdsKeypair(path: string): Promise<boolean> {
+  const names = await readdir(path).catch(() => null);
+  return !names || names.some(isKeypairName);
 }
 
 const FOLD_CASE = process.platform === 'darwin' || process.platform === 'win32';
