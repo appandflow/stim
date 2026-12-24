@@ -131,7 +131,7 @@ import {
   type StatsRun,
 } from '../engine/stats.ts';
 import { buildCacheKey, entryDir, resolveBuild, storeBuild, workerScopedKey } from '../cache/build-cache.ts';
-import { resolveRemote } from '../engine/remote-cache.ts';
+import { loadProjectProvider, resolveRemote } from '../engine/remote-cache.ts';
 import { listLeaseFiles, takeLease } from '../engine/device-lease.ts';
 
 const RUNTIMES = [
@@ -2691,28 +2691,6 @@ describe('the remote cache', () => {
     expect(result.errs.join('\n')).toMatch(/did not answer within 30s; building instead/);
     expect(result.exitCode).toBe(0);
     expect(claimsAtExit).toEqual([0]);
-  });
-
-  test('a provider that cannot be loaded says so ONCE and builds', async () => {
-    reserve();
-    const { exitCode, calls, errs } = await run(
-      {},
-      {
-        detectIsExpo: () => true,
-        loadProjectProvider: async () => ({
-          unavailable: 'the EAS build cache needs the `eas-build-cache-provider` package',
-        }),
-      },
-    );
-    expect(exitCode).toBe(null);
-    expect(!calls.order.includes('resolveRemote')).toBeTruthy();
-    expect(calls.order.includes('buildIos')).toBeTruthy();
-    const lines = errs
-      .join('\n')
-      .split('\n')
-      .filter((l) => /provider not usable/.test(l));
-    expect(lines.length).toBe(1);
-    expect(lines[0]).toMatch(/eas-build-cache-provider/);
   });
 
   test('a remote hit that cannot be stored locally is still installed from where it landed', async () => {
@@ -6723,6 +6701,34 @@ describe('the project cache provider', () => {
     ).toEqual(['resolveBuild', 'loadProjectProvider', 'acquireBuildLock', 'buildIos', 'storeBuild']);
     expect(calls.args.loadProjectProvider.config).toBeNull();
   });
+
+  test.each([
+    { buildCacheProvider: 'eas', warnings: [/eas-build-cache-provider/] },
+    { buildCacheProvider: { plugin: './custom.cjs' }, warnings: [] },
+  ])(
+    'a Stim provider miss with Expo $buildCacheProvider reports only actionable warnings',
+    async ({ buildCacheProvider, warnings }) => {
+      reserve();
+      writeFileSync(join(root, 'app.json'), JSON.stringify({ expo: { buildCacheProvider } }));
+      const { exitCode, calls, errs } = await run(
+        {},
+        {
+          detectIsExpo: () => true,
+          loadProjectProvider,
+          ...providerDeps({ resolve: () => null, store: () => {} }),
+        },
+      );
+
+      expect(exitCode).toBeNull();
+      expect(calls.order).not.toContain('resolveRemote');
+      expect(calls.order).toContain('buildIos');
+      const notices = errs
+        .join('\n')
+        .split('\n')
+        .filter((line) => /provider not usable/.test(line));
+      expect(notices).toEqual(warnings.map((pattern) => expect.stringMatching(pattern)));
+    },
+  );
 
   test('a fresh build uploads to the provider and the Expo provider independently', async () => {
     reserve();

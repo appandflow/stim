@@ -1939,6 +1939,8 @@ THE BUILD CACHE HAS THREE LEVELS
      two miss, bounded so a slow or expired remote cannot stall the loop; a
      hit is copied into level one. An ABI-targeted Android Debug build skips
      this tier because its run-options contract cannot distinguish ABIs.
+  Stim ignores custom Expo cache plugins and warns only when the project
+  has no \`cache.provider\` configured.
   After a build, the result is stored locally AND handed to both providers.
 
   The "eas" tier needs eas-build-cache-provider in the app and an installed

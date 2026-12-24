@@ -208,6 +208,7 @@ export async function loadProjectProvider(
   {
     context,
     isExpo = true,
+    hasStimProvider = false,
     run = null,
     requireFrom = null,
     timeoutMs = CONFIG_TIMEOUT_MS,
@@ -215,6 +216,7 @@ export async function loadProjectProvider(
   }: {
     context?: StimContext;
     isExpo?: boolean;
+    hasStimProvider?: boolean;
     run?: ExecFileFn | null;
     requireFrom?: ((root: string) => NodeRequire) | null;
     timeoutMs?: number;
@@ -233,10 +235,12 @@ export async function loadProjectProvider(
     return { unavailable: `buildCacheProvider is ${normalized.invalid}, which is not "eas" or { plugin: <module> }` };
   }
   if (normalized.reference === LOCAL_PROVIDER_PACKAGE) return { none: true };
-  if (normalized.reference !== EAS_PROVIDER_PACKAGE)
+  if (normalized.reference !== EAS_PROVIDER_PACKAGE) {
+    if (hasStimProvider) return { none: true };
     return {
       unavailable: 'Custom Expo buildCacheProvider plugins are not supported. Use EAS or a Stim cache provider.',
     };
+  }
 
   try {
     const localRequire = requireFrom ? requireFrom(projectRoot) : createRequire(join(projectRoot, 'package.json'));

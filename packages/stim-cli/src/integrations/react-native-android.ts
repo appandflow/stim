@@ -475,7 +475,8 @@ function reactNativeAndroidArtifact(
       target.abi || cas || profile || !buildPlan.cache.remote
         ? null
         : {
-            load: () => loadProvider(root, { context: operation, isExpo, config: lookupFingerprint?.config }),
+            load: (hasStimProvider) =>
+              loadProvider(root, { context: operation, isExpo, hasStimProvider, config: lookupFingerprint?.config }),
             runOptions: Object.keys(runOptions).length ? runOptions : null,
           },
     offload: {

@@ -181,7 +181,9 @@ in the app and point it at an S3-compatible bucket, such as Cloudflare R2:
 - Machines that share a bucket should use matching native toolchains.
 
 Only complete app artifacts and Metro values are shared, never compiler caches
-or `node_modules`. Expo's `buildCacheProvider`, such as `eas`, also works.
+or `node_modules`. If you set Expo's `buildCacheProvider` to `eas`, Stim checks
+EAS after a Stim provider miss. Stim ignores custom Expo cache plugins and
+warns about them only when `cache.provider` is unset.
 `@stim-cli/expo-build-cache` is retired: remove it from the project.
 
 [EAS development builds](./eas-builds.md) use EAS CLI's own cache instead.
