@@ -4,7 +4,7 @@ import StimStores
 import SwiftUI
 
 struct MachineView: View {
-  private enum MachineTab: String, CaseIterable {
+  enum MachineTab: String, CaseIterable {
     case overview = "Overview"
     case builds = "Builds"
     case storage = "Storage"
@@ -21,7 +21,7 @@ struct MachineView: View {
   @Environment(\.openSettings) private var openSettings
   @AppStorage("settingsTab") private var settingsTab = "app"
   @State private var selectedMachine: String?
-  @State private var selectedTab: MachineTab = .overview
+  @State var selectedTab: MachineTab = .overview
   @State private var selectedPairing: String?
   @State private var hosted = HostedSessionsModel()
   @ObservedObject private var pairedSessions = PairedServerSessions.shared
@@ -31,7 +31,7 @@ struct MachineView: View {
   @State private var deletingRuntime: RuntimeStorage?
   @State private var deletingRuntimeID: String?
   @State private var runtimeDeleteError: String?
-  @State private var expanded: Set<String> = []
+  @State var expanded: Set<String> = []
   @State private var width: CGFloat = 1000
   @State private var reportCache = StorageReportCache()
   #if DEBUG
@@ -81,7 +81,7 @@ struct MachineView: View {
         unprovisioned: status.payload?.unprovisionedWorktrees ?? [], gc: gc.report, disk: storage.disk,
         paths: storage.paths, projectRoots: status.projects.mapValues(\.root)))
     ScrollView {
-      VStack(alignment: .leading, spacing: Space.xxl) {
+      LazyVStack(alignment: .leading, spacing: Space.xxl) {
         header
         machineChoices
         if pairing == nil, selectedTab == .overview,
@@ -599,32 +599,24 @@ struct MachineView: View {
   }
 
   private func freeRows(_ items: [FreeItem], selected: Set<FreeAction>) -> some View {
-    let listed = items.filter { !$0.isHousekeeping }
-    let small = items.filter(\.isHousekeeping)
-    return Card {
-      VStack(spacing: 0) {
-        ForEach(Array(listed.enumerated()), id: \.element.id) { index, item in
-          if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) }
-          freeRow(item, selected: selected)
-        }
-        if !small.isEmpty {
-          if !listed.isEmpty { Rectangle().fill(Palette.separator).frame(height: 1) }
-          SmallItemsFold(
-            title: countLabel(small.count, "housekeeping item"), bytes: small.compactMap(\.bytes).reduce(0, +),
-            expanded: isExpanded(Self.smallFree)
-          ) {
-            ForEach(small) { item in
-              Rectangle().fill(Palette.separator).frame(height: 1)
+    Card {
+      LazyVStack(spacing: 0) {
+        ForEach(FreeListRow.rows(items, expanded: expanded)) { row in
+          VStack(spacing: 0) {
+            if row.separated { Rectangle().fill(Palette.separator).frame(height: 1) }
+            switch row {
+            case .item(let item, _):
               freeRow(item, selected: selected)
+            case .fold(let count, let bytes, _):
+              SmallItemsFold(
+                title: countLabel(count, "housekeeping item"), bytes: bytes, expanded: isExpanded(FreeListRow.foldID))
             }
           }
         }
       }
+      .finiteAccessibilityFrame()
     }
   }
-
-  private static let smallFree = "small:free"
-  private static let smallRepositories = "small:repositories"
 
   private func isExpanded(_ id: String) -> Binding<Bool> {
     Binding(
@@ -707,53 +699,32 @@ struct MachineView: View {
         Card {
           LazyVStack(spacing: 0) {
             if !compact { columnHeader }
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, repository in
-              if index > 0 || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
-              repositoryRows(repository)
-            }
-            if !small.isEmpty {
-              if !shown.isEmpty || !compact { Rectangle().fill(Palette.border).frame(height: 1) }
-              SmallItemsFold(
-                title: countLabel(small.map(\.worktrees.count).reduce(0, +), "small worktree"),
-                bytes: small.compactMap(\.total).reduce(0, +), expanded: isExpanded(Self.smallRepositories),
-                menuColumn: true
-              ) {
-                ForEach(small) { repository in
-                  Rectangle().fill(Palette.border).frame(height: 1)
-                  repositoryRows(repository)
+            ForEach(RepositoryListRow.rows(shown, small: small, expanded: expanded, separatesFirst: !compact)) { row in
+              VStack(spacing: 0) {
+                switch row {
+                case .repository(let repository, let separated):
+                  if separated { Rectangle().fill(Palette.border).frame(height: 1) }
+                  repositoryRow(repository)
+                case .workspace(let workspace, let separated):
+                  if separated { Rectangle().fill(Palette.border).frame(height: 1) }
+                  workspaceRow(workspace, nested: false)
+                case .nested(let workspace):
+                  Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+                  workspaceRow(workspace, nested: true)
+                case .fold(let id, let worktrees, let bytes, let separated):
+                  if separated { Rectangle().fill(Palette.border).frame(height: 1) }
+                  SmallItemsFold(
+                    title: countLabel(worktrees, "small worktree"), bytes: bytes, expanded: isExpanded(id), menuColumn: true)
+                case .nestedFold(let id, let worktrees, let bytes):
+                  Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
+                  SmallItemsFold(
+                    title: countLabel(worktrees, "small worktree"), bytes: bytes, expanded: isExpanded(id),
+                    menuColumn: true, indent: Space.xxxl)
                 }
               }
             }
           }
           .finiteAccessibilityFrame()
-        }
-      }
-    }
-  }
-
-  @ViewBuilder private func repositoryRows(_ repository: RepositoryStorage) -> some View {
-    if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
-      workspaceRow(workspace, nested: false)
-    } else {
-      repositoryRow(repository)
-      if expanded.contains(repository.id) {
-        let small = repository.worktrees.filter(\.isSmall)
-        ForEach(repository.worktrees.filter { !$0.isSmall }) { workspace in
-          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-          workspaceRow(workspace, nested: true)
-        }
-        if !small.isEmpty {
-          let id = "small:\(repository.id)"
-          Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-          SmallItemsFold(
-            title: countLabel(small.count, "small worktree"), bytes: small.compactMap(\.total).reduce(0, +),
-            expanded: isExpanded(id), menuColumn: true, indent: Space.xxxl
-          ) {
-            ForEach(small) { workspace in
-              Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1).padding(.leading, Space.xl + Space.xxxl)
-              workspaceRow(workspace, nested: true)
-            }
-          }
         }
       }
     }
@@ -1254,5 +1225,93 @@ private final class StorageReportCache {
     self.inputs = inputs
     self.report = report
     return report
+  }
+}
+
+/// One row of the Free Disk Space card. SwiftUI's `LazyVStack` builds every row while one `ForEach` element
+/// produces several views, such as a separator, a row and a nested `ForEach`; one view per element keeps it lazy
+/// (https://github.com/appandflow/stim/issues/7430).
+private enum FreeListRow: Identifiable {
+  case item(FreeItem, separated: Bool)
+  case fold(count: Int, bytes: Int64, separated: Bool)
+
+  static let foldID = "small:free"
+
+  var id: String {
+    switch self {
+    case .item(let item, _): return "item:\(item.id)"
+    case .fold: return Self.foldID
+    }
+  }
+
+  var separated: Bool {
+    switch self {
+    case .item(_, let separated), .fold(_, _, let separated): return separated
+    }
+  }
+
+  static func rows(_ items: [FreeItem], expanded: Set<String>) -> [FreeListRow] {
+    let small = items.filter(\.isHousekeeping)
+    var rows = items.filter { !$0.isHousekeeping }.enumerated().map { FreeListRow.item($1, separated: $0 > 0) }
+    guard !small.isEmpty else { return rows }
+    rows.append(.fold(count: small.count, bytes: small.compactMap(\.bytes).reduce(0, +), separated: !rows.isEmpty))
+    if expanded.contains(foldID) { rows += small.map { .item($0, separated: true) } }
+    return rows
+  }
+}
+
+/// One row of the Repositories and Worktrees card, kept to one view per `ForEach` element like `FreeListRow`.
+private enum RepositoryListRow: Identifiable {
+  case repository(RepositoryStorage, separated: Bool)
+  case workspace(WorkspaceStorage, separated: Bool)
+  case nested(WorkspaceStorage)
+  /// The small repositories after the listed ones.
+  case fold(id: String, worktrees: Int, bytes: Int64, separated: Bool)
+  /// The small worktrees of an expanded repository.
+  case nestedFold(id: String, worktrees: Int, bytes: Int64)
+
+  static let foldID = "small:repositories"
+
+  var id: String {
+    switch self {
+    case .repository(let repository, _): return "repository:\(repository.id)"
+    case .workspace(let workspace, _), .nested(let workspace): return workspace.id
+    case .fold(let id, _, _, _), .nestedFold(let id, _, _): return id
+    }
+  }
+
+  static func rows(
+    _ shown: ArraySlice<RepositoryStorage>, small: [RepositoryStorage], expanded: Set<String>, separatesFirst: Bool
+  ) -> [RepositoryListRow] {
+    var rows: [RepositoryListRow] = []
+    for (index, repository) in shown.enumerated() {
+      append(repository, separated: index > 0 || separatesFirst, expanded: expanded, to: &rows)
+    }
+    guard !small.isEmpty else { return rows }
+    rows.append(
+      .fold(
+        id: foldID, worktrees: small.map(\.worktrees.count).reduce(0, +), bytes: small.compactMap(\.total).reduce(0, +),
+        separated: !shown.isEmpty || separatesFirst))
+    if expanded.contains(foldID) {
+      for repository in small { append(repository, separated: true, expanded: expanded, to: &rows) }
+    }
+    return rows
+  }
+
+  private static func append(
+    _ repository: RepositoryStorage, separated: Bool, expanded: Set<String>, to rows: inout [RepositoryListRow]
+  ) {
+    if repository.worktrees.count == 1, let workspace = repository.worktrees.first {
+      rows.append(.workspace(workspace, separated: separated))
+      return
+    }
+    rows.append(.repository(repository, separated: separated))
+    guard expanded.contains(repository.id) else { return }
+    rows += repository.worktrees.filter { !$0.isSmall }.map(RepositoryListRow.nested)
+    let small = repository.worktrees.filter(\.isSmall)
+    guard !small.isEmpty else { return }
+    let id = "small:\(repository.id)"
+    rows.append(.nestedFold(id: id, worktrees: small.count, bytes: small.compactMap(\.total).reduce(0, +)))
+    if expanded.contains(id) { rows += small.map(RepositoryListRow.nested) }
   }
 }
