@@ -10,7 +10,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
@@ -64,6 +64,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     readdir: vi.fn<typeof actual.readdir>(actual.readdir),
     lstat: vi.fn<typeof actual.lstat>(actual.lstat),
     realpath: vi.fn<typeof actual.realpath>(actual.realpath),
+    stat: vi.fn<typeof actual.stat>(actual.stat),
   };
 });
 
@@ -517,13 +518,45 @@ describe('discoverCheckouts', () => {
       maintenance: { autoDiscover: true },
     };
     const listing = vi.spyOn(gitCommands, 'gitAsync');
+    const asked = [await realpath(target), await realpath(away)];
 
     const found = await targetedCheckouts(config, [repo], [target]);
 
     expect(found.map(({ path }) => path)).toEqual([target]);
-    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([target, away]);
+    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual(asked);
     await targetedCheckouts(config, [repo], [target]);
-    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([target, away, target, away]);
+    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([...asked, ...asked]);
+    listing.mockRestore();
+  });
+
+  it('asks git itself for a registered app below a worktree root when a ceiling or a mount point can hide its repository', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    const repo = join(base, 'dev', 'repo');
+    const mobile = join(repo, 'apps', 'mobile');
+    app(mobile);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const marked = join(repo, '.worktrees', 'marked');
+    git(repo, 'worktree', 'add', '-q', '-b', 'marked', marked);
+    app(marked);
+    const config: Config = { projects: { [mobile]: {} }, repos: {}, maintenance: { autoDiscover: true } };
+    const check = async (env: NodeJS.ProcessEnv) =>
+      (await targetedCheckouts(config, [mobile], [marked], testContext({ env }))).map(({ path }) => path);
+
+    const listing = vi.spyOn(gitCommands, 'gitAsync');
+    expect(await check(process.env)).toEqual([marked]);
+    expect(listing).toHaveBeenCalledTimes(1);
+    expect(await check({ ...process.env, GIT_CEILING_DIRECTORIES: await realpath(repo) })).toEqual([]);
+
+    listing.mockClear();
+    const mounted = await realpath(mobile);
+    const read = vi.mocked(stat).getMockImplementation() ?? stat;
+    const info = await stat(mounted);
+    info.dev++;
+    vi.mocked(stat).mockImplementation(async (path, options) => (path === mounted ? info : read(path, options)));
+    await check(process.env);
+    expect(listing).toHaveBeenCalledTimes(2);
+    vi.mocked(stat).mockImplementation(read);
     listing.mockRestore();
   });
 

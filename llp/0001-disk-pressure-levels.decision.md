@@ -1902,8 +1902,11 @@ checks a deletion relies on are read fresh at delete time.
 
 The check that a saved mark's checkout is still in scope never uses that scope:
 it asks git itself. One check asks once per repository, not once per registered
-worktree, and looks for a nested app's holder only through registered roots
-whose real path is inside the marked checkout (#7616).
+worktree. A registered app below a worktree root shares that answer only on the
+root's own device and with no `GIT_*` variable that changes how git finds a
+repository; otherwise git is asked from the app. A nested app's holder is looked
+for only through registered roots whose real path is inside the marked checkout
+(#7616).
 
 Maintainer decision: "can scan like stream in, and is it possible to further reduce git calls", 2026-11-27 ([#6615 comment](https://github.com/appandflow/stim/issues/6615#issuecomment-7235268076)).
 

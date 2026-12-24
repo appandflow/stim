@@ -470,19 +470,43 @@ async function scopeIdentity(
   return identity;
 }
 
+const GIT_DISCOVERY_ENV = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+];
+
+/** Whether git run in `folder` reaches the worktree root above it: no variable redirects or stops it, nor a mount point. */
+async function gitReachesRoot(folder: string, worktree: string, operation?: StimContext): Promise<boolean> {
+  if (GIT_DISCOVERY_ENV.some((name) => operation?.env[name])) return false;
+  const device = async (path: string) =>
+    (await within(path, () => stat(path), undefined, operation?.signal))?.dev ?? null;
+  const own = await device(folder);
+  return own !== null && own === (await device(worktree));
+}
+
 /** One targeted check asks git once per repository: every worktree of a repository gets the same list. */
 async function listRepository(
   root: string,
   listings: Map<string, RepositoryListing>,
   list: () => Promise<RepositoryListing>,
-  signal?: AbortSignal,
+  operation?: StimContext,
 ): Promise<RepositoryListing> {
-  const commonDir = await within(root, () => gitCommonDirOnDiskAsync(root), undefined, signal);
+  const commonDir = await within(root, () => gitCommonDirOnDiskAsync(root), undefined, operation?.signal);
   const shared = commonDir === null ? undefined : listings.get(commonDir);
   const holder = shared?.entries
     .filter((entry) => inside(root, entry.path))
     .toSorted((a, b) => b.path.length - a.path.length)[0];
-  if (shared && holder && !holder.bare && !holder.prunable) return shared;
+  if (
+    shared &&
+    holder &&
+    !holder.bare &&
+    !holder.prunable &&
+    (holder.path === root || (await gitReachesRoot(root, holder.path, operation)))
+  )
+    return shared;
   const listing = await list();
   if (commonDir !== null && !('refusal' in listing)) listings.set(commonDir, listing);
   return listing;
@@ -519,9 +543,7 @@ async function readRepository(
             unanswered();
         }),
     });
-  const { entries, ...source } = listings
-    ? await listRepository(root, listings, list, operation?.signal)
-    : await list();
+  const { entries, ...source } = listings ? await listRepository(root, listings, list, operation) : await list();
   if ('refusal' in source) {
     if (entries.length) unanswered?.();
     return null;
