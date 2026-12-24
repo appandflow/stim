@@ -255,19 +255,37 @@ function subdirectories(path: string): Dirent[] | null {
 
 /** Whether Cargo built in `dir`: it holds `.fingerprint/`, or since Cargo 1.100 `build/` beside a `.cargo-lock`. */
 function isProfile(dir: string): boolean {
-  const names = new Map(entriesOf(dir)?.map((entry) => [entry.name, entry]));
-  return (
-    names.get(FINGERPRINT)?.isDirectory() === true ||
-    (names.get('build')?.isDirectory() === true && names.get('.cargo-lock')?.isFile() === true)
-  );
+  const entry = (name: string) => lstatSync(join(dir, name), { throwIfNoEntry: false });
+  try {
+    return (
+      entry(FINGERPRINT)?.isDirectory() === true ||
+      (entry('build')?.isDirectory() === true && entry('.cargo-lock')?.isFile() === true)
+    );
+  } catch {
+    return false;
+  }
 }
 
-/** The files Cargo 1.100 rewrites when it compiles a unit; nothing above `build/<package>/<hash>/` shows a rebuild. */
-function unitStamps(profile: string): string[] {
-  const below = (path: string) => (subdirectories(path) ?? []).map(({ name }) => join(path, name));
-  return below(join(profile, 'build'))
-    .flatMap(below)
-    .map((unit) => join(unit, UNIT_FINGERPRINT, 'invoked.timestamp'));
+/** The paths of the directories in `path`; throws when it cannot be listed. */
+const directoriesIn = (path: string): string[] =>
+  readdirSync(path, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => join(path, name));
+
+/**
+ * The files Cargo 1.100 rewrites when it compiles a unit, since nothing above `build/<package>/<hash>/` shows a rebuild,
+ * or null when a directory there cannot be listed. None without `build`.
+ */
+function unitStamps(profile: string): string[] | null {
+  const build = join(profile, 'build');
+  try {
+    if (!lstatSync(build, { throwIfNoEntry: false })?.isDirectory()) return [];
+    return directoriesIn(build)
+      .flatMap(directoriesIn)
+      .map((unit) => join(unit, UNIT_FINGERPRINT, 'invoked.timestamp'));
+  } catch {
+    return null;
+  }
 }
 
 function profilePaths(
@@ -297,8 +315,10 @@ function profilePaths(
 
 // @ref LLP 0005#the-size-cap -- modification times only; APFS records no reads
 function newestMtime(profile: string): number | null {
+  const stamps = unitStamps(profile);
+  if (!stamps) return null;
   let newest = -Infinity;
-  for (const path of [profile, ...PROFILE_PARTS.map((part) => join(profile, part)), ...unitStamps(profile)]) {
+  for (const path of [profile, ...PROFILE_PARTS.map((part) => join(profile, part)), ...stamps]) {
     try {
       newest = Math.max(newest, statSync(path).mtimeMs);
     } catch (error) {
