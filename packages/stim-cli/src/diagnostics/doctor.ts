@@ -1222,7 +1222,7 @@ export async function runDoctor(
       env: options.operation?.env ?? options.remoteEnv ?? process.env,
       remoteBuild: loadConfig()?.remote?.build,
       machineConfig: loadConfig(),
-      reportedElsewhere: simslimProfileError ? ['ios.simslimProfile'] : [],
+      reportedElsewhere: ['agentDeviceBin', ...(simslimProfileError ? ['ios.simslimProfile'] : [])],
     }),
   ].filter((f): f is Finding => Boolean(f));
   const inspected = await Promise.all(inspectors.map((inspect) => inspect(context)));
