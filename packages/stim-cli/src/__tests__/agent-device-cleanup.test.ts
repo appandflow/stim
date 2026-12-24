@@ -92,11 +92,12 @@ test('uses the configured agent-device script to close claimed workspace session
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-agent-cleanup-')));
   const script = join(home, 'agent-device.mjs');
   writeFileSync(script, '');
-  vi.stubEnv('STIM_AGENT_DEVICE_BIN', script);
+  vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
   vi.stubEnv('STIM_HOME', join(home, 'stim'));
   vi.stubEnv('AGENT_DEVICE_CLAIMS_DIR', join(home, 'claims'));
   const workspace = join(home, 'app');
   mkdirSync(workspace);
+  writeFileSync(join(workspace, '.stim.json'), JSON.stringify({ agentDeviceBin: '../agent-device.mjs' }));
   const stateDir = workspaceAgentDeviceDir(workspace);
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(join(stateDir, 'daemon.json'), '{}');
@@ -141,6 +142,8 @@ test('uses the configured agent-device script to close claimed workspace session
       ],
     ]);
     expect(calls.filter((args) => args[0] === 'session' && args.includes(stateDir))).toHaveLength(2);
+    await stopAgentDeviceDaemon(stateDir, undefined, false, workspace);
+    expect(calls.at(-1)).toEqual(['daemon', 'stop', '--state-dir', stateDir, '--clean']);
   } finally {
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });

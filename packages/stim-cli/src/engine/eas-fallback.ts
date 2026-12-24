@@ -3,6 +3,7 @@ import type { EasFallbackCheck } from '../device-host/placement.ts';
 import { childEnvironment } from '../workspace/git-read.ts';
 import { throwIfCancelled } from '../cancellation.ts';
 import { findAgentDevice, getExecutor } from '../exec.ts';
+import { projectAgentDeviceBin } from '../workspace/settings.ts';
 import { readMetroTunnel, readRemoteSession } from '../stimd/metro/state.ts';
 import { getProject } from '../workspace/config.ts';
 import { isEasAuthFailureText, resolveEasCliBin } from './remote-cache.ts';
@@ -64,7 +65,7 @@ export async function checkEasFallback({
   resolveBin = resolveEasCliBin,
   readVersion = readInstalledEasCliVersionAsync,
   onPath = (bin: string) => getExecutor().findExecutable(bin, { env }) !== null,
-  agentDeviceInstalled = () => findAgentDevice(env) !== null,
+  agentDeviceInstalled = () => findAgentDevice(env, projectAgentDeviceBin(root, env)) !== null,
   readTunnel = readMetroTunnel,
   readSession = readRemoteSession,
   metroPort = () => getProject(root)?.metroPort ?? null,

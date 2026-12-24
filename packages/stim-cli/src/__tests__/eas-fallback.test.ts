@@ -105,7 +105,9 @@ test.skipIf(process.platform === 'win32')(
       mockFixedAgentDeviceMissing();
       const failures: string[] = [];
       expect(
-        findAgentDevice({ HOME: root, PATH: root, STIM_AGENT_DEVICE_BIN: missing }, (reason) => failures.push(reason)),
+        findAgentDevice({ HOME: root, PATH: root, STIM_AGENT_DEVICE_BIN: missing }, undefined, (reason) =>
+          failures.push(reason),
+        ),
       ).toBeNull();
       expect(failures).toEqual([expect.stringContaining('STIM_AGENT_DEVICE_BIN')]);
 

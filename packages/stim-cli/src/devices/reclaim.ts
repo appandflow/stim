@@ -564,7 +564,7 @@ async function removeWorkspaceOutput(
   operation?: StimContext,
 ): Promise<void> {
   for (const stateDir of [...workspaceAgentDeviceStateDirs(path), workspaceAgentDeviceWebDir(path)]) {
-    await stopAgentDeviceDaemon(stateDir, operation);
+    await stopAgentDeviceDaemon(stateDir, operation, false, path);
   }
   operation?.signal.throwIfAborted();
   if (archive) await archiveWorkspace(path, archive.removedBy, state, operation);

@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { findAgentDevice, getExecutor } from '../exec.ts';
+import { projectAgentDeviceBin } from '../workspace/settings.ts';
 import type { StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
@@ -1107,13 +1108,16 @@ export async function resolveRemoteContext({
   deviceType?: string | null;
 }): Promise<{ ctx: RemoteContext } | { failed: string; remedy: string; code?: string }> {
   let reason: string | undefined;
-  const agentDevice = lookupAgentDevice(env, (failure) => {
+  const bin = projectAgentDeviceBin(root, env);
+  const agentDevice = lookupAgentDevice(env, bin, (failure) => {
     reason = failure;
   });
   if (!agentDevice) {
     const fix = env.STIM_AGENT_DEVICE_BIN?.trim()
       ? 'Correct or unset `STIM_AGENT_DEVICE_BIN`'
-      : 'Install it (`npm i -g agent-device`)';
+      : bin
+        ? 'Correct or unset `agentDeviceBin`'
+        : 'Install it (`npm i -g agent-device`)';
     return {
       failed: reason ?? 'agent-device is not installed, and it is what drives a remote device.',
       remedy: `${fix}, then run \`stim ${platform} --remote ${backend}\` again.`,
@@ -1155,7 +1159,9 @@ export async function resolveRemoteContext({
         failed: version
           ? `agent-device ${version} does not support DeviceRouter; --remote devicerouter needs agent-device ${MIN_DEVICEROUTER_AGENT_DEVICE_VERSION} or later.`
           : `Could not read an agent-device version; --remote devicerouter needs agent-device ${MIN_DEVICEROUTER_AGENT_DEVICE_VERSION} or later.`,
-        remedy: `Run \`npm install --global --prefix "$HOME/.local" agent-device@latest\`, then run \`stim ${platform} --remote devicerouter\` again.`,
+        remedy: bin
+          ? 'Update the copy named by `agentDeviceBin`, then retry.'
+          : `Run \`npm install --global --prefix "$HOME/.local" agent-device@latest\`, then run \`stim ${platform} --remote devicerouter\` again.`,
         code: 'STIM_REMOTE_DEVICEROUTER_UNAVAILABLE',
       };
     }
@@ -1850,7 +1856,7 @@ export async function endRecordedSession({
   ledgerRoot?: string;
   operation?: StimContext;
 }): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
-  const agentDevice = lookupAgentDevice(operation.env);
+  const agentDevice = lookupAgentDevice(operation.env, projectAgentDeviceBin(root, operation.env));
   const record = readRemoteSession(root);
   if (record?.sessionId === sessionId && record.backend === 'devicerouter') {
     const sessionName = record.sessionName ?? deviceRouterSessionName(root, record.platform ?? 'ios');

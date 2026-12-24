@@ -104,6 +104,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   'android.offloadInputs': 'android-build',
   'android.keystore': 'android-build',
   'android.keystorePassword': 'android-build',
+  agentDeviceBin: 'project',
   agentDriver: 'project',
   androidEmulatorApp: 'viewers',
   iosSimulatorApp: 'viewers',
@@ -624,6 +625,14 @@ export function unknownSettingKeys(settings: unknown, prefix = ''): string[] {
 
 export function inertSettingWarning(key: string): string {
   return `Warning: setting "${key}" is not read by Stim and will be ignored.`;
+}
+
+export function projectAgentDeviceBin(root: string | undefined, env?: NodeJS.ProcessEnv): string | undefined {
+  if (!root || env?.STIM_AGENT_DEVICE_BIN?.trim()) return undefined;
+  const override = getProjectSettings(root).agentDeviceBin;
+  if (override !== undefined && !existsSync(root)) return undefined;
+  const value = override ?? readCommittedSettings(root).agentDeviceBin;
+  return typeof value === 'string' && value.trim() ? resolve(root, value) : undefined;
 }
 
 export function readCommittedSettings(directory?: string | null): SettingsObject {

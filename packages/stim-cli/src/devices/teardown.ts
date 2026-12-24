@@ -38,6 +38,7 @@ import {
 } from '../web/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { findAgentDevice, getExecutor } from '../exec.ts';
+import { projectAgentDeviceBin } from '../workspace/settings.ts';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
@@ -238,7 +239,7 @@ const TEST_CLONE_DELETE_TIMEOUT_MS = 120_000;
 // A deleted workspace has no git to name the repository above it, so sessions claimed from that repository's root stay
 // open; the close before shutdown still ends the sessions claimed inside the workspace.
 async function repoRootAbove(workspace: string | undefined, operation?: StimContext): Promise<string | undefined> {
-  if (workspace === undefined || !findAgentDevice(operation?.env)) return undefined;
+  if (workspace === undefined || !findAgentDevice(operation?.env, projectAgentDeviceBin(workspace))) return undefined;
   const root = await repoRootAsync(workspace, {
     declareFor: operation,
     env: operation?.env,
@@ -1094,7 +1095,7 @@ export async function teardownApkSim(root: string, remove: boolean, operation?: 
     return false;
   }
   const agentState = join(directory, 'agent-device');
-  if (agentDeviceDaemon(agentState) !== 'dead') await stopAgentDeviceDaemon(agentState, operation, !remove);
+  if (agentDeviceDaemon(agentState) !== 'dead') await stopAgentDeviceDaemon(agentState, operation, !remove, root);
   const live = [engine, supervisor].some((process) => process && inspectProcessIdentity(process) === 'same');
   if (engine && inspectProcessIdentity(engine) === 'same') {
     const pid = await getExecutor().runFileQuietAsync('/usr/sbin/lsof', ['-nP', '-t', apkSimSocket(name)], {

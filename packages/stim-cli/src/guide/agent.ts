@@ -328,7 +328,7 @@ selectors, boot and shutdown, and passes stdout and exit code through so --json
 stays parseable. Take snapshots with --json for viewer outlines. Local use needs
 agent-device 0.21.30+. --platform macos drives the isolated macOS app with
 AGENT_DEVICE_MACOS_APP_BACKEND=native (guide macos); --platform web drives
-stim web (guide web). Set STIM_AGENT_DEVICE_BIN for a project-local binary;
+stim web (guide web). Use agentDeviceBin in .stim.json for a local copy;
 without stim agent-device, set AGENT_DEVICE_STATE_DIR from agentDevice.stateDir
 in status --json. Do not set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or
 AGENT_DEVICE_CLAIMS_DIR.

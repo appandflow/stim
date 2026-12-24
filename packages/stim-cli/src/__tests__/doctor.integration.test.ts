@@ -1648,6 +1648,27 @@ test('a configured remote with no agent-device is a cost, not a note', () => {
   expect(f.detail).not.toContain('`stim ios --remote`');
 });
 
+test('doctor points to the unusable project binary instead of suggesting a global install', async () => {
+  const project = join(testHome, 'project');
+  mkdirSync(project);
+  writeFileSync(join(project, 'package.json'), '{}');
+  writeFileSync(join(project, '.stim.json'), JSON.stringify({ agentDeviceBin: '.', ios: { remote: 'proxy' } }));
+  const findings = await runDoctor(project, { platform: 'ios', remoteEnv: {} });
+  expect(findings.find(({ code }) => code === 'agent-device-bin')?.fix).toContain('agentDeviceBin');
+  expect(findings.map(({ fix }) => fix)).not.toContain('npm i -g agent-device');
+});
+
+test('doctor leaves a STIM_AGENT_DEVICE_BIN relative to the calling directory alone', async () => {
+  const project = join(testHome, 'project');
+  mkdirSync(project);
+  writeFileSync(join(project, 'package.json'), '{}');
+  const findings = await runDoctor(project, {
+    platform: 'ios',
+    remoteEnv: { STIM_AGENT_DEVICE_BIN: '../node_modules/.bin/agent-device' },
+  });
+  expect(findings.filter(({ detail, fix }) => `${detail} ${fix}`.includes('STIM_AGENT_DEVICE_BIN'))).toEqual([]);
+});
+
 test('doctor finds the configured agent-device for a remote backend when PATH does not', async () => {
   mockFixedAgentDeviceMissing();
   const project = join(testHome, 'project');

@@ -5,7 +5,8 @@ import { onTestFinished, vi } from 'vitest';
 
 export function mockFixedAgentDeviceMissing(): void {
   const resolve = agentDeviceBin.resolveAgentDevice;
-  const mock = vi.spyOn(agentDeviceBin, 'resolveAgentDevice').mockImplementation((env) => {
+  const mock = vi.spyOn(agentDeviceBin, 'resolveAgentDevice').mockImplementation((env, projectBin) => {
+    if (projectBin) return resolve(env, projectBin);
     const explicit = env.STIM_AGENT_DEVICE_BIN?.trim();
     if (explicit) {
       const resolved = resolve(env);

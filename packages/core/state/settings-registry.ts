@@ -898,6 +898,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'App that displays an owned Android emulator Stim boots on macOS; stim-desktop by default when Stim Desktop is installed',
   },
   {
+    key: 'agentDeviceBin',
+    type: PATH,
+    scopes: ['workspace', 'committed'],
+    env: 'STIM_AGENT_DEVICE_BIN',
+    description: 'Local agent-device executable, absolute or relative to the app directory',
+  },
+  {
     key: 'agentDriver',
     type: { kind: 'choice', choices: AGENT_DRIVER_CHOICES },
     scopes: EVERY,

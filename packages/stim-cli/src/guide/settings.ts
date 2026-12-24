@@ -720,20 +720,17 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         only to Stim's own profile, never to your browser.
   web.viewport          desktop (default, 1280x800) or phone (390x844 at 3x
                         with touch events) for the owned Chrome page.
-  agentDriver           which local UI automation tool Stim's launch output
-                        points a coding agent to for this machine's owned
-                        devices: "auto" (default), "agent-device", or "argent".
-                        "auto" resolves to "argent" when argent is on PATH or
-                        installed in the project and agent-device is not
-                        installed, and to "agent-device" otherwise. Workspace,
-                        repo, committed and machine scopes; STIM_AGENT_DRIVER
-                        overrides every layer. \`stim status --json\` reports
-                        { setting, resolved } on each environment as
-                        agentDriver. Argent applies to local owned iOS
-                        simulators and Android emulators (\`stim argent\`,
-                        \`guide agent device\`); hosted devices keep
-                        the host's advertised driver and EAS sessions keep
-                        their own agent command.
+  agentDeviceBin        local executable, absolute or relative to the app,
+                        e.g. node_modules/.bin/agent-device in .stim.json.
+                        STIM_AGENT_DEVICE_BIN > workspace > committed.
+                        A broken setting refuses. Hosts use their own copy.
+  agentDriver           local launch hint: agent-device, argent or auto
+                        (default). Auto picks Argent only if installed on
+                        PATH or in the project and agent-device is absent.
+                        All scopes; STIM_AGENT_DRIVER wins. status --json
+                        shows agentDriver { setting, resolved }. Argent is
+                        for local iOS simulators and Android emulators.
+                        Hosts and EAS supply their own agent commands.
   updateCheck.disabled  true turns off stim guide's daily check for a newer
                         Stim release and its update line (default false).
                         Commit it in the repository-root .stim.json for a
@@ -1068,13 +1065,12 @@ tick and runs no ladder of its own. The daemon is off in CI unless STIM_DAEMON
 is set.
 A command starts the daemon in the mode it resolves, STIM_DAEMON included; a
 later change to the machine setting can make a running daemon stricter, never
-laxer. The daemon keeps the starting command's CI, STIM_AGENT_DEVICE_BIN and
-non-sensitive setting overrides for its lifetime (changes apply on restart). If
-STIM_AGENT_DEVICE_BIN is relative, differs, or is set on only one side, status
---json reads in the caller. The kept value also applies to stimd's own
-agent-device lookups (such as cleanup) across workspaces; a missing path falls
-back to the fixed folders and PATH. status
-and doctor show the running daemon's mode. Its log is
+laxer. Until restart, stimd keeps CI and non-sensitive setting overrides
+including STIM_AGENT_DEVICE_BIN. If that path is relative or differs between
+caller and daemon, status --json reads in the caller. A missing environment
+path falls back to fixed folders and PATH. Without the override, stimd
+reads agentDeviceBin per workspace. status and doctor show the running
+daemon's mode. Its log is
 STIM_HOME/daemon/daemon.ndjson and its last tick is
 STIM_HOME/daemon/snapshot.json.
   stim settings set daemon.mode report --scope machine
@@ -2274,7 +2270,7 @@ ${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide se
       body: (): string => METRO,
     },
     project: {
-      summary: 'macos.*, services, web.*, agentDriver, worktree.* and cache.* keys',
+      summary: 'macos.*, services, web.*, agentDeviceBin, agentDriver, worktree.* and cache.* keys',
       body: (): string => PROJECT,
     },
     eas: {

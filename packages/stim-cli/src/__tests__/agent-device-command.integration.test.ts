@@ -137,6 +137,29 @@ const runCli = (args: string[], cwd = app, env: NodeJS.ProcessEnv = {}) =>
   });
 const run = (args: string[], cwd = app, env: NodeJS.ProcessEnv = {}) => runCli(['agent-device', ...args], cwd, env);
 
+test('runs the committed agent-device relative to the app from a nested directory', () => {
+  const subdir = join(app, 'src');
+  mkdirSync(subdir);
+  writeFileSync(join(app, '.stim.json'), JSON.stringify({ agentDeviceBin: '../agent-device/bin/agent-device.mjs' }));
+  const result = run(['press', '@e2', '--json'], subdir, { STIM_AGENT_DEVICE_BIN: undefined });
+  expect(result.status).toBe(3);
+  expect(JSON.parse(result.stdout).stateDir).toBe(workspaceAgentDeviceDir(app));
+});
+
+test('a missing project binary refuses even with a fixed install, unless the environment overrides it', () => {
+  writeFileSync(join(app, '.stim.json'), JSON.stringify({ agentDeviceBin: 'missing' }));
+  const fixed = join(home, '.local', 'bin');
+  mkdirSync(fixed, { recursive: true });
+  writeFileSync(join(fixed, 'agent-device'), '#!/bin/sh\necho 0.22.11\n', { mode: 0o755 });
+  const result = run(['snapshot', '--json'], app, { HOME: home, STIM_AGENT_DEVICE_BIN: undefined });
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    message: expect.stringContaining(join(app, 'missing')),
+    remedy: expect.stringContaining('agentDeviceBin'),
+  });
+  expect(run(['snapshot', '--json']).status).toBe(0);
+});
+
 test("passes agent-device's stdout, stderr and exit code through, with the workspace's device injected", () => {
   const result = run(['press', '@e2', '--json']);
   expect(result.status).toBe(3);

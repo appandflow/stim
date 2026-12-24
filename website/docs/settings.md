@@ -245,6 +245,12 @@ stim settings set recording.enabled false --scope machine
   Do not quit it to free memory.
 - `androidEmulatorApp`: `stim-desktop` (the default with Stim Desktop
   installed) or `emulator`.
+- `agentDeviceBin` selects the local agent-device executable. Set
+  `"agentDeviceBin": "node_modules/.bin/agent-device"` in the app's `.stim.json`
+  to use each worktree's own install. Absolute paths work too. A workspace
+  override wins over the committed value, and `STIM_AGENT_DEVICE_BIN` wins
+  over both. A broken setting stops the lookup. A remote host always uses
+  its own install. See [agent-device](./commands.md#agent-device).
 - `agentDriver` (default `auto`, overridden by `STIM_AGENT_DRIVER`): selects
   which local UI automation tool Stim's launch output points a coding agent to
   (`auto`, `agent-device`, or `argent`). `auto` resolves to `argent` when
@@ -348,7 +354,8 @@ stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
 Changes reach stimd at its next start, but `stim status --json` reads status
 itself whenever its value is relative or differs from stimd's. The kept value
 also applies to stimd's own agent-device lookups for every workspace, such as
-device cleanup; if the named path does not exist, lookups fall back to the
+device cleanup. Without the variable, stimd reads each workspace’s
+`agentDeviceBin`. If the environment path does not exist, lookups fall back to the
 fixed folders (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) and then
 `PATH`.
 
