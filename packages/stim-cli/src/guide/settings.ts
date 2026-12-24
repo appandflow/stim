@@ -1978,7 +1978,7 @@ when a build is cancelled or the client is revoked. The low-memory sweep waits
 until no offloaded build is running and the machine has less than 2 GB of
 memory available. Deleting the client's directory under the worker root stops it too.
 The worker removes repository areas of approved clients by itself: any area with
-no build or cached artifact fetch for \`server.workerAreaMaxAgeDays\` (default 7,
+no build, test or cached artifact fetch for \`server.workerAreaMaxAgeDays\` (default 7,
 0 turns this off) and, while its volume has less than 50 GB free, the least
 recently used until it has that much, sparing areas used in the last 3 hours
 unless the volume is under its 10 GB floor. It keeps each client's most recently used
@@ -1986,8 +1986,8 @@ area and retains an area with a running or unfetched build, a bundle a hosted
 session can take, an open connection sending it a manifest, a running Gradle
 daemon, or a held or unresolved claim; its log names each removal and why an
 area stays. When a client removes a checkout (\`guide cleanup\`), each worker
-that built it drops its area at once under those retain rules; one that does not
-answer within 5 seconds, or runs an older Stim, keeps it until the age limit.
+drops its build and test areas at once, even the newest, unless in use or
+protected as above. Older or unreachable workers still apply the age limit.
 A client revoked there loses its areas at the next pass, unless the
 worker cannot read its approvals.
 The next build of a removed area starts cold.

@@ -263,7 +263,10 @@ is sized, and runs the whole command in the worker's process group. Its
 stdout and stderr stream back as `test.output` events and its exit status as
 `test.exit`, which the job sends only after the output closed. The claims are
 released only once that group is empty. `busy.tests` in `/health` counts these
-runs. The areas of an approved test record age out with build areas, and
+runs. Before sync the client records the test area in the workspace's
+`buildAreas`. When the checkout is removed, a `test` connection asks the
+worker to drop that approval's area under the [same retain rules as builds](./0009-build-offload.decision.md#repository-ownership-and-cleanup).
+Older clients left no record. Those areas still age out with build areas, and
 revoking or replacing the record removes its folder the way a build
 revocation does: the registry records its id with the dropped build ids. A
 worker that never approved builds has no `build-clients.json`; a registry

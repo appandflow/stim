@@ -237,7 +237,7 @@ export const METHODS = [
 export const ENGINE_UPDATE_METHODS = ['engine.update.status', 'engine.update', 'engine.update.chunk'] as const;
 
 /**
- * The methods a connection with the `build` capability may call; they need `build`, not `read`. `build.area.drop`
+ * A build or test connection starts jobs of its own kind. `build.area.drop`
  * asks the machine to drop the caller's own area for a checkout it removed.
  */
 export const BUILD_METHODS = ['job.start', 'build.area.drop'] as const;

@@ -1711,9 +1711,10 @@ async function dropRemovedBuildAreas(
   if (!areas.length) return;
   const { dropBuildAreas } = await import('../offload/build-areas.ts');
   for (const drop of await dropBuildAreas(areas, operation?.signal)) {
-    if ('dropped' in drop) output.error(chalk.dim(phaseLine('worker', `dropped its build area on ${drop.machine}`)));
+    const kind = drop.kind ?? 'build';
+    if ('dropped' in drop) output.error(chalk.dim(phaseLine('worker', `dropped its ${kind} area on ${drop.machine}`)));
     else if ('kept' in drop)
-      output.error(chalk.dim(phaseLine('worker', `${drop.machine} kept its build area (${drop.kept})`)));
+      output.error(chalk.dim(phaseLine('worker', `${drop.machine} kept its ${kind} area (${drop.kept})`)));
   }
 }
 

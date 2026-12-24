@@ -90,11 +90,11 @@ async function dropAreaMethod(
   params: unknown,
   session: PairedDevice,
 ): Promise<void> {
-  if (!ctx.buildAllowed(session)) {
+  if (!ctx.buildAllowed(session) && !ctx.testAllowed(session)) {
     return ctx.error(
       id,
       'forbidden',
-      'build.area.drop needs build access, which this machine has not granted this device.',
+      'build.area.drop needs build or test access, which this machine has not granted this device.',
     );
   }
   const repo = isJsonObject(params) ? params.repo : undefined;
