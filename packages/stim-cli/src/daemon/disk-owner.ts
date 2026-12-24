@@ -288,6 +288,9 @@ export async function joinablePass<T>(
   }
 }
 
+/** Whether a gc request waits on the pass that holds the disk turn. */
+export const passIsJoined = (): boolean => Boolean(holder?.pass?.listeners.size);
+
 type RunGcPass = (
   level: PressureLevel | undefined,
   signal: AbortSignal,

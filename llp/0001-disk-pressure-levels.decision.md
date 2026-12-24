@@ -326,6 +326,29 @@ Chosen by the coordinator in answer, not yet approved by the maintainer: the
 rule above, its three days through `maintenance.olderThanDays` and one day at
 critical with no new setting, and the git checkout guard.
 
+## A cleanup that freed nothing rests for a day
+
+A tool cache (rung 9) whose clean failed or freed nothing, and a temp folder
+entry (rung 6) a delete failed on, are left alone for 24 hours by the
+stim-daemon's pressure passes. A tool cache that has grown by 256 MB since, or a
+temp folder entry whose own times changed, is tried again before that. A tool
+cache that is already empty runs no command. The record is
+`$STIM_HOME/gc/cleanup-rests.json`, since the stim-daemon replaces the thread
+its passes run in.
+
+A cleanup someone asked for ignores the record: `stim gc`, a pressure pass a
+gc request has joined, a pass for a command that waits at the hard floor, and
+any pass that measures a volume below `disk.hardFloorGb`.
+
+Reason: on 2026-12-24 a Mac under pressure all day ran the same cleaners every
+hour for nothing: `pnpm store prune` failed after 60 to 150 seconds each time,
+Homebrew's cleanup freed nothing of 43 MB, the Yarn and CocoaPods caches were
+already empty, and each pass failed again on the same 21 temp folder entries,
+which macOS does not let their owner delete.
+
+Chosen by the coordinator and the implementer of #7636, not yet approved by
+the maintainer: the 24 hours, the 256 MB, and which passes ignore the record.
+
 ## The ladder runs by yield
 
 The ladder runs its rungs in this order: rung 0 (memory), rung 2 (parked
@@ -335,7 +358,9 @@ numbers name the steps and do not change. Rungs 5 and 7 are retired and not
 reused. Each rung measures again before it starts and the ladder
 stops once no volume is under pressure. When that measurement finds the disk
 critical after a rung ran below critical, the pass starts again once from its
-first rung, so rungs 2, 3 and 1 run at critical before rungs 4 to 10.
+first rung, so rungs 2, 3 and 1 run at critical before rungs 4 to 10. A rung
+that runs at high measures between its steps too: when it finds the disk
+critical it stops there and the pass starts again, also after its last rung.
 
 Rung 3 runs its Cargo trims even when its shared caches failed (a lock that did
 not answer, a full disk), recording that failure as a failed action. It trims
@@ -382,6 +407,12 @@ to critical, at most once per pass. On 2026-12-16 the disk reached critical
 after rung 1 of a pass that started at high; rungs 9 and 10 then ran for 528 s
 and freed nothing, and the disk filled before the next pass trimmed about 12 GB of
 Cargo data at critical.
+
+Chosen by the implementer of #7636, not the maintainer: the same restart from
+within a rung. On 2026-12-24 one pass ran rung 1 at high for 10 minutes and
+started again at critical only once that rung ended. Rung 9 still finishes
+first: its hourly clocks move when it starts, so a pass that left it halfway
+would skip the rest for an hour.
 
 A summary table lives in `website/docs/maintenance.md` and the full one in
 `stim guide cleanup`; this document records why the levels are shaped this

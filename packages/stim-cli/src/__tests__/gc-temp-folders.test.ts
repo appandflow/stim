@@ -18,6 +18,7 @@ import * as gcDevices from '../commands/gc/devices.ts';
 import { collectTempFolders, deleteTempFolders, tempFolderSection } from '../commands/gc/temp-folders.ts';
 import { takeGcResults } from '../commands/gc/results.ts';
 import { executeAction } from '../stimd/passes/act.ts';
+import * as temporary from '../temporary.ts';
 import { planRung6 } from '../stimd/passes/sweep.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { saveConfig } from '../workspace/config.ts';
@@ -150,6 +151,24 @@ test.skipIf(!POSIX)('old entries are deleted unless a process, git work or the s
   expect(lstatSync(join(root, 'link-to-old')).isSymbolicLink()).toBe(true);
   expect(takeGcResults()).toEqual([expect.objectContaining({ kind: 'tempFolder', status: 'done' })]);
 });
+
+test.skipIf(!POSIX)(
+  'an entry a delete failed on is left out for a day when the caller rests, and listed otherwise',
+  async () => {
+    const stuck = join(realpathSync.native(root), 'owned-by-macos');
+    entry('owned-by-macos');
+    later(4);
+    vi.spyOn(temporary, 'removeTemporaryEntryAsync').mockRejectedValueOnce(new Error('operation not permitted'));
+    expect((await deleteTempFolders({ olderThanDays: 3, env })).failures).toBe(1);
+
+    const listed = async (rests: boolean) =>
+      (await collectTempFolders({ olderThanDays: 3, env, rests }))?.entries.map(({ path }) => path);
+    expect(await listed(true)).toEqual([]);
+    expect(await listed(false)).toEqual([stuck]);
+    later(1);
+    expect(await listed(true)).toEqual([stuck]);
+  },
+);
 
 test.skipIf(!POSIX)('a test run never sweeps its own TMPDIR or the real /tmp', async () => {
   expect(await collectTempFolders({ olderThanDays: 3, env: process.env })).toBeNull();

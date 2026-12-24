@@ -101,6 +101,8 @@ export interface ActContext {
   operation?: StimContext;
   /** The Cargo target trim runs its child processes at low priority. */
   lowPriority?: boolean;
+  /** Leaves out the temp folder entries a delete failed on in the last day. */
+  rests?: boolean;
   /** The run frees disk at the critical level, so the trash delete runs at normal priority. */
   critical?: boolean;
   /** Current per-entry trash throttling, or null to leave the remaining entries. */
@@ -541,6 +543,7 @@ async function deleteTempFoldersAction(action: MaintenanceAction, context: ActCo
     deleteTempFolders({
       olderThanDays: action.olderThanDays ?? 0,
       roots: [action.target],
+      rests: context.rests,
       env: context.operation?.env,
       signal: context.operation?.signal,
       operation: context.operation,

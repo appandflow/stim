@@ -5,6 +5,7 @@ import { buildCacheRoot, configDir, isScopedHome, metroCacheRoot, withDirLock, t
 import {
   fingerprintIndexDir,
   fingerprintIndexLock,
+  readCleanupRests,
   readDiskUsagePartial,
   settingDefinition,
   sharedCompilationCache,
@@ -18,6 +19,7 @@ import {
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
 import { machineNumber } from '../machine-number.ts';
+import { recordCleanupRest } from '../cleanup-rests.ts';
 import { deviceSweepIsScoped, SCOPED_PARKED_KEEP } from '../commands/gc/devices.ts';
 import { readCreatedDevices } from '../devices/created-devices.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
@@ -105,6 +107,8 @@ const SIZE_TIMEOUT_MS = 120_000;
 /** Under high pressure the dormant stage takes workspaces idle this long (ladder rung 4). */
 const DORMANT_HIGH_IDLE_MS = 10 * MINUTE_MS;
 const UNOWNED_EVERY_MS = 60 * MINUTE_MS;
+/** A tool cache that grew this much since a clean that freed nothing is cleaned again before its day is over. */
+const REST_GROWTH_BYTES = 256 * 1024 ** 2;
 
 type ClockKey = keyof typeof LADDER_CLOCK_SLOTS;
 const processClocks = new Map<string, number>();
@@ -133,6 +137,11 @@ export interface LadderInput {
   simsFailed: boolean;
   /** Measures disk and memory again and classifies them. */
   remeasure: () => Promise<DaemonPressure>;
+  /**
+   * Whether the pass leaves alone what a cleanup in the last day failed on or freed nothing from. Absent for a cleanup
+   * someone asked for, which tries everything.
+   */
+  restsCleanups?: () => Promise<boolean>;
   /** The first rung to run; a command with no daemon starts at 2, since rung 1 belongs to the activity pass. */
   fromRung?: number;
   /**
@@ -307,6 +316,7 @@ async function run(
         : {}),
       protectedRoot: context.protectedRoot ? (canonicalOrNull(context.protectedRoot) ?? '') : '',
       operation: context.operation,
+      rests: (await context.restsCleanups?.()) ?? false,
       ...(context.firstFree ? { firstFree: context.firstFree } : {}),
       ...(context.stop ? { stop: context.stop } : {}),
       ...(context.rung === 4 && context.between ? { skipCompletedDormant: true } : {}),
@@ -1158,6 +1168,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
   const dormantMs = dormantAfterMs(context.config, context.operation?.env);
   const pressureIdleDays =
     dormantMs > 0 ? buildOutputStalenessMs(context.level, context.settings.olderThanDays || 3) / 86_400_000 : 0;
+  const rests = (await context.restsCleanups?.()) ?? false;
   const plan = await timedStep(
     context.log,
     'plan_rung6',
@@ -1168,6 +1179,7 @@ async function sweepRung(context: RungContext, causes: readonly Cause[]): Promis
         everyGradleVersion: context.level === 'critical',
         critical: context.level === 'critical',
         pressureIdleDays,
+        rests,
         operation: context.operation,
       }),
     { signal: context.operation?.signal, items: (planned) => planned?.actions.length },
@@ -1206,6 +1218,13 @@ async function historyRung(context: RungContext): Promise<void> {
   }
 }
 
+/** Why a pass leaves the tool cache `target` of `bytes` alone: a clean in the last day failed or freed nothing. */
+function restingCache(target: string, bytes: number | null): string | null {
+  const rest = readCleanupRests()[target];
+  if (!rest || (bytes !== null && typeof rest.mark === 'number' && bytes - rest.mark >= REST_GROWTH_BYTES)) return null;
+  return `cleaning it failed or freed nothing ${Math.round((Date.now() - rest.at) / MINUTE_MS)} minutes ago; Stim tries again after a day or once it grows by ${formatBytes(REST_GROWTH_BYTES)}`;
+}
+
 /** Runs one rung 9 plan when its volume is among `short`, and records the outcome with its size before and after. */
 async function cleanOnShortVolume(
   context: RungContext,
@@ -1213,27 +1232,30 @@ async function cleanOnShortVolume(
   short: ReadonlySet<number> | null,
   level: 'high' | 'critical',
 ): Promise<void> {
+  const target = `${plan.cache.label} (${plan.cache.where ?? plan.cache.folder ?? plan.cache.paths.join(', ')})`;
   // @ref LLP 0003#only-on-the-short-volume -- a full external disk must not empty another volume
-  const result = onShortVolume(plan.cache.paths, short)
-    ? await cleanToolCache(plan, context.act, context.operation)
-    : {
-        outcome: 'kept' as const,
-        before: plan.bytes,
-        after: plan.bytes,
-        detail: `its volume is not under the ${level} level`,
-      };
+  const keep = !onShortVolume(plan.cache.paths, short)
+    ? `its volume is not under the ${level} level`
+    : !plan.kept && context.act && (await context.restsCleanups?.())
+      ? restingCache(target, plan.bytes)
+      : null;
+  const result = keep
+    ? { outcome: 'kept' as const, before: plan.bytes, after: plan.bytes, detail: keep }
+    : await cleanToolCache(plan, context.act, context.operation);
   const freed =
     result.before !== null && result.after !== null
       ? Math.max(0, result.before - result.after)
       : result.outcome === 'would'
         ? (result.before ?? 0)
         : 0;
+  if (result.outcome === 'failed' || (result.outcome === 'done' && result.before !== null && result.after !== null))
+    recordCleanupRest(target, result.outcome === 'done' && freed > 0 ? undefined : result.after);
   recordAction(
     context,
     {
       rung: 9,
       kind: 'clean-tool-cache',
-      target: `${plan.cache.label} (${plan.cache.where ?? plan.cache.folder ?? plan.cache.paths.join(', ')})`,
+      target,
       outcome: result.outcome,
       bytes: result.outcome === 'kept' ? 0 : freed,
       detail:
@@ -1619,8 +1641,18 @@ export async function runLadder(
     }
     if (decision === 'skip') continue;
     if (relievesDisk && current.disk !== 'critical') ranBelowCritical = true;
+    let rose = false;
     const stillShort = async () => {
       current = await input.remeasure();
+      // @ref LLP 0001#the-ladder-runs-by-yield -- rung 9 finishes, since its hourly clocks already moved
+      rose =
+        rung !== 9 &&
+        !input.target &&
+        !restarted &&
+        relievesDisk &&
+        decision.level === 'high' &&
+        current.disk === 'critical';
+      if (rose) return false;
       if (input.target) {
         const currentFreeMb = input.target.available();
         return current.level === 'normal' && currentFreeMb !== null && currentFreeMb < input.target.freeMb;
@@ -1649,6 +1681,10 @@ export async function runLadder(
     const before = actions.length;
     await runRung(rung, context, decision.causes);
     if (actions.slice(before).some((action) => action.outcome === 'done')) freedSinceMeasured = true;
+    if (rose) {
+      restarted = true;
+      index = -1;
+    }
   }
   if (freedSinceMeasured) current = await input.remeasure();
   return { actions, pressure: current };

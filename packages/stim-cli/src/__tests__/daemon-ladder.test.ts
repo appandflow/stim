@@ -26,7 +26,7 @@ import { realpath as nativeRealpath } from 'node:fs/promises';
 import * as protectedLocations from '../workspace/protected-locations.ts';
 import type { MockInstance } from 'vitest';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import type { DaemonLadderAction, DaemonPressure } from '@stim-cli/core/state';
 import {
   daemonNdjsonFile,
@@ -1041,7 +1041,10 @@ describe('the pressure ladder', () => {
           : [['would-delete-trash', (mode === 'explicit' ? entry : current) === 'critical']];
       const other =
         current === 'normal' && mode === 'automatic' ? [] : [['would-delete-temp-leftovers', entry === 'critical']];
-      expect(priorities).toEqual([...trash, ...other]);
+      const restarts = entry === 'high' && current === 'critical' && mode === 'automatic';
+      expect(priorities).toEqual(
+        restarts ? [...trash, ...trash, ['would-delete-temp-leftovers', true]] : [...trash, ...other],
+      );
       expect(remeasure.mock.calls.length === 0).toBe(mode === 'explicit');
     },
   );
@@ -1087,6 +1090,108 @@ describe('the pressure ladder', () => {
     ]);
     expect(actions).toContainEqual(expect.objectContaining({ rung: 3, kind: 'empty-cache', outcome: 'done' }));
   });
+
+  test('a rung that sees the disk rise to critical stops there, and the pass starts again at critical even from its last rung', async () => {
+    const leftovers = ['first', 'second'].map((name) => ({
+      kind: 'would-delete-temp-leftovers' as const,
+      target: join(home, name),
+      bytes: 1,
+      reason: 'old temp output',
+    }));
+    vi.spyOn(sweep, 'planRung6').mockResolvedValue({ actions: leftovers, blocked: [], skips: [] });
+    const taken: string[] = [];
+    vi.spyOn(acting, 'executeAction').mockImplementation(async (action, { critical }) => {
+      taken.push(`${basename(action.target)} at ${critical ? 'critical' : 'high'}`);
+      return { status: 'kept', bytes: 0, detail: 'test' };
+    });
+
+    await runLadder(
+      {
+        ...input(true, async () => pressure(taken.length ? 'critical' : 'high')),
+        volume: statSync(home).dev,
+        fromRung: 6,
+        lastRung: 6,
+      },
+      pressure('high'),
+    );
+
+    expect(taken).toEqual(['first at high', 'first at critical', 'second at critical']);
+  });
+
+  test('rung 9 finishes when the disk rises to critical in it, and the pass starts again after it', async () => {
+    vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue(
+      ['first', 'second'].map((label) => ({
+        cache: { tool: 'node', label, paths: [projects], command: null, running: /x/ },
+        bytes: 1024,
+        kept: null,
+      })),
+    );
+    const surveys = vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    const cleaned: string[] = [];
+    vi.spyOn(unowned, 'cleanToolCache').mockImplementation(async ({ cache }) => {
+      cleaned.push(cache.label);
+      return { outcome: 'done', before: 1024, after: 0, detail: 'x' };
+    });
+
+    await runLadder(
+      {
+        ...input(true, async () => pressure(cleaned.length ? 'critical' : 'high')),
+        volume: statSync(projects).dev,
+        operation: testContext({ env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects } }),
+        clocks: new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length),
+        fromRung: 9,
+      },
+      pressure('high'),
+    );
+
+    expect(cleaned).toEqual(['first', 'second']);
+    expect(surveys).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['failed', 0],
+    ['failed', GIB],
+    ['done', 0],
+  ] as const)(
+    'rung 9 leaves a tool cache alone for a day, or until it grows, after a clean that %s and freed %d bytes',
+    async (outcome, freed) => {
+      const cache = { tool: 'pnpm', label: 'pnpm store', paths: [projects], command: ['pnpm'], running: /x/ };
+      let bytes = 4 * GIB;
+      vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);
+      vi.spyOn(unowned, 'surveyToolCaches').mockImplementation(async () => [{ cache, bytes, kept: null }]);
+      const clean = vi.spyOn(unowned, 'cleanToolCache').mockImplementation(async () => {
+        const before = bytes;
+        bytes -= freed;
+        return { outcome, before, after: bytes, detail: 'x' };
+      });
+      const cleans = async (restsCleanups: boolean) => {
+        clean.mockClear();
+        await runLadder(
+          {
+            ...input(true, async () => pressure('high')),
+            volume: statSync(projects).dev,
+            operation: testContext({ env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects } }),
+            clocks: new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length),
+            restsCleanups: async () => restsCleanups,
+            fromRung: 9,
+            lastRung: 9,
+          },
+          pressure('high'),
+        );
+        return clean.mock.calls.length;
+      };
+
+      expect(await cleans(true)).toBe(1);
+      bytes += GIB / 8;
+      expect(await cleans(true)).toBe(0);
+      expect(await cleans(false)).toBe(1);
+      bytes += GIB;
+      expect(await cleans(true)).toBe(1);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + DAY_MS);
+      expect(await cleans(true)).toBe(1);
+    },
+  );
 
   test("the tick's memory pass does not restart when the disk rises to critical", async () => {
     let measured = 0;
@@ -3703,7 +3808,7 @@ describe('the ladder stim gc forces', () => {
     async () => {
       setExecutor({
         ...getExecutor(),
-        runFileAsync: async () => '',
+        runFileAsync: async (file) => (file === 'du' ? `8\t${projects}\n` : ''),
         runFileQuietAsync: async (file) =>
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
@@ -3771,7 +3876,7 @@ describe('the ladder stim gc forces', () => {
     async () => {
       setExecutor({
         ...getExecutor(),
-        runFileAsync: async () => '',
+        runFileAsync: async (file) => (file === 'du' ? `8\t${projects}\n` : ''),
         runFileQuietAsync: async (file) =>
           file === 'ps' ? `${process.pid} node vitest\n` : file === 'lsof' ? `p${process.pid}\nn/\n` : null,
         findExecutable: (name) => (name === 'npm' ? '/usr/local/bin/npm' : null),
@@ -3804,6 +3909,43 @@ describe('the ladder stim gc forces', () => {
       expect(await cleaned(neverRan)).toEqual([]);
     },
   );
+
+  test("the stim-daemon's disk pass tries a resting cleanup again below the hard floor, for a waiting command and for a gc request", async () => {
+    vi.stubEnv('STIM_DISK_HARD_FLOOR_GB', '5');
+    const rests: (boolean | undefined)[] = [];
+    let joins = false;
+    let falls = false;
+    vi.spyOn(ladderModule, 'runLadder').mockImplementation(async (ladder, level) => {
+      await ladder.remeasure();
+      if (falls) free(4);
+      if (joins)
+        void requestGcPass(
+          'high',
+          'manual',
+          async () => {
+            throw new Error('the request started a pass of its own');
+          },
+          () => {},
+        );
+      rests.push(await ladder.restsCleanups?.());
+      return { actions: [], pressure: level };
+    });
+    const disk = vi.spyOn(daemonMeasure, 'measureDisk');
+    const pass = (requested: boolean) =>
+      runDiskPass({ act: true, pressure: pressure('critical'), devices: [], sims: [], requested }, log, testContext());
+    const free = (gb: number) =>
+      disk.mockResolvedValue([{ volume: '/', freeMb: gb * 1024, device: statSync(projects).dev }]);
+
+    free(10);
+    await pass(false);
+    await pass(true);
+    joins = true;
+    await pass(false);
+    joins = false;
+    falls = true;
+    await pass(false);
+    expect(rests).toEqual([true, false, false, false]);
+  });
 
   test("the stim-daemon's toolchain and cache surveys at high run at most hourly on their own clocks", async () => {
     const survey = vi.spyOn(toolchains, 'surveyToolchains').mockResolvedValue([]);

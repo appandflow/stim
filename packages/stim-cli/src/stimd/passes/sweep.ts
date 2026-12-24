@@ -245,6 +245,7 @@ export async function planRung6(
     everyGradleVersion = false,
     critical = false,
     pressureIdleDays = null,
+    rests = false,
     now = Date.now(),
     operation,
   }: {
@@ -253,6 +254,8 @@ export async function planRung6(
     everyGradleVersion?: boolean;
     critical?: boolean;
     pressureIdleDays?: number | null;
+    /** Leaves out the temp folder entries a delete failed on in the last day. */
+    rests?: boolean;
     now?: number;
     operation?: StimContext;
   } = {},
@@ -350,6 +353,7 @@ export async function planRung6(
   const folders = await collectTempFolders({
     olderThanDays: tempDays,
     now,
+    rests,
     env: operation?.env,
     signal: operation?.signal,
     operation,

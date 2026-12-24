@@ -745,6 +745,9 @@ After updating Stim Host, unregister and register the helper again.`,
     YARN_CACHE_FOLDER or the platform default; pnpm by PNPM_HOME/store or the
     platform default, so no package manager runs on a dry run; only an acting
     run executes the clean commands, with COREPACK_ENABLE_NETWORK=0.
+    The daemon's pressure passes leave a cache whose clean failed or freed
+    nothing alone for 24 hours or until it grows by 256 MB, and a temp folder
+    entry they could not delete for 24 hours; stim gc always tries again.
   Node versions under nvm, rustup toolchains and Android NDKs no known
   project uses
     rung 9, H and C, after the other rungs, while the volume is short. Kept:

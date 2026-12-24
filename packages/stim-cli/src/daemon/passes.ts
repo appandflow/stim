@@ -34,7 +34,16 @@ import { measureDisk, measureMemory, measureTick, type TickMeasurement } from '.
 import type { OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import { classifyPressure, diskPressure, diskThresholds, shortVolumeDevices, type DiskThresholds } from './pressure.ts';
 import { dormantAfterMs, runDormantPass, sourceDormantAfterMs } from './stages.ts';
-import { acquireDisk, CRITICAL, HARD_FLOOR, joinablePass, LADDER, LADDER_CLOCK_SLOTS, LANE } from './disk-owner.ts';
+import {
+  acquireDisk,
+  CRITICAL,
+  HARD_FLOOR,
+  joinablePass,
+  LADDER,
+  LADDER_CLOCK_SLOTS,
+  LANE,
+  passIsJoined,
+} from './disk-owner.ts';
 import { ladderRun } from '../stimd/passes/ladder-run.ts';
 import type { LevelRunAction } from '../stimd/passes/level-run.ts';
 
@@ -164,6 +173,10 @@ export async function runDiskPass(
         simsFailed: input.sims === null,
         operation,
         only: 'disk',
+        restsCleanups: async () =>
+          !input.requested &&
+          !passIsJoined() &&
+          !(await measureDisk(config, operation.signal)).some(({ freeMb }) => freeMb < thresholds.hardFloorMb),
         between: input.target
           ? async () => {
               await turn.boundary();

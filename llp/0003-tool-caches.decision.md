@@ -245,7 +245,8 @@ stim-daemon paces `high` and `critical` rung 9 sweeps on separate hourly clocks
 (`unowned high` and `unowned`) so a `high` sweep never blocks an immediate
 `critical` escalation. `stim gc --pressure high` and `stim gc --pressure
 critical` always run rung 9 for that level. Report-only caches stay at
-`critical`.
+`critical`. A cache whose clean failed or freed nothing rests for a day (LLP
+0001, A cleanup that freed nothing rests for a day).
 
 Maintainer decision: "Can we try moving more things to high pressure instead of
 waiting for critical", 2026-12-18, quoted on
