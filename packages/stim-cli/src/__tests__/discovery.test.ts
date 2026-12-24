@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -11,11 +12,12 @@ import {
 } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import { projectPluginAt } from '../integrations/projects.ts';
 import { FIXTURE_MARKER } from './_plugin-fixture.ts';
+import { openGitReads } from '../workspace/git-reads.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
 import { answered } from '../workspace/bounded-read.ts';
@@ -489,6 +491,60 @@ describe('discoverCheckouts', () => {
       expect(options).toEqual(expect.objectContaining({ timeoutMs: 3_000 }));
     }
     listing.mockRestore();
+  });
+
+  it('asks git once per repository in a targeted check, and again for a worktree the shared list leaves out', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    const repo = join(base, 'dev', 'repo');
+    app(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const [first, second, target, moved] = [
+      join(base, 'dev', 'first'),
+      join(base, 'dev', 'second'),
+      join(base, 'dev', 'target'),
+      join(base, 'dev', 'moved'),
+    ];
+    for (const path of [first, second, target, moved]) {
+      git(repo, 'worktree', 'add', '-q', '-b', basename(path), path);
+      app(path);
+    }
+    const away = join(base, 'dev', 'away');
+    renameSync(moved, away);
+    const config: Config = {
+      projects: { [repo]: {}, [first]: {}, [second]: {}, [away]: {} },
+      repos: {},
+      maintenance: { autoDiscover: true },
+    };
+    const listing = vi.spyOn(gitCommands, 'gitAsync');
+
+    const found = await targetedCheckouts(config, [repo], [target]);
+
+    expect(found.map(({ path }) => path)).toEqual([target]);
+    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([target, away]);
+    await targetedCheckouts(config, [repo], [target]);
+    expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([target, away, target, away]);
+    listing.mockRestore();
+  });
+
+  it('reads no other worktree path when git lists the checkout itself in an open read scope', async () => {
+    const repo = join(base, 'dev', 'repo');
+    app(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const linked = join(base, 'dev', 'linked');
+    const other = join(base, 'dev', 'other');
+    for (const path of [linked, other]) git(repo, 'worktree', 'add', '-q', '-b', basename(path), path);
+    const operation = testContext();
+    const close = openGitReads(operation);
+    try {
+      const listed = await worktree.listWorktreesAsync(repo, { declareFor: operation });
+      vi.mocked(realpath).mockClear();
+      expect(await worktree.listWorktreesAsync(linked, { declareFor: operation })).toEqual(listed);
+      expect(vi.mocked(realpath).mock.calls.map(([path]) => path)).not.toContain(other);
+    } finally {
+      close();
+    }
   });
 
   it('does not probe an unrelated worktree from a targeted Git listing', async () => {

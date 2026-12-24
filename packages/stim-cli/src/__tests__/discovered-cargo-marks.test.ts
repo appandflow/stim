@@ -6,6 +6,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -18,6 +19,7 @@ import { readMarkHealth } from '../daemon/mark-health.ts';
 import { refreshKnownMarks } from '../daemon/mark-refresh.ts';
 import { saveConfig, writeConfigSetting } from '../workspace/config.ts';
 import * as discovery from '../workspace/discovery.ts';
+import * as gitCommands from '../workspace/git.ts';
 import * as artifacts from '../stimd/passes/artifacts.ts';
 import { planCargoTargetsAtPressure, trimCargoTargetAction } from '../stimd/passes/cargo-target.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
@@ -171,6 +173,32 @@ test.each([undefined, ['relative/path']])(
     ).toBe(true);
   },
 );
+
+test('only registered roots whose real path is inside the marked checkout are asked for its holder', async () => {
+  const saved = await refresh();
+  delete saved.cargoVia;
+  writeFileSync(gcMarkFile(holder), JSON.stringify(saved));
+  const unrelated = join(base, 'unrelated');
+  mkdirSync(unrelated);
+  const leading = join(holder, 'apps', 'elsewhere');
+  symlinkSync(unrelated, leading, 'dir');
+  const alias = join(base, 'alias');
+  symlinkSync(app, alias, 'dir');
+  const asked = vi.spyOn(gitCommands, 'gitAsync');
+
+  for (const path of [unrelated, leading]) config.projects[path] = {};
+  saveConfig(config);
+  expect(await outputMark(config, holder, testContext())).toBeNull();
+  expect(asked.mock.calls.map(([cwd]) => cwd)).toEqual([]);
+
+  asked.mockClear();
+  config.projects[alias] = {};
+  saveConfig(config);
+  expect((await outputMark(config, holder, testContext()))?.candidates).toEqual([
+    expect.objectContaining({ kind: 'cargo-target', path: target }),
+  ]);
+  expect(asked.mock.calls.map(([cwd]) => cwd)).toEqual([alias]);
+});
 
 test('pins, protected active roots and a route removed after planning keep target contents intact', async () => {
   await refresh();

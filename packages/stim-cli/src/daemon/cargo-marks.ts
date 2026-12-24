@@ -13,7 +13,7 @@ import { resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 async function currentCargoHolder(
   root: string,
   operation?: StimContext,
-  unanswered?: (identity: string) => void,
+  unanswered?: () => void,
 ): Promise<string | null> {
   const identity = await answered(root, () => realpath(root), 3_000, operation?.signal);
   const source = await resolveSourceCheckoutAsync(root, {
@@ -24,7 +24,7 @@ async function currentCargoHolder(
     timeoutMs: 3_000,
   });
   if ('refusal' in source) {
-    unanswered?.(identity);
+    unanswered?.();
     return null;
   }
   return (
@@ -62,10 +62,9 @@ export async function registeredCargoHolders(
   for (const root of registered) {
     operation?.signal.throwIfAborted();
     try {
-      const holder = await currentCargoHolder(root, operation, (identity) => {
-        if ([...wanted.keys()].some((path) => identity === path || identity.startsWith(`${path}${sep}`)))
-          unanswered?.();
-      });
+      const identity = await answered(root, () => realpath(root), 3_000, operation?.signal);
+      if (![...wanted.keys()].some((path) => identity === path || identity.startsWith(`${path}${sep}`))) continue;
+      const holder = await currentCargoHolder(root, operation, unanswered);
       const saved = holder && wanted.get(holder);
       if (saved) allowed.add(saved);
       if (allowed.size === wanted.size) break;

@@ -1403,6 +1403,8 @@ export async function listWorktreesAsync(cwd: string, options: AsyncReadOptions 
   }
   const homes = darwinPrivacyHomes();
   const here = await boundedCanonicalPath(cwd, options.signal);
+  if (listed.some(({ path, prunable }) => path === here && !prunable && !skipProtectedEntry(path, cwd, homes)))
+    return [...listed];
   const candidates: { entry: WorktreeEntry; path: string }[] = [];
   for (const entry of listed) {
     if (skipProtectedEntry(entry.path, cwd, homes)) continue;
