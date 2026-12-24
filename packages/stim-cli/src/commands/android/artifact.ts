@@ -339,7 +339,7 @@ export async function acquireAndroidArtifact(
     if (cacheIneligible || !recipe.expoCache) return;
 
     if (!apkPath) {
-      const loaded: LoadProjectProviderResult = await recipe.expoCache.load();
+      const loaded: LoadProjectProviderResult = await recipe.expoCache.load(Boolean(cacheProviderConfig));
       if (loaded?.unavailable) {
         phase('cache', chalk.yellow(`provider not usable: ${loaded.unavailable}`));
       } else if (loaded?.provider) {

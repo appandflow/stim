@@ -175,6 +175,7 @@ async function expoRemoteHit(lookup: CachedBuildLookup, deps: CachedBuildLookupD
   const { root, platform, isExpo, fingerprint, fingerprintData } = lookup;
   const loaded = await deps.loadProjectProvider(root, {
     isExpo,
+    hasStimProvider: Boolean(lookup.providerConfig),
     config: fingerprintData?.config,
     context: deps.operation,
   });

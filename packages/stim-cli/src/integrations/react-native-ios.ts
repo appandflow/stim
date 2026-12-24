@@ -616,7 +616,13 @@ function reactNativeIosArtifact(
       physical || !cachePolicy.remote || buildProfile || buildScheme
         ? null
         : {
-            load: () => d.loadProjectProvider(root, { context: operation, isExpo, config: lookupFingerprint?.config }),
+            load: (hasStimProvider) =>
+              d.loadProjectProvider(root, {
+                context: operation,
+                isExpo,
+                hasStimProvider,
+                config: lookupFingerprint?.config,
+              }),
             runOptions: iosProviderRunOptions(configuration, target.keyArch),
           },
     offload: {

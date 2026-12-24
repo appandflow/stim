@@ -417,7 +417,10 @@ test.each(['caller', 'timeout'] as const)(
   },
 );
 
-test.each(['api', 'cli'] as const)('the %s plan does not evaluate unsupported custom Expo plugins', async (mode) => {
+test.each([
+  { mode: 'api', hasStimProvider: false },
+  { mode: 'cli', hasStimProvider: true },
+])('the $mode plan ignores custom Expo cache plugins', async ({ mode, hasStimProvider }) => {
   const root = join(scratch, 'expo-app');
   mkdirSync(root);
   const evaluated = join(scratch, 'evaluated');
@@ -439,6 +442,7 @@ module.exports = {
 `,
   );
   const context = testContext({ home: join(scratch, 'home'), projectRoot: root });
+  const notes: string[] = [];
   const read = (operation = context) =>
     planCachedBuild(
       {
@@ -451,15 +455,16 @@ module.exports = {
         sources: [],
         cacheKey: 'custom-expo',
         cachePolicy: { read: true, remote: false },
-        providerConfig: null,
+        providerConfig: hasStimProvider ? { provider: 'fixture', options: {}, baseDir: root } : null,
         expoRemote: { runOptions: null },
       },
-      { ...DEFAULT_DEPS, operation, note: () => {}, planPrebuild: () => 'none' },
+      { ...DEFAULT_DEPS, operation, note: (line) => notes.push(line), planPrebuild: () => 'none' },
     );
   const plan =
     mode === 'api'
       ? await runReport(context, (operation) => withAmbientContext(operation, () => read(operation)))
       : await withAmbientContext(context, () => read());
+  expect(notes.join('\n').includes('Custom Expo buildCacheProvider')).toBe(!hasStimProvider);
   expect(plan.cacheHit).toBe(false);
   expect(existsSync(evaluated)).toBe(false);
   expect(existsSync(resolved)).toBe(false);
