@@ -524,8 +524,11 @@ async function materialize(
   job: MirrorJob,
   src: string,
   runGit: ReturnType<typeof mirrorGit>['run'],
+  test: boolean,
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
   const recordFile = join(job.area, 'mirror.json');
+  const dirty = join(job.area, 'tested');
+  const verify = existsSync(dirty);
   let previous: MirrorRecord = {};
   try {
     previous = JSON.parse(readFileSync(recordFile, 'utf8')) as MirrorRecord;
@@ -573,31 +576,29 @@ async function materialize(
   let written = 0;
   for (const entry of job.manifest.toSorted((a, b) => a.path.split('/').length - b.path.split('/').length)) {
     wanted.add(entry.path);
+    if (verify) ensureParents(src, entry.path);
     const target = join(src, entry.path);
     const known = previous[entry.path];
     let stat = null;
     try {
       stat = lstatSync(target);
     } catch {}
-    if (entry.kind === 'directory' && stat?.isDirectory()) {
-      next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: stat.mtimeMs, size: stat.size };
-      continue;
-    }
-    if (
-      known &&
+    const matches =
       stat &&
-      (!job.native ||
-        ((entry.kind === 'link' ? stat.isSymbolicLink() : stat.isFile()) &&
-          createHash('sha256')
-            .update(entry.kind === 'link' ? readlinkSync(target) : readFileSync(target))
-            .digest('hex') === entry.sha256 &&
-          (entry.kind === 'link' || (stat.mode & 0o111) === (entry.kind === 'exec' ? 0o111 : 0)))) &&
-      known.sha256 === entry.sha256 &&
-      known.kind === entry.kind &&
-      stat.mtimeMs === known.mtimeMs &&
-      stat.size === known.size
-    ) {
-      next[entry.path] = known;
+      (entry.kind === 'directory'
+        ? stat.isDirectory()
+        : verify || job.native
+          ? (entry.kind === 'link' ? stat.isSymbolicLink() : stat.isFile()) &&
+            createHash('sha256')
+              .update(entry.kind === 'link' ? readlinkSync(target) : readFileSync(target))
+              .digest('hex') === entry.sha256 &&
+            (entry.kind === 'link' || (stat.mode & 0o111) === (entry.kind === 'exec' ? 0o111 : 0))
+          : known?.sha256 === entry.sha256 &&
+            known.kind === entry.kind &&
+            stat.mtimeMs === known.mtimeMs &&
+            stat.size === known.size);
+    if (stat && matches) {
+      next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: stat.mtimeMs, size: stat.size };
       continue;
     }
     ensureParents(src, entry.path);
@@ -646,18 +647,20 @@ async function materialize(
     } catch {}
     throw error;
   }
+  if (test) writeFileSync(dirty, '');
+  else if (verify) rmSync(dirty, { force: true });
   return { written, removed, record: next };
 }
 
 // @ref LLP 0009#repository-ownership-and-cleanup -- only mirror file operations and private Git run here
-async function prepareMirror(job: MirrorJob, checkout: string) {
+async function prepareMirror(job: MirrorJob, checkout: string, test = false) {
   try {
     cancelled.signal.throwIfAborted();
     if (process.platform !== 'win32') ensureCheckout(job.area, checkout, job);
     const src = realpathSync(checkout);
     const commands = mirrorGit(src);
     initializeMirror(src, commands);
-    const mirrored = await materialize(job, src, commands.run);
+    const mirrored = await materialize(job, src, commands.run, test);
     cancelled.signal.throwIfAborted();
     const root = join(src, job.project);
     const realSrc = realpathSync(src);
@@ -816,7 +819,7 @@ function useXcodeNode(iosDir: string): void {
 async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'manifest'>, src: string): Promise<void> {
   const install = dependencyInstall(src, relative(src, realpathSync(join(src, job.project))));
   if (!install) return;
-  const { command, args, digest, lockfile } = install;
+  const { command, args, lockfile } = install;
   const marker = join(job.area, install.marker);
   const record = `${marker}.inputs`;
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
@@ -881,7 +884,7 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     child.on('exit', resolve);
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
-  writeFileSync(marker, digest);
+  writeFileSync(marker, install.digest);
   writeFileSync(record, `${inputs} ${statSync(marker).mtimeMs}`);
   installed();
 }
@@ -1518,6 +1521,7 @@ const AREA_ENTRIES = new Set([
   'area.json',
   'fingerprint-work',
   'mirror.json',
+  'tested',
   'build.ndjson',
   'artifact-cache',
   'macos',
@@ -2242,7 +2246,7 @@ const workerFindExecutable = (file: string, dir: string) =>
  * command in this worker's process group. Its output goes out as `output` lines, its exit as the result.
  */
 async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> {
-  const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'));
+  const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'), true);
   if (prepared.problem) return testFailure(prepared.problem.code, prepared.problem.message);
   const { src, realSrc, realRoot: root, mirrored } = prepared;
   note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);

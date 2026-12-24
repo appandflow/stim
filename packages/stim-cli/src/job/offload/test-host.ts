@@ -80,7 +80,7 @@ export class TestRuns {
     this.options = options;
   }
 
-  offer(params: unknown): { result: TestOfferResult } | Refusal {
+  offer(params: unknown, area?: TestOfferResult['area']): { result: TestOfferResult } | Refusal {
     if (
       !isJsonObject(params) ||
       !validRepo(params.repo) ||
@@ -97,7 +97,12 @@ export class TestRuns {
             ? 'cargo-nextest not on PATH'
             : null
         : null;
-    return { result: { declined: missing ?? testSaturation() ?? this.options.host.lowDisk() } };
+    return {
+      result: {
+        ...(area ? { area } : {}),
+        declined: missing ?? (area === 'busy' ? null : testSaturation()) ?? this.options.host.lowDisk(),
+      },
+    };
   }
 
   cancel(params: unknown): { result: Record<string, never> } | Refusal {
@@ -154,7 +159,7 @@ export class TestRuns {
       const attempt = tryAcquireClaim({
         root: `${area}.claims`,
         mode: 'exclusive',
-        details: { client, repo },
+        details: { client, repo, kind: 'test' },
         label: 'test worker',
       });
       if (!attempt.acquired) {

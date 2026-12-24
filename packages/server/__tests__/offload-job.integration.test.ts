@@ -46,7 +46,7 @@ import { readBuildClients, revokeDevice, storeSetupSecret } from '../src/registr
 // fast without naming the developer's own ~/.npm.
 const NPM_TEST_CACHE = fileURLToPath(new URL('../../../node_modules/.cache/stim-test-npm', import.meta.url));
 import { dropBuildAreas } from '../../stim-cli/src/offload/build-areas.ts';
-import { BuildConnection } from '../../stim-cli/src/offload/client.ts';
+import { BuildConnection, repoIdentity } from '../../stim-cli/src/offload/client.ts';
 import { reachMachine, realIo } from '../../stim-cli/src/offload/tailnet.ts';
 import { removeTree } from '../../stim-cli/src/engine-store/tree.ts';
 import { listTestSlots } from '../../stim-cli/src/engine/test-slots.ts';
@@ -193,7 +193,7 @@ function stimTest(app: string, machine: string | null, script: string, onStdout?
   const exited = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) =>
     child.once('close', (code) => resolve({ code, stdout, stderr })),
   );
-  return { child, exited };
+  return { child, exited, output: () => stdout, progress: () => stderr };
 }
 
 test('a build-only approval cannot reserve a hosted desktop app', async () => {
@@ -724,6 +724,70 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     writeFileSync(join(home, 'config.json'), JSON.stringify(IDLE_CONFIG));
     expect(await stimTest(app, machine, "console.log('ran')").exited).toMatchObject({ code: 0, stdout: 'ran\n' });
   }, 180_000);
+
+  test('a running test queues a build and more tests in order, and Ctrl-C removes a waiter without taking a slot', async () => {
+    const { endpoint, credential } = await paired(false, undefined, ['build', 'test']);
+    const machine = `local:127.0.0.1:${port}`;
+    writeFileSync(
+      join(home, 'build-machines.json'),
+      JSON.stringify({ version: 2, machines: [{ ...credential, machine, transport: 'local', address: '127.0.0.1' }] }),
+    );
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ ...IDLE_CONFIG, concurrency: { maxTests: 1 } }));
+    const app = checkout();
+    const { repo } = repoIdentity(app);
+    const build = await open(endpoint, credential);
+    const first = stimTest(app, machine, "console.log('ready');setInterval(()=>{},1000)");
+    const children = [first];
+    const timeout = { timeout: 20000 };
+    try {
+      await vi.waitFor(() => expect(first.output()).toContain('ready'), timeout);
+      const older = await open(endpoint, credential);
+      try {
+        const legacy = await older.request('job.start', {
+          kind: 'offload-build',
+          stim: version,
+          build: stimBuildId(join(stimPackage, 'dist'), join(home, 'engine')),
+          repo,
+        });
+        expect(legacy).toHaveProperty('result.job');
+        const offer = await older.request('build.offer', { repo }, 60000);
+        expect(offer).not.toHaveProperty('result.area');
+        expect(offer).toHaveProperty('result.warm.checkout', false);
+      } finally {
+        older.close();
+      }
+      expect(await build.startJob('offload-build', repo, false)).toBeNull();
+      expect(await build.request('build.offer', { repo }, 60000)).toMatchObject({
+        result: { area: 'busy', warm: { checkout: true } },
+      });
+      expect(await build.request('area.wait', { repo })).toMatchObject({
+        result: { waiting: expect.stringContaining('test job') },
+      });
+      const enqueue = async () => {
+        const next = stimTest(app, machine, "console.log('ran')");
+        children.push(next);
+        await vi.waitFor(() => expect(next.progress()).toContain('waiting for test job'), timeout);
+        return next;
+      };
+      const cancelled = await enqueue();
+      const last = await enqueue();
+      expect(listTestSlots().filter((slot) => slot.alive)).toHaveLength(1);
+      cancelled.child.kill('SIGINT');
+      expect((await cancelled.exited).code).not.toBe(0);
+      first.child.kill('SIGINT');
+      await first.exited;
+      await vi.waitFor(() => expect(last.progress()).toContain('waiting for build job'), timeout);
+      expect(listTestSlots().filter((slot) => slot.alive)).toHaveLength(0);
+      expect(await build.request('area.wait', { repo })).toMatchObject({ result: { waiting: null } });
+      build.drop();
+      expect(await last.exited).toMatchObject({ code: 0, stdout: 'ran\n' });
+      expect((await cancelled.exited).stdout).toBe('');
+    } finally {
+      build.close();
+      for (const { child } of children) if (child.exitCode === null) child.kill('SIGINT');
+      await Promise.all(children.map((each) => each.exited));
+    }
+  }, 120000);
 
   test('an interrupt stops the remote run and frees its test slot there', async () => {
     const { machine } = await testWorker();

@@ -119,6 +119,7 @@ test.each(['offload-build', 'offload-test'] as const)(
     writeFileSync(join(root, 'stim-storage.json'), '{}');
     await checkStorage({ fresh: true });
     expect(await start(kind)).toMatchObject({
+      offer: { result: expect.not.objectContaining({ area: expect.anything() }) },
       answer: { id: 2, result: { job: expect.any(String) } },
       sccacheDir: join(root, 'cache', 'sccache.noindex'),
     });

@@ -36,6 +36,9 @@ import {
   buildClientMayBeApproved,
   forgetRemovedBuildClient,
   removedBuildClients,
+  readRegistries,
+  legacyWorkerClients,
+  sharedWorkerId,
   revokeDevice,
   spendSecret,
   storeSetupSecret,
@@ -76,12 +79,13 @@ class Worker {
   constructor(
     limits: Partial<BuildLimits>,
     options: Partial<BuildHostOptions> &
-      Pick<BuildWorkerRootOptions, 'allowed' | 'ready' | 'removed' | 'forget' | 'mayBeApproved'>,
+      Pick<BuildWorkerRootOptions, 'allowed' | 'legacy' | 'ready' | 'removed' | 'forget' | 'mayBeApproved'>,
   ) {
     this.host = new BuildHost({ worker: join(home, 'worker.mjs'), env: process.env, limits, ...options });
     this.root = new BuildWorkerRoot({
       limits,
       allowed: options.allowed,
+      legacy: options.legacy,
       ready: options.ready,
       removed: options.removed,
       forget: options.forget,
@@ -159,7 +163,7 @@ class Worker {
 const start = (
   limits: Partial<BuildLimits> = {},
   options: Partial<BuildHostOptions> &
-    Pick<BuildWorkerRootOptions, 'allowed' | 'ready' | 'removed' | 'forget' | 'mayBeApproved'> = {},
+    Pick<BuildWorkerRootOptions, 'allowed' | 'legacy' | 'ready' | 'removed' | 'forget' | 'mayBeApproved'> = {},
 ) => {
   running = new Worker({ daemonSweepMs: 60 * 60_000, ...limits }, options);
   return running;
@@ -1710,6 +1714,66 @@ describe('a build client whose approval was removed', () => {
     expect(logs.join('\n')).toMatch(new RegExp(`removing the build area of ${id}: its build approval was removed`));
     expect(existsSync(kept)).toBe(true);
     expect(readFileSync(join(stray, 'notes.txt'), 'utf8')).toBe('mine');
+  });
+
+  test.each(['build', 'test'] as const)(
+    'replacing or revoking the first %s approval keeps the shared folder until the last approval goes',
+    async (first) => {
+      const key = newKey();
+      const second = first === 'build' ? 'test' : 'build';
+      approveBuild(key, first);
+      const approval = readRegistries()[first][0];
+      assert(approval);
+      const owner = sharedWorkerId(approval);
+      assert(owner);
+      const shared = area(owner, 'app', 0);
+      const sibling = approveBuild(key, second);
+      const fresh = approveBuild(key, first);
+      const host = start({}, removals);
+      await host.evictAreas();
+      expect(existsSync(shared)).toBe(true);
+      expect(revokeDevice(fresh)).toBe(true);
+      await host.evictAreas();
+      expect(existsSync(shared)).toBe(true);
+      expect(revokeDevice(sibling)).toBe(true);
+      await host.evictAreas();
+      expect(existsSync(shared)).toBe(false);
+    },
+  );
+
+  test('old approvals retire the old copies only after their claims clear', async () => {
+    const key = newKey();
+    const build = approveBuild(key);
+    const test = approveBuild(key, 'test');
+    const oldBuild = area(build, 'app', 0);
+    const approvals = readRegistries();
+    assert(approvals.build[0] && approvals.test[0]);
+    const owner = sharedWorkerId(approvals.build[0]);
+    assert(owner);
+    expect(sharedWorkerId(approvals.test[0])).toBe(owner);
+    const shared = area(owner, 'app', 0);
+    const duplicate = area(test, 'app', 0);
+    const held = tryAcquireClaim({ root: duplicate + '.claims', mode: 'exclusive', label: 'test worker' }).acquired;
+    assert(held);
+    const host = start(
+      {},
+      {
+        ...removals,
+        legacy: () => legacyWorkerClients(readRegistries()),
+      },
+    );
+    await host.evictAreas();
+    expect(existsSync(oldBuild)).toBe(false);
+    expect(existsSync(duplicate)).toBe(true);
+    releaseClaim(held);
+    await host.evictAreas();
+    expect(existsSync(duplicate)).toBe(false);
+    expect(revokeDevice(build)).toBe(true);
+    await host.evictAreas();
+    expect(existsSync(shared)).toBe(true);
+    expect(revokeDevice(test)).toBe(true);
+    await host.evictAreas();
+    expect(existsSync(shared)).toBe(false);
   });
 
   test('a revoked test record loses its folder the same way', async () => {

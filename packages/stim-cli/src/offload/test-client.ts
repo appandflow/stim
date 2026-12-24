@@ -82,7 +82,7 @@ function testMachines(selected: string): Array<MachineCredential & { serverKey: 
   return entries.flatMap((entry) => pinned.find((each) => each.machine === entry) ?? []);
 }
 
-type Opened = { connection: BuildConnection; machine: string } | { failure: string; forbidden?: true };
+type Opened = { connection: BuildConnection; machine: string; area: unknown } | { failure: string; forbidden?: true };
 
 async function openTestJob(
   credential: MachineCredential & { serverKey: string },
@@ -116,7 +116,12 @@ async function openTestJob(
         : isJsonObject(offer?.result) && typeof offer.result.declined === 'string'
           ? offer.result.declined
           : null;
-    if (!declined) return { connection, machine };
+    if (!declined)
+      return {
+        connection,
+        machine,
+        area: offer && 'result' in offer && isJsonObject(offer.result) ? offer.result.area : undefined,
+      };
     connection.close();
     return { failure: `${machine}: ${declined}` };
   } catch (error) {
@@ -170,13 +175,20 @@ export async function runRemoteTest(
     run.kind === 'rust' && run.extra.length > 0 && run.argv[1] === 'nextest' ? ('nextest' as const) : undefined;
   // @ref LLP 0020#what-the-first-version-leaves-out -- machines are asked one at a time
   for (const credential of machines) {
-    if (context.signal.aborted) return { failure: 'cancelled' };
+    if (context.signal.aborted) {
+      opened?.connection.close();
+      return { failure: 'cancelled' };
+    }
     const attempt = await openTestJob(credential, identity, run.kind, runner, signal).catch((error: unknown) => ({
       failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
     }));
     if ('connection' in attempt) {
-      opened = attempt;
-      break;
+      if (!opened || attempt.area === 'busy' || (attempt.area === 'warm' && opened.area !== 'warm')) {
+        opened?.connection.close();
+        opened = attempt;
+      } else attempt.connection.close();
+      if (opened.area === 'busy' || !opened.area) break;
+      continue;
     }
     failures.push(attempt);
   }
@@ -190,7 +202,7 @@ export async function runRemoteTest(
     if (workspace)
       recordBuildArea(workspace, { kind: 'test', machine, repo: identity.repo, checkout: identity.repoRoot });
     // @ref LLP 0020#what-the-first-version-leaves-out -- a refusal after the offer does not move on to the next machine
-    return await runOn(context, connection, machine, identity, run, note, lead, onStarted);
+    return await runOn(context, connection, machine, Boolean(opened.area), identity, run, note, lead, onStarted);
   } finally {
     connection.close();
   }
@@ -200,6 +212,7 @@ async function runOn(
   context: StimContext,
   connection: BuildConnection,
   machine: string,
+  queue: boolean,
   identity: RepoIdentity,
   run: RemoteTestRun,
   note: (text: string) => void,
@@ -256,7 +269,6 @@ async function runOn(
       });
     }
   });
-  const signal = reportSignal(context);
   let synced: Awaited<ReturnType<typeof syncSource>>;
   try {
     synced = await syncSource(
@@ -264,7 +276,9 @@ async function runOn(
       identity,
       () => note(`syncing the checkout to ${machine}`),
       undefined,
-      signal,
+      context.signal,
+      [],
+      queue ? { machine, note } : undefined,
     );
   } catch (error) {
     return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}`, machine };

@@ -372,7 +372,7 @@ gc of a finished worktree does the same.
 stop closes owned-device sessions in that directory without deleting it.
 See stim guide logs for AGENT_DEVICE_STATE_DIR examples.
 Removing a checkout by worktree remove, gc or maintenance asks each worker
-to drop its build and test areas. A refusal or no answer within 5 seconds
+to drop its shared build and test area. A refusal or no answer within 5 seconds
 never fails removal (\`guide settings\`).
 
 WHAT RECLAIMS AN OWNED DEVICE

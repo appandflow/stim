@@ -56,7 +56,12 @@ export function dependencyInstall(
         ? 'dependencies'
         : `dependencies-${createHash('sha256').update(dir.split(sep).join('/')).digest('hex').slice(0, 16)}`,
     lockfile: createHash('sha256').update(bytes).digest('hex'),
-    digest: createHash('sha256').update(bytes).update(JSON.stringify(args)).update(`node ${node}`).digest('hex'),
+    get digest() {
+      const hash = createHash('sha256').update(bytes).update(JSON.stringify(args)).update(`node ${node}`);
+      const installed = join(root, dir, 'node_modules', '.package-lock.json');
+      if (command === 'npm' && existsSync(installed)) hash.update(readFileSync(installed));
+      return hash.digest('hex');
+    },
   };
 }
 

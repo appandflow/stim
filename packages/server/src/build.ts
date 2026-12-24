@@ -58,6 +58,10 @@ export { notRealDirectory, readWorkerRecord, recordAreaUse } from './worker-area
 export { appendAudit } from './actions.ts';
 export { signalChild } from './stim-command.ts';
 
+export function areaWaitRoot(clientDir: string, repo: string): string {
+  return join(clientDir, 'waits', repo, 'tickets');
+}
+
 export interface BuildLimits {
   /** Free bytes the worker root's volume must keep for a build to start there. */
   minFreeBytes: number;
@@ -342,6 +346,7 @@ export interface LiveJob {
 }
 
 export interface BuildWorkerRootOptions {
+  legacy?: () => ReadonlySet<string>;
   limits?: Partial<BuildLimits>;
   /** Whether a client still holds `build`; the Gradle daemons of one that does not are stopped. */
   allowed?: (client: string) => boolean;
@@ -769,6 +774,12 @@ export class BuildWorkerRoot {
       if (this.closed) return;
       await this.resumeEvicted(client);
     }
+    const legacy = this.options.legacy?.();
+    if (legacy?.size)
+      for (const { client, repo } of this.workerAreas()) {
+        if (legacy.has(client)) await this.dropArea(client, repo, 'the client uses a shared area');
+      }
+    if (legacy) for (const client of legacy) this.pruneBlobs(client);
     const refused = new Set<string>();
     const emptied = new Set<string>();
     const unrefused = (area: AreaEviction) => !refused.has(areaKey(area.client, area.repo));
@@ -825,11 +836,15 @@ export class BuildWorkerRoot {
    * area under the same per-area rules as eviction and moves it aside the same way; the deletion goes on after this
    * resolves, as eviction's does.
    */
-  async dropArea(client: string, repo: string): Promise<BuildAreaDropResult> {
+  async dropArea(
+    client: string,
+    repo: string,
+    reason = 'its client removed the checkout',
+  ): Promise<BuildAreaDropResult> {
     // @ref LLP 0009#repository-ownership-and-cleanup -- a removed checkout's area goes under eviction's per-area rules
     const key = areaKey(client, repo);
     const refuse = (kept: string): BuildAreaDropResult => {
-      console.error(`stim-server: retaining the build area ${key} its client removed: ${kept}.`);
+      console.error(`stim-server: retaining the build area ${key} (${reason}): ${kept}.`);
       return { dropped: false, kept };
     };
     const check = (): string | boolean => {
@@ -866,12 +881,12 @@ export class BuildWorkerRoot {
       if (failure) {
         this.reported.set(eviction.id, failure);
         console.error(
-          `stim-server: moved the build area ${key} out of repos (its client removed the checkout) but could not delete it: ${failure}. ${this.evictedRemedy(client, eviction.id)}`,
+          `stim-server: moved the build area ${key} out of repos (${reason}) but could not delete it: ${failure}. ${this.evictedRemedy(client, eviction.id)}`,
         );
         return;
       }
       if (this.workerAreas().some((each) => each.client === client)) this.pruneBlobs(client);
-      console.error(`stim-server: removed the build area ${key}: its client removed the checkout.`);
+      console.error(`stim-server: removed the build area ${key}: ${reason}.`);
     })().catch((error: unknown) =>
       console.error(`stim-server: could not delete the build area ${key}: ${String(error)}`),
     );
