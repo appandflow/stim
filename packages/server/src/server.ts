@@ -1388,6 +1388,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       },
       set device(value) {
         device = value;
+        if (!local) checkedRegistry = null;
       },
       get desktopChallenge() {
         return desktopChallenge;

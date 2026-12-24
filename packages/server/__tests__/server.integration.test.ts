@@ -728,11 +728,12 @@ describe('pairing', () => {
       if (dropEvents) vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
       try {
         const port = await start();
+        if (dropEvents) await vi.advanceTimersByTimeAsync(1000);
         const { id, keyPair } = await pair(port);
         const live = await returning(port, keyPair);
 
         expect(revokeDevice(id)).toBe(true);
-        if (dropEvents) await vi.runOnlyPendingTimersAsync();
+        if (dropEvents) await vi.advanceTimersByTimeAsync(1000);
         expect(await live.closedWith).toEqual({ code: 4401, reason: 'unauthorized' });
         const after = await connect(port, undefined, { keyPair });
         expect(await after.closedWith).toEqual({ code: 4401, reason: 'unauthorized' });
