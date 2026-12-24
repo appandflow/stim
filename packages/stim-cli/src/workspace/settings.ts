@@ -632,7 +632,7 @@ export function projectAgentDeviceBin(root: string | undefined, env?: NodeJS.Pro
   const override = getProjectSettings(root).agentDeviceBin;
   if (override !== undefined && !existsSync(root)) return undefined;
   const value = override ?? readCommittedSettings(root).agentDeviceBin;
-  return typeof value === 'string' ? resolve(root, value) : undefined;
+  return typeof value === 'string' && value.trim() ? resolve(root, value) : undefined;
 }
 
 export function readCommittedSettings(directory?: string | null): SettingsObject {

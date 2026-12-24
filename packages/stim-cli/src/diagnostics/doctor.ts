@@ -1616,7 +1616,7 @@ async function localAgentFindings(
               'cost',
               'agentDeviceBin cannot run',
               'The configured agent-device is missing, unreadable, or not executable.',
-              'Correct or unset `agentDeviceBin`.',
+              'Install the project dependencies, or correct or unset `agentDeviceBin`.',
             ),
           }
         : null,

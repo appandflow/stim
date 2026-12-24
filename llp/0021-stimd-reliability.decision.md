@@ -340,7 +340,7 @@ selects another install. If cleanup cannot read the checkout, it still has
 the machine lookup. Hosted execution on another machine never reads the
 client's setting.
 
-Maintainer decision: "Yes, we will add that. A path set in `stim.json` will name the agent-device to run, and `STIM_AGENT_DEVICE_BIN` will still override it.", [#6910](https://github.com/appandflow/stim/issues/6910).
+Maintainer decision: "Yes", 2026-12-24, in reply to "Should `stim.json` be able to set the agent-device path?", [#7608](https://github.com/appandflow/stim/issues/7608).
 The implementer chose the key and the two app-scoped layers.
 
 The decision to keep the override is recorded in [#7204](https://github.com/appandflow/stim/issues/7204).

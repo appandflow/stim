@@ -192,7 +192,9 @@ function resolveLocalAgentDevice(
   root: string | null,
 ): { invocation: { command: string; args: string[] }; found: string | null } | { refusal: AgentDeviceRefusal } {
   const bin = projectAgentDeviceBin(root ?? undefined, process.env);
-  const remedy = bin ? 'Correct or unset `agentDeviceBin`, then run the command again.' : undefined;
+  const remedy = bin
+    ? 'Install the project dependencies, or correct or unset `agentDeviceBin`, then run the command again.'
+    : undefined;
   let invocation: { command: string; args: string[] };
   try {
     invocation = resolveAgentDevice(process.env, bin);
@@ -211,7 +213,9 @@ function resolveLocalAgentDevice(
       refusal: {
         code: 'STIM_NO_DEVICE',
         message: `stim agent-device needs agent-device ${MIN_VERSION.join('.')} or later; found ${found?.trim() || 'no readable version'}.`,
-        remedy: remedy ?? 'npm install --global --prefix "$HOME/.local" agent-device@latest',
+        remedy: bin
+          ? 'Update the agent-device that `agentDeviceBin` names, then run the command again.'
+          : 'npm install --global --prefix "$HOME/.local" agent-device@latest',
       },
     };
   }
