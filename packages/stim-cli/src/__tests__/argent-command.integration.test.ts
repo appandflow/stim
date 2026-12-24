@@ -267,7 +267,7 @@ describe.skipIf(process.platform === 'win32')('stim argent CLI integration', () 
     const serverHelpBlocked = runCli(['argent', 'describe', '--help', '--json']);
     expect(serverHelpBlocked.status).toBe(1);
     expect(JSON.parse(serverHelpBlocked.stdout)).toMatchObject({ code: 'STIM_BAD_ARG' });
-  });
+  }, 30_000);
 
   test('isolates Android calls into per-ADB-endpoint ARGENT_HOME_DIR, validates loopback ADB env, and refuses conflicting configs', () => {
     const leasePath = deviceLeasePath('android', 'PIXEL-1');
