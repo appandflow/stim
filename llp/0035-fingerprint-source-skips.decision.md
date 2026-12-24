@@ -59,6 +59,26 @@ build carries the runtime version of the build that filled the cache, which a
 release build with `expo-updates` uses to ask for updates. A project that skips
 a section accepts that, as it does with `@expo/fingerprint`.
 
+## Ignored dotenv files in generated debug builds
+
+[Issue #7287](https://github.com/appandflow/stim/issues/7287) describes a
+worktree URL changing the native key. Stim can omit a default dotenv file row
+when the project excludes that path in `.fingerprintignore`, the native tree
+is generated, the embed mode is development and `EXPO_NO_DOTENV=1`. Linked
+`react-native-config` or an opaque evaluator call keeps all candidate rows.
+Traced reads still count and the local index still checks every candidate.
+
+Expo probes each parsed name for a shell override. The trace records the
+inherited value, so the file bytes cover values loaded from disk, including
+expansion. While the loader runs, Stim keeps both. Turning the loader off
+alone says nothing about a Gradle script or Xcode phase opening the file.
+The ignore entry declares that no such phase needs it. A project that makes
+that declaration incorrectly can reuse a stale build or omit a gitignored
+file from a build worker.
+
+Production builds also include the production dotenv candidates and exported
+`EXPO_PUBLIC_*` values because Metro can inline them without any config read.
+
 ## Code
 
 - [Reading and applying `sourceSkips`](../packages/stim-cli/src/fingerprint/source-skips.ts).

@@ -1826,7 +1826,7 @@ result as proof instead of requiring an unrelated screenshot.`,
     stim logs --source build     the fingerprint_diff record (up to 20 sources)
 
   A file that changes on every run without changing the native build keeps
-  every run cold: a report a tool rewrites, a build stamp, a local env file.
+  every run cold: a report a tool rewrites, a build stamp.
   List it in \`.fingerprintignore\` at the project root (same syntax as
   .gitignore) and commit it:
 
@@ -1838,6 +1838,14 @@ result as proof instead of requiring an unrelated screenshot.`,
   below, whether Git ignores, tracks or has never seen it. Never list a real
   native input (a Podfile, a gradle file, the app config) to force a hit:
   that trades a slow build for a wrong one.
+
+  For a worktree-only URL in .env.local, list .env.local in .fingerprintignore
+  and run EXPO_NO_DOTENV=1 stim ios --plan --json to compare keys. This turns
+  off Expo dotenv loading. Supply the URL separately to Metro. Only generated
+  Expo debug builds can skip the file. A traced file read, an opaque call
+  such as spawning a child, or linked react-native-config keeps it in the key.
+  Never ignore a file a native build phase reads. Release builds also key
+  exported EXPO_PUBLIC_* values.
 
   Other miss reasons: a native dependency or config plugin changed (a real
   rebuild), "no earlier build of this project in the cache to compare with"

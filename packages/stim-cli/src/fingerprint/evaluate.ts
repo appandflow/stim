@@ -50,7 +50,15 @@ import {
   type ReadKind,
 } from './index-store.ts';
 import { lockfileClassifier, type Classifier } from './provenance.ts';
-import { installRoot, nativeDirectory, nativeMode, staticInputs, targetLayout, type StaticTarget } from './inputs.ts';
+import {
+  installRoot,
+  nativeDirectory,
+  nativeMode,
+  projectIgnore,
+  staticInputs,
+  targetLayout,
+  type StaticTarget,
+} from './inputs.ts';
 import {
   byCodeUnit,
   canonicalJson,
@@ -65,7 +73,7 @@ import {
   type Platform,
   type Uncertain,
 } from './key.ts';
-import { nativeSubset, pathForm, walk, within, type Roots } from './walk.ts';
+import { ignoredInput, nativeSubset, pathForm, walk, within, type Roots } from './walk.ts';
 import { appliedSourceSkips, skipConfig, skipsRuntimeVersion } from './source-skips.ts';
 import { replayFiles } from './replay.ts';
 import type { NeutralPodspec } from './podfile-lock.ts';
@@ -989,13 +997,30 @@ async function evaluate(
     if (part.name === 'config' || part.name === 'configEmbedded') configModules.push(...part.derived.modules);
     opaque.push(...part.derived.opaque);
   };
+  const collectDotenv = (mode: string, embedFiles: string[]) => {
+    const candidates = new Set([...envCandidates(root, mode), ...embedFiles]);
+    if (opts.embedMode === 'production') {
+      for (const path of envCandidates(root, opts.embedMode)) candidates.add(path);
+      const publicNames = Object.keys(embedded).filter((name) => name.startsWith('EXPO_PUBLIC_'));
+      rows.push(...envRows('env@embed:', publicNames, embedded, false, form));
+    }
+    const ignore =
+      native === 'generated' &&
+      opts.embedMode === 'development' &&
+      env.EXPO_NO_DOTENV === '1' &&
+      !nativePackages.has('react-native-config') &&
+      opaque.length === 0
+        ? projectIgnore(root)
+        : [];
+    for (const path of candidates) {
+      if (!ignoredInput(ignore, basename(path))) rows.push(fileRow(path, roots, session));
+    }
+  };
   for (const part of evaluated) collect(part, 'env:', true);
   if (config) {
     const mode = String(output.mode);
-    rows.push(
-      configRow('config', keyed, roots),
-      ...envCandidates(root, mode).map((path) => fileRow(path, roots, session)),
-    );
+    let embedFiles: string[] = [];
+    rows.push(configRow('config', keyed, roots));
     if (nativePackages.has('expo-updates')) rows.push(runtimeVersionRow(output, platform, skips));
     if (nativePackages.has('expo-constants')) {
       const embeddedName: PartName = 'configEmbedded';
@@ -1032,14 +1057,14 @@ async function evaluate(
         evaluated.push(part);
         collect(part, 'env@embed:', false);
       }
-      const envFiles = byMode
+      embedFiles = byMode
         ? envCandidates(root, opts.embedMode)
         : embedded.NODE_ENV
           ? envCandidates(root, embedded.NODE_ENV)
           : ['.env.local', '.env'].map((name) => join(root, name));
-      rows.push(...envFiles.map((path) => fileRow(path, roots, session)));
       rows.push(configRow('config@embed', skipConfig(record(part.output).config, skips), roots));
     }
+    collectDotenv(mode, embedFiles);
   }
 
   scan([...packages, ...contentPackages]);

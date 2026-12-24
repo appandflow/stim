@@ -190,6 +190,63 @@ describe.skipIf(process.platform === 'win32' || !existsSync(MOBILE_MODULES))(
       expect(ran()).toEqual(['config', 'embed']);
     });
 
+    test('a Metro build can ignore a worktree URL with Expo dotenv disabled', SLOW, async () => {
+      const root = expoApp('app', {
+        '.fingerprintignore': '.env.local\n',
+        '.env.local': 'EXPO_PUBLIC_API_URL=https://worktree-a.example.com\n',
+      });
+      const disabled = { EXPO_NO_DOTENV: '1' };
+      await settled();
+      const first = await key(root, 'use', disabled);
+      ran();
+      write(join(root, '.env.local'), 'EXPO_PUBLIC_API_URL=https://worktree-b.example.com\n');
+      const second = await key(root, 'use', disabled);
+      expect(ran()).toContain('config');
+      expect(second.hash).toBe(first.hash);
+      expect(second.hash).toBe((await key(root, 'skip', disabled)).hash);
+      write(join(root, '.fingerprintignore'), '');
+      const included = await key(root, 'use', disabled);
+      write(join(root, '.env.local'), 'EXPO_PUBLIC_API_URL=https://worktree-c.example.com\n');
+      expect((await key(root, 'use', disabled)).hash).not.toBe(included.hash);
+    });
+
+    test('an ignored file read directly by config still counts with Expo dotenv disabled', SLOW, async () => {
+      const root = expoApp('app', {
+        '.fingerprintignore': '.env.local\n',
+        '.env.local': 'APP_FLAG=a\n',
+        'app.config.js': "require('fs').readFileSync('.env.local'); module.exports = ({ config }) => config;\n",
+      });
+      const disabled = { EXPO_NO_DOTENV: '1' };
+      await settled();
+      const first = await key(root, 'use', disabled);
+      write(join(root, '.env.local'), 'APP_FLAG=b\n');
+      expect((await key(root, 'use', disabled)).hash).not.toBe(first.hash);
+    });
+
+    test('an embedded bundle keeps both ignored dotenv and exported public values', SLOW, async () => {
+      const root = expoApp('app', {
+        '.fingerprintignore': '.env.local\n',
+        '.env.local': 'EXPO_PUBLIC_API_URL=a\n',
+      });
+      const release = async (value: string) => {
+        const result = await fingerprint(
+          root,
+          { platform: 'ios' },
+          {
+            env: env({ EXPO_NO_DOTENV: '1', EXPO_PUBLIC_OTHER_URL: value }),
+            embedMode: 'production',
+          },
+        );
+        if (isUncertain(result)) throw new Error(result.uncertain);
+        return result.hash;
+      };
+      const first = await release('one');
+      write(join(root, '.env.local'), 'EXPO_PUBLIC_API_URL=b\n');
+      const second = await release('one');
+      expect(second).not.toBe(first);
+      expect(await release('two')).not.toBe(second);
+    });
+
     test('a .env.local created after a hit moves the key as a full computation does', SLOW, async () => {
       const root = expoApp('app');
       await settled();

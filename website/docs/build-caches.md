@@ -45,6 +45,21 @@ those in `fingerprint.config.js` `extraSources` (or `cache.fingerprintInputs`).
 The `sourceSkips` option of `fingerprint.config.js` leaves app config parts out
 of the key as `@expo/fingerprint` does, for example `ExpoConfigExtraSection`
 when `extra` holds a build time.
+
+For a backend URL that varies by worktree, you can put `.env.local` in the
+app's `.fingerprintignore` and set `EXPO_NO_DOTENV=1` for the native build.
+This disables Expo's dotenv loader, so supply the URL separately to Metro.
+Compare the fingerprint across worktrees with the same environment:
+
+<StimTabs code={`EXPO_NO_DOTENV=1 stim ios --plan --json`} />
+
+Only Expo debug builds with generated native directories can skip the file.
+Stim keeps it when config or autolinking reads it directly, when evaluation
+spawns a child or makes another call Stim cannot trace, or when the app links
+`react-native-config`. Leave files that Gradle or Xcode reads out of
+`.fingerprintignore`. Release builds keep the files and include exported
+`EXPO_PUBLIC_*` values in the key.
+
 After editing an install script, reinstall before you build, so the cached
 build matches the new key. A build that misses
 says why before it compiles:
