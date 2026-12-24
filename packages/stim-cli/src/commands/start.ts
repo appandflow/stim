@@ -1102,13 +1102,9 @@ export async function startDevServer(
         }
 
         if (managedTunnelExited()) return failExitedManagedTunnel();
-        const metroGone = () =>
-          refused() ||
-          !liveSupervisor({
-            state: readWorkspaceState(root),
-            project: getProject(root),
-            port,
-          });
+        const readSupervisor = () =>
+          liveSupervisor({ state: readWorkspaceState(root), project: getProject(root), port });
+        const metroGone = () => refused() || !readSupervisor();
 
         if (tunnel) {
           const tunnelReady = await waitForExpoTunnel({
@@ -1128,11 +1124,7 @@ export async function startDevServer(
           }
         }
 
-        supervisor = liveSupervisor({
-          state: readWorkspaceState(root),
-          project: getProject(root),
-          port,
-        });
+        supervisor = readSupervisor();
         const answer = supervisor ? request.answer : await answered(request);
         if (answer?.op === 'error' && answer.code === 'STIM_DAEMON_UNAVAILABLE')
           return fail(metroRefusal(answer, port));
@@ -1148,6 +1140,7 @@ export async function startDevServer(
             remedy: 'Fix the error above and run `stim start` again; `stim logs --errors` has the full records.',
           });
         const foreign = answer?.op === 'metro' && (answer.state === 'foreign' || answer.state === 'supervisor');
+        if (!supervisor && !foreign && answer?.op === 'metro') supervisor = readSupervisor();
         if (!supervisor && !foreign) {
           return fail({
             code: 'STIM_SUPERVISOR_EXITED',

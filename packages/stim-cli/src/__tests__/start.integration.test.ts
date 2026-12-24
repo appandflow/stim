@@ -992,6 +992,42 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     expect(facts.mode).toBe('bare-inproc');
   });
 
+  test('start verifies a supervisor recorded after the readiness probe but before stimd answers', async () => {
+    const { port } = await metroListener();
+    const listeners: Record<string, number> = {};
+    setExecutor(metroExecutor({ listeners }));
+    upsertProject(root, { metroPort: port });
+    let markReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+
+    const result = await runAction(
+      { json: true, wait: '10' },
+      () =>
+        registerPosixStart({
+          ensureMetro: async () => {
+            listeners[port] = process.pid;
+            await ready;
+            writeWorkspaceState(root, {
+              supervisor: {
+                pid: process.pid,
+                processToken: captureProcessToken(process.pid),
+                port,
+                mode: 'bare-inproc',
+              },
+            });
+            return { op: 'metro', state: 'started', pid: process.pid, port };
+          },
+        }),
+      (line) => {
+        if (line.includes('starting on port')) markReady();
+      },
+    );
+
+    expect(JSON.parse(result.logs[0] ?? '')).toMatchObject({ alreadyRunning: false, supervisorPid: process.pid });
+  });
+
   test.each([
     { signal: 'SIGINT', running: true },
     { signal: 'SIGINT', running: false },
