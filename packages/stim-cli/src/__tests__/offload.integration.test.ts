@@ -190,6 +190,10 @@ describe('pickOffer', () => {
     const warm = offer({ warm: built });
     const sibling = offer({ warm: { checkout: false, dependencies: false, build: false, project: true } });
     const installed = offer({ warm: { checkout: true, dependencies: true, build: false } });
+    const copy = offer({ area: 'warm' });
+    const completed = offer({ area: 'warm', warm: built });
+    const busy = offer({ area: 'busy' });
+    expect(pick([installed, sibling, copy, completed, busy]).order).toEqual([4, 3, 2, 0, 1]);
     const ranked = pick([cold, sibling, null, warm]);
     expect({ order: ranked.order, reasons: ranked.reasons }).toEqual({
       order: [3, 1, 0],

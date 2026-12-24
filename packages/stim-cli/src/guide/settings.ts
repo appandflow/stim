@@ -161,7 +161,7 @@ CocoaPods and disk checks (stim guide settings build-toolchain). A build goes
 first to a machine that holds the exact completed artifact, which skips the
 slot, load, toolchain, plugin, CocoaPods and disk checks (a SwiftPM app keeps
 the toolchain check). A fresh build ranks the machines that qualify by what
-they hold: this checkout in use, then on disk, then its dependency install
+they hold: this checkout in use, then built for the platform, then on disk, then its dependency install
 or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
 device or app and --remote-build <machine> for the build. A project plugin's
@@ -1781,8 +1781,8 @@ toolchain, and a load per core under its own \`server.maxLoadPerCore\`. A machin
 past its limit is skipped like a full one. A machine that holds the exact
 completed artifact goes first and skips the capacity, toolchain, plugin and
 CocoaPods checks (a SwiftPM app keeps the toolchain check), since
-that needs no build. A fresh build prefers this checkout in use, then on
-disk, then a worker with this checkout's dependency install
+that needs no build. A fresh build prefers this checkout in use, then built for the platform,
+then on disk, then a worker with this checkout's dependency install
 or another checkout of the project built; \`remote.machines\` order breaks ties.
 With \`auto\` the
 build leaves this machine only when it is busy:
@@ -1854,7 +1854,8 @@ verified compile; remote output is not published under an unverified client key.
 An offloaded iOS/Android build first runs prebuild (and \`pod install\` for iOS) here,
 then asks every paired machine what it can build. It takes one whose Stim
 build matches this Mac and, for iOS and macOS, CPU matches the target simulator, with enough disk, that does not decline,
-preferring one using this checkout, then one holding it, then the project, then
+preferring one using this checkout, then one that built it for the platform,
+then one holding it, then the project, then
 remote.machines order, and moves to the next one when a machine that offered
 fails the sync or refuses to start the build.
 After a local and configured-provider miss, native Xcode simulator builds can
@@ -1955,8 +1956,8 @@ DerivedData, compilation cache, ccache and Gradle home under
 \`storage.dir\` points it there), one area
 and Stim home per client key and checkout. Builds and tests share that area.
 A job for a busy checkout waits there in arrival order before taking a slot.
-Ctrl-C cancels the wait. The next build after a test refreshes the mirror
-and reinstalls dependencies. The worker
+Ctrl-C cancels the wait. After a test, the next build restores changed
+sources and reuses valid installs and ignored output. The worker
 runs as many offloaded builds at once as \`server.maxOffloadedBuilds\` allows
 (default 0, no limit of its own). Offloaded builds share the worker's build
 cap with its own native builds: \`concurrency.maxBuilds\` on the worker, derived

@@ -284,6 +284,9 @@ An unloaded machine still makes no network request for an available kind in
 `auto`. A remote run joins the [same checkout queue as builds](./0009-build-offload.decision.md#placement-and-fallback),
 including on a named worker. Ctrl-C while waiting closes the connection.
 The run takes no test slot and writes no test history until admitted.
+The next sync verifies the files the test could have changed. A build can
+reuse the install and ignored output, including Pods and Cargo targets,
+subject to the [build checks](./0009-build-offload.decision.md#placement-and-fallback).
 
 A run the worker refused before the command started falls back here as
 above; once the command started, the client never runs it again here. A lost

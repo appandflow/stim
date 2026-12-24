@@ -144,7 +144,8 @@ stim android --remote run-mac`}
 Builds default to `remote.build=auto`. Devices and macOS apps run here unless
 you set `ios.remote`, `android.remote` or `macos.remote`, or pass `--remote`.
 A build goes first to a machine that holds the exact finished app, then to one
-using this checkout, then one holding it, then one with its dependencies or another
+using this checkout, then one that built it for the platform, then one with
+the checkout on disk, then one with its dependencies or another
 checkout of the project. `remote.machines` order breaks ties. A device or macOS
 app goes first to the machine that `--remote-build`, `STIM_REMOTE_BUILD` or
 `remote.build` names, then to the others in `remote.machines` order. Stop a
@@ -343,12 +344,14 @@ Mac's Build** only moves a worker forward.
 
 Builds and tests from one client share one area per checkout. Their approvals
 stay separate. Once Stim looks for a worker, it prefers the one running a job
-for that checkout, then one that already has the files. Even on a named
+for that checkout. Even on a named
 worker, jobs for the checkout wait in arrival order without taking a slot.
 Stim prints the job it is waiting for. Press Ctrl-C to cancel the wait.
 
-Tests can change dependencies and generated files. The next build restores
-the checkout from the files you sent and installs dependencies again.
+After a test, the next build restores changed or missing source files and
+removes extra files that Git would include. Unchanged files keep their
+timestamps. The worker can reuse installed dependencies and ignored output
+such as Pods and Cargo targets when they pass the usual build checks.
 Removing the checkout asks the worker to drop the shared area immediately.
 The worker keeps areas in use. A refusal or no reply within 5 seconds
 doesn't block removal. Older workers may refuse test cleanup.

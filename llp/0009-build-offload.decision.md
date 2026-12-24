@@ -46,9 +46,9 @@ when the worker does not report a limit. In `auto`, a worker with unknown load
 can take a build when local is disabled or every local slot is busy.
 A matching completed artifact ranks before fresh build offers and skips
 build capacity checks. For a fresh build, prefer a worker running a job
-for this checkout, then one with this checkout on disk. Older offers rank by
-a completed build of this checkout, then reusable dependencies or a build of
-the same project. Machine order breaks ties. A busy checkout queues even
+for this checkout, then one that built this checkout for the requested
+platform, then one with the checkout on disk. Reusable dependencies and a
+build of another checkout of the project rank next. Machine order breaks ties. A busy checkout queues even
 when the slot or load limit would decline a fresh start. An explicit machine selects only that worker and
 bypasses the automatic load filter. `auto` and `remote` fall back after an offload
 failure only while local placement is enabled. `remote-only` and named
@@ -73,12 +73,13 @@ cache is emptied there, never in the machine owner's Stim home
 The worker records each successful build's platform and project id (a hash of
 the client's canonical git common directory and the app's path in the
 repository, so every worktree of a repository, bare or not, shares it) in
-`built.json` in the area, and answers `build.offer` from it. A test invalidates
-this record before it changes the mirror. The next build restores every
-manifest entry and clears unlisted files, including node_modules, Pods, Cargo
-target and Gradle output, even if the test failed. Consecutive tests keep
-their install and ignored output. Completed artifacts live outside the mirror
-and keep their existing identity checks. The record goes
+`built.json` in the area, and answers `build.offer` from it. A test leaves
+this record in place. After a test the worker verifies manifest content and
+executable bits, restores missing or changed entries and removes untracked,
+non-ignored files. Unchanged sources keep their timestamps. Ignored output
+stays available under the existing install, fingerprint and native transfer
+checks. The npm install marker includes the hidden lockfile in node_modules
+so a test that prunes dev dependencies invalidates that install. The record goes
 with the area when stim-server evicts it, is deleted when the area's home is
 replaced for another schema, and is deleted when a build fails on a corrupt
 compilation cache, which empties that cache. The worker's own maintenance
@@ -548,7 +549,7 @@ The first job requesting `sharedArea` gives the build and test approvals
 for the authenticated public key a fresh worker-generated `workerId`.
 Later approvals of that key inherit it. The job receives this folder id
 for storage and claims, and its own approval id for audit, cancellation and
-reattachment. Old clients run their own engine without test invalidation,
+reattachment. Old clients run their own engine without post-test source verification,
 so they keep using their separate approval folders. Once the key has a
 shared folder, maintenance retires the old areas under the same retain
 rules as checkout removal. The last revocation retires the shared folder.

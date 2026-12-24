@@ -169,7 +169,7 @@ function offerWarmth(offer: BuildOffer): Exclude<Warmth, 'artifact'> | null {
         : null;
 }
 
-const WARMTH_RANK: Record<Warmth, number> = { artifact: 5, checkout: 2, dependencies: 1, project: 1 };
+const WARMTH_RANK: Record<Warmth, number> = { artifact: 5, checkout: 3, dependencies: 1, project: 1 };
 
 function warmthText(warmth: Warmth, platform: BuildTarget['platform']): string {
   return warmth === 'artifact'
@@ -368,8 +368,8 @@ export function offerProblems(offer: BuildOffer, target: BuildTarget, named = fa
  * The asked machines that can take the build, in the order they should be tried, and one reason per machine that
  * cannot. A machine with any `offerProblems` never takes it, nor does one whose load per core is at or above its own
  * `server.maxLoadPerCore` (this machine's setting stands in for a stim-server that does not report it). Machines that
- * can take it rank by what they hold: the exact completed artifact, then this checkout's last build, then this
- * checkout's dependency install or another checkout's build of the project, then nothing; `remote.machines` order
+ * can take it rank by the exact artifact, a job using this checkout, a build of this checkout for the platform,
+ * a copy of the checkout, then a dependency install or another checkout's build of the project; `remote.machines` order
  * breaks ties. A named selection considers only that machine. In `auto` a machine that reports no load (a stim-server
  * older than capacity) takes the build only while every local slot is busy.
  */
@@ -432,7 +432,7 @@ export function pickOffer({
     const warmth = offerWarmth(offer);
     ranked.push({
       index,
-      rank: offer.area === 'busy' ? 4 : offer.area === 'warm' ? 3 : warmth ? WARMTH_RANK[warmth] : 0,
+      rank: offer.area === 'busy' ? 4 : Math.max(offer.area === 'warm' ? 2 : 0, warmth ? WARMTH_RANK[warmth] : 0),
     });
     const notes = toolchainNotes(target, offer.toolchain).map((each) => each.reason);
     candidates.push({
