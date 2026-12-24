@@ -1,5 +1,5 @@
 import { nearestCargoDir } from '../engine/cargo-config.ts';
-import { missingSccacheFinding } from '../engine/sccache.ts';
+import { sccacheFinding } from '../engine/sccache.ts';
 import { nativeRunBusy } from '../engine/fingerprint-ownership.ts';
 import { brokenPodLinks } from './doctor-pods-flavor.ts';
 import { readFingerprint } from '../fingerprint-precompute.ts';
@@ -1187,7 +1187,7 @@ export async function runDoctor(
   const cwd = options.operation?.cwd;
   const cargo = (cwd && isPathPrefix(projectRoot, cwd) ? nearestCargoDir(cwd) : null) ?? nearestCargoDir(projectRoot);
   const shared = [
-    cargo ? missingSccacheFinding(cargo, options.operation?.env ?? options.remoteEnv ?? process.env) : null,
+    cargo ? await sccacheFinding(cargo, options.operation?.env ?? options.remoteEnv ?? process.env) : null,
     ...checkStorageLayout(projectRoot, { platform, host, scope: 'shared' }),
     checkChrome({
       usesWeb: () => !platform && webSettings(projectSettings).url !== null,

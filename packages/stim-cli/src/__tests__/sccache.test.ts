@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { sharedSccache } from '@stim-cli/core/state';
 import { claimForEmptying } from '../cache/cache-claim.ts';
-import { withSccache } from '../engine/sccache.ts';
+import { sccacheFinding, withSccache } from '../engine/sccache.ts';
 import { releaseClaim } from '../ownership-claim.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 
@@ -366,6 +366,28 @@ test.each([true, false])('reuses the daemon that won startup only if storage mat
     .mockResolvedValueOnce(stats(matches ? cache : join(home, 'other-cache')));
   const result = await withSccache(cwd, env, received);
   expect(result.RUSTC_WRAPPER).toBe(matches ? bin : undefined);
+});
+
+test('the shared cache reuses crates between worktrees, except where the caller set the option', async () => {
+  write('repo/.cargo/config.toml', '[env]\nSCCACHE_BASEDIRS_GIT_ROOT = "false"\n');
+  const opted = await withSccache(cwd, { ...env, SCCACHE_CACHE_PROC_MACROS: '0' }, received);
+  expect(opted).toMatchObject({ RUSTC_WRAPPER: bin, SCCACHE_CACHE_PROC_MACROS: '0' });
+  expect(opted.SCCACHE_BASEDIRS_GIT_ROOT).toBeUndefined();
+  rmSync(join(home, 'repo/.cargo'), { recursive: true });
+  expect(await withSccache(cwd, env, received)).toMatchObject({
+    SCCACHE_BASEDIRS_GIT_ROOT: 'true',
+    SCCACHE_CACHE_PROC_MACROS: '1',
+  });
+});
+
+test.each([
+  ['sccache 0.21.0\n', 'sccache-outdated'],
+  ['sccache 0.23.0\n', undefined],
+  ['sccache 1.0.0\n', undefined],
+  [null, undefined],
+])('doctor judges the version %j', async (printed, code) => {
+  exec.mockResolvedValue(printed);
+  expect((await sccacheFinding(cwd, env))?.code).toBe(code);
 });
 
 test('checks the requested storage when it comes from sccache configuration', async () => {

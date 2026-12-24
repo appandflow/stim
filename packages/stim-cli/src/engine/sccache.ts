@@ -56,18 +56,39 @@ function customStorageConfigured(env: NodeJS.ProcessEnv): boolean {
 
 const TIMEOUT_MS = 12_000;
 
+/** @ref LLP 0005#the-shared-rust-compiler-cache -- which crates share between worktrees; sccache before 0.23 ignores these */
+const SHARED_BETWEEN_WORKTREES = {
+  SCCACHE_BASEDIRS_GIT_ROOT: 'true',
+  SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS: 'CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH,OUT_DIR',
+  SCCACHE_CACHE_PROC_MACROS: '1',
+};
+
 function findSccache(cwd: string, env: NodeJS.ProcessEnv): string | null {
   return getExecutor().findExecutable('sccache', { cwd, env });
 }
 
-export function missingSccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Finding | null {
-  return !cargoWrapperConfigured(cwd, env) && !findSccache(cwd, env)
+/** Doctor's note when Rust runs in `cwd` go without sccache, or with one too old to share a workspace's own crates. */
+export async function sccacheFinding(cwd: string, env: NodeJS.ProcessEnv): Promise<Finding | null> {
+  if (cargoWrapperConfigured(cwd, env)) return null;
+  const binary = findSccache(cwd, env);
+  if (!binary)
+    return {
+      code: 'sccache-missing',
+      level: 'note',
+      title: 'sccache is not on PATH',
+      detail: 'Rust runs on this machine do not use the shared compiler cache.',
+      fix: 'Install sccache on PATH so worktrees can reuse Rust compilation artifacts.',
+    };
+  const printed = await getExecutor().runFileQuietAsync(binary, ['--version'], { timeoutMs: TIMEOUT_MS });
+  const version = /^sccache (0\.(\d+)\.\S+)/.exec(printed ?? '');
+  return version && Number(version[2]) < 23
     ? {
-        code: 'sccache-missing',
+        code: 'sccache-outdated',
         level: 'note',
-        title: 'sccache is not on PATH',
-        detail: 'Rust runs on this machine do not use the shared compiler cache.',
-        fix: 'Install sccache on PATH so worktrees can reuse Rust compilation artifacts.',
+        title: `sccache ${version[1]} does not share workspace crates between worktrees`,
+        detail:
+          'It keys each crate by the absolute path of its checkout. Versions before 0.23.0 also have known security advisories.',
+        fix: 'Upgrade sccache to 0.23.0 or later.',
       }
     : null;
 }
@@ -153,10 +174,13 @@ export async function withSccache<T>(
     // Disable Cargo's implicit incremental mode when wrapping unless Cargo's own incoming env or [build] set it.
     const disableDefaultIncremental =
       !allowIncremental && cargoOwnIncremental === undefined && buildIncremental === undefined;
+    const unsetOnly = Object.fromEntries(
+      Object.entries(SHARED_BETWEEN_WORKTREES).filter(([name]) => effectiveEnv[name] === undefined),
+    );
     const configured: NodeJS.ProcessEnv = {
       ...env,
       ...(disableDefaultIncremental ? { CARGO_INCREMENTAL: '0' } : {}),
-      ...(defaultStorage ? { SCCACHE_DIR: cacheDir } : {}),
+      ...(defaultStorage ? { SCCACHE_DIR: cacheDir, ...unsetOnly } : {}),
       ...(defaultServer ? defaultServerEnv(cacheDir) : {}),
       RUSTC_WRAPPER: binary,
     };

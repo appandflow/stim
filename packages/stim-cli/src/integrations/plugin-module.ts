@@ -1,5 +1,5 @@
 import { nearestCargoDir } from '../engine/cargo-config.ts';
-import { missingSccacheFinding } from '../engine/sccache.ts';
+import { sccacheFinding } from '../engine/sccache.ts';
 import { lstatSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -957,8 +957,8 @@ function pluginIosDoctorFor(
             !nearestCargoDir(operation?.cwd ?? root) &&
             !nearestCargoDir(root)
           ) {
-            const missing = missingSccacheFinding(root, operation?.env ?? remoteEnv ?? scope.context.env);
-            if (missing) findings.push(missing);
+            const note = await sccacheFinding(root, operation?.env ?? remoteEnv ?? scope.context.env);
+            if (note) findings.push(note);
           }
           if (late()) return findings;
           try {

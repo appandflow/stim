@@ -538,6 +538,35 @@ Old sccache releases cannot distinguish a live server with zero requests from
 a disconnected statistics query, so a run can skip caching if startup loses
 the race with another run and there are still no recorded requests.
 
+In its own cache Stim lets worktrees share the crates of the workspace (#7615).
+It sets these options, except one the environment or Cargo's `[env]` sets
+already, so `SCCACHE_BASEDIRS_GIT_ROOT=false` or `SCCACHE_CACHE_PROC_MACROS=0`
+opts a project out. sccache before 0.23 ignores them for Rust, and `stim doctor`
+suggests the upgrade.
+
+- `SCCACHE_BASEDIRS_GIT_ROOT=true` leaves the checkout's root out of the key.
+- `SCCACHE_CACHE_PROC_MACROS=1` caches procedural macros. The key does not cover
+  the system libraries they link, so Stim sets it only for its cache on this
+  machine, never for custom storage that machines may share.
+- `SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS` keeps the values of `CARGO_MANIFEST_DIR`,
+  `CARGO_MANIFEST_PATH` and `OUT_DIR` in the key of a crate that reads them with
+  `env!`, so no worktree gets a crate that holds another's path.
+
+`OUT_DIR` is in that list because sccache cannot tell a crate that includes
+generated code from one that keeps the path (mozilla/sccache#3208, open). Without
+it, a crate that read a file in `OUT_DIR` at run time read the other worktree's
+file. The cost: a crate that includes generated code, such as serde, and every
+crate that depends on it, is shared only between worktrees whose `target/` holds
+the same copy of it, as after a clone (#7613). When sccache tells the two apart,
+`OUT_DIR` leaves the list.
+
+Known limits: a shared crate's debug info names the checkout that compiled it. A
+procedural macro that reads one of these variables with `std::env::var` leaves no
+record, so its crate can hold another worktree's path.
+
+Chosen by the pull request for #7615, not by the maintainer: `OUT_DIR` in the
+list, and the options only with Stim's own storage.
+
 The bootstrap has its own process group and no inherited output. The server
 belongs to sccache, not to Stim or the test slot, and may outlive either
 (LLP 0007, LLP 0018). Stim never stops it. The local cache is emptied whole
