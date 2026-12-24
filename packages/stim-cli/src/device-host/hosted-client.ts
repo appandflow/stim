@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { brotliCompressSync, constants } from 'node:zlib';
 import { configDir } from '@stim-cli/core';
 import {
   DEVICE_HOST_LIMITS,
   HOSTED_APP_CHUNK_BYTES,
+  HOSTED_APP_DECODED_CHUNK_BYTES,
   HOSTED_PARKED_CANDIDATES,
   hostedWorkerSettleMs,
   hostedMacosAppSlot,
@@ -388,8 +390,34 @@ export function bundleManifest(bundle: string): { files: ManifestFile[]; content
 /** stim-server answers one connection's requests in arrival order, so chunks sent in order reach it in order. */
 const UPLOAD_WINDOW = 64;
 
+interface AppChunk {
+  end: number;
+  data: Buffer;
+  encoding?: 'br';
+}
+
+/** The chunk of `bytes` at `offset`: up to `size` bytes when they compress into one chunk, else plain bytes. */
+function packedChunk(bytes: Buffer, offset: number, size: number): AppChunk {
+  let end = Math.min(offset + size, bytes.length);
+  while (end - offset > HOSTED_APP_CHUNK_BYTES) {
+    const data = brotliCompressSync(bytes.subarray(offset, end), {
+      params: { [constants.BROTLI_PARAM_QUALITY]: 2, [constants.BROTLI_PARAM_SIZE_HINT]: end - offset },
+    });
+    if (data.length <= HOSTED_APP_CHUNK_BYTES) return { end, data, encoding: 'br' };
+    end = offset + Math.floor((end - offset) * (HOSTED_APP_CHUNK_BYTES / data.length) * 0.9);
+  }
+  end = Math.min(offset + HOSTED_APP_CHUNK_BYTES, bytes.length);
+  return { end, data: bytes.subarray(offset, end) };
+}
+
+/** How many bytes to try in the next chunk, from how well `chunk` compressed. */
+function nextChunkSize(offset: number, { end, data }: AppChunk): number {
+  const fits = Math.floor((end - offset) * (HOSTED_APP_CHUNK_BYTES / data.length) * 0.9);
+  return Math.min(Math.max(fits, 2 * HOSTED_APP_CHUNK_BYTES), HOSTED_APP_DECODED_CHUNK_BYTES);
+}
+
 export async function upload(
-  host: HostConnection,
+  host: Pick<HostConnection, 'machine' | 'connection'>,
   ids: { session: string; attempt: string },
   missing: unknown,
   content: Map<string, () => Buffer>,
@@ -403,11 +431,19 @@ export async function upload(
     }
     return { digest: entry.sha256, start: entry.offset, read };
   });
+  const compresses = host.connection.takesCompressedApps();
   const inFlight = new Set<Promise<void>>();
   let failure: Error | undefined;
-  const send = async (digest: string, offset: number, end: number, data: string): Promise<void> => {
+  const send = async (digest: string, offset: number, { end, data, encoding }: AppChunk): Promise<void> => {
     try {
-      const next = (await call(host, 'device-host.app.chunk', { ...ids, sha256: digest, offset, data })).offset;
+      const params = {
+        ...ids,
+        sha256: digest,
+        offset,
+        data: data.toString('base64'),
+        ...(encoding ? { encoding } : {}),
+      };
+      const next = (await call(host, 'device-host.app.chunk', params)).offset;
       if (typeof next !== 'number' || next < end) {
         throw new Error(`${host.machine} did not accept app content at byte ${offset}.`);
       }
@@ -419,15 +455,15 @@ export async function upload(
     if (failure) break;
     const bytes = read();
     let offset = start;
+    let size = compresses ? 4 * HOSTED_APP_CHUNK_BYTES : HOSTED_APP_CHUNK_BYTES;
     do {
       if (inFlight.size >= UPLOAD_WINDOW) await Promise.race(inFlight);
       if (failure) break;
-      const end = Math.min(offset + HOSTED_APP_CHUNK_BYTES, bytes.length);
-      const pending = send(digest, offset, end, bytes.subarray(offset, end).toString('base64')).finally(() =>
-        inFlight.delete(pending),
-      );
+      const chunk = packedChunk(bytes, offset, size);
+      const pending = send(digest, offset, chunk).finally(() => inFlight.delete(pending));
       inFlight.add(pending);
-      offset = end;
+      if (compresses) size = nextChunkSize(offset, chunk);
+      offset = chunk.end;
     } while (offset < bytes.length);
   }
   await Promise.all(inFlight);

@@ -18,9 +18,11 @@ import {
 } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
 import { withDirLock } from '@stim-cli/core';
 import {
   HOSTED_APP_CHUNK_BYTES,
+  HOSTED_APP_DECODED_CHUNK_BYTES,
   hostedAppArea,
   hostedAppBlobs,
   validHostedAppBlob,
@@ -150,6 +152,19 @@ async function digest(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
+function decodedChunk(packed: Buffer, encoding: unknown): Buffer {
+  if (packed.length > HOSTED_APP_CHUNK_BYTES) throw new Error('The chunk exceeds the declared file.');
+  if (encoding === undefined) return packed;
+  if (encoding !== 'br') throw new Error('Unknown app chunk encoding.');
+  try {
+    return brotliDecompressSync(packed, { maxOutputLength: HOSTED_APP_DECODED_CHUNK_BYTES });
+  } catch (cause) {
+    throw new Error(`The compressed chunk is corrupt or holds more than ${HOSTED_APP_DECODED_CHUNK_BYTES} bytes.`, {
+      cause,
+    });
+  }
+}
+
 export async function chunkHostedApp(record: HostedAppRecord, params: unknown): Promise<{ offset: number }> {
   if (
     !isJsonObject(params) ||
@@ -167,9 +182,9 @@ export async function chunkHostedApp(record: HostedAppRecord, params: unknown): 
       ? record.manifest
       : record.files.find((each) => each.sha256 === params.sha256);
   if (!file) throw new Error('The chunk digest is not in this app attempt.');
-  const bytes = Buffer.from(params.data, 'base64');
+  const bytes = decodedChunk(Buffer.from(params.data, 'base64'), params.encoding);
   const start = params.offset;
-  if (bytes.length > HOSTED_APP_CHUNK_BYTES || params.offset + bytes.length > file.size || (!bytes.length && file.size))
+  if (params.offset + bytes.length > file.size || (!bytes.length && file.size))
     throw new Error('The chunk exceeds the declared file.');
   const blobs = hostedAppBlobs(record.session);
   const complete = join(blobs, file.sha256);

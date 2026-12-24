@@ -141,6 +141,7 @@ beforeEach(async () => {
   agentGrant = undefined;
   fixtureConnection = Object.create(BuildConnection.prototype) as BuildConnection;
   fixtureConnection.close = vi.fn<() => void>();
+  fixtureConnection.takesCompressedApps = () => false;
   fixtureConnection.request = async (method, raw) => {
     const params = raw as Record<string, unknown> & {
       manifest: { sha256: string; size: number };
@@ -519,6 +520,7 @@ test('delivery reconnects after the build instead of using the offer connection'
   const previous = target.host.connection;
   const connection = Object.create(BuildConnection.prototype) as BuildConnection;
   connection.close = () => {};
+  connection.takesCompressedApps = () => false;
   connection.request = previous.request.bind(previous);
   const stale = vi.spyOn(previous, 'request').mockRejectedValue(new Error('connection dropped during build'));
   open.mockResolvedValue(connection);

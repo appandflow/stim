@@ -107,6 +107,7 @@ beforeEach(() => {
   );
   const connection = Object.create(BuildConnection.prototype) as BuildConnection;
   connection.close = () => {};
+  connection.takesCompressedApps = () => false;
   connection.request = async (method, raw) => {
     const params = raw as Record<string, unknown>;
     methods.push({ method, params });

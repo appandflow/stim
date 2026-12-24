@@ -59,7 +59,11 @@ export interface HostedAppRecord extends Omit<HostedAppDelivery, 'agent'> {
   files: HostedAppFile[];
 }
 
+/** The most bytes one app chunk carries on the wire, before base64. */
 export const HOSTED_APP_CHUNK_BYTES: number = 32 * 1024;
+
+/** The most app bytes one compressed chunk decompresses to. */
+export const HOSTED_APP_DECODED_CHUNK_BYTES: number = 256 * 1024;
 
 export function hostedAppAttempt(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);

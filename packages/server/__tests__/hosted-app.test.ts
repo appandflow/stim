@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
 import {
+  HOSTED_APP_DECODED_CHUNK_BYTES,
   hostedAppArea,
   hostedAppBlobs,
   readHostedApp,
@@ -68,6 +70,48 @@ test('corrupt complete blobs and unfinished chunks cannot be reused as verified 
   expect(offerHostedApp(second).missing[0]?.offset).toBe(0);
   writeFileSync(join(hostedAppBlobs(session), first.manifest.sha256), 'broken manifest');
   expect(offerHostedApp(first).missing).toEqual([{ ...first.manifest, offset: 0 }]);
+});
+
+test('compressed chunks count raw bytes for offsets, resume and replay, and complete only with the right digest', async () => {
+  const text = 'verified bytes '.repeat(10_000);
+  const file = entry('Info.plist', text);
+  const offer = await manifest('first', [file]);
+  const record = readHostedApp(session, 'first');
+  const chunk = (from: number, to: number, bytes = text.slice(from, to)) => ({
+    sha256: file.sha256,
+    offset: from,
+    data: brotliCompressSync(bytes).toString('base64'),
+    encoding: 'br',
+  });
+  expect(await chunkHostedApp(record, chunk(0, 100_000))).toEqual({ offset: 100_000 });
+  expect(offerHostedApp(offer).missing).toEqual([{ sha256: file.sha256, size: file.size, offset: 100_000 }]);
+  expect(await chunkHostedApp(record, chunk(50_000, 90_000))).toEqual({ offset: 100_000 });
+  const plain = {
+    sha256: file.sha256,
+    offset: 60_000,
+    data: Buffer.from(text.slice(60_000, 70_000)).toString('base64'),
+  };
+  expect(await chunkHostedApp(record, plain)).toEqual({ offset: 100_000 });
+  await expect(chunkHostedApp(record, chunk(0, 5, 'wrong'))).rejects.toThrow('differs from the received bytes');
+  expect(await chunkHostedApp(record, chunk(100_000, text.length))).toEqual({ offset: text.length });
+  expect(readFileSync(join(hostedAppBlobs(session), file.sha256), 'utf8')).toBe(text);
+});
+
+test('chunk refuses compressed data that is corrupt, unknown or larger than its limit, and stores none of it', async () => {
+  const text = 'a'.repeat(4 * HOSTED_APP_DECODED_CHUNK_BYTES);
+  const file = entry('Info.plist', text);
+  const offer = await manifest('first', [file]);
+  const packed = brotliCompressSync(text.slice(0, 1000));
+  for (const [bytes, encoding, message] of [
+    [brotliCompressSync(text), 'br', 'holds more than'],
+    [packed.subarray(0, -1), 'br', 'corrupt'],
+    [Buffer.from(text.slice(0, 1000)), 'br', 'corrupt'],
+    [packed, 'zstd', 'Unknown app chunk encoding'],
+  ] as const) {
+    const params = { sha256: file.sha256, offset: 0, data: bytes.toString('base64'), encoding };
+    await expect(chunkHostedApp(readHostedApp(session, 'first'), params)).rejects.toThrow(message);
+  }
+  expect(offerHostedApp(offer).missing).toEqual([{ sha256: file.sha256, size: file.size, offset: 0 }]);
 });
 
 test('chunk refuses a symlinked partial without modifying its target', async () => {

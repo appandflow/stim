@@ -655,6 +655,7 @@ describe('pairing', () => {
         peer: PEER,
         phoneApi: PHONE_API,
         desktopApi: DESKTOP_API,
+        appChunkEncodings: ['br'],
         actions: [],
         device: { name: 'Test phone' },
       },
