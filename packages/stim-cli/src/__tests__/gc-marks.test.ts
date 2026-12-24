@@ -10,7 +10,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { lstat, realpath, stat } from 'node:fs/promises';
+import { readdir, lstat, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -49,6 +49,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...fs,
     lstat: vi.fn<typeof fs.lstat>(fs.lstat),
+    readdir: vi.fn<typeof fs.readdir>(fs.readdir),
     realpath: vi.fn<typeof fs.realpath>(fs.realpath),
     stat: vi.fn<typeof fs.stat>(fs.stat),
   };
@@ -380,6 +381,65 @@ describe('gc marks written by the lane', () => {
     expect(actions).toContainEqual(
       expect.objectContaining({ rung: 1, outcome: 'kept', detail: expect.stringContaining('root safety deadline') }),
     );
+  });
+
+  it('rung 1 gives up on a Cargo target whose folder never answers, and keeps it', async () => {
+    const path = checkout('stalled-target', 3 * day, (root) => {
+      rmSync(join(root, 'android', 'app'), { recursive: true });
+      mkdirSync(join(root, 'target', 'debug', '.fingerprint'), { recursive: true });
+      writeFileSync(join(root, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    });
+    const target = join(path, 'target');
+    config.projects[path] = {};
+    saveConfig(config);
+    recordWorkspaceUse(path, new Date(Date.now() - 3 * day));
+    await markWriter(config)({ path, at: Date.now(), lastActivityAt: Date.now() - 3 * day, kept: null });
+    expect(readGcMark(path)?.candidates.some((entry) => entry.path === target)).toBe(true);
+    const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    let release = () => {};
+    const stalled = new Promise<never>((_, reject) => {
+      release = () => reject(new Error('unmounted'));
+    });
+    stalled.catch(() => {});
+    let reached = false;
+    vi.mocked(readdir).mockImplementation(async (dir, options) => {
+      if (dir !== target) return fs.readdir(dir, options);
+      reached = true;
+      return stalled;
+    });
+    const pressure = {
+      level: 'critical' as const,
+      disk: 'critical' as const,
+      memory: 'normal' as const,
+      reasons: [],
+      memoryWarningSince: null,
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const pass = runLadder(
+        {
+          config,
+          act: true,
+          log: () => {},
+          ...reading,
+          fromRung: 1,
+          lastRung: 1,
+          force: { level: 'critical', why: 'test' },
+          remeasure: async () => pressure,
+          operation: testContext(),
+        },
+        pressure,
+      );
+      await vi.waitFor(() => expect(reached).toBe(true));
+      await vi.advanceTimersByTimeAsync(3_000);
+      const { actions } = await pass;
+      expect(actions).toContainEqual(expect.objectContaining({ rung: 1, target, outcome: 'kept' }));
+      expect(existsSync(join(target, 'debug', '.fingerprint'))).toBe(true);
+    } finally {
+      release();
+      await pendingRead();
+      vi.mocked(readdir).mockImplementation(fs.readdir);
+    }
   });
 
   it('loads registered-only marks without reading discovery topology', async () => {

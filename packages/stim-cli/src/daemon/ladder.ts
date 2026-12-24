@@ -1,6 +1,5 @@
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { existsSync, rmSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { buildCacheRoot, configDir, isScopedHome, metroCacheRoot, withDirLock, type StimContext } from '@stim-cli/core';
 import {
@@ -82,7 +81,7 @@ import {
 } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
 import { answered, READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
-import { NOTHING_TO_REMOVE, removablePaths } from '../workspace/cargo-target.ts';
+import { removablePaths } from '../workspace/cargo-target.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
 import { checkoutOwnerOf } from '../workspace/checkout-role.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
@@ -437,13 +436,12 @@ function partTimes(tally?: StepTally) {
 /** Whether the Cargo `target` holds nothing its delete would remove. False when it cannot be read in time. */
 async function holdsNothing(target: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    await answered(target, () => stat(target), READ_TIMEOUT_MS, signal);
+    const removable = await answered(target, () => removablePaths(target), READ_TIMEOUT_MS, signal);
+    return 'paths' in removable && !removable.paths.length;
   } catch {
     signal?.throwIfAborted();
     return false;
   }
-  const removable = await removablePaths(target);
-  return 'paths' in removable && !removable.paths.length;
 }
 
 async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
@@ -452,7 +450,7 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
     await previewIdleOutputsRung(context);
   }
   const { fields, time } = partTimes(tally);
-  const keptNow = new Set<string>();
+  const settled = new Set<string>();
   const sweep = async (marks: GcMark[]) => {
     const ranked = marks
       .flatMap((mark) =>
@@ -479,14 +477,15 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
       if (context.act && context.between) await time('queueMs', context.between);
       context.stop?.throwIfAborted();
       context.operation?.signal.throwIfAborted();
-      if (keptNow.has(candidate.path)) continue;
+      const key = [mark.root, candidate.path, mark.device, candidate.device].join('\0');
+      if (settled.has(key)) continue;
       if (
         context.act &&
         candidate.kind === 'cargo-target' &&
         (await time('emptyMs', () => holdsNothing(candidate.path, context.operation?.signal)))
       ) {
         fields.empty = Number(fields.empty ?? 0) + 1;
-        if (candidate.keep?.reason !== NOTHING_TO_REMOVE) keepMarkCandidate(mark, candidate, NOTHING_TO_REMOVE);
+        settled.add(key);
         continue;
       }
       let linkedRoot = false;
@@ -592,7 +591,7 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
         result.detail = wouldDetail(context);
       }
       if (context.act && result.outcome === 'kept') {
-        keptNow.add(candidate.path);
+        settled.add(key);
         keepMarkCandidate(mark, candidate, result.detail ?? 'kept at sweep');
       }
       recordAction(

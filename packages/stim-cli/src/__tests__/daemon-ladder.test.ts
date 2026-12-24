@@ -1201,6 +1201,28 @@ describe('the pressure ladder', () => {
     },
   );
 
+  test.skipIf(process.platform === 'win32')(
+    'a rung 1 pass at high checks a kept target again when the refreshed mark names another volume',
+    async () => {
+      const { app, incremental } = await cargoApp();
+      recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
+      const current = readGcMark(app);
+      if (!current) throw new Error('missing fixture mark');
+      const device = current.device + 1;
+      writeCacheFile(gcMarkFile(app), {
+        ...current,
+        device,
+        candidates: current.candidates.map((candidate) => Object.assign({}, candidate, { device })),
+      });
+      vi.spyOn(marks, 'refreshOutputMarks').mockImplementation(async () => {
+        writeCacheFile(gcMarkFile(app), current);
+        return [current];
+      });
+      await runLadder({ ...input(true, async () => pressure('high')), fromRung: 1, lastRung: 1 }, pressure('high'));
+      expect(existsSync(incremental)).toBe(false);
+    },
+  );
+
   test('critical Cargo pressure keeps unmarked targets without discovery or fresh marking', async () => {
     const { app, incremental } = await cargoApp();
     rmSync(gcMarkFile(app));
