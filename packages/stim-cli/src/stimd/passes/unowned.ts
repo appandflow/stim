@@ -601,6 +601,8 @@ export async function cleanToolCache(
       after: null,
       detail: `stim gc would run ${how}${cache.note ? ` ${cache.note}` : ''}`,
     };
+  if (cache.command && plan.bytes === 0)
+    return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: 'it is empty' };
   const signal = operation?.signal;
   const refusal = machineCleanupRefusal(operation?.env ?? process.env, cache.paths);
   if (refusal) return { outcome: 'kept', before: plan.bytes, after: plan.bytes, detail: refusal };

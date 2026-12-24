@@ -5,6 +5,7 @@ import chalk from 'chalk';
 import type { StimContext } from '@stim-cli/core';
 import { configDir } from '@stim-cli/core';
 import { getExecutor } from '../../exec.ts';
+import { readCleanupRests, recordCleanupRest } from '../../cleanup-rests.ts';
 import { formatBytes } from '../../fs-util.ts';
 import { plural } from '../../command-output.ts';
 import { measureTree } from '../../private-size.ts';
@@ -64,6 +65,8 @@ interface Walk {
   /** Each directory with a `.git` child; `repository` when that child is a directory rather than a linked worktree's file. */
   checkouts: { dir: string; repository: boolean }[];
 }
+
+const stampOf = (stat: Stats): string => `${stat.mtimeMs}:${stat.ctimeMs}`;
 
 function errorCode(error: unknown): string {
   return error instanceof Error && 'code' in error ? String(error.code) : String(error);
@@ -275,6 +278,7 @@ export async function collectTempFolders({
   env = process.env,
   roots,
   measure = true,
+  rests = false,
   signal,
   operation,
 }: {
@@ -284,6 +288,8 @@ export async function collectTempFolders({
   roots?: readonly string[];
   /** False skips the real-size pass, for a caller that deletes rather than reports. */
   measure?: boolean;
+  /** Leaves out, unread, each entry a delete failed on in the last day and that has not changed since. */
+  rests?: boolean;
   signal?: AbortSignal;
   operation?: StimContext;
 }): Promise<TempFolderReport | null> {
@@ -297,6 +303,7 @@ export async function collectTempFolders({
       path ? [canonical(path)] : [],
     ),
   );
+  const resting = rests ? readCleanupRests() : {};
   let open: Set<string> | null | undefined;
   const report: TempFolderReport = { roots: swept, olderThanDays, entries: [], privateBytes: {} };
   for (const root of swept) {
@@ -315,6 +322,7 @@ export async function collectTempFolders({
       if (!stat || stat.isSymbolicLink() || !(stat.isDirectory() || stat.isFile())) continue;
       if ((uid !== undefined && stat.uid !== uid) || KEPT_NAME.test(name) || name.startsWith(METRO_FILE_MAP_PREFIX))
         continue;
+      if (resting[path]?.mark === stampOf(stat)) continue;
       if (await recognizedTempLeftover(path, name, stat)) continue;
       const scan: Walk = { bytes: 0, fresh: false, kept: null, checkouts: [] };
       await walk(path, stat, cutoff, dev, signal, scan);
@@ -333,7 +341,7 @@ export async function collectTempFolders({
         willDelete: kept === null,
         kept: kept?.at ? `${kept.at} ${kept.reason}` : (kept?.reason ?? null),
         reason: kept?.reason ?? null,
-        stamp: `${stat.mtimeMs}:${stat.ctimeMs}`,
+        stamp: stampOf(stat),
       });
     }
   }
@@ -401,7 +409,7 @@ export async function deleteTempFolders(
     }
     try {
       const stat = await lstat(entry.path);
-      if (stat.isSymbolicLink() || `${stat.mtimeMs}:${stat.ctimeMs}` !== entry.stamp) {
+      if (stat.isSymbolicLink() || stampOf(stat) !== entry.stamp) {
         output.record('tempFolder', 'kept', entry.path, { bytes: entry.bytes, detail: 'it changed since the scan' });
         continue;
       }
@@ -413,6 +421,8 @@ export async function deleteTempFolders(
       options.signal?.throwIfAborted();
       if (errorCode(error) === 'ENOENT') continue;
       done.failures++;
+      const left = await lstat(entry.path).catch(() => null);
+      if (left) recordCleanupRest(entry.path, stampOf(left));
       const detail = error instanceof Error ? error.message : String(error);
       output.log(chalk.red(`Could not delete ${entry.path}: ${detail}`));
       output.record('tempFolder', 'failed', entry.path, { bytes: entry.bytes, detail });

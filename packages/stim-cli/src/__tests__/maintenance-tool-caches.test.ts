@@ -88,7 +88,7 @@ describe('cleaning a tool cache', () => {
     if (!plan) return;
     expect((await cleanToolCache(plan, false)).outcome).toBe('would');
     expect(calls.filter(([file]) => file === 'npm')).toEqual([]);
-    expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+    expect((await cleanToolCache({ ...plan, bytes: 1024 }, true)).outcome).toBe('done');
     expect(calls.filter(([file]) => file === 'npm')).toEqual([['npm', 'cache', 'clean', '--force']]);
   });
 
@@ -144,6 +144,14 @@ describe('cleaning a tool cache', () => {
     assert(plan);
     expect((await cleanToolCache({ ...plan, kept: null }, true)).outcome).toBe('kept');
     expect(existsSync(folder)).toBe(true);
+  });
+
+  test('runs no command for a cache that is already empty', async () => {
+    const [plan] = await surveyToolCaches();
+    assert(plan);
+    expect(plan.bytes).toBe(0);
+    expect((await cleanToolCache(plan, true)).outcome).toBe('kept');
+    expect(calls.filter(([file]) => file === 'npm')).toEqual([]);
   });
 
   test('keeps the cache when an install started after the plan', async () => {
@@ -524,6 +532,6 @@ test('clears ccache through its own command, on exactly the directory Stim measu
 
   const plan = (await surveyToolCaches()).find((entry) => entry.cache.tool === 'ccache');
   assert(plan);
-  expect((await cleanToolCache(plan, true)).outcome).toBe('done');
+  expect((await cleanToolCache({ ...plan, bytes: 1024 }, true)).outcome).toBe('done');
   expect(calls.filter(([file]) => file === 'ccache')).toEqual([['ccache', '--dir', dir, '--clear']]);
 });
