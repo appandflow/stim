@@ -148,9 +148,11 @@ folder, under the claim of the workspace, while the workspace has no
 
 `gc` never concludes from a missing workspace folder that stored output is
 left over. A fresh, half-copied or unreadable home would look as if every
-workspace were gone. Without a record nothing is deleted, and with one nothing
-is deleted while the `workspaces` folder of the home cannot be read. The cost:
-output of a workspace that an older engine removed, or whose folder was
+workspace were gone. A leftover folder without a `workspace.json` proves no
+removal either, so `gc` deletes that folder and leaves the stored output.
+Without a record no stored output is deleted, and with one none is deleted
+while the `workspaces` folder of the home cannot be read. The cost: output of a
+workspace that an older engine removed, or whose folder was
 deleted by hand, stays until a person deletes it.
 
 ## Changing the directory moves nothing

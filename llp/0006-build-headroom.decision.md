@@ -37,11 +37,14 @@ the beginning of the command.
 ## Only the build's own device counts
 
 For reclaim, refusal and the ledger measurement, built-in iOS and SwiftPM
-builds probe the Stim home volume, where DerivedData and scratch normally live.
-Android and plugin builds, including macOS exports, probe the checkout volume.
-The daemon tracks both volumes. A build directory symlinked to another volume
-is not probed, and shared caches on other volumes are not counted. The checkout
-remains protected from reclaim even when headroom checks the home volume.
+builds probe the volume of `workspaceOutputDir`, where DerivedData and scratch
+are: the Stim home, or the storage directory when `storage.dir` is set (LLP
+0041). Android and plugin builds, including macOS exports, probe the checkout
+volume, since Gradle and a plugin's own tool do their work there. Only the
+exported app or APK of a plugin goes to `workspaceOutputDir`.
+The daemon tracks all of these volumes. A build directory symlinked to another
+volume is not probed, and shared caches on other volumes are not counted. The
+checkout remains protected from reclaim when headroom checks another volume.
 
 The run uses the high level only, rungs 2 to 8, never rung 9 (LLP 0003). It
 stops once the build's volume, found by its device id, has the target free,

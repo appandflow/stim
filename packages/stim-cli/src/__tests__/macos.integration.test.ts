@@ -1419,9 +1419,9 @@ describe('macOS build placement and promotion', () => {
     await build({ buildMachine: 'local' });
     expect(localBuilds).toBe(1);
     expect(readSpace.mock.calls.map(([paths]) => paths)).toEqual([
-      [getConfigDir()],
-      [getConfigDir()],
-      [getConfigDir()],
+      [workspaceDir(root)],
+      [workspaceDir(root)],
+      [workspaceDir(root)],
     ]);
     expect(listBuildEndMarkers().map((marker) => marker.path)).toEqual([root]);
   });

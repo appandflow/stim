@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
-import { configDir } from '@stim-cli/core';
 import chalk from 'chalk';
+import { workspaceOutputDir } from '../workspace/paths.ts';
 import { processContext } from '../cli-operation.ts';
 import {
   buildCacheKey,
@@ -344,7 +344,7 @@ function reactNativeIosArtifact(
     return installableCachedApp(artifactPath);
   };
   return {
-    outputPath: configDir(),
+    outputPath: () => workspaceOutputDir(root),
     runsProjectNode: true,
     async identity() {
       try {

@@ -26,7 +26,7 @@ import { ownedAvdDirectory } from '../devices/android.ts';
 import { projectDeviceSlots } from '../devices/device-slots.ts';
 import type { IosSimRecord } from '../devices/ios.ts';
 import { readParked } from '../devices/sim-pool.ts';
-import { workspaceFolders } from '../workspace/stored-outputs.ts';
+import { workspaceDir } from '../workspace/paths.ts';
 import { leftoverNoindexCaches } from '../workspace/noindex-folders.ts';
 import { formatBytes, formatSize, measuredDirectorySizeAsync } from '../fs-util.ts';
 import { timedStep, type StepTally } from './step-timing.ts';
@@ -1047,7 +1047,7 @@ async function dormantRung(context: RungContext): Promise<void> {
     await actionBoundary(context);
     const project = context.act && context.between ? loadConfig()?.projects[candidate.path] : candidate.project;
     if (!project) continue;
-    const devices: string[][] = [workspaceFolders(candidate.path)];
+    const devices: string[][] = [[workspaceDir(candidate.path)]];
     for (const { platforms } of projectDeviceSlots(project)) {
       if (platforms.ios?.owned && platforms.ios.deviceUdid)
         devices.push(deviceDataDirs(context.sims, 'ios', platforms.ios.deviceUdid));

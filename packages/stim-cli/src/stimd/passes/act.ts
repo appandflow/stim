@@ -161,7 +161,7 @@ function outcomeOf(results: readonly GcResult[], fallbackBytes: number): ActionO
       status: 'done',
       bytes: partial ? bytes : bytes || fallbackBytes,
       ...(partial ? { partial: true } : {}),
-      detail: done.map((result) => result.label).join(', '),
+      detail: done.map(({ label, detail }) => (detail ? `${label}: ${detail}` : label)).join(', '),
     };
   }
   return kept(results.find((result) => result.detail)?.detail ?? 'nothing was eligible when the action ran');
@@ -316,7 +316,7 @@ async function removeOrphan(action: MaintenanceAction): Promise<ActionOutcome> {
   const orphan = orphans.orphaned.find((candidate) => candidate.dir === action.target);
   if (!orphan) return kept('it is no longer an orphaned workspace directory');
   const { results } = await quietly(() => deleteOrphanedWorkspaces([orphan]));
-  return outcomeOf(results, orphan.bytes ?? 0);
+  return outcomeOf(results, 0);
 }
 
 async function deleteParkedDevice(action: MaintenanceAction, operation?: StimContext): Promise<ActionOutcome> {

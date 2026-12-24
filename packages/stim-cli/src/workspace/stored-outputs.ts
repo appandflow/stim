@@ -15,9 +15,14 @@ import { workspaceDir, workspaceName } from './paths.ts';
 export const STORED_OUTPUT_KEPT =
   'its build output stays in the storage directory, which cannot be used now; a later `stim gc` deletes it';
 
-/** The workspace directory of `root` and, while the storage directory can be used, the folder of its build output there. */
-export function workspaceFolders(root: string): string[] {
-  const stored = ifStorage(storedOutputsRoot);
+/**
+ * The workspace directory of `root` and, while the storage directory can be used, the folder of its build output there.
+ * `stored` is `storedOutputsRoot()` a caller resolved once for many workspaces, null while it cannot be used.
+ */
+export function workspaceFolders(
+  root: string,
+  stored: string | null = ifStorage(storedOutputsRoot),
+): [string, ...string[]] {
   return [workspaceDir(root), ...(stored === null ? [] : [join(stored, workspaceName(root))])];
 }
 

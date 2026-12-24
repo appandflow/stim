@@ -163,7 +163,13 @@ export function pluginMacosProject(
         },
         async stage(bin, bundle, bundleId, displayName) {
           await fs.rm(bundle, { recursive: true, force: true });
-          await fs.rename(bin, bundle);
+          try {
+            await fs.rename(bin, bundle);
+          } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'EXDEV')) throw error;
+            await fs.cp(bin, bundle, { recursive: true, verbatimSymlinks: true });
+            await fs.rm(bin, { recursive: true, force: true });
+          }
           const real = await fs.realpath(bundle);
           const escape = await linkOutside(bundle, real);
           if (escape !== null)

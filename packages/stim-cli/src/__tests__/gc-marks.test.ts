@@ -37,6 +37,7 @@ import { saveConfig } from '../workspace/config.ts';
 import { ensureWorkspaceStorage, workspaceDir } from '../workspace/paths.ts';
 import { recordWarmedFrom } from '../workspace/source-dependencies.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
+import { applyStatusMeasures } from '../status-measures.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
 import { readRunningProcessesAsync } from '../workspace/running-from.ts';
 import { treeSignature } from '../private-size.ts';
@@ -1506,4 +1507,21 @@ describe('gc marks written by the lane', () => {
     expect(many.packageReads).toBe(2 * few.packageReads);
     expect(many.configReads).toBeLessThanOrEqual(few.configReads);
   }, 20_000);
+});
+
+it('a status read resolves the storage directory once, whatever the number of workspaces', () => {
+  const read = (count: number) => {
+    const states = Array.from({ length: count }, (_, index) => ({
+      path: `/work/app${index}`,
+      checkout: `/work/app${index}`,
+      live: false,
+      memoryMb: 0,
+      warnings: [],
+      issues: [],
+    }));
+    reads.configs = 0;
+    applyStatusMeasures(states, []);
+    return reads.configs;
+  };
+  expect(read(6)).toBe(read(2));
 });

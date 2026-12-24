@@ -67,6 +67,8 @@ export interface OrphanedWorkspace {
   /** `dir` is the build output in the storage directory of a workspace that was removed while that could not be used. */
   stored?: true;
   bytes?: number | null;
+  /** The part of `bytes` that is in the storage directory. */
+  storedBytes?: number | null;
 }
 
 const RESIDUE_FILES: readonly string[] = ['log-error-index.json', 'ended-agents.json'];
@@ -372,13 +374,24 @@ export async function collectOrphanedWorkspaces(
   for (const { dir, projectRoot } of removedStoredOutputs())
     classified.orphaned.push({ dir, projectRoot, stored: true });
   if (!measure) return classified;
-  const bytes = await outputBytes(
-    classified.orphaned.map(({ dir, stored }) => [dir, ...(stored ? [] : storedOutputFolder(dir))]),
+  const count = classified.orphaned.length;
+  const sizes = await outputBytes(
+    [
+      ...classified.orphaned.map(({ dir }) => [dir]),
+      ...classified.orphaned.map(({ dir, stored, residue }) => (stored || residue ? [] : storedOutputFolder(dir))),
+    ],
     SIZE_TIMEOUT_MS,
     operation?.signal,
     operation,
   );
-  const orphaned = classified.orphaned.map((entry, index) => Object.assign({}, entry, { bytes: bytes[index] ?? null }));
+  const orphaned = classified.orphaned.map((entry, index) => {
+    const own = sizes[index] ?? null;
+    const storedBytes = sizes[count + index] ?? null;
+    return Object.assign({}, entry, {
+      bytes: own === null || storedBytes === null ? null : own + storedBytes,
+      storedBytes,
+    });
+  });
   return { orphaned, skipped: classified.skipped };
 }
 
@@ -867,6 +880,7 @@ export async function deleteOrphanedWorkspaces(
       continue;
     }
     let run;
+    let outputKept = false;
     try {
       run = await withIdleWorkspace(
         root,
@@ -885,7 +899,8 @@ export async function deleteOrphanedWorkspaces(
           if (browser.status === 'failed' || browser.status === 'skipped') {
             throw new Error(`its owned Chrome profile was kept: ${browser.reason}`);
           }
-          if (!(await removeStoredOutput(root))) output.log(chalk.yellow(STORED_OUTPUT_KEPT));
+          // @ref LLP 0041#build-output-per-workspace -- residue proves no removal, so its stored output stays
+          outputKept = !entry.residue && !(await removeStoredOutput(root));
           await emptyWorkspaceDir(entry.dir, operation?.signal);
           return true;
         },
@@ -918,13 +933,18 @@ export async function deleteOrphanedWorkspaces(
       });
       continue;
     }
-    const size = entry.bytes === undefined ? '' : ` (${sizeText(entry.bytes)})`;
+    const bytes = outputKept && typeof entry.bytes === 'number' ? entry.bytes - (entry.storedBytes ?? 0) : entry.bytes;
+    const size = bytes === undefined ? '' : ` (${sizeText(bytes)})`;
     output.log(
       chalk.green(
         `Removed ${entry.stored ? 'the build output of a removed workspace' : 'the orphaned workspace directory'} ${entry.dir}${size}`,
       ),
     );
-    output.record('workspaceDirectory', 'done', entry.dir, { bytes: entry.bytes ?? null });
+    if (outputKept) output.log(chalk.yellow(STORED_OUTPUT_KEPT));
+    output.record('workspaceDirectory', 'done', entry.dir, {
+      bytes: bytes ?? null,
+      ...(outputKept ? { detail: STORED_OUTPUT_KEPT } : {}),
+    });
   }
   return failures;
 }

@@ -1,4 +1,4 @@
-import { configDir, hostSimulatorArch, type StimContext } from '@stim-cli/core';
+import { hostSimulatorArch, type StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { existsSync } from 'node:fs';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
@@ -34,7 +34,7 @@ import {
 import { readPodState, podsAreStale, runPodInstall, runCaptured } from '../engine/deps.ts';
 import { gateProfileForDevice } from '../engine/ios-signing.ts';
 import { statsProjectKey } from '../engine/stats.ts';
-import { sharedCompilationCache } from '../workspace/paths.ts';
+import { sharedCompilationCache, workspaceOutputDir } from '../workspace/paths.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
   parseIosRemote,
@@ -170,7 +170,7 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
     );
   };
   return {
-    outputPath: configDir(),
+    outputPath: () => workspaceOutputDir(root),
     async identity() {
       try {
         tools = await xcodeToolchain(context.target.sdk, context.operation);

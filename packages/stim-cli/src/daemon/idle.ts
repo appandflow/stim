@@ -117,7 +117,8 @@ function thresholdWhy(input: Pick<IdlePassInput, 'pressure' | 'disk'>, minutes: 
 
 /** Whether the workspace's checkout, its Stim workspace folder or its stored build output lies on one of `volumes`. */
 function onDiskVolumes(path: string, volumes: ReadonlySet<number>): boolean {
-  return onShortVolume([path, ...workspaceFolders(path)], volumes);
+  const [own, ...stored] = workspaceFolders(path);
+  return onShortVolume([path, own, ...stored.filter((dir) => existsSync(dir))], volumes);
 }
 
 /** Whether this Stim home owns the device: config records alone do not prove it in a scoped home. */

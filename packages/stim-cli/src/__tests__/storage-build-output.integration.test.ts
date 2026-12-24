@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   chmodSync,
   cpSync,
@@ -28,10 +29,14 @@ import {
   isInsideWorkspaces,
   workspaceOutputPaths,
 } from '../commands/gc/workspaces.ts';
+import { createGcResults } from '../commands/gc/results.ts';
+import { classifyStatusCachesAsync } from '../commands/gc/status-caches.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import { listMountedVolumes } from '../fs-util.ts';
 import { nativeXcodePackages } from '../integrations/native-xcode-inputs.ts';
 import { macosBuildDir, macosDir } from '../macos/state.ts';
+import { executeAction } from '../stimd/passes/act.ts';
+import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { ensureWorkspaceStorage, workspaceDir } from '../workspace/paths.ts';
@@ -259,4 +264,58 @@ test('a record deletes only its own workspace folder of this home', async () => 
   rmSync(workspaceDir(app), { recursive: true });
   expect(await orphans()).toEqual([]);
   expect(existsSync(other)).toBe(true);
+});
+
+test('gc of a leftover folder that records no removal keeps the output in the directory and does not count it', async () => {
+  const gone = built('gone');
+  rmSync(gone, { recursive: true });
+  const own = workspaceDir(gone);
+  rmSync(own, { recursive: true });
+  mkdirSync(join(own, 'logs'), { recursive: true });
+  writeFileSync(join(own, 'logs', 'maintenance.ndjson'), `${JSON.stringify({ workspace: gone })}\n`);
+  const found = await orphans();
+  expect(found).toMatchObject([{ projectRoot: gone, residue: true, storedBytes: 0 }]);
+  expect(await deleteOrphanedWorkspaces(found, quiet)).toBe(0);
+  expect(existsSync(own)).toBe(false);
+  expect(existsSync(workspaceDerivedData(gone))).toBe(true);
+  expect(readdirSync(home)).not.toContain('removed-outputs');
+});
+
+test('an orphan whose stored output stays is recorded with the reason and without the bytes that stay', async () => {
+  const gone = built('gone');
+  writeFileSync(join(workspaceDerivedData(gone), 'big'), Buffer.alloc(4 * 1024 * 1024));
+  rmSync(gone, { recursive: true });
+  const [orphan] = await orphans();
+  assert(orphan);
+  expect(orphan.bytes).toBeGreaterThan(4 * 1024 * 1024);
+  const results = createGcResults();
+  await unplug();
+  expect(await deleteOrphanedWorkspaces([orphan], { ...quiet, record: results.record })).toBe(0);
+  const [result] = results.take();
+  expect(result).toMatchObject({ status: 'done', detail: expect.stringContaining('stays in the storage directory') });
+  expect(result?.bytes).toBeLessThan(1024 * 1024);
+});
+
+test('maintenance reports the output that stays when it removes an orphan', async () => {
+  const gone = built('gone');
+  rmSync(gone, { recursive: true });
+  await unplug();
+  const action = { kind: 'would-remove-orphan', target: workspaceDir(gone), bytes: 0, reason: '' } as const;
+  expect(await executeAction(action, { settings: resolveMaintenanceSettings(null), protectedRoot: app })).toMatchObject(
+    {
+      status: 'done',
+      detail: expect.stringContaining('stays in the storage directory'),
+    },
+  );
+});
+
+test('gc does not read a measured folder in a directory that cannot be used', async () => {
+  const path = join(built('app'), '..', 'disk', 'stim-storage', 'workspaces', 'home', 'gone');
+  const entry = { kind: 'disk-usage' as const, file: join(home, 'entry.json'), path, bytes: 1 };
+  expect((await classifyStatusCachesAsync([entry], listMountedVolumes())).stale).toHaveLength(1);
+  await unplug();
+  expect(await classifyStatusCachesAsync([entry], listMountedVolumes())).toMatchObject({
+    stale: [],
+    skipped: [{ reason: expect.stringContaining('cannot tell') }],
+  });
 });

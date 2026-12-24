@@ -10,6 +10,7 @@ import {
   readDiskUsageFailureSignature,
   readDiskUsagePartial,
   readDiskUsagePrivateUnknown,
+  checkStorage,
   type DaemonLadderAction,
   type BuildEndMarker,
 } from '@stim-cli/core/state';
@@ -1084,6 +1085,7 @@ export async function measureBuildEnds(
         if (hungRead() !== null) return walked;
         continue;
       }
+      await checkStorage();
       const own = workspaceFolders(root);
       const folders = found === 'absent' ? [] : [...found, ...own.map((dir) => ({ dir, private: false }))];
       for (const { dir, private: withPrivate } of folders) {
