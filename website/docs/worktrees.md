@@ -173,7 +173,8 @@ Automatic maintenance, and `stim gc` when you run it:
   pull request closed, after a two-hour grace period (`gc.worktreeGraceMinutes`).
 - Removes clean, inactive worktrees with no commits of their own.
 - Keeps active, locked and pinned worktrees, and unpushed commits it cannot
-  prove were merged. A worktree with a detached HEAD counts as merged when
+  prove were merged. A worktree with a detached HEAD, or a branch name no pull
+  request has, counts as merged when
   GitHub has a merged pull request whose head is that commit or contains it.
 - Saves a recovery archive before removing a finished worktree with
   uncommitted changes, and prints the restore commands. The archive can contain
@@ -201,8 +202,8 @@ stim gc --dry-run`}
 />
 
 In those folders Stim treats recognised projects and their linked worktrees
-like its own, and removes a finished worktree only when it is clean and
-nothing runs from it; its git-ignored files go with it. `maintenance.autoDiscover`
+like its own, and removes a finished worktree only when nothing runs from it and
+it is clean or its pull request merged (uncommitted changes are archived first); its git-ignored files go with it. `maintenance.autoDiscover`
 (off by default) reaches further. [Which checkouts it
 maintains](./maintenance.md#which-checkouts-it-maintains) has the rules.
 `stim doctor --discovered` reports how much build output such checkouts hold and the command

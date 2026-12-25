@@ -555,13 +555,13 @@ export function worktreeArchiveLimits(
   root: string,
   env: NodeJS.ProcessEnv = process.env,
 ): { maxAgeDays: number; maxBytes: number } | { refusal: string } {
-  if (!enabled(root, env)) return { refusal: 'archive.enabled is false for it' };
-  const nested = Object.keys(loadConfig()?.projects ?? {}).find(
-    (key) => key !== root && isPathPrefix(root, key) && !enabled(key, env),
-  );
-  if (nested) return { refusal: `archive.enabled is false for ${nested}, inside it` };
   let limits: Record<string, number>;
   try {
+    if (!enabled(root, env)) return { refusal: 'archive.enabled is false for it' };
+    const nested = Object.keys(loadConfig()?.projects ?? {}).find(
+      (key) => key !== root && isPathPrefix(root, key) && !enabled(key, env),
+    );
+    if (nested) return { refusal: `archive.enabled is false for ${nested}, inside it` };
     limits = archiveSettings(env);
   } catch (error) {
     return { refusal: (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '' };

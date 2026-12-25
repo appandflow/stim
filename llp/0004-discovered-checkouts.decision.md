@@ -744,8 +744,8 @@ the home directory, as #7479 does.
 
 A discovered linked worktree follows the registered-workspace rules for build
 outputs, dependencies and removal: it goes once finished and clean, as a
-registered one does. Removal adds two reads, at every pressure level, critical
-included, checked again under the removal locks:
+registered one does, or dirty with a merged pull request. Removal adds two
+reads, at every pressure level, critical included, checked again under the removal locks:
 
 - no agent session in it, followed by a fresh check for processes running from it;
 - no tracked file marked `assume-unchanged`, or `skip-worktree` with the file
@@ -757,9 +757,26 @@ checkout outside `node_modules` except for verified SwiftPM clones (LLP 0002).
 T3 delegated tasks with only terminal, timestamped runs no longer count as
 live sessions. Missing run evidence leaves the usual activity window in force.
 
-A dirty discovered worktree is kept, never archived. Any change to a tracked
-file keeps it: a registered worktree may lose a `Podfile.lock` change proven to
+A dirty discovered worktree whose pull request merged is archived under
+`$STIM_HOME/archive`, then removed, by the rules of a registered one: the same
+grace period, which also counts its last uncommitted change, the same
+`archive.*` settings and verification, and every hold above. Without a merged
+pull request it is kept. A closed one does not count, nor does a merge into the
+default branch without a pull request. Any change to a tracked
+file is dirty work: a registered worktree may lose a `Podfile.lock` change proven to
 be `pod install` output (LLP 0002), and a discovered one gets no such exclusion.
+
+Maintainer decision: "I think if a worktree has uncommitted files but is linked
+to a merged pr we should still clean it up", 2026-12-25
+([#7678](https://github.com/appandflow/stim/issues/7678)).
+
+Keeping a dirty worktree whose branch merged without a pull request was chosen
+by the pull request for #7678, not the maintainer: the words name a pull
+request, and Stim has no record that such work was finished.
+
+The worktree check asks GitHub for the pull requests of discovered linked
+worktrees in the one query per repository LLP 0002 describes. Before #7678 they
+came from the cache alone, which nothing filled for a detached HEAD.
 
 Removal does not walk the worktree's files for recent writes, and a worktree
 inside a dot-folder of its repository, such as `.claude/worktrees`, is removed

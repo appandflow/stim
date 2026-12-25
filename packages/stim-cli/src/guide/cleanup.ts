@@ -1188,7 +1188,8 @@ SWEEPING FINISHED WORKTREES
 
   ARCHIVED CHANGES: a dirty worktree that is otherwise finished, idle past
   RECENT ACTIVITY and not in use is archived, then removed, by gc
-  and the maintenance worktree check. Under the removal locks Stim writes
+  and the maintenance worktree check. One no stim command ran in needs a merged
+  pull request for it: a closed one, or a merge without one, keeps it. Under the removal locks Stim writes
   \`git diff --binary HEAD\` (staged and unstaged changes together) to
   tracked.patch, the untracked files git does not ignore to untracked.tar,
   HEAD's commits the default branch lacks to head.bundle,
@@ -1225,7 +1226,7 @@ SWEEPING FINISHED WORKTREES
 
   PULL REQUESTS: with fresh state, gc runs one \`gh api graphql\` query per
   repository that asks for the 20 newest pull requests of each linked worktree's branch, as
-  \`gh pr list --head <branch> --state all\` would, and for each worktree
+  \`gh pr list --head <branch> --state all\` would, and for those of its HEAD commit, and for each worktree
   takes the pull request whose head is HEAD, else one whose head contains
   HEAD. A pull request whose head HEAD is past ("PR #12 merged, and HEAD has
   commits it does not"), one unrelated to HEAD (an older use of the branch
@@ -1238,11 +1239,12 @@ SWEEPING FINISHED WORKTREES
   remote branch is gone keeps the worktree as unpushed. An open pull request
   never makes a worktree finished. When gh is
   not installed, not signed in, rate limited, or fails, the JSON pullRequestUnknown field
-  and the report say why, and gc judges from git alone. A detached HEAD kept
-  only by unpushed commits is looked up by commit in the same query: a merged
+  and the report say why, and gc judges from git alone. A detached HEAD, and a
+  branch whose name finds none (a local branch named otherwise) or only ended ones
+  unrelated to HEAD, go by the HEAD commit: a merged
   pull request of the repository whose head is or contains HEAD makes it
-  finished; an open or closed one, an unknown commit or a failed lookup keeps
-  it. A dry run says "not checked" until an acting pass looked.
+  finished; an open or closed one, a HEAD that origin/HEAD contains or cannot be compared with, an unknown
+  commit or a failed lookup does not. A dry run says "not checked" until an acting pass looked.
   \`stim worktree remove\` makes the same check when local-only commits
   alone would refuse the removal, and accepts a merged pull request whose
   head is or contains HEAD.
@@ -1363,7 +1365,8 @@ directory and / are never a folder that holds known projects. A scoped
 STIM_HOME discovers only from its own maintenance.managedFolders, whatever
 maintenance.autoDiscover says, and reads no repository. Discovery
 registers nothing, writes nothing and recomputes each run; no git fetch runs in
-a discovered repository and pull requests come from the cache.
+a discovered repository. The worktree check asks for the pull requests of
+discovered linked worktrees in the query PULL REQUESTS above describes.
 The full scan only reports: at every maintenance.autoDiscover setting, no
 pass or gc acts on a checkout because the scan found it; stim doctor --discovered lists those no other route
 reaches and the command that adds their folder to maintenance.managedFolders.
@@ -1436,18 +1439,20 @@ CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
 Removing a discovered worktree follows the registered-worktree rules (a clean
 one that is merged, whose pull request ended, or with no commits of its own past
-the grace), and at every pressure
+the grace, and a dirty one whose pull request merged), and at every pressure
 level needs no process running from it and no agent session in it.
 Git-ignored files in a linked worktree are disposable state: they never keep a
 finished worktree and are deleted with it, even a .env or AGENTS.override.md
 the main checkout lacks or holds differently. Keep what matters in the main
 checkout or outside the repository.
 Any change to a tracked file, even Podfile.lock or project.pbxproj, is dirty
-work and keeps it, as does any tracked file marked assume-unchanged or
-skip-worktree, which hides edits from git status. A pnpm patch edit folder
+work. Dirty work, tracked edits included, is archived, then removed with the
+worktree, when its pull request merged (ARCHIVED CHANGES above); otherwise it
+keeps the worktree. A tracked file marked assume-unchanged or
+skip-worktree, which hides edits from git status, always keeps it. A pnpm patch edit folder
 or a Solana keypair is copied to $STIM_HOME/rescued first (kept 30 days,
 listed by gc and doctor). A finished registered worktree follows the
-ignored-file rule too. Dirty work is never archived.
+ignored-file rule too.
 stim gc --dry-run lists the discovered checkouts and what each
 would lose, or why it is kept; one whose scan ran out of time is listed under
 Needs a person.
