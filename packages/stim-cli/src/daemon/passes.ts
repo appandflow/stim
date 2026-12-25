@@ -51,7 +51,7 @@ const LADDER_PACE_FACTOR = 4;
 const LADDER_PACE_MAX_MS = 15 * 60_000;
 const LADDER_PACE_DISK_DROP_MB = 2048;
 const LADDER_PACE_CRITICAL_DROP_MB = 256;
-/** A pass for a disk at high that removed less than this counts as one that freed nothing. */
+/** A pass that starts and ends with the disk at high and removed less than this counts as one that freed nothing. */
 const LADDER_PACE_FREED_BYTES = 100 * 1024 ** 2;
 const LADDER_CRITICAL_WAIT_MS = 60_000;
 const observeAppleServices = createAppleServicesObserver();
@@ -499,12 +499,13 @@ async function homePasses(
     const freedBytes = ladderActions
       .filter((action) => action.outcome === 'done' || action.outcome === 'failed')
       .reduce((bytes, action) => bytes + action.bytes, 0);
+    const heldAtHigh = [before, pressure].every(({ disk, memory }) => disk === 'high' && memory === 'normal');
     ladderPass = {
       disk: before.disk,
       memory: before.memory,
       volumes,
       // @ref LLP 0001#a-ladder-pass-that-frees-nothing-waits -- actions that freed next to nothing are no progress
-      freed: freedBytes >= (before.disk === 'high' && before.memory === 'normal' ? LADDER_PACE_FREED_BYTES : 1),
+      freed: freedBytes >= (heldAtHigh ? LADDER_PACE_FREED_BYTES : 1),
       durationMs: endedAt - started,
       endedAt,
     };

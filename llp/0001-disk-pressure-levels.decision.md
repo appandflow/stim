@@ -507,11 +507,11 @@ that pass's duration, at most 15 minutes, or at most one minute at critical. A
 rise of the disk or the memory level, any measured volume that is new or reached
 a higher level since that pass, a volume at critical that lost 256 MB, any other
 volume that lost 2 GB, or a command that asks the daemon for a tick (the hard
-floor) runs it at once. While the disk is at high and memory at normal, a pass
-that removed under 100 MB counts as one that freed nothing. The idle and dormant
-stages still run on every tick; a ladder pass runs inside the tick, so a long
-pass delays the next tick. A build's headroom ladder and `stim gc` are not
-paced.
+floor) runs it at once. A pass that starts and ends with the disk at high and
+memory at normal, and removed under 100 MB, counts as one that freed nothing.
+The idle and dormant stages still run on every tick; a ladder pass runs inside
+the tick, so a long pass delays the next tick. A build's headroom ladder and
+`stim gc` are not paced.
 In a quiet home where pressure is the only thing holding stimd, a pass that
 freed nothing also moves the tick to the 5-minute cadence (LLP 0021, A detached
 stimd stays up 15 idle minutes and under disk pressure).

@@ -5533,7 +5533,7 @@ describe("the daemon tick's ladder pacing", () => {
     });
   }
 
-  function passTaking(outcomes: DaemonLadderAction['outcome'][], bytes = 1) {
+  function passTaking(outcomes: DaemonLadderAction['outcome'][], bytes = 1, disk?: 'high' | 'critical') {
     ladder.mockImplementation(async (_input, level) => {
       vi.setSystemTime(Date.now() + 90_000);
       return {
@@ -5545,7 +5545,7 @@ describe("the daemon tick's ladder pacing", () => {
           bytes,
           detail: '',
         })),
-        pressure: level,
+        pressure: disk ? { ...level, disk, level: disk } : level,
       };
     });
   }
@@ -5671,19 +5671,20 @@ describe("the daemon tick's ladder pacing", () => {
     expect(passes.ladder === lastLadder).toBe(!runs);
   });
 
-  test.each([0, 99 * 1024 ** 2])(
-    'a pass at high that freed %i bytes freed nothing, so the next pass waits',
-    async (bytes) => {
-      measuredAt([SHORT, ROOMY]);
-      passTaking(['done'], bytes);
+  test.each([
+    { bytes: 0, end: 'high' as const, freed: false },
+    { bytes: 99 * 1024 ** 2, end: 'high' as const, freed: false },
+    { bytes: 99 * 1024 ** 2, end: 'critical' as const, freed: true },
+  ])('a pass from high to $end that freed $bytes bytes counts as freed: $freed', async ({ bytes, end, freed }) => {
+    measuredAt([SHORT, ROOMY]);
+    passTaking(['done'], bytes, end);
 
-      const first = await runHomePasses({ act: true, log });
-      await runHomePasses({ act: true, log, lastLadder: first.ladder });
+    const first = await runHomePasses({ act: true, log });
+    await runHomePasses({ act: true, log, lastLadder: first.ladder });
 
-      expect(first.ladder).toMatchObject({ freed: false });
-      expect(ladder).toHaveBeenCalledTimes(1);
-    },
-  );
+    expect(first.ladder).toMatchObject({ freed });
+    expect(ladder).toHaveBeenCalledTimes(freed ? 2 : 1);
+  });
 });
 
 test('deleteOutputs stops before the next removal once its operation is aborted', async () => {
