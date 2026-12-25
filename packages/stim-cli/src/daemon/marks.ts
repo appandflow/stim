@@ -23,7 +23,7 @@ import type { Config } from '../workspace/config.ts';
 import { idleOutputs } from './idle.ts';
 import { dormantAfterMs, readCheckout, type CheckoutReading, type DeviceReading } from './stages.ts';
 import { discoverCheckouts, targetedCheckouts, type DiscoveredCheckout } from '../workspace/discovery.ts';
-import { cargoTargetDirsAsync, nestedSwiftBuild } from '../workspace/regenerable-dirs.ts';
+import { cargoTargetDirsAsync, nestedSwiftBuild, outputListWrittenAt } from '../workspace/regenerable-dirs.ts';
 import { appRoots, artifactCheckoutsAsync, type ArtifactWorktree } from '../stimd/passes/artifacts.ts';
 import { discoveredCargoCandidates, discoveredCargoHolders, registeredCargoHolders } from './cargo-marks.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
@@ -80,7 +80,12 @@ async function writeMark(
   cargoScope?: CargoMarkScope,
 ): Promise<void> {
   const root = await answered(reading.path, () => realpathAsync(reading.path), 3_000, signal);
-  if (dueOnly && !markDue(readGcMark(root), reading.at, dormantAfterMs(config))) return;
+  if (dueOnly) {
+    const saved = readGcMark(root);
+    // @ref LLP 0002#build-outputs-a-repository-declares -- a list written after the mark names folders the mark lacks
+    const stale = saved && ((await outputListWrittenAt(root, signal)) ?? 0) > Date.parse(saved.markedAt);
+    if (!stale && !markDue(saved, reading.at, dormantAfterMs(config))) return;
+  }
   // Node's synchronous filesystem checks inside idleOutputs cannot be interrupted by this deadline.
   const { paths, targets, unread } = await idleOutputs(reading.path, config, undefined, {
     signal,

@@ -3,12 +3,14 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  lutimesSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -485,6 +487,38 @@ describe.skipIf(process.platform === 'win32')(
       expect(readGcMark(root)?.markedAt).toBe(new Date().toISOString());
       expect(actions).toEqual([expect.objectContaining({ target: root, outcome: 'done' })]);
       expect(existsSync(join(root, BUILD))).toBe(false);
+    });
+
+    test.each([
+      ['.stim.json', '.stim.json'],
+      ['the file .stim.json links to', 'settings.json'],
+    ])('the hourly step deletes a folder %s declares after the dormant worktree was marked', async (_name, file) => {
+      saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
+      const main = repo('main');
+      writeFileSync(join(main, '.gitignore'), 'generated/\n');
+      git(main, 'commit', '-qam', 'ignore');
+      const linked = join(main, '.worktrees', 'feature');
+      git(main, 'worktree', 'add', '-q', '-b', 'feature', linked);
+      const generated = join(linked, 'tool', 'generated');
+      mkdirSync(generated, { recursive: true });
+      writeFileSync(join(generated, 'lib.a'), 'x');
+      upsertProject(linked, {});
+      idleFor(3, linked);
+      const list = join(main, file);
+      writeFileSync(list, '{}');
+      if (file !== '.stim.json') symlinkSync(list, join(main, '.stim.json'));
+      const before = new Date(Date.now() - 60_000);
+      lutimesSync(join(main, '.stim.json'), before, before);
+      expect(await hourlyStep(true)).toEqual([]);
+      expect(readGcMark(linked)?.candidates).toEqual([]);
+
+      writeFileSync(list, JSON.stringify({ worktree: { outputs: ['tool/generated'] } }));
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(list, later, later);
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+
+      expect(await hourlyStep(true)).toEqual([expect.objectContaining({ target: linked, outcome: 'done' })]);
+      expect(existsSync(generated)).toBe(false);
     });
 
     test('fresh normal marks select only saved output paths without another output discovery', async () => {

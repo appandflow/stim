@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isRepositoryFolder } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
@@ -507,6 +507,21 @@ function* repositoryOutputReads(from: string, scope?: string): DirReads<Reposito
     else if (path !== null && problem === null) found.dirs.push(path);
   }
   return found;
+}
+
+/** When the file that holds the `worktree.outputs` of the checkout at `root` was last written, or null without one. */
+export async function outputListWrittenAt(root: string, signal?: AbortSignal): Promise<number | null> {
+  const checkout = await readAsync(checkoutReads(root), signal);
+  if (!checkout) return null;
+  const file = join(checkout.main, '.stim.json');
+  try {
+    const [link, target] = await answered(file, () => Promise.all([lstat(file), stat(file)]), 3_000, signal);
+    return Math.max(link.mtimeMs, target.mtimeMs);
+  } catch (error) {
+    if (error instanceof Unanswered) throw error;
+    signal?.throwIfAborted();
+    return null;
+  }
 }
 
 const NOT_DECLARABLE = 'worktree.outputs takes only folders inside the repository, outside node_modules and Pods';

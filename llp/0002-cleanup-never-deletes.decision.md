@@ -120,7 +120,9 @@ Every worktree uses the list in the main checkout's `.stim.json`, as it is on
 disk there. An idle worktree usually predates the list, and its own older file
 would keep its outputs for good. The cost is that a list added on a branch does
 nothing until the main checkout has it. `stim settings` reads and writes that
-same file from every worktree. A checkout whose git folder is not
+same file from every worktree. The hourly step works from saved marks, and the
+mark of an idle checkout lasts a day, so it marks a checkout again when that file
+is newer than its mark. A checkout whose git folder is not
 `<main>/.git/worktrees/<name>`, such as a submodule, reads its own file.
 
 There are no patterns: a list of folders can be read and checked entry by entry.
