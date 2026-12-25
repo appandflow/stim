@@ -13,6 +13,7 @@ import { classifyPressure, diskThresholds } from '../../daemon/pressure.ts';
 import type { FreeDiskChange } from '../../daemon/free-disk.ts';
 import { previewIdleStage, runDormantReduction, runForcedLadder } from '../../daemon/passes.ts';
 import { discoveredKeepReason, dormantAfterMs } from '../../daemon/stages.ts';
+import { buildOutputStalenessMs } from '../../policy/staleness.ts';
 import { PRESSURE_IDLE_MS } from '../../daemon/idle.ts';
 import { discoveredReads } from '../../workspace/discovered-reads.ts';
 import { deviceSweepIsScoped } from '../../commands/gc/devices.ts';
@@ -90,6 +91,11 @@ export async function measureLevel(operation?: StimContext): Promise<DaemonPress
     previousWarningSince: readDaemonSnapshot()?.pressure?.memoryWarningSince ?? null,
     now: Date.now(),
   });
+}
+
+function discoveredIdleMs(level: PressureLevel, measured: boolean, env: NodeJS.ProcessEnv): number {
+  if (level === 'normal') return dormantAfterMs(loadConfig(), env);
+  return measured ? buildOutputStalenessMs(level) : PRESSURE_IDLE_MS;
 }
 
 const NO_PHASE = (_label: string, _text: string): void => {};
@@ -325,7 +331,7 @@ export async function runMaintenanceAtLevel({
     );
     for (const action of ladderRows ?? []) take(fromLadder(action));
   }
-  const idleMs = level === 'normal' ? dormantAfterMs(loadConfig(), env) : PRESSURE_IDLE_MS;
+  const idleMs = discoveredIdleMs(level, chosen === undefined, env);
   const reads = discoveredReads(operation?.signal);
   const discovered: LevelRun['discovered'] = [];
   const ownerOf = (path: string) =>

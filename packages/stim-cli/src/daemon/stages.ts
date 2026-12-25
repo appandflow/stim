@@ -616,8 +616,8 @@ async function withOutputClaims(
  * Deletes a stopped workspace's regenerable outputs under its native-run and metro-start locks. A selected marked
  * refusal, or a delete that removed nothing, returns kept; an absent selection or an unmarked
  * all-kept workspace returns null. A marked Cargo `target/` its project's cleaner kept within a day returns kept before
- * any check (`cleanerBackoff`). With the ladder's pressure `level` in `reading`, a SwiftPM `.build` written within 10
- * minutes at high, or within `PRESSURE_IDLE_MS` at critical, stays: a build run outside Stim records no Stim activity.
+ * any check (`cleanerBackoff`). With the ladder's pressure `level` in `reading`, SwiftPM writes keep a `.build` for the idle
+ * window (at least 10 minutes at high). At measured high, Cargo also checks target use over the idle window.
  */
 export async function clearStoppedOutputs(
   candidate: Pick<StageCandidate, 'path'> & { criticalBuild?: GcMarkCandidate },
@@ -640,7 +640,7 @@ export async function clearStoppedOutputs(
       ? undefined
       : reading.level === 'critical'
         ? PRESSURE_IDLE_MS
-        : Math.max(HIGH_RECENT_WRITE_MS, candidate.criticalBuild ? thresholdMs : 0);
+        : Math.max(HIGH_RECENT_WRITE_MS, thresholdMs);
   const safetyFailure = (error: unknown): StageResult => {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     operation?.signal.throwIfAborted();
@@ -762,7 +762,9 @@ export async function clearStoppedOutputs(
       targets: outputs.targets,
       kept: outputs.kept,
       removed,
-      ...(candidate.criticalBuild && reading?.level === 'high' ? { cargoIdleMs: thresholdMs } : {}),
+      ...(reading?.level === 'high' && (candidate.criticalBuild || thresholdMs > PRESSURE_IDLE_MS)
+        ? { cargoIdleMs: thresholdMs }
+        : {}),
     });
     if (!removed.length && !freed.partial)
       return { outcome: 'kept', bytes: 0, detail: outputs.kept.join('; ') || NOTHING_TO_REMOVE };

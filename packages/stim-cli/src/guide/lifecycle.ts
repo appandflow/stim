@@ -2607,11 +2607,11 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   registered project, the build worker root) and memory:
 
     normal    otherwise
-    high      free disk under disk.minFreeGb (default 15% of volume, clamped
-              to 40-200 GB) on any volume, macOS memory pressure warning for
+    high      free disk under disk.minFreeGb (default 10% of volume, clamped
+              to 40-100 GB) on any volume, macOS memory pressure warning for
               10 minutes, or available memory under 10% of RAM
-    critical  free disk under disk.criticalFreeGb (default 5% of volume,
-              clamped to 15-60 GB), or under disk.hardFloorGb when that is
+    critical  free disk under disk.criticalFreeGb (default 3% of volume,
+              clamped to 15-30 GB), or under disk.hardFloorGb when that is
               higher, or macOS memory pressure critical
 
   The daemon line of \`stim status\` and \`daemon.pressure\` in its --json show
@@ -2651,7 +2651,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        more now (\`guide metro\`, IDLE STOP), disk pressure alone at
        idle.minutes (at most 15 at critical); only disk pressure deletes the
        outputs of the workspaces it stops, on a short volume; outputs of
-       workspaces with nothing running go, but an unregistered checkout whose
+       stopped workspaces go after 2 idle hours at high or 2 minutes at
+       critical, but an unregistered checkout whose
        only output is a Cargo target/ is not read
     4. dormant stage now: at high for workspaces idle 10 minutes, at critical
        for workspaces idle 2 minutes, their owned devices deleted and logs

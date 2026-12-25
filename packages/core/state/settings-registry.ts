@@ -241,20 +241,20 @@ export function machineNameError(name: string): string | null {
   return null;
 }
 
-export const DISK_MIN_FREE_SHARE = 0.15;
+export const DISK_MIN_FREE_SHARE = 0.1;
 export const DISK_MIN_FREE_MIN_GB = 40;
-export const DISK_MIN_FREE_MAX_GB = 200;
-export const DISK_CRITICAL_FREE_SHARE = 0.05;
+export const DISK_MIN_FREE_MAX_GB = 100;
+export const DISK_CRITICAL_FREE_SHARE = 0.03;
 export const DISK_CRITICAL_FREE_MIN_GB = 15;
-export const DISK_CRITICAL_FREE_MAX_GB = 60;
+export const DISK_CRITICAL_FREE_MAX_GB = 30;
 
-/** Default high disk-pressure target in GB for a volume of `totalGb` GB (15%, clamped to 40..200 GB). */
+/** Default high disk-pressure target in GB for a volume of `totalGb` GB (10%, clamped to 40..100 GB). */
 export function scaledDiskMinFreeGb(totalGb?: number): number {
   if (totalGb === undefined || !Number.isFinite(totalGb) || totalGb <= 0) return DISK_MIN_FREE_MIN_GB;
   return Math.min(DISK_MIN_FREE_MAX_GB, Math.max(DISK_MIN_FREE_MIN_GB, Math.round(totalGb * DISK_MIN_FREE_SHARE)));
 }
 
-/** Default critical disk-pressure threshold in GB for a volume of `totalGb` GB (5%, clamped to 15..60 GB). */
+/** Default critical disk-pressure threshold in GB for a volume of `totalGb` GB (3%, clamped to 15..30 GB). */
 export function scaledDiskCriticalFreeGb(totalGb?: number): number {
   if (totalGb === undefined || !Number.isFinite(totalGb) || totalGb <= 0) return DISK_CRITICAL_FREE_MIN_GB;
   return Math.min(
@@ -999,7 +999,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     env: 'STIM_DISK_MIN_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; unset scales to 15% of each volume, clamped to 40 to 200 GB; 0 turns the high disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; unset scales to 10% of each volume, clamped to 40 to 100 GB; 0 turns the high disk level off',
   },
   {
     key: 'disk.hardFloorGb',
@@ -1016,7 +1016,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 5% of each volume, clamped to 15 to 60 GB; 0 turns the critical disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 3% of each volume, clamped to 15 to 30 GB; 0 turns the critical disk level off',
   },
   {
     key: 'disk.criticalDependencyMinGb',

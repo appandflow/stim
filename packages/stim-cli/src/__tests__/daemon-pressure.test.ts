@@ -92,11 +92,12 @@ describe('diskThresholds', () => {
   });
 
   test.each([
-    { totalGb: 256, highGb: 40, criticalGb: 15 },
-    { totalGb: 512, highGb: 77, criticalGb: 26 },
-    { totalGb: 1000, highGb: 150, criticalGb: 50 },
-    { totalGb: 2000, highGb: 200, criticalGb: 60 },
-    { totalGb: 4000, highGb: 200, criticalGb: 60 },
+    { totalGb: 228, highGb: 40, criticalGb: 15 },
+    { totalGb: 494, highGb: 49, criticalGb: 15 },
+    { totalGb: 512, highGb: 51, criticalGb: 15 },
+    { totalGb: 926, highGb: 93, criticalGb: 28 },
+    { totalGb: 1000, highGb: 100, criticalGb: 30 },
+    { totalGb: 1863, highGb: 100, criticalGb: 30 },
   ])(
     'clamped volume-scaled defaults for a $totalGb GB volume are $highGb GB high / $criticalGb GB critical',
     ({ totalGb, highGb, criticalGb }) => {
@@ -129,7 +130,7 @@ describe('diskThresholds', () => {
     const { thresholds: auto } = diskThresholds({ projects: {}, repos: {} }, {});
     const disks = [
       { volume: '/small', device: 1, freeMb: 45 * 1024, totalMb: 256 * 1024 },
-      { volume: '/large', device: 2, freeMb: 100 * 1024, totalMb: 1000 * 1024 },
+      { volume: '/large', device: 2, freeMb: 99 * 1024, totalMb: 1000 * 1024 },
     ];
     expect(shortVolumeDevices(disks, auto, 'high')).toEqual(new Set([2]));
     expect(shortVolumeDevices(disks, auto, 'critical')).toEqual(new Set());

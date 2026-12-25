@@ -83,7 +83,8 @@ import {
 } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
 import { answered, READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
-import { removablePaths } from '../workspace/cargo-target.ts';
+import { recentTargetUse, removablePaths } from '../workspace/cargo-target.ts';
+import { projectOutputMembers } from '../integrations/project-outputs.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
 import { checkoutOwnerOf } from '../workspace/checkout-role.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
@@ -381,16 +382,15 @@ async function bootedParkedRung(context: RungContext): Promise<void> {
   );
 }
 
-/** Rung 1's disk half: the regenerable outputs of workspaces with nothing running, idle 2 minutes or more. */
-async function previewIdleOutputsRung(context: RungContext): Promise<void> {
-  for (const candidate of await stoppedOutputCandidates(context.config, context, PRESSURE_IDLE_MS)) {
+async function previewIdleOutputsRung(context: RungContext, idleMs: number): Promise<void> {
+  for (const candidate of await stoppedOutputCandidates(context.config, context, idleMs)) {
     if (!(await context.stillShort())) return;
     let result: Awaited<ReturnType<typeof clearStoppedOutputs>>;
     if (context.act)
       result = await clearStoppedOutputs(
         candidate,
         context.config,
-        PRESSURE_IDLE_MS,
+        idleMs,
         context.operation,
         deletable(context),
         undefined,
@@ -398,16 +398,28 @@ async function previewIdleOutputsRung(context: RungContext): Promise<void> {
         false,
       );
     else {
-      const outputs = await stoppedOutputs(candidate, context.config, context.operation, deletable(context));
-      const paths =
-        'paths' in outputs
-          ? outputs.paths.filter(
-              (path) =>
-                candidate.role !== 'linked' ||
-                candidate.checkout !== candidate.path ||
-                path !== join(candidate.path, 'target'),
-            )
-          : [];
+      const recentMs = context.force?.measured && context.level === 'high' ? idleMs : undefined;
+      const outputs = await stoppedOutputs(
+        candidate,
+        context.config,
+        context.operation,
+        deletable(context),
+        undefined,
+        recentMs,
+      );
+      if ('locked' in outputs) continue;
+      let paths = outputs.paths.filter(
+        (path) =>
+          candidate.role !== 'linked' ||
+          candidate.checkout !== candidate.path ||
+          path !== join(candidate.path, 'target'),
+      );
+      if (recentMs)
+        for (const target of outputs.targets)
+          if (
+            await recentTargetUse(target, await projectOutputMembers(), Date.now(), recentMs, context.operation?.signal)
+          )
+            paths = paths.filter((path) => path !== target);
       result = paths.length
         ? { outcome: 'would', bytes: context.measure ? await pathsBytes(paths) : 0, detail: wouldDetail(context) }
         : null;
@@ -455,9 +467,11 @@ async function holdsNothing(target: string, signal?: AbortSignal): Promise<boole
 }
 
 async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: StepTally): Promise<void> {
+  const buildAge = buildOutputStalenessMs(context.level, context.settings.olderThanDays || 3);
+  const idleMs = context.force && !context.force.measured ? PRESSURE_IDLE_MS : buildAge;
   const preview = !context.act && context.force;
   if (preview) {
-    await previewIdleOutputsRung(context);
+    await previewIdleOutputsRung(context, idleMs);
   }
   const { fields, time } = partTimes(tally);
   const settled = new Set<string>();
@@ -575,14 +589,11 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
         : undefined;
       fields.targets = Number(fields.targets ?? 0) + 1;
       const started = performance.now();
-      const idleMs = linkedBuildActive
-        ? buildOutputStalenessMs(context.level, context.settings.olderThanDays || 3)
-        : PRESSURE_IDLE_MS;
       const result = await time('clearMs', () =>
         clearStoppedOutputs(
           { path: mark.root, criticalBuild: linkedBuildActive ? candidate : undefined },
           context.config,
-          idleMs,
+          linkedBuildActive ? buildAge : idleMs,
           context.operation,
           deletable(context),
           { ...mark, candidates: [candidate] },
