@@ -597,12 +597,22 @@ that leads the process group, stops it on a cancel and keeps the slot while any
 process of the group lives. `CARGO_BUILD_JOBS` is set to the count `stim test`
 derives, from `concurrency.maxBuilds`, unless the environment or a Cargo config
 sets it. It is set for every command, since a script may call Cargo. The
-compiler cache follows the same rules as in `stim test`.
+compiler cache is used only when the command is `cargo` itself: a script may
+enter a package whose own Cargo config sets another wrapper. The command gets
+the caller's environment, without the
+[services' values](./0027-workspace-services.decision.md#commands-get-the-services-env)
+that tests get: a value recorded for a service, even a stopped one, would win
+over what the caller set.
 
-`STIM_BUILD_RUN` names the slot claim. Any Stim build inside the command, such
-as `stim ios` or a nested `stim build`, takes no slot while that claim is held,
-since it would wait for its own parent. The claim names the directory the run
-started in, and a checkout that contains it counts as in use.
+Whatever takes a build slot names its claim in `STIM_BUILD_RUN` for the
+processes it starts: `stim build`, an app build whose build command calls
+`stim build`, a service start. A Stim build that inherits it takes no slot while
+that claim is held, since it would wait for its own parent. The claim names the
+directory the run started in, and a checkout that contains it counts as in use.
+
+An app build is counted in the machine's capacity by its build record. A
+`stim build` run and the build step of `stim test` have none, so their slot is
+marked `standalone` and counted instead. Automatic placement then sees them.
 
 Not included yet: `--remote`, `--list`, more kinds, and freeing disk space
 before the build.

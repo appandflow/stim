@@ -12,13 +12,12 @@ import {
   exitStatus,
   refusal,
   runSlotCommand,
-  slotCommandEnv,
   slotNote,
   slotRunRefusal,
   slotWaitOptions,
   waitCeilingMs,
 } from '../engine/slot-command.ts';
-import { heldSlotRun, slotRunMarker } from '../engine/slot-queue.ts';
+import { heldSlotRun } from '../engine/slot-queue.ts';
 import { allowsBuildSccache, cargoConfigSetsJobs, testWorkerCount } from '../engine/test-run.ts';
 import { getExecutor } from '../exec.ts';
 import { admissionLimits } from '../workspace/config.ts';
@@ -45,23 +44,19 @@ function resolveBuild(
   const dir = nearestCargoDir(context.cwd);
   if (dir === null)
     return refuse(`No Cargo.toml was found from ${context.cwd}.`, 'Run it from the Cargo package or workspace.');
-  if (getExecutor().findExecutable('cargo', { cwd: dir, env: slotCommandEnv(context) }) === null)
+  if (getExecutor().findExecutable('cargo', { cwd: dir, env: context.env }) === null)
     return refuse('Cannot run the rust build kind on this host: cargo not on PATH.', 'Install the missing toolchain.');
   return { argv: ['cargo', 'build', ...after], dir };
 }
 
-/** `CARGO_BUILD_JOBS` for the command, unless the environment or a Cargo config sets the jobs. */
-function cargoJobs(context: StimContext, dir: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  if (env.CARGO_BUILD_JOBS !== undefined || cargoConfigSetsJobs(dir, env, ['CARGO_BUILD_JOBS'])) return {};
+/** `CARGO_BUILD_JOBS` for the command and what it is based on, or null when the environment or a Cargo config sets it. */
+function cargoJobs({ env }: StimContext, dir: string): { jobs: number; basis: string } | null {
+  if (env.CARGO_BUILD_JOBS !== undefined || cargoConfigSetsJobs(dir, env, ['CARGO_BUILD_JOBS'])) return null;
   const cores = availableParallelism();
-  const slots = admissionLimits({ env: context.env }).maxBuilds;
+  const slots = admissionLimits({ env }).maxBuilds;
   const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
   const jobs = testWorkerCount({ cores, slots, load1 });
-  note(
-    context,
-    `CARGO_BUILD_JOBS=${jobs} (${cores} cores, ${slots} build slot${slots === 1 ? '' : 's'}, load ${load1})`,
-  );
-  return { CARGO_BUILD_JOBS: String(jobs) };
+  return { jobs, basis: `${cores} cores, ${slots} build slot${slots === 1 ? '' : 's'}, load ${load1}` };
 }
 
 async function runBuild(
@@ -74,34 +69,31 @@ async function runBuild(
   if ('refused' in build) return build.refused;
   const { argv, dir } = build;
   const started = Date.now();
-  const parent = context.env.STIM_BUILD_RUN;
-  const nested = heldSlotRun(parent, listBuildSlots);
+  const nested = heldSlotRun(context.env.STIM_BUILD_RUN, listBuildSlots);
   let slot: BuildSlotHandle | undefined;
   let retain = false;
   try {
-    if (nested) note(context, 'inside another stim build run, which holds the build slot; running without one');
+    if (nested) note(context, 'inside another Stim build, which holds the build slot; running without one');
     else
       slot = await acquireBuildSlot({
         root: context.cwd,
+        standalone: true,
+        context,
         signal: context.signal,
         out: (line) => context.output('stderr', `  ${line}\n`),
         ceilingMs,
       });
-    const base: NodeJS.ProcessEnv = {
-      ...slotCommandEnv(context),
-      STIM_BUILD_RUN: slot ? slotRunMarker(slot) : parent,
-    };
-    const env = { ...base, ...cargoJobs(context, dir, base) };
     if (context.signal.aborted) return 1;
+    const cargo = cargoJobs(context, dir);
+    const env = { ...context.env, ...(cargo ? { CARGO_BUILD_JOBS: String(cargo.jobs) } : {}) };
+    const program = basename(argv[0] ?? '');
+    note(context, `running ${program}${cargo ? ` with CARGO_BUILD_JOBS=${cargo.jobs} (${cargo.basis})` : ''}`);
     const run = (childEnv: NodeJS.ProcessEnv) => runSlotCommand(context, argv, dir, childEnv, !nested, 'build');
     const result = allowsBuildSccache(argv) ? await withSccache(dir, env, run, { context }) : await run(env);
     retain = result.survivors;
     const exit = exitStatus(result);
     debugLog.log('build_exit', { exit, signal: result.signal, ms: Date.now() - started });
-    note(
-      context,
-      `${basename(argv[0] ?? '')} exited ${result.signal ?? exit} after ${formatElapsed(Date.now() - started)}`,
-    );
+    note(context, `${program} exited ${result.signal ?? exit} after ${formatElapsed(Date.now() - started)}`);
     return exit;
   } catch (error) {
     return slotRunRefusal(context, error);

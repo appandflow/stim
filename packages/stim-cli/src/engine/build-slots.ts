@@ -72,8 +72,9 @@ export function tryAcquireBuildSlot(options: TryAcquireSlotOptions): BuildSlotHa
 
 /**
  * Takes one of the `max` build slots in arrival order, `max` being the option when given and else the current
- * `concurrency.maxBuilds`; see `acquireSlot`. Builds queue under `$STIM_HOME/build-waits`. A command that runs inside
- * `stim build` takes no slot of its own while that run holds one, since it would wait for its own parent.
+ * `concurrency.maxBuilds`; see `acquireSlot`. Builds queue under `$STIM_HOME/build-waits`. The operation's environment
+ * then names the slot in `STIM_BUILD_RUN`, and a Stim build in a process started with it takes no slot of its own while
+ * that one is held, since it would wait for its own parent.
  */
 export function acquireBuildSlot({ waitingFor, ...options }: AcquireBuildSlotOptions): Promise<BuildSlotHandle> {
   return acquireSlot(BUILD_SLOTS, {

@@ -12,7 +12,6 @@ import {
   exitStatus,
   refusal,
   runSlotCommand,
-  slotCommandEnv,
   slotNote,
   slotRunRefusal,
   slotWaitOptions,
@@ -107,8 +106,15 @@ interface TestRun {
   build?: string[];
 }
 
+function effectiveEnv(context: StimContext): NodeJS.ProcessEnv {
+  const root = findServerWorkspace(context.cwd)?.root ?? null;
+  // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
+  const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
+  return { ...context.env, ...services };
+}
+
 function detectProjectKinds(context: StimContext, macosCommand: string[] | null) {
-  const env = slotCommandEnv(context);
+  const env = effectiveEnv(context);
   return detectKinds(context.cwd, {
     findExecutable: (file, dir) => getExecutor().findExecutable(file, { cwd: dir, env }),
     macosCommand,
@@ -139,7 +145,7 @@ async function macosCommandSetting(context: StimContext): Promise<string[] | nul
 function missingProgram(context: StimContext, kind: TestKind | null, argv: readonly string[], dir: string) {
   const program = kind === 'rust' ? 'cargo' : kind === 'macos' ? (argv[0] ?? '') : null;
   if (program === null) return null;
-  return getExecutor().findExecutable(program, { cwd: dir, env: slotCommandEnv(context) }) === null
+  return getExecutor().findExecutable(program, { cwd: dir, env: effectiveEnv(context) }) === null
     ? `${basename(program)} not on PATH`
     : null;
 }
@@ -513,6 +519,7 @@ async function runResolvedTest(
     if (run.build) {
       buildSlot = await acquireBuildSlot({
         root: dir,
+        standalone: true,
         signal: context.signal,
         out: (line) => context.output('stderr', `  ${line}\n`),
         ceilingMs,
@@ -525,15 +532,7 @@ async function runResolvedTest(
         return { status: 'ran', exit: 1 };
       }
       note(context, `building the tests under the build slot: ${buildArgv.join(' ')}`);
-      const built = await runSlotCommand(
-        context,
-        buildArgv,
-        dir,
-        slotCommandEnv(context),
-        !nested,
-        'test',
-        'build slot',
-      );
+      const built = await runSlotCommand(context, buildArgv, dir, effectiveEnv(context), !nested, 'test', 'build slot');
       retainBuild = built.survivors;
       releaseBuildSlot(buildSlot, retainBuild);
       buildSlot = undefined;
@@ -562,7 +561,7 @@ async function runResolvedTest(
     }
     const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
     const workers = testWorkerCount({ cores, slots, load1, fixed });
-    const runnerEnv = { ...slotCommandEnv(context), STIM_TEST_RUN: marker };
+    const runnerEnv = { ...effectiveEnv(context), STIM_TEST_RUN: marker };
     const plan = planTestRun({
       argv,
       workers,

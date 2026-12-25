@@ -89,30 +89,35 @@ export function tryAcquireTestSlotClaim(options: { max: number; details: Record<
   return tryAcquireSlotClaim({ ...options, slotPath: testSlotPath, label: TEST_SLOT_LABEL });
 }
 
-/** The client of each build slot a remote machine's offloaded build holds now; those builds run under another Stim home. */
-export function liveOffloadedClients(): string[] {
+function liveSlotHolders(): Record<string, unknown>[] {
   let names: string[];
   try {
     names = readdirSync(buildSlotsDir());
   } catch {
     return [];
   }
-  const clients: string[] = [];
+  const holders: Record<string, unknown>[] = [];
   for (const name of names) {
     if (!name.startsWith(SLOT_PREFIX)) continue;
     try {
-      const holder = readClaimSet(join(buildSlotsDir(), name)).live.find((each) => each.details.offloaded === true);
-      if (holder) clients.push(String(holder.details.client));
+      const holder = readClaimSet(join(buildSlotsDir(), name)).live[0];
+      if (holder) holders.push(holder.details);
     } catch {}
   }
-  return clients;
+  return holders;
+}
+
+/** The client of each build slot a remote machine's offloaded build holds now; those builds run under another Stim home. */
+export function liveOffloadedClients(): string[] {
+  return liveSlotHolders().flatMap((details) => (details.offloaded === true ? [String(details.client)] : []));
 }
 
 /**
  * How busy this machine is for native builds. `loadPerCore` is the 5-minute load average divided by the CPU count,
  * rounded to one decimal. `builds` counts this Stim home's runs that hold a live native-run claim and are in
- * prebuild, pods or compile here, not on a remote machine, plus the build slots this machine holds for other machines'
- * offloaded builds. `maxBuilds` is `concurrency.maxBuilds`, or the derived cap when it is 0.
+ * prebuild, pods or compile here, not on a remote machine, plus the build slots held for other machines' offloaded
+ * builds and by `stim build` and `stim test`, which have no such claim. `maxBuilds` is `concurrency.maxBuilds`, or the
+ * derived cap when it is 0.
  */
 export interface MachineCapacity {
   cpus: number;
@@ -186,7 +191,9 @@ export function loadState(load: number, busyAt: number, limit: number | null): L
 export function machineCapacity(): MachineCapacity {
   return {
     ...loadPerCore(),
-    builds: liveNativeBuilds() + liveOffloadedClients().length,
+    builds:
+      liveNativeBuilds() +
+      liveSlotHolders().filter((details) => details.offloaded === true || details.standalone === true).length,
     maxBuilds: admissionLimits().maxBuilds,
     maxLoadPerCore: maxLoadPerCore(),
   };

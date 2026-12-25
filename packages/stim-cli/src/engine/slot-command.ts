@@ -7,8 +7,6 @@ import { getExecutor, spawnWindowsJob } from '../exec.ts';
 import { signalProcessTree } from '../metro.ts';
 import { groupExitBudgetMs, waitForGroupExit } from '../process-group-exit.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';
-import { serviceRecords } from '../services.ts';
-import { findServerWorkspace } from '../workspace/project.ts';
 import { operationState } from './operation-state.ts';
 import type { SlotClass } from './slot-queue.ts';
 import { spawnDeclared } from './spawn-claims.ts';
@@ -58,14 +56,6 @@ export function slotRunRefusal(context: StimContext, error: unknown): number {
   const remedy =
     'remedy' in error && typeof error.remedy === 'string' ? error.remedy : 'stim guide lifecycle concurrency';
   return refusal(context, error.code, error.message, remedy);
-}
-
-/** The caller's environment with the values of the services Stim started in the workspace over it. */
-export function slotCommandEnv(context: StimContext): NodeJS.ProcessEnv {
-  const root = findServerWorkspace(context.cwd)?.root ?? null;
-  // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
-  const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
-  return { ...context.env, ...services };
 }
 
 export const exitStatus = ({ code, signal }: { code: number | null; signal: NodeJS.Signals | null }): number =>

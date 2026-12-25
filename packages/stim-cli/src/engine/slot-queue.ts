@@ -10,10 +10,20 @@ import {
   type ClaimProblem,
 } from '../ownership-claim.ts';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
-import { ambientContext, type StimContext } from '@stim-cli/core';
+import { ambientContext, ambientEnv, type StimContext } from '@stim-cli/core';
 import { daemonWaiter, notifyReleased, opWaiting } from '../daemon/client.ts';
 import { endForSwitch, ownStoreEngine, stagedHold, switchedEngine, type StoreEngine } from '../daemon/engine-switch.ts';
-import { liveWaiters, queuePosition, takeWaitTicket, waitCeiling, type WaitResource } from './wait-queue.ts';
+import {
+  ABSOLUTE_WAIT_CEILING_MS,
+  liveWaiters,
+  queuePosition,
+  takeWaitTicket,
+  timeLeft,
+  waitCeiling,
+  waitedOut,
+  type WaitLimit,
+  type WaitResource,
+} from './wait-queue.ts';
 import { throwIfCancelled } from '../cancellation.ts';
 import { busySlots, slotTurn } from '../policy/admission.ts';
 import { buildClaimRoot } from '../engine-store/claims.ts';
@@ -31,7 +41,7 @@ export interface SlotClass {
   setting: string;
   dir: () => string;
   readMax: () => number;
-  /** The variable a command run under a slot gets; a run whose ancestor holds the claim it names takes no slot. */
+  /** The variable the processes of a slot holder get; a run whose ancestor holds the claim it names takes no slot. */
   runMarker?: 'STIM_BUILD_RUN';
   tryAcquire: (options: TryAcquireSlotOptions) => SlotHandle | null;
   /** Why a run from another machine may not start while `ahead` older ones are about to, whatever slot is free; else null. */
@@ -94,6 +104,8 @@ export interface TryAcquireSlotOptions {
   root?: string | null;
   logFile?: string | null;
   service?: string;
+  /** The build has no native build record, so machine capacity counts its slot. */
+  standalone?: boolean;
   context?: StimContext;
 }
 
@@ -148,10 +160,13 @@ function toRecord(holder: ClaimHolder): SlotRecord {
 
 export function tryAcquireSlot(
   claim: (options: { max: number; details: Record<string, unknown> }) => SlotClaim | null,
-  { max, root = null, logFile = null, service, context = ambientContext() }: TryAcquireSlotOptions,
+  { max, root = null, logFile = null, service, standalone, context = ambientContext() }: TryAcquireSlotOptions,
 ): SlotHandle | null {
   if (!max || max <= 0) return { acquired: true, unlimited: true };
-  const got = claim({ max, details: { projectRoot: root, logFile, ...(service ? { service } : {}) } });
+  const got = claim({
+    max,
+    details: { projectRoot: root, logFile, ...(service ? { service } : {}), ...(standalone ? { standalone } : {}) },
+  });
   if (!got) return null;
   declareSpawnsOn(context, got.claim);
   return {
@@ -175,7 +190,7 @@ export function tryAcquireSlot(
 export const slotRunMarker = (slot: SlotHandle): string =>
   slot.path && slot.claim ? `${slot.path}#${slot.claim.claimId}` : '1';
 
-/** Whether `marker`, a {@link slotRunMarker} value, names a claim one of `slots` still holds. */
+/** Whether `marker`, a {@link slotRunMarker} value, names a claim another process still holds in one of `slots`. */
 export function heldSlotRun(marker: string | undefined, slots: () => readonly SlotInfo[]): boolean {
   const at = marker?.lastIndexOf('#') ?? -1;
   if (marker === undefined || at < 0) return false;
@@ -183,7 +198,7 @@ export function heldSlotRun(marker: string | undefined, slots: () => readonly Sl
   const claimId = marker.slice(at + 1);
   return (
     slots().some((held) => held.path === path && held.alive) &&
-    readClaimSet(path).live.some((holder) => holder.claimId === claimId)
+    readClaimSet(path).live.some((holder) => holder.claimId === claimId && holder.owner.pid !== process.pid)
   );
 }
 
@@ -269,6 +284,7 @@ export async function acquireSlot(
     root = null,
     logFile = null,
     service,
+    standalone,
     context,
     now = Date.now,
     out = () => {},
@@ -284,8 +300,8 @@ export async function acquireSlot(
 ): Promise<SlotHandle> {
   const { noun, runMarker } = slots;
   throwIfCancelled(signal, `${noun} slot`);
-  const env = (context ?? ambientContext())?.env;
-  if (runMarker && heldSlotRun(env?.[runMarker], () => listSlots(slots))) return { acquired: true, unlimited: true };
+  const env = context?.env ?? ambientEnv();
+  if (runMarker && heldSlotRun(env[runMarker], () => listSlots(slots))) return { acquired: true, unlimited: true };
   if (automatic) slots.requireAutomatic?.();
   const waiter = daemonWaiter(slots.resource);
   const sleep = sleepOverride ?? ((ms: number) => waiter.wait(ms, signal));
@@ -302,6 +318,8 @@ export async function acquireSlot(
     return { acquired: true, unlimited: true };
   }
   const started = now();
+  const limit: WaitLimit = { ceilingMs: ceilingMs ?? ABSOLUTE_WAIT_CEILING_MS };
+  limit.deadline = started + limit.ceilingMs;
   const ceiling = waitCeiling(now);
   let lastProgress = started;
   let ticket: ClaimHandle | undefined;
@@ -315,9 +333,12 @@ export async function acquireSlot(
       const waiters = turnWaiters(slots, ticket);
       const position = queuePosition(waiters, ticket);
       const turn = slotTurn(position, max, busySlots(listSlots(slots), max));
-      if (turn.claim) {
-        const got = slots.tryAcquire({ max, root, logFile, service, context });
-        if (got) return { ...got, slotWaitMs: ticket ? Math.max(0, Math.round(now() - started)) : 0 };
+      if (turn.claim && !(ticket && waitedOut(limit, now))) {
+        const got = slots.tryAcquire({ max, root, logFile, service, standalone, context });
+        if (got) {
+          if (runMarker) env[runMarker] = slotRunMarker(got);
+          return { ...got, slotWaitMs: ticket ? Math.max(0, Math.round(now() - started)) : 0 };
+        }
       }
       if (!ticket) {
         ticket = takeWaitTicket(
@@ -358,7 +379,7 @@ export async function acquireSlot(
         lastProgress = now();
         out(slotWaitingLine({ noun, max, position, waiting: waiters.length, elapsedMs: elapsed }));
       }
-      await sleep(intervalMs);
+      await sleep(Math.max(0, Math.min(intervalMs, timeLeft(limit, now))));
     }
   } finally {
     if (ticket) opWaiting(false);

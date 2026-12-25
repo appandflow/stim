@@ -439,11 +439,11 @@ export function allowsTestSccache(argv: readonly string[]): boolean {
   return command !== null && !argv.slice(command.start + 1, command.end).some((arg) => /^--config(?:=|$)/.test(arg));
 }
 
-/** Whether a `stim build` command may get the compiler cache: any command but a `cargo` whose `--config` may set a wrapper. */
+/** Whether a `stim build` command may get the compiler cache: `cargo` itself, unless its `--config` may set a wrapper. */
 export function allowsBuildSccache(argv: readonly string[]): boolean {
   const separator = argv.indexOf('--');
   const options = separator < 0 ? argv : argv.slice(0, separator);
-  return !runsCargo(argv) || !options.some((arg) => /^--config(?:=|$)/.test(arg));
+  return runsCargo(argv) && !options.some((arg) => /^--config(?:=|$)/.test(arg));
 }
 
 function planCargoRun(

@@ -38,6 +38,10 @@ import { installPlugin } from './_plugin-fixture.ts';
 
 const fixture = { dir: '' };
 
+vi.mock('node:os', async (actual) => ({
+  ...(await actual<typeof import('node:os')>()),
+  loadavg: () => [0, 0, 0],
+}));
 vi.mock('../devices/ios.ts', async (actual) => ({
   ...(await actual<typeof import('../devices/ios.ts')>()),
   createOwnedIosSim: vi.fn<typeof import('../devices/ios.ts').createOwnedIosSim>(async (label) => ({

@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listBuildSlots } from '../engine/build-slots.ts';
+import { machineCapacity } from '@stim-cli/core/state';
+import { acquireBuildSlot, listBuildSlots, releaseBuildSlot } from '../engine/build-slots.ts';
+import { allowsBuildSccache } from '../engine/test-run.ts';
+import { upsertProject } from '../workspace/config.ts';
+import { updateWorkspaceState } from '../workspace/workspace-state.ts';
+import { ensureWorkspaceStorage } from '../workspace/paths.ts';
 import { liveWaiters } from '../engine/wait-queue.ts';
 
 const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
@@ -79,7 +84,7 @@ const alive = (pid: number) => {
 };
 
 describe.skipIf(process.platform === 'win32')('stim build', () => {
-  test('runs a command with a job count and returns its exit status, and keeps a count that is already set', async () => {
+  test('runs a command with a job count and returns its exit status, and keeps a count the caller set, also over a service of the workspace', async () => {
     const failed = await start(['--', 'make-app', '--release'], { BUILD_EXIT: '3' }).done;
     expect(failed.code).toBe(3);
     expect(JSON.parse(failed.stdout)).toEqual({
@@ -89,8 +94,14 @@ describe.skipIf(process.platform === 'win32')('stim build', () => {
     });
     expect(held()).toEqual([]);
 
+    upsertProject(app, {});
+    ensureWorkspaceStorage(app);
+    const db = { kind: 'commands', cwd: app, env: { CARGO_BUILD_JOBS: '5' }, ports: {}, dependsOn: [] } as const;
+    const stopped = { ...db, start: ['db', 'up'], stop: ['db', 'down'], state: 'stopped', at: '2026-01-01T00:00:00Z' };
+    updateWorkspaceState(app, (state) => ({ ...state, services: { db: stopped } }));
     const set = await start(['--', 'make-app'], { CARGO_BUILD_JOBS: '77' }).done;
     expect(JSON.parse(set.stdout).jobs).toBe('77');
+    expect(set.stderr).toMatch(/running make-app\n/);
   }, 60_000);
 
   test('stim build rust runs cargo build in the nearest package with the words after --', async () => {
@@ -104,6 +115,7 @@ describe.skipIf(process.platform === 'win32')('stim build', () => {
     const first = start(['--', 'make-app'], { HOLD: hold });
     await vi.waitUntil(() => existsSync(`${hold}.child`), 20_000);
     expect(held()).toMatchObject([{ projectRoot: app }]);
+    expect(machineCapacity().builds).toBe(1);
 
     const refused = await start(['--no-wait', '--', 'make-app']).done;
     expect(refused.code).toBe(1);
@@ -120,6 +132,21 @@ describe.skipIf(process.platform === 'win32')('stim build', () => {
     expect(held()).toEqual([]);
   }, 60_000);
 
+  test('a build started by any holder of a build slot runs under that slot', async () => {
+    vi.stubEnv('STIM_BUILD_RUN', undefined);
+    const slot = await acquireBuildSlot({ max: 1, root: app });
+    expect(machineCapacity().builds).toBe(0);
+    const { STIM_BUILD_RUN } = process.env;
+    expect(await start(['--no-wait', '--', 'make-app']).done).toMatchObject({ code: 1 });
+    expect(await start(['--no-wait', '--', 'make-app'], { STIM_BUILD_RUN }).done).toMatchObject({ code: 0 });
+    await expect(acquireBuildSlot({ max: 1, ceilingMs: 0 })).rejects.toMatchObject({ code: 'STIM_AT_CAPACITY' });
+
+    releaseBuildSlot(slot);
+    const other = await acquireBuildSlot({ max: 1, root: app });
+    expect(await start(['--no-wait', '--', 'make-app'], { STIM_BUILD_RUN }).done).toMatchObject({ code: 1 });
+    releaseBuildSlot(other);
+  }, 60_000);
+
   test('a cancelled build stops the processes the command started and frees the slot', async () => {
     const hold = join(home, 'cancelled');
     const run = start(['--', 'make-app'], { HOLD: hold });
@@ -133,4 +160,12 @@ describe.skipIf(process.platform === 'win32')('stim build', () => {
     expect(alive(child)).toBe(false);
     expect(held()).toEqual([]);
   }, 60_000);
+});
+
+test.each([
+  ['cargo', ['cargo', '+nightly', 'build'], true],
+  ['cargo with a config that may set a wrapper', ['cargo', 'build', '--config', 'x.toml'], false],
+  ['a script, which may enter a package with its own wrapper', ['./build.sh'], false],
+])('the compiler cache for %s', (_, argv, allowed) => {
+  expect(allowsBuildSccache(argv)).toBe(allowed);
 });

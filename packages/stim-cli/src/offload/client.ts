@@ -66,7 +66,7 @@ import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { isReleaseConfiguration } from '../commands/ios/support.ts';
 import { archiveMembersContained, listArchiveMembers, reactNativeBuildQuery } from './react-native-artifact.ts';
 import { formatElapsed } from '../command-output.ts';
-import { ABSOLUTE_WAIT_CEILING_MS } from '../engine/wait-queue.ts';
+import { ABSOLUTE_WAIT_CEILING_MS, timeLeft, waitedOut, type WaitLimit } from '../engine/wait-queue.ts';
 import { namedBuildMachine, OffloadRefusal, workerFailureReason } from '../build-placement.ts';
 import type { PlacementCandidate } from '../placement-log.ts';
 import { toolchainMismatches, toolchainNotes, cocoapodsDifference, type OffloadProblem } from './toolchain.ts';
@@ -1695,15 +1695,6 @@ function unsupportedBuild(connection: BuildConnection, offer: BuildOffer, reques
     return MACOS_RELEASE_UNSUPPORTED;
   return null;
 }
-
-/** The longest a run waits its turn, over every machine it tries; `deadline` is set when its first wait begins. */
-interface WaitLimit {
-  ceilingMs: number;
-  deadline?: number;
-}
-
-const timeLeft = ({ deadline = Infinity }: WaitLimit): number => deadline - Date.now();
-const waitedOut = (limit: WaitLimit): boolean => timeLeft(limit) <= 0;
 
 /** How a run waits its turn on `machine`: `slot` also for a free slot there. */
 interface Admission {
