@@ -5626,15 +5626,23 @@ describe("the daemon tick's ladder pacing", () => {
       true,
     ],
     [
-      'waits at high while the short volume lost under 256 MB and another under 1 GB',
+      'waits at high while each volume lost under 2 GB',
       fruitless,
-      [[SHORT - 255, ROOMY - GB + 1]],
+      [[SHORT - 2 * GB + 1, ROOMY - 2 * GB + 1]],
       0,
       false,
       false,
     ],
-    ['runs at high once the short volume lost 256 MB', fruitless, [[SHORT - 256, ROOMY]], 0, false, true],
-    ['runs once a volume with room lost 1 GB', fruitless, [[SHORT, ROOMY - GB]], 0, false, true],
+    ['runs at high once the short volume lost 2 GB', fruitless, [[SHORT - 2 * GB, ROOMY]], 0, false, true],
+    ['runs once a volume with room lost 2 GB', fruitless, [[SHORT, ROOMY - 2 * GB]], 0, false, true],
+    [
+      'runs at critical once the short volume lost 256 MB',
+      { ...atCritical, volumes: { ...atCritical.volumes, 1: { freeMb: FULL + 256, level: 'critical' } } },
+      [[FULL, ROOMY]],
+      0,
+      false,
+      true,
+    ],
     [
       'runs when a volume was not measured before',
       { ...fruitless, volumes: { 1: { freeMb: SHORT, level: 'high' } } },
@@ -5663,16 +5671,19 @@ describe("the daemon tick's ladder pacing", () => {
     expect(passes.ladder === lastLadder).toBe(!runs);
   });
 
-  test('a pass whose actions freed no bytes freed nothing, so the next pass waits', async () => {
-    measuredAt([SHORT, ROOMY]);
-    passTaking(['done'], 0);
+  test.each([0, 99 * 1024 ** 2])(
+    'a pass at high that freed %i bytes freed nothing, so the next pass waits',
+    async (bytes) => {
+      measuredAt([SHORT, ROOMY]);
+      passTaking(['done'], bytes);
 
-    const first = await runHomePasses({ act: true, log });
-    await runHomePasses({ act: true, log, lastLadder: first.ladder });
+      const first = await runHomePasses({ act: true, log });
+      await runHomePasses({ act: true, log, lastLadder: first.ladder });
 
-    expect(first.ladder).toMatchObject({ freed: false });
-    expect(ladder).toHaveBeenCalledTimes(1);
-  });
+      expect(first.ladder).toMatchObject({ freed: false });
+      expect(ladder).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 test('deleteOutputs stops before the next removal once its operation is aborted', async () => {

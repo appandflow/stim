@@ -2620,10 +2620,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   hourly dormant step and automatic maintenance take turns in one background
   task, so a pass waits at most one unit of them, or a minute more at high (a
   hard-floor pass first);
-  after a pass that freed
-  no bytes, the next waits 4 times its
-  length (max 15 min; 1 min at critical) unless pressure or disk use rose
-  or a run asks.
+  after a pass that freed no bytes (at high, under 100 MB), the next waits
+  4 times its length (max 15 min; 1 min at critical) unless pressure rose,
+  free disk fell by 2 GB (256 MB at critical) or a run asks.
   Each rung measures again before it acts, never touches a
   workspace with a blocker (a build, a driver, a lease or lock, a live web
   share, a hosted placement, unreadable evidence, maintenance.keep), and

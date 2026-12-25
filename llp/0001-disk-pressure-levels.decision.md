@@ -477,8 +477,8 @@ at once.
 Chosen by the implementer of #7394, not the maintainer: at high the stim-daemon
 records the lowest free space of the short volumes just before each Cargo trim,
 and the next pass trims again within the 10 minutes once that free space has
-fallen 256 MB below the recorded value, the drop that already lets a volume at
-high bypass the ladder's pacing (A ladder pass that frees nothing waits). The
+fallen 256 MB below the recorded value, the drop that lets a volume at critical
+bypass the ladder's pacing (A ladder pass that frees nothing waits). The
 value is taken before the trim, so a checkout that rebuilds the `incremental/`
 data the trim removed only brings free space back to it, and that rebuild alone
 does not waive the wait. Data absent or partial at the baseline, such as a
@@ -505,11 +505,13 @@ entries records its volume's gain on the failed action, marked partial, and
 After a daemon ladder pass that freed nothing, the next pass waits four times
 that pass's duration, at most 15 minutes, or at most one minute at critical. A
 rise of the disk or the memory level, any measured volume that is new or reached
-a higher level since that pass, a volume at high or critical that lost 256 MB, a
-volume at normal that lost 1 GB, or a command that asks the daemon for a tick
-(the hard floor) runs it at once. The idle and dormant stages still run on every
-tick; a ladder pass runs inside the tick, so a long pass delays the next tick. A
-build's headroom ladder and `stim gc` are not paced.
+a higher level since that pass, a volume at critical that lost 256 MB, any other
+volume that lost 2 GB, or a command that asks the daemon for a tick (the hard
+floor) runs it at once. While the disk is at high and memory at normal, a pass
+that removed under 100 MB counts as one that freed nothing. The idle and dormant
+stages still run on every tick; a ladder pass runs inside the tick, so a long
+pass delays the next tick. A build's headroom ladder and `stim gc` are not
+paced.
 In a quiet home where pressure is the only thing holding stimd, a pass that
 freed nothing also moves the tick to the 5-minute cadence (LLP 0021, A detached
 stimd stays up 15 idle minutes and under disk pressure).
@@ -536,24 +538,33 @@ tick. That pass spent 132 seconds in rung 1, then trimmed Cargo targets in rung
 3 from 22:51; a trim failed with ENOSPC at 23:01 UTC, before the two targets
 that freed 21.8 GB and 23.3 GB were reached. Most of the delay was pass
 duration and trim order, not pacing; those are separate from this rule. The
-bypasses still keep a filling disk from waiting a full pace: on a volume at high
-or critical, a 256 MB drop since the last pass lets the next tick bypass the
-remaining wait, a quarter of the 1 GB a volume at normal needs.
+bypasses still keep a filling disk from waiting a full pace: on a volume at
+critical, a 256 MB drop since the last pass lets the next tick bypass the
+remaining wait.
+
+On 2026-12-24 a Mac with several active worktrees stayed at high for two hours
+and the ladder ran about half of that time (#7650). Of 11 passes that freed
+nothing or about 1 KB, 9 were followed by the next one after about a minute:
+builds had used 256 MB, or the bytes counted as progress. At critical the 256 MB
+stays, and a disk that falls from high to critical ends the wait whatever it
+lost.
 
 Chosen by the implementer of #6011, not the maintainer: critical keeps the wait
 of four times the pass, capped at one minute, the daemon's tick. A build, boot
 or test slot request or release asks stimd for a tick at once, and with no wait
 a pass that freed nothing at critical would start again as soon as it ended.
 
-Chosen by the implementers, not the maintainer: the 1 GB drop for a volume at
-normal (#5939) and the 256 MB drop for a volume at high or critical (#6011).
+Chosen by the implementers, not the maintainer: the 256 MB drop for a volume at
+critical (#6011), and the 2 GB drop for any other volume and the 100 MB (#7650).
+Until #7650 a volume at high needed 256 MB and one at normal 1 GB.
 
 Pacing on bytes is part of #6025's decision. On 2026-11-19, on a build with
 pacing, passes whose only actions freed 0 bytes or 2 KB let the next pass start
 at once, three times in under an hour. Chosen by the implementer of #6025, not
-the maintainer: any byte counts, and a pass under memory pressure alone that
-only stopped processes is paced too; its rungs take seconds, so its wait is
-about a tick, and a memory level that rises still runs the ladder at once.
+the maintainer: any byte counts (since #7650 100 MB for a disk at high), and a
+pass under memory pressure alone that only stopped processes is paced too; its
+rungs take seconds, so its wait is about a tick, and a memory level that rises
+still runs the ladder at once.
 
 Maintainer decision: "Good for both points", 2026-11-18, in answer to whether
 a wait of up to 15 minutes after a pass that freed nothing is acceptable, given
