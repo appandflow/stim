@@ -313,6 +313,11 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
     expected: 'an eas.json build profile name',
   },
   'worktree.exclude': { valid: ['node_modules'], invalid: ['ok', 7], expected: 'an array of strings' },
+  'worktree.outputs': {
+    valid: ['build/cli', './generated/'],
+    invalid: ['build', '../elsewhere'],
+    expected: 'an array of folders inside the repository, relative to its root, not "../elsewhere"',
+  },
   'worktree.defaultBranch': { valid: 'main', invalid: ['main'], expected: 'a string' },
   'cache.fingerprintInputs': { valid: ['shared'], invalid: [7], expected: 'an array of strings' },
   'cache.provider': { valid: './cache.cjs', invalid: {}, expected: 'a string' },

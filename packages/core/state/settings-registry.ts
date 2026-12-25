@@ -20,7 +20,7 @@ export const SETTING_SCOPES: readonly SettingScope[] = ['machine', 'workspace', 
 export type SettingType =
   | { kind: 'string'; pattern?: string; patternHelp?: string }
   | { kind: 'path'; absolute?: boolean; relative?: boolean; patternHelp?: string }
-  | { kind: 'strings'; absolutePaths?: boolean; pluginPackages?: boolean }
+  | { kind: 'strings'; absolutePaths?: boolean; pluginPackages?: boolean; repositoryFolders?: boolean }
   | { kind: 'number'; integer?: boolean; minimum?: number; exclusiveMinimum?: number; maximum?: number }
   | { kind: 'boolean' }
   | { kind: 'choice'; choices: readonly string[] }
@@ -851,6 +851,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
     description: 'Ignored paths `worktree warm` skips',
   },
   {
+    key: 'worktree.outputs',
+    type: { kind: 'strings', repositoryFolders: true },
+    scopes: ['committed'],
+    committedAt: 'repository',
+    description:
+      "Folders the project's own scripts build into, relative to the repository root, that Stim deletes with the other build outputs of an idle checkout; each must be git-ignored. Every worktree uses the list in the source checkout",
+  },
+  {
     key: 'worktree.defaultBranch',
     type: STRING,
     scopes: ['repo', 'committed'],
@@ -1578,6 +1586,17 @@ function bundleUrlAccepts(value: unknown, key: string): boolean {
   }
 }
 
+/** Whether `entry` names a folder below a repository's root, relative to it, and not git's own folder. */
+export function isRepositoryFolder(entry: string): boolean {
+  const names = entry.split(/[\\/]+/).filter((name) => name !== '' && name !== '.');
+  return (
+    entry.trim() !== '' &&
+    !isAbsolute(entry) &&
+    names.length > 0 &&
+    !names.some((name) => /^(?:\.\.|\.git)$/i.test(name))
+  );
+}
+
 export function expectedShape(declared: SettingType): string {
   const type = shownSettingType(declared);
   switch (type.kind) {
@@ -1653,6 +1672,11 @@ export function settingValueError(definition: SettingDefinition | string, value:
     ) {
       return numberBounds(type);
     }
+  }
+  if (type.kind === 'strings' && type.repositoryFolders) {
+    const outside = Array.isArray(value) ? value.find((entry) => !isRepositoryFolder(entry)) : undefined;
+    if (outside !== undefined)
+      return `an array of folders inside the repository, relative to its root, not ${JSON.stringify(outside)}`;
   }
   if (type.kind === 'strings' && type.absolutePaths) {
     const entries = Array.isArray(value) ? value : [];

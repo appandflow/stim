@@ -741,6 +741,10 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         .stim.json. A nonempty .worktreeexclude in the source
                         checkout replaces this setting. Registered nested Git
                         worktrees are always skipped.
+  worktree.outputs      repository-relative folders the project's own scripts
+                        build into, deleted with an idle checkout's other
+                        build outputs. Every worktree uses the list in the
+                        main checkout's repository-root .stim.json.
   worktree.defaultBranch
                         the branch the source checkout is expected to sit on,
                         read only by \`worktree warm --refresh\`, which WARNS
@@ -2179,7 +2183,8 @@ committed resolve from the nearest package.json or Package.swift, repo from its 
 repository. From a monorepo web package that resolves to its worktree's app
 (see stim guide ports), workspace and committed are that app's entry and
 .stim.json. worktree.exclude and worktree.defaultBranch are read only from
-the repo layer and the repository root's .stim.json.
+the repo layer and the repository root's .stim.json, and worktree.outputs
+only from the latter.
 
 android.keystorePassword is sensitive: its value prints as ******** in every
 output, and a committed .stim.json takes only an \`env:\` or \`file:\`

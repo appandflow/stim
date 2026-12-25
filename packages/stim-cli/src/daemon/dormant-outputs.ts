@@ -27,7 +27,7 @@ import { workspaceDir } from '../workspace/paths.ts';
 import {
   cargoTargetDirsAsync,
   cargoTargetProblem,
-  existingBuildDirsAsync,
+  existingBuildDirKindsAsync,
   isBuildDirPath,
   isBuildDirPathAsync,
   regenerableDirProblem,
@@ -62,6 +62,8 @@ interface Plan {
   kept: string[];
   /** Whether a Cargo `target/` is among the outputs kept. */
   keptTarget: boolean;
+  /** Whether an output the repository declares is among the outputs kept. */
+  keptDeclared: boolean;
   mark?: GcMark;
 }
 
@@ -148,13 +150,10 @@ async function reduceWorkspace(
       return { outcome: 'kept', bytes: 0, detail: 'the saved output checkout could not be checked' };
     }
   }
-  if (
-    !input.marks &&
-    !workspaceOutputPaths(workspaceDir(path)).length &&
-    !(await existingBuildDirsAsync(path, signal)).length &&
-    !(await cargoTargetDirsAsync(path, signal)).length
-  )
-    return null;
+  if (!input.marks && !workspaceOutputPaths(workspaceDir(path)).length) {
+    const { dirs, refused } = await existingBuildDirKindsAsync(path, signal);
+    if (!dirs.length && !refused.length && !(await cargoTargetDirsAsync(path, signal)).length) return null;
+  }
   const keep = (detail: string): Result | null => (input.force ? { outcome: 'kept', bytes: 0, detail } : null);
   const { checkout } = candidate;
   if (typeof checkout !== 'string') return keep(`its checkout cannot be established: ${checkout.unknown}`);
@@ -163,7 +162,7 @@ async function reduceWorkspace(
   const verdict = await sourceCheckoutIdle(path, afterMs, SETTING, { operation, reads, checkout });
   if ('kept' in verdict) return keep(verdict.kept);
   const plan = await eligible(candidate, config, afterMs, input, mark);
-  if (!plan.paths.length) return plan.keptTarget ? keep(plan.kept.join('; ')) : null;
+  if (!plan.paths.length) return plan.keptTarget || plan.keptDeclared ? keep(plan.kept.join('; ')) : null;
   const measure = input.act || input.force === true;
   const sizeOf = async (dir: string) => {
     await input.between?.();
@@ -319,11 +318,19 @@ async function eligible(
   mark: GcMark | null | undefined,
 ): Promise<Plan> {
   const store = usableMetroStore(candidate.path);
-  const outputs: { paths: string[]; targets: string[]; kept: string[]; mark?: GcMark } = input.marks
-    ? await savedOutputs(candidate.path, config, input, mark)
-    : await idleOutputs(candidate.path, config, (output) => output !== store, { signal: input.operation?.signal });
+  const outputs: { paths: string[]; targets: string[]; kept: string[]; keptDeclared?: boolean; mark?: GcMark } =
+    input.marks
+      ? await savedOutputs(candidate.path, config, input, mark)
+      : await idleOutputs(candidate.path, config, (output) => output !== store, { signal: input.operation?.signal });
   const kept = outputs.kept.filter((reason) => store === null || !reason.includes(store));
-  const plan: Plan = { paths: [], removable: new Map(), targets: new Set(), kept, keptTarget: false };
+  const plan: Plan = {
+    paths: [],
+    removable: new Map(),
+    targets: new Set(),
+    kept,
+    keptTarget: false,
+    keptDeclared: outputs.keptDeclared === true,
+  };
   plan.mark = outputs.mark;
   const targets = [...outputs.targets];
   // @ref LLP 0005#the-dormant-reduction-deletes-an-idle-target-whole -- untagged too, never build output

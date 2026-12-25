@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { isRepositoryFolder } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, Unanswered } from './bounded-read.ts';
@@ -22,7 +23,12 @@ export const ARTIFACT_DIRS: Record<ArtifactKind, readonly string[]> = {
   dependencies: ['node_modules', 'ios/Pods'],
 };
 
-export type DirRead = { names: string } | { directory: string } | { signature: string } | { manifest: string };
+export type DirRead =
+  | { names: string }
+  | { directory: string }
+  | { signature: string }
+  | { manifest: string }
+  | { text: string };
 export type DirReads<T> = Generator<DirRead, T, string[] | boolean>;
 
 function* namesIn(path: string): DirReads<string[]> {
@@ -33,6 +39,11 @@ function* namesIn(path: string): DirReads<string[]> {
 function* declaredPackages(path: string): DirReads<string[] | null> {
   const names = yield { manifest: path };
   return Array.isArray(names) ? names : null;
+}
+
+function* textOf(path: string): DirReads<string | null> {
+  const text = yield { text: path };
+  return Array.isArray(text) ? (text[0] ?? null) : null;
 }
 
 function* realDirectory(path: string): DirReads<boolean> {
@@ -65,6 +76,7 @@ export function declaredPackagesText(text: string): string[] | false {
 function answerSync(read: DirRead): string[] | boolean {
   try {
     if ('manifest' in read) return declaredPackagesText(readFileSync(read.manifest, 'utf8'));
+    if ('text' in read) return [readFileSync(read.text, 'utf8')];
     if ('signature' in read) return signatureHeads(readFileSync(read.signature, 'utf8').slice(0, 64));
     return 'names' in read ? readdirSync(read.names) : lstatSync(read.directory).isDirectory();
   } catch {
@@ -76,6 +88,7 @@ async function answerAsync(read: DirRead, signal?: AbortSignal): Promise<string[
   try {
     const start = async () => {
       if ('manifest' in read) return declaredPackagesText(await readFile(read.manifest, 'utf8'));
+      if ('text' in read) return [await readFile(read.text, 'utf8')];
       if ('signature' in read) return signatureHeads((await readFile(read.signature, 'utf8')).slice(0, 64));
       return 'names' in read ? await readdir(read.names) : (await lstat(read.directory)).isDirectory();
     };
@@ -87,7 +100,9 @@ async function answerAsync(read: DirRead, signal?: AbortSignal): Promise<string[
               ? read.directory
               : 'signature' in read
                 ? read.signature
-                : read.manifest,
+                : 'text' in read
+                  ? read.text
+                  : read.manifest,
           start,
           3_000,
           signal,
@@ -382,10 +397,103 @@ export async function cargoTargetProblem(target: string, signal?: AbortSignal): 
   }
 }
 
-function* discoveredBuildDirKindsReads(root: string): DirReads<{ dirs: string[]; cargo: string[] }> {
+const GIT_POINTER = /^gitdir:[ \t]*(.+?)[ \t]*$/m;
+const LINKED_GIT_DIR = /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/;
+
+/** The checkout that holds `dir` and its repository's main checkout, or null outside a repository. */
+function* checkoutReads(dir: string): DirReads<{ root: string; main: string } | null> {
+  for (let root = dir; ; root = dirname(root)) {
+    const git = join(root, '.git');
+    if (yield* realDirectory(git)) return { root, main: root };
+    const pointer = yield* textOf(git);
+    if (pointer !== null) {
+      const gitDir = GIT_POINTER.exec(pointer)?.[1];
+      return { root, main: (gitDir && LINKED_GIT_DIR.exec(resolve(root, gitDir))?.[1]) || root };
+    }
+    if (dirname(root) === root) return null;
+  }
+}
+
+function repositoryOutputs(text: string | null): string[] {
+  try {
+    const outputs: unknown = JSON.parse(text ?? '{}')?.worktree?.outputs;
+    return Array.isArray(outputs) ? outputs.filter((entry) => typeof entry === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** An entry of `worktree.outputs` that Stim does not touch, and why. */
+export interface RefusedOutput {
+  path: string;
+  reason: string;
+}
+
+// @ref LLP 0002#build-outputs-a-repository-declares -- the main checkout's list, since an older worktree lacks it
+/**
+ * The folders inside `root` that the repository's `worktree.outputs` declares, read from the `.stim.json` at the root of
+ * its main checkout. An entry that is not a folder inside the checkout, or whose path has a link or a file in it, is
+ * `refused`; one that does not exist is neither.
+ */
+function* repositoryOutputReads(root: string): DirReads<{ dirs: string[]; refused: RefusedOutput[] }> {
+  const dirs: string[] = [];
+  const refused: RefusedOutput[] = [];
+  const checkout = yield* checkoutReads(root);
+  const entries = checkout ? repositoryOutputs(yield* textOf(join(checkout.main, '.stim.json'))) : [];
+  for (const entry of checkout ? entries : []) {
+    if (!isRepositoryFolder(entry)) {
+      if (root === checkout?.root)
+        refused.push({ path: entry, reason: 'worktree.outputs takes only folders inside the repository' });
+      continue;
+    }
+    const top = checkout?.root ?? root;
+    const path = resolve(top, entry);
+    if (!path.startsWith(root + sep)) continue;
+    let at = top;
+    for (const name of relative(top, path).split(sep)) {
+      const present = (yield* namesIn(at)).includes(name);
+      at = join(at, name);
+      if (!present) break;
+      if (!(yield* realDirectory(at))) {
+        refused.push({ path, reason: `${at === path ? 'it' : at} is a link or not a folder` });
+        break;
+      }
+      if (at === path) dirs.push(path);
+    }
+  }
+  return { dirs, refused };
+}
+
+const within = (path: string, dirs: readonly string[]) =>
+  dirs.some((dir) => path === dir || path.startsWith(dir + sep));
+
+interface BuildDirKinds {
+  dirs: string[];
+  /** The Cargo `target/` among `dirs`. */
+  cargo: string[];
+  /** Those among `dirs` that only the repository's `worktree.outputs` names. */
+  declared: string[];
+  refused: RefusedOutput[];
+}
+
+function* discoveredBuildDirKindsReads(root: string): DirReads<BuildDirKinds> {
+  const { fixed, dirs, cargo } = yield* recognisedBuildDirReads(root);
+  const { dirs: outputs, refused } = yield* repositoryOutputReads(root);
+  const declared = outputs.filter(
+    (path) =>
+      !within(path, [...fixed, ...dirs]) &&
+      !within(
+        path,
+        outputs.filter((other) => other !== path),
+      ),
+  );
+  return { dirs: [...dirs, ...new Set(declared)], cargo, declared, refused };
+}
+
+function* recognisedBuildDirReads(root: string): DirReads<{ fixed: string[]; dirs: string[]; cargo: string[] }> {
   if (yield* pluginOnlyReads(root)) {
     const declared = yield* declaredOutputDirs(root);
-    return { dirs: declared, cargo: declared };
+    return { fixed: [], dirs: declared, cargo: declared };
   }
   const fixed = ARTIFACT_DIRS.build.map((dir) => join(root, dir));
   const cxx = yield* cxxDirs(root);
@@ -394,7 +502,7 @@ function* discoveredBuildDirKindsReads(root: string): DirReads<{ dirs: string[];
   const xcode = yield* xcodeBuildDirs(root);
   const cargo = yield* wholeCargoTargetDirsReads(root);
   const dd = derived.filter(({ named }) => named).map(({ path }) => path);
-  return { dirs: [...new Set([...cxx, ...modules, ...dd, ...xcode, ...cargo])], cargo };
+  return { fixed, dirs: [...new Set([...cxx, ...modules, ...dd, ...xcode, ...cargo])], cargo };
 }
 
 function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
@@ -410,7 +518,8 @@ function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
  * `Intermediates.noindex`), each recognised without its siblings; a Next.js `.next` (beside a
  * `next.config.*` or a `package.json` declaring `next`) at `root` or in a directory directly under it; and a Cargo
  * `target/` directly under `root`: a project type's declared output or one that carries Cargo's `CACHEDIR.TAG` with
- * its signature line. A `.dd` that is not laid out as DerivedData is not one, nor is a `target/` anywhere else.
+ * its signature line. A `.dd` that is not laid out as DerivedData is not one, nor is a `target/` anywhere else. Last
+ * come the folders the repository's `worktree.outputs` declares.
  */
 export function discoveredBuildDirs(root: string): string[] {
   return readSync(discoveredBuildDirsReads(root));
@@ -421,10 +530,10 @@ export function discoveredBuildDirsAsync(root: string): Promise<string[]> {
   return readAsync(discoveredBuildDirsReads(root));
 }
 
-function* buildDirKindsReads(root: string): DirReads<{ dirs: string[]; cargo: string[] }> {
+function* buildDirKindsReads(root: string): DirReads<BuildDirKinds> {
   const fixed = (yield* pluginOnlyReads(root)) ? [] : yield* existingDirsReads(root, ARTIFACT_DIRS.build);
   const discovered = yield* discoveredBuildDirKindsReads(root);
-  return { dirs: [...fixed, ...discovered.dirs], cargo: discovered.cargo };
+  return { ...discovered, dirs: [...fixed, ...discovered.dirs] };
 }
 
 export function* existingBuildDirsReads(root: string): DirReads<string[]> {
@@ -436,11 +545,8 @@ export function existingBuildDirsAsync(root: string, signal?: AbortSignal): Prom
   return readAsync(existingBuildDirsReads(root), signal);
 }
 
-/** `existingBuildDirsAsync`, with the Cargo `target/` among them named from the same reads. */
-export function existingBuildDirKindsAsync(
-  root: string,
-  signal?: AbortSignal,
-): Promise<{ dirs: string[]; cargo: string[] }> {
+/** `existingBuildDirsAsync`, with the Cargo `target/` and the declared folders among them named from the same reads. */
+export function existingBuildDirKindsAsync(root: string, signal?: AbortSignal): Promise<BuildDirKinds> {
   return readAsync(buildDirKindsReads(root), signal);
 }
 
@@ -457,6 +563,10 @@ export function xcodebuildOutputDirs(root: string): string[] {
 }
 
 function* buildDirPathReads(path: string): DirReads<boolean> {
+  return (yield* recognisedPathReads(path)) || (yield* repositoryOutputReads(dirname(path))).dirs.includes(path);
+}
+
+function* recognisedPathReads(path: string): DirReads<boolean> {
   const fixed = ARTIFACT_DIRS.build.find((dir) => path.endsWith(`${sep}${dir.split('/').join(sep)}`));
   if (fixed) return !(yield* pluginOnlyReads(path.slice(0, -(fixed.length + 1))));
   const name = basename(path);
@@ -475,14 +585,13 @@ function* buildDirPathReads(path: string): DirReads<boolean> {
         ? parent
         : null;
   if (!app) return false;
-  for (const root of [app, dirname(app)])
-    if ((yield* discoveredBuildDirKindsReads(root)).dirs.includes(path)) return true;
+  for (const root of [app, dirname(app)]) if ((yield* recognisedBuildDirReads(root)).dirs.includes(path)) return true;
   return false;
 }
 
 /** Whether `path` is a directory that `existingBuildDirsAsync` lists for the checkout or app containing it. */
 export function isBuildDirPath(path: string): boolean {
-  if (basename(path) === DERIVED_DATA_NAME) return isDerivedDataLayout(path);
+  if (basename(path) === DERIVED_DATA_NAME && isDerivedDataLayout(path)) return true;
   return readSync(buildDirPathReads(path));
 }
 
@@ -520,8 +629,9 @@ function recentTopWrite(path: string, recentMs: number): string | null {
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
  * directory inside `root` whose every file git ignores and, for a Cargo `target/`, SwiftPM `.build` or Next.js `.next`
  * deleted whole (`processes`), no other process runs from or works in that app: the project's own commands build into the same
- * directory without Stim seeing them. Where the processes cannot be listed (Windows), that directory is kept. With
- * `recentMs`, a SwiftPM `.build` is also kept when it or a top-level entry in it was written within that time, which
+ * directory without Stim seeing them. A folder `worktree.outputs` declares is kept while a process runs from or works
+ * anywhere in `root`, since the script that writes it can run there. Where the processes cannot be listed (Windows), that directory is kept. With
+ * `recentMs`, a SwiftPM `.build` or a declared folder is also kept when it or a top-level entry in it was written within that time, which
  * covers the gaps between builds no process outlives.
  */
 export async function regenerableDirProblem(
@@ -552,21 +662,23 @@ export async function regenerableDirProblem(
   if (processes) {
     const base = basename(path);
     let wholeAppBuildDir = base === '.build' || base === NEXT_NAME;
-    if (!wholeAppBuildDir && cargoName(base)) {
+    let declared = false;
+    if (!wholeAppBuildDir) {
       try {
-        wholeAppBuildDir = (await cargoTargetDirsAsync(dirname(path), signal)).includes(path);
+        wholeAppBuildDir = cargoName(base) && (await cargoTargetDirsAsync(dirname(path), signal)).includes(path);
+        declared = !wholeAppBuildDir && (await readAsync(repositoryOutputReads(root), signal)).dirs.includes(path);
       } catch (error) {
         signal?.throwIfAborted();
         return `its folder cannot be read: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
-    if (wholeAppBuildDir) {
-      if (base === '.build' && recentMs !== undefined) {
+    if (wholeAppBuildDir || declared) {
+      if ((base === '.build' || declared) && recentMs !== undefined) {
         const written = recentTopWrite(path, recentMs);
         if (written) return `a build may still use it: ${written}`;
       }
       const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
-      const running = runningFromReason(dirname(path), others);
+      const running = runningFromReason(declared ? root : dirname(path), others);
       if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;
       if (base === '.build') return rescueBeforeDelete(root, { trees: [], swiftBuild: path }, signal);
     }

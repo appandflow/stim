@@ -279,6 +279,40 @@ describe.skipIf(process.platform === 'win32')(
       expect(Object.keys(loadConfig()?.projects ?? {})).toEqual([main]);
     });
 
+    test('an idle worktree older than worktree.outputs is reduced to its source by the list in the main checkout', async () => {
+      saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
+      const main = repo('main');
+      writeFileSync(join(main, '.gitignore'), 'build/\ngenerated/\n.env\n');
+      git(main, 'commit', '-qam', 'ignore');
+      const linked = join(main, '.worktrees', 'feature');
+      git(main, 'worktree', 'add', '-q', '-b', 'feature', linked);
+      writeFileSync(
+        join(main, '.stim.json'),
+        JSON.stringify({ worktree: { outputs: ['tool/generated', 'tool/src'] } }),
+      );
+      for (const file of ['tool/generated/lib.a', 'tool/src/main.c', '.env']) {
+        mkdirSync(dirname(join(linked, file)), { recursive: true });
+        writeFileSync(join(linked, file), 'x');
+      }
+      git(linked, 'add', 'tool/src');
+      git(linked, 'commit', '-qm', 'tool');
+      register(linked);
+      idleFor(3, linked);
+
+      const actions = await gc();
+
+      expect(actions).toEqual([
+        expect.objectContaining({
+          target: linked,
+          outcome: 'done',
+          detail: expect.stringContaining(`kept ${join(linked, 'tool', 'src')}: it holds files git tracks`),
+        }),
+      ]);
+      expect(existsSync(join(linked, 'tool', 'generated'))).toBe(false);
+      expect(existsSync(join(linked, 'tool', 'src', 'main.c'))).toBe(true);
+      expect(existsSync(join(linked, '.env'))).toBe(true);
+    });
+
     test("the daemon's hourly step asks git a repository's worktree list once while nothing acts", async () => {
       saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
       const main = register(repo('main'));
@@ -340,6 +374,7 @@ describe.skipIf(process.platform === 'win32')(
         return reads;
       };
 
+      await readsWith(0);
       const without = await readsWith(0);
       const withSource = await readsWith(1);
       delete volumes.onLstat;

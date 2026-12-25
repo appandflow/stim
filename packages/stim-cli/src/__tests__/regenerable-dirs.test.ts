@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import {
   cargoTargetDirsAsync,
   discoveredBuildDirs,
+  existingBuildDirKindsAsync,
   existingBuildDirsAsync,
   isBuildDirPath,
   isDerivedDataLayout,
@@ -280,3 +281,33 @@ test.skipIf(process.platform === 'win32')(
     expect(await regenerableDirProblem(root, build, undefined, { recentMs: 10 * 60_000 })).toBeNull();
   },
 );
+
+test.skipIf(process.platform === 'win32').each([
+  ['a git-ignored folder is deleted', 'out/cli', null],
+  ['a folder git does not ignore stays', 'plain', 'it holds files git does not ignore'],
+  ['a folder with a tracked file stays', 'out/tracked', 'it holds files git tracks'],
+  ['a link stays', 'out/link', 'it is a link or not a folder'],
+  ['a folder below a link stays', 'linked/inner', './linked is a link or not a folder'],
+  ['a folder beside the checkout stays', '../outside', 'worktree.outputs takes only folders inside the repository'],
+  ['the checkout itself stays', '.', 'worktree.outputs takes only folders inside the repository'],
+])('of the folders worktree.outputs declares, %s', async (_, entry, reason) => {
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'stim-outside-')));
+  try {
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/out/\n/linked\n');
+    writeFileSync(join(root, '.stim.json'), JSON.stringify({ worktree: { outputs: [entry] } }));
+    for (const folder of ['out/cli', 'plain', 'out/tracked']) writeFileSync(join(dir(folder), 'file'), 'x');
+    execSync('git add -f out/tracked', { cwd: root });
+    mkdirSync(join(outside, 'inner'));
+    symlinkSync(outside, join(root, 'out', 'link'));
+    symlinkSync(outside, join(root, 'linked'));
+
+    const { dirs, refused } = await existingBuildDirKindsAsync(root);
+    const problems = await Promise.all(dirs.map((path) => regenerableDirProblem(root, path, undefined)));
+
+    expect([...refused.map((output) => output.reason.replace(root, '.')), ...problems]).toEqual([reason]);
+    expect(dirs.every((path) => isBuildDirPath(path))).toBe(true);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});

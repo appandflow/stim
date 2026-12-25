@@ -86,6 +86,34 @@ disk space that should be reclaimable", 2026-12-17
 `.next` whole and the xcodebuild entry list were chosen by the pull request for
 #7460, not the maintainer.
 
+## Build outputs a repository declares
+
+`worktree.outputs` in `.stim.json` lists folders the project's own scripts build
+into, relative to the repository root. Stim deletes them with the other build
+outputs of a checkout: in rung 1, in the dormant reduction and in `stim gc`,
+under the same idle rules, locks and in-use holds. So an idle worktree goes down
+to its source, and what remains besides is what nobody declared, such as `.env`.
+
+A declared folder goes only when it is a real folder inside the checkout, no
+part of its path is a link, git ignores every file in it and git tracks none.
+Otherwise it stays and the report says why. An entry that does not exist is
+skipped. Since a script can write the folder from anywhere in the project, it
+also stays while a process runs from or works anywhere in that app root, and
+while a top-level entry in it is as recent as the rule for a SwiftPM `.build`.
+
+Every worktree uses the list in the main checkout's `.stim.json`, as it is on
+disk there. An idle worktree usually predates the list, and its own older file
+would keep its outputs for good. The cost is that a list added on a branch does
+nothing until the main checkout has it. A checkout whose git folder is not
+`<main>/.git/worktrees/<name>`, such as a submodule, reads its own file.
+
+There are no patterns: a list of folders can be read and checked entry by entry.
+
+Maintainer decision: "Can they be reduced to source only, like all build output
+deleted" ([#7652](https://github.com/appandflow/stim/issues/7652)). The setting's
+name, reading it from the main checkout and the process and recent-write rules
+were chosen by the pull request for #7652, not the maintainer.
+
 ## Rescue copies
 
 Two things in folders cleanup deletes cannot come back by rebuilding or

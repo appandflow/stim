@@ -262,6 +262,8 @@ export interface IdleOutputs {
   targets: string[];
   kept: string[];
   unread?: Error;
+  /** Whether an output the repository's `worktree.outputs` declares is among those kept. */
+  keptDeclared?: boolean;
 }
 
 /**
@@ -270,7 +272,7 @@ export interface IdleOutputs {
  * for a Cargo `target/`, the running sharer of the Metro store), so it lists candidates a delete must check again.
  * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used,
  * and `storedRoot` is `storedOutputsRoot()` in the same way. When the checkout's folders cannot be read, `unread` says
- * why and only outputs outside the checkout are listed. `recentMs` also keeps a SwiftPM `.build` written within that time (`regenerableDirProblem`).
+ * why and only outputs outside the checkout are listed. `recentMs` also keeps a SwiftPM `.build` or a declared folder written within that time (`regenerableDirProblem`).
  */
 export async function idleOutputs(
   path: string,
@@ -295,7 +297,12 @@ export async function idleOutputs(
   const paths = workspaceOutputPaths(workspaceDir(path), storedRoot);
   const targets: string[] = [];
   const kept: string[] = [];
-  let found: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = { dirs: [], cargo: [] };
+  let found: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = {
+    dirs: [],
+    cargo: [],
+    declared: [],
+    refused: [],
+  };
   let unread: Error | undefined;
   try {
     found = await existingBuildDirKindsAsync(path, signal);
@@ -305,13 +312,16 @@ export async function idleOutputs(
     unread = error instanceof Error ? error : new Error(String(error));
     kept.push(`kept its build outputs: its folders cannot be read: ${unread.message}`);
   }
-  const { dirs, cargo } = found;
+  const { dirs, cargo, declared, refused } = found;
+  let keptDeclared = refused.length > 0;
+  for (const { path: output, reason } of refused) kept.push(`kept ${output}: ${reason}`);
   for (const dir of dirs) {
     const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false, recentMs });
     if (problem) {
       const reason = `kept ${dir}: ${problem}`;
       kept.push(reason);
       keptByPath?.set(dir, reason);
+      keptDeclared ||= declared.includes(dir);
     } else {
       paths.push(dir);
       if (cargo.includes(dir)) targets.push(dir);
@@ -336,8 +346,8 @@ export async function idleOutputs(
     } else paths.push(store);
   }
   return deletable
-    ? { paths: paths.filter(deletable), targets: targets.filter(deletable), kept, unread }
-    : { paths, targets, kept, unread };
+    ? { paths: paths.filter(deletable), targets: targets.filter(deletable), kept, unread, keptDeclared }
+    : { paths, targets, kept, unread, keptDeclared };
 }
 
 /**

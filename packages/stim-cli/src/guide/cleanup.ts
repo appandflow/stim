@@ -672,7 +672,7 @@ After updating Stim Host, unregister and register the helper again.`,
     .build/checkouts/ does not count as a nested repository.
   Workspace idle idle.dormantDays (default 1): build outputs (android/build,
   android/.gradle, .build, .cxx, .dd DerivedData, a Cargo target/ but a Solana
-  deploy/ keypair folder), owned devices, logs archived
+  deploy/ keypair folder, worktree.outputs), owned devices, logs archived
     dormant reduction, N. Kept: running dev server or build, a process in
     the checkout, booted device, leased, driven, locked, hosted, pinned,
     idle.minutes 0; a target/ used in that time, locked, open, holding a
@@ -1959,7 +1959,8 @@ WORKSPACE BUILD OUTPUTS
   app's Cargo target/ (beside its exact.mjs; or any target/ directly in the checkout with Cargo's CACHEDIR.TAG; kept while
   another process, such as a shell or an exact.mjs command, runs from or
   works in the app, and on Windows, where processes cannot be listed) count
-  with them
+  with them, and so do the folders worktree.outputs in the main checkout's
+  .stim.json names (no link in the path; kept while a process works in the app),
   when git ignores every file in the directory and tracks none; one that
   fails that check, or is not in a
   git checkout, stays, and \`gc\` prints why when the check fails
