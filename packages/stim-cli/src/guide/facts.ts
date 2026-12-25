@@ -82,8 +82,9 @@ its first; later calls judge the rest, and until then a verdict for the same
 HEAD at an older default-branch commit stands in; a check that timed out
 is retried after 5 minutes. \`status --watch\` reuses a worktree's git read
 until its index, HEAD, reflog or the branch, upstream or default-branch refs
-change, and for at most 60 s, so a file edit, creation or deletion that is
-not staged can take up to a minute to show. One-shot status reads git only
+change, and for at most 60 s, or up to 5 minutes in a worktree that has been clean
+at the same HEAD for that long. A file edit, creation or deletion that is not staged
+shows once that time is over. One-shot status reads git only
 for live environments; \`status --watch\` reads every worktree. Plain status prints "git: 2 changed, 1 untracked, ahead 3" under
 each environment it read, and the same after each worktree with no environment under \`--watch\`.
 

@@ -430,7 +430,7 @@ function discovery(config: Config | null, known: readonly string[], operation?: 
   return found;
 }
 
-type RepositoryListing = Awaited<ReturnType<typeof resolveSourceCheckoutAsync>>;
+export type RepositoryListing = Awaited<ReturnType<typeof resolveSourceCheckoutAsync>>;
 
 type DiscoveryRepository = { entries: { path: string }[]; main: string; node?: true; prunableTargets?: string[] };
 
@@ -577,7 +577,11 @@ export async function targetedCheckouts(
   known: readonly string[],
   roots: readonly string[],
   operation?: StimContext,
-  { nodeWorktrees = false, unanswered }: { nodeWorktrees?: boolean; unanswered?: () => void } = {},
+  {
+    nodeWorktrees = false,
+    unanswered,
+    listings = new Map(),
+  }: { nodeWorktrees?: boolean; unanswered?: () => void; listings?: Map<string, RepositoryListing> } = {},
 ): Promise<DiscoveredCheckout[]> {
   if (!roots.length) return [];
   const scoped = isScopedHome(operation?.env);
@@ -595,7 +599,6 @@ export async function targetedCheckouts(
     identities,
   );
   const repositories = new Map<string, DiscoveryRepository | null>();
-  const listings = new Map<string, RepositoryListing>();
   const read = async (root: string) => {
     if (repositories.has(root)) return repositories.get(root) ?? null;
     const repository = await readRepository(root, operation, paths, unanswered, selection.roots, listings);

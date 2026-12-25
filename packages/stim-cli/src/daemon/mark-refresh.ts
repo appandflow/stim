@@ -12,7 +12,7 @@ import { stat, unlink } from 'node:fs/promises';
 import { isAbsentPathBounded, isOnMountedVolume } from '../fs-util.ts';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../workspace/config.ts';
-import { targetedCheckouts } from '../workspace/discovery.ts';
+import { targetedCheckouts, type RepositoryListing } from '../workspace/discovery.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { MarkInterrupted, requestMark } from './disk-owner.ts';
 import { realpathAsync } from '../commands/gc/paths.ts';
@@ -28,7 +28,7 @@ export async function refreshKnownOutputMark(
   path: string,
   project: ProjectRecord,
   reading: DeviceReading & { operation: StimContext },
-  options: { signal?: AbortSignal; holder?: HolderMarkScope } = {},
+  options: { signal?: AbortSignal; holder?: HolderMarkScope; listings?: Map<string, RepositoryListing> } = {},
 ): Promise<void> {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new Unanswered('mark read deadline')), 3_000);
@@ -54,7 +54,9 @@ export async function refreshKnownOutputMark(
     if (holder && (holder.root !== root || holder.markedAt !== previous?.markedAt)) return;
     if (holder && (await answered(root, () => stat(root), 3_000, signal)).dev !== holder.device) return;
     if (!holder && !Object.hasOwn(config.projects, path) && !Object.hasOwn(config.projects, root)) {
-      const allowed = await targetedCheckouts(config, listedRoots(), [root], operation);
+      const allowed = await targetedCheckouts(config, listedRoots(), [root], operation, {
+        listings: options.listings,
+      });
       if (!allowed.some((entry) => entry.path === root)) return;
     }
     const current = await readCheckout(path, project, { ...reading, operation }, 2 * 60_000);
@@ -107,6 +109,7 @@ export async function refreshKnownMarks(
   const start = lastAttempted ? candidates.indexOf(lastAttempted) + 1 : 0;
   const roots = [...candidates.slice(start), ...candidates.slice(0, start)];
   const signature = JSON.stringify(input.config);
+  const listings = new Map<string, RepositoryListing>();
   for (const path of roots) {
     operation.signal.throwIfAborted();
     const now = Date.now();
@@ -128,7 +131,7 @@ export async function refreshKnownMarks(
         path,
         current.projects[path] ?? {},
         { ...input, operation, log },
-        { signal, holder },
+        { signal, holder, listings },
       );
     });
     const cancel = () => asked.leave();

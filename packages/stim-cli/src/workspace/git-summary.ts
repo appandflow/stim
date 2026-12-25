@@ -8,6 +8,7 @@ import { mergeState, type DefaultBranch } from './merge-state.ts';
 const GIT_TIMEOUT_MS = 3000;
 const MERGE_BUDGET_MS = 250;
 const MERGE_TIMEOUT_BACKOFF_MS = 5 * 60_000;
+const CLEAN_MAX_AGE_FACTOR = 5;
 const ORIGIN_PREFIX = 'refs/remotes/origin/';
 
 interface GitStatusSummary extends Omit<WorktreeGit, 'mergedInto'> {
@@ -124,14 +125,14 @@ function mergedInto(
   const timeoutKey = `${head} ${targetKey}`;
   const timedOut = mergeTimeouts.get(path);
   if (timedOut?.key === timeoutKey && Date.now() - timedOut.at < MERGE_TIMEOUT_BACKOFF_MS) {
-    return { into: standIn, deferred: false };
+    return { into: standIn, deferred: true };
   }
   if (budget.deadline !== undefined && Date.now() > budget.deadline) return { into: standIn, deferred: true };
   budget.deadline ??= Date.now() + MERGE_BUDGET_MS;
   const state = mergeState(path, target, { timeoutMs: GIT_TIMEOUT_MS });
   if (!state.merged && state.timedOut) {
     mergeTimeouts.set(path, { key: timeoutKey, at: Date.now() });
-    return { into: standIn, deferred: false };
+    return { into: standIn, deferred: true };
   }
   const verdict = state.merged ? state.into : null;
   writeMergeCache({ path, head, target: targetKey, mergedInto: verdict });
@@ -148,6 +149,9 @@ const recent = new Map<
   string,
   {
     at: number;
+    head: string | null;
+    /** When a read last found changes or a new HEAD. */
+    quietSince: number;
     files: string | null;
     refs: StampedRefs;
     git: WorktreeGit | null;
@@ -184,9 +188,9 @@ function fileStamp(path: string): string {
 
 /**
  * Stamps the git files a summary depends on: the worktree's index, HEAD and reflog, and the common dir's packed refs,
- * last fetch, origin/HEAD, default-branch ref, branch ref and upstream ref. Edits, creations and deletions of files
- * that are not staged touch none of them. `missing` when the worktree has no git dir, such as a deleted worktree git
- * still lists; it is then stamped by its `.git` entry alone.
+ * origin/HEAD, default-branch ref, branch ref and upstream ref. A fetch that moves none of those refs, and edits,
+ * creations and deletions of files that are not staged, leave the stamp unchanged. `missing` when the worktree has no
+ * git dir, such as a deleted worktree git still lists; it is then stamped by its `.git` entry alone.
  */
 function gitFilesStamp(worktree: WorktreeFacts, refs: StampedRefs): { stamp: string; missing: boolean } {
   const dirs = gitDirsOf(worktree.path);
@@ -197,7 +201,6 @@ function gitFilesStamp(worktree: WorktreeFacts, refs: StampedRefs): { stamp: str
     join(gitDir, 'HEAD'),
     join(gitDir, 'logs', 'HEAD'),
     join(commonDir, 'packed-refs'),
-    join(commonDir, 'FETCH_HEAD'),
     join(commonDir, 'refs', 'remotes', 'origin', 'HEAD'),
     ...(refs.target ? [join(commonDir, refs.target)] : []),
     ...(worktree.branch ? [join(commonDir, 'refs', 'heads', worktree.branch)] : []),
@@ -215,8 +218,9 @@ function gitFilesStamp(worktree: WorktreeFacts, refs: StampedRefs): { stamp: str
  * default-branch commit stands in, because a merged branch stays merged. A judgement that timed out is not retried
  * for the same HEAD and target for five minutes. With `maxAgeMs`, a summary made that recently in this process is
  * reused while the git files it depends on are unchanged, so a change that is not staged can take up to `maxAgeMs`
- * to show; so is the null of a worktree whose directory is gone. Deferred merge verdicts are retried independently
- * of the cached counts without renewing their age.
+ * to show, or up to five times that in a worktree that has been clean at the same HEAD for that long; so is the null
+ * of a worktree whose directory is gone. Deferred merge verdicts are retried independently of the cached counts
+ * without renewing their age.
  */
 export async function readWorktreeGit(
   worktrees: readonly WorktreeFacts[],
@@ -230,7 +234,9 @@ export async function readWorktreeGit(
       const memo = maxAgeMs > 0 ? recent.get(worktree.path) : undefined;
       const refs = memo?.refs ?? { upstream: null, target: null };
       const files = maxAgeMs > 0 ? gitFilesStamp(worktree, refs) : null;
-      if (memo && memo.files !== null && memo.files === files?.stamp && now - memo.at < maxAgeMs) {
+      const quietMs = memo ? memo.at - memo.quietSince : 0;
+      const reusableMs = Math.min(Math.max(quietMs, maxAgeMs), CLEAN_MAX_AGE_FACTOR * maxAgeMs);
+      if (memo && memo.files !== null && memo.files === files?.stamp && now - memo.at < reusableMs) {
         return { path: worktree.path, memo };
       }
       const repository = worktree.repository;
@@ -264,7 +270,14 @@ export async function readWorktreeGit(
     }
     if (!read.status) {
       if (read.files?.missing)
-        recent.set(read.path, { at: read.at, files: read.files.stamp, refs: read.refs, git: null });
+        recent.set(read.path, {
+          at: read.at,
+          head: null,
+          quietSince: read.at,
+          files: read.files.stamp,
+          refs: read.refs,
+          git: null,
+        });
       summaries.set(read.path, null);
       continue;
     }
@@ -273,8 +286,12 @@ export async function readWorktreeGit(
     const summary = { ...counts, mergedInto: merge?.into ?? null };
     const refs = { upstream: counts.upstream, target: read.target?.ref ?? null };
     const settled = refs.upstream === read.refs.upstream && refs.target === read.refs.target;
+    const previous = recent.get(read.path);
+    const quiet = previous?.head === head && counts.changed + counts.untracked === 0;
     recent.set(read.path, {
       at: read.at,
+      head,
+      quietSince: previous && quiet ? previous.quietSince : read.at,
       files: settled ? (read.files?.stamp ?? null) : null,
       refs,
       git: summary,
