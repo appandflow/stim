@@ -1,13 +1,19 @@
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { MaintenanceAction, PressureLevel } from '@stim-cli/core/state';
-import { parseSimRuntimeList, unlistedRuntimes, type SimRuntimeRecord } from '../../commands/gc/inventory.ts';
+import {
+  parseSimRuntimeList,
+  runtimeAssetDir,
+  unlistedRuntimes,
+  type SimRuntimeRecord,
+} from '../../commands/gc/inventory.ts';
+import { deletedRuntime, recordRuntimeSurvivor, runtimeSurvived } from '../../commands/gc/runtime-files.ts';
 import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isStimOwnedSim } from '../../devices/device-ownership.ts';
 import { projectDeviceSlots } from '../../devices/device-slots.ts';
-import { formatBytes, isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
+import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import { rootPresenceAsync } from '../../commands/gc/workspaces.ts';
 import { listAllIosSimsAsync, type IosSimRecord } from '../../devices/ios.ts';
 import { teardownUnavailableOwnedIosSim } from '../../devices/teardown.ts';
@@ -26,8 +32,12 @@ import { machineCleanupRefusal } from './unowned.ts';
 const SIMCTL_TIMEOUT_MS = 60_000;
 const RUNTIME_DELETE_TIMEOUT_MS = 10 * 60_000;
 
-/** The runtime delete argv: `xcrun simctl runtime delete <identifier>`, the image's own identifier. */
-const runtimeDeleteArgs = (identifier: string): string[] => ['simctl', 'runtime', 'delete', identifier];
+const changeRuntimes = (args: string[], operation?: StimContext) =>
+  runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', 'runtime', ...args], {
+    timeoutMs: RUNTIME_DELETE_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    cwd: operation?.cwd,
+  });
 
 function pinsVersion(pin: string, version: string | null): boolean {
   const wanted = /\d+(?:\.\d+)*/.exec(pin)?.[0];
@@ -279,29 +289,24 @@ export function goneRuntimeDyldCaches(runtimes: readonly SimRuntimeRecord[], roo
   );
 }
 
-/** The runtimes simctl lists but cannot delete, and the dyld caches of gone runtimes, which only root can remove. */
-async function reportOnlyRuntimes(
+/**
+ * The runtimes `simctl list runtimes` shows that `images` lacks, or null when they cannot be listed. simctl can delete
+ * one once `simctl runtime scan-and-mount` registered it, and its asset folder tells its age until then.
+ */
+async function listUnregistered(
   images: readonly SimRuntimeRecord[],
   operation?: StimContext,
-): Promise<MaintenancePlan['skips']> {
-  let unregistered: SimRuntimeRecord[];
+): Promise<SimRuntimeRecord[] | null> {
   try {
-    unregistered = unlistedRuntimes(await simctlJson(['list', 'runtimes'], operation), images);
+    return unlistedRuntimes(await simctlJson(['list', 'runtimes'], operation), images).map((runtime) => {
+      const asset = runtimeAssetDir(runtime.build);
+      return Object.assign(runtime, { deletable: true }, asset ? { imagePaths: [asset] } : {});
+    });
   } catch (error) {
     if (isClaimUnavailable(error)) throw error;
     operation?.signal.throwIfAborted();
-    return [];
+    return null;
   }
-  return [
-    ...unregistered.map((runtime) => ({
-      target: label(runtime),
-      reason: `${runtime.sizeBytes === null ? 'size unknown' : formatBytes(runtime.sizeBytes)}; simctl runtime delete cannot name it, since it is not a registered runtime image, so Stim only reports it`,
-    })),
-    ...goneRuntimeDyldCaches([...images, ...unregistered]).map((path) => ({
-      target: path,
-      reason: `the dyld cache of a simulator runtime that is no longer installed; root owns it, so Stim only reports it: sudo rm -rf ${path}`,
-    })),
-  ];
 }
 
 function pressureLevelOf(level?: 2 | 3): PressureLevel {
@@ -359,16 +364,28 @@ export async function planRuntimes(
   if (!sdk) blocked.push("Simulator runtimes stay: the active Xcode's simulator SDK version cannot be read");
   const recency = recentSince(operation, pressureLevelOf(pressure));
   if (recency === null) skips.push({ target: 'simulator runtimes', reason: 'maintenance.olderThanDays is 0' });
-  const { take, kept } =
+  const unregistered = await listUnregistered(runtimes, operation);
+  const select = (from: SimRuntimeRecord[]): ReturnType<typeof selectUnusedRuntimes> =>
     unresolved.length || !sdk || recency === null
       ? { take: [], kept: [] }
-      : selectUnusedRuntimes(runtimes, sims, pins, {
+      : selectUnusedRuntimes(from, sims, pins, {
           sdk,
           since: recency.since,
           days: recency.days,
           pressure: pressure !== undefined,
         });
-  for (const runtime of take)
+  const registered = select(runtimes);
+  const all = select([...runtimes, ...(unregistered ?? [])]);
+  const take = [...registered.take, ...all.take.filter((runtime) => runtime.unregistered)];
+  const kept = [...registered.kept, ...all.kept.filter(({ runtime }) => runtime.unregistered)];
+  for (const runtime of take) {
+    if (runtimeSurvived(runtime)) {
+      kept.push({
+        runtime,
+        reason: 'an earlier try to delete it left its files on disk; look in Xcode Settings > Components',
+      });
+      continue;
+    }
     actions.push({
       kind: 'would-delete-runtime',
       target: runtime.identifier,
@@ -377,8 +394,14 @@ export async function planRuntimes(
       reason: `${label(runtime)}: no simulator uses it${runtime.lastUsedAt ? '' : ', and simctl records no use of it'}`,
       ...(pressure ? { level: pressure } : {}),
     });
+  }
   for (const { runtime, reason } of kept) skips.push({ target: label(runtime), reason });
-  if (!pressure) skips.push(...(await reportOnlyRuntimes(runtimes, operation)));
+  if (!pressure && unregistered)
+    for (const path of goneRuntimeDyldCaches([...runtimes, ...unregistered]))
+      skips.push({
+        target: path,
+        reason: `the dyld cache of a simulator runtime that is no longer installed; root owns it, so Stim only reports it: sudo rm -rf ${path}`,
+      });
   for (const sim of unavailableSimsToDelete(sims.filter(isStimOwnedSim), workspaceSimulators()))
     actions.push({
       kind: 'would-delete-unavailable-sim',
@@ -389,47 +412,60 @@ export async function planRuntimes(
   return { actions, skips, blocked };
 }
 
-/** Deletes one runtime after listing again and finding it still unused and still not the only one. */
+/**
+ * The runtime `action` names, by its image or, for one planned while unregistered, by its runtime identifier, when it is
+ * still unused; else why it stays.
+ */
+async function findUnusedRuntime(
+  action: MaintenanceAction,
+  operation?: StimContext,
+): Promise<SimRuntimeRecord | string> {
+  const sims = await listAllIosSimsAsync({
+    includeUnavailable: true,
+    operation,
+    signal: operation?.signal,
+  });
+  const names = (runtime: SimRuntimeRecord) =>
+    runtime.identifier === action.target || runtime.runtimeIdentifier === action.target;
+  const runtimes = await listRuntimes(operation);
+  if (!runtimes.some(names)) runtimes.push(...((await listUnregistered(runtimes, operation)) ?? []));
+  const { pins, unresolved } = runtimePins(await projectPins(operation));
+  if (unresolved.length) return `project settings cannot be read: ${unresolved.join('; ')}`;
+  const sdk = await simulatorSdk(operation);
+  if (!sdk) return "the active Xcode's simulator SDK version cannot be read";
+  const recency = recentSince(operation, pressureLevelOf(action.level));
+  if (recency === null) return 'maintenance.olderThanDays is 0';
+  const { take, kept } = selectUnusedRuntimes(runtimes, sims, pins, {
+    sdk,
+    since: recency.since,
+    days: recency.days,
+    pressure: action.level !== undefined,
+  });
+  return take.find(names) ?? kept.find((entry) => names(entry.runtime))?.reason ?? 'it is no longer installed';
+}
+
+/**
+ * Deletes one runtime after listing again and finding it still unused and still not the only one. A runtime simctl no
+ * longer has registered is registered first, and then goes through the same checks again.
+ */
 export async function deleteRuntimeAction(action: MaintenanceAction, operation?: StimContext): Promise<ActionOutcome> {
   const refusal = machineCleanupRefusal(operation?.env ?? process.env);
   if (refusal) return { status: 'kept', bytes: 0, detail: refusal };
   try {
-    const sims = await listAllIosSimsAsync({
-      includeUnavailable: true,
-      operation,
-      signal: operation?.signal,
-    });
-    const runtimes = await listRuntimes(operation);
-    const { pins, unresolved } = runtimePins(await projectPins(operation));
-    if (unresolved.length)
-      return { status: 'kept', bytes: 0, detail: `project settings cannot be read: ${unresolved.join('; ')}` };
-    const sdk = await simulatorSdk(operation);
-    if (!sdk) return { status: 'kept', bytes: 0, detail: "the active Xcode's simulator SDK version cannot be read" };
-    const recency = recentSince(operation, pressureLevelOf(action.level));
-    if (recency === null) return { status: 'kept', bytes: 0, detail: 'maintenance.olderThanDays is 0' };
-    const { take, kept } = selectUnusedRuntimes(runtimes, sims, pins, {
-      sdk,
-      since: recency.since,
-      days: recency.days,
-      pressure: action.level !== undefined,
-    });
-    const runtime = take.find((entry) => entry.identifier === action.target);
-    if (!runtime)
-      return {
-        status: 'kept',
-        bytes: 0,
-        detail: kept.find((entry) => entry.runtime.identifier === action.target)?.reason ?? 'it is no longer installed',
-      };
-    await runOperationFile(operation, getExecutor(), 'xcrun', runtimeDeleteArgs(runtime.identifier), {
-      timeoutMs: RUNTIME_DELETE_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-      cwd: operation?.cwd,
-    });
-    return {
-      status: 'done',
-      bytes: runtime.sizeBytes ?? 0,
-      detail: `deleted ${label(runtime)}`,
-    };
+    let found = await findUnusedRuntime(action, operation);
+    if (typeof found !== 'string' && found.unregistered) {
+      const unregistered = found;
+      await changeRuntimes(['scan-and-mount'], operation);
+      found = await findUnusedRuntime(action, operation);
+      if (typeof found !== 'string' && found.unregistered) {
+        recordRuntimeSurvivor(unregistered);
+        found = 'simctl runtime scan-and-mount did not register it, so simctl cannot delete it';
+      }
+    }
+    if (typeof found === 'string') return { status: 'kept', bytes: 0, detail: found };
+    await changeRuntimes(['delete', found.identifier], operation);
+    const { bytes, detail } = await deletedRuntime(found, label(found), operation?.signal);
+    return { status: 'done', bytes: bytes ?? 0, detail };
   } catch (error) {
     if (isClaimUnavailable(error)) throw error;
     operation?.signal.throwIfAborted();

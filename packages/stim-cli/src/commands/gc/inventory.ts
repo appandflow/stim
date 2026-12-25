@@ -131,8 +131,8 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
 const RUNTIME_ASSETS = '/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime';
 const ASSET_BUILD = /<key>Build<\/key>\s*<string>([^<]+)<\/string>/;
 
-/** The disk the MobileAsset holding the runtime of `build` uses, or null when no readable asset names that build. */
-export function runtimeAssetBytes(build: string | null, root: string = RUNTIME_ASSETS): number | null {
+/** The MobileAsset folder holding the runtime of `build`, or null when no readable asset names that build. */
+export function runtimeAssetDir(build: string | null, root: string = RUNTIME_ASSETS): string | null {
   if (!build) return null;
   let names: string[];
   try {
@@ -147,18 +147,24 @@ export function runtimeAssetBytes(build: string | null, root: string = RUNTIME_A
     } catch {
       continue;
     }
-    if (ASSET_BUILD.exec(plist)?.[1] !== build) continue;
-    const data = join(root, name, 'AssetData');
-    try {
-      return readdirSync(data).reduce((total, file) => {
-        const stat = statSync(join(data, file));
-        return total + (stat.isFile() ? stat.blocks * 512 : 0);
-      }, 0);
-    } catch {
-      return null;
-    }
+    if (ASSET_BUILD.exec(plist)?.[1] === build) return join(root, name);
   }
   return null;
+}
+
+/** The disk the MobileAsset holding the runtime of `build` uses, or null when no readable asset names that build. */
+export function runtimeAssetBytes(build: string | null, root: string = RUNTIME_ASSETS): number | null {
+  const asset = runtimeAssetDir(build, root);
+  if (!asset) return null;
+  const data = join(asset, 'AssetData');
+  try {
+    return readdirSync(data).reduce((total, file) => {
+      const stat = statSync(join(data, file));
+      return total + (stat.isFile() ? stat.blocks * 512 : 0);
+    }, 0);
+  } catch {
+    return null;
+  }
 }
 
 /** The iOS runtimes `simctl list runtimes` shows that are not among the registered `images`, sized from their MobileAsset. */

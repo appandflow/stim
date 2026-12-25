@@ -13,6 +13,7 @@ import { DEVICE_LIST_TIMEOUT_MS } from './devices.ts';
 import { describeError } from './eas-sessions.ts';
 import { listAvdRecords, parseSimRuntimeList, type SimRuntimeRecord } from './inventory.ts';
 import type { GcOutput } from './results.ts';
+import { deletedRuntime } from './runtime-files.ts';
 
 const SIMCTL_TIMEOUT_MS = 60_000;
 export const RUNTIME_ITEM_TIMEOUT_MS: number = 10 * 60_000;
@@ -152,8 +153,7 @@ export async function deleteRuntimeItem(
   }
   output.record('runtime', 'done', label, {
     id: runtime.identifier,
-    bytes: runtime.sizeBytes,
-    detail: `deleted ${label}`,
+    ...(await deletedRuntime(runtime, label, signal)),
   });
   return { failures: 0 };
 }

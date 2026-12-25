@@ -286,17 +286,36 @@ its level, so the recheck before `simctl runtime delete` applies the same rule.
 
 A runtime that `xcrun simctl list runtimes` shows but `xcrun simctl runtime
 list` does not is not a registered image, and `simctl runtime delete` cannot
-name it by build, runtime identifier or bundle. Stim reports it, sized from the
-MobileAsset whose `Info.plist` names its build, and never deletes it. The dyld
-shared caches under `/Library/Developer/CoreSimulator/Caches/dyld` of runtimes
-no longer installed are owned by root, so Stim reports them with the command a
-person runs.
+name it by build, runtime identifier or bundle. It goes by the same rules as a
+registered one, with the folder of the MobileAsset whose `Info.plist` names its
+build standing in for its age and size. The deletion first runs `xcrun simctl
+runtime scan-and-mount`, which registers every such runtime on the machine, then
+lists and checks everything again and deletes the image by its identifier. A
+dry run registers nothing.
+
+`simctl runtime delete` can succeed while macOS keeps the asset folder, which
+System Integrity Protection guards from Stim and from an administrator. So
+after a delete Stim waits up to 10 seconds for that folder to go. When it stays,
+the delete counts as 0 bytes freed and says so, and the runtime is recorded in
+`gc/runtime-survivors.json` by identifier and build. A runtime the scan did not
+register is recorded too. Later passes leave recorded runtimes alone, since each
+scan would bring them back. A record is not cleared: a runtime of the same build
+downloaded again is only reported, and a person can still delete it from
+Storage.
+
+Maintainer decision: "Can stim handle what u did automatically for ios images",
+2026-12-25 ([#7661](https://github.com/appandflow/stim/issues/7661)). The wait
+and the record were chosen by the pull request for #7661.
+
+The dyld shared caches under `/Library/Developer/CoreSimulator/Caches/dyld` of
+runtimes no longer installed are owned by root, so Stim reports them with the
+command a person runs.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
 disk space that should be reclaimable", 2026-12-17, on #7445. The tracking
 issue #7437 proposed the pressure rule. The quote approves the work, not the
-rule: the high level as its threshold and the report-only handling were chosen
-by the implementer of #7445.
+rule: the high level as its threshold and reporting the dyld caches only were
+chosen by the implementer of #7445.
 
 ## Fail closed
 
