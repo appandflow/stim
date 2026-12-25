@@ -14,8 +14,11 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
 - source: tracked files, and untracked files git does not ignore;
 - uncommitted or unpushed work. A finished registered worktree with
   uncommitted files is archived under `$STIM_HOME/archive` before removal; a
-  discovered one is kept instead (LLP 0004). Such work keeps the checkout, not
-  its regenerable folders: the dependencies and build outputs of a dirty or
+  discovered one only when its pull request merged, and is kept otherwise
+  (LLP 0004). Maintainer decision: "I think if a worktree has uncommitted files
+  but is linked to a merged pr we should still clean it up", 2026-12-25
+  ([#7678](https://github.com/appandflow/stim/issues/7678)). Such work keeps the
+  checkout, not its regenerable folders: the dependencies and build outputs of a dirty or
   unpushed worktree follow the dormant rules like any other (#7429);
 - anything building, driven, leased, hosted, or pinned with `maintenance.keep`,
   except that a session on another machine does not keep an idle linked
@@ -369,14 +372,21 @@ A linked worktree with a detached HEAD has no branch whose pull request or
 deleted upstream could cover its unpushed commits. Maintenance, `stim gc` and
 `stim worktree remove` look up the pull requests GitHub associates with the
 HEAD commit, in the same `gh api graphql` call per repository as the branch
-lookups, and only for a detached worktree whose unpushed commits are all that
-keep it. Its unpushed commits stop blocking only when a merged pull request of
+lookups. Its unpushed commits stop blocking only when a merged pull request of
 the same repository has HEAD as its head, or a head that contains HEAD by a
 local ancestry check. An open or closed pull request, one that only includes
 the commit, one of another repository, an unknown commit, and a failed lookup
 waive nothing. Removal still requires HEAD to be unchanged under the removal
-locks. The cache entry records a null branch, so a dry run says "not checked"
-until an acting pass has looked.
+locks. The cache entry of a detached one records a null branch, so a dry run
+says "not checked" until an acting pass has looked.
+
+A worktree on a branch whose name finds no pull request goes by the same commit
+rule: a review or rebase checkout often names its local branch otherwise
+(#7678). An answer by name, open and closed included, wins over the commit.
+
+A HEAD the local `origin/HEAD` contains never counts. After a merge that keeps
+the commits, new work started from the default branch can have the pull
+request's own head as HEAD.
 
 A detached worktree whose content reached the default branch by patch id, with
 no such pull request, stays kept: removal would leave its commits unreachable,
@@ -388,7 +398,7 @@ Maintainer decision: "use your recs for rest and git it merged", 2026-11-28
 
 ## Links
 
-- Issues: #5492, #5512, #5520, #5581, #6638, #6645, #7437, #7460. Pull requests: #5514, #5519, #5526, #5615.
+- Issues: #5492, #5512, #5520, #5581, #6638, #6645, #7437, #7460, #7678. Pull requests: #5514, #5519, #5526, #5615.
 - Code: `packages/stim-cli/src/stimd/passes/runtimes.ts` (`planRuntimes`),
   `packages/stim-cli/src/stimd/passes/unowned.ts` (`machineCleanupRefusal`),
   `packages/stim-cli/src/commands/worktree.ts` (`provenPodChurn`),

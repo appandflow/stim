@@ -222,12 +222,11 @@ says: being found by it never brings a checkout under the rules above. `stim doc
 above reaches, with the command that adds their folder to
 `maintenance.managedFolders`.
 
-A discovered worktree is removed by the rules of a registered one, finished and
-clean, and only when nothing runs from it and no agent session is in it.
+A discovered worktree is removed by the rules of a registered one, and only when nothing runs from it and no agent session is in it.
 That includes one another tool keeps inside the repository, such as
 `.claude/worktrees`. Its git-ignored files go with it, as for any finished
-worktree. Nothing is archived, and no `git fetch`
-runs.
+worktree. One with uncommitted changes goes, after they are archived, only when
+its pull request merged. No `git fetch` runs.
 
 To exclude a checkout, run
 `stim settings set maintenance.keep true --scope committed` in it, or drop its

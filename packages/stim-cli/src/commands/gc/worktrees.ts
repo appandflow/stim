@@ -111,7 +111,10 @@ export interface WorktreeFacts {
   unregistered?: boolean;
   /** Discovery names it only as a linked worktree inside a registered or recorded checkout, which it never removes. */
   reduceOnly?: boolean;
-  /** Discovery found it: no stim command ran in it, so dirty work is kept, never archived, and processes are checked. */
+  /**
+   * Discovery found it: no stim command ran in it, so uncommitted work is archived only when its pull request merged,
+   * and processes are checked.
+   */
   discovered?: boolean;
   nested?: string[];
   porcelain: string[] | null;
@@ -355,7 +358,9 @@ function removalBlocker(
     );
     if (!facts.archiveDirty) return kept;
     const clean = removalBlocker({ ...facts, porcelain: [] }, olderThan, now, noOwnCommitsIdleMs);
-    return clean === null && finished(facts) ? null : kept;
+    // @ref LLP 0004#removing-a-discovered-worktree -- dirty discovered work goes only with a merged pull request
+    const done = facts.discovered ? endedPullRequest(facts.pullRequest)?.state === 'merged' : finished(facts);
+    return clean === null && done ? null : kept;
   }
   if (facts.unpushed === null) return skip('unpushed-unchecked', 'unpushed commits could not be checked');
   const merged = facts.merge?.merged ? facts.merge : null;
@@ -1016,7 +1021,8 @@ export async function collectWorktreeSweep({
     const hiddenEdit =
       linked && !discoveredOnly ? await fact('hidden-edit', () => hiddenEditHold(path, operation?.signal)) : null;
     const dirty = linked ? dirtyLines(porcelain, podChurn).length : 0;
-    const archiveDirty = dirty > 0 && managed && !('refusal' in worktreeArchiveLimits(path, operation?.env));
+    const archiveDirty =
+      dirty > 0 && (managed || discoveredOnly) && !('refusal' in worktreeArchiveLimits(path, operation?.env));
     let activity = linked ? await worktreeActivityOfAsync(path, keys, operation) : null;
     if (activity && archiveDirty) {
       const edited = await fact('uncommitted-activity', () => uncommittedActivityOf(path, operation));
@@ -1098,11 +1104,11 @@ export async function collectWorktreeSweep({
     );
     registered.forEach(({ facts }, i) => facts.inUse.push(...(agents[i] ?? [])));
   }
-  const own = inspected.filter(({ candidate, facts }) => !candidate.discovered && !facts.unregistered);
-  const handedOver = inspected.filter(({ candidate }) => candidate.discovered);
-  if (refresh) await lookUpPullRequests(own, operation);
-  else readCachedPullRequests(own, now, freshMs);
-  readCachedPullRequests(handedOver, now, reportFreshMs(operation));
+  const queried = inspected.filter(
+    ({ candidate, facts }) => !facts.unregistered && (!candidate.discovered || facts.source === 'linked'),
+  );
+  if (refresh) await lookUpPullRequests(queried, operation);
+  else readCachedPullRequests(queried, now, freshMs);
   const worktrees: WorktreeCandidate[] = [];
   const pending: PendingMerge[] = [];
   for (const { candidate, facts, repo, branch } of inspected) {
@@ -1115,7 +1121,7 @@ export async function collectWorktreeSweep({
     });
     if (
       verdict &&
-      (MERGE_DECIDES.has(verdict.code) || (verdict.code === 'dirty' && facts.archiveDirty)) &&
+      (MERGE_DECIDES.has(verdict.code) || (verdict.code === 'dirty' && facts.archiveDirty && !facts.discovered)) &&
       repo !== null
     )
       pending.push({ candidate, facts, repo, branch });
@@ -1188,15 +1194,10 @@ export async function collectWorktreeSweep({
   };
 }
 
-// @ref LLP 0002#a-detached-head-is-finished-only-by-a-merged-pull-request -- looked up only when unpushed commits alone keep it
-function keptOnlyAsUnpushed(facts: WorktreeFacts): boolean {
-  return worktreeSkipReason(facts, null)?.code === 'unpushed';
-}
-
 async function lookUpPullRequests(inspected: readonly Inspected[], operation?: StimContext): Promise<void> {
   const repos = new Map<string, { facts: WorktreeFacts; request: PullRequestRequest }[]>();
   for (const { candidate, facts, repo, branch } of inspected) {
-    if (repo === null || candidate.head === null || (branch === null && !keptOnlyAsUnpushed(facts))) continue;
+    if (repo === null || candidate.head === null) continue;
     const request = { path: candidate.path, cwd: candidate.path, branch, head: candidate.head };
     repos.set(repo, [...(repos.get(repo) ?? []), { facts, request }]);
   }
@@ -1222,7 +1223,7 @@ async function lookUpPullRequests(inspected: readonly Inspected[], operation?: S
 function readCachedPullRequests(inspected: readonly Inspected[], now: number, freshMs: number): void {
   const missing = ghMissing();
   for (const { candidate, facts, repo, branch } of inspected) {
-    if (repo === null || candidate.head === null || (branch === null && !keptOnlyAsUnpushed(facts))) continue;
+    if (repo === null || candidate.head === null) continue;
     facts.pullRequest = cachedPullRequest(
       { path: candidate.path, branch, head: candidate.head },
       { maxAgeMs: freshMs, now: () => now },

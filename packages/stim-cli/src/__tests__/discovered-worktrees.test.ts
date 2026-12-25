@@ -12,7 +12,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readDiscoveryCensusFile, readDiscoveryScanFile, readRescuedCopies } from '@stim-cli/core/state';
+import {
+  readDiscoveryCensusFile,
+  readDiscoveryScanFile,
+  readRescuedCopies,
+  worktreeArchiveRoot,
+} from '@stim-cli/core/state';
+import { getExecutor, setExecutor } from '../exec.ts';
 import { saveConfig, upsertProject } from '../workspace/config.ts';
 import { collectWorktreeSweep, removeWorktrees } from '../commands/gc/worktrees.ts';
 import { discoveredRemovalHold } from '../workspace/discovered-removal.ts';
@@ -156,10 +162,83 @@ describe('a discovered worktree on the removal path', () => {
     expect((await sweep()).pbx).toMatchObject({ skipCode: 'dirty' });
   });
 
-  it('keeps a dirty worktree instead of archiving it', async () => {
-    const wt = worktree('dirty');
-    writeFileSync(join(wt, 'notes.txt'), 'untracked');
-    expect((await sweep()).dirty).toMatchObject({ skipCode: 'dirty' });
+  it('archives and removes a dirty worktree only when its HEAD is in a merged pull request', async () => {
+    vi.stubEnv('STIM_ARCHIVE_ENABLED', 'true');
+    vi.spyOn(reads, 'discoveredReads').mockReturnValue({
+      processes: async () => ({ commands: [], cwds: [] }),
+      sessions: async () => [],
+    });
+    const head = (path: string) => git(path, 'rev-parse', 'HEAD').trim();
+    const dirty = (name: string, { detached = false, commits = 1 } = {}) => {
+      const path = worktree(name, detached);
+      for (let i = 0; i < commits; i++) git(path, 'commit', '-q', '--allow-empty', '-m', `${name} ${i}`);
+      writeFileSync(join(path, 'notes.txt'), `${name} notes`);
+      return path;
+    };
+    const pull = (number: number, state: string, headRefOid: string) => ({
+      number,
+      state,
+      headRefOid,
+      url: `https://github.com/o/r/pull/${number}`,
+      mergedAt: '2026-09-01T00:00:00Z',
+      closedAt: '2026-09-01T00:00:00Z',
+      baseRepository: { nameWithOwner: 'o/r' },
+    });
+    const renamed = dirty('renamed');
+    const detached = dirty('detached', { detached: true });
+    const later = dirty('later', { commits: 2 });
+    const closed = dirty('closed');
+    git(closed, 'push', '-q', 'origin', 'closed');
+    const fresh = dirty('fresh', { detached: true, commits: 0 });
+    const byCommit = new Map([
+      [head(renamed), pull(1, 'MERGED', head(renamed))],
+      [head(detached), pull(2, 'MERGED', head(detached))],
+      [head(later), pull(3, 'MERGED', git(later, 'rev-parse', 'HEAD~1').trim())],
+      [head(fresh), pull(5, 'MERGED', head(fresh))],
+    ]);
+    const byName = new Map([['closed', pull(4, 'CLOSED', head(closed))]]);
+
+    let calls = 0;
+    const real = getExecutor();
+    setExecutor({
+      ...real,
+      findExecutable: (name) => (name === 'gh' ? '/usr/bin/gh' : real.findExecutable(name)),
+      runFileAsync: async (file, args = [], opts) => {
+        if (file !== 'gh') return real.runFileAsync(file, args, opts);
+        calls++;
+        const answers = args.flatMap((arg: string) => {
+          const [, alias, value] = /^([bc]\d+)=(.*)$/.exec(arg) ?? [];
+          if (!alias || !value) return [];
+          const found = alias.startsWith('b') ? byName.get(value) : byCommit.get(value);
+          const list = { nodes: found ? [found] : [] };
+          return [[alias, alias.startsWith('b') ? list : { associatedPullRequests: list }]];
+        });
+        return JSON.stringify({ data: { repository: { nameWithOwner: 'o/r', ...Object.fromEntries(answers) } } });
+      },
+    });
+    vi.setSystemTime(Date.now() + 60_000);
+    try {
+      const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), graceMs: 0 });
+      expect(await removeWorktrees(planned)).toBe(0);
+    } finally {
+      setExecutor(real);
+    }
+
+    expect(calls).toBe(1);
+    expect([renamed, detached, later, closed, fresh].map((path) => existsSync(path))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
+    const saved = join(worktreeArchiveRoot(), 'main');
+    const archives = readdirSync(saved).filter((name) => !name.endsWith('.claims'));
+    expect(archives.map((name) => name.split('-')[0]).toSorted()).toEqual(['detached', 'renamed']);
+    const notes = archives.map((name) =>
+      execFileSync('tar', ['-xOf', join(saved, name, 'untracked.tar'), 'notes.txt'], { encoding: 'utf8' }),
+    );
+    expect(notes.toSorted()).toEqual(['detached notes', 'renamed notes']);
   });
 
   it('keeps a worktree a process runs from or an agent session works in', async () => {
