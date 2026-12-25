@@ -729,10 +729,14 @@ so none ever runs beside another.
   action (each entry, for a cache trim), or one source checkout's trees. Walks that run side by side hand the turn over once and each waits
   until the lane has it back. Between units a waiting disk pass goes
   first, a hard-floor pass ahead of any other, and the lane then continues
-  from where it was. Each deletion still checks its candidate again under its
+  from where it was. A pass the tick asks for at high waits until the lane has
+  had the turn for 60 seconds. Every other pass above normal goes at the next
+  unit boundary: critical, hard floor, headroom, an item or an acting `stim gc`. Each deletion still checks its candidate again under its
   workspace's claims right before it acts, so a pass in between cannot leave
   it acting on a stale reading.
-- A disk pass therefore waits at most one unit. The longest units are one
+- A disk pass therefore waits at most one unit, and the tick's high pass at most
+  60 seconds and one unit. The tick waits with it, so a disk that turns critical
+  in that time is seen when the pass starts. The longest units are one
   size walk of the maintenance pass, bounded at 120 s, one deletion of a
   dormant `target/` or dependency tree, and the maintenance plan.
 - The disk pass measures again before each rung, so a level that fell while
@@ -796,8 +800,9 @@ so none ever runs beside another.
   workspace claim. All devices and logs of one workspace remain under that stage's
   claim. The ordinary activity pass and finer in-claim loops stay separate.
   Read-only passes neither yield nor refresh their captured project selection.
-- The maintenance pass gives up the turn once it deletes nothing more, before
-  its discovery scan and census.
+- The maintenance pass runs before the dormant step, which then takes a turn of
+  its own. The maintenance pass gives up its turn once it deletes nothing more,
+  before its discovery scan and census.
 - When the passes thread ends, a disk pass it had not answered fails as
   unverified cleanup, as a job of that thread does: a child it started may
   still run. A disk pass whose cleanup refusal names one child crosses with
@@ -806,6 +811,14 @@ so none ever runs beside another.
 - The ladder's clocks live as long as stimd, like the dormant step's: rung 9's
   hourly limit, each level's 10-minute Cargo trim limit and the free space
   recorded before a Cargo trim at high (`'cargo high free mb'`). A new passes thread does not run them again early.
+
+Reason for the 60 seconds and the order: on 2026-12-24 high passes followed each
+other all day, some for 10 minutes. The lane ran one unit between two of them and
+the dormant step came first, so the maintenance checks did not run for hours.
+
+Chosen by the coordinator and the implementer of #7636, not yet approved by the
+maintainer: the 60 seconds, that only the tick's high pass waits for them, and
+maintenance before the dormant step.
 
 The fingerprint precompute deletes nothing and runs beside a disk pass. The
 idle stage's output deletion and the dormant stage's device and archive work

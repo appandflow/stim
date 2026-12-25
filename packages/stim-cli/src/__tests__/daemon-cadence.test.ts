@@ -59,6 +59,7 @@ import * as diskPasses from '../daemon/passes.ts';
 import * as stages from '../daemon/stages.ts';
 import * as markRefresh from '../daemon/mark-refresh.ts';
 import { pendingDormant } from '../daemon/stages.ts';
+import { keepReserve, releaseReserve } from '../disk-reserve.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import * as idleStop from '../stimd/passes/idle-stop.ts';
 import * as maintenanceRun from '../stimd/passes/run.ts';
@@ -441,14 +442,14 @@ describe('the disk owner', () => {
     return { entered, finish };
   }
 
-  async function laneStarted() {
+  async function laneStarted(operation = testContext()) {
     saveConfig({ version: 2, projects: {}, repos: {} });
     const lane = createMaintenanceLane(() => {}, { run: async () => {} });
     lane.start(
       {
         config: loadConfig(),
         measured: await measure.measureTick(null, Date.now()),
-        operation: testContext(),
+        operation,
         workspaces: [],
         pressure: critical('lane'),
       },
@@ -477,6 +478,50 @@ describe('the disk owner', () => {
     await lane.settled();
 
     expect(order).toEqual(['unit 1', 'asked', 'pass waiting', 'unit 2', 'deletions']);
+  });
+
+  test('maintenance completes while high passes follow each other for hours, and the dependency step comes after it', async () => {
+    const order: string[] = [];
+    const units = (name: string, count: number) => async (between?: () => Promise<void>) => {
+      for (let unit = 0; unit < count; unit++) {
+        await between?.();
+        await new Promise((done) => setTimeout(done, 3_000));
+      }
+      order.push(name);
+    };
+    vi.spyOn(maintenanceRun, 'runMaintenance').mockImplementation(async (_trigger, options) => {
+      await units('maintenance', 100)(options?.between);
+      options?.deleted?.();
+    });
+    vi.spyOn(dependencies, 'runDormantDependencies').mockImplementation(async ({ between }) => {
+      await units('dependencies', 20)(between);
+      return [];
+    });
+    const passes = vi.spyOn(ladder, 'runLadder').mockImplementation(async (_input, pressure) => {
+      await new Promise((done) => setTimeout(done, 10 * MINUTE_MS));
+      return { actions: [], pressure };
+    });
+    const lane = await laneStarted();
+    const passing = (async () => {
+      while (lane.running())
+        await runDiskPass(
+          {
+            act: true,
+            pressure: { ...critical('high'), level: 'high', disk: 'high' },
+            devices: [],
+            sims: [],
+            requested: false,
+          },
+          () => {},
+          testContext(),
+        );
+    })();
+    await vi.advanceTimersByTimeAsync(3 * 60 * MINUTE_MS);
+
+    expect(order).toEqual(['maintenance', 'dependencies']);
+    expect(passes.mock.calls.length).toBeLessThan(10);
+    await vi.runAllTimersAsync();
+    await passing;
   });
 
   test('a hard-floor pass goes ahead of a waiting pass, and the tick that asked for it answers only after it', async () => {
@@ -562,6 +607,34 @@ describe('the disk owner', () => {
     await asked;
 
     expect(order).toEqual(['pass', 'discovery scan']);
+  });
+
+  test('a lane aborted while it waits for its first turn starts neither maintenance nor the dependency step', async () => {
+    const steps = [
+      vi.spyOn(maintenanceRun, 'runMaintenance'),
+      vi.spyOn(dependencies, 'runDormantDependencies').mockResolvedValue([]),
+    ];
+    const controller = new AbortController();
+    const turn = await acquireDisk(LADDER);
+    const lane = await laneStarted(testContext({ signal: controller.signal }));
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    turn.release();
+    await lane.settled();
+
+    for (const step of steps) expect(step).not.toHaveBeenCalled();
+  });
+
+  test('the lane puts back the disk reserve its dependency step released', async () => {
+    keepReserve();
+    vi.spyOn(dependencies, 'runDormantDependencies').mockImplementation(async () => {
+      expect(releaseReserve()).toBe(true);
+      return [];
+    });
+    const lane = await laneStarted();
+    await lane.settled();
+
+    expect(releaseReserve()).toBe(true);
   });
 
   test('a disk pass aborted while it waits for the turn stops before its first rung', async () => {

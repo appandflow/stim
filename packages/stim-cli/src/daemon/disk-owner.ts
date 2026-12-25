@@ -13,6 +13,9 @@ export const LANE = 5;
 const NORMAL_GC = 5;
 const MARK = 6;
 
+/** How long the maintenance lane keeps its turn while only a high pass of the tick waits. */
+const LANE_TURN_MS = 60_000;
+
 /** The slots of the stim-daemon's ladder clocks (`LadderInput.clocks`), which live as long as stimd. */
 export const LADDER_CLOCK_SLOTS = {
   unowned: 0,
@@ -32,6 +35,7 @@ interface Ticket extends DiskTurn {
   rank: number;
   trigger: string;
   startedAt: string;
+  heldSince: number;
   grant: () => void;
   granted: Promise<void>;
   pass?: Pass;
@@ -70,7 +74,10 @@ function interruptMarks(): void {
 function advance(ticket: Ticket): void {
   if (holder !== ticket) return;
   holder = waiting.shift() ?? null;
-  if (holder) holder.startedAt = new Date().toISOString();
+  if (holder) {
+    holder.startedAt = new Date().toISOString();
+    holder.heldSince = performance.now();
+  }
   report();
   holder?.grant();
 }
@@ -87,6 +94,7 @@ function queueForDisk(rank: number, trigger: string, interrupt?: () => void): Ti
     rank,
     trigger,
     startedAt: new Date().toISOString(),
+    heldSince: performance.now(),
     granted,
     ...(interrupt ? { interrupt } : {}),
     grant: () => grant(),
@@ -102,7 +110,12 @@ function queueForDisk(rank: number, trigger: string, interrupt?: () => void): Ti
     boundary() {
       if (resumed) return resumed;
       if (closed || holder !== ticket) throw new Error('a boundary ran without its disk turn');
-      if (!waiting.some((entry) => entry.rank < ticket.rank)) return Promise.resolve();
+      // @ref LLP 0001#one-task-runs-every-gc-deletion -- the lane keeps a minute against a high pass of the tick
+      const keeps =
+        ticket.rank === LANE && ticket.trigger === 'maintenance' && performance.now() - ticket.heldSince < LANE_TURN_MS;
+      const takes = (entry: Ticket) =>
+        entry.rank < ticket.rank && !(keeps && entry.rank === LADDER && entry.trigger === 'pressure');
+      if (!waiting.some(takes)) return Promise.resolve();
       resumed = new Promise<void>((done, reject) => {
         ticket.grant = done;
         refuseResume = reject;
