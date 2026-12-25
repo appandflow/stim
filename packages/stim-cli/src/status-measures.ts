@@ -24,6 +24,7 @@ import {
   workspaceEndedAgentsFile,
   workspaceEndedAgentsLock,
   workspaceMetadataFile,
+  withStateReadCache,
   ifStorage,
   storedOutputsRoot,
   type AgentSession,
@@ -48,7 +49,7 @@ import { gitAsync } from './workspace/git.ts';
 import { workspaceFolders } from './workspace/stored-outputs.ts';
 import { gitCommonDirOnDisk, linkedWorktreesOnDisk } from './workspace/worktree.ts';
 import { writeCacheFile } from './cache-file.ts';
-import { isDependencyTree, refreshMeasure, trustedMeasure } from './disk-usage.ts';
+import { isDependencyTree, needsCloneGroup, refreshDue, refreshMeasure, trustedMeasure } from './disk-usage.ts';
 import { treeSignature } from './private-size.ts';
 import { PULL_REQUEST_MAX_AGE_MS, refreshPullRequests, type PullRequestRequest } from './pull-request-state.ts';
 
@@ -409,7 +410,8 @@ export interface StatusMeasurer {
  * do not repeat it), at low priority, the folder whose last walk or failed walk is oldest first, a checkout without the
  * linked worktrees nested in it, workspace folders and its dependency trees; each folder other than a dependency tree again 5 minutes
  * after its last walk ended while its environment is live and an hour after otherwise, or 20 times as long as that walk
- * took when that is longer (a failed walk is retried after the same 5 minutes or hour), no walk by any status measurer on the machine sooner after the previous one ended than 4 times as long as it
+ * took when that is longer (a failed walk is retried after the same 5 minutes or hour), a dependency tree between six
+ * hours and a day old checked for new clones as often, no walk by any status measurer on the machine sooner after the previous one ended than 4 times as long as it
  * took, and one `gh api graphql` per repository for worktrees whose lookup is over 5 minutes old or whose branch or
  * HEAD moved. It runs git only in the repository, never in a worktree, and only for worktrees whose git state status
  * read. It rechecks a folder's cache right before measuring, so two watchers rarely measure the same folder. A session
@@ -431,6 +433,7 @@ export function createStatusMeasurer({
   let checkedAt = -Infinity;
   let discovering = false;
   let discoveredAt = -Infinity;
+  const clonesCheckedAt = new Map<string, number>();
 
   async function measure(folders: MeasuredFolder[]): Promise<void> {
     for (const { path, maxAgeMs, targets, knownToExist } of folders) {
@@ -462,6 +465,7 @@ export function createStatusMeasurer({
         return;
       }
       if (outcome === 'measured') updated();
+      if (outcome === 'fresh' && isDependencyTree(path)) clonesCheckedAt.set(path, now());
       if (startedAt === null) continue;
       if (now() > startedAt) {
         wakeAfterRest();
@@ -486,12 +490,14 @@ export function createStatusMeasurer({
     waking.unref();
   }
 
-  function measureDue(): void {
-    if (measuring || stopped) return;
-    if (now() < restUntil()) {
-      wakeAfterRest();
-      return;
-    }
+  function isDue({ path, maxAgeMs, knownToExist }: MeasuredFolder): boolean {
+    if (!refreshDue(path, { maxAgeMs: spacedMaxAgeMs(path, maxAgeMs), now, failures: true })) return false;
+    if (isDependencyTree(path))
+      return now() - (clonesCheckedAt.get(path) ?? -Infinity) >= maxAgeMs || !needsCloneGroup(path, now());
+    return knownToExist === true || existsSync(path);
+  }
+
+  function dueFolders(): MeasuredFolder[] {
     const folders = new Map<string, MeasuredFolder>();
     const appsByCheckout = checkoutApps(latest);
     const stored = ifStorage(storedOutputsRoot);
@@ -518,15 +524,26 @@ export function createStatusMeasurer({
         });
       }
     }
-    const order = [...folders.values()].map((folder) => {
+    const order = [...folders.values()].filter(isDue).map((folder) => {
       const entry = trustedMeasure(folder.path);
       return {
         folder,
         at: lastFailure(folder.path)?.at ?? (entry ? Date.parse(entry.measuredAt) : -Infinity),
       };
     });
+    return order.toSorted((a, b) => (a.at === b.at ? 0 : a.at - b.at)).map(({ folder }) => folder);
+  }
+
+  function measureDue(): void {
+    if (measuring || stopped) return;
+    if (now() < restUntil()) {
+      wakeAfterRest();
+      return;
+    }
+    const due = withStateReadCache(dueFolders);
+    if (!due.length) return;
     measuring = true;
-    void measure(order.toSorted((a, b) => (a.at === b.at ? 0 : a.at - b.at)).map(({ folder }) => folder))
+    void measure(due)
       .catch(() => {})
       .finally(() => {
         measuring = false;

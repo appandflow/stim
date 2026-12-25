@@ -35,6 +35,7 @@ import { deviceLeasePath, deviceLocksDir } from '../engine/device-lease.ts';
 import { findProjectRoot } from '../workspace/project.ts';
 import { recordEasSessionClaim } from '../engine/eas-session-ledger.ts';
 import { startBuildProgress } from '../engine/build-progress.ts';
+import { recordRunStats } from '../engine/stats.ts';
 import { releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { quotedPath } from '@stim-cli/core';
 import { listAllIosSimsAsync, type IosSimRecord } from '../devices/ios.ts';
@@ -1295,6 +1296,57 @@ test('status reports for a linked worktree the newer doctor run of it and its ma
       android: { at: '2026-10-05T12:00:00.000Z' },
     });
   } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a build and a dev server in a linked worktree are reported without running git', async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-proj-')));
+  const main = join(base, 'app');
+  const root = join(base, 'linked');
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+  const claim = tryAcquireClaim({
+    root: join(tmpHome, 'run.lock'),
+    mode: 'exclusive',
+    label: 'native-run lock',
+  }).acquired;
+  assert(claim);
+  vi.spyOn(process, 'cwd').mockReturnValue(base);
+  const commands: string[] = [];
+  setExecutor({
+    ...getExecutor(),
+    runFileQuiet: (file) => {
+      commands.push(file);
+      return null;
+    },
+  });
+  try {
+    mkdirSync(main);
+    writeFileSync(join(main, 'package.json'), '{}');
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'init');
+    git('worktree', 'add', '-q', '-b', 'linked', root);
+    saveConfig(makeConfig({ version: 2, projects: { [root]: { label: 'agent-1', metroPort: 8083, platforms: {} } } }));
+    recordRunStats(
+      {
+        platform: 'ios',
+        projectKey: main,
+        failed: false,
+        cacheHit: false,
+        waitedForBuild: false,
+        durationMs: 60_000,
+        phases: { compile: 50_000 },
+      },
+      Date.now(),
+    );
+    startBuildProgress({ root, platform: 'ios', slot: 'default', claim }).step('compile');
+    const { build } = (await runStatusJson(process.platform)).environments[0];
+    expect(build.expectedPhaseMs).toBe(50_000);
+    expect(commands).not.toContain('git');
+  } finally {
+    releaseClaim(claim);
     rmSync(base, { recursive: true, force: true });
   }
 });

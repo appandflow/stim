@@ -208,7 +208,8 @@ export function freshMeasure(
   return cloneGroup !== undefined && recorded === cloneGroup ? measure : null;
 }
 
-function needsCloneGroup(path: string, now: number): boolean {
+/** Whether only its clone group decides if the measurement of the dependency tree at `path` is still fresh. */
+export function needsCloneGroup(path: string, now: number): boolean {
   const cached = trustedMeasure(path);
   const age = cached ? now - Date.parse(cached.measuredAt) : -1;
   return age >= DEPENDENCY_MAX_AGE_MS && age < DEPENDENCY_BACKSTOP_MS && readDiskUsageCloneGroup(path) !== null;
@@ -310,6 +311,20 @@ export interface RefreshOptions {
   cloneGroup?: string;
 }
 
+function failedRecently(
+  path: string,
+  { maxAgeMs = DEPENDENCY_MAX_AGE_MS, now = Date.now, failures, signature }: Partial<RefreshOptions>,
+): boolean {
+  const failedAt = failures ? readDiskUsageFailure(path) : null;
+  if (failedAt === null || now() - Date.parse(failedAt) >= maxAgeMs) return false;
+  return !isDependencyTree(path) || readDiskUsageFailureSignature(path) === (signature ?? treeSignature(path));
+}
+
+/** Whether `refreshMeasure` with these options would do more than return the cached measurement. */
+export function refreshDue(path: string, options: Pick<RefreshOptions, 'maxAgeMs' | 'now' | 'failures'>): boolean {
+  return freshMeasure(path, options) === null && !failedRecently(path, options);
+}
+
 export type RefreshOutcome = 'fresh' | 'measured' | 'failed' | 'busy';
 
 /**
@@ -326,13 +341,7 @@ export async function refreshMeasure(
   const { operation } = options;
   operation?.signal.throwIfAborted();
   const now = options.now ?? Date.now;
-  const maxAgeMs = options.maxAgeMs ?? DEPENDENCY_MAX_AGE_MS;
   const dependency = isDependencyTree(path);
-  const failedRecently = () => {
-    const failedAt = options.failures ? readDiskUsageFailure(path) : null;
-    if (failedAt === null || now() - Date.parse(failedAt) >= maxAgeMs) return false;
-    return !dependency || readDiskUsageFailureSignature(path) === (options.signature ?? treeSignature(path));
-  };
   let cloneGroup = options.cloneGroup;
   let groupRead = false;
   const resolveGroup = async () => {
@@ -343,7 +352,7 @@ export async function refreshMeasure(
   const skip = async () => {
     if (dependency && cloneGroup === undefined && options.signature === undefined && needsCloneGroup(path, now()))
       await resolveGroup();
-    return freshMeasure(path, { ...options, cloneGroup }) !== null || failedRecently();
+    return freshMeasure(path, { ...options, cloneGroup }) !== null || failedRecently(path, options);
   };
   const fresh = () => {
     const measure = freshMeasure(path, { ...options, cloneGroup });

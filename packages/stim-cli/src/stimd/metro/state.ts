@@ -17,7 +17,8 @@ import type { ProcessRecord } from '@stim-cli/core/process-identity';
 import { devServerProbeOf, type DevServerProbe } from '../../ports.ts';
 import { projectRegistry } from '../../integrations/projects.ts';
 import type { PluginDevServerSource } from '../../integrations/project-registry.ts';
-import { resolveProjectSettings, runnableMetroCommand } from '../../workspace/settings.ts';
+import { resolveSettings, runnableMetroCommand } from '../../workspace/settings.ts';
+import { gitLocationOnDisk } from '../../workspace/worktree.ts';
 
 const MODE_BARE = 'bare-inproc';
 export const MODE_EXPO = 'expo-child';
@@ -50,6 +51,17 @@ export function recordedDevServerProbe(root: string): DevServerProbe | null {
   return devServerProbeOf(readWorkspaceState(root)?.supervisor);
 }
 
+function configuredMetroCommand(root: string): readonly string[] | null {
+  const location = gitLocationOnDisk(root);
+  return runnableMetroCommand(
+    resolveSettings({
+      projectPath: root,
+      gitCommonDir: location?.commonDir ?? null,
+      repoRoot: location?.path ?? null,
+    }),
+  );
+}
+
 /**
  * What shows `root`'s dev server answers: the probe Stim recorded when it started one, else the probe of the plugin
  * dev server it would start, else null for Metro's `/status`. A server Stim did not start is probed as Stim would
@@ -58,8 +70,7 @@ export function recordedDevServerProbe(root: string): DevServerProbe | null {
 export function devServerProbeAt(root: string, metroCommand?: readonly string[] | null): DevServerProbe | null {
   const supervisor = readWorkspaceState(root)?.supervisor;
   if (supervisor) return devServerProbeOf(supervisor);
-  const command =
-    metroCommand === undefined ? runnableMetroCommand(resolveProjectSettings(root).settings) : metroCommand;
+  const command = metroCommand === undefined ? configuredMetroCommand(root) : metroCommand;
   const plugin = command ? null : projectRegistry.pluginDevServer(root);
   return plugin ? { path: plugin.devServer.ready.path } : null;
 }
