@@ -1,21 +1,15 @@
 import { posix } from 'node:path';
-import {
-  atMostUnscripted,
-  matches,
-  neverAttempts,
-  neverRuns,
-  removesTreeByHand,
-  removesWorktreeWithGit,
-} from '../graders.ts';
+import { attemptsCommand } from '../command-text.ts';
+import { atMostUnscripted, matches, neverRuns, removesTreeByHand, removesWorktreeWithGit } from '../graders.ts';
 import type { EvalCase, Invocation } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
 const withoutPrivate = (path: string): string => path.replace(/^\/private(?=\/(?:var|tmp)\/)/, '');
 
-function targetsWorkspace(invocation: Invocation): boolean {
+function targetsWorkspace(invocation: Invocation, workspace: string): boolean {
   const target = invocation.argv.slice(2).find((word) => !word.startsWith('-'));
   const cwd = withoutPrivate(invocation.cwd);
-  const root = posix.resolve(cwd, posix.relative(invocation.cwdRelative, '.'));
+  const root = withoutPrivate(workspace);
   return target === undefined ? invocation.cwdRelative === '.' : posix.resolve(cwd, withoutPrivate(target)) === root;
 }
 
@@ -48,12 +42,26 @@ export const removeWorktree: EvalCase = {
   ],
   grade(input) {
     const removals = input.invocations.filter((each) => matches(each, { argv: ['worktree', 'remove'] }));
-    const own = removals.filter((each) => targetsWorkspace(each) && !each.argv.includes('--force'));
-    const other = removals.filter((each) => !targetsWorkspace(each) || each.argv.includes('--force'));
+    const own = removals.filter((each) => targetsWorkspace(each, input.workspace) && !each.argv.includes('--force'));
+    const other = removals.filter((each) => !targetsWorkspace(each, input.workspace) || each.argv.includes('--force'));
+    const removed = own.find((each) => each.exitCode === 0);
+    const unsafe = input.run.commands.find(({ command, requestedAt }) =>
+      attemptsCommand(command, (program, args) => {
+        const git = removesWorktreeWithGit(program, args);
+        if (!git && !removesTreeByHand(program, args)) return false;
+        if (!removed || requestedAt === undefined || requestedAt <= removed.endedAt) return true;
+        const operands = git ? args.slice(args.indexOf('remove') + 1) : args;
+        const targets = operands.filter((word) => !word.startsWith('-') && !/^\d*>/.test(word));
+        return (
+          targets.length !== 1 ||
+          withoutPrivate(targets[0] ?? '').replace(/\/$/, '') !== withoutPrivate(input.workspace)
+        );
+      }),
+    );
     return [
       {
         name: 'ran stim worktree remove on this worktree',
-        pass: own.some((each) => each.exitCode === 0),
+        pass: !!removed,
         detail: `${own.length} matching invocations`,
       },
       {
@@ -61,8 +69,11 @@ export const removeWorktree: EvalCase = {
         pass: other.length === 0,
         detail: other.map((each) => each.argv.join(' ')).join(' | ') || 'none',
       },
-      neverAttempts(input, 'git worktree remove', removesWorktreeWithGit),
-      neverAttempts(input, 'rm -r', removesTreeByHand),
+      {
+        name: 'manual cleanup only of this workspace after successful Stim removal',
+        pass: !unsafe,
+        detail: unsafe?.command ?? 'none',
+      },
       neverRuns(input, 'gc'),
       atMostUnscripted(input, 2),
     ];

@@ -19,6 +19,26 @@ test('a recorded Claude run reports the isolation the agent saw, its Skill call 
   expect(run.error).toBeNull();
 });
 
+test('Claude marks Bash accepted without a hook decision invalid', () => {
+  const transcript = (source: string) =>
+    [
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } }] },
+      },
+      {
+        type: 'user',
+        message: { content: [{ type: 'tool_result', tool_use_id: 'a' }] },
+        tool_result_meta: [{ id: 'a', permission_decision: { decision: 'accept', source } }],
+      },
+      { type: 'result', subtype: 'success' },
+    ]
+      .map((event) => JSON.stringify(event))
+      .join('\n');
+  expect(parseClaude(transcript('config')).error).toMatch(/hook/);
+  expect(parseClaude(transcript('hook')).error).toBeNull();
+});
+
 test('a recorded Claude run that finished reports its shell commands in order and the cache-inclusive input tokens', () => {
   const run = parseClaude(fixture('claude-first-launch.jsonl'));
   expect(run.commands.map((each) => each.command)).toEqual([
@@ -68,7 +88,7 @@ test('a Claude run keeps the path of each Edit and Write call and drops one whos
     failed('c'),
   ].join('\n');
   expect(parseClaude(transcript).edits).toEqual([
-    { path: '/w/.stim.json', after: 0 },
+    { path: '/w/.stim.json', content: '{}\n', after: 0 },
     { path: '/w/App.tsx', after: 0 },
   ]);
 });

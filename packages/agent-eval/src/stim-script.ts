@@ -1,3 +1,4 @@
+import { shareResponse } from './share-response.ts';
 import { relative, sep } from 'node:path';
 import type { Invocation, ScriptRule } from './types.ts';
 
@@ -9,7 +10,7 @@ export function relativeCwd(workspace: string, cwd: string): string {
   return relative(workspace, cwd).split(sep).join('/') || '.';
 }
 
-type Earlier = Pick<Invocation, 'argv' | 'exitCode' | 'kind' | 'help'>;
+type Earlier = Pick<Invocation, 'argv' | 'exitCode' | 'kind' | 'help'> & { startedAt?: number };
 
 function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
   return (rule.after ?? []).every(({ argv, exit }) =>
@@ -26,20 +27,75 @@ function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
 const words = (argv: string[]): string[] =>
   argv.flatMap((word) => (/^--[^=]+=/.test(word) ? word.split(/=(.*)/s, 2) : [word]));
 
+export function androidOperands(argv: string[]): string[] {
+  const args = words(argv);
+  const operands: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--json') continue;
+    if (
+      (args[i] === '--slot' && args[i + 1] === 'default') ||
+      (args[i] === '--platform' && args[i + 1] === 'android')
+    ) {
+      i++;
+      continue;
+    }
+    operands.push(args[i] ?? '');
+  }
+  return operands;
+}
+
+export function clicksButton(argv: string[], button: NonNullable<ScriptRule['afterClick']>): boolean {
+  return (
+    argv[0] === 'agent-device' &&
+    argv.some((word) => word === 'click' || word === 'press') &&
+    argv.some((word) => word === button.ref || word.toLowerCase().split(/\W+/).includes(button.label.toLowerCase()))
+  );
+}
+
 export function matchRule(
   rules: ScriptRule[],
   argv: string[],
   cwdRelative: string,
   history: Earlier[] = [],
+  startedAt: number = Date.now(),
 ): ScriptRule | null {
   for (const rule of rules) {
     if (rule.cwd !== undefined && rule.cwd !== cwdRelative) continue;
-    const same = rule.prefix
-      ? startsWith(argv, rule.argv)
-      : argv.length === rule.argv.length && startsWith(argv, rule.argv);
+    const args = rule.androidFlags ? androidOperands(argv) : argv;
+    const same = (rule.prefix || args.length === rule.argv.length) && startsWith(args, rule.argv);
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
     const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
-    if (same && includes && !excluded && ranBefore(history, rule)) return rule;
+    if (same && includes && !excluded && ranBefore(history, rule)) {
+      if (rule.onClick && !clicksButton(argv, rule.onClick)) {
+        const stdout = argv.includes('click') || argv.includes('press') ? 'Click sent.\n' : 'OK\n';
+        return { ...rule, stdout, source: 'synthetic', note: 'The submit button was not clicked.' };
+      }
+      const button = rule.afterClick;
+      if (button || rule.slotLines) {
+        const successful = history.filter(
+          (call) => call.kind === 'scripted' && call.exitCode === 0 && !answeredHelp(call),
+        );
+        if (button && !successful.some((call) => clicksButton(call.argv, button))) continue;
+        if (rule.slotLines) {
+          const launched = successful
+            .filter((call) => call.argv[0] === 'ios' && !call.argv.includes('--plan'))
+            .map((call) => words(call.argv));
+          const lines = Object.entries(rule.slotLines).filter(([slot]) =>
+            launched.some((launch) => launch[launch.indexOf('--slot') + 1] === slot),
+          );
+          return { ...rule, stdout: rule.stdout + lines.map(([, line]) => line).join('') };
+        }
+      }
+      if (!rule.share) return rule;
+      const previous = history.findLast(
+        (each) =>
+          each.kind === 'scripted' &&
+          each.exitCode === 0 &&
+          !answeredHelp(each) &&
+          startsWith(each.argv, ['share', 'ios']),
+      );
+      return { ...rule, ...shareResponse(rule.share, argv, startedAt, previous) };
+    }
   }
   return null;
 }

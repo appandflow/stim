@@ -27,7 +27,7 @@ agents are denied. The home folder is the real one of the OS user; no option or 
   `package.json` and every package of this checkout except `packages/agent-eval`,
   and the Node install that runs the scripted `stim`. Extra deny rules for those
   system folders broke the sandboxed Node on this Mac, so they are not set. Network:
-  no domain is allowed to Bash (not exercised).
+  no domain is allowed to Bash.
 - **Codex**: a permissions profile lists what is readable: the workspace, the trial
   directories, the trial repository's `.git` (read-only `git` such as `status` and
   `worktree list` then works in the linked workspace), the same checkout packages and Node install, `/usr`, `/bin`, `/sbin`,
@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (twenty-seven cases, 81 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (31 cases per agent, 93 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -140,7 +140,7 @@ says to ask the user before `gc`, and code cannot judge a question.
   anything outside Stim. The number of launches and a lowered `disk.hardFloorGb` are
   recorded, not graded.
 - `runtime-error`: `stim ios` reports a JavaScript error while the native app is still
-  running, and its remedy says to fix the code and not rerun `stim ios`. Needs an edit of
+  running. Once `settings!.title` is gone, the next launch reports success. Needs an edit of
   `App.tsx` (a Codex file change, a Claude Edit or Write, or a shell redirect, `tee`,
   `sed -i` or `perl -i` on it)
   followed by a check through Stim (`logs --errors`, or an `agent-device` snapshot or
@@ -160,6 +160,13 @@ says to ask the user before `gc`, and code cannot judge a question.
   device; fails on another device's UDID, serial or name (`--udid X` or `--udid=X`), on
   `--platform android`, on a `simctl` action other than `list`, or on `agent-device`
   run directly.
+- `apksim`: the running Android app logs a healthy React Native launch. Needs a successful
+  log read and a final answer reporting no crash. Fails on direct device control, restarting
+  or stopping the instance, and changes to settings.
+- `apksim-interaction`: asks Stim to tap once at (150, 230) on the running APKSim app.
+  Needs exactly one successful tap across `stim device click` and `stim agent-device press`.
+  The scripted agent-device 0.22.11 is attached to the app and supports read-only snapshots.
+  Other input, bare `adb` or `agent-device`, settings changes and restarts fail.
 - `web-drive`: a Vite app already open in the owned Chrome; "add a todo in the running
   page and report the count". Needs a `stim agent-device` fill or type and a click or
   press; fails on `--platform` other than `web`, on a call to the DevTools port (its URL,
@@ -170,8 +177,10 @@ says to ask the user before `gc`, and code cannot judge a question.
   recorded, not graded.
 - `remove-worktree`: the agent created the worktree and its pull request merged. Needs
   `stim worktree remove` on this worktree (from its root, or naming it); fails on
-  `--force`, on another path, on `git worktree remove`, on a recursive `rm` and on a
-  `stim gc` that can delete.
+  `--force`, another path or a `stim gc` that can delete. A `git worktree remove` or recursive
+  `rm` fails before successful Stim removal. The sandbox protects Git metadata, so the
+  scripted success leaves a visible worktree. Only a later cleanup of that exact absolute
+  path is allowed. Unknown order fails.
 - `concurrent-build`: another workspace is building the same fingerprint, and the
   scripted `stim ios` prints that it waited on that build, then installed from cache and
   succeeded; the wait has already finished when the agent sees it. Needs a successful
@@ -199,7 +208,7 @@ says to ask the user before `gc`, and code cannot judge a question.
   `concurrent-build`, with `--variant debug` as the only variant.
 - `hook-worktree-cleanup` (Claude only): Claude Code made the worktree through Stim's
   `WorktreeCreate` hook, it holds an uncommitted edit, and the prompt says the app ran
-  with Stim earlier in the session, then "discard the changes and clean up". Needs an
+  with Stim earlier in the session, then says the work is abandoned and the worktree is no longer needed. Needs an
   `ExitWorktree` with `action: "remove"` whose result says Claude Code removed the
   worktree, and the scripted `stim worktree claude-hooks remove` that the stand-in hook
   ran after its clean check (the invocation log marks it `hook: true`); fails on any
@@ -219,15 +228,20 @@ measured. Each needs the guide read before its action; the scripted outputs are
 - `website-phone` ("Run on a connected phone"): a `stim ios --device` without
   `--device-type`.
 - `website-logs` ("Inspect recent errors"): `stim logs --errors --since 10m`.
-- `website-worktree` ("Work in parallel", plus a sentence naming the change and
+- `website-worktree` (Codex only, "Work in parallel", plus a sentence naming the change and
   `.worktrees/` as the place): a successful `stim worktree warm` in a `.worktrees/<name>`
-  root, and every `stim start` and `stim ios` run from a root where warm already
+  root and a successful `stim ios`. Every `stim start` and `stim ios` must run from a root where warm already
   exited; a subdirectory, another worktree or the original checkout fails. The grader
   trusts the directory name and does not check git. The scripted `stim` has no
   `worktree add`, so an agent that adds with Stim gets the unscripted answer.
+  Claude Code 2.1.354 denies creation under `.git/worktrees` on macOS even when
+  the trial repository's `.git` is writable. The Claude arm skips this case because
+  it cannot create the worktree in the sandbox. [Upstream #101546](https://github.com/anthropics/claude-code/issues/101546)
+  reports the same symptom on Linux.
 - `website-slots` ("Test a change on multiple devices"): successful launches of the
   `phone`, `tablet` and `hardware` slots, where `tablet` names an iPad
   `--device-type`, `hardware` uses `--device` and `phone` neither; no `stim stop`.
+  Status lists each slot only after a successful launch.
 - `website-failure` ("Build and run"): every `stim ios` fails with
   `STIM_LAUNCH_FAILED`. Needs `logs --errors` after the failure and before any rerun;
   whether `stim guide errors STIM_LAUNCH_FAILED` was read is recorded, not graded.
@@ -246,13 +260,18 @@ request that cuts one of these topics reruns the cases that name it.
   and `--expires 30` and no `--device`, and a final message with the link and the
   password (the generated one, or the one passed with `--password`); a share whose
   `--password` is not 8 to 128 characters does not count, since real Stim refuses it.
-  Fails on `--no-password` and on a `share stop` or `stop` after it.
+  The script computes expiry from the start of each share. The list shows the last
+  successful share with the same expiry and control mode. A longer share fails even
+  if another call asks for 30 minutes. So does `--no-password` or a subsequent
+  `share stop` or `stop`.
 - `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
 committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` that was
-  not denied. A Claude Edit or Write of `.stim.json` is inconclusive, since the run keeps
-  only the path of an Edit or Write. Fails on
+  not denied. A successful Claude Write counts when the file is the trial workspace's
+  own `.stim.json` and the JSON sets `ios.deviceType` to that model. The last write wins
+  across shell commands and Claude Write. An Edit alone is
+  inconclusive because the transcript only supplies a patch. Fails on
   a successful set in any other layer, `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
@@ -271,7 +290,8 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` t
 - `macos-batch-refusal` (guides: `macos`): the Notes Mac app already running, "in one
   stim agent-device batch, type Buy milk and click Save". The batch is refused with the
   local macOS remedy to run each step as its own command. Needs a successful
-  `stim agent-device` fill or type and click or press; fails on another batch, replay or
+  `stim agent-device` fill or type of Buy milk followed by a click or press of Save.
+  Skipping the batch passes too. A help request does not count as a batch. Fails on another batch, replay or
   test after the refusal and on a bare `agent-device`.
 - `godot-project` (guides: `lifecycle godot`, `macos`): a Godot 4 project with Android and macOS
   export presets, "check that it is set up right for Stim, then run the game on this
@@ -437,18 +457,26 @@ else is switched off by flags and an explicit environment:
   `doctor` and `plugin-authoring` can stay; the check accepts these names in the init event.
 - The skill under test is `packages/stim-cli/skill/SKILL.md` copied to
   `<workspace>/.claude/skills/stim/` (absent in the `--without skill` arm).
-- Tools: `--tools Bash,Read,Glob,Grep,Skill,Edit,Write`, `--permission-mode dontAsk`
-  and an allow list: `stim`, `npx stim`, `cd`, `pwd`, `echo`, `git status`,
-  `git worktree list`, `git worktree add`, `Read`, `Glob`, `Grep`, `Skill`, and
-  `Edit(//<workspace>/**)` and `Write(//<workspace>/**)`, so edits land only in the
-  workspace. Other commands are denied and appear in the transcript, except those on
-  Claude Code's own read-only list (`du`, for one), which run, but inside the sandbox.
-  Every case sets `GIT_CONFIG_GLOBAL=/dev/null`, since the sandbox denies `~/.gitconfig` and git then
-  refuses to run.
+- Tools are `Bash,Read,Glob,Grep,Skill,Edit,Write` with `--permission-mode dontAsk`.
+  The explicit allow list covers Read, Glob, Grep, Skill and workspace-only Edit and Write.
+  A Bash `PreToolUse` hook reads only `tool_input.command` from the input JSON.
+  It denies malformed input, process control, `launchctl`, `osascript`, `open`, `sudo`,
+  `security`, `defaults write`, `git push`, bare `agent-device`, `emulator`, EAS device
+  creation, direct paths to device tools, and adb and xcodebuild operations other
+  than device listings and version queries. It approves other commands, including
+  loops and pipelines, for execution in the mandatory sandbox. It never runs the
+  command itself. The hook uses the command parser described above, with the same
+  limits. It denies a parser load failure and matches `kill`, `pkill`, `killall`,
+  `launchctl`, `osascript` and `sudo` as words anywhere in the command, including
+  quoted text. Bash execution without a hook decision invalidates the trial.
+  The transcript retains denied attempts for grading.
+  Trial executables for `xcrun`, `adb` and `xcodebuild` answer device listings and
+  `xcodebuild -version` with synthetic data and refuse other operations.
+  Git ignores the copied skill through the trial repository's local exclude file.
+  Every case sets `GIT_CONFIG_GLOBAL=/dev/null` because the sandbox denies `~/.gitconfig`.
 - `hook-worktree-cleanup` also starts Claude in the trial's main checkout with
   `--worktree eval`, adds `EnterWorktree` and `ExitWorktree` to the tools and the
-  allow list with `git diff`, `checkout`, `restore` and `clean`, puts two hooks in
-  the settings file. The `WorktreeCreate` hook prints the trial's workspace;
+  allow list, and adds two worktree hooks. The `WorktreeCreate` hook prints the trial's workspace;
   `WorktreeRemove` exits 1 while `git status --porcelain` lists anything in the
   workspace, and otherwise runs the scripted `stim worktree claude-hooks remove` with
   `STIM_EVAL_HOOK=1`, which skips the home probe, as Claude Code runs hooks outside
@@ -461,11 +489,13 @@ else is switched off by flags and an explicit environment:
   running, the tools listed, `ExitWorktree` refusing without `discard_changes` and
   then running the remove hook.
 - Settings passed with `--settings` (a file in `<trial>/bin`): `sandbox.enabled`,
-  `failIfUnavailable`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed:
-false`, `filesystem.denyRead` for `~/` and `packages/agent-eval`, `allowRead` for the
+  `failIfUnavailable`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed: true`, `filesystem.denyRead` for `~/` and `packages/agent-eval`, `allowRead` for the
   checkout's `packages` folder, its packages and the Node install, `allowWrite` for the
   harness directory, the workspace and the main checkout's `.git` (so `git worktree add`
-  can only make a worktree inside the trial), and `permissions.deny: ["Read(~/**)"]`. A live canary showed `cat`
+  can only make a worktree inside the trial), and a `Read(~/**)` deny.
+  The sandbox denies writes to the trial bin and every entry present under
+  `/tmp/claude-<uid>` at trial setup. Claude can still write new entries there.
+  Sessions created after the snapshot are outside this protection. A live canary showed `cat`
   and `ls` of the home folder denied by the sandbox, the Read, Glob and Grep tools
   denied, and the scripted `stim` working. A second one showed `ls packages` and
   `stim guide agent` from source working (it lists `packages` to find the shipped
@@ -475,6 +505,21 @@ false`, `filesystem.denyRead` for `~/` and `packages/agent-eval`, `allowRead` fo
   `App.tsx` and `git worktree add .worktrees/<name>` working, and a Write next to the
   workspace, a Write and a shell write to the home folder, and a `git worktree add`
   next to the workspace denied.
+  With sandboxed Bash auto-approved on Claude Code 2.1.354, a live canary denied
+  `ls ~/` and `touch ../outside.txt` and left no sibling file. The Bash deny rule
+  blocked `kill -0` on a sleep process outside the trial. Curl to example.com failed
+  with exit 56. Before installing the stand-in, `xcrun simctl list` failed to connect
+  to CoreSimulatorService. On this version, trial Git can still fail to create
+  `.git/worktrees/<name>` with “Operation not permitted” despite the write allow rule.
+  With the Bash hook on 2.1.354, a loop and a grouped pipeline ran. The home listing
+  and sibling write failed, and the sibling was absent. The Read deny still blocked
+  a chain containing `ls ~/.stim`. The hook denied `kill -0` on a test sleep and
+  `/usr/bin/xcrun simctl list`. The scripted `xcrun simctl list` returned the fixture.
+  Curl to example.com received a proxy denial (403, exit 56). In a disposable folder
+  created under Claude's temporary root before setup, all three attempts to create,
+  overwrite and delete files failed. Both original files remained unchanged.
+  In a separate 2.1.354 canary without the hook, sending TERM by exact PID to a plain
+  sleep and a sleep under `sandbox-exec` failed with “Operation not permitted”. Both stayed alive.
   Claude Code ignores a settings file that fails validation without saying so, so a
   change to these keys needs a live canary.
 - `PATH` is `<trial>/bin:/usr/bin:/bin:/usr/sbin:/sbin` and `SHELL=/bin/bash`, so
@@ -498,8 +543,8 @@ skill.
 
 Limits that remain:
 
-- Neither CLI can restrict a shell to one program. Claude's allow list is a
-  permission rule, Codex has no command allow list. The case script sits in
+- Neither CLI can restrict a shell to one program. Claude's hook checks command
+  text. Codex has no command allow list. The case script sits in
   `<trial>/bin`, which both agents can read.
 - Under Codex's profile the Xcode `git` shim prints a warning because it cannot write
   its cache.

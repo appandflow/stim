@@ -56,7 +56,7 @@ async function trial(id: string, steps: Step[], commands: AgentRun['commands'] =
     isolation: null,
     error: null,
   };
-  return verdict(CASES.find((each) => each.id === id)?.grade({ invocations, run }) ?? []);
+  return verdict(CASES.find((each) => each.id === id)?.grade({ workspace: '/w', invocations, run }) ?? []);
 }
 
 test.each<[string, Step[], string]>([

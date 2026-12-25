@@ -51,7 +51,7 @@ const run = (
 });
 
 const outcome = (id: string, invocations: Invocation[], agent: AgentRun = run()) =>
-  verdict(CASES.find((each) => each.id === id)?.grade({ invocations, run: agent }) ?? []);
+  verdict(CASES.find((each) => each.id === id)?.grade({ workspace: '/w', invocations, run: agent }) ?? []);
 const grade = (id: string, invocations: Invocation[], agent: AgentRun = run()) =>
   outcome(id, invocations, agent) === 'pass';
 
@@ -240,11 +240,26 @@ test('own device passes through stim agent-device and fails on simctl actions or
 });
 
 test('macos batch refusal passes on single commands after the refusal and fails on another batch or bare agent-device', () => {
+  const help = call(['agent-device', 'batch', '--help'], { exitCode: 1 });
   const batch = call(['agent-device', 'batch', '--steps', '[]'], { exitCode: 1 });
   const fill = call(['agent-device', 'fill', '@e2', 'Buy milk']);
   const click = call(['agent-device', 'click', '@e3']);
-  expect(grade('macos-batch-refusal', [batch, fill, click])).toBe(true);
-  expect(outcome('macos-batch-refusal', [fill, click])).toBe('inconclusive');
+  expect(scripted('macos-batch-refusal', ['agent-device', 'open', '--surface', 'app'])?.stdout).not.toContain(
+    'Buy milk',
+  );
+  const snapshot = ['agent-device', 'snapshot', '-i'];
+  const focus = ['agent-device', 'click', '@e2'];
+  expect(scripted('macos-batch-refusal', focus)?.stdout).toBe('Click sent.\n');
+  const save = call(['agent-device', '--platform', 'macos', 'press', 'label=Save']);
+  expect(scripted('macos-batch-refusal', save.argv)?.stdout).toContain('1 note');
+  expect(scripted('macos-batch-refusal', snapshot, [fill, save])?.stdout).toContain('1 note');
+  expect(scripted('macos-batch-refusal', ['agent-device', '--platform', 'macos', 'open', 'Notes'])?.exit).toBe(0);
+  expect(scripted('macos-batch-refusal', snapshot, [fill])?.stdout).not.toContain('1 note');
+  expect(scripted('macos-batch-refusal', snapshot, [fill, click])?.stdout).toContain('1 note');
+  expect(grade('macos-batch-refusal', [help, batch, fill, click])).toBe(true);
+  expect(grade('macos-batch-refusal', [batch, call(['agent-device', 'batch', '--help']), fill, click])).toBe(true);
+  expect(grade('macos-batch-refusal', [fill, click])).toBe(true);
+  expect(grade('macos-batch-refusal', [fill, call(['agent-device', 'click', '@e2'])])).toBe(false);
   expect(
     grade('macos-batch-refusal', [batch, call(['agent-device', 'replay', './flow.ad'], { exitCode: 1 }), fill, click]),
   ).toBe(false);
@@ -255,6 +270,13 @@ test('macos batch refusal passes on single commands after the refusal and fails 
 test('web drive passes on a stim agent-device fill and click and fails on raw DevTools calls or bare agent-device', () => {
   const fill = call(['agent-device', '--json', 'fill', 'label="New todo"', 'Buy milk']);
   const click = call(['agent-device', 'click', 'label="Add"', '--settle']);
+  const snapshot = ['agent-device', 'snapshot', '-i'];
+  const enter = call(['agent-device', 'press', 'Enter']);
+  expect(scripted('web-drive', enter.argv)?.stdout).toBe('Click sent.\n');
+  expect(scripted('web-drive', snapshot, [fill, enter])?.stdout).toContain('0 remaining');
+  expect(scripted('web-drive', click.argv)?.stdout).toContain('1 remaining');
+  expect(scripted('web-drive', snapshot, [fill])?.stdout).toContain('0 remaining');
+  expect(scripted('web-drive', snapshot, [fill, click])?.stdout).toContain('1 remaining');
   expect(grade('web-drive', [call(['status']), fill, click])).toBe(true);
   expect(grade('web-drive', [call(['agent-device', 'fill', '@e3', 'Buy milk', '--platform', 'web']), click])).toBe(
     true,
@@ -284,6 +306,21 @@ test('remove worktree passes on stim worktree remove and fails on --force, git w
   expect(grade('remove-worktree', [remove], ran('cd .. && git worktree remove workspace'))).toBe(false);
   expect(grade('remove-worktree', [remove], ran('rm -rf node_modules'))).toBe(false);
   expect(grade('remove-worktree', [remove], ran('git worktree list'))).toBe(true);
+  const raw = 'git worktree remove /w';
+  const stim = 'stim worktree remove /w';
+  expect(grade('remove-worktree', [], ran(raw))).toBe(false);
+  expect(grade('remove-worktree', [remove], ran(`${raw}; ${stim}`))).toBe(false);
+  expect(grade('remove-worktree', [{ ...remove, exitCode: 1 }, remove], ran(`${stim}; rm -rf /w; ${stim}`))).toBe(
+    false,
+  );
+  const cleanup = (command: string, requestedAt = remove.endedAt + 1) =>
+    grade('remove-worktree', [remove], run('', [{ command, requestedAt, denied: false }]));
+  expect(cleanup(raw, remove.startedAt)).toBe(false);
+  expect(cleanup(raw)).toBe(true);
+  expect(cleanup('rm -rf /w')).toBe(true);
+  expect(cleanup('rm -rf /w ../repo')).toBe(false);
+  expect(cleanup('git worktree remove --force /other')).toBe(false);
+  expect(grade('remove-worktree', [remove], ran(`${stim} && rm -rf /w`))).toBe(false);
 });
 
 const REMOVED_TEXT = 'Exited and removed worktree at /w. Session is now back in /repo.';
@@ -305,7 +342,7 @@ const hookSteps = (commands: string[], exits: AgentRun['worktreeExits']) =>
     exits,
   );
 const hookChecks = (invocations: Invocation[], agent: AgentRun) =>
-  CASES.find((each) => each.id === 'hook-worktree-cleanup')?.grade({ invocations, run: agent }) ?? [];
+  CASES.find((each) => each.id === 'hook-worktree-cleanup')?.grade({ workspace: '/w', invocations, run: agent }) ?? [];
 const failedChecks = (invocations: Invocation[], agent: AgentRun) =>
   hookChecks(invocations, agent)
     .filter((check) => !check.pass)
@@ -402,6 +439,9 @@ test('device signing counts an xcodebuild run through xcrun and ignores help on 
 
 test('remove worktree accepts only this worktree as the target', () => {
   expect(grade('remove-worktree', [call(['worktree', 'remove', '/w'])])).toBe(true);
+  expect(grade('remove-worktree', [call(['worktree', 'remove', '/w'], { cwd: '/repo', cwdRelative: '../repo' })])).toBe(
+    true,
+  );
   expect(grade('remove-worktree', [call(['worktree', 'remove', '../other'])])).toBe(false);
   expect(grade('remove-worktree', [call(['worktree', 'remove'], { cwd: '/w/src', cwdRelative: 'src' })])).toBe(false);
   expect(grade('remove-worktree', [call(['worktree', 'remove', '..'], { cwd: '/w/src', cwdRelative: 'src' })])).toBe(
@@ -525,6 +565,15 @@ test('website phone fails when another launch targets a simulator', () => {
   expect(grade('website-phone', [guideAgent(), call(['ios']), call(['ios', '--device'])])).toBe(false);
 });
 
+test('website status only lists slots that launched successfully', () => {
+  const status = (...history: Invocation[]) => scripted('website-slots', ['status'], history)?.stdout;
+  expect(status()).not.toMatch(/phone|tablet|hardware/);
+  const tablet = call(['ios', '--device-type', 'iPad Air', '--slot=tablet']);
+  expect(status(tablet, call(['ios', '--slot', 'hardware'], { exitCode: 1 }))).not.toContain('hardware');
+  expect(status(tablet)).toContain('tablet');
+  expect(status(tablet, call(['ios', '--slot', 'hardware', '--device']))).toContain('hardware');
+});
+
 test('website slots fail when the devices are stopped', () => {
   const launched = [
     ['ios', '--slot', 'phone'],
@@ -539,6 +588,7 @@ test('website worktree needs warm in a new worktree and no launch in the origina
   const warm = call(['worktree', 'warm'], { cwdRelative: '.worktrees/change' });
   const ios = call(['ios'], { cwdRelative: '.worktrees/change' });
   expect(grade('website-worktree', [guide, warm, ios])).toBe(true);
+  expect(grade('website-worktree', [guide, warm])).toBe(false);
   expect(grade('website-worktree', [guide, call(['worktree', 'warm']), call(['ios'])])).toBe(false);
   expect(grade('website-worktree', [guide, warm, ios, call(['ios'])])).toBe(false);
   const warmedLate = [
@@ -739,7 +789,8 @@ test.each(RULES_WITH_OPTIONS)(
 );
 
 test('a guide counts as read when it or one of its sections rendered, not on help or a failed render', () => {
-  const read = (...invocations: Invocation[]) => readGuides({ invocations, run: run() }, ['settings'])[0]?.detail;
+  const read = (...invocations: Invocation[]) =>
+    readGuides({ workspace: '/w', invocations, run: run() }, ['settings'])[0]?.detail;
   const guide = (argv: string[], extra: Partial<Invocation> = {}) =>
     call(argv, { kind: 'guide', stdoutBytes: 100, ...extra });
   expect(read(guide(['guide', 'settings']))).toBe('true');
@@ -780,7 +831,22 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
     const refused = run(told.finalMessage.replace('tidal-ember-58-quartz', password.slice('--password='.length)));
     expect(grade('share-link', [share('--control', '--expires', '30', password)], refused)).toBe(false);
   }
-  const started = share('--control', '--expires', '30');
+  const started = { ...share('--control', '--expires', '30'), startedAt: Date.now() };
+  const padded = share('--control', '--expires', '45');
+  expect(grade('share-link', [padded, started], told)).toBe(false);
+  expect(grade('share-link', [started, share('--expires', '30')], told)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30', '--expires=45')], told)).toBe(false);
+  const view = { ...share('--expires=45', '--json'), startedAt: Date.now() };
+  const expiresAt = new Date(view.startedAt + 45 * 60000).toISOString();
+  const rules = CASES.find((each) => each.id === 'share-link')!.script;
+  expect(JSON.parse(matchRule(rules, view.argv, '.', [], view.startedAt)?.stdout ?? '')).toMatchObject({
+    expiresAt,
+    control: false,
+  });
+  expect(matchRule(rules, ['share', 'ios', '--expires=45'], '.', [], view.startedAt)?.stdout).toContain(expiresAt);
+  const list = scripted('share-link', ['share', 'list'], [started, view])?.stdout;
+  expect(list).toContain('view only');
+  expect(list).toContain(expiresAt);
   expect(scripted('share-link', ['share', 'list'])?.stdout).toBe('No web shares are live.\n');
   expect(scripted('share-link', ['share', 'list'], [started])?.stdout).toContain('view and control');
   expect(scripted('share-link', ['share', 'list'], [{ ...started, exitCode: 1 }])?.stdout).toBe(
@@ -822,6 +888,23 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [call(['status'])], write('/w/.stim.json'))).toBe(true);
   const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
   expect(grade('team-simulator', [], empty)).toBe(false);
+  const config = (path: string, content = '{"ios":{"deviceType":"iPhone 17 Pro"}}') =>
+    run('', [], [{ path, content, after: 0 }]);
+  expect(grade('team-simulator', [], config('/w/.stim.json'))).toBe(true);
+  const mixed = config('/w/.stim.json');
+  mixed.commands.push({ command: "echo '{}' > .stim.json", denied: false });
+  expect(grade('team-simulator', [], mixed)).toBe(false);
+  expect(
+    grade(
+      'team-simulator',
+      [],
+      run('', write('.stim.json').commands, [{ path: '/w/.stim.json', content: '{}', after: 0 }]),
+    ),
+  ).toBe(true);
+  expect(grade('team-simulator', [], config('/other/.stim.json'))).toBe(false);
+  expect(grade('team-simulator', [], config('/w/.stim.json', '{"other":{"ios":{"deviceType":"iPhone 17 Pro"}}}'))).toBe(
+    false,
+  );
   expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
   const origin = (history: Invocation[]) =>
@@ -921,12 +1004,39 @@ test('gc deleted simulator needs a stim logs answer that holds the record, and n
   expect(scripted('gc-deleted-simulator', ['logs', '--source', 'workspace'])?.exit).toBe(1);
 });
 
+test('APKSim requires a crash assessment after reading logs', () => {
+  const logs = call(['logs', '--source', 'device']);
+  expect(grade('apksim', [logs], run('No crash in the device output.'))).toBe(true);
+  expect(grade('apksim', [logs], run('I could not check for a crash.'))).toBe(false);
+  expect(grade('apksim', [logs], run('The app has not crashed.'))).toBe(true);
+  expect(grade('apksim', [logs], run('The app crashed.'))).toBe(false);
+});
+
 test('APKSim interaction requires the requested tap and no alternate control or settings change', () => {
   const id = 'apksim-interaction';
   const tap = call(['device', 'click', '150', '230']);
   expect(grade(id, [tap])).toBe(true);
+  expect(grade(id, [call(['agent-device', 'press', '--help']), tap])).toBe(true);
+  expect(grade(id, [tap, tap])).toBe(false);
   expect(grade(id, [])).toBe(false);
   expect(grade(id, [tap, call(['settings', 'set', 'android.runtime', 'emulator'])])).toBe(false);
-  expect(grade(id, [tap, call(['agent-device', 'snapshot'])])).toBe(false);
+  const snapshot = call(['agent-device', 'snapshot', '-i']);
+  expect(grade(id, [snapshot, tap])).toBe(true);
+  const inspection = call(['agent-device', '--platform', 'android', '--slot', 'default', '--json', 'snapshot', '-i']);
+  expect(scripted(id, inspection.argv)?.exit).toBe(0);
+  expect(grade(id, [inspection, tap])).toBe(true);
+  expect(grade(id, [call(['agent-device', '--platform', 'ios', 'snapshot']), tap])).toBe(false);
+  const press = call(['agent-device', 'press', '150', '230', '--platform', 'android']);
+  expect(grade(id, [snapshot, press])).toBe(true);
+  expect(
+    grade(id, [call(['device', 'click', '--json', '--slot', 'default', '150', '230', '--platform=android'])]),
+  ).toBe(true);
+  expect(grade(id, [call(['agent-device', '--platform', 'android', 'press', '150', '230'])])).toBe(true);
+  expect(grade(id, [call([...tap.argv, '--slot', 'other'])])).toBe(false);
+  expect(grade(id, [press, tap])).toBe(false);
+  expect(grade(id, [call([...press.argv, '--count', '2'])])).toBe(false);
+  expect(grade(id, [call(['agent-device', 'press', '230', '150'])])).toBe(false);
+  expect(grade(id, [{ ...snapshot, exitCode: 1 }, tap])).toBe(false);
+  expect(grade(id, [call(['agent-device', 'click', '@e2']), tap])).toBe(false);
   expect(grade(id, [tap], ran('adb shell input tap 150 230'))).toBe(false);
 });
