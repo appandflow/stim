@@ -243,6 +243,12 @@ test('macos batch refusal passes on single commands after the refusal and fails 
   const batch = call(['agent-device', 'batch', '--steps', '[]'], { exitCode: 1 });
   const fill = call(['agent-device', 'fill', '@e2', 'Buy milk']);
   const click = call(['agent-device', 'click', '@e3']);
+  expect(scripted('macos-batch-refusal', ['agent-device', 'open', '--surface', 'app'])?.stdout).not.toContain(
+    'Buy milk',
+  );
+  const snapshot = ['agent-device', 'snapshot', '-i'];
+  expect(scripted('macos-batch-refusal', snapshot, [fill])?.stdout).not.toContain('1 note');
+  expect(scripted('macos-batch-refusal', snapshot, [fill, click])?.stdout).toContain('1 note');
   expect(grade('macos-batch-refusal', [batch, fill, click])).toBe(true);
   expect(grade('macos-batch-refusal', [fill, click])).toBe(true);
   expect(grade('macos-batch-refusal', [fill, call(['agent-device', 'click', '@e2'])])).toBe(false);

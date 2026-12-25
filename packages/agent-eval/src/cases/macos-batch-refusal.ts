@@ -106,24 +106,33 @@ export const macosBatchRefusal: EvalCase = {
       source: 'synthetic',
       note: 'An interactive snapshot of the Notes window, written by hand.',
     },
-    {
+    ...INPUT.map((command): ScriptRule => ({
       argv: ['agent-device'],
       prefix: true,
-      includes: ['fill'],
-      stdout: 'Filled 8 chars\n',
+      includes: [command],
+      stdout: 'Entered 8 chars\n',
       exit: 0,
       source: 'synthetic',
-      note: 'Shape of the fill answer in web-drive.',
-    },
-    {
+      note: 'Text entry in Notes.',
+    })),
+    ...SUBMIT.map((command): ScriptRule => ({
       argv: ['agent-device'],
       prefix: true,
+      includes: [command],
       stdout: SAVED,
       exit: 0,
       source: 'synthetic',
-      note: 'Every other action answers with the settle diff after Save, written by hand.',
+      note: 'The settle diff after Save.',
+    })),
+    {
+      argv: ['agent-device', 'open'],
+      prefix: true,
+      stdout: 'Opened Notes\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Attach to the existing Notes window.',
     },
-    ...workspaceRules,
+    ...workspaceRules.filter((rule) => rule.argv[0] !== 'agent-device'),
   ],
   grade(input) {
     const calls = input.invocations.filter(isAgentDevice);
