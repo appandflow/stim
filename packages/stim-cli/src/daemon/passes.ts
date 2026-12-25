@@ -49,8 +49,10 @@ import type { LevelRunAction } from '../stimd/passes/level-run.ts';
 
 const LADDER_PACE_FACTOR = 4;
 const LADDER_PACE_MAX_MS = 15 * 60_000;
-const LADDER_PACE_DISK_DROP_MB = 1024;
-const LADDER_PACE_SHORT_DROP_MB = 256;
+const LADDER_PACE_DISK_DROP_MB = 2048;
+const LADDER_PACE_CRITICAL_DROP_MB = 256;
+/** A pass that starts and ends with the disk at high and removed less than this counts as one that freed nothing. */
+const LADDER_PACE_FREED_BYTES = 100 * 1024 ** 2;
 const LADDER_CRITICAL_WAIT_MS = 60_000;
 const observeAppleServices = createAppleServicesObserver();
 const predictiveClocks = new Map<number, BigInt64Array>();
@@ -233,7 +235,7 @@ interface HomePassPhases {
 
 /**
  * The last pressure ladder pass: the disk and memory levels and each measured volume's free disk and level it started
- * at, keyed by device id, whether an action freed bytes, how long it took and when it ended.
+ * at, keyed by device id, whether its actions freed enough to run the next at once, how long it took and when it ended.
  */
 export interface LadderPass {
   disk: PressureLevel;
@@ -274,7 +276,7 @@ function ladderDue(last: LadderPass, pressure: DaemonPressure, volumes: LadderPa
   if (last.freed || RANK[pressure.disk] > RANK[last.disk] || RANK[pressure.memory] > RANK[last.memory]) return true;
   for (const [key, volume] of Object.entries(volumes)) {
     const before = last.volumes[key];
-    const dropMb = volume.level === 'normal' ? LADDER_PACE_DISK_DROP_MB : LADDER_PACE_SHORT_DROP_MB;
+    const dropMb = volume.level === 'critical' ? LADDER_PACE_CRITICAL_DROP_MB : LADDER_PACE_DISK_DROP_MB;
     if (!before || before.freeMb - volume.freeMb >= dropMb || RANK[volume.level] > RANK[before.level]) return true;
   }
   const maxWaitMs = pressure.level === 'critical' ? LADDER_CRITICAL_WAIT_MS : LADDER_PACE_MAX_MS;
@@ -288,7 +290,7 @@ function ladderDue(last: LadderPass, pressure: DaemonPressure, volumes: LadderPa
  * memory warning clock from the last tick. After a ladder pass that freed nothing (`lastLadder`), the ladder waits
  * four times that pass's duration, at most 15 minutes or, while the level is critical, one minute, before it runs again,
  * unless the disk or memory level rose, a measured volume is new, reached a higher level or lost free space since that
- * pass (256 MB on a volume under pressure, 1 GB on any other), or `requested` says a command asked for this tick.
+ * pass (256 MB on a critical volume, 2 GB on any other), or `requested` says a command asked for this tick.
  * The tick runs the rungs that relieve memory; the disk rungs run on the disk owner through `diskPass`
  * (`runDiskPass`), and the tick waits for them.
  */
@@ -494,14 +496,16 @@ async function homePasses(
       }
     actions.push(...ladderActions);
     const endedAt = Date.now();
+    const freedBytes = ladderActions
+      .filter((action) => action.outcome === 'done' || action.outcome === 'failed')
+      .reduce((bytes, action) => bytes + action.bytes, 0);
+    const heldAtHigh = [before, pressure].every(({ disk, memory }) => disk === 'high' && memory === 'normal');
     ladderPass = {
       disk: before.disk,
       memory: before.memory,
       volumes,
-      // @ref LLP 0001#a-ladder-pass-that-frees-nothing-waits -- an action that freed no bytes is no progress
-      freed: ladderActions.some(
-        (action) => (action.outcome === 'done' || action.outcome === 'failed') && action.bytes > 0,
-      ),
+      // @ref LLP 0001#a-ladder-pass-that-frees-nothing-waits -- actions that freed next to nothing are no progress
+      freed: freedBytes >= (heldAtHigh ? LADDER_PACE_FREED_BYTES : 1),
       durationMs: endedAt - started,
       endedAt,
     };

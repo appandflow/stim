@@ -5533,7 +5533,7 @@ describe("the daemon tick's ladder pacing", () => {
     });
   }
 
-  function passTaking(outcomes: DaemonLadderAction['outcome'][], bytes = 1) {
+  function passTaking(outcomes: DaemonLadderAction['outcome'][], bytes = 1, disk?: 'high' | 'critical') {
     ladder.mockImplementation(async (_input, level) => {
       vi.setSystemTime(Date.now() + 90_000);
       return {
@@ -5545,7 +5545,7 @@ describe("the daemon tick's ladder pacing", () => {
           bytes,
           detail: '',
         })),
-        pressure: level,
+        pressure: disk ? { ...level, disk, level: disk } : level,
       };
     });
   }
@@ -5626,15 +5626,23 @@ describe("the daemon tick's ladder pacing", () => {
       true,
     ],
     [
-      'waits at high while the short volume lost under 256 MB and another under 1 GB',
+      'waits at high while each volume lost under 2 GB',
       fruitless,
-      [[SHORT - 255, ROOMY - GB + 1]],
+      [[SHORT - 2 * GB + 1, ROOMY - 2 * GB + 1]],
       0,
       false,
       false,
     ],
-    ['runs at high once the short volume lost 256 MB', fruitless, [[SHORT - 256, ROOMY]], 0, false, true],
-    ['runs once a volume with room lost 1 GB', fruitless, [[SHORT, ROOMY - GB]], 0, false, true],
+    ['runs at high once the short volume lost 2 GB', fruitless, [[SHORT - 2 * GB, ROOMY]], 0, false, true],
+    ['runs once a volume with room lost 2 GB', fruitless, [[SHORT, ROOMY - 2 * GB]], 0, false, true],
+    [
+      'runs at critical once the short volume lost 256 MB',
+      { ...atCritical, volumes: { ...atCritical.volumes, 1: { freeMb: FULL + 256, level: 'critical' } } },
+      [[FULL, ROOMY]],
+      0,
+      false,
+      true,
+    ],
     [
       'runs when a volume was not measured before',
       { ...fruitless, volumes: { 1: { freeMb: SHORT, level: 'high' } } },
@@ -5663,15 +5671,19 @@ describe("the daemon tick's ladder pacing", () => {
     expect(passes.ladder === lastLadder).toBe(!runs);
   });
 
-  test('a pass whose actions freed no bytes freed nothing, so the next pass waits', async () => {
+  test.each([
+    { bytes: 0, end: 'high' as const, freed: false },
+    { bytes: 99 * 1024 ** 2, end: 'high' as const, freed: false },
+    { bytes: 99 * 1024 ** 2, end: 'critical' as const, freed: true },
+  ])('a pass from high to $end that freed $bytes bytes counts as freed: $freed', async ({ bytes, end, freed }) => {
     measuredAt([SHORT, ROOMY]);
-    passTaking(['done'], 0);
+    passTaking(['done'], bytes, end);
 
     const first = await runHomePasses({ act: true, log });
     await runHomePasses({ act: true, log, lastLadder: first.ladder });
 
-    expect(first.ladder).toMatchObject({ freed: false });
-    expect(ladder).toHaveBeenCalledTimes(1);
+    expect(first.ladder).toMatchObject({ freed });
+    expect(ladder).toHaveBeenCalledTimes(freed ? 2 : 1);
   });
 });
 
