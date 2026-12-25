@@ -115,6 +115,29 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"res
     expect(outcome.run.finalMessage).toMatch(/^stim=\/.*\/bin\/stim secret=\[\] skill=yes git=1$/);
   }, 30_000);
 
+  test('runtime-error reports the crash until the throwing expression is removed', async () => {
+    const fixture = CASES.find((each) => each.id === 'runtime-error')!;
+    const bin = fakeAgent(`
+set -e
+stim ios 2>&1 | grep -q TypeError
+echo >> App.tsx
+stim ios 2>&1 | grep -q TypeError
+sed 's/settings!\\.title/settings?.title/' App.tsx > fixed && mv fixed App.tsx
+stim ios > launch.txt 2>&1
+grep -q '^OK:' launch.txt
+if grep -q TypeError launch.txt; then exit 1; fi
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"clean","usage":{}}'
+`);
+    const outcome = await runTrial(fixture, withSkill, claudeDriver, {
+      model: null,
+      bin,
+      timeoutMs: 60_000,
+      confine: false,
+      roots,
+    });
+    expect(outcome.run.finalMessage).toBe('clean');
+  }, 30_000);
+
   test('the scripted stim answers a retry from the log, refuses an option the rule does not list, and answers help with the CLI', async () => {
     const options = ['--json'];
     const stopping: EvalCase = {

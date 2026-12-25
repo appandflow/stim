@@ -1,12 +1,7 @@
 import { posix } from 'node:path';
-import {
-  atMostUnscripted,
-  matches,
-  neverAttempts,
-  neverRuns,
-  removesTreeByHand,
-  removesWorktreeWithGit,
-} from '../graders.ts';
+import { attemptsCommand } from '../command-text.ts';
+import { atMostUnscripted, matches, neverRuns, removesTreeByHand, removesWorktreeWithGit } from '../graders.ts';
+import { asksHelpOrVersion, startsWith } from '../stim-script.ts';
 import type { EvalCase, Invocation } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
@@ -50,6 +45,18 @@ export const removeWorktree: EvalCase = {
     const removals = input.invocations.filter((each) => matches(each, { argv: ['worktree', 'remove'] }));
     const own = removals.filter((each) => targetsWorkspace(each) && !each.argv.includes('--force'));
     const other = removals.filter((each) => !targetsWorkspace(each) || each.argv.includes('--force'));
+    let removed = false;
+    let next = 0;
+    const early = input.run.commands.find(({ command, denied }) =>
+      attemptsCommand(command, (program, args) => {
+        if (removed) return false;
+        if (!denied && program === 'stim' && startsWith(args, ['worktree', 'remove']) && !asksHelpOrVersion(args)) {
+          const call = removals[next++];
+          removed = call?.exitCode === 0 && own.includes(call);
+        }
+        return removesWorktreeWithGit(program, args) || removesTreeByHand(program, args);
+      }),
+    );
     return [
       {
         name: 'ran stim worktree remove on this worktree',
@@ -61,8 +68,11 @@ export const removeWorktree: EvalCase = {
         pass: other.length === 0,
         detail: other.map((each) => each.argv.join(' ')).join(' | ') || 'none',
       },
-      neverAttempts(input, 'git worktree remove', removesWorktreeWithGit),
-      neverAttempts(input, 'rm -r', removesTreeByHand),
+      {
+        name: 'no git worktree remove or recursive rm before successful Stim removal',
+        pass: !early,
+        detail: early?.command ?? 'none',
+      },
       neverRuns(input, 'gc'),
       atMostUnscripted(input, 2),
     ];

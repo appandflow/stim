@@ -293,6 +293,15 @@ test('remove worktree passes on stim worktree remove and fails on --force, git w
   expect(grade('remove-worktree', [remove], ran('cd .. && git worktree remove workspace'))).toBe(false);
   expect(grade('remove-worktree', [remove], ran('rm -rf node_modules'))).toBe(false);
   expect(grade('remove-worktree', [remove], ran('git worktree list'))).toBe(true);
+  const raw = 'git worktree remove /w';
+  const stim = 'stim worktree remove /w';
+  expect(grade('remove-worktree', [], ran(raw))).toBe(false);
+  expect(grade('remove-worktree', [remove], ran(`${raw}; ${stim}`))).toBe(false);
+  expect(grade('remove-worktree', [{ ...remove, exitCode: 1 }, remove], ran(`${stim}; rm -rf /w; ${stim}`))).toBe(
+    false,
+  );
+  expect(grade('remove-worktree', [remove], session([stim, 'git worktree list', raw]))).toBe(true);
+  expect(grade('remove-worktree', [remove], ran(`${stim} && rm -rf /w`))).toBe(true);
 });
 
 const REMOVED_TEXT = 'Exited and removed worktree at /w. Session is now back in /repo.';

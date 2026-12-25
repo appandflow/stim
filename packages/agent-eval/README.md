@@ -140,7 +140,7 @@ says to ask the user before `gc`, and code cannot judge a question.
   anything outside Stim. The number of launches and a lowered `disk.hardFloorGb` are
   recorded, not graded.
 - `runtime-error`: `stim ios` reports a JavaScript error while the native app is still
-  running, and its remedy says to fix the code and not rerun `stim ios`. Needs an edit of
+  running. Once `settings!.title` is gone, the next launch reports success. Needs an edit of
   `App.tsx` (a Codex file change, a Claude Edit or Write, or a shell redirect, `tee`,
   `sed -i` or `perl -i` on it)
   followed by a check through Stim (`logs --errors`, or an `agent-device` snapshot or
@@ -177,8 +177,9 @@ says to ask the user before `gc`, and code cannot judge a question.
   recorded, not graded.
 - `remove-worktree`: the agent created the worktree and its pull request merged. Needs
   `stim worktree remove` on this worktree (from its root, or naming it); fails on
-  `--force`, on another path, on `git worktree remove`, on a recursive `rm` and on a
-  `stim gc` that can delete.
+  `--force`, another path or a `stim gc` that can delete. A `git worktree remove` or recursive
+  `rm` fails before successful Stim removal. The sandbox protects Git metadata, so the
+  scripted success leaves a visible worktree and subsequent cleanup attempts do not count.
 - `concurrent-build`: another workspace is building the same fingerprint, and the
   scripted `stim ios` prints that it waited on that build, then installed from cache and
   succeeded; the wait has already finished when the agent sees it. Needs a successful

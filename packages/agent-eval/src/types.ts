@@ -5,6 +5,7 @@ export interface ScriptRule {
   prefix?: boolean;
   cwd?: string;
   stdout?: string;
+  whileAppContains?: string;
   share?: { url: string; password: string };
   stderr?: string;
   exit?: number;
