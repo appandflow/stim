@@ -31,11 +31,7 @@ import { emptyWorkspaceDir, workspaceInUse, workspaceInUseAsync, withIdleWorkspa
 import { workspaceName } from '../../workspace/paths.ts';
 import { removedStoredOutputs, removeStoredOutput, STORED_OUTPUT_KEPT } from '../../workspace/stored-outputs.ts';
 import { readWorkspaceState, workspaceLastUsed } from '../../workspace/workspace-state.ts';
-import {
-  existingBuildDirKindsAsync,
-  existingBuildDirsAsync,
-  regenerableDirProblem,
-} from '../../workspace/regenerable-dirs.ts';
+import { existingBuildDirKindsAsync, regenerableDirProblem } from '../../workspace/regenerable-dirs.ts';
 import { deleteCargoTarget } from '../../workspace/cargo-target.ts';
 import { workspaceBuildInProgress } from './idle.ts';
 import { mapLimited, sizeConcurrency } from './limited.ts';
@@ -424,15 +420,21 @@ export async function workspaceBuildReasonsAsync(
 
 async function inTreeBuildDirs(root: string, signal?: AbortSignal): Promise<string[]> {
   const dirs: string[] = [];
-  let found: string[];
+  let found: BuildDirKinds;
   try {
-    found = await existingBuildDirsAsync(root, signal);
+    found = await existingBuildDirKindsAsync(root, signal);
   } catch {
     signal?.throwIfAborted();
     return dirs;
   }
-  for (const path of found) if (!(await regenerableDirProblem(root, path, signal))) dirs.push(path);
+  for (const path of found.dirs) if (!(await buildDirProblem(root, path, found, signal))) dirs.push(path);
   return dirs;
+}
+
+type BuildDirKinds = Awaited<ReturnType<typeof existingBuildDirKindsAsync>>;
+
+function buildDirProblem(root: string, path: string, { declared }: BuildDirKinds, signal?: AbortSignal) {
+  return regenerableDirProblem(root, path, signal, declared?.dirs.includes(path) ? declared : {});
 }
 
 const WORKSPACE_OUTPUT_DIRS: readonly string[] = [
@@ -764,7 +766,7 @@ export async function clearWorkspaceOutputs(
           );
           if (again?.keptReason) return again.keptReason;
           const inTree: { path: string; problem: string | null }[] = [];
-          let kinds: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = { dirs: [], cargo: [] };
+          let kinds: BuildDirKinds = { dirs: [], cargo: [] };
           try {
             if (lighten) kinds = await existingBuildDirKindsAsync(root, signal);
           } catch (error) {
@@ -772,8 +774,9 @@ export async function clearWorkspaceOutputs(
             const why = error instanceof Error ? error.message : String(error);
             inTree.push({ path: `the build folders inside ${root}`, problem: `they cannot be read: ${why}` });
           }
+          for (const { path, reason } of kinds.refused ?? []) inTree.push({ path, problem: reason });
           for (const path of kinds.dirs)
-            inTree.push({ path, problem: await regenerableDirProblem(root, path, signal) });
+            inTree.push({ path, problem: await buildDirProblem(root, path, kinds, signal) });
           for (const path of [
             ...workspaceOutputPaths(entry.dir),
             ...inTree.filter((dir) => !dir.problem).map((dir) => dir.path),

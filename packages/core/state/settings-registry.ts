@@ -20,7 +20,7 @@ export const SETTING_SCOPES: readonly SettingScope[] = ['machine', 'workspace', 
 export type SettingType =
   | { kind: 'string'; pattern?: string; patternHelp?: string }
   | { kind: 'path'; absolute?: boolean; relative?: boolean; patternHelp?: string }
-  | { kind: 'strings'; absolutePaths?: boolean; pluginPackages?: boolean }
+  | { kind: 'strings'; absolutePaths?: boolean; pluginPackages?: boolean; repositoryFolders?: boolean }
   | { kind: 'number'; integer?: boolean; minimum?: number; exclusiveMinimum?: number; maximum?: number }
   | { kind: 'boolean' }
   | { kind: 'choice'; choices: readonly string[] }
@@ -107,7 +107,8 @@ export interface SettingDefinition {
   envPresence?: true;
   sensitive?: boolean;
   gate?: true;
-  committedAt?: 'repository';
+  /** The `.stim.json` a committed value is read from: the repository root's, or the main checkout's for every worktree. */
+  committedAt?: 'repository' | 'main';
   scopedHomeValue?: string | number | boolean;
   ciValue?: string | number | boolean;
   desktopDefault?: string;
@@ -851,6 +852,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
     description: 'Ignored paths `worktree warm` skips',
   },
   {
+    key: 'worktree.outputs',
+    type: { kind: 'strings', repositoryFolders: true },
+    scopes: ['committed'],
+    committedAt: 'main',
+    description:
+      "Folders the project's own scripts build into, relative to the repository root, that Stim deletes with the other build outputs of an idle checkout; each must be git-ignored. Every worktree uses the list in the source checkout",
+  },
+  {
     key: 'worktree.defaultBranch',
     type: STRING,
     scopes: ['repo', 'committed'],
@@ -1578,6 +1587,17 @@ function bundleUrlAccepts(value: unknown, key: string): boolean {
   }
 }
 
+/** Whether `entry` names a folder below a repository's root, relative to it, outside git's own folder and dependency trees. */
+export function isRepositoryFolder(entry: string): boolean {
+  const names = entry.split(/[\\/]+/).filter((name) => name !== '' && name !== '.');
+  return (
+    entry.trim() !== '' &&
+    !isAbsolute(entry) &&
+    names.length > 0 &&
+    !names.some((name) => /^(?:\.\.|\.git|node_modules|Pods)$/i.test(name))
+  );
+}
+
 export function expectedShape(declared: SettingType): string {
   const type = shownSettingType(declared);
   switch (type.kind) {
@@ -1653,6 +1673,11 @@ export function settingValueError(definition: SettingDefinition | string, value:
     ) {
       return numberBounds(type);
     }
+  }
+  if (type.kind === 'strings' && type.repositoryFolders) {
+    const outside = Array.isArray(value) ? value.find((entry) => !isRepositoryFolder(entry)) : undefined;
+    if (outside !== undefined)
+      return `an array of folders inside the repository, relative to its root and outside node_modules and Pods, not ${JSON.stringify(outside)}`;
   }
   if (type.kind === 'strings' && type.absolutePaths) {
     const entries = Array.isArray(value) ? value : [];

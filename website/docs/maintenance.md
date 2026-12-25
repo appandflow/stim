@@ -88,6 +88,22 @@ CMake folders, a Gradle module's `build/` and `.cxx` (such as React Native's
 project, and a Next.js `.next`, which stays while a process works in its app.
 Each goes only when git ignores every file in it.
 
+To add the folders your own scripts build into, list them in the `.stim.json` at
+the root of the main checkout:
+
+```json
+{ "worktree": { "outputs": ["dist/native", "tools/generated"] } }
+```
+
+Every worktree of the repository uses that list, also one created before it. Stim
+deletes a listed folder with the other build outputs of an idle checkout. It
+keeps the folder when git tracks a file in it or doesn't ignore one, when it lies
+outside the checkout, when a part of its path is a link, or while a process works
+in the checkout. It also refuses a folder that is, holds or lies inside a
+`node_modules`, a `Pods`, a Cargo `target/` or another git checkout.
+`stim gc --dry-run` shows the reason. Ignored files you don't list,
+such as `.env`, stay.
+
 Only reported, by `stim gc --dry-run`: Exact's cache and Xcode device
 support.
 

@@ -182,7 +182,8 @@ Automatic maintenance, and `stim gc` when you run it:
   main checkout or outside the repository.
 - Shrinks a worktree idle for `idle.dormantDays` (1 day): its build outputs,
   devices, `node_modules` and Pods go. The next Stim command there restores
-  the dependencies with `stim worktree warm`.
+  the dependencies with `stim worktree warm`. List the folders your own scripts
+  build into in [`worktree.outputs`](./maintenance.md) and they go too.
 
 To protect a checkout, run `git worktree lock` or pin it with
 `maintenance.keep`. To stop automatic removal, set

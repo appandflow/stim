@@ -85,6 +85,7 @@ async function writeMark(
   const { paths, targets, unread } = await idleOutputs(reading.path, config, undefined, {
     signal,
     inUse: false,
+    wholeCheckout: true,
     ...roots,
   });
   if (unread) throw unread;

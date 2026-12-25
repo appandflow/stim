@@ -194,7 +194,9 @@ function boundedReader(io: CensusIo, deadline: number, signal: AbortSignal, time
           ? directory(request.directory)
           : 'signature' in request
             ? signature(request.signature)
-            : declaredPackagesText((await head(request.manifest, APP_MANIFEST_BYTES)) ?? ''),
+            : 'text' in request
+              ? [(await head(request.text, APP_MANIFEST_BYTES)) ?? []].flat()
+              : declaredPackagesText((await head(request.manifest, APP_MANIFEST_BYTES)) ?? ''),
   };
 }
 
