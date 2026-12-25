@@ -242,7 +242,7 @@ export function settingEntry(context: SettingsContext, setting: SettingDefinitio
     value = isHigh ? scaledDiskMinFreeGb(totalGb) : scaledDiskCriticalFreeGb(totalGb);
     origin = 'default';
     const volumeLabel = totalGb !== undefined ? ` of ${Math.round(totalGb)} GB volume` : ' of volume';
-    defaultReason = isHigh ? `15%${volumeLabel} (40-200 GB)` : `5%${volumeLabel} (15-60 GB)`;
+    defaultReason = isHigh ? `10%${volumeLabel} (40-100 GB)` : `3%${volumeLabel} (15-30 GB)`;
   }
   return {
     key: setting.key,

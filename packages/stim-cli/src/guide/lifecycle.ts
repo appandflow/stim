@@ -2607,11 +2607,11 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   registered project, the build worker root) and memory:
 
     normal    otherwise
-    high      free disk under disk.minFreeGb (default 15% of volume, clamped
-              to 40-200 GB) on any volume, macOS memory pressure warning for
+    high      free disk under disk.minFreeGb (default 10% of volume, clamped
+              to 40-100 GB) on any volume, macOS memory pressure warning for
               10 minutes, or available memory under 10% of RAM
-    critical  free disk under disk.criticalFreeGb (default 5% of volume,
-              clamped to 15-60 GB), or under disk.hardFloorGb when that is
+    critical  free disk under disk.criticalFreeGb (default 3% of volume,
+              clamped to 15-30 GB), or under disk.hardFloorGb when that is
               higher, or macOS memory pressure critical
 
   The daemon line of \`stim status\` and \`daemon.pressure\` in its --json show

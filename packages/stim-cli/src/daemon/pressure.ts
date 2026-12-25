@@ -22,9 +22,9 @@ export interface DiskThresholds {
   criticalMb: number;
   /** `disk.hardFloorGb` in MiB: below it after the ladder ran, start, ios and android refuse. */
   hardFloorMb: number;
-  /** Set while `disk.minFreeGb` is unset so each volume scales to 15% of its size, clamped to 40..200 GB. */
+  /** Set while `disk.minFreeGb` is unset so each volume scales to 10% of its size, clamped to 40..100 GB. */
   highAuto?: boolean;
-  /** Set while `disk.criticalFreeGb` is unset so each volume scales to 5% of its size, clamped to 15..60 GB. */
+  /** Set while `disk.criticalFreeGb` is unset so each volume scales to 3% of its size, clamped to 15..30 GB. */
   criticalAuto?: boolean;
 }
 

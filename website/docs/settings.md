@@ -100,8 +100,8 @@ Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim re
 
 ### Disk
 
-- `disk.minFreeGb` (default `15%` of volume, clamped to `40`–`200` GB),
-  `disk.criticalFreeGb` (default `5%` of volume, clamped to `15`–`60` GB),
+- `disk.minFreeGb` (default `10%` of volume, clamped to `40`–`100` GB),
+  `disk.criticalFreeGb` (default `3%` of volume, clamped to `15`–`30` GB),
   `disk.hardFloorGb` (`5`): below the first two, the Stim daemon starts
   reclaiming caches, devices, build outputs, stale runtimes/system images and
   dormant workspaces, with tighter staleness ages at critical. Below the hard

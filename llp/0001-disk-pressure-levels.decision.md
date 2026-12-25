@@ -154,12 +154,12 @@ Free disk on any volume Stim writes to sets the level:
 
 | Level    | Free disk under                       | Setting               | Default                                      |
 | -------- | ------------------------------------- | --------------------- | -------------------------------------------- |
-| high     | the high level                        | `disk.minFreeGb`      | 15% of volume total, clamped to 40 to 200 GB |
-| critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 5% of volume total, clamped to 15 to 60 GB   |
+| high     | the high level                        | `disk.minFreeGb`      | 10% of volume total, clamped to 40 to 100 GB |
+| critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 3% of volume total, clamped to 15 to 30 GB   |
 | refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB                                         |
 
-Unset thresholds scale per volume (`256 GB -> 40 GB / 15 GB`, `512 GB -> 77 GB / 26 GB`,
-`1 TB -> 150 GB / 50 GB`, `2 TB+ -> 200 GB / 60 GB`); setting an explicit number (or `0` to turn a
+Unset thresholds scale per volume (`256 GB -> 40 GB / 15 GB`, `512 GB -> 51 GB / 15 GB`,
+`1 TB -> 100 GB / 30 GB`, `2 TB+ -> 100 GB / 30 GB`); setting an explicit number (or `0` to turn a
 level off) overrides scaling for every volume. When a volume's total size is unavailable, the
 minimum clamp (`40 GB` high, `15 GB` critical) applies.
 
@@ -172,6 +172,13 @@ Maintainer decision: "maybe with a min / max", 2026-12-18, quoted on
 Maintainer decision: "Lets focus on these stim issues, implement it, release and see if it
 improves our space to our ~200gb target", 2026-12-18, quoted on
 [#7508](https://github.com/appandflow/stim/issues/7508#issuecomment-7850351873).
+
+Maintainer decision: "Should we rework the default? It does look a bit big", 2026-12-24, quoted on [#7654](https://github.com/appandflow/stim/issues/7654).
+
+Maintainer decision: "Can u think of a better default tweak the nimbers", 2026-12-24, quoted on [#7654](https://github.com/appandflow/stim/issues/7654).
+
+The coordinator chose 10% bounded by 40 and 100 GB and 3% bounded by 15 and
+30 GB to avoid repeated cleanup on large volumes with ample free space.
 
 Of these levels, only the hard floor refuses a command (`start`, `ios` and
 `android` with `STIM_LOW_DISK`). High and critical only reclaim. The separate

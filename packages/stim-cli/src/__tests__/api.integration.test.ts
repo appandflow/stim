@@ -688,7 +688,7 @@ test('a settings read uses only the client environment for its default home and 
   expect(scoped.settings.find((entry) => entry.key === 'disk.minFreeGb')).toMatchObject({
     value: expect.any(Number),
     origin: 'default',
-    defaultReason: expect.stringMatching(/^15% of .*volume \(40-200 GB\)$/),
+    defaultReason: expect.stringMatching(/^10% of .*volume \(40-100 GB\)$/),
   });
 });
 
