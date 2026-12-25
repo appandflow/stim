@@ -20,11 +20,11 @@ test.each([
   expect(validGcItem(item)).toBe(valid);
 });
 
-const assets = vi.hoisted(() => ({ kept: new Set<string>() }));
-vi.mock('../commands/gc/inventory.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../commands/gc/inventory.ts')>()),
-  runtimeAssetDir: (build: string | null) => (build && assets.kept.has(build) ? `/assets/${build}.asset` : null),
-}));
+const assets = vi.hoisted(() => ({ root: '/nonexistent' }));
+vi.mock('../commands/gc/inventory.ts', async (importOriginal) => {
+  const inventory = await importOriginal<typeof import('../commands/gc/inventory.ts')>();
+  return { ...inventory, runtimeAssets: (root = assets.root) => inventory.runtimeAssets(root) };
+});
 
 describe.skipIf(process.platform !== 'darwin')('deleteGcItem runtime', () => {
   const calls: string[][] = [];
@@ -86,19 +86,20 @@ describe.skipIf(process.platform !== 'darwin')('deleteGcItem runtime', () => {
 
   test('counts nothing as freed when macOS keeps the files of the deleted runtime', async () => {
     runtimesJson = JSON.stringify({ 'IMG-18.3.1': image('18.3.1', { build: 'B1' }), 'IMG-27.1': image('27.1') });
-    assets.kept.add('B1');
     const home = mkdtempSync(join(tmpdir(), 'stim-runtime-item-'));
     vi.stubEnv('STIM_HOME', home);
+    assets.root = join(home, 'assets');
+    mkdirSync(join(assets.root, 'a1.asset'), { recursive: true });
+    writeFileSync(join(assets.root, 'a1.asset', 'Info.plist'), '<key>Build</key><string>B1</string>');
     try {
       const deleting = deleteGcItem({ kind: 'runtime', id: 'IMG-18.3.1' }, unscoped());
-      await vi.waitFor(() => expect(calls.some((call) => call.includes('delete'))).toBe(true));
-      vi.setSystemTime(Date.now() + 60_000);
+      await vi.advanceTimersByTimeAsync(20_000);
       expect((await deleting).results).toEqual([
-        expect.objectContaining({ status: 'done', bytes: 0, detail: expect.stringContaining('macOS kept its files') }),
+        expect.objectContaining({ status: 'done', bytes: 0, detail: expect.stringContaining('macOS keeps its files') }),
       ]);
     } finally {
       vi.unstubAllEnvs();
-      assets.kept.clear();
+      assets.root = '/nonexistent';
       rmSync(home, { recursive: true, force: true });
     }
   });

@@ -13,7 +13,7 @@ import { DEVICE_LIST_TIMEOUT_MS } from './devices.ts';
 import { describeError } from './eas-sessions.ts';
 import { listAvdRecords, parseSimRuntimeList, type SimRuntimeRecord } from './inventory.ts';
 import type { GcOutput } from './results.ts';
-import { deletedRuntime } from './runtime-files.ts';
+import { deleteRuntimeFiles } from './runtime-files.ts';
 
 const SIMCTL_TIMEOUT_MS = 60_000;
 export const RUNTIME_ITEM_TIMEOUT_MS: number = 10 * 60_000;
@@ -133,13 +133,16 @@ export async function deleteRuntimeItem(
         remedy: 'Delete the simulators using this runtime first, then try again.',
       },
     };
+  let freed: Awaited<ReturnType<typeof deleteRuntimeFiles>>;
   try {
-    await runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', 'runtime', 'delete', runtime.identifier], {
-      timeoutMs: RUNTIME_ITEM_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-      env: childEnv,
-      cwd: operation?.cwd,
-    });
+    const remove = () =>
+      runOperationFile(operation, getExecutor(), 'xcrun', ['simctl', 'runtime', 'delete', runtime.identifier], {
+        timeoutMs: RUNTIME_ITEM_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+        env: childEnv,
+        cwd: operation?.cwd,
+      });
+    freed = await deleteRuntimeFiles(runtime, label, remove, signal);
   } catch (error) {
     if (isFatalError(error)) throw error;
     signal?.throwIfAborted();
@@ -153,7 +156,7 @@ export async function deleteRuntimeItem(
   }
   output.record('runtime', 'done', label, {
     id: runtime.identifier,
-    ...(await deletedRuntime(runtime, label, signal)),
+    ...freed,
   });
   return { failures: 0 };
 }

@@ -335,6 +335,11 @@ export function cleanupRestsFile(): string {
   return join(gcLogDir(), 'cleanup-rests.json');
 }
 
+/** The simulator runtime assets macOS kept after a delete (`readRuntimeSurvivors`). */
+export function runtimeSurvivorsFile(): string {
+  return join(gcLogDir(), 'runtime-survivors.json');
+}
+
 /** The gc mark of the checkout at the canonical path `root`, one file per root. */
 export function gcMarkFile(root: string): string {
   return join(gcLogDir(), 'marks', `${createHash('sha256').update(root).digest('hex').slice(0, 32)}.json`);

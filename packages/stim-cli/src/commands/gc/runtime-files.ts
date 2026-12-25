@@ -1,47 +1,43 @@
-import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { configDir } from '@stim-cli/core';
-import { readJsonObject } from '@stim-cli/core/state';
+import { existsSync } from 'node:fs';
+import { release } from 'node:os';
+import { basename } from 'node:path';
+import { readRuntimeSurvivors, runtimeSurvivorsFile } from '@stim-cli/core/state';
 import { writeCacheFile } from '../../cache-file.ts';
 import { formatBytes } from '../../fs-util.ts';
-import { runtimeAssetDir, type SimRuntimeRecord } from './inventory.ts';
+import { runtimeAssets, type RuntimeAsset, type SimRuntimeRecord } from './inventory.ts';
 
 const ASSET_REMOVAL_MS = 10_000;
 const ASSET_POLL_MS = 500;
 
-const survivorsFile = () => join(configDir(), 'gc', 'runtime-survivors.json');
-const survivorKey = (runtime: SimRuntimeRecord) => `${runtime.runtimeIdentifier}.${runtime.build}`;
+export const assetSize = ({ bytes }: RuntimeAsset): string => (bytes === null ? 'size unknown' : formatBytes(bytes));
 
-/** Whether an earlier delete of `runtime` left its files on disk, or simctl could not register it for one. */
-export function runtimeSurvived(runtime: SimRuntimeRecord): boolean {
-  return Object.hasOwn(readJsonObject(survivorsFile()) ?? {}, survivorKey(runtime));
-}
+/** Whether this macOS release kept `asset` after simctl deleted its runtime. */
+export const runtimeSurvived = (asset: RuntimeAsset): boolean =>
+  readRuntimeSurvivors()[basename(asset.dir)] === release();
 
-export function recordRuntimeSurvivor(runtime: SimRuntimeRecord): void {
-  writeCacheFile(survivorsFile(), {
-    ...readJsonObject(survivorsFile()),
-    [survivorKey(runtime)]: new Date().toISOString(),
-  });
-}
-
-// @ref LLP 0002#runtimes-the-one-exception-to-ownership -- simctl can delete a runtime whose asset macOS keeps
-/** What deleting `runtime` with simctl freed: nothing, and a recorded survivor, when macOS keeps its asset folder. */
-export async function deletedRuntime(
+// @ref LLP 0002#runtimes-the-one-exception-to-ownership -- simctl can delete a runtime whose asset folder macOS keeps
+/** Runs `remove`, the simctl delete of `runtime`, and says what it freed: nothing while macOS keeps the asset folder. */
+export async function deleteRuntimeFiles(
   runtime: SimRuntimeRecord,
   label: string,
+  remove: () => Promise<unknown>,
   signal?: AbortSignal,
 ): Promise<{ bytes: number | null; detail: string }> {
+  const asset = runtimeAssets().find(({ build }) => build === runtime.build);
+  await remove();
+  const freed = { bytes: runtime.sizeBytes, detail: `deleted ${label}` };
+  if (!asset) return freed;
   const deadline = Date.now() + ASSET_REMOVAL_MS;
-  while (runtimeAssetDir(runtime.build)) {
+  while (existsSync(asset.dir)) {
     if (Date.now() >= deadline) {
-      recordRuntimeSurvivor(runtime);
-      const size = runtime.sizeBytes === null ? 'its files' : `its files (${formatBytes(runtime.sizeBytes)})`;
+      writeCacheFile(runtimeSurvivorsFile(), { ...readRuntimeSurvivors(), [basename(asset.dir)]: release() });
       return {
         bytes: 0,
-        detail: `deleted ${label}, but macOS kept ${size}, which Stim cannot remove; look in Xcode Settings > Components`,
+        detail: `deleted ${label}, but macOS keeps its files (${assetSize(asset)}) and Stim cannot remove them`,
       };
     }
-    await delay(ASSET_POLL_MS, undefined, { signal });
+    await new Promise((wake) => setTimeout(wake, ASSET_POLL_MS));
+    signal?.throwIfAborted();
   }
-  return { bytes: runtime.sizeBytes, detail: `deleted ${label}` };
+  return freed;
 }

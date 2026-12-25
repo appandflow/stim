@@ -253,12 +253,11 @@ In on mode a pass runs, cheapest to rebuild first:
      1 day at critical. An image whose age is still unknown on disk stays at
      normal and goes at high or critical. Unused Android system images follow
      the same 14d/3d/1d staleness rule. A runtime
-     \`xcrun simctl list runtimes\` shows that is not a registered image goes
-     by the same rules, after \`xcrun simctl runtime scan-and-mount\` registers
-     it. When macOS keeps the files of a deleted runtime, 0 bytes count as
-     freed and later passes leave it: look in Xcode Settings > Components. The
-     root-owned dyld caches of runtimes no longer installed are only
-     reported. When the SDK
+     \`xcrun simctl list runtimes\` shows that is not a registered image, and
+     the root-owned dyld caches of runtimes no longer installed, are only
+     reported. macOS can keep the files of a deleted runtime, which Stim
+     cannot remove: the delete counts as 0 bytes, later passes leave that
+     runtime alone, and the report has a line with the size. When the SDK
      version cannot be read, a registered project's path cannot be reached or
      its .stim.json cannot be parsed, no runtime is deleted and the run
      reports why under "Needs a person". Owned simulators whose runtime is
@@ -969,7 +968,7 @@ other entry here is report only:
   runtime no simulator uses gets xcrun simctl runtime delete <id>, which gc
   runs at every level; the only installed runtime stays. A runtime simctl
   lists without a registered image is sized from its MobileAsset and has no
-  remedy: simctl cannot delete it until a sweep registers it again.
+  remedy, since simctl cannot delete it.
 - Xcode device support entries under ~/Library/Developer/Xcode/*DeviceSupport.
   Xcode copies an entry again when that device next connects.
 - Xcode DerivedData directories (~/Library/Developer/Xcode/DerivedData) whose

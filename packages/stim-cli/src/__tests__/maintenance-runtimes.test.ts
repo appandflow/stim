@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import { teardownUnavailableOwnedIosSim } from '../devices/teardown.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
-import { parseSimRuntimeList, runtimeAssetBytes, type SimRuntimeRecord } from '../commands/gc/inventory.ts';
+import { parseSimRuntimeList, runtimeAssets, type SimRuntimeRecord } from '../commands/gc/inventory.ts';
 import { collectsEngineStore } from '../commands/gc.ts';
 import { testContext } from './_context.ts';
 import {
@@ -16,11 +16,11 @@ import {
 } from '../stimd/passes/runtimes.ts';
 import { saveConfig, upsertProject } from '../workspace/config.ts';
 
-const assets = vi.hoisted(() => ({ kept: new Set<string>() }));
-vi.mock('../commands/gc/inventory.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../commands/gc/inventory.ts')>()),
-  runtimeAssetDir: (build: string | null) => (build && assets.kept.has(build) ? `/assets/${build}.asset` : null),
-}));
+const assets = vi.hoisted(() => ({ root: '/nonexistent' }));
+vi.mock('../commands/gc/inventory.ts', async (importOriginal) => {
+  const inventory = await importOriginal<typeof import('../commands/gc/inventory.ts')>();
+  return { ...inventory, runtimeAssets: (root = assets.root) => inventory.runtimeAssets(root) };
+});
 
 const runtime = (version: string, overrides: Partial<SimRuntimeRecord> = {}): SimRuntimeRecord => ({
   identifier: `IMG-${version}`,
@@ -173,9 +173,8 @@ describe('deleting a runtime', () => {
   });
 });
 
-describe('a runtime that dropped out of the registered images', () => {
-  const ID = 'com.apple.CoreSimulator.SimRuntime.iOS-18-6';
-  const image = (version: string, overrides: object = {}) => ({
+describe.skipIf(process.platform !== 'darwin')('the files of a deleted runtime', () => {
+  const image = (version: string) => ({
     identifier: `IMG-${version}`,
     runtimeIdentifier: `com.apple.CoreSimulator.SimRuntime.iOS-${version.replace('.', '-')}`,
     version,
@@ -184,79 +183,79 @@ describe('a runtime that dropped out of the registered images', () => {
     sizeBytes: 8e9,
     lastUsedAt: '2020-01-01T00:00:00Z',
     platformIdentifier: 'com.apple.platform.iphonesimulator',
-    ...overrides,
   });
   const operation = () => testContext({ env: { ...process.env, STIM_HOME: undefined } });
-  const remove = () =>
-    deleteRuntimeAction({ kind: 'would-delete-runtime', target: ID, bytes: 0, reason: '', level: 2 }, operation());
+  const remove = async () => {
+    const removed = deleteRuntimeAction(
+      { kind: 'would-delete-runtime', target: 'IMG-18.6', bytes: 0, reason: '' },
+      operation(),
+    );
+    await vi.advanceTimersByTimeAsync(20_000);
+    return await removed;
+  };
+  const targets = async () => (await planRuntimes(operation())).actions.map(({ target }) => target);
   let home = '';
-  let changes: string[] = [];
-  let registered: object[] = [];
-  /** What `scan-and-mount` registers again. */
-  let found: object[] = [];
+  let asset = '';
+  let listed: string[] = [];
+  let onDelete = () => {};
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'stim-runtime-unregistered-'));
+    home = mkdtempSync(join(tmpdir(), 'stim-runtime-files-'));
     vi.stubEnv('STIM_HOME', home);
-    changes = [];
-    registered = [image('27.0')];
-    found = [image('18.6')];
+    assets.root = join(home, 'assets');
+    asset = join(assets.root, 'a1.asset');
+    mkdirSync(join(asset, 'AssetData'), { recursive: true });
+    writeFileSync(join(asset, 'AssetData', 'runtime.dmg'), Buffer.alloc(4_194_304));
+    writeFileSync(
+      join(asset, 'Info.plist'),
+      '<key>Build</key> <string>B18.6</string> <key>SimulatorVersion</key> <string>18.6</string>',
+    );
+    listed = ['18.6', '27.0'];
+    onDelete = () => {};
     setExecutor({
       ...getExecutor(),
       runFileAsync: async (_file, args) => {
-        if (args[1] === 'list')
-          return args[2] === 'runtimes'
-            ? JSON.stringify({ runtimes: [{ identifier: ID, version: '18.6', buildversion: 'B18.6' }] })
-            : JSON.stringify({ devices: {} });
-        if (args[2] === 'list') return JSON.stringify(Object.fromEntries(Object.entries(registered)));
-        changes.push(args.slice(2).join(' '));
-        if (args[2] === 'scan-and-mount') registered = [...registered, ...found];
+        if (args[1] === 'list') return JSON.stringify(args[2] === 'runtimes' ? { runtimes: [] } : { devices: {} });
+        if (args[2] === 'list')
+          return JSON.stringify(Object.fromEntries(listed.map((version) => [version, image(version)])));
+        listed = ['27.0'];
+        onDelete();
         return '';
       },
       runFileQuietAsync: async (file, args) => (file === 'xcrun' && args[0] === '--sdk' ? '27.1\n' : null),
     });
   });
   afterEach(() => {
-    assets.kept.clear();
+    assets.root = '/nonexistent';
     resetExecutor();
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
   });
 
-  test('is registered once, checked again and deleted by its image', async () => {
+  test('count as freed once macOS removes them, a few seconds after simctl returns', async () => {
+    onDelete = () => void setTimeout(() => rmSync(asset, { recursive: true }), 3_000);
     expect(await remove()).toMatchObject({ status: 'done', bytes: 8e9 });
-    expect(changes).toEqual(['scan-and-mount', 'delete IMG-18.6']);
   });
 
-  test('stays when the image simctl registers may not be deleted', async () => {
-    found = [image('18.6', { deletable: false })];
-    expect(await remove()).toMatchObject({ status: 'kept', detail: 'simctl does not mark it deletable' });
-    expect(changes).toEqual(['scan-and-mount']);
+  test('count as nothing freed when macOS keeps them, and the runtime is not deleted again', async () => {
+    expect(await targets()).toEqual(['IMG-18.6']);
+    expect(await remove()).toMatchObject({
+      status: 'done',
+      bytes: 0,
+      detail: expect.stringMatching(/macOS keeps its files \(4.*\) and Stim cannot remove them/),
+    });
+    expect((await planRuntimes(operation())).skips).toContainEqual({
+      target: asset,
+      reason: expect.stringMatching(/macOS keeps the files of the iOS 18\.6 simulator runtime \(4/),
+    });
+    listed = ['18.6', '27.0'];
+    expect(await targets()).toEqual([]);
   });
 
-  describe.skipIf(process.platform !== 'darwin')('in the next pass', () => {
-    const plan = () => planRuntimes(operation(), { pressure: 2 });
-    const targets = async () => (await plan()).actions.map(({ target }) => target);
-
-    test('is not deleted again when macOS kept its files, which count as nothing freed', async () => {
-      expect(await targets()).toEqual([ID]);
-      assets.kept.add('B18.6');
-      const removed = remove();
-      await vi.waitFor(() => expect(changes).toContain('delete IMG-18.6'));
-      vi.setSystemTime(Date.now() + 60_000);
-      expect(await removed).toMatchObject({
-        status: 'done',
-        bytes: 0,
-        detail: expect.stringContaining('macOS kept its files'),
-      });
-      expect(await targets()).toEqual([]);
-    });
-
-    test('is not scanned for again when simctl could not register it', async () => {
-      found = [];
-      expect(await remove()).toMatchObject({ status: 'kept', detail: expect.stringContaining('did not register it') });
-      expect(await targets()).toEqual([]);
-    });
+  test('are tried once more on another macOS release', async () => {
+    mkdirSync(join(home, 'gc'));
+    writeFileSync(join(home, 'gc', 'runtime-survivors.json'), JSON.stringify({ 'a1.asset': '1.0.0' }));
+    expect(await targets()).toEqual(['IMG-18.6']);
   });
 });
 
@@ -488,22 +487,24 @@ describe('runtimes simctl cannot delete', () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   test('an unregistered runtime is sized from the MobileAsset that names its build', () => {
-    for (const [hash, build] of [
-      ['a1', '22G86'],
-      ['b2', '23F77'],
-    ]) {
-      mkdirSync(join(root, `${hash}.asset`, 'AssetData'), { recursive: true });
+    for (const [hash, build, data] of [
+      ['a1', '22G86', 'AssetData'],
+      ['b2', '23F77', 'AssetData/Restore'],
+    ] as const) {
+      mkdirSync(join(root, `${hash}.asset`, data), { recursive: true });
       writeFileSync(
         join(root, `${hash}.asset`, 'Info.plist'),
         `<plist><dict><key>MobileAssetProperties</key><dict><key>Build</key>\n<string>${build}</string></dict></dict></plist>`,
       );
       writeFileSync(
-        join(root, `${hash}.asset`, 'AssetData', 'runtime.dmg'),
-        Buffer.alloc(build === '22G86' ? 65_536 : 1),
+        join(root, `${hash}.asset`, data, 'runtime.dmg'),
+        Buffer.alloc(build === '22G86' ? 65_536 : 1_048_576),
       );
     }
-    expect(runtimeAssetBytes('22G86', root)).toBeGreaterThanOrEqual(65_536);
-    expect(runtimeAssetBytes('21A1', root)).toBeNull();
+    const sizes = Object.fromEntries(runtimeAssets(root).map(({ build, bytes }) => [build, bytes]));
+    expect(sizes).toEqual({ '22G86': expect.any(Number), '23F77': expect.any(Number) });
+    expect(sizes['22G86']).toBeGreaterThanOrEqual(65_536);
+    expect(sizes['23F77']).toBeGreaterThanOrEqual(1_048_576);
   });
 
   test('reports the dyld caches of runtimes that are no longer installed', () => {

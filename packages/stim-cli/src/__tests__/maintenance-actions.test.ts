@@ -43,6 +43,7 @@ import * as maintenancePreview from '../stimd/passes/preview.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import * as measurements from '../stimd/passes/measure.ts';
 import { cacheEntryProtection } from '../stimd/passes/protect.ts';
+import * as runtimes from '../stimd/passes/runtimes.ts';
 import { runMaintenance } from '../stimd/passes/run.ts';
 import { maintenanceStatus, maintenanceLine } from '../stimd/passes/status.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
@@ -296,6 +297,17 @@ test.skipIf(process.platform === 'win32')(
     }
   },
 );
+
+test('a dry run above normal lists a runtime once when the sweep and the pressure ladder both plan it', async () => {
+  vi.spyOn(runtimes, 'planRuntimes').mockResolvedValue({
+    actions: [{ kind: 'would-delete-runtime', target: 'IMG-18.6', dir: home, bytes: 8e9, reason: 'unused' }],
+    skips: [],
+    blocked: [],
+  });
+  const run = await runMaintenanceAtLevel({ level: 'high', act: false });
+  expect(runtimes.planRuntimes).toHaveBeenCalledTimes(2);
+  expect(run.actions.filter(({ kind }) => kind === 'delete-runtime').map(({ bytes }) => bytes)).toEqual([8e9]);
+});
 
 test('on mode trims over-cap caches oldest first and clears only idle, unpinned, unlocked workspaces', async () => {
   const { entries, spaces } = capFixture();

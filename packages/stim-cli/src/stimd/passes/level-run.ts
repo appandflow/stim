@@ -323,11 +323,12 @@ export async function runMaintenanceAtLevel({
       protectedRoot: context.protectedRoot,
       measured: chosen === undefined,
     });
-    const dormantDependencies = new Set(
-      actions.filter((row) => row.kind === 'delete-dependencies' && row.outcome === 'would').map((row) => row.target),
+    const once = new Set(['delete-dependencies', 'delete-runtime']);
+    const previewed = new Set(
+      actions.filter((row) => once.has(row.kind) && row.outcome === 'would').map((row) => row.target),
     );
     const ladderRows = ladder?.levels.flatMap((entry) =>
-      entry.actions.filter((row) => row.kind !== 'delete-dependencies' || !dormantDependencies.has(row.target)),
+      entry.actions.filter((row) => !once.has(row.kind) || !previewed.has(row.target)),
     );
     for (const action of ladderRows ?? []) take(fromLadder(action));
   }
