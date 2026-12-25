@@ -241,15 +241,16 @@ describe.skipIf(process.platform === 'win32')('the checkout apps link to (skippe
     saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
     plugin.write(`import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-export const createProjectPlugin = ({ root }) => ({
+export const createProjectPlugin = ({ root }) => existsSync(join(root, 'no-member')) ? {} : ({
   linkedOutputs: () =>
     existsSync(join(root, 'link'))
-      ? { checkout: readFileSync(join(root, 'link'), 'utf8'), dirs: ['web/dist', 'apple/.build', 'target', 'src', 'gone'] }
+      ? { checkout: readFileSync(join(root, 'link'), 'utf8'), dirs: ['web/dist', 'apple/.build', 'target', 'target/deploy', 'src', 'gone'] }
       : { unknown: 'it names no checkout' },
 });\n`);
     fork = join(base, 'fork');
     const clone = join(fork, 'apple', '.build', 'checkouts', 'dep');
-    for (const dir of ['src', 'web/dist', 'target/debug']) mkdirSync(join(fork, dir), { recursive: true });
+    for (const dir of ['src', 'web/dist', 'target/debug', 'target/deploy'])
+      mkdirSync(join(fork, dir), { recursive: true });
     mkdirSync(clone, { recursive: true });
     writeFileSync(join(clone, 'dep.swift'), '');
     git(clone, 'init', '-q', '-b', 'main');
@@ -266,6 +267,7 @@ export const createProjectPlugin = ({ root }) => ({
     writeFileSync(join(fork, 'web', 'dist', 'app.js'), 'x');
     writeFileSync(join(fork, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
     writeFileSync(join(fork, 'target', 'debug', 'unit'), 'x');
+    writeFileSync(join(fork, 'target', 'deploy', 'app-keypair.json'), '[]');
     writeFileSync(join(fork, 'src', 'main'), 'x');
     writeFileSync(join(fork, '.gitignore'), 'dist/\n.build/\ntarget/\n');
     git(fork, 'init', '-q', '-b', 'main');
@@ -294,6 +296,7 @@ export const createProjectPlugin = ({ root }) => ({
     expect(await pass()).toEqual([expect.objectContaining({ kind: 'delete-build-outputs', outcome: 'done' })]);
     expect(left()).toEqual([]);
     expect(existsSync(join(fork, 'target', 'debug', 'unit'))).toBe(true);
+    expect(existsSync(join(fork, 'target', 'deploy', 'app-keypair.json'))).toBe(true);
     expect(existsSync(join(fork, 'src', 'main'))).toBe(true);
   });
 
@@ -304,6 +307,56 @@ export const createProjectPlugin = ({ root }) => ({
 
     expect(await pass()).toEqual([expect.objectContaining({ outcome: 'done' })]);
     expect(left()).toEqual([]);
+  });
+
+  test('stays whole while the simulator of an app that links to it runs', async () => {
+    linkedApp('one');
+    const project = linkedApp('two');
+    const activity = { state: 'idle' as const, basis: [] };
+    const device = { kind: 'ios', id: 'SIM', name: 'two', project, slot: 'default', activity } as const;
+    turnOnFixture();
+    vi.mocked(measure.measureTick).mockResolvedValue({ ...measured, devices: [device] });
+
+    expect(await pass()).toEqual([
+      expect.objectContaining({ outcome: 'kept', detail: expect.stringContaining('two links to it') }),
+    ]);
+    expect(left()).toEqual(outputs);
+  });
+
+  test('stays whole while the repository around an app that links to it was edited', async () => {
+    linkedApp('one');
+    const repo = join(base, 'repo');
+    const app = join(repo, 'apps', 'two');
+    mkdirSync(app, { recursive: true });
+    writeFileSync(join(app, OUTPUT_MARKER), '');
+    writeFileSync(join(app, 'link'), fork);
+    writeFileSync(join(repo, 'shared'), 'x');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'init');
+    upsertProject(app, {});
+    ensureWorkspaceStorage(app);
+    age(repo, new Date(Date.now() - 3 * DAY_MS));
+    recordWorkspaceUse(app, new Date(Date.now() - 3 * DAY_MS));
+    writeFileSync(join(repo, 'shared'), 'y');
+    turnOnFixture();
+
+    expect(await pass()).toEqual([
+      expect.objectContaining({ outcome: 'kept', detail: expect.stringContaining('two links to it') }),
+    ]);
+    expect(left()).toEqual(outputs);
+  });
+
+  test('stays whole for an app in use registered after one whose module has no linkedOutputs', async () => {
+    linkedApp('one');
+    writeFileSync(join(idleCheckout('plain', true), 'no-member'), '');
+    recordWorkspaceUse(linkedApp('two'), new Date());
+    turnOnFixture();
+
+    expect(await pass()).toEqual([
+      expect.objectContaining({ outcome: 'kept', detail: expect.stringContaining('two links to it') }),
+    ]);
+    expect(left()).toEqual(outputs);
   });
 
   test('an app in use whose link names a path that is gone does not keep it', async () => {

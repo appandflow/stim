@@ -471,6 +471,11 @@ async function managedInside(path: string, signal: AbortSignal | undefined): Pro
   return null;
 }
 
+/** Why `path` in the checkout at `top` is refused for what it, or a folder above it, is; null when it is not. */
+export async function declaredFolderProblem(top: string, path: string, signal?: AbortSignal): Promise<string | null> {
+  return path === top ? null : ((await readAsync(declaredProblemReads(top, path), signal)) ?? null);
+}
+
 /** The folders `worktree.outputs` declares in the checkout at `checkout`, and those Stim does not touch. */
 interface RepositoryOutputs {
   checkout: string;

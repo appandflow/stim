@@ -328,8 +328,10 @@ test('the linked checkout is the one exact.mjs names, found from the main checko
   expect(await exactLinkedOutputs(host(worktree))).toEqual({ checkout: realpathSync(exact2), dirs });
 });
 
-test('a launcher that names no default checkout leaves the link unknown, and one whose checkout is gone names no output', async () => {
+test('a launcher that names no default checkout, or a missing one git cannot look up, leaves the link unknown; a checkout that is gone names no output', async () => {
   rmSync(exact2, { recursive: true });
+  expect(await exactLinkedOutputs(host(app))).toEqual({ unknown: expect.stringContaining('git cannot tell') });
+  git(app, 'init', '-q');
   expect(await exactLinkedOutputs(host(app))).toEqual({ checkout: exact2, dirs: [] });
   writeFileSync(join(app, 'exact.mjs'), 'const EXACT2 = process.env.EXACT2;\n');
   expect(await exactLinkedOutputs(host(app))).toEqual({ unknown: expect.stringContaining('names no default') });

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { StimContext } from '@stim-cli/core';
 import type { DaemonLadderAction } from '@stim-cli/core/state';
@@ -10,10 +10,10 @@ import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '
 import { pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { projectOutputMembers, type ProjectOutputMembers } from '../integrations/project-outputs.ts';
 import { bundledProjectIds } from '../integrations/projects.ts';
-import { isPathPrefix, type Config } from '../workspace/config.ts';
+import { isPathPrefix, loadConfig, type Config } from '../workspace/config.ts';
 import { withIdleWorkspace, type IdleWorkspaceRun } from '../workspace/in-use.ts';
 import { workspaceDir } from '../workspace/paths.ts';
-import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
+import { declaredFolderProblem, regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import { nearestExisting, unseen } from './dormant-outputs.ts';
 import type { IdlePassInput } from './idle.ts';
 import { sourceCheckoutIdle, type StageCandidate } from './stages.ts';
@@ -43,9 +43,10 @@ interface LinkedCheckout {
 /**
  * Deletes the build output a project plugin names in the checkouts outside its projects that they link to
  * (`linkedOutputs`), once every registered app that links to one, every registered app inside it and the checkout
- * itself are idle `afterMs` by the full evidence. An app whose link cannot be read counts as linking to every checkout;
- * one whose checkout does not exist links to none. It asks a plugin only when one of its apps is among `candidates`,
- * which are idle. Each folder passes the checks of a folder a repository declares, and goes under the native-run claims
+ * itself are idle `afterMs` by the full evidence. Each of those apps must also be among `candidates`, the idle
+ * workspaces of this pass, which leaves out one whose device runs. An app whose link cannot be read counts as linking to
+ * every checkout; one whose checkout does not exist links to none. It asks a plugin only when one of its apps is a
+ * candidate. Each folder passes the checks of a folder a repository declares, and goes under the native-run claims
  * of all those apps after checking again. Report mode acts on nothing.
  */
 export async function reduceLinkedCheckouts(
@@ -55,17 +56,17 @@ export async function reduceLinkedCheckouts(
   input: Input,
 ): Promise<DaemonLadderAction[]> {
   const { operation } = input;
-  const idle = new Set(candidates.map(({ path }) => path));
+  const idle = new Map(candidates.map((candidate) => [candidate.path, candidate]));
   const actions: DaemonLadderAction[] = [];
   for (const { project, members } of await projectOutputMembers()) {
     const apps = Object.keys(config.projects).filter(
       (root) => pluginProjectAt(root, bundledProjectIds())?.package === project.plugin,
     );
     if (!apps.some((root) => idle.has(root))) continue;
-    for (const linked of await linkedCheckouts(apps, members, operation?.signal)) {
+    for (const linked of await linkedCheckouts(apps, members, input)) {
       let result: Result | null;
       try {
-        result = await reduceCheckout(linked, config, afterMs, input);
+        result = await reduceCheckout(linked, idle, config, afterMs, input);
       } catch (error) {
         if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
         operation?.signal.throwIfAborted();
@@ -89,13 +90,14 @@ export async function reduceLinkedCheckouts(
 async function linkedCheckouts(
   apps: readonly string[],
   members: ProjectOutputMembers,
-  signal: AbortSignal | undefined,
+  { operation, between }: Input,
 ): Promise<LinkedCheckout[]> {
   const checkouts = new Map<string, LinkedCheckout>();
   const unread = new Map<string, string>();
   for (const app of apps) {
-    const link = await members.linkedOutputs(app, { signal });
-    if (!link) break;
+    await between?.();
+    const link = await members.linkedOutputs(app, { signal: operation?.signal });
+    if (!link) continue;
     if ('unknown' in link) {
       unread.set(app, `may link to it (${link.unknown})`);
       continue;
@@ -113,6 +115,7 @@ async function linkedCheckouts(
 
 async function reduceCheckout(
   { path: checkout, dirs, apps }: LinkedCheckout,
+  idle: ReadonlyMap<string, StageCandidate>,
   config: Config,
   afterMs: number,
   input: Input,
@@ -122,24 +125,36 @@ async function reduceCheckout(
   const present = [...dirs].filter((dir) => existsSync(dir));
   if (!present.length) return null;
   const users = new Map(apps);
-  for (const key of Object.keys(config.projects)) if (isPathPrefix(checkout, key)) users.set(key, 'lies in it');
+  for (const key of Object.keys(config.projects))
+    if (isPathPrefix(checkout, key) && existsSync(key)) users.set(key, 'lies in it');
   users.set(checkout, 'is the checkout');
 
   const useProblem = async (locked: boolean): Promise<string | null> => {
     for (const [path, note] of users) {
       if (input.protectedRoot && isPathPrefix(path, input.protectedRoot))
         return `${path} ${note}: this command runs there`;
-      const verdict = await sourceCheckoutIdle(path, afterMs, 'idle.dormantDays', { operation, locked });
+      if (!locked) await input.between?.();
+      const candidate = idle.get(path);
+      const owner = candidate?.checkout ?? path;
+      if (typeof owner !== 'string') return `${path} ${note}: ${owner.unknown}`;
+      const verdict = await sourceCheckoutIdle(path, afterMs, 'idle.dormantDays', {
+        operation,
+        locked,
+        checkout: owner,
+      });
       if ('kept' in verdict) return `${path} ${note}: ${verdict.kept}`;
+      if (!candidate && Object.hasOwn(config.projects, path)) return `${path} ${note}: something of it may run`;
     }
     return null;
   };
   // SwiftPM keeps git clones in `.build`: a declared folder may hold none, a `.build` only clean ones at their pins.
-  const dirProblem = (dir: string) =>
-    regenerableDirProblem(checkout, dir, signal, {
-      recentMs: afterMs,
-      ...(basename(dir) === '.build' ? {} : { checkout }),
-    });
+  const dirProblem = async (dir: string) => {
+    const swift = basename(dir) === '.build';
+    return (
+      (await declaredFolderProblem(checkout, swift ? dirname(dir) : dir, signal)) ??
+      (await regenerableDirProblem(checkout, dir, signal, { recentMs: afterMs, ...(swift ? {} : { checkout }) }))
+    );
+  };
 
   const kept: string[] = [];
   const freed: DirectorySize = { bytes: 0 };
@@ -156,8 +171,12 @@ async function reduceCheckout(
         ? await measureDirectoryAsync(dir, { timeoutMs: SIZE_TIMEOUT_MS, signal })
         : null;
     if (!problem && input.act) {
+      await input.between?.();
       const run = await holdingAll([...users.keys()], operation, async () => {
-        const changed = (await useProblem(true)) ?? (await dirProblem(dir));
+        const added = Object.keys(loadConfig()?.projects ?? {}).find((key) => !Object.hasOwn(config.projects, key));
+        const changed = added
+          ? `${added} was registered during this pass`
+          : ((await useProblem(true)) ?? (await dirProblem(dir)));
         if (!changed) await unseen(dir, () => removeTree(dir, operation, signal, input.throttleOutputs ?? true));
         return changed;
       });

@@ -174,9 +174,9 @@ export async function exactLinkedOutputs({
   if (!checkout) {
     const args = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
     const { code, stdout } = await exec('git', args, { timeoutMs: GIT_TIMEOUT_MS });
-    const [top, common] = code === 0 ? stdout.trim().split('\n') : [];
-    if (top && common && basename(common) === '.git')
-      checkout = from(resolve(dirname(common), relative(top, realpathSync(root))));
+    const [top, common] = stdout.trim().split('\n');
+    if (code !== 0 || !top || !common) return { unknown: `git cannot tell whether ${root} is a linked worktree` };
+    if (basename(common) === '.git') checkout = from(resolve(dirname(common), relative(top, realpathSync(root))));
   }
   if (!checkout) {
     const named = resolve(root, path);

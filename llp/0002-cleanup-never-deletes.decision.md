@@ -142,7 +142,10 @@ its source and its branches stay.
 Several apps can link to one checkout. So a folder goes only when every
 registered app that links to the checkout, every registered app inside it and
 the checkout itself have been idle for `idle.dormantDays` by the full evidence,
-and their native-run claims are all held for the delete. An app of that plugin
+and their native-run claims are all held for the delete. Each registered app
+must also be one of the idle workspaces of that pass, so an app whose simulator
+runs keeps the folders, and an app registered during the pass keeps them until
+the next one. An app of that plugin
 whose link cannot be read may use any checkout, so it counts as linking to all
 of them: it keeps their output until it is idle too, and `stim gc` names it. An
 app whose link names a path that does not exist links to nothing. The checks of
