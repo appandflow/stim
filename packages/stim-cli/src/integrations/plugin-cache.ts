@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { isJsonObject } from '@stim-cli/core/state';
+import { isJsonObject, trace, workspaceInputMemoFile, workspaceMetadataFile } from '@stim-cli/core/state';
+import { existsSync } from 'node:fs';
 import { phaseLine } from '../command-output.ts';
 import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
@@ -176,7 +177,7 @@ export async function pluginCacheIdentity({
     return ineligible(`the plugin ${source.package} is loaded from a directory, so Stim does not cache its builds`);
   let answer: unknown;
   try {
-    answer = await plan();
+    answer = await trace.spanAsync('plugin cache plan', plan);
   } catch (error) {
     signal?.throwIfAborted();
     if (unresolvedCleanup(error)) throw error;
@@ -195,7 +196,7 @@ export async function pluginCacheIdentity({
 
   let tools: unknown;
   try {
-    tools = await toolchain();
+    tools = await trace.spanAsync('plugin cache toolchain', toolchain);
   } catch (error) {
     signal?.throwIfAborted();
     return ineligible(`the toolchain identity is unavailable: ${message(error)}`);
@@ -205,7 +206,9 @@ export async function pluginCacheIdentity({
   const visible = async () => {
     if (visibility !== undefined) return visibility;
     const top = await repoRootAsync(root, { env, signal });
-    const listed = top ? await gitVisibility(top, env, signal) : null;
+    const listed = top
+      ? await trace.spanAsync('plugin cache git listing', () => gitVisibility(top, env, signal))
+      : null;
     visibility = top && listed ? { top: await realpath(top), admit: listed.admit } : null;
     return visibility;
   };
@@ -265,10 +268,16 @@ export async function pluginCacheIdentity({
     root: checked.relocatable ? null : createHash('sha256').update(realRoot).digest('hex'),
   };
   try {
+    const endHash = trace.begin('plugin cache hash');
     const snapshot = await fingerprintNativeInputs(inputs, {
       excluded: checked.excluded.map((path) => resolve(root, path)),
       parameters: stim,
       signal,
+      ...(existsSync(workspaceMetadataFile(root)) ? { memo: workspaceInputMemoFile(root, `plugin-${member}`) } : {}),
+    });
+    endHash({
+      entries: snapshot.entries.length,
+      byInput: Object.fromEntries(inputs.map((input) => [input.name, snapshot.entries.filter((entry) => entry.path === input.name || entry.path.startsWith(`${input.name}/`)).length])),
     });
     const listed = (name: string) =>
       snapshot.entries.some(

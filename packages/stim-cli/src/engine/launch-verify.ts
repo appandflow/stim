@@ -1,3 +1,4 @@
+import { trace } from '@stim-cli/core/state';
 import { isAppLaunchError } from '../command-output.ts';
 import { cancellableSleep } from '../cancellation.ts';
 import { join } from 'node:path';
@@ -49,7 +50,7 @@ export async function verifyReleaseLaunch({
 }): Promise<ReleaseVerifyResult> {
   const startedAt = now();
   if (!pid) return { verified: false, reason: 'no-pid', waitedMs: 0 };
-  await sleep(Math.max(0, waitMs));
+  await trace.spanAsync('launch stays-up wait', async () => sleep(Math.max(0, waitMs)));
   const waitedMs = now() - startedAt;
   return alive(pid) ? { verified: true, waitedMs } : { verified: false, reason: 'exited', waitedMs };
 }
@@ -71,7 +72,7 @@ export async function verifyAndroidReleaseLaunch({
 }): Promise<ReleaseVerifyResult & { pid?: number | null }> {
   const e = exec || getExecutor();
   const startedAt = now();
-  await sleep(Math.max(0, waitMs));
+  await trace.spanAsync('launch stays-up wait', async () => sleep(Math.max(0, waitMs)));
   const running = await androidAppProcess(serial, packageName, { exec: e });
   const waitedMs = now() - startedAt;
   if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };

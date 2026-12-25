@@ -1,3 +1,4 @@
+import { trace } from '@stim-cli/core/state';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -24,34 +25,37 @@ export async function inspectApk(
   operation?: StimContext,
   signal?: AbortSignal,
 ): Promise<{ androidPackage: string; signers: string[]; abis: string[]; sha256: string }> {
-  signal?.throwIfAborted();
-  if (!(await stat(path)).isFile()) throw new Error('The native APK is not a regular file.');
-  const signer = findBuildTool(['apksigner'], { home: sdk });
-  const aapt2 = findBuildTool(['aapt2'], { home: sdk });
-  if (!signer || !aapt2) throw new Error('Android SDK apksigner and aapt2 are required to verify a cached native APK.');
-  const before = await digest(path, signal);
-  const options = { timeoutMs: 30_000, signal, declareFor: operation };
-  const executor = getExecutor();
-  const signature = await executor.runFileAsync(signer.path, ['verify', '--print-certs', path], options);
-  const signers = [
-    ...signature.matchAll(/^(?:Signer #\d+|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest: ([a-f\d]{64})\s*$/gim),
-  ]
-    .flatMap((match) => (match[1] ? [match[1].toLowerCase()] : []))
-    .toSorted();
-  if (!signers.length) throw new Error('The native APK has no verified signing certificate.');
-  const badging = await executor.runFileAsync(aapt2.path, ['dump', 'badging', path], options);
-  const line = badging.split(/\r?\n/).find((value) => value.startsWith('package:'));
-  const androidPackage = line?.match(/^package: name='([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+)'/)?.[1];
-  if (!line || !androidPackage || /\bsplit=/.test(line))
-    throw new Error('The native APK is not a standalone Android package.');
-  const native = badging.split(/\r?\n/).find((value) => value.startsWith('native-code:'));
-  const abis = native
-    ? [...native.matchAll(/'([^']+)'/g)].flatMap((match) => (match[1] ? [match[1]] : [])).toSorted()
-    : [];
-  if (abi && native && !abis.includes(abi)) throw new Error('The native APK does not contain the target ABI.');
-  const sha256 = await digest(path, signal);
-  if (sha256 !== before) throw new Error('The native APK changed during verification.');
-  return { androidPackage, signers, abis, sha256 };
+  return trace.spanAsync('inspect apk', async () => {
+    signal?.throwIfAborted();
+    if (!(await stat(path)).isFile()) throw new Error('The native APK is not a regular file.');
+    const signer = findBuildTool(['apksigner'], { home: sdk });
+    const aapt2 = findBuildTool(['aapt2'], { home: sdk });
+    if (!signer || !aapt2)
+      throw new Error('Android SDK apksigner and aapt2 are required to verify a cached native APK.');
+    const before = await digest(path, signal);
+    const options = { timeoutMs: 30_000, signal, declareFor: operation };
+    const executor = getExecutor();
+    const signature = await executor.runFileAsync(signer.path, ['verify', '--print-certs', path], options);
+    const signers = [
+      ...signature.matchAll(/^(?:Signer #\d+|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest: ([a-f\d]{64})\s*$/gim),
+    ]
+      .flatMap((match) => (match[1] ? [match[1].toLowerCase()] : []))
+      .toSorted();
+    if (!signers.length) throw new Error('The native APK has no verified signing certificate.');
+    const badging = await executor.runFileAsync(aapt2.path, ['dump', 'badging', path], options);
+    const line = badging.split(/\r?\n/).find((value) => value.startsWith('package:'));
+    const androidPackage = line?.match(/^package: name='([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+)'/)?.[1];
+    if (!line || !androidPackage || /\bsplit=/.test(line))
+      throw new Error('The native APK is not a standalone Android package.');
+    const native = badging.split(/\r?\n/).find((value) => value.startsWith('native-code:'));
+    const abis = native
+      ? [...native.matchAll(/'([^']+)'/g)].flatMap((match) => (match[1] ? [match[1]] : [])).toSorted()
+      : [];
+    if (abi && native && !abis.includes(abi)) throw new Error('The native APK does not contain the target ABI.');
+    const sha256 = await digest(path, signal);
+    if (sha256 !== before) throw new Error('The native APK changed during verification.');
+    return { androidPackage, signers, abis, sha256 };
+  });
 }
 
 async function verifiedNativeApk(

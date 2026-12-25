@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { machineCapacity, placementWord } from '@stim-cli/core/state';
+import { machineCapacity, placementWord, trace } from '@stim-cli/core/state';
 import { OffloadRefusal } from '../build-placement.ts';
 import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
 import { explainBuildMiss, skippedMissReason } from '../cache/miss-reason.ts';
@@ -367,8 +367,11 @@ function pluginRecipe(
     reconcile: async () => ({ identity: cached && keyed(cached), rekeyedBy: [], mutationLabel: '' }),
     validate: async () => {
       if (!cached || !ios.cache) return null;
-      return keyAfterBuild(cached, await read(ios.cache), keyed(cached), (line) =>
-        context.operation?.output('stderr', `${line}\n`),
+      return keyAfterBuild(
+        cached,
+        await trace.spanAsync('plugin cache validate read', () => read(ios.cache!)),
+        keyed(cached),
+        (line) => context.operation?.output('stderr', `${line}\n`),
       );
     },
     validateExternal() {

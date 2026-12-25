@@ -29,6 +29,7 @@ import { inspectApk } from './native-android-cache.ts';
 import { PLAN_SKIPS_PLUGIN_CACHE } from './plugin-ios.ts';
 import { androidMachineInputs } from './native-gradle-artifact-inputs.ts';
 import { fingerprintNativeInputs } from './native-inputs.ts';
+import { trace } from '@stim-cli/core/state';
 import { keyAfterBuild, pluginCacheIdentity, type PluginCacheIdentity } from './plugin-cache.ts';
 
 const TAIL_LINES = 20;
@@ -440,8 +441,11 @@ export function pluginAndroidModuleProject(
         reconcile: async () => ({ identity: cached && keyed(cached), rekeyedBy: [], cacheRefusal: null }),
         validate: async () => {
           if (!cached || !android.cache) return null;
-          return keyAfterBuild(cached, await read(android.cache), keyed(cached), (line) =>
-            operation?.output('stderr', `${line}\n`),
+          return keyAfterBuild(
+            cached,
+            await trace.spanAsync('plugin cache validate read', () => read(android.cache!)),
+            keyed(cached),
+            (line) => operation?.output('stderr', `${line}\n`),
           );
         },
         materialize: async (_key, path) => {

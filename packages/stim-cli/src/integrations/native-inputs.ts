@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, readdir, readlink, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
+import { writeCacheFile } from '../cache-file.ts';
+import { racy, startedAt } from '../fingerprint/index-store.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 
 interface NativeInput {
@@ -25,6 +27,22 @@ export interface NativeInputSnapshot {
 
 export class NativeInputError extends Error {}
 
+const MEMO_FORMAT = 1;
+const READS_IN_FLIGHT = 16;
+
+/** File digests by absolute path, each valid while the file's `size:mtimeNs:ctimeNs:ino` stays the same. */
+type Memo = Record<string, [stat: string, sha256: string]>;
+
+async function readMemo(file: string | undefined): Promise<Memo> {
+  if (!file) return {};
+  try {
+    const value = JSON.parse(await readFile(file, 'utf8'));
+    return value?.format === MEMO_FORMAT && value.files && typeof value.files === 'object' ? value.files : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function fingerprintNativeInputs(
   inputs: readonly NativeInput[],
   {
@@ -32,13 +50,19 @@ export async function fingerprintNativeInputs(
     ignoredDirectoryMarkers = [],
     parameters,
     signal,
+    memo: memoFile,
   }: {
     excluded?: readonly string[];
     ignoredDirectoryMarkers?: readonly string[];
     parameters: unknown;
     signal?: AbortSignal;
+    /** A file that keeps file digests between calls, so an unchanged file is not read again. */
+    memo?: string;
   },
 ): Promise<NativeInputSnapshot> {
+  const started = startedAt();
+  const memo = await readMemo(memoFile);
+  const memoNext: Memo = {};
   const exclusions = excluded.map((path) => resolve(path));
   const directoryMarkers = new Set(ignoredDirectoryMarkers.map((path) => resolve(path)));
   const entries: NativeInputEntry[] = [];
@@ -46,6 +70,20 @@ export async function fingerprintNativeInputs(
   const isExcluded = (path: string) =>
     exclusions.some((output) => path === output || path.startsWith(`${output}${sep}`));
   let admit: NativeInput['admit'];
+  let stopped = false;
+  let reading = 0;
+  const queued: (() => void)[] = [];
+  const io = async <T>(read: () => Promise<T>): Promise<T> => {
+    if (reading < READS_IN_FLIGHT) reading++;
+    else await new Promise<void>((resume) => queued.push(resume));
+    try {
+      return await read();
+    } finally {
+      const next = queued.shift();
+      if (next) next();
+      else reading--;
+    }
+  };
   const record = (path: string, kind: string, content: string | Buffer = '') => {
     entries.push({ path, kind, sha256: createHash('sha256').update(content).digest('hex') });
   };
@@ -57,9 +95,10 @@ export async function fingerprintNativeInputs(
     relative: string | null = null,
   ): Promise<void> => {
     signal?.throwIfAborted();
+    if (stopped) return;
     let stat;
     try {
-      stat = await lstat(absolute);
+      stat = await io(() => lstat(absolute, { bigint: true }));
     } catch (error) {
       if (optional && (error as NodeJS.ErrnoException).code === 'ENOENT') {
         record(logical, 'absent');
@@ -79,16 +118,27 @@ export async function fingerprintNativeInputs(
       if (ancestors.has(canonical)) throw new NativeInputError(`Native input ${logical} contains a directory cycle.`);
       if (!directoryMarkers.has(absolute)) record(logical, 'directory');
       const next = new Set([...ancestors, canonical]);
-      for (const name of (await readdir(absolute)).toSorted()) {
-        const child = join(absolute, name);
-        const childRelative = relative === null ? null : relative ? `${relative}/${name}` : name;
-        if (isExcluded(child) || (childRelative !== null && admit && !admit(childRelative))) continue;
-        await walk(child, `${logical}/${name}`, next, false, childRelative);
-      }
+      await Promise.all(
+        (await readdir(absolute)).map((name) => {
+          const child = join(absolute, name);
+          const childRelative = relative === null ? null : relative ? `${relative}/${name}` : name;
+          if (isExcluded(child) || (childRelative !== null && admit && !admit(childRelative))) return;
+          return walk(child, `${logical}/${name}`, next, false, childRelative);
+        }),
+      );
     } else if (stat.isFile()) {
-      const digest = createHash('sha256');
-      for await (const chunk of createReadStream(absolute, { signal })) digest.update(chunk);
-      entries.push({ path: logical, kind: `file:${stat.mode & 0o111}`, sha256: digest.digest('hex') });
+      const key = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}`;
+      const known = memo[absolute];
+      let sha256: string;
+      if (known?.[0] === key) sha256 = known[1];
+      else
+        sha256 = await io(async () => {
+          const digest = createHash('sha256');
+          for await (const chunk of createReadStream(absolute, { signal })) digest.update(chunk);
+          return digest.digest('hex');
+        });
+      if (!racy(stat.mtimeNs, started) && !racy(stat.ctimeNs, started)) memoNext[absolute] = [key, sha256];
+      entries.push({ path: logical, kind: `file:${Number(stat.mode) & 0o111}`, sha256 });
     } else {
       throw new NativeInputError(`Native input ${logical} is not a file, directory or symbolic link.`);
     }
@@ -103,11 +153,13 @@ export async function fingerprintNativeInputs(
       await walk(path, input.name, new Set(), input.optional, '');
     }
   } catch (error) {
+    stopped = true;
     signal?.throwIfAborted();
     if (error instanceof NativeInputError) throw error;
     throw new NativeInputError(`Could not read native build inputs: ${(error as Error).message}`, { cause: error });
   }
   signal?.throwIfAborted();
+  if (memoFile) writeCacheFile(memoFile, { format: MEMO_FORMAT, files: memoNext });
   const sorted = entries.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const hash = createHash('sha256')
     .update('stim-native-inputs-v1\0')

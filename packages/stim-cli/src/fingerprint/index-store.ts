@@ -108,7 +108,7 @@ export const startedAt = (): bigint => nowNs() - 1_000_000n;
  * can trail the wall clock by a few milliseconds, and some filesystems keep whole seconds, so a time within 50 ms of
  * the start, or within 2 s for a whole-second time, counts as during the computation.
  */
-function racy(time: bigint, start: bigint): boolean {
+export function racy(time: bigint, start: bigint): boolean {
   return time >= start - (time % 1_000_000_000n === 0n ? 2_000_000_000n : 50_000_000n);
 }
 
