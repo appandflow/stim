@@ -105,6 +105,41 @@ describe('readWorktreeGit', () => {
     expect(statusReads).toBe(reads + worktrees.length);
   });
 
+  test('a worktree clean at one HEAD is reread less often, up to 5 minutes, and every minute again after a commit or an edit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const worktree = linkedWorktree();
+    const read = async () =>
+      (await readWorktreeGit([worktree], { skip: () => false, maxAgeMs: 60_000 })).get(worktree.path);
+    const readsOver = async (minutes: number) => {
+      const before = statusReads;
+      for (let i = 0; i < minutes; i++) {
+        vi.setSystemTime(Date.now() + 60_000);
+        await read();
+      }
+      return statusReads - before;
+    };
+    await read();
+    await read();
+    expect(await readsOver(2)).toBe(2);
+    expect(await readsOver(20)).toBeLessThanOrEqual(6);
+
+    git(worktree.path, 'fetch', '-q');
+    const reads = statusReads;
+    await read();
+    expect(statusReads).toBe(reads);
+
+    writeFileSync(join(worktree.path, 'new.txt'), 'new\n');
+    await readsOver(5);
+    expect(await read()).toMatchObject({ untracked: 1 });
+    expect(await readsOver(4)).toBe(4);
+
+    commit(worktree.path, 'new.txt', 'add');
+    await readsOver(6);
+    commit(worktree.path, 'b.txt', 'next');
+    expect(await read()).toMatchObject({ changed: 0, untracked: 0 });
+    expect(await readsOver(2)).toBe(2);
+  });
+
   test('a worktree git still lists after its directory was deleted is not reread until it comes back', async () => {
     const worktree = linkedWorktree();
     const read = async () =>

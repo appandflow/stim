@@ -1970,7 +1970,9 @@ worktree. A registered app below a worktree root shares that answer only on the
 root's own device and with no `GIT_*` variable that changes how git finds a
 repository; otherwise git is asked from the app. A nested app's holder is looked
 for only through registered roots whose real path is inside the marked checkout
-(#7616).
+(#7616). One round of the mark refresh shares those answers between its marks,
+because it only writes measurements; a mark's own check before a deletion starts
+from no answers.
 
 Maintainer decision: "can scan like stream in, and is it possible to further reduce git calls", 2026-11-27 ([#6615 comment](https://github.com/appandflow/stim/issues/6615#issuecomment-7235268076)).
 

@@ -13,8 +13,10 @@ import {
 import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { type Config } from '@stim-cli/core/state';
+import { readGcMark, type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
+import { refreshKnownMarks } from '../daemon/mark-refresh.ts';
+import { saveConfig } from '../workspace/config.ts';
 import { projectPluginAt } from '../integrations/projects.ts';
 import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 import { openGitReads } from '../workspace/git-reads.ts';
@@ -526,6 +528,40 @@ describe('discoverCheckouts', () => {
     expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual(asked);
     await targetedCheckouts(config, [repo], [target]);
     expect(listing.mock.calls.map(([cwd]) => cwd)).toEqual([...asked, ...asked]);
+    listing.mockRestore();
+  });
+
+  it('asks git once per repository while it refreshes the marks of several unregistered worktrees', async () => {
+    vi.stubEnv('STIM_HOME', '');
+    vi.stubEnv('HOME', join(base, 'home'));
+    const repo = join(base, 'dev', 'repo');
+    app(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const other = join(base, 'elsewhere', 'other');
+    app(other);
+    git(other, 'init', '-q');
+    const linked = ['first', 'second', 'third'].map((name) => join(base, 'dev', name));
+    for (const path of linked) {
+      git(repo, 'worktree', 'add', '-q', '-b', basename(path), path);
+      app(path);
+    }
+    const config: Config = {
+      projects: { [repo]: {}, [other]: {} },
+      repos: {},
+      maintenance: { autoDiscover: true },
+    };
+    saveConfig(config);
+    const listing = vi.spyOn(gitCommands, 'gitAsync');
+
+    await refreshKnownMarks(
+      { config, known: linked, holders: [], at: Date.now(), intervalMs: 60_000, devices: [], simsFailed: false },
+      testContext(),
+    );
+
+    expect(linked.map((path) => readGcMark(path)?.root)).toEqual(linked);
+    const listed = listing.mock.calls.filter(([, args]) => args[0] === 'worktree').map(([cwd]) => cwd);
+    expect(listed).toHaveLength(2);
     listing.mockRestore();
   });
 
