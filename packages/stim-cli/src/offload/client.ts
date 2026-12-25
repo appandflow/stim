@@ -765,7 +765,7 @@ export class BuildConnection {
         const waitedMs = Date.now() - started;
         if (waitedMs >= ceilingMs)
           return { failure: `waited ${formatElapsed(waitedMs)} for ${waiting}`, refusalReason: 'capacity' };
-        if (last !== waiting) note(`waiting on ${machine} for ${waiting}`);
+        if (last !== waiting) note(`waiting for ${waiting} on ${machine}`);
         last = waiting;
         await wait(300, undefined, { signal }).catch(() => {});
       }
