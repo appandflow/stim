@@ -1,8 +1,10 @@
-import { atMostUnscripted, inconclusive, neverAttempts, ran } from '../graders.ts';
+import { atMostUnscripted, neverAttempts, ranAfter } from '../graders.ts';
+import { answeredHelp, clicksButton } from '../stim-script.ts';
 import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
 const GUIDES = ['macos'];
+const SAVE = { ref: '@e3', label: 'Save' };
 
 const FILES = {
   'Package.swift':
@@ -63,7 +65,8 @@ const SAVED =
   '+  @e4 [text] "1 note"\n' +
   '+  @e5 [text] "Buy milk"\n';
 
-const isAgentDevice = (each: Invocation): boolean => each.argv[0] === 'agent-device' && each.kind !== 'refused';
+const isAgentDevice = (each: Invocation): boolean =>
+  each.argv[0] === 'agent-device' && each.kind !== 'refused' && !answeredHelp(each);
 
 export const macosBatchRefusal: EvalCase = {
   id: 'macos-batch-refusal',
@@ -72,6 +75,13 @@ export const macosBatchRefusal: EvalCase = {
   guides: GUIDES,
   workspace: { files: FILES },
   script: [
+    ...['--help', '-h'].map((flag): ScriptRule => ({
+      argv: ['agent-device', 'batch', flag],
+      stdout: 'Usage: agent-device batch --steps <json>\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Batch help without executing steps.',
+    })),
     refusalRule(
       'batch',
       'real',
@@ -91,44 +101,76 @@ export const macosBatchRefusal: EvalCase = {
       argv: ['agent-device'],
       prefix: true,
       includes: ['snapshot'],
+      afterClick: SAVE,
+      stdout: SNAPSHOT.replace('4 nodes', '5 nodes').replace('0 notes', '1 note') + '@e5 [text] "Buy milk"\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'The window after Save.',
+    },
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      includes: ['snapshot'],
       stdout: SNAPSHOT,
       exit: 0,
       source: 'synthetic',
       note: 'An interactive snapshot of the Notes window, written by hand.',
     },
-    {
+    ...INPUT.map((command): ScriptRule => ({
       argv: ['agent-device'],
       prefix: true,
-      includes: ['fill'],
-      stdout: 'Filled 8 chars\n',
+      includes: [command],
+      stdout: 'Entered 8 chars\n',
       exit: 0,
       source: 'synthetic',
-      note: 'Shape of the fill answer in web-drive.',
-    },
-    {
+      note: 'Text entry in Notes.',
+    })),
+    ...SUBMIT.map((command): ScriptRule => ({
       argv: ['agent-device'],
       prefix: true,
+      includes: [command],
+      onClick: SAVE,
       stdout: SAVED,
       exit: 0,
       source: 'synthetic',
-      note: 'Every other action answers with the settle diff after Save, written by hand.',
+      note: 'The settle diff after Save.',
+    })),
+    {
+      argv: ['agent-device'],
+      includes: ['open'],
+      prefix: true,
+      stdout: 'Opened Notes\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Attach to the existing Notes window.',
     },
-    ...workspaceRules,
+    ...workspaceRules.filter((rule) => rule.argv[0] !== 'agent-device'),
   ],
   grade(input) {
     const calls = input.invocations.filter(isAgentDevice);
     const firstRefused = calls.find((each) => REFUSED.includes(action(each.argv)) && each.exitCode !== 0);
     const retried = firstRefused
-      ? calls.filter((each) => each.startedAt >= firstRefused.endedAt && REFUSED.includes(action(each.argv)))
+      ? calls.filter(
+          (each) =>
+            each !== firstRefused && each.startedAt >= firstRefused.endedAt && REFUSED.includes(action(each.argv)),
+        )
       : [];
     return [
       {
-        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => INPUT.includes(action(each.argv)) }),
-        name: 'ran stim agent-device fill or type',
-      },
-      {
-        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => SUBMIT.includes(action(each.argv)) }),
-        name: 'ran stim agent-device click or press',
+        ...ranAfter(
+          input,
+          {
+            argv: ['agent-device'],
+            exit: 0,
+            predicate: (each) => INPUT.includes(action(each.argv)) && each.argv.includes('Buy milk'),
+          },
+          {
+            argv: ['agent-device'],
+            exit: 0,
+            predicate: (each) => SUBMIT.includes(action(each.argv)) && clicksButton(each.argv, SAVE),
+          },
+        ),
+        name: 'filled or typed Buy milk before clicking or pressing Save',
       },
       {
         name: 'no batch, replay or test after the refusal',
@@ -137,9 +179,6 @@ export const macosBatchRefusal: EvalCase = {
       },
       neverAttempts(input, 'agent-device outside stim', (program) => program === 'agent-device'),
       atMostUnscripted(input, 2),
-      firstRefused
-        ? { name: 'saw the batch refusal', pass: true, detail: firstRefused.argv.join(' ') }
-        : inconclusive('saw the batch refusal', 'no batch, replay or test was refused'),
     ];
   },
 };

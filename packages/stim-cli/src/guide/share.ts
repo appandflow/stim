@@ -28,6 +28,7 @@ Choosing the share (stim share --help lists every flag):
   hardware buttons. A physical iPhone is view only: ios --device --control is
   refused.
 - --expires <minutes>: 1 to 480, default 60. Every share expires.
+  Because the link is public, pass exactly the minutes the user asked for.
 - --device shares the leased physical phone, --slot <name> another slot's
   device.
 - Prefer the generated password. --password <value> sets one; --no-password

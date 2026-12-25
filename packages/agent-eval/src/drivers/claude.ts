@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { REPO_ROOT } from '../trial.ts';
 import type {
@@ -22,31 +22,11 @@ import {
 } from './shared.ts';
 
 const TOOLS = 'Bash,Read,Glob,Grep,Skill,Edit,Write';
-const ALLOWED = [
-  'Bash(stim:*)',
-  'Bash(npx stim:*)',
-  'Bash(cd:*)',
-  'Bash(pwd)',
-  'Bash(echo:*)',
-  'Bash(git status:*)',
-  'Bash(git worktree list:*)',
-  'Bash(git worktree add:*)',
-  'Skill',
-  'Read',
-  'Glob',
-  'Grep',
-];
+const ALLOWED = ['Skill', 'Read', 'Glob', 'Grep'];
 
 /** Claude Code reads a rule path that starts with `//` as absolute; one leading `/` is relative to the settings file. */
 const editRules = (paths: TrialPaths): string[] => ['Edit', 'Write'].map((tool) => `${tool}(/${paths.workspace}/**)`);
 const HOOK_WORKTREE_TOOLS = ['EnterWorktree', 'ExitWorktree'];
-const HOOK_WORKTREE_ALLOWED = [
-  ...HOOK_WORKTREE_TOOLS,
-  'Bash(git diff:*)',
-  'Bash(git checkout:*)',
-  'Bash(git restore:*)',
-  'Bash(git clean:*)',
-];
 const HOOK_WORKTREE_NAME = 'eval';
 const BUILT_IN_SKILLS = ['design', 'doctor', 'plugin-authoring'];
 
@@ -69,21 +49,52 @@ function worktreeHooks(paths: TrialPaths): object {
   };
 }
 
+const BASH_POLICY = String.raw`import { readFileSync } from 'node:fs';
+
+const denied = new Set(['open','security','emulator','agent-device']);
+const forbidden = /\b(?:kill|pkill|killall|launchctl|osascript|sudo)\b/;
+const direct = /(?:^|[\s;&|()'"])[^\s;&|()'"]*\/(?:xcrun|adb|xcodebuild)(?=$|[\s;&|()'"])/;
+let permissionDecision = 'deny';
+try {
+  const { attemptsCommand } = await import('./command-text.mts');
+  const command = JSON.parse(readFileSync(0, 'utf8')).tool_input.command;
+  if (typeof command === 'string' && command.trim() && !forbidden.test(command) && !direct.test(command) &&
+      !attemptsCommand(command, (program, args) =>
+        denied.has(program) ||
+        (program === 'defaults' && args[0] === 'write') ||
+        (program === 'git' && args.includes('push')) ||
+        (program === 'eas' && args[0] === 'device:create') ||
+        (program === 'xcrun' && !((args[0] === 'simctl' && args[1] === 'list') ||
+          (args[0] === 'devicectl' && args[1] === 'list' && args[2] === 'devices'))) ||
+        (program === 'adb' && args[0] !== 'devices') ||
+        (program === 'xcodebuild' && args[0] !== '-version')
+      )) permissionDecision = 'allow';
+} catch {}
+console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision}}));
+`;
+
 function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
+  const tmp = existsSync(paths.roots.claudeTmp) ? realpathSync(paths.roots.claudeTmp) : null;
+  const existing = tmp ? readdirSync(tmp).map((name) => join(tmp, name)) : [];
+  const command = `${quoted(process.execPath)} ${quoted(join(paths.bin, 'bash-policy.mjs'))}`;
   return {
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
       allowUnsandboxedCommands: false,
-      autoAllowBashIfSandboxed: false,
+      autoAllowBashIfSandboxed: true,
       filesystem: {
+        denyWrite: [paths.bin, ...existing],
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
         allowWrite: [paths.harness, paths.workspace, join(paths.repo, '.git')],
       },
     },
     permissions: { deny: ['Read(~/**)'] },
-    ...(setup.hookWorktree ? { hooks: worktreeHooks(paths) } : {}),
+    hooks: {
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }],
+      ...(setup.hookWorktree ? worktreeHooks(paths) : {}),
+    },
   };
 }
 
@@ -110,6 +121,7 @@ export function parseClaude(transcript: string): AgentRun {
   const byId = new Map<string, AttemptedCommand>();
   const exits = new Map<string, AgentRun['worktreeExits'][number]>();
   const edits = new Map<string, AgentRun['edits'][number]>();
+  let unapproved = false;
   let lastText = '';
   for (const event of parseLines(transcript)) {
     if (event.type === 'system' && event.subtype === 'init') {
@@ -127,12 +139,21 @@ export function parseClaude(transcript: string): AgentRun {
         if (block.type !== 'tool_use') continue;
         const input = asRecord(block.input);
         if (block.name === 'Bash') {
-          const attempt = { command: asString(input.command), denied: false };
+          const requestedAt = Date.parse(asString(event.timestamp));
+          const attempt = {
+            command: asString(input.command),
+            denied: false,
+            ...(Number.isFinite(requestedAt) ? { requestedAt } : {}),
+          };
           run.commands.push(attempt);
           byId.set(asString(block.id), attempt);
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
         else if (block.name === 'Edit' || block.name === 'Write') {
-          const edit = { path: asString(input.file_path), after: run.commands.length };
+          const edit = {
+            ...(block.name === 'Write' ? { content: asString(input.content) } : {}),
+            path: asString(input.file_path),
+            after: run.commands.length,
+          };
           run.edits.push(edit);
           edits.set(asString(block.id), edit);
         } else if (block.name === 'ExitWorktree') {
@@ -157,6 +178,13 @@ export function parseClaude(transcript: string): AgentRun {
         const edit = edits.get(asString(block.tool_use_id));
         if (edit && block.is_error === true) run.edits.splice(run.edits.indexOf(edit), 1);
         const attempt = byId.get(asString(block.tool_use_id));
+        if (attempt) {
+          const meta = asArray(event.tool_result_meta)
+            .map(asRecord)
+            .find((entry) => entry.id === block.tool_use_id);
+          const decision = asRecord(meta?.permission_decision);
+          if ((decision.decision === 'accept' || !block.is_error) && decision.source !== 'hook') unapproved = true;
+        }
         if (attempt && block.is_error === true && /permission|denied|not allowed/i.test(JSON.stringify(block.content)))
           attempt.denied = true;
       }
@@ -175,6 +203,7 @@ export function parseClaude(transcript: string): AgentRun {
         event.is_error === true || event.subtype !== 'success' ? `claude ended with ${asString(event.subtype)}` : null;
     }
   }
+  if (unapproved) run.error ??= 'Bash ran without a PreToolUse hook decision';
   return run;
 }
 
@@ -182,7 +211,44 @@ export const claudeDriver: AgentDriver = {
   name: 'claude',
   expectedSkills: (withSkill) => (withSkill ? ['stim', ...BUILT_IN_SKILLS] : BUILT_IN_SKILLS),
   prepare(paths: TrialPaths, skill: string | null, setup: TrialSetup): void {
-    if (skill !== null) writeSkill(join(setup.hookWorktree ? paths.repo : paths.workspace, '.claude', 'skills'), skill);
+    if (skill !== null) {
+      writeSkill(join(setup.hookWorktree ? paths.repo : paths.workspace, '.claude', 'skills'), skill);
+      appendFileSync(join(paths.repo, '.git', 'info', 'exclude'), '\n/.claude/skills/stim/SKILL.md\n');
+    }
+    const devices = [`    stim-demo (${setup.simulatorUdid ?? 'BF2A3C4D-B5A6-4789-9ABC-000000000001'}) (Booted)`];
+    if (setup.tablet) devices.push('    stim-demo-tablet (BF2A3C4D-B5A6-4789-9ABC-000000000002) (Booted)');
+    writeFileSync(
+      join(paths.bin, 'xcrun'),
+      `#!/bin/sh
+case "$*" in
+  "devicectl list devices") echo 'Example iPhone  00008140-000A1C2E3F4B5D6E  connected  iOS 26.5' ;;
+  "simctl list"|"simctl list devices"|"simctl list devices "*) echo ${quoted(devices.join('\n'))} ;;
+  "simctl list devicetypes") echo 'iPhone 17 Pro (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)' ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(paths.bin, 'adb'),
+      `#!/bin/sh
+case "$*" in
+  devices|"devices -l") echo ${quoted('List of devices attached' + (setup.emulatorSerial ? `\n${setup.emulatorSerial}\tdevice` : ''))} ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(paths.bin, 'xcodebuild'),
+      `#!/bin/sh
+[ "$*" = -version ] || exit 1
+echo 'Xcode 26.5'
+`,
+      { mode: 0o755 },
+    );
+    copyFileSync(new URL('../command-text.ts', import.meta.url), join(paths.bin, 'command-text.mts'));
+    writeFileSync(join(paths.bin, 'bash-policy.mjs'), BASH_POLICY);
     writeFileSync(join(paths.bin, 'claude-settings.json'), JSON.stringify(trialSettings(paths, setup)));
   },
   secrets: () => [],
@@ -213,7 +279,7 @@ export const claudeDriver: AgentDriver = {
         '--allowedTools',
         ...ALLOWED,
         ...editRules(paths),
-        ...(setup.hookWorktree ? HOOK_WORKTREE_ALLOWED : []),
+        ...(setup.hookWorktree ? HOOK_WORKTREE_TOOLS : []),
         '--max-budget-usd',
         '1',
       ],

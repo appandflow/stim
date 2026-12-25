@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   isBlanked,
   matchRule,
@@ -52,7 +53,14 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> 
     return { exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
   };
   if (argv[0] === 'guide') return { kind: 'guide', ...real(argv) };
-  const rule = matchRule(config.rules, argv, cwdRelative, history);
+  const app = join(config.workspace, 'App.tsx');
+  const rules = config.rules.filter(
+    (rule) =>
+      !rule.whileAppContains ||
+      rule.argv[0] !== argv[0] ||
+      (existsSync(app) && readFileSync(app, 'utf8').includes(rule.whileAppContains)),
+  );
+  const rule = matchRule(rules, argv, cwdRelative, history, startedAt);
   const reader = optionsRule(config.rules, argv, rule);
   const { help, refusal } = reader ? await readOptions(parser, reader, argv) : { help: false, refusal: null };
   const read = reader?.options ? { help } : {};

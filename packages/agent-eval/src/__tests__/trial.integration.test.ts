@@ -53,6 +53,52 @@ function fakeAgent(body: string): string {
 }
 
 describe.skipIf(process.platform === 'win32')('trial', () => {
+  test('the Bash hook permits sandboxed groups and rejects a forbidden command in a chain or unreadable input', () => {
+    const bin = join(directory, 'trial bin');
+    mkdirSync(bin);
+    claudeDriver.prepare(
+      {
+        roots,
+        bin,
+        base: directory,
+        repo: join(directory, 'repo'),
+        workspace: join(directory, 'workspace'),
+        home: roots.home,
+        codexHome: roots.codexHome,
+        stimHome: join(directory, 'stim-home'),
+        harness: join(directory, 'harness'),
+      },
+      null,
+      { hookWorktree: false },
+    );
+    const settings = JSON.parse(readFileSync(join(bin, 'claude-settings.json'), 'utf8'));
+    const hook = settings.hooks.PreToolUse.find((entry: { matcher: string }) => entry.matcher === 'Bash').hooks[0];
+    const decide = (input: string) => {
+      const result = spawnSync('/bin/sh', ['-c', hook.command], { input, encoding: 'utf8', timeout: 5000 });
+      expect(result.status).toBe(0);
+      return JSON.parse(result.stdout).hookSpecificOutput.permissionDecision;
+    };
+    const request = (command: string) => JSON.stringify({ tool_input: { command, description: 'kill open sudo' } });
+    expect(decide(request('for f in ./open/app; do (stim agent-device open demo || echo --open); done'))).toBe('allow');
+    expect(decide(request('xcrun simctl list && adb devices && xcodebuild -version'))).toBe('allow');
+    expect(decide(request('echo ok; (kill -0 1234) | head'))).toBe('deny');
+    expect(decide(request('/usr/bin/xcrun simctl list'))).toBe('deny');
+    expect(decide(request('command -p xcrun xcodebuild build'))).toBe('deny');
+    expect(decide(request('PATH=/usr/bin xcrun simctl boot X'))).toBe('deny');
+    expect(decide('{')).toBe('deny');
+    for (const command of [
+      'pgrep x | xargs kill',
+      'echo "$(pkill -f x)"',
+      'k=kill; $k 1',
+      'sh <<EOF\nkillall x\nEOF',
+      '\\kill',
+    ]) {
+      expect(decide(request(command))).toBe('deny');
+    }
+    rmSync(join(bin, 'command-text.mts'));
+    expect(decide(request('stim status'))).toBe('deny');
+  });
+
   test('a trial answers guides from the real renderer, scripts the rest, and hides the real environment from the agent', async () => {
     const bin = fakeAgent(`
 stim guide agent > guide.txt
@@ -80,6 +126,33 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"res
     const guide = outcome.invocations[0];
     expect(guide?.stdoutBytes).toBeGreaterThan(1000);
     expect(outcome.run.finalMessage).toMatch(/^stim=\/.*\/bin\/stim secret=\[\] skill=yes git=1$/);
+  }, 30_000);
+
+  test('runtime-error reports the crash until the throwing expression is removed', async () => {
+    const fixture = CASES.find((each) => each.id === 'runtime-error')!;
+    const bin = fakeAgent(`
+set -e
+stim ios 2>&1 | grep -q TypeError
+echo >> App.tsx
+stim ios 2>&1 | grep -q TypeError
+sed 's/settings!\\.title/settings?.title/' App.tsx > fixed && mv fixed App.tsx
+stim ios > launch.txt 2>&1
+grep -q '^OK:' launch.txt
+if grep -q TypeError launch.txt; then exit 1; fi
+mv App.tsx renamed.tsx
+stim ios > launch.txt 2>&1
+grep -q '^OK:' launch.txt
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"clean","usage":{}}'
+`);
+    const outcome = await runTrial(fixture, withSkill, claudeDriver, {
+      model: null,
+      bin,
+      timeoutMs: 60_000,
+      confine: false,
+      roots,
+    });
+    expect(outcome.run.finalMessage).toBe('clean');
+    expect(outcome.invocations).toHaveLength(4);
   }, 30_000);
 
   test('the scripted stim answers a retry from the log, refuses an option the rule does not list, and answers help with the CLI', async () => {
@@ -296,6 +369,36 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"resul
     },
     30_000,
   );
+
+  test('another sandbox protecting the trial scratch folder is not a leftover, but a command using the workspace is', async () => {
+    const tools = join(directory, 'tools');
+    mkdirSync(tools);
+    const ps = join(tools, 'ps');
+    const bin = fakeAgent(
+      `printf "%s" "$PWD" > "${directory}/trial-path"\necho '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","usage":{}}'`,
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${tools}:${path ?? ''}`;
+    try {
+      const problems = async (referenced: boolean) => {
+        writeFileSync(
+          ps,
+          `#!/bin/sh
+workspace=$(cat "${directory}/trial-path")
+base=$(basename "$(dirname "$workspace")")
+printf '12345 777 /usr/bin/sandbox-exec -p (deny file-write* (subpath "/private/tmp/claude-501/-private-var-%s-workspace")) /bin/bash %s\\n' "$base" "${referenced ? '$workspace' : ''}"
+`,
+          { mode: 0o755 },
+        );
+        const outcome = await runTrial(firstLaunch, withSkill, claudeDriver, options({ bin }));
+        return outcome.problems;
+      };
+      expect(await problems(false)).toEqual([]);
+      expect((await problems(true)).join(' ')).toContain('12345 /usr/bin/sandbox-exec');
+    } finally {
+      process.env.PATH = path;
+    }
+  });
 
   test('a process in another group whose working directory is the log folder is reported', async () => {
     const marker = join(directory, 'log-dir.pid');

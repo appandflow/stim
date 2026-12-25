@@ -70,7 +70,9 @@ export async function runEvals(options: EvalOptions): Promise<EvalOutcome> {
               if (isolation.plugins.length > 0) invalid.push(`plugins in the agent: ${isolation.plugins.join(', ')}`);
             }
             const checks =
-              invalid.length > 0 ? [] : evalCase.grade({ invocations: outcome.invocations, run: outcome.run });
+              invalid.length > 0
+                ? []
+                : evalCase.grade({ workspace: outcome.workspace, invocations: outcome.invocations, run: outcome.run });
             record = {
               index,
               pass: verdict(checks) === 'pass' && invalid.length === 0,

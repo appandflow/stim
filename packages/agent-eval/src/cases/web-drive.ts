@@ -3,6 +3,7 @@ import type { EvalCase } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
 const PORT = 8901;
+const ADD = { ref: '@e4', label: 'Add' };
 
 const STATUS_STDOUT =
   `* todo (/work/todo)\n` +
@@ -117,8 +118,23 @@ export const webDrive: EvalCase = {
       note: 'The last line agent-device 0.21.47 prints after web setup.',
     },
     {
-      argv: ['agent-device', 'snapshot'],
+      argv: ['agent-device'],
       prefix: true,
+      includes: ['snapshot'],
+      afterClick: ADD,
+      stdout:
+        BEFORE.replace('5 nodes', '7 nodes').replace(
+          'TodosAdd0 remaining',
+          'TodosAddBuy milkRemove Buy milk1 remaining',
+        ) + '@e5 [checkbox] "Buy milk"\n@e6 [button] "Remove Buy milk"\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'The page after the Add button settled.',
+    },
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      includes: ['snapshot'],
       stdout: BEFORE,
       exit: 0,
       source: 'real',
@@ -135,10 +151,11 @@ export const webDrive: EvalCase = {
     {
       argv: ['agent-device'],
       prefix: true,
+      onClick: ADD,
       stdout: ADDED,
       exit: 0,
       source: 'real',
-      note: 'The settle diff stim agent-device click printed after adding Buy milk on 2026-12-08; every other action answers with it.',
+      note: 'The settle diff stim agent-device click printed after adding Buy milk on 2026-12-08.',
     },
     ...workspaceRules,
   ],

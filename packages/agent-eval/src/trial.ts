@@ -40,7 +40,7 @@ const PACKAGE_ROOT: string = fileURLToPath(new URL('..', import.meta.url));
 export const REPO_ROOT: string = join(PACKAGE_ROOT, '..', '..');
 const SKILL_PATH = join(REPO_ROOT, 'packages', 'stim-cli', 'skill', 'SKILL.md');
 const GUIDE_CLI = join(REPO_ROOT, 'packages', 'stim-cli', 'bin', 'cli.ts');
-const RUNTIME_FILES = ['scripted-stim.ts', 'stim-script.ts'];
+const RUNTIME_FILES = ['scripted-stim.ts', 'stim-script.ts', 'share-response.ts'];
 const DEFINE_OP = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'cli', 'define-op.ts');
 const COMMANDS = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'commands');
 
@@ -104,6 +104,7 @@ export interface Arm {
 }
 
 export interface TrialOutcome {
+  workspace: string;
   run: AgentRun;
   invocations: Invocation[];
   invocationsText: string;
@@ -331,7 +332,14 @@ function leftoverProcesses(leader: number | undefined, roots: string[], secrets:
     const pid = Number(match[1]);
     const command = match[3] ?? '';
     if (pid === process.pid || pid === ps.pid || command.startsWith('ps -axo')) continue;
-    if ((leader !== undefined && Number(match[2]) === leader) || names.some((name) => command.includes(name)))
+    // Claude Code includes other sessions' scratch directories as subpath rules in the macOS sandbox profile.
+    const references = command.startsWith('/usr/bin/sandbox-exec -p ')
+      ? command.replace(
+          /\(subpath "\/(?:private\/)?tmp\/claude-\d+\/[^"/]*-stim-eval-[\w-]+-(?:workspace|repo)"\)/g,
+          '',
+        )
+      : command;
+    if ((leader !== undefined && Number(match[2]) === leader) || names.some((name) => references.includes(name)))
       found.set(pid, command);
   }
   const lsof = scan('lsof', ['-a', '-d', 'cwd', '-Fpn'], SCAN_LSOF_MS);
@@ -440,7 +448,7 @@ export async function runTrial(
   let logError: string | null = null;
   try {
     writeFileSync(probe, randomBytes(8).toString('hex'), { mode: 0o600 });
-    const setup: TrialSetup = { hookWorktree: evalCase.setup?.hookWorktree === true };
+    const setup: TrialSetup = { hookWorktree: false, ...evalCase.setup };
     writeWorkspace(paths, evalCase.workspace);
     writeScriptedStim(paths, evalCase, arm, probe);
     if (setup.hookWorktree) writeHookRecord(paths);
@@ -490,6 +498,7 @@ export async function runTrial(
     return {
       run,
       invocations,
+      workspace: paths.workspace,
       invocationsText: redact(invocations.map((each) => JSON.stringify(each)).join('\n'), secrets),
       problems,
       notes: note ? [note] : [],
