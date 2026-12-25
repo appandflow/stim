@@ -2295,6 +2295,9 @@
                 "repo": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+                },
+                "slot": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -14356,6 +14359,11 @@
             "cold"
           ]
         },
+        "waits": {
+          "type": "boolean",
+          "const": true,
+          "description": "Present when `capacity.declined` is only about builds running there or load, so `area.wait` with `slot` waits it out."
+        },
         "toolchain": {
           "$ref": "#/$defs/BuildToolchain"
         },
@@ -14860,6 +14868,11 @@
             "warm",
             "cold"
           ]
+        },
+        "waits": {
+          "type": "boolean",
+          "const": true,
+          "description": "Present when `declined` is only about busy test slots or load, so `area.wait` with `slot` waits it out."
         },
         "declined": {
           "type": [

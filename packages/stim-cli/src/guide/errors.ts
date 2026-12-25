@@ -259,7 +259,7 @@ A named --remote-build selection is strict. The message names the machine
 and why it cannot take or finish the build: not configured or paired, approval
 pending or denied, unreachable, changed pinned server key, a stim-server
 too old to speak protocol 2, incompatible
-toolchain/runtime/CPU, low disk, busy, sync/build failure, artifact failure,
+toolchain/runtime/CPU, low disk, still busy after 90 minutes, sync/build failure, artifact failure,
 or a checkout that changed while it built. Unsupported build kinds also refuse.
 A worker listens on its tailnet address only after a pairing, an approval, its
 setup route or a request forwarded by tailscale serve reached it; when an

@@ -7,6 +7,7 @@ import { claimFilesRemoveCommand, claimRemoveCommand, joinRemoveCommands } from 
 import { goneClaimOwner, liveClaimOwner, plantClaim } from './_factories.ts';
 import {
   acquireBuildSlot,
+  buildSlotPlace,
   buildSlotUsage,
   listBuildSlots,
   releaseBuildSlot,
@@ -61,6 +62,24 @@ describe('tryAcquireBuildSlot', () => {
     expect(err?.code).toBe('STIM_CLAIM_REFUSED');
     expect(err?.message).toContain(claimRemoveCommand(planted));
   });
+});
+
+test('a second offloaded build waits for server.maxOffloadedBuilds and holds back no build of this machine', async () => {
+  const server = { maxOffloadedBuilds: 1, maxLoadPerCore: 100_000 };
+  writeFileSync(join(tmpHome, 'config.json'), JSON.stringify({ concurrency: { maxBuilds: 2 }, server }));
+  const [first, second] = [buildSlotPlace('first'), buildSlotPlace('second')];
+  try {
+    expect(first.poll()).toBeNull();
+    expect(second.poll()).toContain('server.maxOffloadedBuilds is 1');
+    const own = await acquireBuildSlot({ ceilingMs: 0 });
+    expect(own).toMatchObject({ acquired: true, slotWaitMs: 0 });
+    releaseBuildSlot(own);
+    first.close();
+    expect(second.poll()).toBeNull();
+  } finally {
+    first.close();
+    second.close();
+  }
 });
 
 describe('acquireBuildSlot', () => {

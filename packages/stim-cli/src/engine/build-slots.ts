@@ -3,6 +3,8 @@ import {
   buildSlotsDir,
   buildWorkerRoot,
   ifStorage,
+  liveOffloadedClients,
+  maxOffloadedBuilds,
   storageStatus,
   tryAcquireBuildSlotClaim,
   requireAutomaticMachine,
@@ -23,7 +25,9 @@ import { admissionLimits } from '../workspace/config.ts';
 import {
   acquireSlot,
   listSlots,
+  loadLimit,
   releaseSlot,
+  slotPlace,
   slotUsage,
   tryAcquireSlot,
   SlotCapacityError,
@@ -31,6 +35,7 @@ import {
   type SlotClass,
   type SlotHandle,
   type SlotInfo,
+  type SlotPlace,
   type TryAcquireSlotOptions,
 } from './slot-queue.ts';
 
@@ -51,6 +56,12 @@ const BUILD_SLOTS: SlotClass = {
   dir: buildSlotsDir,
   readMax: () => admissionLimits().maxBuilds,
   tryAcquire: tryAcquireBuildSlot,
+  offloadLimit: (ahead) => {
+    const max = maxOffloadedBuilds();
+    return max > 0 && liveOffloadedClients().length + ahead >= max
+      ? `an offloaded build, server.maxOffloadedBuilds is ${max}`
+      : loadLimit();
+  },
   requireAutomatic: () => requireAutomaticMachine('build', 'local'),
 };
 
@@ -72,6 +83,9 @@ export function acquireBuildSlot({ waitingFor, ...options }: AcquireBuildSlotOpt
 export function releaseBuildSlot(handle?: BuildSlotHandle | null, retain = false): boolean {
   return releaseSlot(BUILD_SLOTS, handle, retain);
 }
+
+/** A place in the build queue for a build a job starts for `client`; see `slotPlace`. */
+export const buildSlotPlace = (client: string): SlotPlace => slotPlace(BUILD_SLOTS, client);
 
 export function listBuildSlots(): BuildSlotInfo[] {
   return listSlots(BUILD_SLOTS);

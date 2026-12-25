@@ -2492,7 +2492,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   or above server.maxLoadPerCore, or a detected kind is unavailable on this
   host. Remote runs prefer the worker using this checkout, then one with
   a copy. Builds and tests of the checkout wait there in arrival order
-  without holding a slot. Ctrl-C cancels the wait.
+  without holding a slot. Under remote-only or a machine name a run also
+  waits for a free slot there, in order with the worker's own runs, bounded
+  by --wait and --no-wait as here. Ctrl-C cancels the wait.
   The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here, except under

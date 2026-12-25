@@ -284,6 +284,31 @@ An unloaded machine still makes no network request for an available kind in
 `auto`. A remote run joins the [same checkout queue as builds](./0009-build-offload.decision.md#placement-and-fallback),
 including on a named worker. Ctrl-C while waiting closes the connection.
 The run takes no test slot and writes no test history until admitted.
+
+A run that cannot come back here (`remote-only` or a machine name) also waits
+when every slot there is busy or its load is at the limit, as a local run waits
+for a slot here. The offer marks such a decline with `waits`, and `area.wait`
+with `slot` waits for the slot too, also when the last one filled during the
+sync. The worker's job takes its ticket in the worker's own `test-waits` queue,
+so runs from every client and the worker's own runs take turns in arrival
+order. A remote run arrives when its sync ends. While the worker's load or
+`server.maxOffloadedBuilds` keeps a remote run out, it keeps its place among the
+remote runs but holds back none of the worker's own. `remote-only` takes a machine
+with a free slot before it waits for a busy one, and then waits for the first
+busy one in order. `--wait` and `--no-wait` bound the wait, which ends with
+`STIM_AT_CAPACITY`, by default after 90 minutes. A low disk or a missing tool
+still refuses at once, also on a busy checkout. `auto` and `remote` do not wait
+for a slot elsewhere: when none is free, or an older run is due the free one,
+they come back here and wait here.
+
+The limit counts from the first wait, so a slow sync does not use it up, and an
+answer that arrives after it starts nothing.
+
+Maintainer decision: "Stim should wait automatically if no build slots are
+available" ([#7589](https://github.com/appandflow/stim/issues/7589)). The
+queue, the 90 minutes and the choice among busy machines were chosen by the pull
+request for #7589, not the maintainer.
+
 The next sync verifies the files the test could have changed. A build can
 reuse the install and ignored output, including Pods and Cargo targets,
 subject to the [build checks](./0009-build-offload.decision.md#placement-and-fallback).
@@ -391,8 +416,8 @@ These gaps are deliberate in the first version; each call site points here.
 - A test run takes no claim on the engine build its worker runs from, as a
   build does, so an engine cleanup during a run can break it.
 - A worker that refuses `test.start` after it took the offer, for example
-  because its last slot filled during the sync, sends the run back here
-  instead of to the next machine.
+  because its last slot filled during the sync of an `auto` run, sends the run
+  back here instead of to the next machine.
 - `stim remote list` reports no test approval: a worker that approved only
   `test` still lists build and device-host as pending. A `stim remote add` or
   doctor fix after the setup ticket lapsed makes a new ticket and forgets that

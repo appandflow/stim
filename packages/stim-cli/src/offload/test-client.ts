@@ -6,6 +6,7 @@ import type { TestStartParams } from '@stim-cli/core/protocol';
 import { isJsonObject, placementWord, readBuildMachines, type MachineCredential } from '@stim-cli/core/state';
 import { configuredMachines } from '../device-host/machines.ts';
 import { operationState } from '../engine/operation-state.ts';
+import { ABSOLUTE_WAIT_CEILING_MS } from '../engine/wait-queue.ts';
 import { createTestOutputTail, formatTestErrorTail } from '../engine/test-history.ts';
 import { reportSignal } from '../report-runtime.ts';
 import { recordBuildArea } from './build-areas.ts';
@@ -82,13 +83,23 @@ function testMachines(selected: string): Array<MachineCredential & { serverKey: 
   return entries.flatMap((entry) => pinned.find((each) => each.machine === entry) ?? []);
 }
 
-type Opened = { connection: BuildConnection; machine: string; area: unknown } | { failure: string; forbidden?: true };
+type Opened =
+  /** `declined` when every slot there is busy, so the run waits for one. */
+  | { connection: BuildConnection; machine: string; area: unknown; declined?: string }
+  | { failure: string; forbidden?: true; busy?: true };
+
+/** How a run waits for a busy machine: `slot` when it cannot run here instead, for at most `ceilingMs`. */
+interface TestWait {
+  slot: boolean;
+  ceilingMs: number | undefined;
+}
 
 async function openTestJob(
   credential: MachineCredential & { serverKey: string },
   identity: RepoIdentity,
   kind: string | undefined,
   runner: 'cargo' | 'nextest' | undefined,
+  { slot, ceilingMs }: TestWait,
   signal: AbortSignal | undefined,
 ): Promise<Opened> {
   const machine = credential.machine;
@@ -109,21 +120,26 @@ async function openTestJob(
           { repo: identity.repo, ...(kind ? { kind } : {}), ...(runner ? { runner } : {}) },
           OFFER_TIMEOUT_MS,
         );
+    const result = offer && 'result' in offer && isJsonObject(offer.result) ? offer.result : {};
+    const { area } = result;
     const declined = started
       ? started.failure
       : offer && 'error' in offer
         ? `${offer.error.code}: ${offer.error.message}`
-        : isJsonObject(offer?.result) && typeof offer.result.declined === 'string'
-          ? offer.result.declined
+        : typeof result.declined === 'string'
+          ? result.declined
           : null;
-    if (!declined)
-      return {
-        connection,
-        machine,
-        area: offer && 'result' in offer && isJsonObject(offer.result) ? offer.result.area : undefined,
-      };
+    const busy =
+      result.waits === true
+        ? declined
+        : area === 'busy' && !declined
+          ? 'another run of this checkout is running'
+          : null;
+    if (busy && ceilingMs !== 0 && (slot || !declined))
+      return { connection, machine, area, ...(declined ? { declined } : {}) };
+    if (!declined && !busy) return { connection, machine, area };
     connection.close();
-    return { failure: `${machine}: ${declined}` };
+    return { failure: `${machine}: ${busy ?? declined}`, ...(busy ? { busy: true } : {}) };
   } catch (error) {
     connection.close();
     throw error;
@@ -135,13 +151,14 @@ export type RemoteTestRun = Omit<TestStartParams, 'repo'>;
 
 type RemoteOutcome =
   | { exit: number; machine: string; errorTail: string | null }
-  | { failure: string; unapproved?: true; machine?: string };
+  | { failure: string; unapproved?: true; busy?: true; machine?: string };
 
 /**
  * Runs `run` on the first machine `selected` names that takes it, after syncing the repository there, and relays its
  * output; `lead` is noted first once a machine took it. Resolves the exit code once the command started there, or why
- * no machine started it, with `unapproved` when no machine is paired or approves test runs for this one, so the caller
- * may run it here instead. A cancellation of `context` stops the remote run and waits for its exit.
+ * no machine started it, with `unapproved` when no machine is paired or approves test runs for this one and `busy` when
+ * one would take it later, so the caller may run it here instead. A cancellation of `context` stops the remote run and
+ * waits for its exit.
  */
 // @ref LLP 0020#test-runs-on-a-worker -- never rerun here once the command started remotely
 export async function runRemoteTest(
@@ -149,6 +166,7 @@ export async function runRemoteTest(
   selected: string,
   workspace: string | null,
   run: RemoteTestRun,
+  waits: TestWait,
   note: (text: string) => void,
   lead: string | null,
   onStarted?: (machine: string) => void | Promise<void>,
@@ -171,17 +189,26 @@ export async function runRemoteTest(
   const signal = reportSignal(context);
   const failures: Extract<Opened, { failure: string }>[] = [];
   let opened: Extract<Opened, { connection: BuildConnection }> | null = null;
+  let queued: Extract<Opened, { connection: BuildConnection }> | null = null;
   const runner =
     run.kind === 'rust' && run.extra.length > 0 && run.argv[1] === 'nextest' ? ('nextest' as const) : undefined;
   // @ref LLP 0020#what-the-first-version-leaves-out -- machines are asked one at a time
   for (const credential of machines) {
     if (context.signal.aborted) {
       opened?.connection.close();
+      queued?.connection.close();
       return { failure: 'cancelled' };
     }
-    const attempt = await openTestJob(credential, identity, run.kind, runner, signal).catch((error: unknown) => ({
-      failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
-    }));
+    const attempt = await openTestJob(credential, identity, run.kind, runner, waits, signal).catch(
+      (error: unknown) => ({
+        failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+    );
+    if ('connection' in attempt && attempt.declined) {
+      if (queued) attempt.connection.close();
+      queued ??= attempt;
+      continue;
+    }
     if ('connection' in attempt) {
       if (!opened || attempt.area === 'busy' || (attempt.area === 'warm' && opened.area !== 'warm')) {
         opened?.connection.close();
@@ -192,17 +219,20 @@ export async function runRemoteTest(
     }
     failures.push(attempt);
   }
+  if (opened) queued?.connection.close();
+  else opened = queued;
   if (!opened)
     return {
       failure: failures.map((each) => each.failure).join('; '),
       ...(failures.every((each) => 'forbidden' in each) ? { unapproved: true as const } : {}),
+      ...(failures.some((each) => 'busy' in each) ? { busy: true as const } : {}),
     };
   const { connection, machine } = opened;
   try {
     if (workspace)
       recordBuildArea(workspace, { kind: 'test', machine, repo: identity.repo, checkout: identity.repoRoot });
     // @ref LLP 0020#what-the-first-version-leaves-out -- a refusal after the offer does not move on to the next machine
-    return await runOn(context, connection, machine, Boolean(opened.area), identity, run, note, lead, onStarted);
+    return await runOn(context, connection, machine, opened.area ? waits : null, identity, run, note, lead, onStarted);
   } finally {
     connection.close();
   }
@@ -212,7 +242,7 @@ async function runOn(
   context: StimContext,
   connection: BuildConnection,
   machine: string,
-  queue: boolean,
+  queue: TestWait | null,
   identity: RepoIdentity,
   run: RemoteTestRun,
   note: (text: string) => void,
@@ -278,12 +308,15 @@ async function runOn(
       undefined,
       context.signal,
       [],
-      queue ? { machine, note } : undefined,
+      queue
+        ? { machine, note, slot: queue.slot, limit: { ceilingMs: queue.ceilingMs ?? ABSOLUTE_WAIT_CEILING_MS } }
+        : undefined,
     );
   } catch (error) {
     return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}`, machine };
   }
-  if ('failure' in synced) return { failure: `${machine}: ${synced.failure}`, machine };
+  if ('failure' in synced)
+    return { failure: `${machine}: ${synced.failure}`, machine, ...(synced.busy ? { busy: true } : {}) };
   const params: TestStartParams = {
     repo: identity.repo,
     dir: identity.project.split(sep).join('/'),
@@ -310,7 +343,11 @@ async function runOn(
     if ('error' in reply) {
       if (reply.error.code !== 'closed' && reply.error.code !== 'timeout') {
         if (startedPromise) await startedPromise;
-        return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}`, machine };
+        return {
+          failure: `${machine}: ${reply.error.code}: ${reply.error.message}`,
+          machine,
+          ...(reply.error.reason === 'capacity' ? { busy: true as const } : {}),
+        };
       }
       if (startedPromise) await startedPromise;
       note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);

@@ -111,7 +111,9 @@ async function fakeMachine(
     failure = FAILED,
     lostJob = null,
     jobStart = (params: Record<string, unknown>) => ({ result: { job: String(params.attach ?? 'job-1') } }),
+    waiting = null,
   }: {
+    waiting?: string | null;
     jobWorker?: string;
     drop?: boolean;
     closeAfterStart?: number | null;
@@ -193,6 +195,7 @@ async function fakeMachine(
       if (method === 'build.offer') return reply({ result: offer });
       if (jobWorker) return void input.write(jobFrame(data, false));
       if (method === 'build.fingerprint') return reply({ result: {} });
+      if (method === 'area.wait') return reply({ result: { waiting } });
       if (method === 'build.sync') return dropOnSync ? socket.terminate() : reply(syncReply);
       const fail = (job: string) =>
         deliver(pause === 'build.start' || pause === 'build.attach' ? pause : 'build.progress', () =>
@@ -321,7 +324,7 @@ afterEach(async () => {
   ports.clear();
 });
 
-async function run(names: string[], note: (line: string) => void) {
+async function run(names: string[], note: (line: string) => void, ceilingMs?: number) {
   const choice = await chooseBuildMachine({
     projectRoot: repo,
     target: TARGET,
@@ -330,6 +333,7 @@ async function run(names: string[], note: (line: string) => void) {
     machines: names.map(credential),
   });
   if (typeof choice === 'string') throw new Error(choice);
+  if (ceilingMs !== undefined) choice.waitLimit = { ceilingMs };
   return offloadBuild({
     choice,
     expectedFingerprint: 'f00d',
@@ -765,6 +769,21 @@ describe('offloadBuild', () => {
       'placement: dead (busy could not take the build: start: build-busy: busy)',
       expect.stringMatching(/^placement: next \(dead could not take the build: sync: /),
     ]);
+  });
+
+  it('does not start a second wait on the next machine once the wait on the first ran out', async () => {
+    const waiting = 'a build slot';
+    const first = await fakeMachine('first', { ...offer(0.1), area: 'cold' }, { result: { job: 'j0' } }, { waiting });
+    const second = await fakeMachine('second', { ...offer(0.3), area: 'cold' }, { result: { job: 'j1' } }, { waiting });
+    machines.push(first, second);
+
+    expect(await run(['first', 'second'], () => {}, 400)).toMatchObject({
+      ok: false,
+      machine: 'first',
+      reason: expect.stringMatching(/^waited .* for a build slot$/),
+      refusalReason: 'capacity',
+    });
+    expect(second.methods).not.toContain('build.sync');
   });
 
   it('builds here when the machine does not hand the build back', async () => {

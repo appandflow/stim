@@ -648,6 +648,7 @@ async function runResolvedTest(
       selected,
       workspaceRoot,
       { argv, dir, script, manager, extra, ...(kind ? { kind } : {}) },
+      { slot: !placement.fallback, ceilingMs },
       (text) => note(context, text),
       placement.note,
       (machine) => markRunning('remote', machine),
@@ -670,9 +671,13 @@ async function runResolvedTest(
         status: 'ran',
         exit: refusal(
           context,
-          'STIM_OFFLOAD_REFUSED',
+          remote.busy ? 'STIM_AT_CAPACITY' : 'STIM_OFFLOAD_REFUSED',
           `no remote machine took the test run: ${remote.failure}`,
-          'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
+          remote.busy
+            ? 'Retry once a run there finishes, wait longer with --wait, or run it here with --remote local.'
+            : remote.unapproved
+              ? 'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.'
+              : 'Run it here with --remote local.',
         ),
       };
     }
@@ -828,7 +833,7 @@ const test: Op = defineOp({
     wait: {
       flags: '--wait <seconds>',
       description:
-        'How long to wait for a test slot before refusing with STIM_AT_CAPACITY (0 refuses at once); without it, a queued run waits up to 90 minutes.',
+        'How long to wait for a test slot, here or on the machine --remote names, before refusing with STIM_AT_CAPACITY (0 refuses at once); without it, a queued run waits up to 90 minutes.',
       parse: (value: string) => {
         const seconds = Number(value);
         if (!value.trim() || !Number.isFinite(seconds) || seconds < 0)

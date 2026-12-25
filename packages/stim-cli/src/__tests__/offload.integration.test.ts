@@ -133,6 +133,19 @@ describe('pickOffer', () => {
   });
 
   it.each([
+    { selected: 'mac0', localEnabled: true, order: [0] },
+    { selected: 'remote-only', localEnabled: false, order: [1, 0] },
+    { selected: 'remote', localEnabled: true, order: [1] },
+  ])(
+    'with --remote $selected, tries machines $order when the first is busy and can be waited for',
+    ({ selected, localEnabled, order }) => {
+      const busy = offer({ area: 'cold', waits: true, capacity: capacity({ declined: 'all 1 build slots busy' }) });
+      const offers = [busy, offer()].map((each, index) => ({ machine: `mac${index}`, offer: each }));
+      expect(pickOffer({ here: IDLE, target: IOS, selected, localEnabled, offers }).order).toEqual(order);
+    },
+  );
+
+  it.each([
     ['windows', 'win32'],
     ['linux', 'linux'],
   ] as const)(

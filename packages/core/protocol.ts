@@ -1636,6 +1636,8 @@ export interface BuildCapacity {
  */
 export interface BuildOfferResult {
   area?: 'busy' | 'warm' | 'cold';
+  /** Present when `capacity.declined` is only about builds running there or load, so `area.wait` with `slot` waits it out. */
+  waits?: true;
   toolchain: BuildToolchain;
   capacity: BuildCapacity;
   warm: { checkout: boolean; dependencies: boolean; build: boolean; project?: boolean };
@@ -1884,6 +1886,8 @@ export interface BuildJobParams {
 /** Why the worker would not take a test run now, or null when a test slot is free and its load is under its limit. */
 export interface TestOfferResult {
   area?: BuildOfferResult['area'];
+  /** Present when `declined` is only about busy test slots or load, so `area.wait` with `slot` waits it out. */
+  waits?: true;
   declined: string | null;
 }
 
@@ -2854,7 +2858,8 @@ export interface Methods {
     result: CachedBuildArtifact | null;
   };
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
-  'area.wait': { params: { repo: BuildRepo }; result: { waiting: string | null } };
+  /** `slot` also waits for a free slot when the offer had one, for a client that cannot run elsewhere. */
+  'area.wait': { params: { repo: BuildRepo; slot?: boolean }; result: { waiting: string | null } };
   'test.offer': { params: { repo: BuildRepo; kind?: string; runner?: 'cargo' | 'nextest' }; result: TestOfferResult };
   'test.start': { params: TestStartParams; result: BuildJobParams };
   'test.cancel': { params: BuildJobParams; result: Record<string, never> };

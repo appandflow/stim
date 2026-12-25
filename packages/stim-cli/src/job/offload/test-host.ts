@@ -97,11 +97,10 @@ export class TestRuns {
             ? 'cargo-nextest not on PATH'
             : null
         : null;
+    const stopped = missing ?? this.options.host.lowDisk();
+    const busy = area === 'busy' || stopped ? null : testSaturation();
     return {
-      result: {
-        ...(area ? { area } : {}),
-        declined: missing ?? (area === 'busy' ? null : testSaturation()) ?? this.options.host.lowDisk(),
-      },
+      result: { ...(area ? { area } : {}), ...(area && busy ? { waits: true } : {}), declined: stopped ?? busy },
     };
   }
 
@@ -141,7 +140,9 @@ export class TestRuns {
     if (this.run) return refusal('bad-request', 'A test run is already running on this connection.');
     const manifest = this.options.session.syncedManifest(params.repo);
     if ('error' in manifest) return manifest;
-    const declined = testSaturation() ?? this.options.host.lowDisk();
+    const low = this.options.host.lowDisk();
+    if (low) return refusal('build-busy', `This machine declines the test run: ${low}.`);
+    const declined = testSaturation();
     if (declined) return refusal('build-busy', `This machine declines the test run: ${declined}.`, 'capacity');
     const { host, client } = this.options;
     const repo = params.repo;

@@ -1,21 +1,17 @@
-import {
-  loadPerCore,
-  maxLoadPerCore,
-  testSlotLimit,
-  testSlotsDir,
-  tryAcquireTestSlotClaim,
-  type StatusBuildSlots,
-} from '@stim-cli/core/state';
+import { testSlotLimit, testSlotsDir, tryAcquireTestSlotClaim, type StatusBuildSlots } from '@stim-cli/core/state';
 import {
   acquireSlot,
   listSlots,
+  loadLimit,
   releaseSlot,
+  slotPlace,
   slotUsage,
   tryAcquireSlot,
   type AcquireSlotOptions,
   type SlotClass,
   type SlotHandle,
   type SlotInfo,
+  type SlotPlace,
   type TryAcquireSlotOptions,
 } from './slot-queue.ts';
 import { claimFilesRemoveCommand, claimProblemText } from '../ownership-claim.ts';
@@ -31,6 +27,7 @@ const TEST_SLOTS: SlotClass = {
   dir: testSlotsDir,
   readMax: () => testSlotLimit().max,
   tryAcquire: tryAcquireTestSlot,
+  offloadLimit: loadLimit,
 };
 
 export function tryAcquireTestSlot(options: TryAcquireSlotOptions): TestSlotHandle | null {
@@ -50,6 +47,9 @@ export function acquireTestSlot(options: AcquireSlotOptions): Promise<TestSlotHa
 export function releaseTestSlot(handle?: TestSlotHandle | null, retain = false): boolean {
   return releaseSlot(TEST_SLOTS, handle, retain);
 }
+
+/** A place in the test queue for a run a job starts for `client`; see `slotPlace`. */
+export const testSlotPlace = (client: string): SlotPlace => slotPlace(TEST_SLOTS, client);
 
 export function listTestSlots(): TestSlotInfo[] {
   return listSlots(TEST_SLOTS);
@@ -76,7 +76,5 @@ export function testSlotUsage(
 export function testSaturation(): string | null {
   const max = testSlotLimit().max;
   if (max > 0 && slotUsage(max, listTestSlots()).inUse >= max) return `all ${max} test slots busy`;
-  const limit = maxLoadPerCore();
-  const { loadPerCore: load } = loadPerCore();
-  return load >= limit ? `load ${load}/core, at or above server.maxLoadPerCore ${limit}` : null;
+  return loadLimit();
 }

@@ -119,6 +119,19 @@ instructions. An unreachable worker or lost connection follows the usual
 fallback rules. A resident that omits the repository from the job spec or
 a job that omits the offer field keeps the previous decline behavior.
 
+A build that cannot run here (`remote-only`, a named machine, or local disabled)
+also waits when every machine that could take it is busy: its slots are taken,
+its load is at the limit or it runs `server.maxOffloadedBuilds` builds. It ranks
+behind every machine with room and waits for a slot as a
+[test run](./0020-test-offload.decision.md#test-runs-on-a-worker) does, in the
+worker's `build-waits` queue, for at most 90 minutes over all the machines it
+tries. Remote builds about to start count against `server.maxOffloadedBuilds`
+for the ones behind them. Paused builds and a low
+disk still refuse at once.
+
+Maintainer decision: "Stim should wait automatically if no build slots are
+available" ([#7589](https://github.com/appandflow/stim/issues/7589)).
+
 [Placement rules](https://github.com/appandflow/stim/pull/4331),
 [Remote artifact reuse](https://github.com/appandflow/stim/pull/3594).
 

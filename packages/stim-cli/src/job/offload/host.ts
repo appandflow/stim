@@ -735,11 +735,12 @@ export class BuildHost {
     const built = warmth ? `${warmth.platform}:${warmth.project}` : null;
     const warmHere = built !== null && areaHomeCurrent(area) && areaBuilt(area).includes(built);
     const state = checkout?.();
-    const capacity = this.assess(state === 'busy').capacity;
+    const { capacity, busy } = this.assess(state === 'busy');
     return {
       result: {
         toolchain,
         ...(state ? { area: state } : {}),
+        ...(state && state !== 'busy' && busy ? { waits: true as const } : {}),
         capacity: {
           ...capacity,
           ...memory,

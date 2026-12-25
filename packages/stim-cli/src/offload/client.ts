@@ -65,6 +65,8 @@ import { STIM_VERSION } from '../stim-version.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { isReleaseConfiguration } from '../commands/ios/support.ts';
 import { archiveMembersContained, listArchiveMembers, reactNativeBuildQuery } from './react-native-artifact.ts';
+import { formatElapsed } from '../command-output.ts';
+import { ABSOLUTE_WAIT_CEILING_MS } from '../engine/wait-queue.ts';
 import { namedBuildMachine, OffloadRefusal, workerFailureReason } from '../build-placement.ts';
 import type { PlacementCandidate } from '../placement-log.ts';
 import { toolchainMismatches, toolchainNotes, cocoapodsDifference, type OffloadProblem } from './toolchain.ts';
@@ -248,6 +250,7 @@ export function offloadPlacement({
 
 export interface BuildOffer {
   area?: BuildOfferResult['area'];
+  waits?: BuildOfferResult['waits'];
   toolchain: WorkerToolchain;
   capacity: {
     running: number;
@@ -413,6 +416,17 @@ export function pickOffer({
     }
     if (cacheOnly) return skip(machine, 'artifact-miss', 'no matching completed artifact');
     const problems = offerProblems(offer, target, namedBuildMachine(selected));
+    // @ref LLP 0009#placement-and-fallback -- a build that cannot run here waits for a busy machine instead of refusing
+    if (
+      offer.waits &&
+      problems.length &&
+      problems.every(({ code }) => code === 'busy') &&
+      (namedBuildMachine(selected) || !localEnabled)
+    ) {
+      ranked.push({ index, rank: -1 });
+      candidates.push({ machine, code: 'accepted', msg: `takes the build once it has room: ${problems[0]?.reason}` });
+      return;
+    }
     if (problems.length) {
       return skip(
         machine,
@@ -727,26 +741,47 @@ export class BuildConnection {
     return null;
   }
 
+  /**
+   * Waits there until this connection's run may start: no other run uses the checkout and, with `slot`, a slot is free.
+   * Resolves why it may not, `busy` when that is only for now: `limit` ran out, or the machine has no room for a run
+   * that does not wait for a slot. An answer that comes after the limit admits nothing.
+   */
   async waitForArea(
     repo: string,
-    machine: string,
-    note: (message: string) => void,
+    { machine, note, slot, limit }: Admission,
     signal?: AbortSignal,
-  ): Promise<string | null> {
+  ): Promise<{ failure: string; refusalReason?: BuildRefusalReason; busy?: true } | null> {
     const cancel = () => this.close();
     signal?.addEventListener('abort', cancel, { once: true });
     let last: string | undefined;
     try {
       for (;;) {
-        if (signal?.aborted) return 'cancelled';
-        const reply = await this.request('area.wait', { repo });
-        if ('error' in reply) return reply.error.message;
+        if (signal?.aborted) return { failure: 'cancelled' };
+        const reply = waitedOut(limit)
+          ? null
+          : await this.request(
+              'area.wait',
+              { repo, ...(slot ? { slot } : {}) },
+              Math.min(REQUEST_TIMEOUT_MS, timeLeft(limit)),
+            );
+        if (!reply || waitedOut(limit))
+          return {
+            failure: `waited ${formatElapsed(limit.ceilingMs - timeLeft(limit))} for ${last ?? 'a turn'}`,
+            refusalReason: 'capacity',
+            busy: true,
+          };
+        if ('error' in reply)
+          return {
+            failure: reply.error.message,
+            ...(reply.error.reason === 'capacity' ? { refusalReason: 'capacity', busy: true } : {}),
+          };
         const waiting = isJsonObject(reply.result) ? reply.result.waiting : undefined;
         if (waiting === null) return null;
-        if (typeof waiting !== 'string') return 'invalid checkout wait reply';
-        if (last !== waiting) note(`waiting for ${waiting} on ${machine} for this checkout`);
+        if (typeof waiting !== 'string') return { failure: 'invalid checkout wait reply' };
+        limit.deadline ??= Date.now() + limit.ceilingMs;
+        if (last !== waiting) note(`waiting for ${waiting} on ${machine}`);
         last = waiting;
-        await wait(300, undefined, { signal }).catch(() => {});
+        await wait(Math.max(0, Math.min(300, timeLeft(limit))), undefined, { signal }).catch(() => {});
       }
     } finally {
       signal?.removeEventListener('abort', cancel);
@@ -1080,6 +1115,7 @@ export interface OffloadChoice extends OfferingMachine {
   runnersUp: OfferingMachine[];
   cacheOnly?: boolean;
   localEnabled?: boolean;
+  waitLimit: WaitLimit;
   gradleArtifact?: BuildGradleArtifactQuery;
   reactNativeArtifact?: BuildReactNativeArtifactQuery;
   swiftpmArtifact?: BuildSwiftpmArtifactQuery;
@@ -1336,6 +1372,7 @@ export async function chooseBuildMachine({
     identity,
     workspace: projectRoot,
     runnersUp: rest,
+    waitLimit: { ceilingMs: ABSOLUTE_WAIT_CEILING_MS },
     cacheOnly,
     localEnabled,
     ...(gradleQuery ? { gradleArtifact: gradleQuery } : {}),
@@ -1659,6 +1696,23 @@ function unsupportedBuild(connection: BuildConnection, offer: BuildOffer, reques
   return null;
 }
 
+/** The longest a run waits its turn, over every machine it tries; `deadline` is set when its first wait begins. */
+interface WaitLimit {
+  ceilingMs: number;
+  deadline?: number;
+}
+
+const timeLeft = ({ deadline = Infinity }: WaitLimit): number => deadline - Date.now();
+const waitedOut = (limit: WaitLimit): boolean => timeLeft(limit) <= 0;
+
+/** How a run waits its turn on `machine`: `slot` also for a free slot there. */
+interface Admission {
+  machine: string;
+  note: (text: string) => void;
+  slot: boolean;
+  limit: WaitLimit;
+}
+
 /** Mirrors the checkout on the machine: the manifest in pages, then every blob it lacks. */
 export async function syncSource(
   connection: BuildConnection,
@@ -1667,10 +1721,10 @@ export async function syncSource(
   native?: NativeInputSnapshot | GradleTransfer,
   signal?: AbortSignal,
   ignored: readonly string[] = [],
-  admission?: { machine: string; note: (text: string) => void },
+  admission?: Admission,
 ): Promise<
   | { files: number; uploaded: number; uploadedBytes: number; syncMs: number; digest: string }
-  | { failure: string; refusalReason?: BuildRefusalReason }
+  | { failure: string; refusalReason?: BuildRefusalReason; busy?: true }
 > {
   onEnter('sync');
   const syncStarted = Date.now();
@@ -1731,8 +1785,8 @@ export async function syncSource(
   }
   const syncMs = Date.now() - syncStarted;
   if (admission) {
-    const failure = await connection.waitForArea(identity.repo, admission.machine, admission.note, signal);
-    if (failure) return { failure };
+    const failed = await connection.waitForArea(identity.repo, admission, signal);
+    if (failed) return failed;
   }
   return {
     files: manifest.length,
@@ -2209,7 +2263,7 @@ export async function offloadBuild(
       (fingerprintInputs ??=
         keyedByFingerprint && input.fingerprintInputs ? input.fingerprintInputs() : Promise.resolve(null));
     const moveOn = (why: string): boolean => {
-      const next = choice.runnersUp.shift();
+      const next = waitedOut(choice.waitLimit) ? undefined : choice.runnersUp.shift();
       if (!next) return false;
       note(`placement: ${next.machine} (${choice.machine} could not take the build: ${why})`);
       choice.connection.close();
@@ -2258,7 +2312,14 @@ export async function offloadBuild(
         nativeTransferInput(native),
         signal,
         inputs?.ignored,
-        choice.offer.area ? { machine: choice.machine, note: (text) => onPhase('wait', text) } : undefined,
+        choice.offer.area
+          ? {
+              machine: choice.machine,
+              note: (text) => onPhase('wait', text),
+              slot: namedBuildMachine(choice.selected) || choice.localEnabled === false,
+              limit: choice.waitLimit,
+            }
+          : undefined,
       );
       checkCancelled();
       if ('failure' in synced) {
