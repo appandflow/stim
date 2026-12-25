@@ -2339,6 +2339,10 @@
                     "cargo",
                     "nextest"
                   ]
+                },
+                "slot": {
+                  "type": "string",
+                  "const": "build"
                 }
               },
               "required": [
@@ -8970,6 +8974,11 @@
         "kind": {
           "type": "string",
           "description": "Detected test kind when the client did not pass an explicit `-- <command>`, so the worker resolves host-dependent runners."
+        },
+        "slot": {
+          "type": "string",
+          "const": "build",
+          "description": "Runs `argv` as `stim build` does, under one of the worker's build slots instead of a test slot."
         }
       },
       "required": [
@@ -14872,7 +14881,12 @@
         "waits": {
           "type": "boolean",
           "const": true,
-          "description": "Present when `declined` is only about busy test slots or load, so `area.wait` with `slot` waits it out."
+          "description": "Present when `declined` is only about busy slots or load, so `area.wait` with `slot` waits it out."
+        },
+        "slot": {
+          "type": "string",
+          "const": "build",
+          "description": "Repeats the `slot` the offer asked for; absent from a worker that knows only test slots."
         },
         "declined": {
           "type": [

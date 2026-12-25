@@ -2436,6 +2436,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   a build slot. It waits as stim test does (--wait, --no-wait), sets
   CARGO_BUILD_JOBS and sccache unless set, stops the command's process group on
   a cancel and exits with its status. A Stim build inside it takes no slot.
+  --remote <machine>|remote-only|remote runs it under a build slot of a machine
+  that approved test runs; what it builds stays there.
 
   STIM TEST: stim test runs detected kinds (js, then rust), skipping rust if
   the test script names cargo or cargo is absent locally and js can run.

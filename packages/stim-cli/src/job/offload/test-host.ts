@@ -21,9 +21,11 @@ import type {
 } from '@stim-cli/core/protocol';
 import {
   isJsonObject,
+  machineCapacity,
   sharedSccache,
   testSlotLimit,
   testWorkersSetting,
+  tryAcquireBuildSlotClaim,
   tryAcquireTestSlotClaim,
 } from '@stim-cli/core/state';
 import { recordAreaUse } from '@stim-cli/server/build';
@@ -68,7 +70,7 @@ export interface TestRunsOptions {
 // @ref LLP 0020#test-runs-on-a-worker -- one whole command under one of this machine's test slots
 /**
  * Runs one client's test commands in its synced areas, one at a time per connection, each under one of this machine's
- * `concurrency.maxTests` slots and its area's exclusive claim. The command leads the worker's process group; the claims
+ * `concurrency.maxTests` slots, or of its build slots for a `stim build`, and its area's exclusive claim. The command leads the worker's process group; the claims
  * are released only once that group is empty.
  */
 export class TestRuns {
@@ -80,12 +82,21 @@ export class TestRuns {
     this.options = options;
   }
 
+  /** What keeps a run out now: `stopped` until a person acts, `busy` until a slot or the load frees. */
+  room(building: boolean): { stopped: string | null; busy: string | null } {
+    const { host } = this.options;
+    if (!building) return { stopped: host.lowDisk(), busy: testSaturation() };
+    const busy = host.busy();
+    return { stopped: busy ? null : (host.capacity().declined ?? null), busy };
+  }
+
   offer(params: unknown, area?: TestOfferResult['area']): { result: TestOfferResult } | Refusal {
     if (
       !isJsonObject(params) ||
       !validRepo(params.repo) ||
       (params.kind !== undefined && (typeof params.kind !== 'string' || !params.kind || params.kind.length > 32)) ||
-      (params.runner !== undefined && params.runner !== 'cargo' && params.runner !== 'nextest')
+      (params.runner !== undefined && params.runner !== 'cargo' && params.runner !== 'nextest') ||
+      (params.slot !== undefined && params.slot !== 'build')
     )
       return refusal('bad-request', 'test.offer needs params.repo.');
     const env = this.options.host.environment();
@@ -97,10 +108,16 @@ export class TestRuns {
             ? 'cargo-nextest not on PATH'
             : null
         : null;
-    const stopped = missing ?? this.options.host.lowDisk();
-    const busy = area === 'busy' || stopped ? null : testSaturation();
+    const room = this.room(params.slot === 'build');
+    const stopped = missing ?? room.stopped;
+    const busy = area === 'busy' || stopped ? null : room.busy;
     return {
-      result: { ...(area ? { area } : {}), ...(area && busy ? { waits: true } : {}), declined: stopped ?? busy },
+      result: {
+        ...(area ? { area } : {}),
+        ...(area && busy ? { waits: true } : {}),
+        ...(params.slot === 'build' ? { slot: 'build' } : {}),
+        declined: stopped ?? busy,
+      },
     };
   }
 
@@ -130,7 +147,8 @@ export class TestRuns {
       (params.script !== null && typeof params.script !== 'string') ||
       typeof params.manager !== 'string' ||
       !MANAGERS.has(params.manager) ||
-      (params.kind !== undefined && (typeof params.kind !== 'string' || !params.kind || params.kind.length > 32))
+      (params.kind !== undefined && (typeof params.kind !== 'string' || !params.kind || params.kind.length > 32)) ||
+      (params.slot !== undefined && params.slot !== 'build')
     )
       return refusal(
         'bad-request',
@@ -140,10 +158,11 @@ export class TestRuns {
     if (this.run) return refusal('bad-request', 'A test run is already running on this connection.');
     const manifest = this.options.session.syncedManifest(params.repo);
     if ('error' in manifest) return manifest;
-    const low = this.options.host.lowDisk();
-    if (low) return refusal('build-busy', `This machine declines the test run: ${low}.`);
-    const declined = testSaturation();
-    if (declined) return refusal('build-busy', `This machine declines the test run: ${declined}.`, 'capacity');
+    const building = params.slot === 'build';
+    const noun = building ? 'build' : 'test run';
+    const { stopped, busy } = this.room(building);
+    if (stopped) return refusal('build-busy', `This machine declines the ${noun}: ${stopped}.`);
+    if (busy) return refusal('build-busy', `This machine declines the ${noun}: ${busy}.`, 'capacity');
     const { host, client } = this.options;
     const repo = params.repo;
     const clientDir = host.clientDir(client);
@@ -151,7 +170,7 @@ export class TestRuns {
     const id = randomUUID();
     let fixed: number;
     try {
-      fixed = testWorkersSetting();
+      fixed = building ? 0 : testWorkersSetting();
     } catch (error) {
       return refusal('build-refused', errorMessage(error));
     }
@@ -160,8 +179,8 @@ export class TestRuns {
       const attempt = tryAcquireClaim({
         root: `${area}.claims`,
         mode: 'exclusive',
-        details: { client, repo, kind: 'test' },
-        label: 'test worker',
+        details: { client, repo, kind: building ? 'build' : 'test' },
+        label: building ? 'build worker' : 'test worker',
       });
       if (!attempt.acquired) {
         if (attempt.pending) releaseClaim(attempt.pending);
@@ -171,14 +190,18 @@ export class TestRuns {
     } catch (error) {
       return refusal('build-refused', errorMessage(error));
     }
-    const slots = testSlotLimit().max;
+    const slots = building ? machineCapacity().maxBuilds : testSlotLimit().max;
     let slot: ClaimHandle | null = null;
     try {
-      const taken =
-        slots > 0 ? tryAcquireTestSlotClaim({ max: slots, details: { offloaded: true, client, repo, job: id } }) : null;
+      const takeSlot = building ? tryAcquireBuildSlotClaim : tryAcquireTestSlotClaim;
+      const taken = slots > 0 ? takeSlot({ max: slots, details: { offloaded: true, client, repo, job: id } }) : null;
       if (slots > 0 && !taken) {
         releaseClaim(claim);
-        return refusal('build-busy', `This machine declines the test run: all ${slots} test slots busy.`, 'capacity');
+        return refusal(
+          'build-busy',
+          `This machine declines the ${noun}: all ${slots} ${building ? 'build' : 'test'} slots busy.`,
+          'capacity',
+        );
       }
       slot = taken?.claim ?? null;
       useAreaHome(area);
@@ -242,6 +265,7 @@ export class TestRuns {
         manager: params.manager,
         extra: params.extra,
         ...(params.kind !== undefined ? { kind: params.kind } : {}),
+        ...(building ? { slot: 'build' } : {}),
         cores: availableParallelism(),
         slots,
         fixed,
@@ -371,7 +395,7 @@ export class TestRuns {
           exit.error = {
             code: 'cleanup-unresolved',
             message:
-              'Processes the test command started still run on the worker, so its test slot and area stay held until they exit.',
+              'Processes the test command started still run on the worker, so its slot and area stay held until they exit.',
           };
         send(exit);
         this.options.finished?.({

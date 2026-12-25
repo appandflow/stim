@@ -614,14 +614,49 @@ An app build is counted in the machine's capacity by its build record. A
 `stim build` run and the build step of `stim test` have none, so their slot is
 marked `standalone` and counted instead. Automatic placement then sees them.
 
-Not included yet: `--remote`, `--list`, more kinds, and freeing disk space
-before the build.
+Not included yet: `--list`, more kinds, and freeing disk space before the
+build.
 
 Maintainer decision: "Would it make sense to habe smt like stim build?" / "Can u
 file and build the feats", 2026-12-09, and "Stim should wait automatically if no
 build slots are available"
 ([#7271](https://github.com/appandflow/stim/issues/7271)). The first kinds, the
 job count and the marker were chosen by the pull request for #7271.
+
+### A build on another machine
+
+`stim build --remote <local|remote|remote-only|machine>` runs the command on a
+paired machine through the
+[remote test run](./0020-test-offload.decision.md#test-runs-on-a-worker): the
+same sync, area, dependency install, output, cancel and checkout queue. It
+differs in what it takes there: one of the worker's build slots, in the same
+arrival order as the worker's own builds and counted in its capacity and
+`server.maxOffloadedBuilds`. `server.buildsPaused` there refuses it. The default is `local`, and there is no `auto` and
+no setting: what the command builds stays on the worker, so a build moves only
+when the caller asks. `remote` runs here when no machine takes the build.
+`remote-only` and a machine name wait for a build slot there, bounded by
+`--wait` and `--no-wait`.
+
+The command is any the client names, so the worker's test approval covers it,
+and a build approval, which allows app builds only, does not. `test.offer` and
+`test.start` carry `slot: "build"`. A worker that knows only test slots does not
+repeat it in its offer, and the client then refuses that worker instead of
+building under a test slot.
+
+A lost connection stops the build, and its slot and area stay held until every
+process of its group has exited, so no second build starts beside one that still
+runs.
+
+The worker's job count and compiler cache apply, not the caller's environment. A
+`stim build` the command starts there runs under the same slot: the worker holds
+a slot in the area's own Stim home for as long as the command runs.
+
+`remote.buildPoolDisabled` applies as for an app build: `remote` and
+`remote-only` pass over a disabled machine, and `remote` does not come back to a
+disabled `local`. A machine named explicitly takes the build.
+
+The local default and the use of the test approval are choices of the coordinator
+of #7271, not maintainer decisions.
 
 ## Code
 

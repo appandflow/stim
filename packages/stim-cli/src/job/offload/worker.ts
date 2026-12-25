@@ -84,12 +84,16 @@ import { pathNodeVersion, projectNodeLine, unmetNodePin, withProjectNode } from 
 import {
   configuredWorkers,
   packageScripts,
+  allowsBuildSccache,
   allowsTestSccache,
+  cargoBuildJobs,
   planTestRun,
   testWorkerCount,
   vitestVersionFor,
   type PackageManager,
 } from '../../engine/test-run.ts';
+import { releaseBuildSlot, tryAcquireBuildSlot } from '../../engine/build-slots.ts';
+import { slotRunMarker } from '../../engine/slot-queue.ts';
 import { logLines, parseNdjsonText, type NdjsonWriter } from '../../ndjson.ts';
 import type { Optimizations } from '../../optimizations.ts';
 import { isReleaseConfiguration, podAction } from '../../commands/ios/support.ts';
@@ -2231,6 +2235,7 @@ interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest' | 
   manager: PackageManager;
   extra: string[];
   kind?: string;
+  slot?: 'build';
   cores: number;
   slots: number;
   fixed: number;
@@ -2240,6 +2245,34 @@ const testFailure = (code: string, message: string) => ({ ok: false, code, messa
 
 const workerFindExecutable = (file: string, dir: string) =>
   getExecutor().findExecutable(file, { env: process.env, cwd: dir });
+
+/** Runs `argv` in this worker's process group, relays its output, and resolves its exit; `started` is noted once it runs. */
+async function relayCommand(
+  argv: readonly string[],
+  root: string,
+  env: NodeJS.ProcessEnv,
+  started: string,
+): Promise<Record<string, unknown>> {
+  const [file = '', ...args] = argv;
+  const child = getExecutor().spawn(file, args, {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.once('spawn', () => note('test', started));
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
+    emit({ type: 'output', stream, data: chunk.toString('base64') });
+  child.stdout?.on('data', relay('stdout'));
+  child.stderr?.on('data', relay('stderr'));
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | Error>((resolve) => {
+    child.once('error', resolve);
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  if (exit instanceof Error) return testFailure('spawn-failed', `${basename(file)} could not start: ${exit.message}`);
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, groupExitBudgetMs()).unref())]);
+  return { ok: true, ...exit };
+}
 
 /**
  * Mirrors the checkout, installs its dependencies, sizes the runner to this machine as `stim test` does, and runs the
@@ -2266,6 +2299,25 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
         .join(' '),
     );
   }
+  if (job.slot === 'build') {
+    const cargo = cargoBuildJobs(process.env, root, job.slots);
+    // @ref LLP 0014#a-build-on-another-machine -- a nested stim build sees this home's slots, not the machine's
+    const slot = tryAcquireBuildSlot({ max: 1, root });
+    const env = {
+      ...process.env,
+      ...(cargo ? { CARGO_BUILD_JOBS: String(cargo.jobs) } : {}),
+      ...(slot ? { STIM_BUILD_RUN: slotRunMarker(slot) } : {}),
+    };
+    const started = cargo ? `with CARGO_BUILD_JOBS=${cargo.jobs} (${cargo.basis})` : 'with its own job count';
+    const run = (childEnv: NodeJS.ProcessEnv) => relayCommand(job.argv, root, childEnv, started);
+    try {
+      return await (allowsBuildSccache(job.argv)
+        ? withSccache(root, env, run, { cacheDir: job.sccacheDir })
+        : run(env));
+    } finally {
+      releaseBuildSlot(slot);
+    }
+  }
   const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
   const workers = testWorkerCount({ cores: job.cores, slots: job.slots, load1, fixed: job.fixed });
   // Keep the client's runner when extra runner-specific arguments were passed (e.g. `stim test rust -- --doc`).
@@ -2288,27 +2340,7 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   const workerNote = plan.applied
     ? `${workers} workers (${job.fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
     : `no worker count passed: ${plan.skipped}`;
-  const run = async (env: NodeJS.ProcessEnv) => {
-    const [file = '', ...args] = plan.argv;
-    const child = getExecutor().spawn(file, args, {
-      cwd: root,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    child.once('spawn', () => note('test', workerNote));
-    const closed = new Promise((resolve) => child.once('close', resolve));
-    const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
-      emit({ type: 'output', stream, data: chunk.toString('base64') });
-    child.stdout?.on('data', relay('stdout'));
-    child.stderr?.on('data', relay('stderr'));
-    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | Error>((resolve) => {
-      child.once('error', resolve);
-      child.once('exit', (code, signal) => resolve({ code, signal }));
-    });
-    if (exit instanceof Error) return testFailure('spawn-failed', `${basename(file)} could not start: ${exit.message}`);
-    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, groupExitBudgetMs()).unref())]);
-    return { ok: true, ...exit };
-  };
+  const run = (env: NodeJS.ProcessEnv) => relayCommand(plan.argv, root, env, workerNote);
   const env = { ...process.env, ...plan.env };
   return allowsTestSccache(plan.argv) ? withSccache(root, env, run, { cacheDir: job.sccacheDir }) : run(env);
 }

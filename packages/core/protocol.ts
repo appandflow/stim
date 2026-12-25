@@ -1886,8 +1886,10 @@ export interface BuildJobParams {
 /** Why the worker would not take a test run now, or null when a test slot is free and its load is under its limit. */
 export interface TestOfferResult {
   area?: BuildOfferResult['area'];
-  /** Present when `declined` is only about busy test slots or load, so `area.wait` with `slot` waits it out. */
+  /** Present when `declined` is only about busy slots or load, so `area.wait` with `slot` waits it out. */
   waits?: true;
+  /** Repeats the `slot` the offer asked for; absent from a worker that knows only test slots. */
+  slot?: 'build';
   declined: string | null;
 }
 
@@ -1910,6 +1912,8 @@ export interface TestStartParams {
   extra: string[];
   /** Detected test kind when the client did not pass an explicit `-- <command>`, so the worker resolves host-dependent runners. */
   kind?: string;
+  /** Runs `argv` as `stim build` does, under one of the worker's build slots instead of a test slot. */
+  slot?: 'build';
 }
 
 /** A chunk of a test run's output, base64, on the stream the command wrote it to. */
@@ -2860,7 +2864,10 @@ export interface Methods {
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
   /** `slot` also waits for a free slot when the offer had one, for a client that cannot run elsewhere. */
   'area.wait': { params: { repo: BuildRepo; slot?: boolean }; result: { waiting: string | null } };
-  'test.offer': { params: { repo: BuildRepo; kind?: string; runner?: 'cargo' | 'nextest' }; result: TestOfferResult };
+  'test.offer': {
+    params: { repo: BuildRepo; kind?: string; runner?: 'cargo' | 'nextest'; slot?: 'build' };
+    result: TestOfferResult;
+  };
   'test.start': { params: TestStartParams; result: BuildJobParams };
   'test.cancel': { params: BuildJobParams; result: Record<string, never> };
   'job.start': { params: JobStartParams; result: JobStartResult };

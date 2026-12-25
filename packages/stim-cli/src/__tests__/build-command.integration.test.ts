@@ -110,6 +110,21 @@ describe.skipIf(process.platform === 'win32')('stim build', () => {
     expect(JSON.parse(stdout)).toMatchObject({ cwd: app, argv: ['build', '--release'] });
   }, 60_000);
 
+  test('--remote refuses a placement that runs no command, and remote runs here when no machine takes the build', async () => {
+    const refused = await start(['--remote', 'eas', '--', 'make-app']).done;
+    expect(refused).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining('STIM_BAD_ARG') });
+    const only = await start(['--remote', 'remote-only', '--', 'make-app']).done;
+    expect(only).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
+    const here = await start(['--remote', 'remote', '--', 'make-app']).done;
+    expect(here).toMatchObject({ code: 0, stderr: expect.stringContaining('running here') });
+    expect(JSON.parse(here.stdout)).toMatchObject({ cwd: app });
+    const noCargo = await start(['--remote', 'remote', 'rust'], { PATH: join(home, 'empty') }).done;
+    expect(noCargo).toMatchObject({ code: 1, stderr: expect.stringContaining('cargo not on PATH') });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ remote: { buildPoolDisabled: ['local'] } }));
+    const disabled = await start(['--remote', 'remote', '--', 'make-app']).done;
+    expect(disabled).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
+  }, 60_000);
+
   test('a second build waits for the slot unless --no-wait refuses, and a nested one runs under its parent', async () => {
     const hold = join(home, 'first');
     const first = start(['--', 'make-app'], { HOLD: hold });

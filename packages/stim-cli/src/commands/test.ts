@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { availableParallelism, loadavg } from 'node:os';
 import { basename } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { parseMachine, placementWord, testSlotLimit, testWorkersSetting } from '@stim-cli/core/state';
+import { placementWord, testSlotLimit, testWorkersSetting } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { formatElapsed } from '../command-output.ts';
@@ -61,7 +61,7 @@ import {
   upsertWorkspaceTestRunAsync,
 } from '../engine/test-history.ts';
 import { getExecutor } from '../exec.ts';
-import { runRemoteTest, testPlacement } from '../offload/test-client.ts';
+import { commandPlacement, runRemoteTest, testPlacement } from '../offload/test-client.ts';
 import { captureProcessToken } from '../process-identity.ts';
 
 const note = (context: StimContext, text: string) => slotNote(context, 'test', text);
@@ -82,8 +82,8 @@ async function remotePlacement(
     value = typeof configured === 'string' ? configured : 'auto';
     source = 'test.remote';
   }
-  const trimmed = value.trim();
-  if (!trimmed || !parseMachine(trimmed) || ['eas', 'proxy', 'devicerouter'].includes(trimmed.toLowerCase()))
+  const selected = commandPlacement(value);
+  if (selected === null)
     return {
       refused: refusal(
         context,
@@ -92,7 +92,7 @@ async function remotePlacement(
         source === '--remote' ? 'stim test --remote local' : 'stim settings unset test.remote',
       ),
     };
-  return { selected: placementWord(trimmed) ?? trimmed, source };
+  return { selected, source };
 }
 
 interface TestRun {
