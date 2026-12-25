@@ -2,6 +2,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync,
 import { basename, dirname, extname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
+import { inPrivacyProtectedFolder } from '../workspace/git-summary.ts';
+import { canonicalHome, isBroadFolder } from '../workspace/broad-folder.ts';
 import { hasDesktopTarget } from './desktop-target.ts';
 
 export type WindowsBuildConfiguration = 'debug' | 'release';
@@ -141,7 +143,26 @@ interface DotnetProject {
   assemblyName: string;
 }
 
+/**
+ * Whether the search for .NET projects opens the child folder `name` of `root`: never in the home folder or a folder
+ * above it, and never a folder macOS guards with a privacy prompt unless `root` is in one. A read of a guarded folder
+ * waits until someone answers the prompt.
+ */
+function childFolders(root: string): (name: string) => boolean {
+  let folder: string;
+  try {
+    folder = realpathSync(root);
+  } catch {
+    return () => false;
+  }
+  const home = canonicalHome();
+  if (isBroadFolder(folder, home)) return () => false;
+  if (process.platform !== 'darwin' || inPrivacyProtectedFolder(folder, home)) return () => true;
+  return (name) => !inPrivacyProtectedFolder(join(folder, name), home);
+}
+
 function findDotnetProjects(root: string, includeChildren = true): DotnetProject[] {
+  const opens = includeChildren ? childFolders(root) : () => false;
   let entries;
   try {
     entries = readdirSync(root, { withFileTypes: true });
@@ -151,7 +172,7 @@ function findDotnetProjects(root: string, includeChildren = true): DotnetProject
   const candidates: string[] = [];
   for (const entry of entries) {
     if (entry.isFile() && entry.name.endsWith('.csproj')) candidates.push(join(root, entry.name));
-    if (includeChildren && entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+    if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules' && opens(entry.name)) {
       const childDir = join(root, entry.name);
       if (existsSync(join(childDir, '.git'))) continue;
       try {

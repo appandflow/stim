@@ -17,9 +17,10 @@ import { refreshMeasure } from '../disk-usage.ts';
 import { INSTALL_MARKERS, installSignature } from '../private-size.ts';
 import { answered, hungRead, READ_TIMEOUT_MS, Unanswered } from './bounded-read.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
+import { isBroadFolder } from './broad-folder.ts';
 import { loadConfig } from './config.ts';
 import { DISCOVER_ROOTS_KEY, REFRESH_MS, rootsOf } from './discovery-report.ts';
-import { autoDiscoverEnabled, isBroadFolder, unmanagedScanFinds } from './discovery.ts';
+import { autoDiscoverEnabled, unmanagedScanFinds } from './discovery.ts';
 import { scanDescends } from './scan-rules.ts';
 import {
   ARTIFACT_DIRS,

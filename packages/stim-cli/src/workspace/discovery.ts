@@ -1,10 +1,11 @@
 import { lstat, readdir, realpath as nativeRealpath, stat } from 'node:fs/promises';
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { machineSettingValue, readDiscoveryScan, type Config } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
+import { isBroadFolder } from './broad-folder.ts';
 import { KNOWN_PLUGINS } from '../integrations/known-plugins.ts';
 import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { holdsMarkers } from '../project-plugin.ts';
@@ -341,11 +342,6 @@ export function missingDiscoverRoots(config: Config | null, env: NodeJS.ProcessE
       return true;
     }
   });
-}
-
-/** The home directory, any folder holding it (such as `/Users`) and the filesystem root are too broad to manage. */
-export function isBroadFolder(folder: string, home: string = canonicalPath(homedir())): boolean {
-  return folder === parse(folder).root || home === folder || home.startsWith(`${folder}${sep}`);
 }
 
 /** The `maintenance.managedFolders` entries that name a too broad folder once symlinks resolve, which discovery ignores. */

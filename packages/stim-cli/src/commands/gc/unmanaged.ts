@@ -330,7 +330,7 @@ async function listRoot(
     const path = join(root, name);
     if (
       kind === 'temp' &&
-      (/^(?:stim-|\.stim-delete-)/.test(name) || TRACE_PATTERN.test(name) || SWIFTPM_PATTERN.test(name))
+      (/^(?:stim-|\.stim-delete-|homed$)/.test(name) || TRACE_PATTERN.test(name) || SWIFTPM_PATTERN.test(name))
     )
       continue;
     if (kind === 'home' && process.platform === 'darwin' && MACOS_PROTECTED.has(name.toLowerCase())) {

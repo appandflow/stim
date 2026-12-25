@@ -1504,7 +1504,7 @@ TEMP FOLDERS
   checkout with uncommitted changes or a commit on HEAD, a branch or the
   stash that no remote-tracking ref has (or more than 50 checkouts). It
   never lists symlinks, other users' entries, com.apple.*, TemporaryItems,
-  names with "lock" or ending in .pid, Metro file maps, Jest's cache or the
+  homed, names with "lock" or ending in .pid, Metro file maps, Jest's cache or the
   TMPDIR leftovers above. \`gc --dry-run --json\` reports them under
   tempFolders. Not on Windows, and not with STIM_HOME set.
 
