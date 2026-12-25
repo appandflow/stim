@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import type { StimContext } from '@stim-cli/core';
 import {
   isJsonObject,
+  isRepositoryFolder,
   parsePluginPackageEntry,
   pluginInstallProblem,
   pluginInstalls,
@@ -32,6 +33,7 @@ import {
   holdsMarkers,
   readProjectPlugin,
   type ProjectPluginHost,
+  type ProjectPluginLinkedOutputs,
   type ProjectPluginManifest,
 } from '../project-plugin.ts';
 import { freshProjectPlugins, isStimInstalled, pluginProjectAt, type ProjectPluginEntry } from './plugin-projects.ts';
@@ -1106,7 +1108,7 @@ type MemberAnswer<T> = { value: T } | { missing: true } | { unloaded: string; bu
 async function callModuleMember<T>(
   plugin: PluginMatch,
   root: string,
-  member: 'doctor' | 'outputUse' | 'cleanOutput',
+  member: 'doctor' | 'outputUse' | 'cleanOutput' | 'linkedOutputs',
   args: unknown[],
   valid: (value: unknown) => value is T,
   {
@@ -1189,6 +1191,15 @@ const isModuleUse = (value: unknown): value is ModuleUse =>
       (value.recent === undefined || isString(value.recent))));
 
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
+
+const isModuleLink = (value: unknown): value is ProjectPluginLinkedOutputs =>
+  isJsonObject(value) &&
+  (isString(value.unknown) ||
+    (isString(value.checkout) &&
+      isAbsolute(value.checkout) &&
+      isStrings(value.dirs) &&
+      value.dirs.every(isRepositoryFolder)));
+
 const CLEAN_STATUSES: readonly unknown[] = ['ok', 'busy', 'refused', 'failed'];
 
 const isModuleClean = (value: unknown): value is ModuleClean | { unsupported: string } | { unknown: string } =>
@@ -1206,7 +1217,7 @@ const isModuleClean = (value: unknown): value is ModuleClean | { unsupported: st
  * The output members of the plugin `plugin`, which `plugins` names, for the outputs its manifest declares (`outputs`).
  * `outputUse` loads the module only for a folder holding one of those outputs' `useRecord`; `cleanOutput`, which the
  * whole delete calls only for the plugin's declared output beside its project, loads it on each call. Anything that
- * keeps the module from answering keeps the folder.
+ * keeps the module from answering keeps the folder. `linkedOutputs` loads it on each call.
  */
 export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs): ProjectOutputMembers {
   const records = outputs.outputs.flatMap(({ useRecord }) => (useRecord === null ? [] : [useRecord]));
@@ -1249,6 +1260,15 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
         held,
         ...(error === undefined ? {} : { error }),
       };
+    },
+    async linkedOutputs(root, { signal } = {}) {
+      const answer = await callModuleMember(plugin, root, 'linkedOutputs', [], isModuleLink, {
+        signal,
+        callMs: LOAD_TIMEOUT_MS,
+      });
+      if ('missing' in answer) return null;
+      if ('unloaded' in answer) return { unknown: answer.unloaded };
+      return 'failed' in answer ? { unknown: answer.failed } : answer.value;
     },
   };
 }

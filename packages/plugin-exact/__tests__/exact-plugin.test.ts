@@ -1,13 +1,15 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectPluginHost } from 'stim/plugin';
 import type * as Offload from '../src/offload.ts';
+import type * as Outputs from '../src/outputs.ts';
 import type * as Toolchain from '../src/toolchain.ts';
 
 const built = (file: string) => import(new URL(`../dist/${file}`, import.meta.url).href);
 const { exactOffload }: typeof Offload = await built('offload.mjs');
+const { exactLinkedOutputs }: typeof Outputs = await built('outputs.mjs');
 const { EXACT_SIM_TARGET, localToolProblems }: typeof Toolchain = await built('toolchain.mjs');
 
 let root: string;
@@ -303,4 +305,34 @@ test("doctor finds this Mac's Bun, exact2 and Rust where the app's launcher look
   ]);
   script(creator, 'echo 1.4.2');
   expect(await problems(env)).toEqual([]);
+});
+
+test('the linked checkout is the one exact.mjs names, found from the main checkout for a linked worktree', async () => {
+  mkdirSync(join(exact2, 'scripts'));
+  writeFileSync(join(exact2, 'scripts', 'app-cli.mjs'), '');
+  mkdirSync(join(exact2, 'host', 'android', 'app'), { recursive: true });
+  git(app, 'init', '-q');
+  git(app, 'add', 'exact.mjs', 'app.json');
+  git(app, 'commit', '-q', '-m', 'app');
+  const worktree = join(root, 'worktrees', 'deep', 'shop-app');
+  git(app, 'worktree', 'add', '-q', '--detach', worktree);
+  const dirs = [
+    'host/web/dist',
+    'host/apple/.build',
+    'host/apple/.launch-parts',
+    'host/android/build',
+    'host/android/app/build',
+  ];
+
+  expect(await exactLinkedOutputs(host(app))).toEqual({ checkout: exact2, dirs });
+  expect(await exactLinkedOutputs(host(worktree))).toEqual({ checkout: realpathSync(exact2), dirs });
+});
+
+test('a launcher that names no default checkout, or a missing one git cannot look up, leaves the link unknown; a checkout that is gone names no output', async () => {
+  rmSync(exact2, { recursive: true });
+  expect(await exactLinkedOutputs(host(app))).toEqual({ unknown: expect.stringContaining('git cannot tell') });
+  git(app, 'init', '-q');
+  expect(await exactLinkedOutputs(host(app))).toEqual({ checkout: exact2, dirs: [] });
+  writeFileSync(join(app, 'exact.mjs'), 'const EXACT2 = process.env.EXACT2;\n');
+  expect(await exactLinkedOutputs(host(app))).toEqual({ unknown: expect.stringContaining('names no default') });
 });

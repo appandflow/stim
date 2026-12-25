@@ -124,7 +124,7 @@ export async function reduceDormantOutputs(
 }
 
 /** `path`, or its nearest ancestor that exists, whose volume is the one a write at `path` lands on. */
-function nearestExisting(path: string): string {
+export function nearestExisting(path: string): string {
   for (let at = path; ; at = dirname(at)) if (existsSync(at) || dirname(at) === at) return at;
 }
 
@@ -489,7 +489,7 @@ async function removeOutput(
  * Runs `remove` on `output` and puts its parent directory's modification time back, so the source-write scan that
  * decides idleness does not count Stim's own removal as activity of the checkout.
  */
-async function unseen<T>(output: string, remove: () => Promise<T>): Promise<T> {
+export async function unseen<T>(output: string, remove: () => Promise<T>): Promise<T> {
   const parent = dirname(output);
   const before = await stat(parent).catch(() => null);
   try {
