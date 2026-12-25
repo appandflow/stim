@@ -443,7 +443,7 @@ async function hasOutputs(path: string, config: Config, signal?: AbortSignal): P
     return false;
   }
   const { dirs, cargo, refused } = found;
-  if (refused.length > 0) return true;
+  if (refused) return true;
   // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
   if (Object.hasOwn(config.projects, path)) return dirs.length > 0;
   return dirs.some((dir) => !cargo.includes(dir));

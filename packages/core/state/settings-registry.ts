@@ -107,7 +107,8 @@ export interface SettingDefinition {
   envPresence?: true;
   sensitive?: boolean;
   gate?: true;
-  committedAt?: 'repository';
+  /** The `.stim.json` a committed value is read from: the repository root's, or the main checkout's for every worktree. */
+  committedAt?: 'repository' | 'main';
   scopedHomeValue?: string | number | boolean;
   ciValue?: string | number | boolean;
   desktopDefault?: string;
@@ -854,7 +855,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'worktree.outputs',
     type: { kind: 'strings', repositoryFolders: true },
     scopes: ['committed'],
-    committedAt: 'repository',
+    committedAt: 'main',
     description:
       "Folders the project's own scripts build into, relative to the repository root, that Stim deletes with the other build outputs of an idle checkout; each must be git-ignored. Every worktree uses the list in the source checkout",
   },
@@ -1586,14 +1587,14 @@ function bundleUrlAccepts(value: unknown, key: string): boolean {
   }
 }
 
-/** Whether `entry` names a folder below a repository's root, relative to it, and not git's own folder. */
+/** Whether `entry` names a folder below a repository's root, relative to it, outside git's own folder and dependency trees. */
 export function isRepositoryFolder(entry: string): boolean {
   const names = entry.split(/[\\/]+/).filter((name) => name !== '' && name !== '.');
   return (
     entry.trim() !== '' &&
     !isAbsolute(entry) &&
     names.length > 0 &&
-    !names.some((name) => /^(?:\.\.|\.git)$/i.test(name))
+    !names.some((name) => /^(?:\.\.|\.git|node_modules|Pods)$/i.test(name))
   );
 }
 
@@ -1676,7 +1677,7 @@ export function settingValueError(definition: SettingDefinition | string, value:
   if (type.kind === 'strings' && type.repositoryFolders) {
     const outside = Array.isArray(value) ? value.find((entry) => !isRepositoryFolder(entry)) : undefined;
     if (outside !== undefined)
-      return `an array of folders inside the repository, relative to its root, not ${JSON.stringify(outside)}`;
+      return `an array of folders inside the repository, relative to its root and outside node_modules and Pods, not ${JSON.stringify(outside)}`;
   }
   if (type.kind === 'strings' && type.absolutePaths) {
     const entries = Array.isArray(value) ? value : [];

@@ -53,10 +53,12 @@ function defaultText(setting) {
   return parts.join('; ');
 }
 
+const COMMITTED_AT = { repository: 'repository root', main: 'main checkout root' };
+
 function layersText(setting) {
   return setting.scopes
     .map((scope) =>
-      scope === 'committed' && setting.committedAt === 'repository' ? 'committed (repository root)' : scope,
+      scope === 'committed' && setting.committedAt ? `committed (${COMMITTED_AT[setting.committedAt]})` : scope,
     )
     .join(', ');
 }

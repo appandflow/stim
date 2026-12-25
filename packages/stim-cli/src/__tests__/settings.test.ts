@@ -315,8 +315,9 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'worktree.exclude': { valid: ['node_modules'], invalid: ['ok', 7], expected: 'an array of strings' },
   'worktree.outputs': {
     valid: ['build/cli', './generated/'],
-    invalid: ['build', '../elsewhere'],
-    expected: 'an array of folders inside the repository, relative to its root, not "../elsewhere"',
+    invalid: ['build', 'web/node_modules'],
+    expected:
+      'an array of folders inside the repository, relative to its root and outside node_modules and Pods, not "web/node_modules"',
   },
   'worktree.defaultBranch': { valid: 'main', invalid: ['main'], expected: 'a string' },
   'cache.fingerprintInputs': { valid: ['shared'], invalid: [7], expected: 'an array of strings' },

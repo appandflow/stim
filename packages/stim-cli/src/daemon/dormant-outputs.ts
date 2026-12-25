@@ -18,7 +18,7 @@ import {
   removablePaths,
   type CargoTrimResult,
 } from '../workspace/cargo-target.ts';
-import { loadConfig, type Config } from '../workspace/config.ts';
+import { isPathPrefix, loadConfig, type Config } from '../workspace/config.ts';
 import { realpathAsync } from '../commands/gc/paths.ts';
 import { answered } from '../workspace/bounded-read.ts';
 import { discoveredReads, type DiscoveredReads } from '../workspace/discovered-reads.ts';
@@ -27,6 +27,7 @@ import { workspaceDir } from '../workspace/paths.ts';
 import {
   cargoTargetDirsAsync,
   cargoTargetProblem,
+  declaredCheckoutAsync,
   existingBuildDirKindsAsync,
   isBuildDirPath,
   isBuildDirPathAsync,
@@ -151,8 +152,8 @@ async function reduceWorkspace(
     }
   }
   if (!input.marks && !workspaceOutputPaths(workspaceDir(path)).length) {
-    const { dirs, refused } = await existingBuildDirKindsAsync(path, signal);
-    if (!dirs.length && !refused.length && !(await cargoTargetDirsAsync(path, signal)).length) return null;
+    const { dirs, refused } = await existingBuildDirKindsAsync(path, signal, { wholeCheckout: true });
+    if (!dirs.length && !refused && !(await cargoTargetDirsAsync(path, signal)).length) return null;
   }
   const keep = (detail: string): Result | null => (input.force ? { outcome: 'kept', bytes: 0, detail } : null);
   const { checkout } = candidate;
@@ -161,7 +162,7 @@ async function reduceWorkspace(
   if (lock) return keep(lockReason(lock));
   const verdict = await sourceCheckoutIdle(path, afterMs, SETTING, { operation, reads, checkout });
   if ('kept' in verdict) return keep(verdict.kept);
-  const plan = await eligible(candidate, config, afterMs, input, mark);
+  const plan = await eligible({ ...candidate, checkout }, config, afterMs, input, mark);
   if (!plan.paths.length) return plan.keptTarget || plan.keptDeclared ? keep(plan.kept.join('; ')) : null;
   const measure = input.act || input.force === true;
   const sizeOf = async (dir: string) => {
@@ -311,7 +312,7 @@ async function savedOutputs(
  * (`recentTargetUse`).
  */
 async function eligible(
-  candidate: StageCandidate,
+  candidate: StageCandidate & { checkout: string },
   config: Config,
   afterMs: number,
   input: Input,
@@ -321,7 +322,10 @@ async function eligible(
   const outputs: { paths: string[]; targets: string[]; kept: string[]; keptDeclared?: boolean; mark?: GcMark } =
     input.marks
       ? await savedOutputs(candidate.path, config, input, mark)
-      : await idleOutputs(candidate.path, config, (output) => output !== store, { signal: input.operation?.signal });
+      : await idleOutputs(candidate.path, config, (output) => output !== store, {
+          signal: input.operation?.signal,
+          wholeCheckout: true,
+        });
   const kept = outputs.kept.filter((reason) => store === null || !reason.includes(store));
   const plan: Plan = {
     paths: [],
@@ -349,7 +353,7 @@ async function eligible(
       ? ((await recentTargetUse(output, await projectOutputMembers(), Date.now(), afterMs, input.operation?.signal)) ??
         (input.act ? null : await ownerKeep(output)) ??
         (await nothingRemovable(output, plan)))
-      : null;
+      : await otherAppProblem(candidate.path, candidate.checkout, output, afterMs, input.operation);
     if (recent) {
       plan.kept.push(`kept ${output}: ${recent}`);
       plan.keptTarget = true;
@@ -359,6 +363,28 @@ async function eligible(
     }
   }
   return plan;
+}
+
+/**
+ * Why `output` stays for another registered app: it holds that app, or it is a declared folder of `checkout` outside the
+ * app at `path`, which each app of that checkout may use, and that one is not idle `afterMs`.
+ */
+async function otherAppProblem(
+  path: string,
+  checkout: string,
+  output: string,
+  afterMs: number,
+  operation: StimContext | undefined,
+): Promise<string | null> {
+  const shared = !isPathPrefix(path, output) && isPathPrefix(checkout, output);
+  for (const key of Object.keys(loadConfig()?.projects ?? {})) {
+    if (key === path) continue;
+    if (isPathPrefix(output, key)) return `it holds the app ${key}`;
+    if (!shared || !isPathPrefix(checkout, key)) continue;
+    const verdict = await sourceCheckoutIdle(key, afterMs, SETTING, { operation, checkout });
+    if ('kept' in verdict) return `${key} may use it: ${verdict.kept}`;
+  }
+  return null;
 }
 
 /** Why the dormant delete would remove nothing from the target `output`; null when it would, noting what in `plan`. */
@@ -382,6 +408,10 @@ async function outputProblem(
   if (recognised) return recognised;
   if (!cargo && basename(output) === 'target') return 'a Cargo target/ goes only through the Cargo delete';
   if (workspaceOutputPaths(workspaceDir(path)).includes(output)) return null;
+  if (!cargo) {
+    const checkout = await declaredCheckoutAsync(path, output, signal);
+    if (checkout) return regenerableDirProblem(path, output, signal, { checkout });
+  }
   const rel = relative(path, output);
   if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) return 'it is outside its checkout';
   if (!cargo && !(await isBuildDirPathAsync(output, signal ?? new AbortController().signal)))
@@ -435,7 +465,9 @@ async function removeOutput(
               return 'it is no longer idle';
             const lock = await worktreeLockAsync(path, gitOptions(operation));
             if (lock) return lockReason(lock);
-            const problem = await outputProblem(path, output, cargo, signal);
+            const problem =
+              (await otherAppProblem(path, checkout, output, afterMs, operation)) ??
+              (await outputProblem(path, output, cargo, signal));
             if (problem) return problem;
             if (cargo) return unseen(output, () => deleteCargoTarget(output, { idleMs: afterMs, signal }));
             await unseen(output, () => removeTree(output, operation, signal, throttleIo));

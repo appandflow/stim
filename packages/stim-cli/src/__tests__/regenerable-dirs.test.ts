@@ -7,7 +7,6 @@ import {
   cargoTargetDirsAsync,
   discoveredBuildDirs,
   existingBuildDirKindsAsync,
-  existingBuildDirsAsync,
   isBuildDirPath,
   isDerivedDataLayout,
   regenerableDirProblem,
@@ -183,7 +182,7 @@ test.each([
     writeFileSync(join(root, 'app.json'), '{}');
     writeFileSync(join(root, 'package.json'), manifest);
     dir('android', 'app', 'build');
-    expect(await existingBuildDirsAsync(root)).toEqual(fixed ? [join(root, 'android', 'app', 'build')] : []);
+    expect((await existingBuildDirKindsAsync(root)).dirs).toEqual(fixed ? [join(root, 'android', 'app', 'build')] : []);
   },
 );
 
@@ -210,7 +209,7 @@ test.each([
       }
     }
     expect(await cargoTargetDirsAsync(root)).toEqual(recognised ? [join(root, 'target')] : []);
-    expect(await existingBuildDirsAsync(root)).toEqual([]);
+    expect((await existingBuildDirKindsAsync(root)).dirs).toEqual([]);
     expect(isBuildDirPath(join(root, 'target'))).toBe(false);
     rmSync(join(root, 'Cargo.toml'));
     expect(await cargoTargetDirsAsync(root)).toEqual([]);
@@ -245,7 +244,7 @@ test('xcodebuild output under another name is reported and never listed as delet
   dir('src', 'Build', 'Products');
 
   expect(xcodebuildOutputDirs(root).toSorted()).toEqual([join(root, 'build'), join(root, 'build-device')]);
-  expect(await existingBuildDirsAsync(root)).toEqual([join(root, '.dd')]);
+  expect((await existingBuildDirKindsAsync(root)).dirs).toEqual([join(root, '.dd')]);
 });
 
 test('isBuildDirPath re-recognizes build output at the moment of deletion', () => {
@@ -282,30 +281,77 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+const NOT_DECLARABLE = 'worktree.outputs takes only folders inside the repository, outside node_modules and Pods';
+
+test.skipIf(process.platform === 'win32')(
+  'a declared .next elsewhere in the checkout is kept while just written',
+  async () => {
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '.next/\n');
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ worktree: { outputs: ['sites/web/.next', './sites/web/.next/'] } }),
+    );
+    const next = dir('sites', 'web', '.next');
+
+    const { declared } = await existingBuildDirKindsAsync(root);
+
+    expect(declared).toEqual({ checkout: root, dirs: [next] });
+    expect(await regenerableDirProblem(root, next, undefined, { ...declared, recentMs: 60_000 })).toBe(
+      `a build may still use it: ${next} was written in that time (the last 1 minutes)`,
+    );
+  },
+);
+
 test.skipIf(process.platform === 'win32').each([
   ['a git-ignored folder is deleted', 'out/cli', null],
   ['a folder git does not ignore stays', 'plain', 'it holds files git does not ignore'],
   ['a folder with a tracked file stays', 'out/tracked', 'it holds files git tracks'],
   ['a link stays', 'out/link', 'it is a link or not a folder'],
   ['a folder below a link stays', 'linked/inner', './linked is a link or not a folder'],
-  ['a folder beside the checkout stays', '../outside', 'worktree.outputs takes only folders inside the repository'],
-  ['the checkout itself stays', '.', 'worktree.outputs takes only folders inside the repository'],
+  ['a folder beside the checkout stays', '../outside', NOT_DECLARABLE],
+  ['the checkout itself stays', '.', NOT_DECLARABLE],
+  ['a dependency tree stays', 'web/node_modules/dep', NOT_DECLARABLE],
+  [
+    'a folder that holds a dependency tree stays',
+    'out/bundle',
+    'it holds a dependency tree: ./out/bundle/node_modules',
+  ],
+  ['a folder that holds another checkout stays', 'out/site', 'it holds a git checkout: ./out/site/pages'],
+  ['a folder inside another checkout stays', 'out/site/pages/dist', './out/site/pages is a git checkout'],
+  ['the keypair folder of a Cargo target/ stays', 'program/target/deploy', './program/target is a Cargo target/'],
+  [
+    'the Android template of a Godot project stays',
+    'game/android/build',
+    'only the plugin of ./game names build output there',
+  ],
 ])('of the folders worktree.outputs declares, %s', async (_, entry, reason) => {
   const outside = realpathSync(mkdtempSync(join(tmpdir(), 'stim-outside-')));
   try {
     execSync('git init -q', { cwd: root });
-    writeFileSync(join(root, '.gitignore'), '/out/\n/linked\n');
+    writeFileSync(join(root, '.gitignore'), '/out/\n/linked\n/program/target/\n/game/android/\n');
     writeFileSync(join(root, '.stim.json'), JSON.stringify({ worktree: { outputs: [entry] } }));
     for (const folder of ['out/cli', 'plain', 'out/tracked']) writeFileSync(join(dir(folder), 'file'), 'x');
     execSync('git add -f out/tracked', { cwd: root });
+    for (const folder of [
+      'out/bundle/node_modules',
+      'out/site/pages/dist',
+      'program/target/deploy',
+      'game/android/build',
+    ])
+      dir(folder);
+    for (const file of ['out/site/pages/.git', 'program/Cargo.toml', 'game/project.godot'])
+      writeFileSync(join(root, file), '');
     mkdirSync(join(outside, 'inner'));
     symlinkSync(outside, join(root, 'out', 'link'));
     symlinkSync(outside, join(root, 'linked'));
 
-    const { dirs, refused } = await existingBuildDirKindsAsync(root);
-    const problems = await Promise.all(dirs.map((path) => regenerableDirProblem(root, path, undefined)));
+    const { dirs, declared, refused = [] } = await existingBuildDirKindsAsync(root);
+    const problems = await Promise.all(dirs.map((path) => regenerableDirProblem(root, path, undefined, declared)));
 
-    expect([...refused.map((output) => output.reason.replace(root, '.')), ...problems]).toEqual([reason]);
+    expect(
+      [...refused.map((output) => output.reason), ...problems].map((found) => found && found.replace(root, '.')),
+    ).toEqual([reason]);
     expect(dirs.every((path) => isBuildDirPath(path))).toBe(true);
   } finally {
     rmSync(outside, { recursive: true, force: true });

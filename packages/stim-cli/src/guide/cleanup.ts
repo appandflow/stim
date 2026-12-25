@@ -1960,7 +1960,8 @@ WORKSPACE BUILD OUTPUTS
   another process, such as a shell or an exact.mjs command, runs from or
   works in the app, and on Windows, where processes cannot be listed) count
   with them, and so do the folders worktree.outputs in the main checkout's
-  .stim.json names (no link in the path; kept while a process works in the app),
+  .stim.json names (no link in the path, no node_modules, Pods, Cargo target/ or
+  .git in or above it; kept while a process works in the checkout),
   when git ignores every file in the directory and tracks none; one that
   fails that check, or is not in a
   git checkout, stays, and \`gc\` prints why when the check fails

@@ -98,13 +98,29 @@ A declared folder goes only when it is a real folder inside the checkout, no
 part of its path is a link, git ignores every file in it and git tracks none.
 Otherwise it stays and the report says why. An entry that does not exist is
 skipped. Since a script can write the folder from anywhere in the project, it
-also stays while a process runs from or works anywhere in that app root, and
-while a top-level entry in it is as recent as the rule for a SwiftPM `.build`.
+also stays while a process runs from or works anywhere in the checkout, and
+while a top-level entry in it is as recent as the rule for a SwiftPM `.build`,
+whatever the folder is called.
+
+An entry is refused when it is, holds or lies inside a dependency tree
+(`node_modules`, `Pods`), a Cargo `target/` or a folder with its own `.git`.
+Those have their own rules: the restore of dependencies, the rescue of patch
+folders and keypairs, and the work in another checkout that this one's git cannot
+see. The folder is searched for them again right before the delete. An entry in a
+project only a plugin recognises is refused too
+([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-get-only-their-declared-build-output)).
+
+An app inside a repository is often the only registered workspace, and the root
+is then no candidate of its own. So the dormant reduction of an app also takes
+the declared folders outside it, when no other registered app holds them and
+every other registered app in the checkout is as idle. It already reads the
+activity of the whole checkout. Rung 1 reads less, so it leaves those folders.
 
 Every worktree uses the list in the main checkout's `.stim.json`, as it is on
 disk there. An idle worktree usually predates the list, and its own older file
 would keep its outputs for good. The cost is that a list added on a branch does
-nothing until the main checkout has it. A checkout whose git folder is not
+nothing until the main checkout has it. `stim settings` reads and writes that
+same file from every worktree. A checkout whose git folder is not
 `<main>/.git/worktrees/<name>`, such as a submodule, reads its own file.
 
 There are no patterns: a list of folders can be read and checked entry by entry.

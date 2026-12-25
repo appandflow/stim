@@ -49,7 +49,7 @@ import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import { onShortVolume } from '../stimd/passes/unowned.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { MODE_COMMAND, readWorkspaceLaunches, launchWithoutMetro } from '../stimd/metro/state.ts';
-import { getProject, type Config, type ProjectRecord } from '../workspace/config.ts';
+import { getProject, isPathPrefix, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { workspaceFolders } from '../workspace/stored-outputs.ts';
@@ -273,6 +273,8 @@ export interface IdleOutputs {
  * `metroCache` is the Metro cache root a caller resolved once for many checkouts, null while it cannot be used,
  * and `storedRoot` is `storedOutputsRoot()` in the same way. When the checkout's folders cannot be read, `unread` says
  * why and only outputs outside the checkout are listed. `recentMs` also keeps a SwiftPM `.build` or a declared folder written within that time (`regenerableDirProblem`).
+ * `wholeCheckout` adds the declared folders outside `path` that no other registered app holds, for a caller that reads
+ * the activity of the whole checkout.
  */
 export async function idleOutputs(
   path: string,
@@ -285,6 +287,7 @@ export async function idleOutputs(
     storedRoot,
     keptByPath,
     recentMs,
+    wholeCheckout,
   }: {
     signal?: AbortSignal;
     inUse?: false;
@@ -292,36 +295,39 @@ export async function idleOutputs(
     storedRoot?: string | null;
     keptByPath?: Map<string, string>;
     recentMs?: number;
+    wholeCheckout?: boolean;
   } = {},
 ): Promise<IdleOutputs> {
   const paths = workspaceOutputPaths(workspaceDir(path), storedRoot);
   const targets: string[] = [];
   const kept: string[] = [];
-  let found: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = {
-    dirs: [],
-    cargo: [],
-    declared: [],
-    refused: [],
-  };
+  let found: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = { dirs: [], cargo: [] };
   let unread: Error | undefined;
   try {
-    found = await existingBuildDirKindsAsync(path, signal);
+    found = await existingBuildDirKindsAsync(path, signal, { wholeCheckout });
   } catch (error) {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     signal?.throwIfAborted();
     unread = error instanceof Error ? error : new Error(String(error));
     kept.push(`kept its build outputs: its folders cannot be read: ${unread.message}`);
   }
-  const { dirs, cargo, declared, refused } = found;
+  const { dirs, cargo, declared, refused = [] } = found;
+  const others = Object.keys(config.projects).filter((key) => key !== path);
   let keptDeclared = refused.length > 0;
   for (const { path: output, reason } of refused) kept.push(`kept ${output}: ${reason}`);
   for (const dir of dirs) {
-    const problem = await regenerableDirProblem(path, dir, signal, { processes: inUse !== false, recentMs });
+    const checkout = declared?.dirs.includes(dir) ? declared.checkout : undefined;
+    // @ref LLP 0002#build-outputs-a-repository-declares -- a folder in another registered app is that app's to delete
+    if (checkout && others.some((key) => isPathPrefix(key, dir) && !isPathPrefix(key, path))) continue;
+    const held = checkout && others.find((key) => isPathPrefix(dir, key));
+    const problem = held
+      ? `it holds the app ${held}`
+      : await regenerableDirProblem(path, dir, signal, { processes: inUse !== false, recentMs, checkout });
     if (problem) {
       const reason = `kept ${dir}: ${problem}`;
       kept.push(reason);
       keptByPath?.set(dir, reason);
-      keptDeclared ||= declared.includes(dir);
+      keptDeclared ||= checkout !== undefined;
     } else {
       paths.push(dir);
       if (cargo.includes(dir)) targets.push(dir);
@@ -345,9 +351,10 @@ export async function idleOutputs(
       keptByPath?.set(store, reason);
     } else paths.push(store);
   }
+  const declaredKept = keptDeclared ? { keptDeclared } : {};
   return deletable
-    ? { paths: paths.filter(deletable), targets: targets.filter(deletable), kept, unread, keptDeclared }
-    : { paths, targets, kept, unread, keptDeclared };
+    ? { paths: paths.filter(deletable), targets: targets.filter(deletable), kept, unread, ...declaredKept }
+    : { paths, targets, kept, unread, ...declaredKept };
 }
 
 /**

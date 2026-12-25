@@ -107,6 +107,26 @@ test('a remote write prints what changed in that machine layer, with no effectiv
   ]);
 });
 
+test('worktree.outputs in a linked worktree reads and writes the list of the main checkout, which cleanup uses', async () => {
+  const linked = join(base, 'linked');
+  const run = (...args: string[]) =>
+    getExecutor().runFile('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+      timeoutMs: 60_000,
+    });
+  run('add', '-A');
+  run('commit', '-qm', 'init');
+  run('worktree', 'add', '-q', linked);
+  writeFileSync(join(linked, '.stim.json'), JSON.stringify({ worktree: { outputs: ['branch'] } }));
+  process.chdir(linked);
+
+  await settings(['set', 'worktree.outputs', '["dist"]']);
+  const { out } = await settings(['get', 'worktree.outputs']);
+
+  expect(out.join('\n')).toContain('dist');
+  expect(out.join('\n')).not.toContain('branch');
+  expect(JSON.parse(readFileSync(join(repo, '.stim.json'), 'utf8'))).toEqual({ worktree: { outputs: ['dist'] } });
+});
+
 test('--json reports each layer, the winning one, environment overrides, and defaults', async () => {
   writeFileSync(
     join(app, '.stim.json'),

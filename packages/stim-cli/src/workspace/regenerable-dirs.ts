@@ -429,65 +429,114 @@ export interface RefusedOutput {
   reason: string;
 }
 
-// @ref LLP 0002#build-outputs-a-repository-declares -- the main checkout's list, since an older worktree lacks it
-/**
- * The folders inside `root` that the repository's `worktree.outputs` declares, read from the `.stim.json` at the root of
- * its main checkout. An entry that is not a folder inside the checkout, or whose path has a link or a file in it, is
- * `refused`; one that does not exist is neither.
- */
-function* repositoryOutputReads(root: string): DirReads<{ dirs: string[]; refused: RefusedOutput[] }> {
-  const dirs: string[] = [];
-  const refused: RefusedOutput[] = [];
-  const checkout = yield* checkoutReads(root);
-  const entries = checkout ? repositoryOutputs(yield* textOf(join(checkout.main, '.stim.json'))) : [];
-  for (const entry of checkout ? entries : []) {
-    if (!isRepositoryFolder(entry)) {
-      if (root === checkout?.root)
-        refused.push({ path: entry, reason: 'worktree.outputs takes only folders inside the repository' });
-      continue;
-    }
-    const top = checkout?.root ?? root;
-    const path = resolve(top, entry);
-    if (!path.startsWith(root + sep)) continue;
-    let at = top;
-    for (const name of relative(top, path).split(sep)) {
-      const present = (yield* namesIn(at)).includes(name);
-      at = join(at, name);
-      if (!present) break;
-      if (!(yield* realDirectory(at))) {
-        refused.push({ path, reason: `${at === path ? 'it' : at} is a link or not a folder` });
-        break;
-      }
-      if (at === path) dirs.push(path);
-    }
-  }
-  return { dirs, refused };
+// @ref LLP 0002#build-outputs-a-repository-declares -- these keep their own cleanup rules, wherever they are
+/** What the folder `name`, holding `inside` and lying beside `beside`, is when no declaration may name, hold or enter it. */
+function managedTree(name: string, beside: readonly string[], inside: readonly string[]): string | null {
+  if (name === 'node_modules' || name === 'Pods') return 'a dependency tree';
+  if (inside.includes('.git')) return 'a git checkout';
+  if (inside.includes(RUSTC_INFO)) return 'a Cargo target/';
+  return cargoName(name) && (beside.includes(CARGO_MANIFEST) || inside.includes(CACHEDIR_TAG))
+    ? 'a Cargo target/'
+    : null;
 }
 
-const within = (path: string, dirs: readonly string[]) =>
+/** Why the declared `path` in the checkout at `top` is refused; null when it may be deleted, undefined when it is not there. */
+function* declaredProblemReads(top: string, path: string): DirReads<string | null | undefined> {
+  let at = top;
+  for (const name of relative(top, path).split(sep)) {
+    if (yield* pluginOnlyReads(at)) return `only the plugin of ${at} names build output there`;
+    const beside = yield* namesIn(at);
+    if (!beside.includes(name)) return undefined;
+    at = join(at, name);
+    const subject = at === path ? 'it' : at;
+    if (!(yield* realDirectory(at))) return `${subject} is a link or not a folder`;
+    const managed = managedTree(name, beside, yield* namesIn(at));
+    if (managed) return `${subject} is ${managed}`;
+  }
+  return null;
+}
+
+/** Why the declared folder `path` stays for what it is or holds, links not followed, or null. */
+async function managedInside(path: string, signal: AbortSignal | undefined): Promise<string | null> {
+  const pending = [{ dir: path, beside: await readdir(dirname(path)) }];
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    signal?.throwIfAborted();
+    const { dir, beside } = next;
+    const entries = await readdir(dir, { withFileTypes: true });
+    const inside = entries.map(({ name }) => name);
+    const managed = managedTree(basename(dir), beside, inside);
+    if (managed) return dir === path ? `it is ${managed}` : `it holds ${managed}: ${dir}`;
+    for (const entry of entries) if (entry.isDirectory()) pending.push({ dir: join(dir, entry.name), beside: inside });
+  }
+  return null;
+}
+
+/** The folders `worktree.outputs` declares in the checkout at `checkout`, and those Stim does not touch. */
+interface RepositoryOutputs {
+  checkout: string;
+  dirs: string[];
+  refused: RefusedOutput[];
+}
+
+// @ref LLP 0002#build-outputs-a-repository-declares -- the main checkout's list, since an older worktree lacks it
+/**
+ * What the `worktree.outputs` at the root of the main checkout declares in the checkout that holds `from`: only what lies
+ * in `scope`, or everything without it. Null when it declares nothing. An entry that does not exist is left out.
+ */
+function* repositoryOutputReads(from: string, scope?: string): DirReads<RepositoryOutputs | null> {
+  const checkout = yield* checkoutReads(from);
+  const entries = checkout ? repositoryOutputs(yield* textOf(join(checkout.main, '.stim.json'))) : [];
+  if (!checkout || !entries.length) return null;
+  const top = checkout.root;
+  const found: RepositoryOutputs = { checkout: top, dirs: [], refused: [] };
+  for (const entry of entries) {
+    const path = isRepositoryFolder(entry) ? resolve(top, entry) : null;
+    if (!within(path ?? top, [scope ?? top])) continue;
+    const problem =
+      path === null
+        ? NOT_DECLARABLE
+        : within(from, [path])
+          ? 'it holds the app'
+          : yield* declaredProblemReads(top, path);
+    if (problem) found.refused.push({ path: path ?? entry, reason: problem });
+    else if (path !== null && problem === null) found.dirs.push(path);
+  }
+  return found;
+}
+
+const NOT_DECLARABLE = 'worktree.outputs takes only folders inside the repository, outside node_modules and Pods';
+
+const within = (path: string, dirs: readonly string[]): boolean =>
   dirs.some((dir) => path === dir || path.startsWith(dir + sep));
 
 interface BuildDirKinds {
   dirs: string[];
   /** The Cargo `target/` among `dirs`. */
   cargo: string[];
-  /** Those among `dirs` that only the repository's `worktree.outputs` names. */
-  declared: string[];
-  refused: RefusedOutput[];
+  /** Those among `dirs` that only the `worktree.outputs` of the checkout at `checkout` names. */
+  declared?: { checkout: string; dirs: string[] };
+  refused?: RefusedOutput[];
 }
 
-function* discoveredBuildDirKindsReads(root: string): DirReads<BuildDirKinds> {
+function* discoveredBuildDirKindsReads(root: string, wholeCheckout = false): DirReads<BuildDirKinds> {
   const { fixed, dirs, cargo } = yield* recognisedBuildDirReads(root);
-  const { dirs: outputs, refused } = yield* repositoryOutputReads(root);
-  const declared = outputs.filter(
+  const outputs = yield* repositoryOutputReads(root, wholeCheckout ? undefined : root);
+  if (!outputs) return { dirs, cargo };
+  const { checkout, refused } = outputs;
+  const own = [...new Set(outputs.dirs)].filter(
     (path) =>
       !within(path, [...fixed, ...dirs]) &&
       !within(
         path,
-        outputs.filter((other) => other !== path),
+        outputs.dirs.filter((other) => other !== path),
       ),
   );
-  return { dirs: [...dirs, ...new Set(declared)], cargo, declared, refused };
+  return {
+    dirs: [...dirs, ...own],
+    cargo,
+    ...(own.length ? { declared: { checkout, dirs: own } } : {}),
+    ...(refused.length ? { refused } : {}),
+  };
 }
 
 function* recognisedBuildDirReads(root: string): DirReads<{ fixed: string[]; dirs: string[]; cargo: string[] }> {
@@ -530,9 +579,9 @@ export function discoveredBuildDirsAsync(root: string): Promise<string[]> {
   return readAsync(discoveredBuildDirsReads(root));
 }
 
-function* buildDirKindsReads(root: string): DirReads<BuildDirKinds> {
+function* buildDirKindsReads(root: string, wholeCheckout?: boolean): DirReads<BuildDirKinds> {
   const fixed = (yield* pluginOnlyReads(root)) ? [] : yield* existingDirsReads(root, ARTIFACT_DIRS.build);
-  const discovered = yield* discoveredBuildDirKindsReads(root);
+  const discovered = yield* discoveredBuildDirKindsReads(root, wholeCheckout);
   return { ...discovered, dirs: [...fixed, ...discovered.dirs] };
 }
 
@@ -540,14 +589,16 @@ export function* existingBuildDirsReads(root: string): DirReads<string[]> {
   return (yield* buildDirKindsReads(root)).dirs;
 }
 
-/** Every existing regenerable build directory under `root`: the fixed names and the discovered ones. */
-export function existingBuildDirsAsync(root: string, signal?: AbortSignal): Promise<string[]> {
-  return readAsync(existingBuildDirsReads(root), signal);
-}
-
-/** `existingBuildDirsAsync`, with the Cargo `target/` and the declared folders among them named from the same reads. */
-export function existingBuildDirKindsAsync(root: string, signal?: AbortSignal): Promise<BuildDirKinds> {
-  return readAsync(buildDirKindsReads(root), signal);
+/**
+ * Every existing regenerable build directory under `root`, the fixed names and the discovered ones, with the Cargo
+ * `target/` and the declared folders among them named from the same reads. `wholeCheckout` adds the declared folders outside `root` in its checkout.
+ */
+export function existingBuildDirKindsAsync(
+  root: string,
+  signal?: AbortSignal,
+  { wholeCheckout }: { wholeCheckout?: boolean } = {},
+): Promise<BuildDirKinds> {
+  return readAsync(buildDirKindsReads(root, wholeCheckout), signal);
 }
 
 /**
@@ -563,7 +614,21 @@ export function xcodebuildOutputDirs(root: string): string[] {
 }
 
 function* buildDirPathReads(path: string): DirReads<boolean> {
-  return (yield* recognisedPathReads(path)) || (yield* repositoryOutputReads(dirname(path))).dirs.includes(path);
+  return (yield* recognisedPathReads(path)) || (yield* declaredCheckoutReads(path)) !== null;
+}
+
+function* declaredCheckoutReads(path: string): DirReads<string | null> {
+  const outputs = yield* repositoryOutputReads(dirname(path), path);
+  return outputs?.dirs.includes(path) ? outputs.checkout : null;
+}
+
+/**
+ * The checkout whose `worktree.outputs` makes `path` a build output of the app at `root`, reading no other entry; null
+ * when it does not or Stim recognises `path` there without it.
+ */
+export async function declaredCheckoutAsync(root: string, path: string, signal?: AbortSignal): Promise<string | null> {
+  const { fixed, dirs } = await readAsync(recognisedBuildDirReads(root), signal);
+  return within(path, [...fixed, ...dirs]) ? null : readAsync(declaredCheckoutReads(path), signal);
 }
 
 function* recognisedPathReads(path: string): DirReads<boolean> {
@@ -589,7 +654,7 @@ function* recognisedPathReads(path: string): DirReads<boolean> {
   return false;
 }
 
-/** Whether `path` is a directory that `existingBuildDirsAsync` lists for the checkout or app containing it. */
+/** Whether `path` is a directory that `existingBuildDirKindsAsync` lists for the checkout or app containing it. */
 export function isBuildDirPath(path: string): boolean {
   if (basename(path) === DERIVED_DATA_NAME && isDerivedDataLayout(path)) return true;
   return readSync(buildDirPathReads(path));
@@ -629,17 +694,20 @@ function recentTopWrite(path: string, recentMs: number): string | null {
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
  * directory inside `root` whose every file git ignores and, for a Cargo `target/`, SwiftPM `.build` or Next.js `.next`
  * deleted whole (`processes`), no other process runs from or works in that app: the project's own commands build into the same
- * directory without Stim seeing them. A folder `worktree.outputs` declares is kept while a process runs from or works
- * anywhere in `root`, since the script that writes it can run there. Where the processes cannot be listed (Windows), that directory is kept. With
- * `recentMs`, a SwiftPM `.build` or a declared folder is also kept when it or a top-level entry in it was written within that time, which
- * covers the gaps between builds no process outlives.
+ * directory without Stim seeing them. Where the processes cannot be listed (Windows), that directory is kept. With
+ * `recentMs`, a SwiftPM `.build` is also kept when it or a top-level entry in it was written within that time, which
+ * covers the gaps between builds no process outlives. `checkout` is set for a folder that checkout's `worktree.outputs`
+ * declares: it is checked against the whole checkout, whatever its name, and kept when `managedTree` names it or
+ * anything in it.
  */
 export async function regenerableDirProblem(
-  root: string,
+  app: string,
   path: string,
   signal: AbortSignal | undefined,
-  { processes = true, recentMs }: { processes?: boolean; recentMs?: number } = {},
+  { processes = true, recentMs, checkout }: { processes?: boolean; recentMs?: number; checkout?: string } = {},
 ): Promise<string | null> {
+  const declared = checkout !== undefined;
+  const root = checkout ?? app;
   const rel = relative(root, path);
   try {
     if (!lstatSync(path).isDirectory()) return 'it is not a directory';
@@ -659,20 +727,25 @@ export async function regenerableDirProblem(
   const unignored = await gitQuietAsync(root, ['ls-files', '--others', '--exclude-standard', '--', rel], { signal });
   if (unignored === null) return 'git cannot tell whether it ignores every file in it';
   if (unignored.trim()) return 'it holds files git does not ignore';
+  const unreadable = (error: unknown) => {
+    signal?.throwIfAborted();
+    return `its folder cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  };
+  if (declared) {
+    const managed = await managedInside(path, signal).catch(unreadable);
+    if (managed) return managed;
+  }
   if (processes) {
     const base = basename(path);
-    let wholeAppBuildDir = base === '.build' || base === NEXT_NAME;
-    let declared = false;
-    if (!wholeAppBuildDir) {
+    let wholeAppBuildDir = declared || base === '.build' || base === NEXT_NAME;
+    if (!wholeAppBuildDir && cargoName(base)) {
       try {
-        wholeAppBuildDir = cargoName(base) && (await cargoTargetDirsAsync(dirname(path), signal)).includes(path);
-        declared = !wholeAppBuildDir && (await readAsync(repositoryOutputReads(root), signal)).dirs.includes(path);
+        wholeAppBuildDir = (await cargoTargetDirsAsync(dirname(path), signal)).includes(path);
       } catch (error) {
-        signal?.throwIfAborted();
-        return `its folder cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+        return unreadable(error);
       }
     }
-    if (wholeAppBuildDir || declared) {
+    if (wholeAppBuildDir) {
       if ((base === '.build' || declared) && recentMs !== undefined) {
         const written = recentTopWrite(path, recentMs);
         if (written) return `a build may still use it: ${written}`;

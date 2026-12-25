@@ -313,6 +313,43 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(linked, '.env'))).toBe(true);
     });
 
+    test.each([
+      { pass: 'gc', busy: false },
+      { pass: 'daemon', busy: false },
+      { pass: 'gc', busy: true },
+    ])(
+      'with only nested apps registered, $pass deletes the folder the repository declares beside them unless one is in use: $busy',
+      async ({ pass, busy }) => {
+        saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
+        const main = repo('main');
+        writeFileSync(
+          join(main, '.stim.json'),
+          JSON.stringify({ worktree: { outputs: ['tool/build', 'apps/web/build'] } }),
+        );
+        const mobile = join(main, 'apps', 'mobile');
+        const web = join(main, 'apps', 'web');
+        for (const app of [mobile, web]) {
+          mkdirSync(app, { recursive: true });
+          writeFileSync(join(app, 'package.json'), '{}');
+        }
+        git(main, 'add', '-A');
+        git(main, 'commit', '-qm', 'apps');
+        const output = join(main, 'tool', 'build');
+        for (const folder of [output, join(web, 'build')]) mkdirSync(folder, { recursive: true });
+        register(mobile);
+        if (busy) register(web);
+        idleFor(3, mobile);
+        if (busy) recordWorkspaceUse(web, new Date());
+
+        const actions = pass === 'gc' ? await gc() : await hourlyStep(true);
+
+        expect(actions).toContainEqual(expect.objectContaining({ target: mobile, outcome: 'done' }));
+        expect(existsSync(output)).toBe(busy);
+        expect(existsSync(join(web, 'build'))).toBe(busy);
+        expect(JSON.stringify(actions).includes(`kept ${output}: ${web} may use it`)).toBe(busy);
+      },
+    );
+
     test("the daemon's hourly step asks git a repository's worktree list once while nothing acts", async () => {
       saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
       const main = register(repo('main'));

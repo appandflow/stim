@@ -99,7 +99,9 @@ Every worktree of the repository uses that list, also one created before it. Sti
 deletes a listed folder with the other build outputs of an idle checkout. It
 keeps the folder when git tracks a file in it or doesn't ignore one, when it lies
 outside the checkout, when a part of its path is a link, or while a process works
-in the app. `stim gc --dry-run` shows the reason. Ignored files you don't list,
+in the checkout. It also refuses a folder that is, holds or lies inside a
+`node_modules`, a `Pods`, a Cargo `target/` or another git checkout.
+`stim gc --dry-run` shows the reason. Ignored files you don't list,
 such as `.env`, stay.
 
 Only reported, by `stim gc --dry-run`: Exact's cache and Xcode device

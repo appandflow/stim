@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { isScopedHome } from '@stim-cli/core';
 import {
   coerceSettingText,
@@ -51,7 +51,9 @@ export interface SettingsContext {
   machine: Config | null;
   workspace: unknown;
   repo: unknown;
-  committed: { app: unknown; repository: unknown };
+  /** The main checkout, whose list every worktree uses; `repoRoot` where git keeps the repository elsewhere. */
+  mainRoot: string | null;
+  committed: { app: unknown; repository: unknown; main: unknown };
   env: NodeJS.ProcessEnv;
   desktopInstalled: () => boolean;
   homeVolumeTotalGb?: () => number | null;
@@ -77,7 +79,9 @@ export async function readSettingsContext(
   const repoRoot = common ? (root ?? projectPath) : null;
   const app = projectPath ?? repoRoot;
   const repository = repoRoot ?? projectPath;
+  const mainRoot = common && basename(common) === '.git' ? dirname(common) : repository;
   const committed = readCommittedSettings(app);
+  const shared = repository === app ? committed : readCommittedSettings(repository);
   let installed: boolean | undefined;
   let totalGb: number | null | undefined;
   return {
@@ -87,7 +91,12 @@ export async function readSettingsContext(
     machine: loadConfig(),
     workspace: projectPath ? getProjectSettings(projectPath) : {},
     repo: common ? getRepoSettings(common) : {},
-    committed: { app: committed, repository: repository === app ? committed : readCommittedSettings(repository) },
+    mainRoot,
+    committed: {
+      app: committed,
+      repository: shared,
+      main: mainRoot === repository ? shared : readCommittedSettings(mainRoot),
+    },
     env,
     desktopInstalled: () => (installed ??= stimDesktopInstalled(process.platform, env)),
     homeVolumeTotalGb: () => {
@@ -99,6 +108,7 @@ export async function readSettingsContext(
 }
 
 export function committedDirectory(context: SettingsContext, setting: SettingDefinition | null): string | null {
+  if (setting?.committedAt === 'main') return context.mainRoot;
   return setting?.committedAt === 'repository' ? repositoryDirectory(context) : appDirectory(context);
 }
 
@@ -131,7 +141,7 @@ function layerSettings(context: SettingsContext, scope: SettingScope, setting: S
   if (scope === 'machine') return context.machine ?? {};
   if (scope === 'workspace') return context.workspace;
   if (scope === 'repo') return context.repo;
-  return setting?.committedAt === 'repository' ? context.committed.repository : context.committed.app;
+  return context.committed[setting?.committedAt ?? 'app'];
 }
 
 function masked(setting: SettingDefinition, value: unknown): unknown {
@@ -146,7 +156,7 @@ export function settingExample(setting: SettingDefinition): string {
     case 'number':
       return String(setting.default ?? type.minimum ?? 1);
     case 'strings':
-      return `'["node_modules"]'`;
+      return type.repositoryFolders ? `'["dist"]'` : `'["node_modules"]'`;
     case 'object':
       return `'{"key": "value"}'`;
     case 'choice':
