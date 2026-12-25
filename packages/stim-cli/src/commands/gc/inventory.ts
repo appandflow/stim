@@ -129,36 +129,51 @@ export function parseSimRuntimeList(jsonOutput: string): SimRuntimeRecord[] {
 }
 
 const RUNTIME_ASSETS = '/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime';
-const ASSET_BUILD = /<key>Build<\/key>\s*<string>([^<]+)<\/string>/;
 
-/** The disk the MobileAsset holding the runtime of `build` uses, or null when no readable asset names that build. */
-export function runtimeAssetBytes(build: string | null, root: string = RUNTIME_ASSETS): number | null {
-  if (!build) return null;
+/** A simulator runtime macOS downloaded: its MobileAsset folder, with the disk its files use, or null when unreadable. */
+export interface RuntimeAsset {
+  dir: string;
+  build: string;
+  version: string | null;
+  bytes: number | null;
+}
+
+const plistString = (plist: string, key: string): string | null =>
+  new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`).exec(plist)?.[1] ?? null;
+
+function assetDataBytes(data: string): number | null {
+  try {
+    return readdirSync(data, { recursive: true, encoding: 'utf8' }).reduce((total, file) => {
+      const stat = statSync(join(data, file));
+      return total + (stat.isFile() ? stat.blocks * 512 : 0);
+    }, 0);
+  } catch {
+    return null;
+  }
+}
+
+/** Every simulator runtime asset under `root` whose Info.plist names a build. */
+export function runtimeAssets(root: string = RUNTIME_ASSETS): RuntimeAsset[] {
   let names: string[];
   try {
     names = readdirSync(root).filter((name) => name.endsWith('.asset'));
   } catch {
-    return null;
+    return [];
   }
-  for (const name of names) {
+  return names.flatMap((name) => {
+    const dir = join(root, name);
     let plist: string;
     try {
-      plist = readFileSync(join(root, name, 'Info.plist'), 'utf8');
+      plist = readFileSync(join(dir, 'Info.plist'), 'utf8');
     } catch {
-      continue;
+      return [];
     }
-    if (ASSET_BUILD.exec(plist)?.[1] !== build) continue;
-    const data = join(root, name, 'AssetData');
-    try {
-      return readdirSync(data).reduce((total, file) => {
-        const stat = statSync(join(data, file));
-        return total + (stat.isFile() ? stat.blocks * 512 : 0);
-      }, 0);
-    } catch {
-      return null;
-    }
-  }
-  return null;
+    const build = plistString(plist, 'Build');
+    if (!build) return [];
+    return [
+      { dir, build, version: plistString(plist, 'SimulatorVersion'), bytes: assetDataBytes(join(dir, 'AssetData')) },
+    ];
+  });
 }
 
 /** The iOS runtimes `simctl list runtimes` shows that are not among the registered `images`, sized from their MobileAsset. */
@@ -166,6 +181,7 @@ export function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntime
   const known = new Set(images.map((image) => image.runtimeIdentifier));
   const parsed = JSON.parse(jsonOutput) as { runtimes?: unknown };
   if (!Array.isArray(parsed.runtimes)) throw new Error('Expected simctl list runtimes to return a runtimes array.');
+  const assets = runtimeAssets();
   return parsed.runtimes.flatMap((value: unknown) => {
     if (value === null || typeof value !== 'object') return [];
     const entry = value as Record<string, unknown>;
@@ -178,7 +194,7 @@ export function unlistedRuntimes(jsonOutput: string, images: readonly SimRuntime
         runtimeIdentifier: identifier,
         version: text(entry.version),
         build,
-        sizeBytes: runtimeAssetBytes(build),
+        sizeBytes: assets.find((asset) => asset.build === build)?.bytes ?? null,
         deletable: false,
         lastUsedAt: null,
         unregistered: true,

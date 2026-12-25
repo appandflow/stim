@@ -1,5 +1,5 @@
 import { isJsonObject, readJsonObject } from './json-file.ts';
-import { cleanupRestsFile } from './paths.ts';
+import { cleanupRestsFile, runtimeSurvivorsFile } from './paths.ts';
 
 const REST_MS = 24 * 3_600_000;
 
@@ -20,4 +20,9 @@ export function readCleanupRests(): Record<string, CleanupRest> {
     if (mark === null || typeof mark === 'number' || typeof mark === 'string') rests[target] = { at, mark };
   }
   return rests;
+}
+
+/** The simulator runtime asset folders macOS kept after a delete, by name, each with the OS release that kept it. */
+export function readRuntimeSurvivors(): Record<string, unknown> {
+  return readJsonObject(runtimeSurvivorsFile()) ?? {};
 }

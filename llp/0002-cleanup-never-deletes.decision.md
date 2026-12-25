@@ -319,10 +319,27 @@ its level, so the recheck before `simctl runtime delete` applies the same rule.
 A runtime that `xcrun simctl list runtimes` shows but `xcrun simctl runtime
 list` does not is not a registered image, and `simctl runtime delete` cannot
 name it by build, runtime identifier or bundle. Stim reports it, sized from the
-MobileAsset whose `Info.plist` names its build, and never deletes it. The dyld
-shared caches under `/Library/Developer/CoreSimulator/Caches/dyld` of runtimes
-no longer installed are owned by root, so Stim reports them with the command a
-person runs.
+MobileAsset whose `Info.plist` names its build, and never deletes it.
+`xcrun simctl runtime scan-and-mount` would register it, but registers and
+verifies every other leftover on the machine too, and macOS keeps the files of
+some of them after another delete
+([#7661](https://github.com/appandflow/stim/issues/7661)). macOS mounts the
+downloads it still has when its disk image service starts
+([purge-app#291](https://github.com/jithin-sabu/purge-app/pull/291)), so a
+leftover can be registered again after a restart, and then the usual rules
+apply to it.
+
+`simctl runtime delete` can exit 0 while macOS keeps the runtime's MobileAsset
+folder, which System Integrity Protection guards. So Stim waits up to 10
+seconds after a delete for that folder to go, and counts bytes as freed only
+once it is gone. A folder that stays is recorded by name in
+`gc/runtime-survivors.json` with the OS release, and passes on that release do
+not delete its runtime again. A folder whose build simctl does not list gets one
+report line with its size, whoever deleted the runtime.
+
+The dyld shared caches under `/Library/Developer/CoreSimulator/Caches/dyld` of
+runtimes no longer installed are owned by root, so Stim reports them with the
+command a person runs.
 
 Maintainer decision: "Start work on all those, as well as any bugs that causes
 disk space that should be reclaimable", 2026-12-17, on #7445. The tracking

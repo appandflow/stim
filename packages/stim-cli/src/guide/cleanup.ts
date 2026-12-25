@@ -255,7 +255,9 @@ In on mode a pass runs, cheapest to rebuild first:
      the same 14d/3d/1d staleness rule. A runtime
      \`xcrun simctl list runtimes\` shows that is not a registered image, and
      the root-owned dyld caches of runtimes no longer installed, are only
-     reported. When the SDK
+     reported. macOS can keep the files of a deleted runtime, which Stim
+     cannot remove: the delete counts as 0 bytes, later passes leave that
+     runtime alone, and the report has a line with the size. When the SDK
      version cannot be read, a registered project's path cannot be reached or
      its .stim.json cannot be parsed, no runtime is deleted and the run
      reports why under "Needs a person". Owned simulators whose runtime is

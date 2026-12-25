@@ -20,6 +20,12 @@ test.each([
   expect(validGcItem(item)).toBe(valid);
 });
 
+const assets = vi.hoisted(() => ({ root: '/nonexistent' }));
+vi.mock('../commands/gc/inventory.ts', async (importOriginal) => {
+  const inventory = await importOriginal<typeof import('../commands/gc/inventory.ts')>();
+  return { ...inventory, runtimeAssets: (root = assets.root) => inventory.runtimeAssets(root) };
+});
+
 describe.skipIf(process.platform !== 'darwin')('deleteGcItem runtime', () => {
   const calls: string[][] = [];
   let simsJson = '';
@@ -76,6 +82,26 @@ describe.skipIf(process.platform !== 'darwin')('deleteGcItem runtime', () => {
       }),
     ]);
     expect(calls).toContainEqual(['xcrun', 'simctl', 'runtime', 'delete', 'IMG-18.3.1']);
+  });
+
+  test('counts nothing as freed when macOS keeps the files of the deleted runtime', async () => {
+    runtimesJson = JSON.stringify({ 'IMG-18.3.1': image('18.3.1', { build: 'B1' }), 'IMG-27.1': image('27.1') });
+    const home = mkdtempSync(join(tmpdir(), 'stim-runtime-item-'));
+    vi.stubEnv('STIM_HOME', home);
+    assets.root = join(home, 'assets');
+    mkdirSync(join(assets.root, 'a1.asset'), { recursive: true });
+    writeFileSync(join(assets.root, 'a1.asset', 'Info.plist'), '<key>Build</key><string>B1</string>');
+    try {
+      const deleting = deleteGcItem({ kind: 'runtime', id: 'IMG-18.3.1' }, unscoped());
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect((await deleting).results).toEqual([
+        expect.objectContaining({ status: 'done', bytes: 0, detail: expect.stringContaining('macOS keeps its files') }),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      assets.root = '/nonexistent';
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test.each([

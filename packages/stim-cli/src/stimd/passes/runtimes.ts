@@ -1,7 +1,13 @@
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import type { MaintenanceAction, PressureLevel } from '@stim-cli/core/state';
-import { parseSimRuntimeList, unlistedRuntimes, type SimRuntimeRecord } from '../../commands/gc/inventory.ts';
+import {
+  parseSimRuntimeList,
+  runtimeAssets,
+  unlistedRuntimes,
+  type SimRuntimeRecord,
+} from '../../commands/gc/inventory.ts';
+import { assetSize, deleteRuntimeFiles, runtimeSurvived } from '../../commands/gc/runtime-files.ts';
 import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -279,7 +285,10 @@ export function goneRuntimeDyldCaches(runtimes: readonly SimRuntimeRecord[], roo
   );
 }
 
-/** The runtimes simctl lists but cannot delete, and the dyld caches of gone runtimes, which only root can remove. */
+/**
+ * The runtimes simctl lists but cannot delete, the files macOS keeps of runtimes simctl no longer lists, and the dyld
+ * caches of gone runtimes, which only root can remove.
+ */
 async function reportOnlyRuntimes(
   images: readonly SimRuntimeRecord[],
   operation?: StimContext,
@@ -292,11 +301,18 @@ async function reportOnlyRuntimes(
     operation?.signal.throwIfAborted();
     return [];
   }
+  const listed = new Set([...images, ...unregistered].map((runtime) => runtime.build));
   return [
     ...unregistered.map((runtime) => ({
       target: label(runtime),
       reason: `${runtime.sizeBytes === null ? 'size unknown' : formatBytes(runtime.sizeBytes)}; simctl runtime delete cannot name it, since it is not a registered runtime image, so Stim only reports it`,
     })),
+    ...runtimeAssets()
+      .filter(({ build }) => !listed.has(build))
+      .map((asset) => ({
+        target: asset.dir,
+        reason: `macOS keeps the files of the iOS ${asset.version ?? '?'} simulator runtime (${assetSize(asset)}), which simctl no longer lists; Stim cannot remove them`,
+      })),
     ...goneRuntimeDyldCaches([...images, ...unregistered]).map((path) => ({
       target: path,
       reason: `the dyld cache of a simulator runtime that is no longer installed; root owns it, so Stim only reports it: sudo rm -rf ${path}`,
@@ -368,7 +384,16 @@ export async function planRuntimes(
           days: recency.days,
           pressure: pressure !== undefined,
         });
-  for (const runtime of take)
+  const survivors = runtimeAssets().filter(runtimeSurvived);
+  for (const runtime of take) {
+    const survivor = survivors.find(({ build }) => build === runtime.build);
+    if (survivor) {
+      kept.push({
+        runtime,
+        reason: `macOS kept its files (${assetSize(survivor)}) after an earlier delete, and Stim cannot remove them`,
+      });
+      continue;
+    }
     actions.push({
       kind: 'would-delete-runtime',
       target: runtime.identifier,
@@ -377,6 +402,7 @@ export async function planRuntimes(
       reason: `${label(runtime)}: no simulator uses it${runtime.lastUsedAt ? '' : ', and simctl records no use of it'}`,
       ...(pressure ? { level: pressure } : {}),
     });
+  }
   for (const { runtime, reason } of kept) skips.push({ target: label(runtime), reason });
   if (!pressure) skips.push(...(await reportOnlyRuntimes(runtimes, operation)));
   for (const sim of unavailableSimsToDelete(sims.filter(isStimOwnedSim), workspaceSimulators()))
@@ -420,16 +446,14 @@ export async function deleteRuntimeAction(action: MaintenanceAction, operation?:
         bytes: 0,
         detail: kept.find((entry) => entry.runtime.identifier === action.target)?.reason ?? 'it is no longer installed',
       };
-    await runOperationFile(operation, getExecutor(), 'xcrun', runtimeDeleteArgs(runtime.identifier), {
-      timeoutMs: RUNTIME_DELETE_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-      cwd: operation?.cwd,
-    });
-    return {
-      status: 'done',
-      bytes: runtime.sizeBytes ?? 0,
-      detail: `deleted ${label(runtime)}`,
-    };
+    const remove = () =>
+      runOperationFile(operation, getExecutor(), 'xcrun', runtimeDeleteArgs(runtime.identifier), {
+        timeoutMs: RUNTIME_DELETE_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+        cwd: operation?.cwd,
+      });
+    const { bytes, detail } = await deleteRuntimeFiles(runtime, label(runtime), remove, operation?.signal);
+    return { status: 'done', bytes: bytes ?? 0, detail };
   } catch (error) {
     if (isClaimUnavailable(error)) throw error;
     operation?.signal.throwIfAborted();
