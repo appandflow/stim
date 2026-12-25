@@ -584,8 +584,38 @@ Maintainer decision: "Can we try to save more stats for those caches? sccache, c
 ([#7484](https://github.com/appandflow/stim/issues/7484#issuecomment-7825228909)).
 The field names and shapes are implementation choices.
 
+## Builds that launch no app take a build slot
+
+`stim build rust` and `stim build -- <command>` run a build Stim does not
+otherwise start (a Rust crate, a Swift package, a Gradle task, a script) under
+one of the `concurrency.maxBuilds` slots that app builds take. The run waits in
+the same arrival order, and `--wait` and `--no-wait` bound the wait as in
+`stim test`. The output and the exit status are the command's own.
+
+It shares the code of [`stim test`](./0020-test-offload.decision.md#test-slots-and-the-local-test-command)
+that leads the process group, stops it on a cancel and keeps the slot while any
+process of the group lives. `CARGO_BUILD_JOBS` is set to the count `stim test`
+derives, from `concurrency.maxBuilds`, unless the environment or a Cargo config
+sets it. It is set for every command, since a script may call Cargo. The
+compiler cache follows the same rules as in `stim test`.
+
+`STIM_BUILD_RUN` names the slot claim. Any Stim build inside the command, such
+as `stim ios` or a nested `stim build`, takes no slot while that claim is held,
+since it would wait for its own parent. The claim names the directory the run
+started in, and a checkout that contains it counts as in use.
+
+Not included yet: `--remote`, `--list`, more kinds, and freeing disk space
+before the build.
+
+Maintainer decision: "Would it make sense to habe smt like stim build?" / "Can u
+file and build the feats", 2026-12-09, and "Stim should wait automatically if no
+build slots are available"
+([#7271](https://github.com/appandflow/stim/issues/7271)). The first kinds, the
+job count and the marker were chosen by the pull request for #7271.
+
 ## Code
 
+- [`stim build`](../packages/stim-cli/src/commands/build.ts) and [the command run under a slot](../packages/stim-cli/src/engine/slot-command.ts).
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
 - [Build ledger record](../packages/stim-cli/src/engine/build-ledger.ts) and [Gradle task summary](../packages/stim-cli/src/engine/gradle.ts).

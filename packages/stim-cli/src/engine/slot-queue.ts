@@ -31,6 +31,8 @@ export interface SlotClass {
   setting: string;
   dir: () => string;
   readMax: () => number;
+  /** The variable a command run under a slot gets; a run whose ancestor holds the claim it names takes no slot. */
+  runMarker?: 'STIM_BUILD_RUN';
   tryAcquire: (options: TryAcquireSlotOptions) => SlotHandle | null;
   /** Why a run from another machine may not start while `ahead` older ones are about to, whatever slot is free; else null. */
   offloadLimit: (ahead: number) => string | null;
@@ -169,6 +171,22 @@ export function tryAcquireSlot(
   };
 }
 
+/** The `STIM_BUILD_RUN` or `STIM_TEST_RUN` value that names the claim `slot` holds, or `1` without one. */
+export const slotRunMarker = (slot: SlotHandle): string =>
+  slot.path && slot.claim ? `${slot.path}#${slot.claim.claimId}` : '1';
+
+/** Whether `marker`, a {@link slotRunMarker} value, names a claim one of `slots` still holds. */
+export function heldSlotRun(marker: string | undefined, slots: () => readonly SlotInfo[]): boolean {
+  const at = marker?.lastIndexOf('#') ?? -1;
+  if (marker === undefined || at < 0) return false;
+  const path = marker.slice(0, at);
+  const claimId = marker.slice(at + 1);
+  return (
+    slots().some((held) => held.path === path && held.alive) &&
+    readClaimSet(path).live.some((holder) => holder.claimId === claimId)
+  );
+}
+
 function slotWaitingLine({
   noun,
   max,
@@ -264,8 +282,10 @@ export async function acquireSlot(
     engine = ownStoreEngine(),
   }: AcquireSlotOptions,
 ): Promise<SlotHandle> {
-  const { noun } = slots;
+  const { noun, runMarker } = slots;
   throwIfCancelled(signal, `${noun} slot`);
+  const env = (context ?? ambientContext())?.env;
+  if (runMarker && heldSlotRun(env?.[runMarker], () => listSlots(slots))) return { acquired: true, unlimited: true };
   if (automatic) slots.requireAutomatic?.();
   const waiter = daemonWaiter(slots.resource);
   const sleep = sleepOverride ?? ((ms: number) => waiter.wait(ms, signal));

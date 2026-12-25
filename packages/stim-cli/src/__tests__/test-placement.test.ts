@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { signalLedGroup } from '../commands/test.ts';
+import { signalLedGroup } from '../engine/slot-command.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { BuildHost } from '../job/offload/host.ts';
 import { TestRuns } from '../job/offload/test-host.ts';

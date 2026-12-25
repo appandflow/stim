@@ -175,21 +175,21 @@ export function workspaceInUse(
     }
   }
   const self = canonicalPath(root);
-  for (const [kind, entries] of [
-    ['build lock', listBuildLocks()],
-    ['build slot', listBuildSlots()],
-  ] as const) {
-    for (const entry of entries) {
-      if (!entry.alive && !entry.unresolved) continue;
-      if (entry.projectRoot !== null && canonicalPath(entry.projectRoot) === self) {
-        reasons.push(`a ${entry.alive ? 'live' : 'unresolvable'} ${kind} at ${entry.path} names it`);
-      }
+  for (const lock of listBuildLocks()) {
+    if (!lock.alive && !lock.unresolved) continue;
+    if (lock.projectRoot !== null && canonicalPath(lock.projectRoot) === self) {
+      reasons.push(`a ${lock.alive ? 'live' : 'unresolvable'} build lock at ${lock.path} names it`);
     }
   }
-  for (const slot of listTestSlots()) {
-    if (!slot.alive && !slot.unresolved) continue;
-    if (slot.projectRoot !== null && sameCheckoutNesting(canonicalPath(slot.projectRoot), self)) {
-      reasons.push(`a ${slot.alive ? 'live' : 'unresolvable'} test slot at ${slot.path} runs from ${slot.projectRoot}`);
+  for (const [kind, slots] of [
+    ['build slot', listBuildSlots()],
+    ['test slot', listTestSlots()],
+  ] as const) {
+    for (const slot of slots) {
+      if (!slot.alive && !slot.unresolved) continue;
+      if (slot.projectRoot !== null && sameCheckoutNesting(canonicalPath(slot.projectRoot), self)) {
+        reasons.push(`a ${slot.alive ? 'live' : 'unresolvable'} ${kind} at ${slot.path} runs from ${slot.projectRoot}`);
+      }
     }
   }
   if (managedLocks) reasons.push(...managedLockHolders(root));
