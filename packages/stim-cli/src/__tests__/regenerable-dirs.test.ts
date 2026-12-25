@@ -325,6 +325,14 @@ test.each([
   },
 );
 
+test('the project folder itself is never regenerable, even when git ignores every file in it', async () => {
+  execSync('git init -q', { cwd: root });
+  writeFileSync(join(root, '.git', 'info', 'exclude'), '*\n');
+  writeFileSync(join(root, 'notes.txt'), 'x');
+
+  expect(await regenerableDirProblem(root, root, undefined)).toBe('it is the project folder itself');
+});
+
 test('build output that the outer repository tracks stays when its folder becomes a repository of its own', async () => {
   execSync('git init -q', { cwd: root });
   writeFileSync(join(root, '.gitignore'), 'build/\n');

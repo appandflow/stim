@@ -710,7 +710,10 @@ function recentTopWrite(path: string, recentMs: number): string | null {
   return written && `${written} (the last ${Math.round(recentMs / 60_000)} minutes)`;
 }
 
-/** `root` and every submodule or nested repository from there down to `path`. The git of one lists no file inside the next. */
+/**
+ * `root` and every submodule or nested repository from there down to `path`, which must be inside `root`. The git of one
+ * lists no file inside the next.
+ */
 function repositoriesAbove(root: string, path: string): string[] {
   const repositories = [root];
   let at = root;
@@ -740,6 +743,7 @@ export async function regenerableDirProblem(
   const declared = checkout !== undefined;
   const root = checkout ?? app;
   const rel = relative(root, path);
+  if (!rel) return 'it is the project folder itself';
   try {
     if (!lstatSync(path).isDirectory()) return 'it is not a directory';
   } catch {
