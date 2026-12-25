@@ -140,7 +140,9 @@ export class TestRuns {
     if (this.run) return refusal('bad-request', 'A test run is already running on this connection.');
     const manifest = this.options.session.syncedManifest(params.repo);
     if ('error' in manifest) return manifest;
-    const declined = testSaturation() ?? this.options.host.lowDisk();
+    const low = this.options.host.lowDisk();
+    if (low) return refusal('build-busy', `This machine declines the test run: ${low}.`);
+    const declined = testSaturation();
     if (declined) return refusal('build-busy', `This machine declines the test run: ${declined}.`, 'capacity');
     const { host, client } = this.options;
     const repo = params.repo;

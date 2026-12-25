@@ -2,10 +2,11 @@ import { constants } from 'node:os';
 import { sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { StimContext } from '@stim-cli/core';
-import type { BuildRefusalReason, TestStartParams } from '@stim-cli/core/protocol';
+import type { TestStartParams } from '@stim-cli/core/protocol';
 import { isJsonObject, placementWord, readBuildMachines, type MachineCredential } from '@stim-cli/core/state';
 import { configuredMachines } from '../device-host/machines.ts';
 import { operationState } from '../engine/operation-state.ts';
+import { ABSOLUTE_WAIT_CEILING_MS } from '../engine/wait-queue.ts';
 import { createTestOutputTail, formatTestErrorTail } from '../engine/test-history.ts';
 import { reportSignal } from '../report-runtime.ts';
 import { recordBuildArea } from './build-areas.ts';
@@ -128,7 +129,12 @@ async function openTestJob(
         : typeof result.declined === 'string'
           ? result.declined
           : null;
-    const busy = result.waits === true ? declined : area === 'busy' ? 'another run of this checkout is running' : null;
+    const busy =
+      result.waits === true
+        ? declined
+        : area === 'busy' && !declined
+          ? 'another run of this checkout is running'
+          : null;
     if (busy && ceilingMs !== 0 && (slot || !declined))
       return { connection, machine, area, ...(declined ? { declined } : {}) };
     if (!declined && !busy) return { connection, machine, area };
@@ -232,8 +238,6 @@ export async function runRemoteTest(
   }
 }
 
-const busyWhen = (reason: BuildRefusalReason | undefined) => (reason === 'capacity' ? { busy: true as const } : {});
-
 async function runOn(
   context: StimContext,
   connection: BuildConnection,
@@ -304,13 +308,15 @@ async function runOn(
       undefined,
       context.signal,
       [],
-      queue ? { machine, note, ...queue } : undefined,
+      queue
+        ? { machine, note, slot: queue.slot, limit: { ceilingMs: queue.ceilingMs ?? ABSOLUTE_WAIT_CEILING_MS } }
+        : undefined,
     );
   } catch (error) {
     return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}`, machine };
   }
   if ('failure' in synced)
-    return { failure: `${machine}: ${synced.failure}`, machine, ...busyWhen(synced.refusalReason) };
+    return { failure: `${machine}: ${synced.failure}`, machine, ...(synced.busy ? { busy: true } : {}) };
   const params: TestStartParams = {
     repo: identity.repo,
     dir: identity.project.split(sep).join('/'),
@@ -340,7 +346,7 @@ async function runOn(
         return {
           failure: `${machine}: ${reply.error.code}: ${reply.error.message}`,
           machine,
-          ...busyWhen(reply.error.reason),
+          ...(reply.error.reason === 'capacity' ? { busy: true as const } : {}),
         };
       }
       if (startedPromise) await startedPromise;

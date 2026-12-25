@@ -291,12 +291,18 @@ for a slot here. The offer marks such a decline with `waits`, and `area.wait`
 with `slot` waits for the slot too, also when the last one filled during the
 sync. The worker's job takes its ticket in the worker's own `test-waits` queue,
 so runs from every client and the worker's own runs take turns in arrival
-order. A remote run arrives when its sync ends. `remote-only` takes a machine
+order. A remote run arrives when its sync ends. While the worker's load or
+`server.maxOffloadedBuilds` keeps a remote run out, it keeps its place among the
+remote runs but holds back none of the worker's own. `remote-only` takes a machine
 with a free slot before it waits for a busy one, and then waits for the first
 busy one in order. `--wait` and `--no-wait` bound the wait, which ends with
 `STIM_AT_CAPACITY`, by default after 90 minutes. A low disk or a missing tool
-still refuses at once. `auto` and `remote` do not wait for a slot elsewhere:
+still refuses at once, also on a busy checkout. `auto` and `remote` do not wait
+for a slot elsewhere: when none is free, or an older run is due the free one,
 they come back here and wait here.
+
+The limit counts from the first wait, so a slow sync does not use it up, and an
+answer that arrives after it starts nothing.
 
 Maintainer decision: "Stim should wait automatically if no build slots are
 available" ([#7589](https://github.com/appandflow/stim/issues/7589)). The

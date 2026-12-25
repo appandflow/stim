@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { StatusBuildSlotHolder, StatusBuildSlots } from '@stim-cli/core/state';
+import { loadPerCore, maxLoadPerCore, type StatusBuildSlotHolder, type StatusBuildSlots } from '@stim-cli/core/state';
 import { formatElapsed } from '../command-output.ts';
 import {
   readClaimSet,
@@ -32,6 +32,8 @@ export interface SlotClass {
   dir: () => string;
   readMax: () => number;
   tryAcquire: (options: TryAcquireSlotOptions) => SlotHandle | null;
+  /** Why a run from another machine may not start while `ahead` older ones are about to, whatever slot is free; else null. */
+  offloadLimit: (ahead: number) => string | null;
   /** Refuses when the run was placed automatically and its machine is no longer the automatic choice. */
   requireAutomatic?: () => void;
 }
@@ -290,7 +292,7 @@ export async function acquireSlot(
       const switched = switchedEngine(engine);
       if (switched) endForSwitch(switched.version);
       const max = readMax();
-      const waiters = liveWaiters(slots.resource);
+      const waiters = turnWaiters(slots, ticket);
       const position = queuePosition(waiters, ticket);
       const turn = slotTurn(position, max, busySlots(listSlots(slots), max));
       if (turn.claim) {
@@ -298,7 +300,11 @@ export async function acquireSlot(
         if (got) return { ...got, slotWaitMs: ticket ? Math.max(0, Math.round(now() - started)) : 0 };
       }
       if (!ticket) {
-        ticket = takeWaitTicket(slots.resource, { root, displayName: root ? basename(root) : noun, logFile }, waiters);
+        ticket = takeWaitTicket(
+          slots.resource,
+          { root, displayName: root ? basename(root) : noun, logFile },
+          liveWaiters(slots.resource),
+        );
         opWaiting(true);
         continue;
       }
@@ -342,6 +348,24 @@ export async function acquireSlot(
   }
 }
 
+const offloaded = (holder: ClaimHolder) => holder.details.offloaded === true;
+
+/** Why this machine's load keeps runs from other machines out, or null: `server.maxLoadPerCore`. */
+export function loadLimit(): string | null {
+  const limit = maxLoadPerCore();
+  const { loadPerCore: load } = loadPerCore();
+  return load >= limit ? `load ${load}/core, at or above server.maxLoadPerCore ${limit}` : null;
+}
+
+// @ref LLP 0020#test-runs-on-a-worker -- a remote run its limit holds keeps its place but holds back no other run
+/** The waiters that take turns for a slot now, in arrival order, always with the one that holds `ticket`. */
+function turnWaiters(slots: SlotClass, ticket: ClaimHandle | undefined): ClaimHolder[] {
+  let ahead = 0;
+  return liveWaiters(slots.resource).filter(
+    (holder) => !offloaded(holder) || slots.offloadLimit(ahead++) === null || holder.claimId === ticket?.claimId,
+  );
+}
+
 export interface SlotPlace {
   poll: () => string | null;
   close: () => void;
@@ -358,8 +382,15 @@ export function slotPlace(slots: SlotClass, displayName: string): SlotPlace {
     poll() {
       const max = slots.readMax();
       if (max <= 0) return null;
-      ticket ??= takeWaitTicket(slots.resource, { root: null, displayName }, liveWaiters(slots.resource));
-      const waiters = liveWaiters(slots.resource);
+      ticket ??= takeWaitTicket(
+        slots.resource,
+        { root: null, displayName, offloaded: true },
+        liveWaiters(slots.resource),
+      );
+      const remote = liveWaiters(slots.resource).filter(offloaded);
+      const limited = slots.offloadLimit(queuePosition(remote, ticket) - 1);
+      if (limited) return limited;
+      const waiters = turnWaiters(slots, ticket);
       const position = queuePosition(waiters, ticket);
       return slotTurn(position, max, busySlots(listSlots(slots), max)).claim
         ? null

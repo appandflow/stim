@@ -1,14 +1,8 @@
-import {
-  loadPerCore,
-  maxLoadPerCore,
-  testSlotLimit,
-  testSlotsDir,
-  tryAcquireTestSlotClaim,
-  type StatusBuildSlots,
-} from '@stim-cli/core/state';
+import { testSlotLimit, testSlotsDir, tryAcquireTestSlotClaim, type StatusBuildSlots } from '@stim-cli/core/state';
 import {
   acquireSlot,
   listSlots,
+  loadLimit,
   releaseSlot,
   slotPlace,
   slotUsage,
@@ -33,6 +27,7 @@ const TEST_SLOTS: SlotClass = {
   dir: testSlotsDir,
   readMax: () => testSlotLimit().max,
   tryAcquire: tryAcquireTestSlot,
+  offloadLimit: loadLimit,
 };
 
 export function tryAcquireTestSlot(options: TryAcquireSlotOptions): TestSlotHandle | null {
@@ -81,7 +76,5 @@ export function testSlotUsage(
 export function testSaturation(): string | null {
   const max = testSlotLimit().max;
   if (max > 0 && slotUsage(max, listTestSlots()).inUse >= max) return `all ${max} test slots busy`;
-  const limit = maxLoadPerCore();
-  const { loadPerCore: load } = loadPerCore();
-  return load >= limit ? `load ${load}/core, at or above server.maxLoadPerCore ${limit}` : null;
+  return loadLimit();
 }

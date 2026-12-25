@@ -117,15 +117,16 @@ export async function serveOffloadJob(
           if (storage) throw new StorageUnavailableError(storage);
           admission = areaQueue(host.clientDir(spec.client), spec.repo, tests ? 'test' : 'build');
         }
-        if (method === 'area.wait')
-          return {
-            result: {
-              waiting: admission.poll(
-                params.slot === true,
-                () => place.poll() ?? (tests ? testSaturation() : host.busy()),
-              ),
-            },
-          };
+        if (method === 'area.wait') {
+          const turn = admission.poll(
+            params.slot === true,
+            () => place.poll() ?? (tests ? testSaturation() : host.busy()),
+          );
+          if ('waiting' in turn) return { result: turn };
+          leaveQueues();
+          const message = `This machine has no room now: ${turn.refused}.`;
+          return { error: { code: 'build-busy', message, reason: 'capacity' } };
+        }
         return tests
           ? tests.offer(params, admission.offer())
           : await host.offer(spec.client, params, session.signal, admission.offer);

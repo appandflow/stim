@@ -743,31 +743,45 @@ export class BuildConnection {
 
   /**
    * Waits there until this connection's run may start: no other run uses the checkout and, with `slot`, a slot is free.
-   * Resolves why it may not, with the `capacity` reason after `ceilingMs`, which a local run's longest wait bounds too.
+   * Resolves why it may not, `busy` when that is only for now: `limit` ran out, or the machine has no room for a run
+   * that does not wait for a slot. An answer that comes after the limit admits nothing.
    */
   async waitForArea(
     repo: string,
-    { machine, note, slot, ceilingMs = ABSOLUTE_WAIT_CEILING_MS }: Admission,
+    { machine, note, slot, limit }: Admission,
     signal?: AbortSignal,
-  ): Promise<{ failure: string; refusalReason?: BuildRefusalReason } | null> {
-    const started = Date.now();
+  ): Promise<{ failure: string; refusalReason?: BuildRefusalReason; busy?: true } | null> {
     const cancel = () => this.close();
     signal?.addEventListener('abort', cancel, { once: true });
     let last: string | undefined;
     try {
       for (;;) {
         if (signal?.aborted) return { failure: 'cancelled' };
-        const reply = await this.request('area.wait', { repo, ...(slot ? { slot } : {}) });
-        if ('error' in reply) return { failure: reply.error.message };
+        const reply = waitedOut(limit)
+          ? null
+          : await this.request(
+              'area.wait',
+              { repo, ...(slot ? { slot } : {}) },
+              Math.min(REQUEST_TIMEOUT_MS, timeLeft(limit)),
+            );
+        if (!reply || waitedOut(limit))
+          return {
+            failure: `waited ${formatElapsed(limit.ceilingMs - timeLeft(limit))} for ${last ?? 'a turn'}`,
+            refusalReason: 'capacity',
+            busy: true,
+          };
+        if ('error' in reply)
+          return {
+            failure: reply.error.message,
+            ...(reply.error.reason === 'capacity' ? { refusalReason: 'capacity', busy: true } : {}),
+          };
         const waiting = isJsonObject(reply.result) ? reply.result.waiting : undefined;
         if (waiting === null) return null;
         if (typeof waiting !== 'string') return { failure: 'invalid checkout wait reply' };
-        const waitedMs = Date.now() - started;
-        if (waitedMs >= ceilingMs)
-          return { failure: `waited ${formatElapsed(waitedMs)} for ${waiting}`, refusalReason: 'capacity' };
+        limit.deadline ??= Date.now() + limit.ceilingMs;
         if (last !== waiting) note(`waiting for ${waiting} on ${machine}`);
         last = waiting;
-        await wait(300, undefined, { signal }).catch(() => {});
+        await wait(Math.max(0, Math.min(300, timeLeft(limit))), undefined, { signal }).catch(() => {});
       }
     } finally {
       signal?.removeEventListener('abort', cancel);
@@ -1101,6 +1115,7 @@ export interface OffloadChoice extends OfferingMachine {
   runnersUp: OfferingMachine[];
   cacheOnly?: boolean;
   localEnabled?: boolean;
+  waitLimit: WaitLimit;
   gradleArtifact?: BuildGradleArtifactQuery;
   reactNativeArtifact?: BuildReactNativeArtifactQuery;
   swiftpmArtifact?: BuildSwiftpmArtifactQuery;
@@ -1357,6 +1372,7 @@ export async function chooseBuildMachine({
     identity,
     workspace: projectRoot,
     runnersUp: rest,
+    waitLimit: { ceilingMs: ABSOLUTE_WAIT_CEILING_MS },
     cacheOnly,
     localEnabled,
     ...(gradleQuery ? { gradleArtifact: gradleQuery } : {}),
@@ -1680,12 +1696,21 @@ function unsupportedBuild(connection: BuildConnection, offer: BuildOffer, reques
   return null;
 }
 
-/** How a run waits its turn on `machine`: `slot` also for a free slot there, at most `ceilingMs`. */
+/** The longest a run waits its turn, over every machine it tries; `deadline` is set when its first wait begins. */
+interface WaitLimit {
+  ceilingMs: number;
+  deadline?: number;
+}
+
+const timeLeft = ({ deadline = Infinity }: WaitLimit): number => deadline - Date.now();
+const waitedOut = (limit: WaitLimit): boolean => timeLeft(limit) <= 0;
+
+/** How a run waits its turn on `machine`: `slot` also for a free slot there. */
 interface Admission {
   machine: string;
   note: (text: string) => void;
   slot: boolean;
-  ceilingMs?: number;
+  limit: WaitLimit;
 }
 
 /** Mirrors the checkout on the machine: the manifest in pages, then every blob it lacks. */
@@ -1699,7 +1724,7 @@ export async function syncSource(
   admission?: Admission,
 ): Promise<
   | { files: number; uploaded: number; uploadedBytes: number; syncMs: number; digest: string }
-  | { failure: string; refusalReason?: BuildRefusalReason }
+  | { failure: string; refusalReason?: BuildRefusalReason; busy?: true }
 > {
   onEnter('sync');
   const syncStarted = Date.now();
@@ -2238,7 +2263,7 @@ export async function offloadBuild(
       (fingerprintInputs ??=
         keyedByFingerprint && input.fingerprintInputs ? input.fingerprintInputs() : Promise.resolve(null));
     const moveOn = (why: string): boolean => {
-      const next = choice.runnersUp.shift();
+      const next = waitedOut(choice.waitLimit) ? undefined : choice.runnersUp.shift();
       if (!next) return false;
       note(`placement: ${next.machine} (${choice.machine} could not take the build: ${why})`);
       choice.connection.close();
@@ -2292,6 +2317,7 @@ export async function offloadBuild(
               machine: choice.machine,
               note: (text) => onPhase('wait', text),
               slot: namedBuildMachine(choice.selected) || choice.localEnabled === false,
+              limit: choice.waitLimit,
             }
           : undefined,
       );

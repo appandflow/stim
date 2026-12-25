@@ -3,6 +3,8 @@ import {
   buildSlotsDir,
   buildWorkerRoot,
   ifStorage,
+  liveOffloadedClients,
+  maxOffloadedBuilds,
   storageStatus,
   tryAcquireBuildSlotClaim,
   requireAutomaticMachine,
@@ -23,6 +25,7 @@ import { admissionLimits } from '../workspace/config.ts';
 import {
   acquireSlot,
   listSlots,
+  loadLimit,
   releaseSlot,
   slotPlace,
   slotUsage,
@@ -53,6 +56,12 @@ const BUILD_SLOTS: SlotClass = {
   dir: buildSlotsDir,
   readMax: () => admissionLimits().maxBuilds,
   tryAcquire: tryAcquireBuildSlot,
+  offloadLimit: (ahead) => {
+    const max = maxOffloadedBuilds();
+    return max > 0 && liveOffloadedClients().length + ahead >= max
+      ? `an offloaded build, server.maxOffloadedBuilds is ${max}`
+      : loadLimit();
+  },
   requireAutomatic: () => requireAutomaticMachine('build', 'local'),
 };
 

@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { PEER } from '@stim-cli/core/protocol';
 import { buildMachinesFile, type MachineCredential } from '@stim-cli/core/state';
-import { releaseTestSlot, tryAcquireTestSlot, type TestSlotHandle } from '../engine/test-slots.ts';
+import { releaseTestSlot, testSlotPlace, tryAcquireTestSlot, type TestSlotHandle } from '../engine/test-slots.ts';
 import { serveOffloadJob } from '../job/offload/serve.ts';
 import { runRemoteTest } from '../offload/test-client.ts';
 import { testContext } from './_context.ts';
@@ -30,8 +30,15 @@ let held: TestSlotHandle | null;
 const servers: WebSocketServer[] = [];
 const jobs: Promise<number>[] = [];
 
-/** A worker that serves real `offload-test` jobs from this process's Stim home; `offer` replaces its test offers. */
-async function worker(machine: string, offer?: object): Promise<void> {
+/**
+ * A worker that serves real `offload-test` jobs from this process's Stim home. `offer` replaces its test offers and
+ * `area` answers each `area.wait` itself; `minFreeBytes` is the free disk its jobs need.
+ */
+async function worker(
+  machine: string,
+  offer?: object,
+  { area, minFreeBytes = 0 }: { area?: () => Promise<object>; minFreeBytes?: number } = {},
+): Promise<void> {
   const script = join(scratch, 'worker.mjs');
   writeFileSync(script, `console.log(JSON.stringify({ type: 'result', ok: true, code: 0 }));`);
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
@@ -48,6 +55,7 @@ async function worker(machine: string, offer?: object): Promise<void> {
       const reply = (result: object) => socket.send(JSON.stringify({ id, result }));
       if (method === 'hello') return reply({ capabilities: ['test'], peer: PEER });
       if (method === 'test.offer' && offer) return reply(offer);
+      if (method === 'area.wait' && area) return void area().then(reply);
       if (method !== 'job.start') return void input.write(jobFrame(data, false));
       const output = new PassThrough();
       const reader = new JobFrameReader();
@@ -59,7 +67,7 @@ async function worker(machine: string, offer?: object): Promise<void> {
         approval: 'laptop-tests',
         repo: params.repo,
         clientName: 'Laptop',
-        limits: { minFreeBytes: 0 },
+        limits: { minFreeBytes },
       };
       jobs.push(serveOffloadJob('offload-test', spec, input, output, new AbortController().signal, [script]));
       reply({ job: 'job-1' });
@@ -167,6 +175,51 @@ test('a run gives up on a busy slot after --wait, and says it was busy', async (
     failure: expect.stringMatching(/^mini: waited .* for a test slot, queue position 1 of 1/),
     busy: true,
   });
+});
+
+test('a run that may run here leaves a freed slot to the older run that waits for it', async () => {
+  await worker('mini');
+  const older = testSlotPlace('older');
+  try {
+    expect(older.poll()).toBeNull();
+
+    expect(await remoteTest('app', 'mini', { slot: false }).outcome).toMatchObject({
+      failure: expect.stringContaining('a test slot, queue position 2 of 2'),
+      busy: true,
+    });
+  } finally {
+    older.close();
+  }
+});
+
+test('an answer that comes after --wait ran out starts nothing', async () => {
+  let asked = 0;
+  await worker('mini', undefined, {
+    area: async () => {
+      if (asked++ === 0) return { waiting: 'a test slot' };
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return { waiting: null };
+    },
+  });
+
+  expect(await remoteTest('app', 'mini', { slot: true, ceilingMs: 600 }).outcome).toMatchObject({
+    failure: expect.stringMatching(/^mini: waited .* for a test slot$/),
+    busy: true,
+  });
+});
+
+test.each([
+  ['a missing tool on a busy checkout', { area: 'busy', declined: 'cargo not on PATH' }, 'cargo not on PATH'],
+  ['a disk that filled before the upload', { area: 'cold', declined: null }, 'declines the upload'],
+  ['a disk that filled during the upload', { area: 'cold', declined: null }, 'declines the test run'],
+])('%s refuses the run at once and does not count as busy', async (_, offer, reason) => {
+  if (reason === 'declines the upload') mkdirSync(join(scratch, 'areas'));
+  await worker('mini', offer, { minFreeBytes: Number.MAX_SAFE_INTEGER });
+
+  const outcome = await remoteTest('app', 'mini', { slot: true }).outcome;
+
+  expect(outcome).toMatchObject({ failure: expect.stringContaining(reason) });
+  expect(outcome).not.toHaveProperty('busy');
 });
 
 test('remote-only takes a machine with a free slot before it waits for a busy one', async () => {
