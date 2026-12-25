@@ -671,6 +671,26 @@ A share expires after 60 minutes by default, at most 480, and ends with
 `stim share stop` or `stim stop`. See [share](./share.md) for the security
 model.
 
+### `build`
+
+```bash
+stim build rust -- --release
+stim build -- ./scripts/build-framework.sh
+stim build --no-wait -- swift build
+```
+
+Runs a build that launches no app under a machine-wide build slot, so parallel
+agents queue instead of compiling at once. App builds take the same slots, and
+[`concurrency.maxBuilds`](./settings.md) sets how many there are. `rust` runs
+`cargo build` from the nearest `Cargo.toml`, with the arguments after `--`.
+Without a kind, the words after `--` are the command.
+
+A build that finds every slot taken waits its turn, up to 90 minutes or as long
+as `--wait <seconds>` says; `--no-wait` refuses at once. Stim sets
+`CARGO_BUILD_JOBS` to a share of the cores and uses `sccache` when neither is
+already set. The output and the exit status are the command's own, and Ctrl-C
+stops every process it started.
+
 ### `test`
 
 ```bash

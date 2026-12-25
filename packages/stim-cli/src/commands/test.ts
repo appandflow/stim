@@ -1,17 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { constants, availableParallelism, loadavg } from 'node:os';
+import { availableParallelism, loadavg } from 'node:os';
 import { basename } from 'node:path';
-import chalk from 'chalk';
 import type { StimContext } from '@stim-cli/core';
 import { parseMachine, placementWord, testSlotLimit, testWorkersSetting } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
-import { formatElapsed, phaseLine } from '../command-output.ts';
+import { formatElapsed } from '../command-output.ts';
 import { debugLog } from '../debug-log.ts';
-import { operationState } from '../engine/operation-state.ts';
 import { withSccache } from '../engine/sccache.ts';
-import { spawnDeclared } from '../engine/spawn-claims.ts';
-import { signalProcessTree } from '../metro.ts';
+import {
+  exitStatus,
+  refusal,
+  runSlotCommand,
+  slotNote,
+  slotRunRefusal,
+  slotWaitOptions,
+  waitCeilingMs,
+} from '../engine/slot-command.ts';
+import { heldSlotRun, slotRunMarker } from '../engine/slot-queue.ts';
 import { serviceRecords } from '../services.ts';
 import { findProjectRoot, findServerWorkspace } from '../workspace/project.ts';
 import { resolveProjectSettingsAsync, settingValueAt } from '../workspace/settings.ts';
@@ -54,20 +60,11 @@ import {
   upsertWorkspaceTestRun,
   upsertWorkspaceTestRunAsync,
 } from '../engine/test-history.ts';
-import { getExecutor, spawnWindowsJob } from '../exec.ts';
+import { getExecutor } from '../exec.ts';
 import { runRemoteTest, testPlacement } from '../offload/test-client.ts';
-import { readClaimSet } from '../ownership-claim.ts';
-import { groupExitBudgetMs, waitForGroupExit } from '../process-group-exit.ts';
-import { captureProcessIdentity, captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
+import { captureProcessToken } from '../process-identity.ts';
 
-const note = (context: StimContext, text: string) => context.output('stderr', `${phaseLine('test', text)}\n`);
-
-function refusal(context: StimContext, code: string, message: string, remedy: string): number {
-  context.output('stderr', `${chalk.red(phaseLine('error', `${code}: ${message}`))}\n${phaseLine('remedy', remedy)}\n`);
-  return 1;
-}
-
-const KILL_GRACE_CAP_MS = 10_000;
+const note = (context: StimContext, text: string) => slotNote(context, 'test', text);
 
 /** Where the run goes: `--remote`, else `test.remote`, else auto, with the source a refusal names. */
 async function remotePlacement(
@@ -96,191 +93,6 @@ async function remotePlacement(
       ),
     };
   return { selected: placementWord(trimmed) ?? trimmed, source };
-}
-
-export interface GroupLeader {
-  pid: number;
-  /** The leader's identity captured at spawn, or null when the capture failed. */
-  processToken: string | null;
-}
-
-function pidInUse(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return !(error instanceof Error && 'code' in error && error.code === 'ESRCH');
-  }
-}
-
-/**
- * Sends `signal` to the process group `leader` led, only while that group id provably still belongs to it, since POSIX
- * does not reuse a pid while a process group with that id exists: the leader is still the recorded process, or no
- * process has its pid. Without a recorded identity, `running` (the leader is the caller's child and not reaped yet)
- * also keeps the pid reserved. Returns whether the signal went out.
- */
-export function signalLedGroup(
-  leader: GroupLeader,
-  signal: NodeJS.Signals,
-  running = false,
-  platform: NodeJS.Platform = process.platform,
-): boolean {
-  const identity = leader.processToken === null ? 'unknown' : inspectProcessIdentity(leader);
-  if (identity === 'different') return false;
-  if (identity === 'unknown' && !running && pidInUse(leader.pid)) return false;
-  if (platform === 'win32') {
-    if (!running && identity !== 'same') return false;
-    try {
-      signalProcessTree(leader.pid, signal, { group: true, platform });
-    } catch {}
-    return true;
-  }
-  try {
-    process.kill(-leader.pid, signal);
-  } catch {}
-  return true;
-}
-
-/**
- * Stops what is left in the process group `leader` led once the leader exited: SIGTERM, then SIGKILL after `graceMs`,
- * each through {@link signalLedGroup}. Resolves to whether the group emptied.
- */
-export async function stopGroupLeftovers(leader: GroupLeader, graceMs: number): Promise<boolean> {
-  for (const [signal, waitMs] of [
-    ['SIGTERM', graceMs],
-    ['SIGKILL', groupExitBudgetMs()],
-  ] as const) {
-    if (!signalLedGroup(leader, signal)) return false;
-    if (await waitForGroupExit(leader.pid, waitMs)) return true;
-  }
-  return false;
-}
-
-/**
- * Runs `argv` in `cwd` and resolves once it exited. With `group`, the command leads its own process group: a
- * cancellation reaches the whole group, the group gets SIGKILL when it outlives a grace period, whether or not its
- * leader exited, processes the command left in the group after it exited get SIGTERM after a grace period and SIGKILL
- * after another, and the run resolves only once the group is empty. Every group signal goes through `signalLedGroup`.
- * `survivors` is true when processes of the group still run after that; the declaration then keeps recording the child,
- * so the slot claim stays held by the group. Without `group` (a run nested in another stim test), the command stays in
- * the caller's group, which the outer run waits for and stops, and a cancellation, its grace and SIGKILL reach only the
- * direct child, not the outer group's other members.
- */
-async function runCommand(
-  context: StimContext,
-  argv: string[],
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-  group: boolean,
-  slotName = 'test slot',
-): Promise<{ code: number | null; signal: NodeJS.Signals | null; survivors: boolean }> {
-  const state = operationState(context);
-  state.handled = true;
-  state.draining = true;
-  const [file = '', ...args] = argv;
-  let settleGroup!: (gone: boolean) => void;
-  const emptied = new Promise<void>((resolve, reject) => {
-    settleGroup = (gone) => (gone ? resolve() : reject(new Error('the test command left processes running')));
-  });
-  void emptied.catch(() => {});
-  const winJobBox: { current: ReturnType<typeof spawnWindowsJob> } = { current: null };
-  const child = spawnDeclared(
-    context,
-    () => {
-      if (group && process.platform === 'win32') {
-        winJobBox.current = spawnWindowsJob(file, args, {
-          stdio: ['ignore', 'inherit', 'inherit'],
-          cwd,
-          env,
-        });
-        if (winJobBox.current) return winJobBox.current.child;
-      }
-      return getExecutor().spawn(file, args, {
-        stdio: ['ignore', 'inherit', 'inherit'],
-        cwd,
-        env,
-        detached: group && process.platform !== 'win32',
-      });
-    },
-    { until: emptied },
-  );
-  const winJob = winJobBox.current;
-  const pid = group ? child.pid : undefined;
-  const captured = pid === undefined ? null : captureProcessIdentity(pid);
-  const leader = pid === undefined ? null : { pid, processToken: captured?.ok ? captured.token : null };
-  const running = () => child.exitCode === null && child.signalCode === null;
-  const send = (signal: NodeJS.Signals) => {
-    if (winJob) {
-      if (!running()) return;
-      winJob.cancel();
-      if (signal === 'SIGKILL') {
-        try {
-          child.kill('SIGKILL');
-        } catch {}
-      }
-      return;
-    }
-    if (leader) signalLedGroup(leader, signal, running());
-    else if (running()) child.kill(signal);
-  };
-  let killTimer: ReturnType<typeof setTimeout> | undefined;
-  const killGroup = () => send('SIGKILL');
-  const forward = () => {
-    const reason = context.signal.reason;
-    send(reason === 'SIGINT' ? 'SIGINT' : reason === 'SIGHUP' ? 'SIGHUP' : 'SIGTERM');
-    const graceMs = winJob
-      ? Math.max(groupExitBudgetMs(KILL_GRACE_CAP_MS), winJob.drainBudgetMs)
-      : groupExitBudgetMs(KILL_GRACE_CAP_MS);
-    killTimer ??= setTimeout(killGroup, graceMs);
-  };
-  context.signal.addEventListener('abort', forward);
-  state.exitCleanups.add(killGroup);
-  try {
-    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-      child.once('error', (error) => {
-        note(context, `${basename(file)} could not start: ${error.message}`);
-        resolve({ code: 127, signal: null });
-      });
-      child.once('exit', (code, signal) => resolve({ code, signal }));
-    });
-    const cancelled = context.signal.aborted;
-    let gone =
-      pid === undefined ||
-      (winJob
-        ? winJob.drained()
-        : await waitForGroupExit(pid, groupExitBudgetMs(cancelled ? KILL_GRACE_CAP_MS : undefined)));
-    if (!winJob && !gone && leader && !context.signal.aborted) {
-      gone = await stopGroupLeftovers(leader, groupExitBudgetMs(KILL_GRACE_CAP_MS));
-      if (gone) note(context, `stopped the processes the test command left running in its process group ${pid}`);
-    } else if (!winJob && !gone && pid !== undefined) {
-      killGroup();
-      gone = await waitForGroupExit(pid, groupExitBudgetMs());
-    }
-    if (!gone)
-      note(
-        context,
-        `processes the test command started still run in its process group ${pid}; the ${slotName} stays held until they exit`,
-      );
-    settleGroup(gone);
-    return { ...exit, survivors: !gone };
-  } finally {
-    winJob?.cleanup();
-    clearTimeout(killTimer);
-    context.signal.removeEventListener('abort', forward);
-    state.exitCleanups.delete(killGroup);
-  }
-}
-
-/** Whether `marker`, a `STIM_TEST_RUN` value, names a test slot claim that is still held. */
-function heldTestRun(marker: string): boolean {
-  const at = marker.lastIndexOf('#');
-  if (at < 0) return false;
-  const path = marker.slice(0, at);
-  const claimId = marker.slice(at + 1);
-  return (
-    listTestSlots().some((held) => held.path === path && held.alive) &&
-    readClaimSet(path).live.some((holder) => holder.claimId === claimId)
-  );
 }
 
 interface TestRun {
@@ -519,9 +331,6 @@ async function runTest(
 
 type RunOutcome = { status: 'ran'; exit: number } | { status: 'skipped'; reason: string };
 
-const exitStatus = ({ code, signal }: { code: number | null; signal: NodeJS.Signals | null }) =>
-  signal ? 128 + (constants.signals[signal] ?? 0) : (code ?? 1);
-
 const cancelledBy = (context: StimContext, signal: NodeJS.Signals | null) =>
   context.signal.aborted || signal === 'SIGINT' || signal === 'SIGTERM' || signal === 'SIGHUP';
 
@@ -544,7 +353,7 @@ async function runResolvedTest(
   let retain = false;
   let marker = '1';
   const parent = env.STIM_TEST_RUN;
-  const nested = parent !== undefined && heldTestRun(parent);
+  const nested = heldSlotRun(parent, listTestSlots);
   const root = findServerWorkspace(cwd)?.root ?? null;
   const unavailable = localUnavailability(context, run);
   // @ref LLP 0020#test-runs-on-a-worker -- loaded means no free test slot or load at server.maxLoadPerCore
@@ -710,6 +519,7 @@ async function runResolvedTest(
     if (run.build) {
       buildSlot = await acquireBuildSlot({
         root: dir,
+        standalone: true,
         signal: context.signal,
         out: (line) => context.output('stderr', `  ${line}\n`),
         ceilingMs,
@@ -722,7 +532,7 @@ async function runResolvedTest(
         return { status: 'ran', exit: 1 };
       }
       note(context, `building the tests under the build slot: ${buildArgv.join(' ')}`);
-      const built = await runCommand(context, buildArgv, dir, effectiveEnv(context), !nested, 'build slot');
+      const built = await runSlotCommand(context, buildArgv, dir, effectiveEnv(context), !nested, 'test', 'build slot');
       retainBuild = built.survivors;
       releaseBuildSlot(buildSlot, retainBuild);
       buildSlot = undefined;
@@ -747,7 +557,7 @@ async function runResolvedTest(
         ceilingMs,
       });
       debugLog.log('test_slot', { index: slot.index ?? null, waitedMs: slot.slotWaitMs ?? 0 });
-      marker = slot.path && slot.claim ? `${slot.path}#${slot.claim.claimId}` : '1';
+      marker = slotRunMarker(slot);
     }
     const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
     const workers = testWorkerCount({ cores, slots, load1, fixed });
@@ -792,7 +602,7 @@ async function runResolvedTest(
     }
     const buildEnv = { ...runnerEnv, ...plan.env };
     const runCargoOrTest = (childEnv: NodeJS.ProcessEnv) =>
-      runCommand(context, plan.argv, dir, childEnv, slot !== undefined);
+      runSlotCommand(context, plan.argv, dir, childEnv, slot !== undefined, 'test');
     const result = allowsTestSccache(plan.argv)
       ? await withSccache(dir, buildEnv, runCargoOrTest, { context })
       : await runCargoOrTest(buildEnv);
@@ -805,12 +615,7 @@ async function runResolvedTest(
       if (context.signal.aborted) markFinished('cancelled', 1);
       else clearPending();
     }
-    if (context.signal.aborted && error === context.signal.reason) return { status: 'ran', exit: 1 };
-    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
-    if (!error.code.startsWith('STIM_')) throw error;
-    const remedy =
-      'remedy' in error && typeof error.remedy === 'string' ? error.remedy : 'stim guide lifecycle concurrency';
-    return { status: 'ran', exit: refusal(context, error.code, error.message, remedy) };
+    return { status: 'ran', exit: slotRunRefusal(context, error) };
   } finally {
     if (recorded && !finalized) markFinished('cancelled', null);
     releaseBuildSlot(buildSlot, retainBuild);
@@ -830,21 +635,7 @@ const test: Op = defineOp({
   description:
     "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo, nextest and swift test. The js kind runs the project's test script; rust runs cargo test; macos runs swift build --build-tests under a build slot, then swift test under a test slot, or test.macos.command. Runner output is unchanged; the first failure sets the exit status.",
   options: {
-    wait: {
-      flags: '--wait <seconds>',
-      description:
-        'How long to wait for a test slot, here or on the machine --remote names, before refusing with STIM_AT_CAPACITY (0 refuses at once); without it, a queued run waits up to 90 minutes.',
-      parse: (value: string) => {
-        const seconds = Number(value);
-        if (!value.trim() || !Number.isFinite(seconds) || seconds < 0)
-          throw new Error('expected a number of seconds, 0 or more');
-        return seconds;
-      },
-    },
-    noWait: {
-      flags: '--no-wait',
-      description: 'Refuse with STIM_AT_CAPACITY instead of queueing when every test slot is taken.',
-    },
+    ...slotWaitOptions('test', ', here or on the machine --remote names,'),
     list: {
       flags: '--list',
       description: 'List the test kinds this project has and the command each runs, and run nothing.',
@@ -860,7 +651,7 @@ const test: Op = defineOp({
     },
   },
   run: async ({ args, options, beforeDash }) => {
-    const ceilingMs = options.wait === undefined ? undefined : options.wait === false ? 0 : options.wait * 1000;
+    const ceilingMs = waitCeilingMs(options.wait);
     const list = options.list ? { json: options.json === true } : null;
     const { value, interrupted } = await runProcessOperation(
       processContext('').cwd,

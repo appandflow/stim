@@ -18,7 +18,7 @@ import { loadConfig, upsertProject } from '../workspace/config.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
 import { listTestSlots, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting } from '../engine/wait-queue.ts';
-import { signalLedGroup, stopGroupLeftovers } from '../commands/test.ts';
+import { signalLedGroup, stopGroupLeftovers } from '../engine/slot-command.ts';
 import { BuildHost } from '../job/offload/host.ts';
 import { TestRuns } from '../job/offload/test-host.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';

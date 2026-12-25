@@ -2351,7 +2351,7 @@ Run it before copying the checkout into worktrees.`,
     },
     concurrency: {
       summary:
-        "waiting on another workspace's build, --no-build-cache, concurrency.maxBuilds, maxDevices, maxTests and testWorkers, stim test",
+        "waiting on another workspace's build, --no-build-cache, concurrency.maxBuilds, maxDevices, maxTests and testWorkers, stim test, stim build",
       body: () => `ONE COMPILE PER FINGERPRINT, ACROSS EVERY WORKSPACE
   The cache makes the SECOND workspace on a commit free -- but only once the
   first has finished. Three agents starting within the same minute all miss it,
@@ -2430,6 +2430,12 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
                             ~/.stim/test-waits and shows in status as a
                             daemon.testWaiting entry; a running one shows as
                             capacity.tests and a "tests" status line.
+
+  STIM BUILD: stim build rust [-- <args>] runs cargo build from the nearest
+  Cargo.toml, and stim build -- <command> any build that launches no app, under
+  a build slot. It waits as stim test does (--wait, --no-wait), sets
+  CARGO_BUILD_JOBS and sccache unless set, stops the command's process group on
+  a cancel and exits with its status. A Stim build inside it takes no slot.
 
   STIM TEST: stim test runs detected kinds (js, then rust), skipping rust if
   the test script names cargo or cargo is absent locally and js can run.

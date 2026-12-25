@@ -77,6 +77,15 @@ export function queuePosition(waiters: readonly ClaimHolder[], ticket: ClaimHand
 /** The longest a run waits in a queue, whatever holds it up: the old build-slot ceiling. */
 export const ABSOLUTE_WAIT_CEILING_MS: number = 90 * MINUTE_MS;
 
+/** The longest a run waits, over every place it waits at; `deadline` is set when its first wait begins. */
+export interface WaitLimit {
+  ceilingMs: number;
+  deadline?: number;
+}
+
+export const timeLeft = ({ deadline = Infinity }: WaitLimit, now: () => number = Date.now): number => deadline - now();
+export const waitedOut = (limit: WaitLimit, now?: () => number): boolean => timeLeft(limit, now) <= 0;
+
 /**
  * How long a run at `position` waits while what holds it up cannot be shown to be alive, before it refuses with
  * `STIM_AT_CAPACITY`: max(10 minutes, position x 5 minutes).

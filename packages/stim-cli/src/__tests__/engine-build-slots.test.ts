@@ -82,6 +82,22 @@ test('a second offloaded build waits for server.maxOffloadedBuilds and holds bac
   }
 });
 
+test('a slot freed after the wait limit starts nothing, and no pause goes past the limit', async () => {
+  const held = tryAcquireBuildSlot({ max: 1 });
+  let clock = 0;
+  const pauses: number[] = [];
+  const sleep = async (ms: number) => {
+    pauses.push(ms);
+    clock += ms;
+    releaseBuildSlot(held);
+  };
+  await expect(acquireBuildSlot({ max: 1, ceilingMs: 100, now: () => clock, sleep })).rejects.toMatchObject({
+    code: 'STIM_AT_CAPACITY',
+  });
+  expect(pauses).toEqual([100]);
+  expect(listBuildSlots()).toEqual([]);
+});
+
 describe('acquireBuildSlot', () => {
   describe('while another build is staged', () => {
     const engine = { root: '', build: 'aaaaaaaaaaaa' };

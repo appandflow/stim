@@ -325,17 +325,17 @@ function cargoManifestDir(options: readonly string[], cwd: string | undefined): 
   return undefined;
 }
 
-function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
+/** Whether a Cargo config read from `cwd` sets, or may set through an include, build jobs or one of `variables`. */
+export function cargoConfigSetsJobs(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  variables: readonly string[] = ['CARGO_BUILD_JOBS', 'RUST_TEST_THREADS', 'NEXTEST_TEST_THREADS'],
+): boolean {
   for (const { doc } of cargoConfigs(cwd, env)) {
     if (doc.include !== undefined) return true;
     if (isTomlTable(doc.build) && doc.build.jobs !== undefined) return true;
-    if (
-      isTomlTable(doc.env) &&
-      (doc.env.CARGO_BUILD_JOBS !== undefined ||
-        doc.env.RUST_TEST_THREADS !== undefined ||
-        doc.env.NEXTEST_TEST_THREADS !== undefined)
-    )
-      return true;
+    const set = doc.env;
+    if (isTomlTable(set) && variables.some((name) => set[name] !== undefined)) return true;
   }
   return false;
 }
@@ -423,8 +423,10 @@ function nextestConfigSetsThreads(startDir: string, profile: string): boolean {
   }
 }
 
+const runsCargo = (argv: readonly string[]) => /(?:^|[/\\])cargo(?:\.exe|\.cmd)?$/i.test(argv[0] ?? '');
+
 function cargoTestOptions(argv: readonly string[]): { nextest: boolean; start: number; end: number } | null {
-  if (!/(?:^|[/\\])cargo(?:\.exe|\.cmd)?$/i.test(argv[0] ?? '')) return null;
+  if (!runsCargo(argv)) return null;
   const start = argv[1]?.startsWith('+') ? 2 : 1;
   const nextest = argv[start] === 'nextest' && argv[start + 1] === 'run';
   if (!nextest && argv[start] !== 'test') return null;
@@ -435,6 +437,13 @@ function cargoTestOptions(argv: readonly string[]): { nextest: boolean; start: n
 export function allowsTestSccache(argv: readonly string[]): boolean {
   const command = cargoTestOptions(argv);
   return command !== null && !argv.slice(command.start + 1, command.end).some((arg) => /^--config(?:=|$)/.test(arg));
+}
+
+/** Whether a `stim build` command may get the compiler cache: `cargo` itself, unless its `--config` may set a wrapper. */
+export function allowsBuildSccache(argv: readonly string[]): boolean {
+  const separator = argv.indexOf('--');
+  const options = separator < 0 ? argv : argv.slice(0, separator);
+  return runsCargo(argv) && !options.some((arg) => /^--config(?:=|$)/.test(arg));
 }
 
 function planCargoRun(

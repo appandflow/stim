@@ -110,8 +110,8 @@ STIM_ACCESS_TICKET or edit remote.*, server.* or hosting.* for the user.
 TESTS
 
 Run tests through stim test (every test kind), stim test js -- <file>, or
-stim test -- <command>. It waits for a machine-wide test slot (stim guide
-lifecycle concurrency).
+stim test -- <command>. It waits for a test slot (stim guide
+lifecycle concurrency). Other builds: stim build -- <command>.
 
 NEXT STEP
 
