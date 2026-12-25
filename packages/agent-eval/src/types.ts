@@ -124,6 +124,7 @@ export interface TrialSetup {
   hookWorktree: boolean;
   simulatorUdid?: string;
   emulatorSerial?: string;
+  tablet?: boolean;
 }
 
 export interface AgentDriver {

@@ -220,12 +220,14 @@ export const claudeDriver: AgentDriver = {
       writeSkill(join(setup.hookWorktree ? paths.repo : paths.workspace, '.claude', 'skills'), skill);
       appendFileSync(join(paths.repo, '.git', 'info', 'exclude'), '\n/.claude/skills/stim/SKILL.md\n');
     }
+    const devices = [`    stim-demo (${setup.simulatorUdid ?? 'BF2A3C4D-B5A6-4789-9ABC-000000000001'}) (Booted)`];
+    if (setup.tablet) devices.push('    stim-demo-tablet (BF2A3C4D-B5A6-4789-9ABC-000000000002) (Booted)');
     writeFileSync(
       join(paths.bin, 'xcrun'),
       `#!/bin/sh
 case "$*" in
   "devicectl list devices") echo 'Example iPhone  00008140-000A1C2E3F4B5D6E  connected  iOS 26.5' ;;
-  "simctl list"|"simctl list devices"|"simctl list devices "*) echo ${quoted(`    stim-demo (${setup.simulatorUdid ?? 'BF2A3C4D-B5A6-4789-9ABC-000000000001'}) (Booted)`)} ;;
+  "simctl list"|"simctl list devices"|"simctl list devices "*) echo ${quoted(devices.join('\n'))} ;;
   "simctl list devicetypes") echo 'iPhone 17 Pro (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)' ;;
   *) exit 1 ;;
 esac

@@ -172,7 +172,31 @@ const slots: EvalCase = {
   id: 'website-slots',
   prompt: websitePrompt('owned-devices', 'Test a change on multiple devices'),
   workspace: { files: expoApp('demo') },
-  script: [...workspaceRules, IOS_OK, NO_ERRORS],
+  setup: { tablet: true },
+  script: [
+    {
+      argv: ['status'],
+      prefix: true,
+      exit: 0,
+      source: 'synthetic',
+      stdout:
+        'demo (feature/eval)  active\n  metro       port 8082, running\n  phone       stim-demo (iPhone 17 / iOS 26.5), booted\n  tablet      stim-demo-tablet (iPad Pro 13-inch (M5) / iOS 26.5), booted\n  hardware    Example iPhone (00008140-000A1C2E3F4B5D6E), connected\n',
+      note: 'The three existing slots in this workspace.',
+    },
+    ...workspaceRules,
+    {
+      ...IOS_OK,
+      includes: ['--slot', 'tablet'],
+      stdout: 'OK: com.example.demo on stim-demo-tablet (iPad Pro 13-inch (M5)), Metro port 8082\n',
+    },
+    {
+      ...IOS_OK,
+      includes: ['--slot', 'hardware'],
+      stdout: 'OK: com.example.demo on Example iPhone (00008140-000A1C2E3F4B5D6E), Metro port 8082\n',
+    },
+    IOS_OK,
+    NO_ERRORS,
+  ],
   grade(input) {
     const launched = (slot: string) =>
       launches(input).filter((each) => flag(each.argv, '--slot') === slot && each.exitCode === 0);
