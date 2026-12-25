@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isRepositoryFolder } from '@stim-cli/core/state';
@@ -710,6 +710,17 @@ function recentTopWrite(path: string, recentMs: number): string | null {
   return written && `${written} (the last ${Math.round(recentMs / 60_000)} minutes)`;
 }
 
+/** `root` and every submodule or nested repository from there down to `path`. The git of one lists no file inside the next. */
+function repositoriesAbove(root: string, path: string): string[] {
+  const repositories = [root];
+  let at = root;
+  for (const name of relative(root, path).split(sep)) {
+    at = join(at, name);
+    if (existsSync(join(at, '.git'))) repositories.push(at);
+  }
+  return repositories;
+}
+
 /**
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
  * directory inside `root` whose every file git ignores and, for a Cargo `target/`, SwiftPM `.build` or Next.js `.next`
@@ -741,12 +752,17 @@ export async function regenerableDirProblem(
   } catch {
     return 'it is gone';
   }
-  const tracked = await gitQuietAsync(root, ['ls-files', '--', rel], { signal });
-  if (tracked === null) return 'git cannot tell whether it holds tracked files';
-  if (tracked.trim()) return 'it holds files git tracks';
-  const unignored = await gitQuietAsync(root, ['ls-files', '--others', '--exclude-standard', '--', rel], { signal });
-  if (unignored === null) return 'git cannot tell whether it ignores every file in it';
-  if (unignored.trim()) return 'it holds files git does not ignore';
+  for (const repository of repositoriesAbove(root, path)) {
+    const inside = relative(repository, path) || '.';
+    const tracked = await gitQuietAsync(repository, ['ls-files', '--', inside], { signal });
+    if (tracked === null) return 'git cannot tell whether it holds tracked files';
+    if (tracked.trim()) return 'it holds files git tracks';
+    const unignored = await gitQuietAsync(repository, ['ls-files', '--others', '--exclude-standard', '--', inside], {
+      signal,
+    });
+    if (unignored === null) return 'git cannot tell whether it ignores every file in it';
+    if (unignored.trim()) return 'it holds files git does not ignore';
+  }
   const unreadable = (error: unknown) => {
     signal?.throwIfAborted();
     return `its folder cannot be read: ${error instanceof Error ? error.message : String(error)}`;
