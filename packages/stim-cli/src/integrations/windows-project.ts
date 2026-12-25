@@ -1,10 +1,9 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import type { SettingsObject } from '../workspace/settings.ts';
 import { inPrivacyProtectedFolder } from '../workspace/git-summary.ts';
-import { canonicalPath, isBroadFolder } from '../commands/gc/paths.ts';
+import { canonicalHome, isBroadFolder } from '../workspace/broad-folder.ts';
 import { hasDesktopTarget } from './desktop-target.ts';
 
 export type WindowsBuildConfiguration = 'debug' | 'release';
@@ -150,8 +149,13 @@ interface DotnetProject {
  * waits until someone answers the prompt.
  */
 function childFolders(root: string): (name: string) => boolean {
-  const folder = canonicalPath(root);
-  const home = canonicalPath(homedir());
+  let folder: string;
+  try {
+    folder = realpathSync(root);
+  } catch {
+    return () => false;
+  }
+  const home = canonicalHome();
   if (isBroadFolder(folder, home)) return () => false;
   if (process.platform !== 'darwin' || inPrivacyProtectedFolder(folder, home)) return () => true;
   return (name) => !inPrivacyProtectedFolder(join(folder, name), home);

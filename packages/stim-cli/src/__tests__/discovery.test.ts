@@ -33,7 +33,7 @@ import {
   selectDiscovered,
   type DiscoveryChild,
 } from '../workspace/discovery.ts';
-import { isBroadFolder } from '../commands/gc/paths.ts';
+import { isBroadFolder } from '../workspace/broad-folder.ts';
 
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
   (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
