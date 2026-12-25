@@ -424,8 +424,14 @@ export async function workspaceBuildReasonsAsync(
 
 async function inTreeBuildDirs(root: string, signal?: AbortSignal): Promise<string[]> {
   const dirs: string[] = [];
-  for (const path of await existingBuildDirsAsync(root))
-    if (!(await regenerableDirProblem(root, path, signal))) dirs.push(path);
+  let found: string[];
+  try {
+    found = await existingBuildDirsAsync(root, signal);
+  } catch {
+    signal?.throwIfAborted();
+    return dirs;
+  }
+  for (const path of found) if (!(await regenerableDirProblem(root, path, signal))) dirs.push(path);
   return dirs;
 }
 
@@ -758,7 +764,14 @@ export async function clearWorkspaceOutputs(
           );
           if (again?.keptReason) return again.keptReason;
           const inTree: { path: string; problem: string | null }[] = [];
-          const kinds = lighten ? await existingBuildDirKindsAsync(root) : { dirs: [], cargo: [] };
+          let kinds: Awaited<ReturnType<typeof existingBuildDirKindsAsync>> = { dirs: [], cargo: [] };
+          try {
+            if (lighten) kinds = await existingBuildDirKindsAsync(root, signal);
+          } catch (error) {
+            signal?.throwIfAborted();
+            const why = error instanceof Error ? error.message : String(error);
+            inTree.push({ path: `the build folders inside ${root}`, problem: `they cannot be read: ${why}` });
+          }
           for (const path of kinds.dirs)
             inTree.push({ path, problem: await regenerableDirProblem(root, path, signal) });
           for (const path of [

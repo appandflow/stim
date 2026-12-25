@@ -82,11 +82,12 @@ async function writeMark(
   const root = await answered(reading.path, () => realpathAsync(reading.path), 3_000, signal);
   if (dueOnly && !markDue(readGcMark(root), reading.at, dormantAfterMs(config))) return;
   // Node's synchronous filesystem checks inside idleOutputs cannot be interrupted by this deadline.
-  const { paths, targets } = await idleOutputs(reading.path, config, undefined, {
+  const { paths, targets, unread } = await idleOutputs(reading.path, config, undefined, {
     signal,
     inUse: false,
     ...roots,
   });
+  if (unread) throw unread;
   if (Date.now() >= expiresAt) throw new Unanswered('mark read deadline');
   const swiftBuilds = new Set<string>();
   for (const base of cargoScope?.roots ?? appRoots({ path: root, keys: [] }, 'build')) {

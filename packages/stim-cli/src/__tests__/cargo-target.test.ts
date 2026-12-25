@@ -49,8 +49,8 @@ vi.mock('../workspace/regenerable-dirs.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../workspace/regenerable-dirs.ts')>();
   return {
     ...real,
-    cargoTargetDirsAsync: async (root: string) => {
-      const found = await real.cargoTargetDirsAsync(root);
+    cargoTargetProblem: async (target: string, signal?: AbortSignal) => {
+      const found = await real.cargoTargetProblem(target, signal);
       fsHooks.afterRecognise?.();
       return found;
     },

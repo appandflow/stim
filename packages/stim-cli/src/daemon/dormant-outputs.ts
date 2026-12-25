@@ -26,6 +26,7 @@ import { withIdleWorkspace } from '../workspace/in-use.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import {
   cargoTargetDirsAsync,
+  cargoTargetProblem,
   existingBuildDirsAsync,
   isBuildDirPath,
   isBuildDirPathAsync,
@@ -150,8 +151,8 @@ async function reduceWorkspace(
   if (
     !input.marks &&
     !workspaceOutputPaths(workspaceDir(path)).length &&
-    !(await existingBuildDirsAsync(path)).length &&
-    !(await cargoTargetDirsAsync(path)).length
+    !(await existingBuildDirsAsync(path, signal)).length &&
+    !(await cargoTargetDirsAsync(path, signal)).length
   )
     return null;
   const keep = (detail: string): Result | null => (input.force ? { outcome: 'kept', bytes: 0, detail } : null);
@@ -320,15 +321,15 @@ async function eligible(
   const store = usableMetroStore(candidate.path);
   const outputs: { paths: string[]; targets: string[]; kept: string[]; mark?: GcMark } = input.marks
     ? await savedOutputs(candidate.path, config, input, mark)
-    : await idleOutputs(candidate.path, config, (output) => output !== store);
+    : await idleOutputs(candidate.path, config, (output) => output !== store, { signal: input.operation?.signal });
   const kept = outputs.kept.filter((reason) => store === null || !reason.includes(store));
   const plan: Plan = { paths: [], removable: new Map(), targets: new Set(), kept, keptTarget: false };
   plan.mark = outputs.mark;
   const targets = [...outputs.targets];
   // @ref LLP 0005#the-dormant-reduction-deletes-an-idle-target-whole -- untagged too, never build output
-  for (const dir of await cargoTargetDirsAsync(candidate.path)) {
+  for (const dir of await cargoTargetDirsAsync(candidate.path, input.operation?.signal)) {
     if (!input.marks && isBuildDirPath(dir)) continue;
-    const problem = await regenerableDirProblem(candidate.path, dir, undefined);
+    const problem = await regenerableDirProblem(candidate.path, dir, input.operation?.signal);
     if (problem) {
       plan.kept.push(`kept ${dir}: ${problem}`);
       plan.keptTarget = true;
@@ -370,8 +371,8 @@ async function outputProblem(
   signal: AbortSignal | undefined,
 ): Promise<string | null> {
   if (output === usableMetroStore(path)) return 'the shared Metro store is not a dormant output';
-  if (cargo && !(await cargoTargetDirsAsync(path)).includes(output))
-    return 'it is no longer a Cargo target/ Stim recognises';
+  const recognised = cargo ? await cargoTargetProblem(output, signal) : null;
+  if (recognised) return recognised;
   if (!cargo && basename(output) === 'target') return 'a Cargo target/ goes only through the Cargo delete';
   if (workspaceOutputPaths(workspaceDir(path)).includes(output)) return null;
   const rel = relative(path, output);
