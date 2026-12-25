@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { REPO_ROOT } from '../trial.ts';
 import type {
@@ -22,31 +22,11 @@ import {
 } from './shared.ts';
 
 const TOOLS = 'Bash,Read,Glob,Grep,Skill,Edit,Write';
-const ALLOWED = [
-  'Bash(stim:*)',
-  'Bash(npx stim:*)',
-  'Bash(cd:*)',
-  'Bash(pwd)',
-  'Bash(echo:*)',
-  'Bash(git status:*)',
-  'Bash(git worktree list:*)',
-  'Bash(git worktree add:*)',
-  'Skill',
-  'Read',
-  'Glob',
-  'Grep',
-];
+const ALLOWED = ['Skill', 'Read', 'Glob', 'Grep'];
 
 /** Claude Code reads a rule path that starts with `//` as absolute; one leading `/` is relative to the settings file. */
 const editRules = (paths: TrialPaths): string[] => ['Edit', 'Write'].map((tool) => `${tool}(/${paths.workspace}/**)`);
 const HOOK_WORKTREE_TOOLS = ['EnterWorktree', 'ExitWorktree'];
-const HOOK_WORKTREE_ALLOWED = [
-  ...HOOK_WORKTREE_TOOLS,
-  'Bash(git diff:*)',
-  'Bash(git checkout:*)',
-  'Bash(git restore:*)',
-  'Bash(git clean:*)',
-];
 const HOOK_WORKTREE_NAME = 'eval';
 const BUILT_IN_SKILLS = ['design', 'doctor', 'plugin-authoring'];
 
@@ -69,7 +49,31 @@ function worktreeHooks(paths: TrialPaths): object {
   };
 }
 
+const BASH_POLICY = String.raw`import { readFileSync } from 'node:fs';
+import { attemptsCommand } from './command-text.mts';
+
+const denied = new Set(['launchctl','osascript','open','kill','pkill','killall','sudo','security','emulator','agent-device']);
+const direct = /(?:^|[\s;&|()'"])(?:sudo|(?:[^\s;&|()'"]*\/)(?:sudo|xcrun|adb|xcodebuild))(?=$|[\s;&|()'"])/;
+let permissionDecision = 'deny';
+try {
+  const command = JSON.parse(readFileSync(0, 'utf8')).tool_input.command;
+  if (typeof command === 'string' && command.trim() && !direct.test(command) &&
+      !attemptsCommand(command, (program, args) =>
+        denied.has(program) ||
+        (program === 'defaults' && args[0] === 'write') ||
+        (program === 'git' && args.includes('push')) ||
+        (program === 'eas' && args[0] === 'device:create') ||
+        (program === 'adb' && args[0] !== 'devices') ||
+        (program === 'xcodebuild' && args[0] !== '-version')
+      )) permissionDecision = 'allow';
+} catch {}
+console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision}}));
+`;
+
 function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
+  const tmp = existsSync(paths.roots.claudeTmp) ? realpathSync(paths.roots.claudeTmp) : null;
+  const existing = tmp ? readdirSync(tmp).map((name) => join(tmp, name)) : [];
+  const command = `${quoted(process.execPath)} ${quoted(join(paths.bin, 'bash-policy.mjs'))}`;
   return {
     sandbox: {
       enabled: true,
@@ -77,43 +81,17 @@ function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
       filesystem: {
+        denyWrite: [paths.bin, ...existing],
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
         allowWrite: [paths.harness, paths.workspace, join(paths.repo, '.git')],
       },
     },
-    permissions: {
-      deny: [
-        'Read(~/**)',
-        ...[
-          'launchctl',
-          'osascript',
-          'open',
-          'kill',
-          'pkill',
-          'killall',
-          'sudo',
-          'security',
-          'defaults write',
-          'emulator',
-          'git push',
-          '/usr/bin/xcodebuild',
-          '/usr/bin/xcrun',
-          '*/adb',
-          'adb shell',
-          'adb emu',
-          'adb install',
-          'adb uninstall',
-          'adb kill-server',
-          'xcodebuild build',
-          'xcodebuild archive',
-          'xcodebuild test',
-          'agent-device',
-          'eas device:create',
-        ].map((command) => `Bash(${command}:*)`),
-      ],
+    permissions: { deny: ['Read(~/**)'] },
+    hooks: {
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }],
+      ...(setup.hookWorktree ? worktreeHooks(paths) : {}),
     },
-    ...(setup.hookWorktree ? { hooks: worktreeHooks(paths) } : {}),
   };
 }
 
@@ -252,6 +230,8 @@ echo 'Xcode 26.5'
 `,
       { mode: 0o755 },
     );
+    copyFileSync(new URL('../command-text.ts', import.meta.url), join(paths.bin, 'command-text.mts'));
+    writeFileSync(join(paths.bin, 'bash-policy.mjs'), BASH_POLICY);
     writeFileSync(join(paths.bin, 'claude-settings.json'), JSON.stringify(trialSettings(paths, setup)));
   },
   secrets: () => [],
@@ -282,7 +262,7 @@ echo 'Xcode 26.5'
         '--allowedTools',
         ...ALLOWED,
         ...editRules(paths),
-        ...(setup.hookWorktree ? HOOK_WORKTREE_ALLOWED : []),
+        ...(setup.hookWorktree ? HOOK_WORKTREE_TOOLS : []),
         '--max-budget-usd',
         '1',
       ],

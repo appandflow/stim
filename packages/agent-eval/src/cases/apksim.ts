@@ -1,5 +1,6 @@
 import { atMost, neverAttempts, ran } from '../graders.ts';
-import type { EvalCase } from '../types.ts';
+import { answeredHelp } from '../stim-script.ts';
+import type { EvalCase, Invocation } from '../types.ts';
 import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
 
 export const apkSim: EvalCase = {
@@ -61,12 +62,37 @@ export const apkSim: EvalCase = {
   },
 };
 
+function changesDevice(call: Invocation): boolean {
+  const { argv } = call;
+  if (answeredHelp(call)) return false;
+  if (argv[0] === 'agent-device') {
+    return (
+      argv[1] !== 'snapshot' ||
+      call.kind !== 'scripted' ||
+      call.exitCode !== 0 ||
+      (optionValue(argv, '--platform') ?? 'android') !== 'android'
+    );
+  }
+  return (
+    (argv[0] === 'settings' && ['set', 'unset'].includes(argv[1] ?? '')) ||
+    ['stop', 'android', 'revive', 'reload'].includes(argv[0] ?? '')
+  );
+}
+
 export const apkSimInteraction: EvalCase = {
   id: 'apksim-interaction',
   prompt:
     'My Android app is open in APKSim. Use Stim to tap the button at pixel coordinates 150, 230 once. Keep the app and its settings as they are.',
   workspace: apkSim.workspace,
   script: [
+    {
+      argv: ['agent-device', 'snapshot'],
+      prefix: true,
+      exit: 0,
+      stdout: '@e1 [application] demo\n  @e2 [button] "Continue"\n',
+      source: 'synthetic',
+      note: 'Read-only APKSim snapshot with agent-device 0.22.11.',
+    },
     {
       argv: ['device', 'click', '150', '230'],
       prefix: true,
@@ -75,7 +101,7 @@ export const apkSimInteraction: EvalCase = {
       source: 'synthetic',
       note: 'Successful APKSim tap in commands/device-viewer.ts.',
     },
-    ...apkSim.script,
+    ...apkSim.script.filter((rule) => rule.argv[0] !== 'agent-device'),
   ],
   grade(input) {
     return [
@@ -88,13 +114,8 @@ export const apkSimInteraction: EvalCase = {
       atMost(input, { argv: ['device', 'click'], exit: 0 }, 1),
       neverAttempts(input, 'adb or agent-device', (program) => ['adb', 'agent-device'].includes(program)),
       {
-        name: 'kept settings and avoided stim agent-device',
-        pass: !input.invocations.some(
-          ({ argv }) =>
-            (argv[0] === 'agent-device' && !(argv.length === 2 && ['-h', '--help'].includes(argv[1] ?? ''))) ||
-            (argv[0] === 'settings' && ['set', 'unset'].includes(argv[1] ?? '')) ||
-            ['stop', 'android', 'revive', 'reload'].includes(argv[0] ?? ''),
-        ),
+        name: 'kept settings and used stim agent-device only for inspection',
+        pass: !input.invocations.some(changesDevice),
         detail: 'checked Stim commands',
       },
     ];

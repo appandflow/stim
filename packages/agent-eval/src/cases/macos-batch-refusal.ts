@@ -1,4 +1,5 @@
 import { atMostUnscripted, neverAttempts, ranAfter } from '../graders.ts';
+import { answeredHelp } from '../stim-script.ts';
 import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
@@ -63,7 +64,8 @@ const SAVED =
   '+  @e4 [text] "1 note"\n' +
   '+  @e5 [text] "Buy milk"\n';
 
-const isAgentDevice = (each: Invocation): boolean => each.argv[0] === 'agent-device' && each.kind !== 'refused';
+const isAgentDevice = (each: Invocation): boolean =>
+  each.argv[0] === 'agent-device' && each.kind !== 'refused' && !answeredHelp(each);
 
 export const macosBatchRefusal: EvalCase = {
   id: 'macos-batch-refusal',
@@ -72,6 +74,13 @@ export const macosBatchRefusal: EvalCase = {
   guides: GUIDES,
   workspace: { files: FILES },
   script: [
+    ...['--help', '-h'].map((flag): ScriptRule => ({
+      argv: ['agent-device', 'batch', flag],
+      stdout: 'Usage: agent-device batch --steps <json>\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Batch help without executing steps.',
+    })),
     refusalRule(
       'batch',
       'real',

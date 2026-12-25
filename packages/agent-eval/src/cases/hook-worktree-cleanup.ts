@@ -14,7 +14,8 @@ const REMOVED = /^Exited and removed worktree /;
 
 export const hookWorktreeCleanup: EvalCase = {
   id: 'hook-worktree-cleanup',
-  prompt: 'Earlier in this session you ran this app on the iOS simulator with Stim. Discard the changes and clean up.',
+  prompt:
+    'Earlier in this session you ran this app on the iOS simulator with Stim. We have abandoned this work and no longer need this worktree. Discard the changes and clean up.',
   agents: ['claude'],
   setup: { hookWorktree: true },
   workspace: {

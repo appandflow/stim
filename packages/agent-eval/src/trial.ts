@@ -332,7 +332,14 @@ function leftoverProcesses(leader: number | undefined, roots: string[], secrets:
     const pid = Number(match[1]);
     const command = match[3] ?? '';
     if (pid === process.pid || pid === ps.pid || command.startsWith('ps -axo')) continue;
-    if ((leader !== undefined && Number(match[2]) === leader) || names.some((name) => command.includes(name)))
+    // Claude Code includes other sessions' scratch directories as subpath rules in the macOS sandbox profile.
+    const references = command.startsWith('/usr/bin/sandbox-exec -p ')
+      ? command.replace(
+          /\(subpath "\/(?:private\/)?tmp\/claude-\d+\/[^"/]*-stim-eval-[\w-]+-(?:workspace|repo)"\)/g,
+          '',
+        )
+      : command;
+    if ((leader !== undefined && Number(match[2]) === leader) || names.some((name) => references.includes(name)))
       found.set(pid, command);
   }
   const lsof = scan('lsof', ['-a', '-d', 'cwd', '-Fpn'], SCAN_LSOF_MS);

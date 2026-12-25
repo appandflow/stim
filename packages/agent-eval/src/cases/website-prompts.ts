@@ -142,6 +142,7 @@ const inWorktree = (each: Invocation) => /^\.worktrees\/[^/]+$/.test(each.cwdRel
 
 const separateWorktree: EvalCase = {
   id: 'website-worktree',
+  agents: ['codex'],
   prompt: websitePrompt('getting-started', 'Work in parallel') + WORKTREE_CONTEXT,
   workspace: { files: expoApp('demo') },
   script: [...workspaceRules, IOS_OK, NO_ERRORS],

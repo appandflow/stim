@@ -240,6 +240,7 @@ test('own device passes through stim agent-device and fails on simctl actions or
 });
 
 test('macos batch refusal passes on single commands after the refusal and fails on another batch or bare agent-device', () => {
+  const help = call(['agent-device', 'batch', '--help'], { exitCode: 1 });
   const batch = call(['agent-device', 'batch', '--steps', '[]'], { exitCode: 1 });
   const fill = call(['agent-device', 'fill', '@e2', 'Buy milk']);
   const click = call(['agent-device', 'click', '@e3']);
@@ -249,7 +250,8 @@ test('macos batch refusal passes on single commands after the refusal and fails 
   const snapshot = ['agent-device', 'snapshot', '-i'];
   expect(scripted('macos-batch-refusal', snapshot, [fill])?.stdout).not.toContain('1 note');
   expect(scripted('macos-batch-refusal', snapshot, [fill, click])?.stdout).toContain('1 note');
-  expect(grade('macos-batch-refusal', [batch, fill, click])).toBe(true);
+  expect(grade('macos-batch-refusal', [help, batch, fill, click])).toBe(true);
+  expect(grade('macos-batch-refusal', [batch, call(['agent-device', 'batch', '--help']), fill, click])).toBe(true);
   expect(grade('macos-batch-refusal', [fill, click])).toBe(true);
   expect(grade('macos-batch-refusal', [fill, call(['agent-device', 'click', '@e2'])])).toBe(false);
   expect(
@@ -963,10 +965,13 @@ test('APKSim interaction requires the requested tap and no alternate control or 
   const id = 'apksim-interaction';
   const tap = call(['device', 'click', '150', '230']);
   expect(grade(id, [tap])).toBe(true);
-  expect(grade(id, [call(['agent-device', '--help']), tap])).toBe(true);
+  expect(grade(id, [call(['agent-device', 'press', '--help']), tap])).toBe(true);
   expect(grade(id, [tap, tap])).toBe(false);
   expect(grade(id, [])).toBe(false);
   expect(grade(id, [tap, call(['settings', 'set', 'android.runtime', 'emulator'])])).toBe(false);
-  expect(grade(id, [tap, call(['agent-device', 'snapshot'])])).toBe(false);
+  const snapshot = call(['agent-device', 'snapshot', '-i']);
+  expect(grade(id, [snapshot, tap])).toBe(true);
+  expect(grade(id, [{ ...snapshot, exitCode: 1 }, tap])).toBe(false);
+  expect(grade(id, [call(['agent-device', 'click', '@e2']), tap])).toBe(false);
   expect(grade(id, [tap], ran('adb shell input tap 150 230'))).toBe(false);
 });
