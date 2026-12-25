@@ -446,7 +446,7 @@ or another volume sharing its free space can skew the estimate.
 A recorded size is not used to choose what to trim at high: a `stim gc`
 running beside the daemon would evict against the same number. Host load
 defers the size, idle, worktree and sweep checks only while every volume is at
-normal. The walk itself keeps its protections (one at a time, the walk claim,
+normal, and each for at most 3 hours. The walk itself keeps its protections (one at a time, the walk claim,
 time limits, abort on handover). Walks above normal run at normal priority:
 under the load that defers a walk at normal, a walk niced to 19 gets almost no
 CPU, and the disk is what is short.

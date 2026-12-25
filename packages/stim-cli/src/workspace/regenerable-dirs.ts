@@ -509,6 +509,20 @@ function* repositoryOutputReads(from: string, scope?: string): DirReads<Reposito
   return found;
 }
 
+/** When the file that holds the `worktree.outputs` of the checkout at `root` was last written, or null without one. */
+export async function outputListWrittenAt(root: string, signal?: AbortSignal): Promise<number | null> {
+  const checkout = await readAsync(checkoutReads(root), signal);
+  if (!checkout) return null;
+  const file = join(checkout.main, '.stim.json');
+  try {
+    return (await answered(file, () => lstat(file), 3_000, signal)).mtimeMs;
+  } catch (error) {
+    if (error instanceof Unanswered) throw error;
+    signal?.throwIfAborted();
+    return null;
+  }
+}
+
 const NOT_DECLARABLE = 'worktree.outputs takes only folders inside the repository, outside node_modules and Pods';
 
 const within = (path: string, dirs: readonly string[]): boolean =>

@@ -1,6 +1,6 @@
 import type { MaintenanceCheck, MaintenanceState, PressureLevel } from '@stim-cli/core/state';
 
-/** The size scan deferred for host load runs anyway once it has been deferred this long. */
+/** A check deferred for host load runs anyway once it has been deferred this long. */
 const DEFERRAL_CEILING_MS: number = 3 * 3_600_000;
 /** The Cargo target cap measures on its own at most this often while the size scan is deferred. */
 const CAP_CHECK_MS: number = 60 * 60_000;
@@ -14,9 +14,7 @@ export function deferCheck(
 ): boolean {
   // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- load defers nothing above normal
   const since = state.deferredSince?.[check];
-  return (
-    loaded && diskLevel === 'normal' && !(check === 'size' && since !== undefined && now - since >= DEFERRAL_CEILING_MS)
-  );
+  return loaded && diskLevel === 'normal' && !(since !== undefined && now - since >= DEFERRAL_CEILING_MS);
 }
 
 export function markDeferred(state: MaintenanceState, check: MaintenanceCheck, now: number): void {

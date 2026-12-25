@@ -201,7 +201,7 @@ test('a size scan deferred for the ceiling runs anyway, and the status field cle
   expect(maintenanceStatus().deferred?.map(({ check }) => check) ?? []).not.toContain('size');
 });
 
-test('host load defers a check at the normal disk level and at no other', () => {
+test('host load defers a check at the normal disk level only, and for 3 hours at most', () => {
   const state: MaintenanceState = {
     version: 1,
     lastAt: {},
@@ -216,6 +216,9 @@ test('host load defers a check at the normal disk level and at no other', () => 
     expect(deferCheck(state, check, Date.now(), true, 'high')).toBe(false);
     expect(deferCheck(state, check, Date.now(), true, 'critical')).toBe(false);
     expect(deferCheck(state, check, Date.now(), false, 'normal')).toBe(false);
+    const waited = (hours: number) => ({ ...state, deferredSince: { [check]: Date.now() - hours * 3_600_000 } });
+    expect(deferCheck(waited(2), check, Date.now(), true, 'normal')).toBe(true);
+    expect(deferCheck(waited(3), check, Date.now(), true, 'normal')).toBe(false);
   }
 });
 

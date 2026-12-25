@@ -487,6 +487,31 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(root, BUILD))).toBe(false);
     });
 
+    test('the hourly step deletes a folder worktree.outputs declares after the dormant worktree was marked', async () => {
+      saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
+      const main = repo('main');
+      writeFileSync(join(main, '.gitignore'), 'generated/\n');
+      git(main, 'commit', '-qam', 'ignore');
+      const linked = join(main, '.worktrees', 'feature');
+      git(main, 'worktree', 'add', '-q', '-b', 'feature', linked);
+      const generated = join(linked, 'tool', 'generated');
+      mkdirSync(generated, { recursive: true });
+      writeFileSync(join(generated, 'lib.a'), 'x');
+      upsertProject(linked, {});
+      idleFor(3, linked);
+      expect(await hourlyStep(true)).toEqual([]);
+      expect(readGcMark(linked)?.candidates).toEqual([]);
+
+      const list = join(main, '.stim.json');
+      writeFileSync(list, JSON.stringify({ worktree: { outputs: ['tool/generated'] } }));
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(list, later, later);
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+
+      expect(await hourlyStep(true)).toEqual([expect.objectContaining({ target: linked, outcome: 'done' })]);
+      expect(existsSync(generated)).toBe(false);
+    });
+
     test('fresh normal marks select only saved output paths without another output discovery', async () => {
       const root = register(repo('fresh-mark'));
       idleFor(3, root);

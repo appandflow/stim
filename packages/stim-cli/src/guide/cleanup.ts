@@ -62,8 +62,8 @@ Normal volumes run high cleanup toward disk.minFreeGb plus
 5-minute fill rate × (first measured reclaim time + next tick). Status prints rates; doctor flags an uncleared target after an hour. Trash estimates never
 train it; pressure/refusals stay unchanged.
 Size, idle, worktree and sweep checks wait while the one-minute load is above 4
-per core and every volume's disk level is normal; at high or critical load defers
-none of them. Measured directories are workspace build outputs and Stim's
+per core and every volume's disk level is normal, for 3 hours at most; at high or
+critical load defers none of them. Measured directories are workspace build outputs and Stim's
 shared native, Metro, ccache, Swift compilation and registered caches. The size
 check also records the disk of each owned and parked simulator and emulator
 (category owned-devices); status prints the total as "owned devices".
