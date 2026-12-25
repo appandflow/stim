@@ -570,6 +570,28 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(Buffer.byteLength(recorded[0]?.errorTail ?? '', 'utf8')).toBeLessThanOrEqual(2048);
   }, 180_000);
 
+  test('stim build --remote runs under a build slot there, with its job count and no test run record', async () => {
+    const { machine } = await testWorker();
+    const app = checkout();
+    const script = `const slots = require('node:fs').readdirSync(${JSON.stringify(join(home, 'build-slots'))}, { recursive: true });
+console.log(JSON.stringify({ jobs: process.env.CARGO_BUILD_JOBS, dir: require('node:path').basename(process.cwd()), held: slots.length > 0 }));
+process.exitCode = 3;`;
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env.CARGO_BUILD_JOBS;
+    const child = spawn(process.execPath, [stimCli, 'build', '--remote', machine, '--', 'node', '-e', script], {
+      cwd: app,
+      env,
+    });
+    let stdout = '';
+    child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    expect({ code, ran: JSON.parse(stdout) }).toEqual({
+      code: 3,
+      ran: { jobs: expect.stringMatching(/^[1-9]\d*$/), dir: 'src', held: true },
+    });
+    expect(readWorkspaceTests(readWorkspaceState(realpathSync(app)))).toEqual([]);
+  }, 180_000);
+
   test('a local network worker that approved only test runs gets its key pinned once confirmed, and takes the run test.remote sends', async () => {
     const endpoint = await startWorker();
     const machine = `local:127.0.0.1:${port}`;

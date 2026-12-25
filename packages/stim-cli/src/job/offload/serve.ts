@@ -4,7 +4,8 @@ import { OFFLOAD_JOB_METHODS, type OffloadJobKind, type ProtocolError } from '@s
 import { checkStorage, isJsonObject, StorageUnavailableError } from '@stim-cli/core/state';
 import { appendAudit, type BuildLimits } from '@stim-cli/server/build';
 import { buildSlotPlace } from '../../engine/build-slots.ts';
-import { testSaturation, testSlotPlace } from '../../engine/test-slots.ts';
+import type { SlotPlace } from '../../engine/slot-queue.ts';
+import { testSlotPlace } from '../../engine/test-slots.ts';
 import { areaQueue } from './area-queue.ts';
 import { BuildHost, validRepo } from './host.ts';
 import type { CancelReason } from './job-record.ts';
@@ -95,9 +96,10 @@ export async function serveOffloadJob(
         })
       : null;
   let admission: ReturnType<typeof areaQueue> | undefined;
-  const place = (tests ? testSlotPlace : buildSlotPlace)(spec.clientName);
+  let building = !tests;
+  let place: SlotPlace | undefined;
   const leaveQueues = () => {
-    place.close();
+    place?.close();
     admission?.close();
   };
   const answer = async (method: string, params: unknown): Promise<Answer> => {
@@ -115,12 +117,14 @@ export async function serveOffloadJob(
         if (!admission) {
           const storage = await checkStorage();
           if (storage) throw new StorageUnavailableError(storage);
-          admission = areaQueue(host.clientDir(spec.client), spec.repo, tests ? 'test' : 'build');
+          building = !tests || params.slot === 'build';
+          admission = areaQueue(host.clientDir(spec.client), spec.repo, building ? 'build' : 'test');
+          place = (building ? buildSlotPlace : testSlotPlace)(spec.clientName);
         }
         if (method === 'area.wait') {
           const turn = admission.poll(
             params.slot === true,
-            () => place.poll() ?? (tests ? testSaturation() : host.busy()),
+            () => place?.poll() ?? (tests ? tests.room(building).busy : host.busy()),
           );
           if ('waiting' in turn) return { result: turn };
           leaveQueues();

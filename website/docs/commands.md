@@ -677,6 +677,7 @@ model.
 stim build rust -- --release
 stim build -- ./scripts/build-framework.sh
 stim build --no-wait -- swift build
+stim build --remote mini rust
 ```
 
 Runs a build that launches no app under a machine-wide build slot, so parallel
@@ -690,6 +691,13 @@ as `--wait <seconds>` says; `--no-wait` refuses at once. Stim sets
 `CARGO_BUILD_JOBS` to a share of the cores and uses `sccache` when neither is
 already set. The output and the exit status are the command's own, and Ctrl-C
 stops every process it started.
+
+`--remote <machine>` runs the build on a [paired machine](./remote-machines.md)
+that approved test runs, under one of its build slots. `remote-only` picks a
+machine from `remote.machines`, and `remote` also runs the build here when none
+takes it. The repository is synced there without gitignored files, and what the
+build writes stays there: use it to check that something compiles, not to get the
+product.
 
 ### `test`
 

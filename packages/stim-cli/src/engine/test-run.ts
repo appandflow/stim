@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { builtinModules } from 'node:module';
+import { availableParallelism, loadavg } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { gitQuiet } from '../workspace/git.ts';
 import { cargoConfigs } from './cargo-config.ts';
@@ -326,7 +327,7 @@ function cargoManifestDir(options: readonly string[], cwd: string | undefined): 
 }
 
 /** Whether a Cargo config read from `cwd` sets, or may set through an include, build jobs or one of `variables`. */
-export function cargoConfigSetsJobs(
+function cargoConfigSetsJobs(
   cwd: string,
   env: NodeJS.ProcessEnv,
   variables: readonly string[] = ['CARGO_BUILD_JOBS', 'RUST_TEST_THREADS', 'NEXTEST_TEST_THREADS'],
@@ -338,6 +339,22 @@ export function cargoConfigSetsJobs(
     if (isTomlTable(set) && variables.some((name) => set[name] !== undefined)) return true;
   }
   return false;
+}
+
+/**
+ * `CARGO_BUILD_JOBS` for a build in `dir` under one of `slots` build slots, and what it is based on, or null when the
+ * environment or a Cargo config sets it.
+ */
+export function cargoBuildJobs(
+  env: NodeJS.ProcessEnv,
+  dir: string,
+  slots: number,
+): { jobs: number; basis: string } | null {
+  if (env.CARGO_BUILD_JOBS !== undefined || cargoConfigSetsJobs(dir, env, ['CARGO_BUILD_JOBS'])) return null;
+  const cores = availableParallelism();
+  const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
+  const jobs = testWorkerCount({ cores, slots, load1 });
+  return { jobs, basis: `${cores} cores, ${slots} build slot${slots === 1 ? '' : 's'}, load ${load1}` };
 }
 
 function workspaceExcludeMatches(entry: string, path: string): boolean {

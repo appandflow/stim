@@ -258,6 +258,9 @@ says; `--no-wait` refuses at once. Output and exit status come back as if the
 command ran here. Run a suite that reads build output or other ignored files with
 `--remote local`.
 
+[`stim build --remote`](./commands.md#build) uses the same approval and sync, and
+takes one of the worker's build slots.
+
 ### Settings approval
 
 `stim settings set --remote <worker> <key> <value>` and

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { PEER } from '@stim-cli/core/protocol';
 import { buildMachinesFile, type MachineCredential } from '@stim-cli/core/state';
+import { releaseBuildSlot, tryAcquireBuildSlot } from '../engine/build-slots.ts';
 import { releaseTestSlot, testSlotPlace, tryAcquireTestSlot, type TestSlotHandle } from '../engine/test-slots.ts';
 import { serveOffloadJob } from '../job/offload/serve.ts';
 import { runRemoteTest } from '../offload/test-client.ts';
@@ -32,15 +33,15 @@ const jobs: Promise<number>[] = [];
 
 /**
  * A worker that serves real `offload-test` jobs from this process's Stim home. `offer` replaces its test offers and
- * `area` answers each `area.wait` itself; `minFreeBytes` is the free disk its jobs need.
+ * `area` answers each `area.wait` itself; `minFreeBytes` is the free disk its jobs need; `run` is what its runs do.
  */
 async function worker(
   machine: string,
   offer?: object,
-  { area, minFreeBytes = 0 }: { area?: () => Promise<object>; minFreeBytes?: number } = {},
+  { area, minFreeBytes = 0, run = '' }: { area?: () => Promise<object>; minFreeBytes?: number; run?: string } = {},
 ): Promise<void> {
   const script = join(scratch, 'worker.mjs');
-  writeFileSync(script, `console.log(JSON.stringify({ type: 'result', ok: true, code: 0 }));`);
+  writeFileSync(script, `${run}\nconsole.log(JSON.stringify({ type: 'result', ok: true, code: 0 }));`);
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await new Promise((resolve) => server.once('listening', resolve));
   servers.push(server);
@@ -67,7 +68,7 @@ async function worker(
         approval: 'laptop-tests',
         repo: params.repo,
         clientName: 'Laptop',
-        limits: { minFreeBytes },
+        limits: { minFreeBytes, killGraceMs: 60_000 },
       };
       jobs.push(serveOffloadJob('offload-test', spec, input, output, new AbortController().signal, [script]));
       reply({ job: 'job-1' });
@@ -83,7 +84,7 @@ beforeEach(() => {
   writeFileSync(
     join(home, 'config.json'),
     JSON.stringify({
-      concurrency: { maxTests: 1 },
+      concurrency: { maxBuilds: 1, maxTests: 1 },
       server: { maxLoadPerCore: 1000, workerRoot: join(scratch, 'areas') },
       remote: { machines: ['full', 'mini'] },
     }),
@@ -109,13 +110,18 @@ afterEach(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-function remoteTest(name: string, selected: string, waits: { slot: boolean; ceilingMs?: number }) {
+function remoteTest(
+  name: string,
+  selected: string,
+  waits: { slot: boolean; ceilingMs?: number },
+  build: { slot?: 'build' } = {},
+) {
   const dir = join(scratch, name);
   mkdirSync(dir);
   execFileSync('git', ['init', '-q', dir]);
   writeFileSync(join(dir, 'package.json'), '{}');
   const notes: string[] = [];
-  const run = { argv: ['jest'], dir, script: null, manager: 'npm' as const, extra: [] };
+  const run = { argv: ['jest'], dir, script: null, manager: 'npm' as const, extra: [], ...build };
   const outcome = runRemoteTest(
     testContext(),
     selected,
@@ -228,3 +234,45 @@ test('remote-only takes a machine with a free slot before it waits for a busy on
 
   expect(await remoteTest('app', 'remote-only', { slot: true }).outcome).toMatchObject({ exit: 0, machine: 'mini' });
 });
+
+test('a build waits for a build slot there, not for a test slot', async () => {
+  await worker('mini');
+  held = tryAcquireTestSlot({ max: 1 });
+  const slot = tryAcquireBuildSlot({ max: 1 });
+  const build = remoteTest('app', 'mini', { slot: true }, { slot: 'build' });
+  await vi.waitUntil(() => build.notes.some((note) => note.includes('a build slot, queue position 1 of 1')), 20_000);
+
+  releaseBuildSlot(slot);
+
+  expect(await build.outcome).toMatchObject({ exit: 0, machine: 'mini' });
+}, 60_000);
+
+test('a worker that knows only test slots is refused for a build', async () => {
+  await worker('mini', { area: 'cold', waits: true, declined: 'all 1 test slots busy' });
+
+  expect(await remoteTest('app', 'mini', { slot: true }, { slot: 'build' }).outcome).toEqual({
+    failure: 'mini: its Stim cannot take a stim build; update Stim there',
+  });
+});
+
+test('a build whose connection dropped keeps its slot until its process exits', async () => {
+  const file = (name: string) => join(scratch, name);
+  await worker('mini', undefined, {
+    run: `import { existsSync, writeFileSync } from 'node:fs';
+process.on('SIGTERM', () => writeFileSync(${JSON.stringify(file('stopping'))}, ''));
+writeFileSync(${JSON.stringify(file('started'))}, '');
+while (!existsSync(${JSON.stringify(file('go'))})) await new Promise((resolve) => setTimeout(resolve, 20));`,
+  });
+  const next = (name: string) => remoteTest(name, 'mini', { slot: true, ceilingMs: 0 }, { slot: 'build' }).outcome;
+  const dropped = next('first');
+  await vi.waitUntil(() => existsSync(file('started')), 20_000);
+
+  for (const server of servers) for (const client of server.clients) client.terminate();
+  expect(await dropped).toMatchObject({ exit: 1 });
+  await vi.waitUntil(() => existsSync(file('stopping')), 20_000);
+
+  expect(await next('second')).toMatchObject({ failure: expect.stringContaining('1 build slot'), busy: true });
+  writeFileSync(file('go'), '');
+  await Promise.all(jobs);
+  expect(await next('third')).toMatchObject({ exit: 0 });
+}, 60_000);

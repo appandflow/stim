@@ -3,7 +3,13 @@ import { sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { StimContext } from '@stim-cli/core';
 import type { TestStartParams } from '@stim-cli/core/protocol';
-import { isJsonObject, placementWord, readBuildMachines, type MachineCredential } from '@stim-cli/core/state';
+import {
+  isJsonObject,
+  parseMachine,
+  placementWord,
+  readBuildMachines,
+  type MachineCredential,
+} from '@stim-cli/core/state';
 import { configuredMachines } from '../device-host/machines.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { ABSOLUTE_WAIT_CEILING_MS } from '../engine/wait-queue.ts';
@@ -20,6 +26,14 @@ import {
   syncSource,
   type RepoIdentity,
 } from './client.ts';
+
+/** The placement word or machine name `value` gives a command run, or null for a backend that runs only app builds. */
+export function commandPlacement(value: string): string | null {
+  const trimmed = value.trim();
+  return !trimmed || !parseMachine(trimmed) || ['eas', 'proxy', 'devicerouter'].includes(trimmed.toLowerCase())
+    ? null
+    : (placementWord(trimmed) ?? trimmed);
+}
 
 /**
  * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested`, `services`
@@ -99,6 +113,7 @@ async function openTestJob(
   identity: RepoIdentity,
   kind: string | undefined,
   runner: 'cargo' | 'nextest' | undefined,
+  slotKind: 'build' | undefined,
   { slot, ceilingMs }: TestWait,
   signal: AbortSignal | undefined,
 ): Promise<Opened> {
@@ -117,7 +132,12 @@ async function openTestJob(
       ? null
       : await connection.request(
           'test.offer',
-          { repo: identity.repo, ...(kind ? { kind } : {}), ...(runner ? { runner } : {}) },
+          {
+            repo: identity.repo,
+            ...(kind ? { kind } : {}),
+            ...(runner ? { runner } : {}),
+            ...(slotKind ? { slot: slotKind } : {}),
+          },
           OFFER_TIMEOUT_MS,
         );
     const result = offer && 'result' in offer && isJsonObject(offer.result) ? offer.result : {};
@@ -126,11 +146,13 @@ async function openTestJob(
       ? started.failure
       : offer && 'error' in offer
         ? `${offer.error.code}: ${offer.error.message}`
-        : typeof result.declined === 'string'
-          ? result.declined
-          : null;
+        : result.slot !== slotKind
+          ? 'its Stim cannot take a stim build; update Stim there'
+          : typeof result.declined === 'string'
+            ? result.declined
+            : null;
     const busy =
-      result.waits === true
+      result.waits === true && result.slot === slotKind
         ? declined
         : area === 'busy' && !declined
           ? 'another run of this checkout is running'
@@ -146,7 +168,7 @@ async function openTestJob(
   }
 }
 
-/** The run `stim test` resolved, with `dir` the directory on this machine it runs in. */
+/** The run `stim test` or `stim build` resolved, with `dir` the directory on this machine it runs in. */
 export type RemoteTestRun = Omit<TestStartParams, 'repo'>;
 
 type RemoteOutcome =
@@ -199,7 +221,7 @@ export async function runRemoteTest(
       queued?.connection.close();
       return { failure: 'cancelled' };
     }
-    const attempt = await openTestJob(credential, identity, run.kind, runner, waits, signal).catch(
+    const attempt = await openTestJob(credential, identity, run.kind, runner, run.slot, waits, signal).catch(
       (error: unknown) => ({
         failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
       }),
@@ -252,7 +274,9 @@ async function runOn(
   if (lead) note(lead);
   note(`running on ${machine}`);
   note(
-    'gitignored files, such as build output and .env, stay on this machine; run with --remote local when the tests need them',
+    run.slot
+      ? `gitignored files, such as .env, stay on this machine, and what the build writes stays on ${machine}`
+      : 'gitignored files, such as build output and .env, stay on this machine; run with --remote local when the tests need them',
   );
   const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
   const outputTail = createTestOutputTail();
@@ -325,6 +349,7 @@ async function runOn(
     manager: run.manager,
     extra: run.extra,
     ...(run.kind ? { kind: run.kind } : {}),
+    ...(run.slot ? { slot: run.slot } : {}),
   };
   const state = operationState(context);
   let job: unknown;
