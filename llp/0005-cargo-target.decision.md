@@ -37,8 +37,8 @@ Ladder rung 1, for a checkout with nothing running, leaves a `target/` to the
 trim of rung 3, except in a registered Stim workspace, where it deletes a
 recognised one whole through the Cargo delete, and in an idle linked worktree
 under disk pressure, where rung 1 takes a marked root target of any of the three
-kinds after 2 hours at high or 2 minutes at critical through that same remover
-(#7335, #7508, LLP 0001).
+kinds through that same remover. At measured pressure both wait 2 idle hours
+at high or 2 minutes at critical (#7335, #7508, #7653, LLP 0001).
 
 Maintainer decision: "Yes leys have same rules for cargo as exact", 2026-11-19
 (#5958). Reason for the third kind: a Cargo `target/` can lack the root tag.

@@ -278,7 +278,7 @@ Earlier history:
   reduced to its minimal size.
 - high: the pressure ladder, rungs 0 to 6, 9 and 10 (with pressure-scaled staleness ages); every
   Cargo `target/` on the volume loses its stale profiles and `incremental/` data (LLP 0005), idle
-  linked worktree build outputs go after 2 hours, unused toolchains and external caches/system
+  registered workspace and linked worktree build outputs go after 2 hours, unused toolchains and external caches/system
   images run in rung 9 while short, and large stale dependency trees go in rung 10.
 - critical: shorter staleness ages, device recordings and archives (rung 8), and full rung 9/10
   reclamation.
@@ -375,9 +375,11 @@ volume again and skips the target once its volume is no longer short, since a
 larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
-At high and critical, rung 1 takes a linked worktree's marked root Cargo target
-and Swift package builds under `apps/*/.build` using the pressure-scaled build
-output staleness age: 2 hours at high, 2 minutes at critical (#7335, #7508). The
+At measured disk pressure, rung 1 uses the same idle age for stopped registered
+workspaces and linked worktrees, 2 hours at high and 2 minutes at critical
+(#7653). Explicit `--pressure high` keeps the 2-minute age except for a linked
+worktree's marked root Cargo target and Swift package builds under
+`apps/*/.build`, which keep the 2-hour age (#7335, #7508). The
 sweep takes the workspace locks and checks activity and pins across the checkout,
 including registered nested apps. The grace period still gates removal of the
 worktree itself. A registered workspace whose only output is its `target/` stays
@@ -996,7 +998,7 @@ sizes from the disk-usage cache; the mark starts no size walk. It skips rung
 a Cargo `target/` another process uses and a Metro store a running dev server
 shares stay candidates, and a sweep reads them fresh before it deletes. It
 also holds the newest activity the walk read, and the walk reads at
-`idle.dormantDays`, not at rung 1's 2-minute threshold:
+`idle.dormantDays`, independently of rung 1's pressure level:
 
 - A checkout with something running records that as the keep reason on each
   candidate.
@@ -1305,7 +1307,7 @@ outputs of the workspaces it stops that lie on a volume under
 takes those of workspaces already stopped, a registered workspace's
 recognised Exact or tagged Cargo `target/` included, whole through the Cargo
 delete (LLP 0005). A discovered checkout's `target/` stays with rung 3's
-trims unless its linked worktree still faces critical pressure after them.
+trims unless its linked worktree still faces high or critical pressure after them.
 Predictive sweeps only trim. When memory and disk are both above normal, the idle stage gets both:
 the 2-minute threshold and the short-volume delete. A locked worktree keeps
 its outputs, as in every other step. The dormant step leaves the Metro store,

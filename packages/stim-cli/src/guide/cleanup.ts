@@ -692,7 +692,9 @@ After updating Stim Host, unregister and register the helper again.`,
     rung 3 after the caches, largest target first by its last recorded size,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers (idle 2 minutes) and outputs on a short volume
-    idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
+    memory pressure stops idle servers. On a short volume, rung 1 clears
+    stopped workspace outputs after 2 idle hours at H or 2 minutes at C.
+    Explicit --pressure high keeps the 2-minute wait for ordinary outputs.
     A linked worktree can lose its marked root target/ and apps/*/.build beside
     Package.swift after 2 idle hours at H or 2 idle minutes at C, even during
     worktree grace, while held unpushed or while its device is hosted on another
@@ -1886,7 +1888,7 @@ THE ONE CASE GC WILL NOT REAP
       body: () => `DISK
   Logs, state, pidfiles and Xcode DerivedData are under the global workspace
   directory, and \`worktree remove\` reclaims them. \`gc\` clears
-  the build outputs of workspaces idle 2 minutes or more at high or critical,
+  stopped workspace outputs after 2 idle hours at high or 2 minutes at critical,
   and, at every level, those of every
   workspace over its cap or past the age sweep that is not building and did
   not run a native command in the
@@ -1973,7 +1975,7 @@ WORKSPACE BUILD OUTPUTS
   for a workspace idle for idle.dormantDays (1) at every level (the
   stim-daemon too, hourly), and through the
   pressure ladder at high or critical: for a workspace with
-  nothing running idle 2 minutes or more, and, for the outputs on a volume
+  nothing running idle 2 hours at high or 2 minutes at critical, and, on a volume
   short of disk, in the idle stage of a running one. The idle stage at
   idle.minutes (at most 15 at critical disk), or 2 minutes under memory
   pressure, deletes none otherwise.

@@ -276,7 +276,7 @@ describe('the idle stage under pressure (rung 1)', () => {
   test.each(['disk pressure on their volume', 'idle.dormantDays'])(
     'a workspace stopped at idle.minutes keeps its build outputs until %s takes them',
     async (reason) => {
-      const { root, udid, outputs } = withOutputs('break', 70 * MINUTE_MS);
+      const { root, udid, outputs } = withOutputs('break', 120 * MINUTE_MS);
       tick('none');
 
       expect((await runHomePasses({ act: true, log })).workspaces).toEqual([
@@ -1809,32 +1809,49 @@ describe('the pressure ladder', () => {
     },
   );
 
-  test('at high disk pressure rung 1 deletes the outputs of a stopped workspace idle 2 minutes, not of one used since', async () => {
-    const outputs = (name: string, usedAgoMs: number) => {
-      const { root } = workspace(name, usedAgoMs, 'Shutdown');
-      const dir = join(workspaceDir(root), 'derived-data');
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, 'Build.o'), 'x'.repeat(4096));
-      return dir;
-    };
-    const idle = outputs('idle-five', 5 * MINUTE_MS);
-    const recent = outputs('recent', MINUTE_MS);
-    const { actions } = await runLadder(
-      input(true, async () => pressure('high')),
-      pressure('high'),
-    );
-    expect(existsSync(idle)).toBe(false);
-    expect(existsSync(recent)).toBe(true);
-    expect(actions).toContainEqual(
-      expect.objectContaining({ rung: 1, kind: 'delete-build-outputs', outcome: 'done', bytes: expect.any(Number) }),
-    );
-    expect(deleted).toEqual([]);
-  });
+  test.each([
+    { level: 'high', age: 120, recentAge: 10 },
+    { level: 'critical', age: 2, recentAge: 1 },
+  ] as const)(
+    'at $level rung 1 takes stopped workspace outputs after $age minutes',
+    async ({ level, age, recentAge }) => {
+      const outputs = async (name: string, usedAgoMs: number) => {
+        const { root } = workspace(name, usedAgoMs, 'Shutdown');
+        const dir = join(workspaceDir(root), 'derived-data');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'Build.o'), 'x'.repeat(4096));
+        await marks.markWriter(input().config)({
+          path: root,
+          at: Date.now(),
+          lastActivityAt: Date.now() - usedAgoMs,
+          kept: null,
+        });
+        return { root, dir };
+      };
+      const idle = await outputs('idle', age * MINUTE_MS);
+      const recent = await outputs('recent', recentAge * MINUTE_MS);
+      const preview = await runLadder(
+        { ...input(false), fromRung: 1, lastRung: 1, force: { level, measured: true, why: 'measured pressure' } },
+        pressure(level),
+      );
+      expect(preview.actions.filter((row) => row.outcome === 'would').map((row) => row.workspace)).toEqual([idle.root]);
+      const { actions } = await runLadder(
+        { ...input(true, async () => pressure(level)), fromRung: 1, lastRung: 1 },
+        pressure(level),
+      );
+      expect(existsSync(idle.dir)).toBe(false);
+      expect(existsSync(recent.dir)).toBe(true);
+      expect(actions).toContainEqual(
+        expect.objectContaining({ rung: 1, kind: 'delete-build-outputs', outcome: 'done', bytes: expect.any(Number) }),
+      );
+      expect(deleted).toEqual([]);
+    },
+  );
 
   test.each(process.platform === 'win32' ? [] : ['new activity', 'pressure cleared', 'abort'])(
     'a stopped-output boundary releases claims before critical work and rechecks %s on resume',
     async (change) => {
-      const root = workspace('one-checkout', 5 * MINUTE_MS, 'Shutdown').root;
+      const root = workspace('one-checkout', 120 * MINUTE_MS, 'Shutdown').root;
       const paths = ['derived-data', 'gradle-build'].map((name) => join(workspaceDir(root), name));
       for (const path of paths) mkdirSync(path, { recursive: true });
       await marks.markWriter(input().config)({
@@ -1931,7 +1948,7 @@ describe('the pressure ladder', () => {
   test.each(['same unit increase', 'later owner increase', 'predictive target met'] as const)(
     'first-free evidence uses the completed output unit before yielding: %s',
     async (change) => {
-      const root = workspace('first-free', 5 * MINUTE_MS, 'Shutdown').root;
+      const root = workspace('first-free', 120 * MINUTE_MS, 'Shutdown').root;
       const paths = ['derived-data', 'gradle-build'].map((name) => join(workspaceDir(root), name));
       for (const path of paths) mkdirSync(path, { recursive: true });
       await marks.markWriter(input().config)({
@@ -2418,7 +2435,7 @@ describe('the pressure ladder', () => {
   );
 
   test('high output sweep stops after known marks clear pressure, before refreshing unmarked roots', async () => {
-    const { root } = workspace('known', 5 * MINUTE_MS, 'Shutdown');
+    const { root } = workspace('known', 120 * MINUTE_MS, 'Shutdown');
     const output = join(workspaceDir(root), 'derived-data');
     mkdirSync(output, { recursive: true });
     workspace('missing', 5 * MINUTE_MS, 'Shutdown');
@@ -2466,7 +2483,7 @@ describe('the pressure ladder', () => {
   );
 
   test('rung 1 deletes the other outputs of a stopped workspace and reports why it keeps a Cargo target/ git cannot vouch for', async () => {
-    const { root } = workspace('mixed', 5 * MINUTE_MS, 'Shutdown');
+    const { root } = workspace('mixed', 120 * MINUTE_MS, 'Shutdown');
     mkdirSync(join(root, 'target'));
     writeFileSync(join(root, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
     writeFileSync(join(root, 'target', '.rustc_info.json'), '{}');
@@ -5411,7 +5428,7 @@ describe('rung timing records', () => {
   test.each([false, true])('rung 1 records queue and refresh time, including a rejected yield: %s', async (reject) => {
     let clock = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
-    const { root } = workspace('timed-output', 5 * MINUTE_MS, 'Shutdown');
+    const { root } = workspace('timed-output', 120 * MINUTE_MS, 'Shutdown');
     const output = join(workspaceDir(root), 'derived-data');
     mkdirSync(output, { recursive: true });
     const config = loadConfig();
