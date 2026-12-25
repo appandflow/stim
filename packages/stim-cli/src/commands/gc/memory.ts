@@ -1299,5 +1299,6 @@ export async function inspectWatchmanMemory(
   operation?: StimContext,
 ): Promise<Finding | null> {
   if (process.platform === 'win32' || memorySweepIsScoped(env)) return null;
-  return watchmanFinding(await collectMemoryReport({ watchman: true, gradle: false }, false, operation));
+  const scope = { watchman: true, gradle: false, watchmanMinBytes: WATCHMAN_RESTART_BYTES };
+  return watchmanFinding(await collectMemoryReport(scope, false, operation));
 }
