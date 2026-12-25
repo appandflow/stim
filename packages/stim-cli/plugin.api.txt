@@ -214,6 +214,7 @@
 [project] export type ProjectPluginIosLaunch
 [project] export type ProjectPluginIosOffload
 [project] export type ProjectPluginIosTarget
+[project] export type ProjectPluginLinkedOutputs
 [project] export type ProjectPluginMacosTarget
 [project] export type ProjectPluginManifest
 [project] export type ProjectPluginModule
@@ -399,6 +400,7 @@
 [project] interface ProjectPluginTargets { @@1 cleanOutput?(dir: string, options: {
 [project] interface ProjectPluginTargets { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
 [project] interface ProjectPluginTargets { @@1 ios?: ProjectPluginIos;
+[project] interface ProjectPluginTargets { @@1 linkedOutputs?(): Awaitable<ProjectPluginLinkedOutputs>;
 [project] interface ProjectPluginTargets { @@1 outputUse?(dir: string): Awaitable<ProjectPluginOutputUse>;
 [project] interface ProjectPluginTargets { @@1p }): Awaitable<ProjectPluginOutputClean>;
 [project] interface ProjectPluginTargets { @@2p dryRun: boolean;
@@ -414,6 +416,11 @@
 [project] type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
 [project] type ProjectPluginIosTarget = Record<string, never> | {
 [project] type ProjectPluginIosTarget = Record<string, never> | { @@1 launch?: ProjectPluginIosLaunch;
+[project] type ProjectPluginLinkedOutputs = {
+[project] type ProjectPluginLinkedOutputs = { @@1 checkout: string;
+[project] type ProjectPluginLinkedOutputs = { @@1 dirs: string[];
+[project] type ProjectPluginLinkedOutputs = { @branch1 @@0 } | {
+[project] type ProjectPluginLinkedOutputs = { @branch1 @@1 unknown: string;
 [project] type ProjectPluginOutputClean = {
 [project] type ProjectPluginOutputClean = { @@1 error?: string;
 [project] type ProjectPluginOutputClean = { @@1 held: string[];

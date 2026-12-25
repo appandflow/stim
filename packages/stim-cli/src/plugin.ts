@@ -72,6 +72,7 @@ export {
   type ProjectPluginMacosTarget,
   type ProjectPluginManifest,
   type ProjectPluginModule,
+  type ProjectPluginLinkedOutputs,
   type ProjectPluginOutput,
   type ProjectPluginOutputClean,
   type ProjectPluginOutputUse,

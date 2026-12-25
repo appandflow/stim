@@ -233,6 +233,85 @@ describe.skipIf(process.platform === 'win32')(
   },
 );
 
+describe.skipIf(process.platform === 'win32')('the checkout apps link to (skipped on win32)', () => {
+  const outputs = ['web/dist', 'apple/.build'];
+  let fork: string;
+
+  beforeEach(() => {
+    saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
+    plugin.write(`import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+export const createProjectPlugin = ({ root }) => ({
+  linkedOutputs: () =>
+    existsSync(join(root, 'link'))
+      ? { checkout: readFileSync(join(root, 'link'), 'utf8'), dirs: ['web/dist', 'apple/.build', 'target', 'src', 'gone'] }
+      : { unknown: 'it names no checkout' },
+});\n`);
+    fork = join(base, 'fork');
+    const clone = join(fork, 'apple', '.build', 'checkouts', 'dep');
+    for (const dir of ['src', 'web/dist', 'target/debug']) mkdirSync(join(fork, dir), { recursive: true });
+    mkdirSync(clone, { recursive: true });
+    writeFileSync(join(clone, 'dep.swift'), '');
+    git(clone, 'init', '-q', '-b', 'main');
+    git(clone, 'add', '-A');
+    git(clone, 'commit', '-q', '-m', 'dep');
+    git(clone, 'checkout', '-q', '--detach');
+    const revision = execFileSync('git', ['-C', clone, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const state = { name: 'sourceControlCheckout', checkoutState: { revision } };
+    writeFileSync(
+      join(fork, 'apple', '.build', 'workspace-state.json'),
+      JSON.stringify({ object: { dependencies: [{ subpath: 'dep', state }] } }),
+    );
+    writeFileSync(join(fork, 'apple', 'Package.swift'), '');
+    writeFileSync(join(fork, 'web', 'dist', 'app.js'), 'x');
+    writeFileSync(join(fork, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    writeFileSync(join(fork, 'target', 'debug', 'unit'), 'x');
+    writeFileSync(join(fork, 'src', 'main'), 'x');
+    writeFileSync(join(fork, '.gitignore'), 'dist/\n.build/\ntarget/\n');
+    git(fork, 'init', '-q', '-b', 'main');
+    git(fork, 'add', '-A');
+    git(fork, 'commit', '-q', '-m', 'init');
+  });
+
+  function linkedApp(name: string): string {
+    mkdirSync(join(base, name));
+    writeFileSync(join(base, name, 'link'), fork);
+    return idleCheckout(name, true);
+  }
+  const pass = async (act = true) =>
+    (await runDormantReduction({ act, trigger: 'gc', operation: testContext() })).filter(
+      ({ target }) => target === fork,
+    );
+  const left = () => outputs.filter((dir) => existsSync(join(fork, dir)));
+
+  test('loses the output the plugin names once both apps and it are idle, and keeps target/ and tracked files', async () => {
+    linkedApp('one');
+    linkedApp('two');
+    turnOnFixture();
+
+    expect(await pass(false)).toEqual([expect.objectContaining({ outcome: 'would' })]);
+    expect(left()).toEqual(outputs);
+    expect(await pass()).toEqual([expect.objectContaining({ kind: 'delete-build-outputs', outcome: 'done' })]);
+    expect(left()).toEqual([]);
+    expect(existsSync(join(fork, 'target', 'debug', 'unit'))).toBe(true);
+    expect(existsSync(join(fork, 'src', 'main'))).toBe(true);
+  });
+
+  test.each([
+    ['another app that links to it was used', (app: string) => recordWorkspaceUse(app, new Date()), 'links to it'],
+    ['its source was edited', () => writeFileSync(join(fork, 'src', 'main'), 'y'), 'is the checkout'],
+    ["another app's link cannot be read", (app: string) => rmSync(join(app, 'link')), 'it names no checkout'],
+  ])('stays whole while %s', async (_, change, why) => {
+    linkedApp('one');
+    const other = linkedApp('two');
+    change(other);
+    turnOnFixture();
+
+    expect(await pass()).toEqual([expect.objectContaining({ outcome: 'kept', detail: expect.stringContaining(why) })]);
+    expect(left()).toEqual(outputs);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('a report or cancelled pass (skipped on win32)', () => {
   beforeEach(() => saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } }));
 

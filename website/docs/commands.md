@@ -142,7 +142,11 @@ A build machine builds the app once its owner adds the same version there (see
 `stim ios` then runs Exact's own build on the owned simulator and launches the
 app without Metro. Exact builds in the checkout's `target/`
 folder, so Stim keeps no artifact cache for it, and a new worktree's first
-build compiles in full. Cleanup can clear `target/` of an idle workspace. See
+build compiles in full. Cleanup can clear `target/` of an idle workspace. Once
+every Exact app that links to the same Exact checkout, and that checkout, have
+been idle for `idle.dormantDays`, it also deletes the web, Apple and Android
+build output under the checkout's `host/`. The checkout itself, its `target/`
+and its `node_modules` stay. See
 `stim guide lifecycle exact-ios`.
 
 ### `android`

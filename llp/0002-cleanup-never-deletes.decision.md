@@ -130,6 +130,33 @@ deleted" ([#7652](https://github.com/appandflow/stim/issues/7652)). The setting'
 name, reading it from the main checkout and the process and recent-write rules
 were chosen by the pull request for #7652, not the maintainer.
 
+## Build output in a checkout apps link to
+
+An app can build against a source checkout outside its project, as an Exact app
+does against a local Exact checkout, and its builds leave output there. The
+project's plugin names that checkout and the output folders in it
+([LLP 0023](./0023-public-api.decision.md#project-plugin-output-members)). The
+dormant reduction deletes those folders and nothing else there: the checkout,
+its source and its branches stay.
+
+Several apps can link to one checkout. So a folder goes only when every
+registered app that links to the checkout, every registered app inside it and
+the checkout itself have been idle for `idle.dormantDays` by the full evidence,
+and their native-run claims are all held for the delete. An app of that plugin
+whose link cannot be read may use any checkout, so while there is one, nothing
+goes. `stim gc` names it. The checks of a folder a repository declares apply,
+except that a SwiftPM `.build` may hold SwiftPM's own clean clones.
+
+`target/` and `node_modules` in the checkout stay, and so do caches shared by
+all apps, such as `~/.cache/exact`. A `git worktree lock` on the checkout does
+not keep its build output.
+
+Maintainer decision: "Ideally stim exact plugin can handle the fork link and
+clean its build output when apps are idle for a while", 2026-12-25
+([#7660](https://github.com/appandflow/stim/issues/7660)). Which folders go, the
+rule for an unreadable link and leaving out the shared caches were chosen by the
+pull request for #7660, not the maintainer.
+
 ## Rescue copies
 
 Two things in folders cleanup deletes cannot come back by rebuilding or
