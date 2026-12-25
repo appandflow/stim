@@ -419,6 +419,11 @@ jobs:
           pnpm test packages/stim-cli/src/__tests__/test-command.integration.test.ts
           -t 'stim test on Windows'
 
+      - name: Windows test worker
+        run: >-
+          pnpm test packages/server/__tests__/offload-job.integration.test.ts
+          -t 'stim test runs on a Windows worker'
+
       - name: Windows app lifecycle
         run: >-
           pnpm test packages/stim-cli/src/__tests__/windows.integration.test.ts
