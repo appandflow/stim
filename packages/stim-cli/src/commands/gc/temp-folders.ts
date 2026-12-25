@@ -14,6 +14,7 @@ import { removeTemporaryEntryAsync } from '../../temporary.ts';
 import { jestCacheDir } from '../../cache/caches.ts';
 import { loadConfig } from '../../workspace/config.ts';
 import { branchStatusAsync, repositoryHasUnpushedWorkAsync, unpushedCommitsAsync } from '../../workspace/worktree.ts';
+import { answered, READ_TIMEOUT_MS } from '../../workspace/bounded-read.ts';
 import { gitPath } from '../../workspace/git-read.ts';
 import { runOperationFileQuiet } from '../../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
@@ -23,8 +24,11 @@ import { recognizedTempLeftover, temporaryRoot } from './temp-leftovers.ts';
 import { TEMP_LEFTOVERS_TEST_GUARD_ENV } from './temp-leftovers-guard-env.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Entries that live as long as their app or that coordinate processes: macOS's own, and locks and pid files. */
-const KEPT_NAME = /^com\.apple\.|^TemporaryItems$|lock|\.pid$/i;
+/**
+ * Entries that live as long as their app or that coordinate processes: macOS's own, and locks and pid files. macOS
+ * guards what `homed` holds, and a background process that opens it can wait forever.
+ */
+const KEPT_NAME = /^com\.apple\.|^TemporaryItems$|^homed$|lock|\.pid$/i;
 const METRO_FILE_MAP_PREFIX = 'metro-file-map-';
 const SIZE_CHUNK = 500;
 const SIZE_TIMEOUT_MS = 120_000;
@@ -106,8 +110,9 @@ async function walk(
   if (!stat.isDirectory()) return;
   let names: string[];
   try {
-    names = await readdir(path);
+    names = await answered(path, () => readdir(path), READ_TIMEOUT_MS, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     state.kept ??= { at: path, reason: `cannot be listed: ${errorCode(error)}` };
     return;
   }

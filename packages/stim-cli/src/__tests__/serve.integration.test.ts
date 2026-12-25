@@ -21,7 +21,8 @@ import { workspaceStateDir } from '@stim-cli/core';
 import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
 import { DESKTOP_API, PHONE_API } from '@stim-cli/core/protocol';
 import { daemonNdjsonFile, desktopKeyFile, isJsonObject, stimBuildDigest, stimdRecordFile } from '@stim-cli/core/state';
-import { noiseConnect, stimdConnect, terminateClients } from '../../../server/__tests__/noise-client.ts';
+import { saveConfig } from '../workspace/config.ts';
+import { noiseConnect, settledGc, stimdConnect, terminateClients } from '../../../server/__tests__/noise-client.ts';
 
 const execute = promisify(execFile);
 const root = join(import.meta.dirname, '../../../..');
@@ -216,6 +217,102 @@ function desktopEnsure(socket: string, params: Record<string, unknown>): Promise
     client.write(`${JSON.stringify({ kind: 'desktop' })}\n${JSON.stringify({ op: 'net.ensure', params })}\n`);
   });
 }
+
+/**
+ * Makes every open of a folder of `home` that macOS guards never return, as macOS does while nobody answers its privacy
+ * prompt, and notes it in `log` first.
+ */
+const guardedFolders = (home: string, log: string) => `
+const fs = require('node:fs');
+const { join, sep } = require('node:path');
+const guarded = ['Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures'].map((name) => join(${JSON.stringify(home)}, name));
+const holds = (path) => guarded.some((folder) => String(path) === folder || String(path).startsWith(folder + sep));
+const append = fs.appendFileSync;
+const note = (path) => append(${JSON.stringify(log)}, path + '\\n');
+for (const name of ['readdirSync', 'opendirSync', 'openSync', 'readFileSync']) {
+  const open = fs[name];
+  fs[name] = (path, ...rest) => {
+    if (!holds(path)) return open(path, ...rest);
+    note(path);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+  };
+}
+for (const name of ['readdir', 'opendir', 'open', 'readFile']) {
+  const open = fs.promises[name];
+  fs.promises[name] = (path, ...rest) => {
+    if (!holds(path)) return open(path, ...rest);
+    note(path);
+    return new Promise(() => {});
+  };
+}
+require('node:module').syncBuiltinESMExports();
+`;
+
+test('stimd answers and reports without opening a home folder macOS guards', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-guarded-')));
+  const log = join(home, 'opened.txt');
+  const preload = join(home, 'guarded.cjs');
+  writeFileSync(preload, guardedFolders(home, log));
+  for (const name of ['Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures']) mkdirSync(join(home, name));
+  const app = join(home, 'app');
+  mkdirSync(app);
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.88.0' } }));
+  const env = { ...process.env, STIM_HOME: join(home, '.stim'), HOME: home, USERPROFILE: home, PATH: '' };
+  const previousHome = process.env.STIM_HOME;
+  process.env.STIM_HOME = env.STIM_HOME;
+  saveConfig({ version: 2, projects: { [app]: {} }, repos: {} });
+  const stimd = spawn(
+    process.execPath,
+    ['--require', preload, join(root, 'packages/stim-cli/dist/cli.mjs'), '__stimd', '--mode', 'on'],
+    { env, stdio: 'ignore' },
+  );
+  const stimdExited = once(stimd, 'exit');
+  try {
+    await vi.waitFor(() => expect(existsSync(stimdRecordFile())).toBe(true), { timeout: 15_000 });
+    const { socket } = JSON.parse(readFileSync(stimdRecordFile(), 'utf8'));
+    const net = await desktopEnsure(socket, { port: 0, loopbackOnly: true });
+    const healthy = async () => {
+      const answer = await fetch(`http://127.0.0.1:${net.port}/health`, { signal: AbortSignal.timeout(2000) });
+      expect(answer.status).toBe(200);
+    };
+    await vi.waitFor(healthy, { timeout: 15_000 });
+    const desktop = await stimdConnect(socket);
+    const challenged = await desktop.request('hello', {
+      client: { name: 'Stim Desktop', version: '1.0.0', desktopApi: DESKTOP_API },
+      desktopBootstrap: true,
+    });
+    const key = readFileSync(desktopKeyFile(), 'utf8').trim();
+    await desktop.request('desktop.authenticate', { proof: proofFor(key, nonceOf(challenged)) });
+    const answers = Promise.all([
+      desktop.request('workspaces.subscribe').then(() => desktop.next()),
+      desktop.request('stats.get'),
+      settledGc(desktop),
+      execute(process.execPath, [join(root, 'packages/stim-cli/bin/stim.mjs'), 'gc', '--pressure', 'normal'], {
+        env: { ...env, STIM_DAEMON: 'on', CI: undefined },
+        cwd: home,
+      }),
+    ]);
+    const late = new Promise((resolve) => setTimeout(resolve, 20_000, 'no answer'));
+    const answered = await Promise.race([answers, late]);
+    expect(existsSync(log) ? readFileSync(log, 'utf8') : '').toBe('');
+    expect(answered).toMatchObject([
+      { event: 'workspaces', snapshot: { workspaces: [{ path: app }] } },
+      { result: expect.anything() },
+      { result: expect.anything() },
+      { stdout: expect.any(String) },
+    ]);
+    await healthy();
+    desktop.socket.terminate();
+    stimd.kill('SIGTERM');
+    expect(await stimdExited).toEqual([0, null]);
+  } finally {
+    terminateClients();
+    if (stimd.exitCode === null && stimd.signalCode === null) stimd.kill('SIGKILL');
+    if (previousHome === undefined) delete process.env.STIM_HOME;
+    else process.env.STIM_HOME = previousHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 60_000);
 
 test('a Desktop net.ensure with other listener options restarts the net thread with them', async () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-net-restart-'));

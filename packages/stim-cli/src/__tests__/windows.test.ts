@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWindowsRecord, readBuildLedger, type WindowsAppRecord } from '@stim-cli/core/state';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { runWindows } from '../commands/windows.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import { buildLedgerRecord } from '../engine/build-ledger.ts';
@@ -41,6 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -71,6 +72,25 @@ describe('parseWindowsRecord', () => {
       }),
     ).toBeNull();
   });
+});
+
+test('a .NET project one folder down is found in a checkout, also under Documents, but not from the home folder', () => {
+  vi.stubEnv('HOME', dir);
+  vi.stubEnv('USERPROFILE', dir);
+  const documents = join(dir, 'Documents', 'repo');
+  for (const parent of [dir, root, documents]) {
+    mkdirSync(join(parent, 'App'), { recursive: true });
+    writeFileSync(join(parent, 'App', 'App.csproj'), '<OutputType>Exe</OutputType>');
+  }
+  expect([dir, root, documents].map((parent) => detectWindowsProject(parent, {}))).toEqual([false, true, true]);
+});
+
+test.skipIf(process.platform !== 'darwin')('the iCloud Drive folder is not opened from ~/Library', () => {
+  vi.stubEnv('HOME', dir);
+  const library = join(dir, 'Library');
+  mkdirSync(join(library, 'Mobile Documents'), { recursive: true });
+  writeFileSync(join(library, 'Mobile Documents', 'App.csproj'), '<OutputType>Exe</OutputType>');
+  expect(detectWindowsProject(library, {})).toBe(false);
 });
 
 describe('resolveWindowsAppPlan', () => {

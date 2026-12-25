@@ -29,11 +29,11 @@ import {
   discoverCheckouts,
   targetedCheckouts,
   discoveredOutside,
-  isBroadFolder,
   recognition,
   selectDiscovered,
   type DiscoveryChild,
 } from '../workspace/discovery.ts';
+import { isBroadFolder } from '../commands/gc/paths.ts';
 
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
   (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),

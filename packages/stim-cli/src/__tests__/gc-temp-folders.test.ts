@@ -21,15 +21,17 @@ import { executeAction } from '../stimd/passes/act.ts';
 import * as temporary from '../temporary.ts';
 import { planRung6 } from '../stimd/passes/sweep.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
+import { READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { processContext } from '../cli-operation.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const POSIX = process.platform !== 'win32';
 
-const hooks: { lstat: ((path: string) => Promise<Partial<Stats> | void>) | null } = vi.hoisted(() => ({
-  lstat: null,
-}));
+const hooks: {
+  lstat: ((path: string) => Promise<Partial<Stats> | void>) | null;
+  readdir: ((path: string) => Promise<void>) | null;
+} = vi.hoisted(() => ({ lstat: null, readdir: null }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -38,6 +40,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     lstat: async (path: string) => {
       const stats = await actual.lstat(path);
       return Object.assign(stats, (await hooks.lstat?.(path)) ?? {});
+    },
+    readdir: async (path: string, options: object) => {
+      await hooks.readdir?.(path);
+      return actual.readdir(path, options);
     },
   };
 });
@@ -59,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   hooks.lstat = null;
+  hooks.readdir = null;
   child?.kill('SIGKILL');
   child = null;
   vi.restoreAllMocks();
@@ -116,7 +123,7 @@ test.skipIf(!POSIX)('old entries are deleted unless a process, git work or the s
   writeFileSync(join(dirty, 'file.txt'), 'edited');
   const local = checkout('review-local', false);
   const pushed = checkout('review-pushed', true);
-  for (const kept of ['com.apple.helper', 'build.lock', 'stim-host-0a1b2c', 'metro-file-map-x']) entry(kept);
+  for (const kept of ['com.apple.helper', 'homed', 'build.lock', 'stim-host-0a1b2c', 'metro-file-map-x']) entry(kept);
   symlinkSync(old, join(root, 'link-to-old'));
   child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held, stdio: 'ignore' });
   await new Promise((resolve) => child?.once('spawn', resolve));
@@ -172,6 +179,31 @@ test.skipIf(!POSIX)(
 
 test.skipIf(!POSIX)('a test run never sweeps its own TMPDIR or the real /tmp', async () => {
   expect(await collectTempFolders({ olderThanDays: 3, env: process.env })).toBeNull();
+});
+
+test.skipIf(!POSIX)('a folder whose listing never answers is kept and the scan ends', async () => {
+  const silent = join(realpathSync.native(root), 'silent');
+  entry('answers');
+  entry('silent');
+  later(4);
+  let answer = () => {};
+  const pending = new Promise<void>((resolve) => (answer = resolve));
+  let asked = () => {};
+  const listing = new Promise<void>((resolve) => (asked = resolve));
+  hooks.readdir = async (path) => {
+    if (path !== silent) return;
+    asked();
+    await pending;
+  };
+  const scan = collectTempFolders({ olderThanDays: 3, env });
+  await listing;
+  await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+  const report = await scan;
+  answer();
+  expect(report?.entries.map(({ path, willDelete }) => [path, willDelete])).toEqual([
+    [join(realpathSync.native(root), 'answers'), true],
+    [silent, false],
+  ]);
 });
 
 test.skipIf(!POSIX)('rung 6 takes entries idle for one day only at critical', async () => {
