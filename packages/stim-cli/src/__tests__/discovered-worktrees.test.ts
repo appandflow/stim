@@ -190,13 +190,19 @@ describe('a discovered worktree on the removal path', () => {
     const closed = dirty('closed');
     git(closed, 'push', '-q', 'origin', 'closed');
     const fresh = dirty('fresh', { detached: true, commits: 0 });
+    const reopened = dirty('reopened');
     const byCommit = new Map([
       [head(renamed), pull(1, 'MERGED', head(renamed))],
       [head(detached), pull(2, 'MERGED', head(detached))],
       [head(later), pull(3, 'MERGED', git(later, 'rev-parse', 'HEAD~1').trim())],
       [head(fresh), pull(5, 'MERGED', head(fresh))],
+      [head(reopened), pull(6, 'MERGED', head(reopened))],
     ]);
-    const byName = new Map([['closed', pull(4, 'CLOSED', head(closed))]]);
+    const headNotFetched = 'f'.repeat(40);
+    const byName = new Map([
+      ['closed', pull(4, 'CLOSED', head(closed))],
+      ['reopened', pull(7, 'OPEN', headNotFetched)],
+    ]);
 
     let calls = 0;
     const real = getExecutor();
@@ -217,21 +223,20 @@ describe('a discovered worktree on the removal path', () => {
       },
     });
     vi.setSystemTime(Date.now() + 60_000);
+    const plan = () => collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), graceMs: 0 });
     try {
-      const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), graceMs: 0 });
-      expect(await removeWorktrees(planned)).toBe(0);
+      git(main, 'remote', 'set-head', 'origin', '--delete');
+      expect((await plan()).worktrees.filter((entry) => !entry.skipped)).toEqual([]);
+      git(main, 'remote', 'set-head', 'origin', 'main');
+      calls = 0;
+      expect(await removeWorktrees(await plan())).toBe(0);
     } finally {
       setExecutor(real);
     }
 
     expect(calls).toBe(1);
-    expect([renamed, detached, later, closed, fresh].map((path) => existsSync(path))).toEqual([
-      false,
-      false,
-      true,
-      true,
-      true,
-    ]);
+    expect([renamed, detached].filter((path) => existsSync(path))).toEqual([]);
+    expect([later, closed, fresh, reopened].filter((path) => !existsSync(path))).toEqual([]);
     const saved = join(worktreeArchiveRoot(), 'main');
     const archives = readdirSync(saved).filter((name) => !name.endsWith('.claims'));
     expect(archives.map((name) => name.split('-')[0]).toSorted()).toEqual(['detached', 'renamed']);

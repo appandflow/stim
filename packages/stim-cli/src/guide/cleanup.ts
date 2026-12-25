@@ -1240,10 +1240,10 @@ SWEEPING FINISHED WORKTREES
   never makes a worktree finished. When gh is
   not installed, not signed in, rate limited, or fails, the JSON pullRequestUnknown field
   and the report say why, and gc judges from git alone. A detached HEAD, and a
-  branch whose name finds no pull request (a local branch named otherwise), go
-  by the HEAD commit: a merged
+  branch whose name finds none (a local branch named otherwise) or only ended ones
+  unrelated to HEAD, go by the HEAD commit: a merged
   pull request of the repository whose head is or contains HEAD makes it
-  finished; an open or closed one, a HEAD origin/HEAD contains, an unknown
+  finished; an open or closed one, a HEAD that origin/HEAD contains or cannot be compared with, an unknown
   commit or a failed lookup does not. A dry run says "not checked" until an acting pass looked.
   \`stim worktree remove\` makes the same check when local-only commits
   alone would refuse the removal, and accepts a merged pull request whose
@@ -1439,20 +1439,20 @@ CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
 Removing a discovered worktree follows the registered-worktree rules (a clean
 one that is merged, whose pull request ended, or with no commits of its own past
-the grace), and at every pressure
+the grace, and a dirty one whose pull request merged), and at every pressure
 level needs no process running from it and no agent session in it.
 Git-ignored files in a linked worktree are disposable state: they never keep a
 finished worktree and are deleted with it, even a .env or AGENTS.override.md
 the main checkout lacks or holds differently. Keep what matters in the main
 checkout or outside the repository.
 Any change to a tracked file, even Podfile.lock or project.pbxproj, is dirty
-work and keeps it, as does any tracked file marked assume-unchanged or
-skip-worktree, which hides edits from git status. A pnpm patch edit folder
+work. Dirty work, tracked edits included, is archived, then removed with the
+worktree, when its pull request merged (ARCHIVED CHANGES above); otherwise it
+keeps the worktree. A tracked file marked assume-unchanged or
+skip-worktree, which hides edits from git status, always keeps it. A pnpm patch edit folder
 or a Solana keypair is copied to $STIM_HOME/rescued first (kept 30 days,
 listed by gc and doctor). A finished registered worktree follows the
-ignored-file rule too. Dirty work is archived, then removed, only when the
-worktree's pull request merged (ARCHIVED CHANGES above); otherwise it keeps the
-worktree.
+ignored-file rule too.
 stim gc --dry-run lists the discovered checkouts and what each
 would lose, or why it is kept; one whose scan ran out of time is listed under
 Needs a person.

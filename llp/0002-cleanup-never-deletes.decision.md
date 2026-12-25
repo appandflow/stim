@@ -382,9 +382,11 @@ says "not checked" until an acting pass has looked.
 
 A worktree on a branch whose name finds no pull request goes by the same commit
 rule: a review or rebase checkout often names its local branch otherwise
-(#7678). An answer by name, open and closed included, wins over the commit.
+(#7678). Any pull request the name does find wins over the commit: when one is
+open, or git cannot place its head relative to HEAD, the commit is not used.
 
-A HEAD the local `origin/HEAD` contains never counts. After a merge that keeps
+The commit counts only when git says the local `origin/HEAD` does not contain
+HEAD, so a repository without `origin/HEAD` gets no answer by commit. After a merge that keeps
 the commits, new work started from the default branch can have the pull
 request's own head as HEAD.
 

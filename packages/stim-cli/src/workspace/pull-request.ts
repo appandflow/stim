@@ -2,7 +2,7 @@ import type { StimContext } from '@stim-cli/core';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { childEnvironment } from './git-read.ts';
 import { getExecutor, type ExecOptions } from '../exec.ts';
-import { gitQuietAsync } from './git.ts';
+import { gitAsync, gitQuietAsync } from './git.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 
 const GH_TIMEOUT_MS = 20_000;
@@ -235,6 +235,19 @@ function gitExecution(operation?: StimContext): Partial<ExecOptions> {
   };
 }
 
+/** Whether commit `a` is an ancestor of `b`; null when git cannot tell, as when a commit or ref is not in the repository. */
+async function isAncestorAsync(cwd: string, a: string, b: string, operation?: StimContext): Promise<boolean | null> {
+  try {
+    await gitAsync(cwd, ['merge-base', '--is-ancestor', a, b], gitExecution(operation));
+    return true;
+  } catch (error) {
+    if (error instanceof WorkspaceProcessCleanupError || (error instanceof Error && 'reportCleanup' in error))
+      throw error;
+    (operation?.signal ?? getExecutor().reportSignal?.())?.throwIfAborted();
+    return error instanceof Error && 'status' in error && error.status === 1 ? false : null;
+  }
+}
+
 async function selectPullRequestAsync(
   cwd: string,
   pulls: readonly GhPullRequest[],
@@ -242,7 +255,6 @@ async function selectPullRequestAsync(
   ownRepos: ReadonlySet<string>,
   operation?: StimContext,
 ): Promise<PullRequestFact | null> {
-  const options = gitExecution(operation);
   const ancestors = new Map<string, boolean>();
   for (const { pull } of knownPullRequests(pulls, ownRepos)) {
     if (pull.headRefOid === head) continue;
@@ -251,12 +263,26 @@ async function selectPullRequestAsync(
       [pull.headRefOid, head],
     ] as const) {
       const key = `${a}:${b}`;
-      if (!ancestors.has(key))
-        ancestors.set(key, (await gitQuietAsync(cwd, ['merge-base', '--is-ancestor', a, b], options)) !== null);
+      if (!ancestors.has(key)) ancestors.set(key, (await isAncestorAsync(cwd, a, b, operation)) === true);
     }
   }
   operation?.signal.throwIfAborted();
   return selectPullRequest(pulls, head, (a, b) => ancestors.get(`${a}:${b}`) ?? false, ownRepos);
+}
+
+/** Whether every pull request found by branch name ended and is known to be unrelated to `head`. */
+async function allUnrelatedAsync(
+  cwd: string,
+  pulls: readonly GhPullRequest[],
+  head: string,
+  operation?: StimContext,
+): Promise<boolean> {
+  for (const pull of pulls) {
+    if (pull?.state !== 'MERGED' && pull?.state !== 'CLOSED') return false;
+    if ((await isAncestorAsync(cwd, head, pull.headRefOid, operation)) !== false) return false;
+    if ((await isAncestorAsync(cwd, pull.headRefOid, head, operation)) !== false) return false;
+  }
+  return true;
 }
 
 /**
@@ -273,27 +299,29 @@ function branchesQuery(queries: readonly PullRequestQuery[], detail: boolean): s
   const variables = queries
     .map(({ branch }, i) => `, $c${i}: GitObjectID!${branch === null ? '' : `, $b${i}: String!`}`)
     .join('');
-  const nodes =
-    `${GH_SCALAR_FIELDS.replaceAll(',', ' ')} ${GH_GRAPHQL_REPO_SELECTION}` + (detail ? ` ${GH_DETAIL_FIELDS}` : '');
+  const fragment =
+    `fragment P on PullRequest { ${GH_SCALAR_FIELDS.replaceAll(',', ' ')} ${GH_GRAPHQL_REPO_SELECTION}` +
+    ` baseRepository { nameWithOwner }${detail ? ` ${GH_DETAIL_FIELDS}` : ''} }`;
   const fields = queries
     .map(
       ({ branch }, i) =>
         ` c${i}: object(oid: $c${i}) { ... on Commit { associatedPullRequests(first: ${branch === null ? 20 : 5}) {` +
-        ` nodes { ${nodes} baseRepository { nameWithOwner } } } } }` +
+        ` nodes { ...P } } } }` +
         (branch === null
           ? ''
           : ` b${i}: pullRequests(headRefName: $b${i}, states: [OPEN, CLOSED, MERGED], first: 20,` +
-            ` orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ${nodes} } }`),
+            ` orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...P } }`),
     )
     .join('');
-  return `query($owner: String!, $repo: String!${variables}) { repository(owner: $owner, name: $repo) { nameWithOwner${fields} } }`;
+  return `query($owner: String!, $repo: String!${variables}) { repository(owner: $owner, name: $repo) { nameWithOwner${fields} } } ${fragment}`;
 }
 
 /**
  * The merged pull request of this repository whose head is `head` or contains it, among those GitHub associates with
  * the commit `head`. The association also lists pull requests that only include the commit, ones of other
- * repositories in the fork network, and open or closed ones; none of those count. Neither does any when the default
- * branch contains `head`: a merge that keeps the commits leaves new work started from the default branch on one.
+ * repositories in the fork network, and open or closed ones; none of those count. Neither does any unless git says the
+ * default branch does not contain `head`: a merge that keeps the commits leaves new work started from the default
+ * branch on one.
  */
 async function selectCommitPullRequestAsync(
   cwd: string,
@@ -309,8 +337,7 @@ async function selectCommitPullRequestAsync(
       pull?.state === 'MERGED' && pull.baseRepository?.nameWithOwner?.toLowerCase() === repository.toLowerCase(),
   );
   if (!merged.length) return null;
-  const onDefault = ['merge-base', '--is-ancestor', head, 'refs/remotes/origin/HEAD'];
-  if ((await gitQuietAsync(cwd, onDefault, gitExecution(operation))) !== null) return null;
+  if ((await isAncestorAsync(cwd, head, 'refs/remotes/origin/HEAD', operation)) !== false) return null;
   const fact = await selectPullRequestAsync(cwd, merged, head, ownRepos, operation);
   return fact?.containsHead ? fact : null;
 }
@@ -319,7 +346,7 @@ async function selectCommitPullRequestAsync(
  * Looks up the pull requests of every branch of one repository in one fixed `gh api graphql` call run from `repo`,
  * which asks for the same 20 newest pull requests of each head branch that `gh pr list --head` returns, and for the
  * pull requests GitHub associates with each HEAD commit, which answer for a detached HEAD and for a branch whose name
- * finds none. `gh` fills `{owner}` and `{repo}` from the remotes
+ * finds only ended ones unrelated to HEAD, or none. `gh` fills `{owner}` and `{repo}` from the remotes
  * of `repo`; branch names and commits travel as variables. Once `gh` is missing, signed
  * out, rate limited or times out, every later call through the same function answers `unavailable` without running it again.
  * With `detail`, it also asks for each pull request's title, review decision and head commit check counts.
@@ -372,16 +399,18 @@ export function pullRequestLookups({ detail = false, operation }: { detail?: boo
       operation?.signal.throwIfAborted();
       const named = branch === null ? null : alias(`b${i}`)?.nodes;
       const byCommit = alias(`c${i}`)?.associatedPullRequests?.nodes;
-      const pullRequest = Array.isArray(named)
-        ? await selectPullRequestAsync(cwd, named as GhPullRequest[], head, ownRepos, operation)
+      let pullRequest = Array.isArray(named)
+        ? await selectPullRequestAsync(cwd, named, head, ownRepos, operation)
         : null;
-      results.push({
-        pullRequest:
-          pullRequest ??
-          (Array.isArray(byCommit) && repository
-            ? await selectCommitPullRequestAsync(cwd, byCommit, head, repository, ownRepos, operation)
-            : null),
-      });
+      if (
+        !pullRequest &&
+        repository &&
+        Array.isArray(byCommit) &&
+        byCommit.length &&
+        (branch === null || (Array.isArray(named) && (await allUnrelatedAsync(cwd, named, head, operation))))
+      )
+        pullRequest = await selectCommitPullRequestAsync(cwd, byCommit, head, repository, ownRepos, operation);
+      results.push({ pullRequest });
     }
     return results;
   };

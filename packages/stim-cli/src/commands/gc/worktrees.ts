@@ -1113,10 +1113,11 @@ export async function collectWorktreeSweep({
   const pending: PendingMerge[] = [];
   for (const { candidate, facts, repo, branch } of inspected) {
     const verdict = worktreeSkipReason(facts, days, grace, noOwnCommitsIdleMs);
+    const note = verdict?.code === 'dirty' && facts.discovered && facts.archiveDirty && notRefreshedNote(null, facts);
     Object.assign(candidate, {
       pullRequest: facts.pullRequest,
       skipCode: verdict?.code ?? null,
-      skipped: verdict?.text ?? null,
+      skipped: verdict && note ? `${verdict.text}; ${note}` : (verdict?.text ?? null),
       eligibleAt: verdict?.eligibleAt ?? null,
     });
     if (

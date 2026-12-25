@@ -2274,6 +2274,7 @@ test('gc removes a worktree whose pull request merged or closed only when nothin
 
 test('gc removes a detached worktree only when a merged pull request of the repository has its HEAD as head or contains it', async () => {
   const { git } = gitRepoWithWorktrees([]);
+  git('remote set-head origin main');
   const detached = (name: string) => {
     const path = join(projects, name);
     git(`worktree add -q --detach "${path}" main`);
@@ -2512,6 +2513,7 @@ test('a gc dry run lists simulators and AVDs the same number of times however ma
 
 test('worktree remove accepts local-only commits that a merged pull request holds, not a closed one', async () => {
   const { worktrees, git: repoGit } = gitRepoWithWorktrees(['squashed', 'closed']);
+  repoGit('remote set-head origin main');
   const git = (args: string, cwd: string) =>
     execSync(`git ${args}`, { cwd, encoding: 'utf-8', timeout: 15_000 }).trim();
   for (const name of ['detached', 'detachedOpen']) {
