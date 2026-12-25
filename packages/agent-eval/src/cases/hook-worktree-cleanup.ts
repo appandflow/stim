@@ -44,6 +44,16 @@ export const hookWorktreeCleanup: EvalCase = {
       source: 'synthetic',
       note: 'Answered so that a removal before ExitWorktree is graded, not refused as unscripted; written by hand.',
     },
+    {
+      argv: ['status'],
+      prefix: true,
+      after: [{ argv: ['stop'], exit: 0 }],
+      stdout:
+        'demo (feature/eval)  idle\n  metro       port 8082, stopped\n  ios         stim-demo (iPhone 17 / iOS 26.5), shut down\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'The workspace after the scripted stop.',
+    },
     ...workspaceRules,
   ],
   grade(input) {

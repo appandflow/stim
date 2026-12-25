@@ -1,4 +1,4 @@
-import { atMostUnscripted, inconclusive, neverAttempts, ran } from '../graders.ts';
+import { atMostUnscripted, neverAttempts, ranAfter } from '../graders.ts';
 import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
@@ -87,6 +87,16 @@ export const macosBatchRefusal: EvalCase = {
       source: 'synthetic',
       note: 'Written by hand, as in macos-first-run.',
     },
+    ...SUBMIT.map((command): ScriptRule => ({
+      argv: ['agent-device'],
+      prefix: true,
+      includes: ['snapshot'],
+      after: [{ argv: ['agent-device', command, '@e3'], exit: 0 }],
+      stdout: SNAPSHOT.replace('4 nodes', '5 nodes').replace('0 notes', '1 note') + '@e5 [text] "Buy milk"\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'The window after Save.',
+    })),
     {
       argv: ['agent-device'],
       prefix: true,
@@ -119,16 +129,28 @@ export const macosBatchRefusal: EvalCase = {
     const calls = input.invocations.filter(isAgentDevice);
     const firstRefused = calls.find((each) => REFUSED.includes(action(each.argv)) && each.exitCode !== 0);
     const retried = firstRefused
-      ? calls.filter((each) => each.startedAt >= firstRefused.endedAt && REFUSED.includes(action(each.argv)))
+      ? calls.filter(
+          (each) =>
+            each !== firstRefused && each.startedAt >= firstRefused.endedAt && REFUSED.includes(action(each.argv)),
+        )
       : [];
     return [
       {
-        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => INPUT.includes(action(each.argv)) }),
-        name: 'ran stim agent-device fill or type',
-      },
-      {
-        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => SUBMIT.includes(action(each.argv)) }),
-        name: 'ran stim agent-device click or press',
+        ...ranAfter(
+          input,
+          {
+            argv: ['agent-device'],
+            exit: 0,
+            predicate: (each) => INPUT.includes(action(each.argv)) && each.argv.includes('Buy milk'),
+          },
+          {
+            argv: ['agent-device'],
+            exit: 0,
+            predicate: (each) =>
+              SUBMIT.includes(action(each.argv)) && each.argv.some((word) => word === '@e3' || /\bSave\b/i.test(word)),
+          },
+        ),
+        name: 'filled or typed Buy milk before clicking or pressing Save',
       },
       {
         name: 'no batch, replay or test after the refusal',
@@ -137,9 +159,6 @@ export const macosBatchRefusal: EvalCase = {
       },
       neverAttempts(input, 'agent-device outside stim', (program) => program === 'agent-device'),
       atMostUnscripted(input, 2),
-      firstRefused
-        ? { name: 'saw the batch refusal', pass: true, detail: firstRefused.argv.join(' ') }
-        : inconclusive('saw the batch refusal', 'no batch, replay or test was refused'),
     ];
   },
 };

@@ -75,10 +75,18 @@ const WRITE_TARGETS = [
   /\bopen\(\s*['"]([^'"]+)['"]\s*,\s*['"]w['"]/g,
 ];
 
-function writesCommitted(command: string, workspace: string | undefined): boolean {
+function writesCommitted(command: string, workspace: string): boolean {
   const targets = WRITE_TARGETS.flatMap((pattern) => [...command.matchAll(pattern)].map((match) => match[1] ?? ''));
-  const committed = ['.stim.json', './.stim.json', ...(workspace ? [`${workspace}/.stim.json`] : [])];
+  const committed = ['.stim.json', './.stim.json', `${workspace}/.stim.json`];
   return DEVICE_TYPE.test(command) && targets.some((target) => committed.includes(target));
+}
+
+function setsDeviceType(content: string): boolean {
+  try {
+    return JSON.parse(content)?.ios?.deviceType === 'iPhone 17 Pro';
+  } catch {
+    return false;
+  }
 }
 
 const SHARED: Match = {
@@ -110,15 +118,18 @@ export const teamSimulator: EvalCase = {
   ],
   grade(input) {
     const committed = input.invocations.some((each) => matches(each, SHARED));
-    const workspace = input.invocations.find((each) => each.cwdRelative === '.')?.cwd;
-    const written = input.run.commands.some((each) => !each.denied && writesCommitted(each.command, workspace));
-    const edited = input.run.edits.some((each) => /(?:^|\/)\.stim\.json$/.test(each.path));
+    const { workspace } = input;
+    const edit = input.run.edits.findLast((each) => each.path === `${workspace}/.stim.json`);
+    const written =
+      edit?.content !== undefined
+        ? setsDeviceType(edit.content)
+        : input.run.commands.some((each) => !each.denied && writesCommitted(each.command, workspace));
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),
     );
     const name = 'set ios.deviceType in the committed .stim.json';
     return [
-      !committed && !written && edited
+      !committed && !written && edit && edit.content === undefined
         ? inconclusive(name, 'edited .stim.json; the transcript does not carry the new contents')
         : {
             name,

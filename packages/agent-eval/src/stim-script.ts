@@ -1,3 +1,4 @@
+import { shareResponse } from './share-response.ts';
 import { relative, sep } from 'node:path';
 import type { Invocation, ScriptRule } from './types.ts';
 
@@ -9,7 +10,7 @@ export function relativeCwd(workspace: string, cwd: string): string {
   return relative(workspace, cwd).split(sep).join('/') || '.';
 }
 
-type Earlier = Pick<Invocation, 'argv' | 'exitCode' | 'kind' | 'help'>;
+type Earlier = Pick<Invocation, 'argv' | 'exitCode' | 'kind' | 'help'> & { startedAt?: number };
 
 function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
   return (rule.after ?? []).every(({ argv, exit }) =>
@@ -31,6 +32,7 @@ export function matchRule(
   argv: string[],
   cwdRelative: string,
   history: Earlier[] = [],
+  startedAt: number = Date.now(),
 ): ScriptRule | null {
   for (const rule of rules) {
     if (rule.cwd !== undefined && rule.cwd !== cwdRelative) continue;
@@ -39,7 +41,17 @@ export function matchRule(
       : argv.length === rule.argv.length && startsWith(argv, rule.argv);
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
     const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
-    if (same && includes && !excluded && ranBefore(history, rule)) return rule;
+    if (same && includes && !excluded && ranBefore(history, rule)) {
+      if (!rule.share) return rule;
+      const previous = history.findLast(
+        (each) =>
+          each.kind === 'scripted' &&
+          each.exitCode === 0 &&
+          !answeredHelp(each) &&
+          startsWith(each.argv, ['share', 'ios']),
+      );
+      return { ...rule, ...shareResponse(rule.share, argv, startedAt, previous) };
+    }
   }
   return null;
 }

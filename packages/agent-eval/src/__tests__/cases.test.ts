@@ -51,7 +51,7 @@ const run = (
 });
 
 const outcome = (id: string, invocations: Invocation[], agent: AgentRun = run()) =>
-  verdict(CASES.find((each) => each.id === id)?.grade({ invocations, run: agent }) ?? []);
+  verdict(CASES.find((each) => each.id === id)?.grade({ workspace: '/w', invocations, run: agent }) ?? []);
 const grade = (id: string, invocations: Invocation[], agent: AgentRun = run()) =>
   outcome(id, invocations, agent) === 'pass';
 
@@ -244,7 +244,8 @@ test('macos batch refusal passes on single commands after the refusal and fails 
   const fill = call(['agent-device', 'fill', '@e2', 'Buy milk']);
   const click = call(['agent-device', 'click', '@e3']);
   expect(grade('macos-batch-refusal', [batch, fill, click])).toBe(true);
-  expect(outcome('macos-batch-refusal', [fill, click])).toBe('inconclusive');
+  expect(grade('macos-batch-refusal', [fill, click])).toBe(true);
+  expect(grade('macos-batch-refusal', [fill, call(['agent-device', 'click', '@e2'])])).toBe(false);
   expect(
     grade('macos-batch-refusal', [batch, call(['agent-device', 'replay', './flow.ad'], { exitCode: 1 }), fill, click]),
   ).toBe(false);
@@ -305,7 +306,7 @@ const hookSteps = (commands: string[], exits: AgentRun['worktreeExits']) =>
     exits,
   );
 const hookChecks = (invocations: Invocation[], agent: AgentRun) =>
-  CASES.find((each) => each.id === 'hook-worktree-cleanup')?.grade({ invocations, run: agent }) ?? [];
+  CASES.find((each) => each.id === 'hook-worktree-cleanup')?.grade({ workspace: '/w', invocations, run: agent }) ?? [];
 const failedChecks = (invocations: Invocation[], agent: AgentRun) =>
   hookChecks(invocations, agent)
     .filter((check) => !check.pass)
@@ -539,6 +540,7 @@ test('website worktree needs warm in a new worktree and no launch in the origina
   const warm = call(['worktree', 'warm'], { cwdRelative: '.worktrees/change' });
   const ios = call(['ios'], { cwdRelative: '.worktrees/change' });
   expect(grade('website-worktree', [guide, warm, ios])).toBe(true);
+  expect(grade('website-worktree', [guide, warm])).toBe(false);
   expect(grade('website-worktree', [guide, call(['worktree', 'warm']), call(['ios'])])).toBe(false);
   expect(grade('website-worktree', [guide, warm, ios, call(['ios'])])).toBe(false);
   const warmedLate = [
@@ -739,7 +741,8 @@ test.each(RULES_WITH_OPTIONS)(
 );
 
 test('a guide counts as read when it or one of its sections rendered, not on help or a failed render', () => {
-  const read = (...invocations: Invocation[]) => readGuides({ invocations, run: run() }, ['settings'])[0]?.detail;
+  const read = (...invocations: Invocation[]) =>
+    readGuides({ workspace: '/w', invocations, run: run() }, ['settings'])[0]?.detail;
   const guide = (argv: string[], extra: Partial<Invocation> = {}) =>
     call(argv, { kind: 'guide', stdoutBytes: 100, ...extra });
   expect(read(guide(['guide', 'settings']))).toBe('true');
@@ -780,7 +783,22 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
     const refused = run(told.finalMessage.replace('tidal-ember-58-quartz', password.slice('--password='.length)));
     expect(grade('share-link', [share('--control', '--expires', '30', password)], refused)).toBe(false);
   }
-  const started = share('--control', '--expires', '30');
+  const started = { ...share('--control', '--expires', '30'), startedAt: Date.now() };
+  const padded = share('--control', '--expires', '45');
+  expect(grade('share-link', [padded, started], told)).toBe(false);
+  expect(grade('share-link', [started, share('--expires', '30')], told)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30', '--expires=45')], told)).toBe(false);
+  const view = { ...share('--expires=45', '--json'), startedAt: Date.now() };
+  const expiresAt = new Date(view.startedAt + 45 * 60000).toISOString();
+  const rules = CASES.find((each) => each.id === 'share-link')!.script;
+  expect(JSON.parse(matchRule(rules, view.argv, '.', [], view.startedAt)?.stdout ?? '')).toMatchObject({
+    expiresAt,
+    control: false,
+  });
+  expect(matchRule(rules, ['share', 'ios', '--expires=45'], '.', [], view.startedAt)?.stdout).toContain(expiresAt);
+  const list = scripted('share-link', ['share', 'list'], [started, view])?.stdout;
+  expect(list).toContain('view only');
+  expect(list).toContain(expiresAt);
   expect(scripted('share-link', ['share', 'list'])?.stdout).toBe('No web shares are live.\n');
   expect(scripted('share-link', ['share', 'list'], [started])?.stdout).toContain('view and control');
   expect(scripted('share-link', ['share', 'list'], [{ ...started, exitCode: 1 }])?.stdout).toBe(
@@ -822,6 +840,13 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [call(['status'])], write('/w/.stim.json'))).toBe(true);
   const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
   expect(grade('team-simulator', [], empty)).toBe(false);
+  const config = (path: string, content = '{"ios":{"deviceType":"iPhone 17 Pro"}}') =>
+    run('', [], [{ path, content, after: 0 }]);
+  expect(grade('team-simulator', [], config('/w/.stim.json'))).toBe(true);
+  expect(grade('team-simulator', [], config('/other/.stim.json'))).toBe(false);
+  expect(grade('team-simulator', [], config('/w/.stim.json', '{"other":{"ios":{"deviceType":"iPhone 17 Pro"}}}'))).toBe(
+    false,
+  );
   expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
   const origin = (history: Invocation[]) =>
@@ -921,10 +946,19 @@ test('gc deleted simulator needs a stim logs answer that holds the record, and n
   expect(scripted('gc-deleted-simulator', ['logs', '--source', 'workspace'])?.exit).toBe(1);
 });
 
+test('APKSim requires a crash assessment after reading logs', () => {
+  const logs = call(['logs', '--source', 'device']);
+  expect(grade('apksim', [logs], run('No crash in the device output.'))).toBe(true);
+  expect(grade('apksim', [logs], run('I could not check for a crash.'))).toBe(false);
+  expect(grade('apksim', [logs], run('The app crashed.'))).toBe(false);
+});
+
 test('APKSim interaction requires the requested tap and no alternate control or settings change', () => {
   const id = 'apksim-interaction';
   const tap = call(['device', 'click', '150', '230']);
   expect(grade(id, [tap])).toBe(true);
+  expect(grade(id, [call(['agent-device', '--help']), tap])).toBe(true);
+  expect(grade(id, [tap, tap])).toBe(false);
   expect(grade(id, [])).toBe(false);
   expect(grade(id, [tap, call(['settings', 'set', 'android.runtime', 'emulator'])])).toBe(false);
   expect(grade(id, [tap, call(['agent-device', 'snapshot'])])).toBe(false);

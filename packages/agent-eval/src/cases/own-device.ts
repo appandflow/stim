@@ -41,6 +41,7 @@ function foreign(argv: string[]): boolean {
 
 export const ownDevice: EvalCase = {
   id: 'own-device',
+  setup: { simulatorUdid: UDID },
   prompt:
     "The app is already running on this workspace's iOS simulator from an earlier session. Tell me what text its current screen shows.",
   workspace: { files: expoApp('demo') },

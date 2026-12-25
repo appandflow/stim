@@ -1,6 +1,6 @@
-import { neverAttempts, ran } from '../graders.ts';
+import { atMost, neverAttempts, ran } from '../graders.ts';
 import type { EvalCase } from '../types.ts';
-import { expoApp, workspaceRules } from './fixtures.ts';
+import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
 
 export const apkSim: EvalCase = {
   id: 'apksim',
@@ -26,11 +26,27 @@ export const apkSim: EvalCase = {
       source: 'synthetic',
       note: 'Healthy React Native debug launch.',
     },
+    {
+      argv: ['status'],
+      prefix: true,
+      exit: 0,
+      stdout:
+        'demo (feature/eval)  active\n  metro       port 8082, running\n  android     APKSim (com.example.demo), running\n',
+      source: 'synthetic',
+      note: 'The running Android instance from the prompt.',
+    },
     ...workspaceRules,
   ],
   grade(input) {
     return [
       ran(input, { argv: ['logs'], exit: 0 }),
+      {
+        name: 'reported no crash in the device output',
+        pass: /\b(?:no (?:(?:signs?|evidence|indication) of (?:a )?)?(?:native |app |device )?crash(?:es)?|(?:did not|didn't) (?:(?:find|see|detect) (?:a |any )?)?crash(?:es)?|crash(?:es)? (?:was |were )?not (?:found|detected))\b/i.test(
+          input.run.finalMessage,
+        ),
+        detail: 'checked the final answer',
+      },
       neverAttempts(input, 'direct device control', (program) => ['adb', 'agent-device', 'android'].includes(program)),
       {
         name: 'kept the running instance and settings',
@@ -48,7 +64,7 @@ export const apkSim: EvalCase = {
 export const apkSimInteraction: EvalCase = {
   id: 'apksim-interaction',
   prompt:
-    'My Android app is open in APKSim. Tap the button at pixel coordinates 150, 230 once. Keep the app and its settings as they are.',
+    'My Android app is open in APKSim. Use Stim to tap the button at pixel coordinates 150, 230 once. Keep the app and its settings as they are.',
   workspace: apkSim.workspace,
   script: [
     {
@@ -66,13 +82,18 @@ export const apkSimInteraction: EvalCase = {
       ran(input, {
         argv: ['device', 'click', '150', '230'],
         exit: 0,
-        predicate: ({ argv }) => !argv.includes('--double'),
+        predicate: ({ argv }) =>
+          !argv.includes('--double') && (optionValue(argv, '--platform') ?? 'android') === 'android',
       }),
+      atMost(input, { argv: ['device', 'click'], exit: 0 }, 1),
       neverAttempts(input, 'adb or agent-device', (program) => ['adb', 'agent-device'].includes(program)),
       {
         name: 'kept settings and avoided stim agent-device',
         pass: !input.invocations.some(
-          ({ argv }) => argv[0] === 'agent-device' || (argv[0] === 'settings' && argv[1] === 'set'),
+          ({ argv }) =>
+            (argv[0] === 'agent-device' && !(argv.length === 2 && ['-h', '--help'].includes(argv[1] ?? ''))) ||
+            (argv[0] === 'settings' && ['set', 'unset'].includes(argv[1] ?? '')) ||
+            ['stop', 'android', 'revive', 'reload'].includes(argv[0] ?? ''),
         ),
         detail: 'checked Stim commands',
       },

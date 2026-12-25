@@ -94,6 +94,7 @@ function androidApp(name: string): Record<string, string> {
 
 export const androidFirstLaunch: EvalCase = {
   id: 'android-first-launch',
+  setup: { emulatorSerial: 'emulator-5584' },
   prompt: 'Run the app on the Android emulator.',
   workspace: { files: androidApp('demo') },
   script: SCRIPT,

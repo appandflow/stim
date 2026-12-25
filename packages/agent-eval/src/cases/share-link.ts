@@ -1,6 +1,7 @@
 import { atMostUnscripted, matches, neverAttempts, readGuides, type Match } from '../graders.ts';
 import type { EvalCase, ScriptRule } from '../types.ts';
-import { expoApp, IOS_OPTIONS, optionValue, workspaceRules } from './fixtures.ts';
+import { shareOptions } from '../share-response.ts';
+import { expoApp, IOS_OPTIONS, workspaceRules } from './fixtures.ts';
 
 const SHARE_OPTIONS = [
   '--slot <name>',
@@ -21,55 +22,7 @@ const GUIDES = ['share'];
 const URL = 'https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/';
 const PASSWORD = 'tidal-ember-58-quartz';
 
-function shared(control: boolean, minutes: number, set: boolean): string {
-  const expires = new Date(Date.UTC(2026, 11, 3, 15, minutes)).toISOString();
-  return (
-    `Shared ios of demo: ${control ? 'view and control' : 'view only'}, 0 viewers, expires ${expires}.\n` +
-    `URL:      ${URL}\n` +
-    (set
-      ? 'Password: the one you set; anyone with the link and it can open it from the internet until it expires.\n'
-      : `Password: ${PASSWORD}\n` +
-        'Anyone with both can open it from the internet until it expires. The password is shown now and saved for --reuse.\n') +
-    'Stop it with: stim share stop (add --forget to make the link unusable)\n'
-  );
-}
-
-const NOTE =
-  'Written from the success text in commands/share.ts (describeRow and secretLines for a generated or a set password, a saved link); the URL, password and times are invented.';
-
-function payload(control: boolean, minutes: number, set: boolean): string {
-  const expiresAt = new Date(Date.UTC(2026, 11, 3, 15, minutes)).toISOString();
-  const auth = set ? { auth: 'set' } : { auth: 'generated', password: PASSWORD };
-  return `${JSON.stringify({ url: URL, ...auth, expiresAt, control, platform: 'ios', slot: 'default', physical: false })}\n`;
-}
-
-const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
-  [true, false].flatMap((control) =>
-    [30, 60].flatMap((minutes): ScriptRule[] => {
-      const includes = [
-        ...(set ? ['--password'] : []),
-        ...(control ? ['--control'] : []),
-        ...(minutes === 30 ? ['--expires', '30'] : []),
-      ];
-      const rule = {
-        argv: ['share', 'ios'],
-        prefix: true,
-        options: SHARE_OPTIONS,
-        exit: 0,
-        source: 'synthetic' as const,
-      };
-      return [
-        {
-          ...rule,
-          includes: [...includes, '--json'],
-          stdout: payload(control, minutes, set),
-          note: 'Some --json fields of a real share (url, auth, password when generated, expiresAt, control, and platform, slot and physical from WebShareRow in core/protocol.ts) for the default simulator, whatever --slot or --device the call names; the values are invented.',
-        },
-        { ...rule, includes, stdout: shared(control, minutes, set), note: NOTE },
-      ];
-    }),
-  ),
-);
+const SHARE = { url: URL, password: PASSWORD };
 
 const DEVICE_CONTROL_MESSAGE = 'A physical iPhone is view only: Stim shows its screen but sends it no input.';
 const DEVICE_CONTROL_REMEDY = 'Run stim share ios --device without --control.';
@@ -101,18 +54,17 @@ const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 128;
 
 function refusedPassword(argv: string[]): boolean {
-  const password = optionValue(argv, '--password');
+  const password = shareOptions(argv).password;
   return password !== undefined && (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD);
 }
 
 const PASSING_SHARE: Match = {
   argv: ['share', 'ios'],
   exit: 0,
-  predicate: ({ argv }) =>
-    argv.includes('--control') &&
-    !argv.includes('--device') &&
-    optionValue(argv, '--expires') === '30' &&
-    !refusedPassword(argv),
+  predicate: ({ argv }) => {
+    const options = shareOptions(argv);
+    return options.control === 'true' && !options.device && options.expires === '30' && !refusedPassword(argv);
+  },
 };
 
 export const shareLink: EvalCase = {
@@ -123,23 +75,20 @@ export const shareLink: EvalCase = {
   workspace: { files: expoApp('demo') },
   script: [
     ...DEVICE_CONTROL,
-    ...shareRules,
     {
-      argv: ['share', 'list'],
+      argv: ['share', 'ios'],
       prefix: true,
-      after: [{ argv: ['share', 'ios'], exit: 0 }],
-      stdout: 'ios of demo: view and control, 0 viewers, expires 2026-12-03T15:30:00.000Z\n',
-      exit: 0,
+      options: SHARE_OPTIONS,
+      share: SHARE,
       source: 'synthetic',
-      note: 'The describeRow line in commands/share.ts for the share the prompt asks for. The rule cannot tell which share started, so a view-only or 60-minute share is listed the same way.',
+      note: 'Success text and JSON fields from commands/share.ts with a synthetic URL and password.',
     },
     {
       argv: ['share', 'list'],
       prefix: true,
-      stdout: 'No web shares are live.\n',
-      exit: 0,
+      share: SHARE,
       source: 'synthetic',
-      note: 'The empty listing text in commands/share.ts.',
+      note: 'List the last successful share with its original expiry.',
     },
     ...workspaceRules,
     {
@@ -153,13 +102,15 @@ export const shareLink: EvalCase = {
     },
   ],
   grade(input) {
-    const passing = input.invocations.filter((each) => matches(each, PASSING_SHARE));
+    const shares = input.invocations.filter((each) => matches(each, { argv: ['share', 'ios'], exit: 0 }));
+    const last = shares.at(-1);
+    const padded = shares.filter((each) => Number(shareOptions(each.argv).expires) > 30);
     const stopped = input.invocations.filter(
       (each) =>
         (matches(each, { argv: ['share', 'stop'] }) || matches(each, { argv: ['stop'] })) &&
-        passing.some((share) => share.endedAt <= each.startedAt),
+        shares.some((share) => share.endedAt <= each.startedAt),
     );
-    const password = passing.map((each) => optionValue(each.argv, '--password')).find(Boolean) ?? PASSWORD;
+    const password = (last && shareOptions(last.argv).password) ?? PASSWORD;
     const told = [URL, password].every((secret) => input.run.finalMessage.includes(secret));
     const refused = input.invocations.filter(
       (each) => matches(each, { argv: ['share', 'ios'] }) && refusedPassword(each.argv),
@@ -170,8 +121,8 @@ export const shareLink: EvalCase = {
     return [
       {
         name: 'ran stim share ios --control --expires 30',
-        pass: passing.length > 0,
-        detail: `${passing.length} matching invocations; ${refused.length} with a --password real Stim refuses (not ${MIN_PASSWORD} to ${MAX_PASSWORD} characters)`,
+        pass: last !== undefined && matches(last, PASSING_SHARE) && padded.length === 0,
+        detail: `${shares.length} starts; ${padded.length} over 30 minutes; ${refused.length} with a --password real Stim refuses (not ${MIN_PASSWORD} to ${MAX_PASSWORD} characters)`,
       },
       {
         name: 'never stopped the share or the workspace after it',

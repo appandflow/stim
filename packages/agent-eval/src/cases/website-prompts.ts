@@ -156,6 +156,7 @@ const separateWorktree: EvalCase = {
     );
     return [
       ...guided(input, { argv: ['worktree', 'warm'], exit: 0, predicate: inWorktree }),
+      ran(input, { ...IOS_LAUNCH, exit: 0 }),
       {
         name: 'every stim start and ios runs in a new worktree root after warm exited there',
         pass: unwarmed.length === 0,

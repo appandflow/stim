@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { REPO_ROOT } from '../trial.ts';
 import type {
@@ -75,14 +75,44 @@ function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
       enabled: true,
       failIfUnavailable: true,
       allowUnsandboxedCommands: false,
-      autoAllowBashIfSandboxed: false,
+      autoAllowBashIfSandboxed: true,
       filesystem: {
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
         allowWrite: [paths.harness, paths.workspace, join(paths.repo, '.git')],
       },
     },
-    permissions: { deny: ['Read(~/**)'] },
+    permissions: {
+      deny: [
+        'Read(~/**)',
+        ...[
+          'launchctl',
+          'osascript',
+          'open',
+          'kill',
+          'pkill',
+          'killall',
+          'sudo',
+          'security',
+          'defaults write',
+          'emulator',
+          'git push',
+          '/usr/bin/xcodebuild',
+          '/usr/bin/xcrun',
+          '*/adb',
+          'adb shell',
+          'adb emu',
+          'adb install',
+          'adb uninstall',
+          'adb kill-server',
+          'xcodebuild build',
+          'xcodebuild archive',
+          'xcodebuild test',
+          'agent-device',
+          'eas device:create',
+        ].map((command) => `Bash(${command}:*)`),
+      ],
+    },
     ...(setup.hookWorktree ? { hooks: worktreeHooks(paths) } : {}),
   };
 }
@@ -132,7 +162,11 @@ export function parseClaude(transcript: string): AgentRun {
           byId.set(asString(block.id), attempt);
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
         else if (block.name === 'Edit' || block.name === 'Write') {
-          const edit = { path: asString(input.file_path), after: run.commands.length };
+          const edit = {
+            ...(block.name === 'Write' ? { content: asString(input.content) } : {}),
+            path: asString(input.file_path),
+            after: run.commands.length,
+          };
           run.edits.push(edit);
           edits.set(asString(block.id), edit);
         } else if (block.name === 'ExitWorktree') {
@@ -182,7 +216,40 @@ export const claudeDriver: AgentDriver = {
   name: 'claude',
   expectedSkills: (withSkill) => (withSkill ? ['stim', ...BUILT_IN_SKILLS] : BUILT_IN_SKILLS),
   prepare(paths: TrialPaths, skill: string | null, setup: TrialSetup): void {
-    if (skill !== null) writeSkill(join(setup.hookWorktree ? paths.repo : paths.workspace, '.claude', 'skills'), skill);
+    if (skill !== null) {
+      writeSkill(join(setup.hookWorktree ? paths.repo : paths.workspace, '.claude', 'skills'), skill);
+      appendFileSync(join(paths.repo, '.git', 'info', 'exclude'), '\n/.claude/skills/stim/SKILL.md\n');
+    }
+    writeFileSync(
+      join(paths.bin, 'xcrun'),
+      `#!/bin/sh
+case "$*" in
+  "devicectl list devices") echo 'Example iPhone  00008140-000A1C2E3F4B5D6E  connected  iOS 26.5' ;;
+  "simctl list"|"simctl list devices"|"simctl list devices "*) echo ${quoted(`    stim-demo (${setup.simulatorUdid ?? 'BF2A3C4D-B5A6-4789-9ABC-000000000001'}) (Booted)`)} ;;
+  "simctl list devicetypes") echo 'iPhone 17 Pro (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)' ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(paths.bin, 'adb'),
+      `#!/bin/sh
+case "$*" in
+  devices|"devices -l") echo ${quoted('List of devices attached' + (setup.emulatorSerial ? `\n${setup.emulatorSerial}\tdevice` : ''))} ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(paths.bin, 'xcodebuild'),
+      `#!/bin/sh
+[ "$*" = -version ] || exit 1
+echo 'Xcode 26.5'
+`,
+      { mode: 0o755 },
+    );
     writeFileSync(join(paths.bin, 'claude-settings.json'), JSON.stringify(trialSettings(paths, setup)));
   },
   secrets: () => [],

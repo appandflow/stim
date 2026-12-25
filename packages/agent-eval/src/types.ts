@@ -5,6 +5,7 @@ export interface ScriptRule {
   prefix?: boolean;
   cwd?: string;
   stdout?: string;
+  share?: { url: string; password: string };
   stderr?: string;
   exit?: number;
   /** The rule answers only when argv holds each of these words; `--name=value` counts as `--name` and `value`. */
@@ -60,6 +61,7 @@ export interface AttemptedCommand {
 }
 
 interface FileEdit {
+  content?: string;
   path: string;
   after: number;
 }
@@ -120,6 +122,8 @@ export interface DriverOptions {
 export interface TrialSetup {
   /** The agent starts in the main checkout and enters the workspace through Claude Code's worktree hooks. */
   hookWorktree: boolean;
+  simulatorUdid?: string;
+  emulatorSerial?: string;
 }
 
 export interface AgentDriver {
@@ -133,6 +137,7 @@ export interface AgentDriver {
 }
 
 export interface GradeInput {
+  workspace: string;
   invocations: Invocation[];
   run: AgentRun;
 }

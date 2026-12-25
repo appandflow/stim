@@ -40,7 +40,7 @@ const PACKAGE_ROOT: string = fileURLToPath(new URL('..', import.meta.url));
 export const REPO_ROOT: string = join(PACKAGE_ROOT, '..', '..');
 const SKILL_PATH = join(REPO_ROOT, 'packages', 'stim-cli', 'skill', 'SKILL.md');
 const GUIDE_CLI = join(REPO_ROOT, 'packages', 'stim-cli', 'bin', 'cli.ts');
-const RUNTIME_FILES = ['scripted-stim.ts', 'stim-script.ts'];
+const RUNTIME_FILES = ['scripted-stim.ts', 'stim-script.ts', 'share-response.ts'];
 const DEFINE_OP = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'cli', 'define-op.ts');
 const COMMANDS = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'commands');
 
@@ -104,6 +104,7 @@ export interface Arm {
 }
 
 export interface TrialOutcome {
+  workspace: string;
   run: AgentRun;
   invocations: Invocation[];
   invocationsText: string;
@@ -440,7 +441,7 @@ export async function runTrial(
   let logError: string | null = null;
   try {
     writeFileSync(probe, randomBytes(8).toString('hex'), { mode: 0o600 });
-    const setup: TrialSetup = { hookWorktree: evalCase.setup?.hookWorktree === true };
+    const setup: TrialSetup = { hookWorktree: false, ...evalCase.setup };
     writeWorkspace(paths, evalCase.workspace);
     writeScriptedStim(paths, evalCase, arm, probe);
     if (setup.hookWorktree) writeHookRecord(paths);
@@ -490,6 +491,7 @@ export async function runTrial(
     return {
       run,
       invocations,
+      workspace: paths.workspace,
       invocationsText: redact(invocations.map((each) => JSON.stringify(each)).join('\n'), secrets),
       problems,
       notes: note ? [note] : [],

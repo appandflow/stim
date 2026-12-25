@@ -68,7 +68,7 @@ test('a Claude run keeps the path of each Edit and Write call and drops one whos
     failed('c'),
   ].join('\n');
   expect(parseClaude(transcript).edits).toEqual([
-    { path: '/w/.stim.json', after: 0 },
+    { path: '/w/.stim.json', content: '{}\n', after: 0 },
     { path: '/w/App.tsx', after: 0 },
   ]);
 });
