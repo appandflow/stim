@@ -342,6 +342,36 @@ export async function acquireSlot(
   }
 }
 
+export interface SlotPlace {
+  poll: () => string | null;
+  close: () => void;
+}
+
+/**
+ * A place in the queue of `slots` for a caller that polls instead of blocking in `acquireSlot`: `poll` joins it on the
+ * first call and says what is ahead, or null once a free slot is this caller's to take. The place holds until `close`,
+ * so nobody younger takes the slot first.
+ */
+export function slotPlace(slots: SlotClass, displayName: string): SlotPlace {
+  let ticket: ClaimHandle | undefined;
+  return {
+    poll() {
+      const max = slots.readMax();
+      if (max <= 0) return null;
+      ticket ??= takeWaitTicket(slots.resource, { root: null, displayName }, liveWaiters(slots.resource));
+      const waiters = liveWaiters(slots.resource);
+      const position = queuePosition(waiters, ticket);
+      return slotTurn(position, max, busySlots(listSlots(slots), max)).claim
+        ? null
+        : `a ${slots.noun} slot, queue position ${position} of ${waiters.length}, all ${max} in use`;
+    },
+    close() {
+      if (ticket) releaseClaim(ticket);
+      ticket = undefined;
+    },
+  };
+}
+
 export function releaseSlot(slots: SlotClass, handle?: SlotHandle | null, retain = false): boolean {
   if (!handle || handle.unlimited) return false;
   stopDeclaringSpawnsOn(handle.context ?? ambientContext(), handle.claim);

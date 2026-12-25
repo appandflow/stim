@@ -1716,9 +1716,11 @@ the configured entry.
   remote       on a remote machine that accepts the build, warm ones first,
                here only when none does
   remote-only  the same, never here: when no remote machine accepts the build
-               it refuses with STIM_OFFLOAD_REFUSED
+               it refuses with STIM_OFFLOAD_REFUSED; when all that accept
+               it are busy, it waits up to 90 minutes for a slot on one
   name         requires a matching entry in remote.machines, already paired and
                approved for builds; ignores this machine's load/slot gating
+               and waits for a slot there the same way
 
 A name never prompts for pairing, tries another remote machine or falls back here.
 remote-only refuses instead of building here for a build that cannot leave this

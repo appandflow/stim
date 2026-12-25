@@ -10,12 +10,14 @@ import {
   acquireSlot,
   listSlots,
   releaseSlot,
+  slotPlace,
   slotUsage,
   tryAcquireSlot,
   type AcquireSlotOptions,
   type SlotClass,
   type SlotHandle,
   type SlotInfo,
+  type SlotPlace,
   type TryAcquireSlotOptions,
 } from './slot-queue.ts';
 import { claimFilesRemoveCommand, claimProblemText } from '../ownership-claim.ts';
@@ -50,6 +52,9 @@ export function acquireTestSlot(options: AcquireSlotOptions): Promise<TestSlotHa
 export function releaseTestSlot(handle?: TestSlotHandle | null, retain = false): boolean {
   return releaseSlot(TEST_SLOTS, handle, retain);
 }
+
+/** A place in the test queue for a run a job starts for `client`; see `slotPlace`. */
+export const testSlotPlace = (client: string): SlotPlace => slotPlace(TEST_SLOTS, client);
 
 export function listTestSlots(): TestSlotInfo[] {
   return listSlots(TEST_SLOTS);

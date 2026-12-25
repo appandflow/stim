@@ -24,6 +24,7 @@ import {
   acquireSlot,
   listSlots,
   releaseSlot,
+  slotPlace,
   slotUsage,
   tryAcquireSlot,
   SlotCapacityError,
@@ -31,6 +32,7 @@ import {
   type SlotClass,
   type SlotHandle,
   type SlotInfo,
+  type SlotPlace,
   type TryAcquireSlotOptions,
 } from './slot-queue.ts';
 
@@ -72,6 +74,9 @@ export function acquireBuildSlot({ waitingFor, ...options }: AcquireBuildSlotOpt
 export function releaseBuildSlot(handle?: BuildSlotHandle | null, retain = false): boolean {
   return releaseSlot(BUILD_SLOTS, handle, retain);
 }
+
+/** A place in the build queue for a build a job starts for `client`; see `slotPlace`. */
+export const buildSlotPlace = (client: string): SlotPlace => slotPlace(BUILD_SLOTS, client);
 
 export function listBuildSlots(): BuildSlotInfo[] {
   return listSlots(BUILD_SLOTS);

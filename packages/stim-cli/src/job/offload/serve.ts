@@ -3,7 +3,8 @@ import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { OFFLOAD_JOB_METHODS, type OffloadJobKind, type ProtocolError } from '@stim-cli/core/protocol';
 import { checkStorage, isJsonObject, StorageUnavailableError } from '@stim-cli/core/state';
 import { appendAudit, type BuildLimits } from '@stim-cli/server/build';
-import { testSaturation } from '../../engine/test-slots.ts';
+import { buildSlotPlace } from '../../engine/build-slots.ts';
+import { testSaturation, testSlotPlace } from '../../engine/test-slots.ts';
 import { areaQueue } from './area-queue.ts';
 import { BuildHost, validRepo } from './host.ts';
 import type { CancelReason } from './job-record.ts';
@@ -94,6 +95,11 @@ export async function serveOffloadJob(
         })
       : null;
   let admission: ReturnType<typeof areaQueue> | undefined;
+  const place = (tests ? testSlotPlace : buildSlotPlace)(spec.clientName);
+  const leaveQueues = () => {
+    place.close();
+    admission?.close();
+  };
   const answer = async (method: string, params: unknown): Promise<Answer> => {
     const problem = method === 'build.start' || method === 'test.start' ? await checkStorage({ fresh: true }) : null;
     if (problem) throw new StorageUnavailableError(problem);
@@ -112,7 +118,14 @@ export async function serveOffloadJob(
           admission = areaQueue(host.clientDir(spec.client), spec.repo, tests ? 'test' : 'build');
         }
         if (method === 'area.wait')
-          return { result: { waiting: admission.poll(() => (tests ? testSaturation() : host.busy())) } };
+          return {
+            result: {
+              waiting: admission.poll(
+                params.slot === true,
+                () => place.poll() ?? (tests ? testSaturation() : host.busy()),
+              ),
+            },
+          };
         return tests
           ? tests.offer(params, admission.offer())
           : await host.offer(spec.client, params, session.signal, admission.offer);
@@ -178,7 +191,7 @@ export async function serveOffloadJob(
         if (!(error instanceof StorageUnavailableError)) throw error;
         return { error: { code: 'build-refused', message: `This machine cannot start it. ${error.message}` } };
       });
-      if (method === 'build.start' || method === 'test.start') admission?.close();
+      if (method === 'build.start' || method === 'test.start') leaveQueues();
       send('error' in reply ? { id, error: reply.error } : { id, result: reply.result });
     };
     const onData = (chunk: Buffer) => {
@@ -197,7 +210,7 @@ export async function serveOffloadJob(
     stop.addEventListener('abort', () => end(0, 'job-stopped'), { once: true });
   });
   await ended;
-  admission?.close();
+  leaveQueues();
   await tests?.close(reason);
   session.close(reason);
   await host.close(reason);

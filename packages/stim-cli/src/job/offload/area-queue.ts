@@ -24,13 +24,13 @@ export function areaQueue(clientDir: string, repo: string, kind: 'test' | 'build
       waited = Boolean(blocker());
       return waited ? 'busy' : existsSync(join(area, 'src')) ? 'warm' : 'cold';
     },
-    poll(capacity: () => string | null): string | null {
+    poll(slot: boolean, capacity: () => string | null): string | null {
       ticket ??= withDirLock(join(dir, 'order.lock'), () => takeWaitTicket(queue, { kind }, liveWaiters(queue)), {
         ensureParent: () => mkdirSync(dir, { recursive: true }),
       });
       const running = blocker();
       if (running) waited = true;
-      return running ?? (waited ? capacity() : null);
+      return running ? `${running} for this checkout` : waited || slot ? capacity() : null;
     },
     close(): void {
       if (ticket) releaseClaim(ticket);

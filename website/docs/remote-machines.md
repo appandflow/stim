@@ -252,8 +252,10 @@ without `cargo` on `PATH`). `--remote`, or the `test.remote` setting, picks the
 placement: `local`, `auto` (the default), `remote`, `remote-only` or a machine name. The worker syncs
 tracked and untracked files, never gitignored ones such as build output or
 `.env`, installs the lockfile's dependencies, and runs the whole command under
-one of its own test slots. Output and exit status come back as if the command
-ran here. Run a suite that reads build output or other ignored files with
+one of its own test slots. With `remote-only` or a machine name, a run that finds
+every slot there busy waits its turn, up to 90 minutes or as long as `--wait`
+says; `--no-wait` refuses at once. Output and exit status come back as if the
+command ran here. Run a suite that reads build output or other ignored files with
 `--remote local`.
 
 ### Settings approval

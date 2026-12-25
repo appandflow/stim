@@ -20,6 +20,7 @@ import { readBuildAreas, readWorkspaceState } from '@stim-cli/core/state';
 import type { MachineCapacity, BuildMachineCredential } from '@stim-cli/core/state';
 import {
   BuildConnection,
+  buildPlacementCandidates,
   chooseBuildMachine,
   offloadBuild,
   machineNotes,
@@ -130,6 +131,17 @@ describe('pickOffer', () => {
     ];
     expect(pick(offers).order).toEqual([2, 1, 0]);
     expect(pick(offers, { selected: 'mac2' }).order).toEqual([2]);
+  });
+
+  it.each([
+    ['mac0', [0]],
+    ['remote-only', [1, 0]],
+    ['remote', [1]],
+  ])('with --remote %s, tries machines %j when the first is busy and can be waited for', (selected, order) => {
+    const busy = offer({ area: 'cold', waits: true, capacity: capacity({ declined: 'all 1 build slots busy' }) });
+    const offers = [busy, offer()].map((each, index) => ({ machine: `mac${index}`, offer: each }));
+    const localEnabled = buildPlacementCandidates(selected).localEnabled;
+    expect(pickOffer({ here: IDLE, target: IOS, selected, localEnabled, offers }).order).toEqual(order);
   });
 
   it.each([
