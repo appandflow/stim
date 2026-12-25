@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readClaimSet } from '@stim-cli/core/ownership-claim';
 import type { RealSizeResult } from 'real-size';
@@ -320,6 +321,59 @@ test('checkout refreshes reuse installs and a Pods reinstall invalidates the com
     expect(state.disk?.worktreeBytes).toBe(1450 * 1024);
   });
   expect(duWalks().filter((targets) => targets.includes(pods))).toEqual([[pods]]);
+});
+
+test('an update with nothing due reads each size file once', async () => {
+  const state = environment();
+  const measurer = createStatusMeasurer({ updated: () => {}, now: () => clock });
+  measurer.schedule([state], []);
+  await vi.waitFor(() => {
+    applyStatusMeasures([state], []);
+    expect(state.disk?.worktreeBytes).toBe(1000 * 1024);
+    expect(state.android?.disk).toBeDefined();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const reads = new Map<string, number>();
+  const spy = vi.spyOn(fs, 'readFileSync');
+  syncBuiltinESMExports();
+  try {
+    measurer.schedule([state], []);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const [file] of spy.mock.calls)
+      if (dirname(String(file)) === dirname(diskUsageCacheFile(app)))
+        reads.set(String(file), (reads.get(String(file)) ?? 0) + 1);
+  } finally {
+    spy.mockRestore();
+    syncBuiltinESMExports();
+  }
+  expect(reads.get(diskUsageCacheFile(avd))).toBe(1);
+  expect(Math.max(...reads.values())).toBe(1);
+});
+
+test('a dependency tree over six hours old is checked for new clones as often as other folders are walked', async () => {
+  const modules = join(app, 'node_modules');
+  const clone = join(home, 'linked');
+  mkdirSync(join(app, '.git', 'worktrees', 'linked'), { recursive: true });
+  mkdirSync(clone);
+  writeFileSync(join(app, '.git', 'worktrees', 'linked', 'gitdir'), `${join(clone, '.git')}\n`);
+  const state = environment();
+  const measurer = createStatusMeasurer({ updated: () => {}, now: () => clock });
+  const settle = async () => {
+    calls = [];
+    measurer.schedule([state], []);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return duWalks().filter((targets) => targets.includes(modules));
+  };
+  expect(await settle()).toHaveLength(1);
+
+  clock += 7 * 60 * 60_000;
+  expect(await settle()).toEqual([]);
+  mkdirSync(join(clone, 'node_modules'));
+  clock += 4 * 60_000;
+  expect(await settle()).toEqual([]);
+  clock += 60_000;
+  expect(await settle()).toEqual([[modules]]);
 });
 
 test('root and nested environments share one checkout walk and both sets of dependency sizes', async () => {

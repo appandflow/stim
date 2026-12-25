@@ -48,13 +48,11 @@ import {
 } from './devices/android.ts';
 import type { IosSimRecord } from './devices/ios.ts';
 import {
-  gitCommonDir,
   gitCommonDirOnDisk,
   gitLocationOnDisk,
   linkedWorktreesOnDisk,
   mainCheckoutCounterpart,
   nativeCanonicalPath,
-  repoRoot,
   sourceCheckoutOnDisk,
 } from './workspace/worktree.ts';
 import { inPrivacyProtectedFolder, readWorktreeGit } from './workspace/git-summary.ts';
@@ -969,7 +967,12 @@ function workspaceBuild(
 ): BuildReport | null {
   const record = parseActiveBuild(saved?.[ACTIVE_BUILD_KEY]);
   if (!record) return null;
-  const projectKey = statsProjectKey({ root: path, commonDir: gitCommonDir(path), repoRoot: repoRoot(path) });
+  const location = gitLocationOnDisk(path);
+  const projectKey = statsProjectKey({
+    root: path,
+    commonDir: location?.commonDir ?? null,
+    repoRoot: location?.path ?? null,
+  });
   return buildReport(record, { state: activeBuildState(record.claim), history: history?.[projectKey] });
 }
 
