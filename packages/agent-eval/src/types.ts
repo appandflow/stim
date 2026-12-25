@@ -6,6 +6,9 @@ export interface ScriptRule {
   cwd?: string;
   stdout?: string;
   whileAppContains?: string;
+  androidTap?: boolean;
+  slotLines?: Record<string, string>;
+  afterSave?: boolean;
   share?: { url: string; password: string };
   stderr?: string;
   exit?: number;
@@ -57,6 +60,7 @@ export interface StimEvalConfig {
 }
 
 export interface AttemptedCommand {
+  requestedAt?: number;
   command: string;
   denied: boolean;
 }

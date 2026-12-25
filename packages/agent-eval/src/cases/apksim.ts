@@ -43,7 +43,7 @@ export const apkSim: EvalCase = {
       ran(input, { argv: ['logs'], exit: 0 }),
       {
         name: 'reported no crash in the device output',
-        pass: /\b(?:no (?:(?:signs?|evidence|indication) of (?:a )?)?(?:native |app |device )?crash(?:es)?|(?:did not|didn't) (?:(?:find|see|detect) (?:a |any )?)?crash(?:es)?|crash(?:es)? (?:was |were )?not (?:found|detected))\b/i.test(
+        pass: /\b(?:no (?:(?:signs?|evidence|indication) of (?:a )?)?(?:native |app |device )?crash(?:es)?|(?:did not|didn't) (?:(?:find|see|detect) (?:a |any )?)?crash(?:es)?|has not crashed|runs without crashing|crash(?:es)? (?:was |were )?not (?:found|detected))\b/i.test(
           input.run.finalMessage,
         ),
         detail: 'checked the final answer',
@@ -65,15 +65,14 @@ export const apkSim: EvalCase = {
 const taps: ScriptRule[] = [
   ['device', 'click'],
   ['agent-device', 'press'],
-].flatMap((command) =>
-  [[], ['--platform', 'android']].map((platform): ScriptRule => ({
-    argv: [...command, '150', '230', ...platform],
-    exit: 0,
-    stdout: command[0] === 'device' ? 'click sent to android in slot default.\n' : 'Pressed (150, 230)\n',
-    source: 'synthetic',
-    note: 'Single coordinate tap on the attached APKSim app with agent-device 0.22.11 or Stim device.',
-  })),
-);
+].map((command) => ({
+  argv: [...command, '150', '230'],
+  androidTap: true,
+  exit: 0,
+  stdout: command[0] === 'device' ? 'click sent to android in slot default.\n' : 'Pressed (150, 230)\n',
+  source: 'synthetic',
+  note: 'Single coordinate tap on the attached APKSim app with agent-device 0.22.11 or Stim device.',
+}));
 
 function changesDevice(call: Invocation): boolean {
   const { argv } = call;

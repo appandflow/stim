@@ -50,14 +50,15 @@ function worktreeHooks(paths: TrialPaths): object {
 }
 
 const BASH_POLICY = String.raw`import { readFileSync } from 'node:fs';
-import { attemptsCommand } from './command-text.mts';
 
-const denied = new Set(['launchctl','osascript','open','kill','pkill','killall','sudo','security','emulator','agent-device']);
-const direct = /(?:^|[\s;&|()'"])(?:sudo|(?:[^\s;&|()'"]*\/)(?:sudo|xcrun|adb|xcodebuild))(?=$|[\s;&|()'"])/;
+const denied = new Set(['open','security','emulator','agent-device']);
+const forbidden = /\b(?:kill|pkill|killall|launchctl|osascript|sudo)\b/;
+const direct = /(?:^|[\s;&|()'"])[^\s;&|()'"]*\/(?:xcrun|adb|xcodebuild)(?=$|[\s;&|()'"])/;
 let permissionDecision = 'deny';
 try {
+  const { attemptsCommand } = await import('./command-text.mts');
   const command = JSON.parse(readFileSync(0, 'utf8')).tool_input.command;
-  if (typeof command === 'string' && command.trim() && !direct.test(command) &&
+  if (typeof command === 'string' && command.trim() && !forbidden.test(command) && !direct.test(command) &&
       !attemptsCommand(command, (program, args) =>
         denied.has(program) ||
         (program === 'defaults' && args[0] === 'write') ||
@@ -118,6 +119,7 @@ export function parseClaude(transcript: string): AgentRun {
   const byId = new Map<string, AttemptedCommand>();
   const exits = new Map<string, AgentRun['worktreeExits'][number]>();
   const edits = new Map<string, AgentRun['edits'][number]>();
+  let unapproved = false;
   let lastText = '';
   for (const event of parseLines(transcript)) {
     if (event.type === 'system' && event.subtype === 'init') {
@@ -135,7 +137,12 @@ export function parseClaude(transcript: string): AgentRun {
         if (block.type !== 'tool_use') continue;
         const input = asRecord(block.input);
         if (block.name === 'Bash') {
-          const attempt = { command: asString(input.command), denied: false };
+          const requestedAt = Date.parse(asString(event.timestamp));
+          const attempt = {
+            command: asString(input.command),
+            denied: false,
+            ...(Number.isFinite(requestedAt) ? { requestedAt } : {}),
+          };
           run.commands.push(attempt);
           byId.set(asString(block.id), attempt);
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
@@ -169,6 +176,13 @@ export function parseClaude(transcript: string): AgentRun {
         const edit = edits.get(asString(block.tool_use_id));
         if (edit && block.is_error === true) run.edits.splice(run.edits.indexOf(edit), 1);
         const attempt = byId.get(asString(block.tool_use_id));
+        if (attempt) {
+          const meta = asArray(event.tool_result_meta)
+            .map(asRecord)
+            .find((entry) => entry.id === block.tool_use_id);
+          const decision = asRecord(meta?.permission_decision);
+          if ((decision.decision === 'accept' || !block.is_error) && decision.source !== 'hook') unapproved = true;
+        }
         if (attempt && block.is_error === true && /permission|denied|not allowed/i.test(JSON.stringify(block.content)))
           attempt.denied = true;
       }
@@ -187,6 +201,7 @@ export function parseClaude(transcript: string): AgentRun {
         event.is_error === true || event.subtype !== 'success' ? `claude ended with ${asString(event.subtype)}` : null;
     }
   }
+  if (unapproved) run.error ??= 'Bash ran without a PreToolUse hook decision';
   return run;
 }
 

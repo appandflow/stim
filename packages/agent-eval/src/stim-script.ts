@@ -27,6 +27,31 @@ function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
 const words = (argv: string[]): string[] =>
   argv.flatMap((word) => (/^--[^=]+=/.test(word) ? word.split(/=(.*)/s, 2) : [word]));
 
+function tapOperands(argv: string[]): string[] {
+  const args = words(argv);
+  const operands: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--json') continue;
+    if (
+      (args[i] === '--slot' && args[i + 1] === 'default') ||
+      (args[i] === '--platform' && args[i + 1] === 'android')
+    ) {
+      i++;
+      continue;
+    }
+    operands.push(args[i] ?? '');
+  }
+  return operands;
+}
+
+export function savesNote(argv: string[]): boolean {
+  return (
+    argv[0] === 'agent-device' &&
+    argv.some((word) => word === 'click' || word === 'press') &&
+    argv.some((word) => word === '@e3' || /\bSave\b/i.test(word))
+  );
+}
+
 export function matchRule(
   rules: ScriptRule[],
   argv: string[],
@@ -36,12 +61,26 @@ export function matchRule(
 ): ScriptRule | null {
   for (const rule of rules) {
     if (rule.cwd !== undefined && rule.cwd !== cwdRelative) continue;
-    const same = rule.prefix
-      ? startsWith(argv, rule.argv)
-      : argv.length === rule.argv.length && startsWith(argv, rule.argv);
+    const args = rule.androidTap ? tapOperands(argv) : argv;
+    const same = (rule.prefix || args.length === rule.argv.length) && startsWith(args, rule.argv);
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
     const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
     if (same && includes && !excluded && ranBefore(history, rule)) {
+      if (rule.afterSave || rule.slotLines) {
+        const successful = history.filter(
+          (call) => call.kind === 'scripted' && call.exitCode === 0 && !answeredHelp(call),
+        );
+        if (rule.afterSave && !successful.some((call) => savesNote(call.argv))) continue;
+        if (rule.slotLines) {
+          const launched = successful
+            .filter((call) => call.argv[0] === 'ios' && !call.argv.includes('--plan'))
+            .map((call) => words(call.argv));
+          const lines = Object.entries(rule.slotLines).filter(([slot]) =>
+            launched.some((launch) => launch[launch.indexOf('--slot') + 1] === slot),
+          );
+          return { ...rule, stdout: rule.stdout + lines.map(([, line]) => line).join('') };
+        }
+      }
       if (!rule.share) return rule;
       const previous = history.findLast(
         (each) =>

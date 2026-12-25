@@ -53,11 +53,12 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> 
     return { exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
   };
   if (argv[0] === 'guide') return { kind: 'guide', ...real(argv) };
+  const app = join(config.workspace, 'App.tsx');
   const rules = config.rules.filter(
     (rule) =>
       !rule.whileAppContains ||
       rule.argv[0] !== argv[0] ||
-      readFileSync(join(config.workspace, 'App.tsx'), 'utf8').includes(rule.whileAppContains),
+      (existsSync(app) && readFileSync(app, 'utf8').includes(rule.whileAppContains)),
   );
   const rule = matchRule(rules, argv, cwdRelative, history, startedAt);
   const reader = optionsRule(config.rules, argv, rule);

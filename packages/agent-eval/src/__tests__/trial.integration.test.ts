@@ -84,6 +84,17 @@ describe.skipIf(process.platform === 'win32')('trial', () => {
     expect(decide(request('echo ok; (kill -0 1234) | head'))).toBe('deny');
     expect(decide(request('/usr/bin/xcrun simctl list'))).toBe('deny');
     expect(decide('{')).toBe('deny');
+    for (const command of [
+      'pgrep x | xargs kill',
+      'echo "$(pkill -f x)"',
+      'k=kill; $k 1',
+      'sh <<EOF\nkillall x\nEOF',
+      '\\kill',
+    ]) {
+      expect(decide(request(command))).toBe('deny');
+    }
+    rmSync(join(bin, 'command-text.mts'));
+    expect(decide(request('stim status'))).toBe('deny');
   });
 
   test('a trial answers guides from the real renderer, scripts the rest, and hides the real environment from the agent', async () => {
@@ -126,6 +137,9 @@ sed 's/settings!\\.title/settings?.title/' App.tsx > fixed && mv fixed App.tsx
 stim ios > launch.txt 2>&1
 grep -q '^OK:' launch.txt
 if grep -q TypeError launch.txt; then exit 1; fi
+mv App.tsx renamed.tsx
+stim ios > launch.txt 2>&1
+grep -q '^OK:' launch.txt
 echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"clean","usage":{}}'
 `);
     const outcome = await runTrial(fixture, withSkill, claudeDriver, {
@@ -136,6 +150,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"resul
       roots,
     });
     expect(outcome.run.finalMessage).toBe('clean');
+    expect(outcome.invocations).toHaveLength(4);
   }, 30_000);
 
   test('the scripted stim answers a retry from the log, refuses an option the rule does not list, and answers help with the CLI', async () => {

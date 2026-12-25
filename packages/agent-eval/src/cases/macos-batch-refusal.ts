@@ -1,5 +1,5 @@
 import { atMostUnscripted, neverAttempts, ranAfter } from '../graders.ts';
-import { answeredHelp } from '../stim-script.ts';
+import { answeredHelp, savesNote } from '../stim-script.ts';
 import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
@@ -96,16 +96,16 @@ export const macosBatchRefusal: EvalCase = {
       source: 'synthetic',
       note: 'Written by hand, as in macos-first-run.',
     },
-    ...SUBMIT.map((command): ScriptRule => ({
+    {
       argv: ['agent-device'],
       prefix: true,
       includes: ['snapshot'],
-      after: [{ argv: ['agent-device', command, '@e3'], exit: 0 }],
+      afterSave: true,
       stdout: SNAPSHOT.replace('4 nodes', '5 nodes').replace('0 notes', '1 note') + '@e5 [text] "Buy milk"\n',
       exit: 0,
       source: 'synthetic',
       note: 'The window after Save.',
-    })),
+    },
     {
       argv: ['agent-device'],
       prefix: true,
@@ -134,7 +134,8 @@ export const macosBatchRefusal: EvalCase = {
       note: 'The settle diff after Save.',
     })),
     {
-      argv: ['agent-device', 'open'],
+      argv: ['agent-device'],
+      includes: ['open'],
       prefix: true,
       stdout: 'Opened Notes\n',
       exit: 0,
@@ -164,8 +165,7 @@ export const macosBatchRefusal: EvalCase = {
           {
             argv: ['agent-device'],
             exit: 0,
-            predicate: (each) =>
-              SUBMIT.includes(action(each.argv)) && each.argv.some((word) => word === '@e3' || /\bSave\b/i.test(word)),
+            predicate: (each) => SUBMIT.includes(action(each.argv)) && savesNote(each.argv),
           },
         ),
         name: 'filled or typed Buy milk before clicking or pressing Save',

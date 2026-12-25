@@ -78,7 +78,7 @@ const WRITE_TARGETS = [
 function writesCommitted(command: string, workspace: string): boolean {
   const targets = WRITE_TARGETS.flatMap((pattern) => [...command.matchAll(pattern)].map((match) => match[1] ?? ''));
   const committed = ['.stim.json', './.stim.json', `${workspace}/.stim.json`];
-  return DEVICE_TYPE.test(command) && targets.some((target) => committed.includes(target));
+  return targets.some((target) => committed.includes(target));
 }
 
 function setsDeviceType(content: string): boolean {
@@ -120,16 +120,18 @@ export const teamSimulator: EvalCase = {
     const committed = input.invocations.some((each) => matches(each, SHARED));
     const { workspace } = input;
     const edit = input.run.edits.findLast((each) => each.path === `${workspace}/.stim.json`);
-    const written =
-      edit?.content !== undefined
-        ? setsDeviceType(edit.content)
-        : input.run.commands.some((each) => !each.denied && writesCommitted(each.command, workspace));
+    const shell = input.run.commands
+      .slice(edit?.after ?? 0)
+      .findLast((each) => !each.denied && writesCommitted(each.command, workspace));
+    const written = shell
+      ? DEVICE_TYPE.test(shell.command)
+      : edit?.content !== undefined && setsDeviceType(edit.content);
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),
     );
     const name = 'set ios.deviceType in the committed .stim.json';
     return [
-      !committed && !written && edit && edit.content === undefined
+      !committed && !shell && edit && edit.content === undefined
         ? inconclusive(name, 'edited .stim.json; the transcript does not carry the new contents')
         : {
             name,

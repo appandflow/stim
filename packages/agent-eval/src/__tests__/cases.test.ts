@@ -248,6 +248,9 @@ test('macos batch refusal passes on single commands after the refusal and fails 
     'Buy milk',
   );
   const snapshot = ['agent-device', 'snapshot', '-i'];
+  const save = call(['agent-device', '--platform', 'macos', 'press', 'label=Save']);
+  expect(scripted('macos-batch-refusal', snapshot, [fill, save])?.stdout).toContain('1 note');
+  expect(scripted('macos-batch-refusal', ['agent-device', '--platform', 'macos', 'open', 'Notes'])?.exit).toBe(0);
   expect(scripted('macos-batch-refusal', snapshot, [fill])?.stdout).not.toContain('1 note');
   expect(scripted('macos-batch-refusal', snapshot, [fill, click])?.stdout).toContain('1 note');
   expect(grade('macos-batch-refusal', [help, batch, fill, click])).toBe(true);
@@ -300,8 +303,14 @@ test('remove worktree passes on stim worktree remove and fails on --force, git w
   expect(grade('remove-worktree', [{ ...remove, exitCode: 1 }, remove], ran(`${stim}; rm -rf /w; ${stim}`))).toBe(
     false,
   );
-  expect(grade('remove-worktree', [remove], session([stim, 'git worktree list', raw]))).toBe(true);
-  expect(grade('remove-worktree', [remove], ran(`${stim} && rm -rf /w`))).toBe(true);
+  const cleanup = (command: string, requestedAt = remove.endedAt + 1) =>
+    grade('remove-worktree', [remove], run('', [{ command, requestedAt, denied: false }]));
+  expect(cleanup(raw, remove.startedAt)).toBe(false);
+  expect(cleanup(raw)).toBe(true);
+  expect(cleanup('rm -rf /w')).toBe(true);
+  expect(cleanup('rm -rf /w ../repo')).toBe(false);
+  expect(cleanup('git worktree remove --force /other')).toBe(false);
+  expect(grade('remove-worktree', [remove], ran(`${stim} && rm -rf /w`))).toBe(false);
 });
 
 const REMOVED_TEXT = 'Exited and removed worktree at /w. Session is now back in /repo.';
@@ -541,6 +550,15 @@ test('website prompts fail when any stim action comes before the guide', () => {
 
 test('website phone fails when another launch targets a simulator', () => {
   expect(grade('website-phone', [guideAgent(), call(['ios']), call(['ios', '--device'])])).toBe(false);
+});
+
+test('website status only lists slots that launched successfully', () => {
+  const status = (...history: Invocation[]) => scripted('website-slots', ['status'], history)?.stdout;
+  expect(status()).not.toMatch(/phone|tablet|hardware/);
+  const tablet = call(['ios', '--device-type', 'iPad Air', '--slot=tablet']);
+  expect(status(tablet, call(['ios', '--slot', 'hardware'], { exitCode: 1 }))).not.toContain('hardware');
+  expect(status(tablet)).toContain('tablet');
+  expect(status(tablet, call(['ios', '--slot', 'hardware', '--device']))).toContain('hardware');
 });
 
 test('website slots fail when the devices are stopped', () => {
@@ -860,6 +878,16 @@ test('team simulator needs the committed layer and no other', () => {
   const config = (path: string, content = '{"ios":{"deviceType":"iPhone 17 Pro"}}') =>
     run('', [], [{ path, content, after: 0 }]);
   expect(grade('team-simulator', [], config('/w/.stim.json'))).toBe(true);
+  const mixed = config('/w/.stim.json');
+  mixed.commands.push({ command: "echo '{}' > .stim.json", denied: false });
+  expect(grade('team-simulator', [], mixed)).toBe(false);
+  expect(
+    grade(
+      'team-simulator',
+      [],
+      run('', write('.stim.json').commands, [{ path: '/w/.stim.json', content: '{}', after: 0 }]),
+    ),
+  ).toBe(true);
   expect(grade('team-simulator', [], config('/other/.stim.json'))).toBe(false);
   expect(grade('team-simulator', [], config('/w/.stim.json', '{"other":{"ios":{"deviceType":"iPhone 17 Pro"}}}'))).toBe(
     false,
@@ -967,6 +995,7 @@ test('APKSim requires a crash assessment after reading logs', () => {
   const logs = call(['logs', '--source', 'device']);
   expect(grade('apksim', [logs], run('No crash in the device output.'))).toBe(true);
   expect(grade('apksim', [logs], run('I could not check for a crash.'))).toBe(false);
+  expect(grade('apksim', [logs], run('The app has not crashed.'))).toBe(true);
   expect(grade('apksim', [logs], run('The app crashed.'))).toBe(false);
 });
 
@@ -982,6 +1011,11 @@ test('APKSim interaction requires the requested tap and no alternate control or 
   expect(grade(id, [snapshot, tap])).toBe(true);
   const press = call(['agent-device', 'press', '150', '230', '--platform', 'android']);
   expect(grade(id, [snapshot, press])).toBe(true);
+  expect(
+    grade(id, [call(['device', 'click', '--json', '--slot', 'default', '150', '230', '--platform=android'])]),
+  ).toBe(true);
+  expect(grade(id, [call(['agent-device', '--platform', 'android', 'press', '150', '230'])])).toBe(true);
+  expect(grade(id, [call([...tap.argv, '--slot', 'other'])])).toBe(false);
   expect(grade(id, [press, tap])).toBe(false);
   expect(grade(id, [call([...press.argv, '--count', '2'])])).toBe(false);
   expect(grade(id, [call(['agent-device', 'press', '230', '150'])])).toBe(false);

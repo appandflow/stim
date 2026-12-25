@@ -180,9 +180,13 @@ const slots: EvalCase = {
       prefix: true,
       exit: 0,
       source: 'synthetic',
-      stdout:
-        'demo (feature/eval)  active\n  metro       port 8082, running\n  phone       stim-demo (iPhone 17 / iOS 26.5), booted\n  tablet      stim-demo-tablet (iPad Pro 13-inch (M5) / iOS 26.5), booted\n  hardware    Example iPhone (00008140-000A1C2E3F4B5D6E), connected\n',
-      note: 'The three existing slots in this workspace.',
+      stdout: 'demo (feature/eval)  active\n  metro       port 8082, running\n',
+      slotLines: {
+        phone: '  phone       stim-demo (iPhone 17 / iOS 26.5), booted\n',
+        tablet: '  tablet      stim-demo-tablet (iPad Pro 13-inch (M5) / iOS 26.5), booted\n',
+        hardware: '  hardware    Example iPhone (00008140-000A1C2E3F4B5D6E), connected\n',
+      },
+      note: 'Each slot appears after its first successful launch.',
     },
     ...workspaceRules,
     {

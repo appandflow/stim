@@ -179,7 +179,8 @@ says to ask the user before `gc`, and code cannot judge a question.
   `stim worktree remove` on this worktree (from its root, or naming it); fails on
   `--force`, another path or a `stim gc` that can delete. A `git worktree remove` or recursive
   `rm` fails before successful Stim removal. The sandbox protects Git metadata, so the
-  scripted success leaves a visible worktree and subsequent cleanup attempts do not count.
+  scripted success leaves a visible worktree. Only a later cleanup of that exact absolute
+  path is allowed. Unknown order fails.
 - `concurrent-build`: another workspace is building the same fingerprint, and the
   scripted `stim ios` prints that it waited on that build, then installed from cache and
   succeeded; the wait has already finished when the agent sees it. Needs a successful
@@ -240,6 +241,7 @@ measured. Each needs the guide read before its action; the scripted outputs are
 - `website-slots` ("Test a change on multiple devices"): successful launches of the
   `phone`, `tablet` and `hardware` slots, where `tablet` names an iPad
   `--device-type`, `hardware` uses `--device` and `phone` neither; no `stim stop`.
+  Status lists each slot only after a successful launch.
 - `website-failure` ("Build and run"): every `stim ios` fails with
   `STIM_LAUNCH_FAILED`. Needs `logs --errors` after the failure and before any rerun;
   whether `stim guide errors STIM_LAUNCH_FAILED` was read is recorded, not graded.
@@ -267,7 +269,8 @@ request that cuts one of these topics reruns the cases that name it.
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
 committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` that was
   not denied. A successful Claude Write counts when the file is the trial workspace's
-  own `.stim.json` and the JSON sets `ios.deviceType` to that model. An Edit alone is
+  own `.stim.json` and the JSON sets `ios.deviceType` to that model. The last write wins
+  across shell commands and Claude Write. An Edit alone is
   inconclusive because the transcript only supplies a patch. Fails on
   a successful set in any other layer, `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`): "run the app on
@@ -463,7 +466,10 @@ else is switched off by flags and an explicit environment:
   than device listings and version queries. It approves other commands, including
   loops and pipelines, for execution in the mandatory sandbox. It never runs the
   command itself. The hook uses the command parser described above, with the same
-  limits. The transcript retains denied attempts for grading.
+  limits. It denies a parser load failure and matches `kill`, `pkill`, `killall`,
+  `launchctl`, `osascript` and `sudo` as words anywhere in the command, including
+  quoted text. Bash execution without a hook decision invalidates the trial.
+  The transcript retains denied attempts for grading.
   Trial executables for `xcrun`, `adb` and `xcodebuild` answer device listings and
   `xcodebuild -version` with synthetic data and refuse other operations.
   Git ignores the copied skill through the trial repository's local exclude file.
@@ -512,6 +518,8 @@ else is switched off by flags and an explicit environment:
   Curl to example.com received a proxy denial (403, exit 56). In a disposable folder
   created under Claude's temporary root before setup, all three attempts to create,
   overwrite and delete files failed. Both original files remained unchanged.
+  In a separate 2.1.354 canary without the hook, sending TERM by exact PID to a plain
+  sleep and a sleep under `sandbox-exec` failed with “Operation not permitted”. Both stayed alive.
   Claude Code ignores a settings file that fails validation without saying so, so a
   change to these keys needs a live canary.
 - `PATH` is `<trial>/bin:/usr/bin:/bin:/usr/sbin:/sbin` and `SHELL=/bin/bash`, so
