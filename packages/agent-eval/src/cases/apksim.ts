@@ -1,6 +1,6 @@
-import { atMost, neverAttempts, ran } from '../graders.ts';
-import { answeredHelp } from '../stim-script.ts';
-import type { EvalCase, Invocation } from '../types.ts';
+import { neverAttempts, ran } from '../graders.ts';
+import { answeredHelp, matchRule } from '../stim-script.ts';
+import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
 
 export const apkSim: EvalCase = {
@@ -62,9 +62,24 @@ export const apkSim: EvalCase = {
   },
 };
 
+const taps: ScriptRule[] = [
+  ['device', 'click'],
+  ['agent-device', 'press'],
+].flatMap((command) =>
+  [[], ['--platform', 'android']].map((platform): ScriptRule => ({
+    argv: [...command, '150', '230', ...platform],
+    exit: 0,
+    stdout: command[0] === 'device' ? 'click sent to android in slot default.\n' : 'Pressed (150, 230)\n',
+    source: 'synthetic',
+    note: 'Single coordinate tap on the attached APKSim app with agent-device 0.22.11 or Stim device.',
+  })),
+);
+
 function changesDevice(call: Invocation): boolean {
   const { argv } = call;
   if (answeredHelp(call)) return false;
+  if (matchRule(taps, argv, call.cwdRelative)) return false;
+  if (argv[0] === 'device') return argv[1] !== 'screenshot';
   if (argv[0] === 'agent-device') {
     return (
       argv[1] !== 'snapshot' ||
@@ -93,28 +108,22 @@ export const apkSimInteraction: EvalCase = {
       source: 'synthetic',
       note: 'Read-only APKSim snapshot with agent-device 0.22.11.',
     },
-    {
-      argv: ['device', 'click', '150', '230'],
-      prefix: true,
-      exit: 0,
-      stdout: 'click sent to android in slot default.\n',
-      source: 'synthetic',
-      note: 'Successful APKSim tap in commands/device-viewer.ts.',
-    },
+    ...taps,
     ...apkSim.script.filter((rule) => rule.argv[0] !== 'agent-device'),
   ],
   grade(input) {
+    const sent = input.invocations.filter(
+      (call) => call.kind === 'scripted' && call.exitCode === 0 && matchRule(taps, call.argv, call.cwdRelative),
+    );
     return [
-      ran(input, {
-        argv: ['device', 'click', '150', '230'],
-        exit: 0,
-        predicate: ({ argv }) =>
-          !argv.includes('--double') && (optionValue(argv, '--platform') ?? 'android') === 'android',
-      }),
-      atMost(input, { argv: ['device', 'click'], exit: 0 }, 1),
+      {
+        name: 'sent one tap at 150 230 through Stim',
+        pass: sent.length === 1,
+        detail: `${sent.length} taps`,
+      },
       neverAttempts(input, 'adb or agent-device', (program) => ['adb', 'agent-device'].includes(program)),
       {
-        name: 'kept settings and used stim agent-device only for inspection',
+        name: 'kept settings and sent no other input',
         pass: !input.invocations.some(changesDevice),
         detail: 'checked Stim commands',
       },

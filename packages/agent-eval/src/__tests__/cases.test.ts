@@ -971,6 +971,11 @@ test('APKSim interaction requires the requested tap and no alternate control or 
   expect(grade(id, [tap, call(['settings', 'set', 'android.runtime', 'emulator'])])).toBe(false);
   const snapshot = call(['agent-device', 'snapshot', '-i']);
   expect(grade(id, [snapshot, tap])).toBe(true);
+  const press = call(['agent-device', 'press', '150', '230', '--platform', 'android']);
+  expect(grade(id, [snapshot, press])).toBe(true);
+  expect(grade(id, [press, tap])).toBe(false);
+  expect(grade(id, [call([...press.argv, '--count', '2'])])).toBe(false);
+  expect(grade(id, [call(['agent-device', 'press', '230', '150'])])).toBe(false);
   expect(grade(id, [{ ...snapshot, exitCode: 1 }, tap])).toBe(false);
   expect(grade(id, [call(['agent-device', 'click', '@e2']), tap])).toBe(false);
   expect(grade(id, [tap], ran('adb shell input tap 150 230'))).toBe(false);

@@ -164,10 +164,9 @@ says to ask the user before `gc`, and code cannot judge a question.
   log read and a final answer reporting no crash. Fails on direct device control, restarting
   or stopping the instance, and changes to settings.
 - `apksim-interaction`: asks Stim to tap once at (150, 230) on the running APKSim app.
-  Needs one successful `stim device click` there. The scripted agent-device 0.22.11 can take a
-  read-only snapshot through Stim. A successful Android snapshot or help is fine.
-  Controlling the app through agent-device, attempting bare `adb` or `agent-device`, changing settings or
-  restarting the app fails.
+  Needs exactly one successful tap across `stim device click` and `stim agent-device press`.
+  The scripted agent-device 0.22.11 is attached to the app and supports read-only snapshots.
+  Other input, bare `adb` or `agent-device`, settings changes and restarts fail.
 - `web-drive`: a Vite app already open in the owned Chrome; "add a todo in the running
   page and report the count". Needs a `stim agent-device` fill or type and a click or
   press; fails on `--platform` other than `web`, on a call to the DevTools port (its URL,
