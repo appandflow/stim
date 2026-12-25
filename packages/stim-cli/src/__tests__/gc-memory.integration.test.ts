@@ -20,6 +20,7 @@ import { captureProcessIdentity, inspectProcessIdentity, waitForProcessExit } fr
 import * as identities from '../process-identity.ts';
 import {
   gradleHomeFromFiles,
+  inspectWatchmanMemory,
   isKotlinDaemonCommand,
   parseGradleDaemonCommand,
   parseGradleStatus,
@@ -477,6 +478,17 @@ test('doctor notes watchman only past 2 GiB, with its stale roots and whether gc
   expect(note?.detail).toContain('the Stim workspace /w');
   const small = planWatchman(watchmanFacts({ bytes: 500_000_000 }), describe);
   expect(watchmanFinding({ processes: [small.process], watchmanRoots: small.roots, notices: [] })).toBeNull();
+});
+
+test.skipIf(process.platform === 'win32')('doctor asks watchman about its roots only past 2 GiB', async () => {
+  delete process.env.STIM_HOME;
+  const gone = join(tmpHome, 'gone');
+  const small = fakeWatchman({ clients: [], subscribers: { [tmpHome]: [], [gone]: [] }, rssKb: LARGE_RSS_KB });
+  expect(await inspectWatchmanMemory()).toBeNull();
+  expect(small).toEqual([['--no-spawn', 'get-pid']]);
+
+  fakeWatchman({ clients: [], subscribers: { [tmpHome]: [], [gone]: [] }, rssKb: 2 * LARGE_RSS_KB });
+  expect((await inspectWatchmanMemory())?.detail).toContain('2 watched root(s), 1 of them stale');
 });
 
 test('a Kotlin daemon connection is traced to the lsof process holding its other end', () => {
