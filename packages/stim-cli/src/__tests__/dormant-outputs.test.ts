@@ -3,12 +3,14 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  lutimesSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -487,7 +489,10 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(root, BUILD))).toBe(false);
     });
 
-    test('the hourly step deletes a folder worktree.outputs declares after the dormant worktree was marked', async () => {
+    test.each([
+      ['.stim.json', '.stim.json'],
+      ['the file .stim.json links to', 'settings.json'],
+    ])('the hourly step deletes a folder %s declares after the dormant worktree was marked', async (_name, file) => {
       saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 0 } });
       const main = repo('main');
       writeFileSync(join(main, '.gitignore'), 'generated/\n');
@@ -499,10 +504,14 @@ describe.skipIf(process.platform === 'win32')(
       writeFileSync(join(generated, 'lib.a'), 'x');
       upsertProject(linked, {});
       idleFor(3, linked);
+      const list = join(main, file);
+      writeFileSync(list, '{}');
+      if (file !== '.stim.json') symlinkSync(list, join(main, '.stim.json'));
+      const before = new Date(Date.now() - 60_000);
+      lutimesSync(join(main, '.stim.json'), before, before);
       expect(await hourlyStep(true)).toEqual([]);
       expect(readGcMark(linked)?.candidates).toEqual([]);
 
-      const list = join(main, '.stim.json');
       writeFileSync(list, JSON.stringify({ worktree: { outputs: ['tool/generated'] } }));
       const later = new Date(Date.now() + 60_000);
       utimesSync(list, later, later);

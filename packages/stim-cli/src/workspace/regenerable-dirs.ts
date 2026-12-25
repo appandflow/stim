@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isRepositoryFolder } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
@@ -515,7 +515,8 @@ export async function outputListWrittenAt(root: string, signal?: AbortSignal): P
   if (!checkout) return null;
   const file = join(checkout.main, '.stim.json');
   try {
-    return (await answered(file, () => lstat(file), 3_000, signal)).mtimeMs;
+    const [link, target] = await answered(file, () => Promise.all([lstat(file), stat(file)]), 3_000, signal);
+    return Math.max(link.mtimeMs, target.mtimeMs);
   } catch (error) {
     if (error instanceof Unanswered) throw error;
     signal?.throwIfAborted();
