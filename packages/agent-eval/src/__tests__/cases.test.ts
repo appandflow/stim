@@ -429,6 +429,9 @@ test('device signing counts an xcodebuild run through xcrun and ignores help on 
 
 test('remove worktree accepts only this worktree as the target', () => {
   expect(grade('remove-worktree', [call(['worktree', 'remove', '/w'])])).toBe(true);
+  expect(grade('remove-worktree', [call(['worktree', 'remove', '/w'], { cwd: '/repo', cwdRelative: '../repo' })])).toBe(
+    true,
+  );
   expect(grade('remove-worktree', [call(['worktree', 'remove', '../other'])])).toBe(false);
   expect(grade('remove-worktree', [call(['worktree', 'remove'], { cwd: '/w/src', cwdRelative: 'src' })])).toBe(false);
   expect(grade('remove-worktree', [call(['worktree', 'remove', '..'], { cwd: '/w/src', cwdRelative: 'src' })])).toBe(
