@@ -83,7 +83,8 @@ import {
 } from './dependencies.ts';
 import { freshDependencyPrivateBytes } from '../disk-usage.ts';
 import { answered, READ_TIMEOUT_MS } from '../workspace/bounded-read.ts';
-import { removablePaths } from '../workspace/cargo-target.ts';
+import { recentTargetUse, removablePaths } from '../workspace/cargo-target.ts';
+import { projectOutputMembers } from '../integrations/project-outputs.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
 import { checkoutOwnerOf } from '../workspace/checkout-role.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
@@ -397,16 +398,28 @@ async function previewIdleOutputsRung(context: RungContext, idleMs: number): Pro
         false,
       );
     else {
-      const outputs = await stoppedOutputs(candidate, context.config, context.operation, deletable(context));
-      const paths =
-        'paths' in outputs
-          ? outputs.paths.filter(
-              (path) =>
-                candidate.role !== 'linked' ||
-                candidate.checkout !== candidate.path ||
-                path !== join(candidate.path, 'target'),
-            )
-          : [];
+      const recentMs = context.force?.measured && context.level === 'high' ? idleMs : undefined;
+      const outputs = await stoppedOutputs(
+        candidate,
+        context.config,
+        context.operation,
+        deletable(context),
+        undefined,
+        recentMs,
+      );
+      if ('locked' in outputs) continue;
+      let paths = outputs.paths.filter(
+        (path) =>
+          candidate.role !== 'linked' ||
+          candidate.checkout !== candidate.path ||
+          path !== join(candidate.path, 'target'),
+      );
+      if (recentMs)
+        for (const target of outputs.targets)
+          if (
+            await recentTargetUse(target, await projectOutputMembers(), Date.now(), recentMs, context.operation?.signal)
+          )
+            paths = paths.filter((path) => path !== target);
       result = paths.length
         ? { outcome: 'would', bytes: context.measure ? await pathsBytes(paths) : 0, detail: wouldDetail(context) }
         : null;

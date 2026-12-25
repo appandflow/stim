@@ -466,6 +466,23 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(mine[0]?.bytes).toBeGreaterThanOrEqual(4096);
   });
 
+  test('a measured high dry run explains a discovered checkout kept for a recent file edit', async () => {
+    tick('disk');
+    const root = join(projects, 'discovered');
+    mkdirSync(root);
+    const file = join(root, 'index.js');
+    writeFileSync(file, '');
+    const at = new Date(Date.now() - 30 * MINUTE_MS);
+    utimesSync(file, at, at);
+    utimesSync(root, at, at);
+    vi.spyOn(checkoutDiscovery, 'discoverCheckouts').mockResolvedValue([
+      { path: root, origin: 'root', from: projects },
+    ]);
+
+    const run = await runMaintenanceAtLevel({ act: false });
+    expect(run.discovered.find((entry) => entry.path === root)?.kept).toContain('file edit');
+  });
+
   test('with daemon.mode report a stim gc --dry-run at normal pressure lists no idle stage, since the tick would not act', async () => {
     vi.stubEnv('STIM_DAEMON', 'report');
     withOutputs('old', 70 * MINUTE_MS);
@@ -1278,6 +1295,7 @@ describe('the pressure ladder', () => {
         run.actions.filter((action) => action.target === target);
       const pass = () =>
         runLadder({ ...input(true, async () => pressure('high')), fromRung: 1, lastRung: 1 }, pressure('high'));
+      vi.setSystemTime(Date.now() + 3 * 60 * MINUTE_MS);
       recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
       expect(cargo(await pass())).toMatchObject([{ outcome: 'done' }]);
       expect(existsSync(join(target, 'debug', '.cargo-lock'))).toBe(true);
@@ -1310,6 +1328,7 @@ describe('the pressure ladder', () => {
     'a rung 1 pass at high checks a kept target again when the refreshed mark names another volume',
     async () => {
       const { app, incremental } = await cargoApp();
+      vi.setSystemTime(Date.now() + 3 * 60 * MINUTE_MS);
       recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
       const current = readGcMark(app);
       if (!current) throw new Error('missing fixture mark');
@@ -1469,6 +1488,7 @@ describe('the pressure ladder', () => {
     const device = statSync(target).dev;
     const predictive = mode === 'a predictive sweep';
     const level = predictive ? 'normal' : 'high';
+    vi.setSystemTime(Date.now() + 3 * 60 * MINUTE_MS);
     recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
     const { actions } = await runLadder(
       {

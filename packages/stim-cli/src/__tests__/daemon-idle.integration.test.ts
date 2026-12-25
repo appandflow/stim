@@ -5,6 +5,7 @@ import { acquireDisk, LADDER, CRITICAL, requestGcItem } from '../daemon/disk-own
 import { idleOutputBytes, runLadder } from '../daemon/ladder.ts';
 import { withWorkspaceProcessLock } from '../engine/workspace-process-lock.ts';
 import { testContext } from './_context.ts';
+import * as daemonMeasure from '../daemon/measure.ts';
 import * as iosApi from '../devices/ios.ts';
 import { parkSim, readParked, dropParked, keepParkedAfter } from '../devices/sim-pool.ts';
 import { execSync } from 'node:child_process';
@@ -16,6 +17,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync as statFile,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -191,7 +193,7 @@ const HIGH: DaemonPressure = {
   memoryWarningSince: null,
 };
 
-async function rungOneAtHigh() {
+async function rungOneAtHigh(measured = false, act = true) {
   const config = loadConfig();
   if (!config) throw new Error('no config');
   return runLadder(
@@ -200,10 +202,10 @@ async function rungOneAtHigh() {
       sims,
       devices: [],
       simsFailed: false,
-      act: true,
+      act,
       log: () => {},
       operation: testContext(),
-      force: { level: 'high', why: 'disk high' },
+      force: { level: 'high', why: 'disk high', measured },
       lastRung: 1,
       remeasure: async () => HIGH,
     },
@@ -545,33 +547,49 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test.skipIf(process.platform === 'win32')(
-  'at high, rung 1 keeps the SwiftPM .build of a stopped workspace that a build outside Stim wrote 3 minutes ago, and takes it once 10 minutes pass',
-  async () => {
-    const { root } = bootedWorkspace('swiftpm-between-builds', 70 * MINUTE_MS);
+test.skipIf(process.platform === 'win32').each([
+  { dir: '.build', measured: false, recent: 3, stale: 11 },
+  { dir: '.build', measured: true, recent: 30, stale: 121 },
+  { dir: 'target', measured: true, recent: 30, stale: 121 },
+])(
+  'at high, rung 1 protects a direct build in $dir for the write window (measured: $measured)',
+  async ({ dir, measured, recent, stale }) => {
+    const { root, derivedData } = bootedWorkspace('between-builds', 180 * MINUTE_MS);
+    rmSync(derivedData, { recursive: true });
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
+      { volume: '/', freeMb: 30 * 1024, device: statFile(home).dev },
+    ]);
     execSync('git init -q', { cwd: root });
-    writeFileSync(join(root, '.gitignore'), '/.build/\n');
-    writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
-    mkdirSync(join(root, '.build', 'debug'), { recursive: true });
-    writeFileSync(join(root, '.build', 'build.db'), 'sqlite');
+    writeFileSync(join(root, '.gitignore'), `/${dir}/\n`);
+    const output = join(root, dir);
+    mkdirSync(join(output, 'debug'), { recursive: true });
+    if (dir === '.build') {
+      writeFileSync(join(root, 'Package.swift'), '// swift-tools-version: 6.0\n');
+      writeFileSync(join(output, 'build.db'), 'sqlite');
+    } else {
+      writeFileSync(join(output, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+      mkdirSync(join(output, 'debug', '.fingerprint'));
+    }
     expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
-
-    writtenAgo(join(root, '.build'), 3 * MINUTE_MS);
-    const { actions } = await rungOneAtHigh();
-
-    expect(existsSync(join(root, '.build', 'build.db'))).toBe(true);
+    writtenAgo(output, stale * MINUTE_MS);
+    const at = new Date(Date.now() - recent * MINUTE_MS);
+    utimesSync(join(output, 'debug'), at, at);
+    expect((await rungOneAtHigh(true, false)).actions).not.toContainEqual(
+      expect.objectContaining({ rung: 1, outcome: 'would' }),
+    );
+    const { actions } = await rungOneAtHigh(measured);
+    expect(existsSync(join(output, 'debug'))).toBe(true);
     expect(actions).toContainEqual(
       expect.objectContaining({
         rung: 1,
-        target: join(root, '.build'),
+        target: output,
         outcome: 'kept',
-        detail: expect.stringContaining('a build may still use it'),
+        detail: expect.stringContaining('was written'),
       }),
     );
-
-    writtenAgo(join(root, '.build'), 11 * MINUTE_MS);
-    await rungOneAtHigh();
-    expect(existsSync(join(root, '.build'))).toBe(false);
+    writtenAgo(output, stale * MINUTE_MS);
+    await rungOneAtHigh(measured);
+    expect(existsSync(join(output, 'debug'))).toBe(false);
   },
 );
 
