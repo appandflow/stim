@@ -123,7 +123,7 @@ describe('readWorktreeGit', () => {
     expect(await readsOver(2)).toBe(2);
     expect(await readsOver(20)).toBeLessThanOrEqual(6);
 
-    git(worktree.path, 'fetch', '-q');
+    git(worktree.repository, 'fetch', '-q');
     const reads = statusReads;
     await read();
     expect(statusReads).toBe(reads);
@@ -177,8 +177,15 @@ describe('readWorktreeGit', () => {
     await read();
     expect(mergeCalls).toBe(rejudged);
 
-    vi.setSystemTime(Date.now() + 5 * 60_000);
-    await read();
+    const poll = async (minutes: number) => {
+      for (let i = 0; i < minutes; i++) {
+        vi.setSystemTime(Date.now() + 60_000);
+        await readWorktreeGit([worktree], { skip: () => false, maxAgeMs: 60_000 });
+      }
+    };
+    await poll(4);
+    expect(mergeCalls).toBe(rejudged);
+    await poll(1);
     expect(mergeCalls).toBeGreaterThan(rejudged);
   });
 });

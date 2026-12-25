@@ -534,6 +534,7 @@ describe('discoverCheckouts', () => {
   it('asks git once per repository while it refreshes the marks of several unregistered worktrees', async () => {
     vi.stubEnv('STIM_HOME', '');
     vi.stubEnv('HOME', join(base, 'home'));
+    vi.stubEnv('USERPROFILE', join(base, 'home'));
     const repo = join(base, 'dev', 'repo');
     app(repo);
     git(repo, 'init', '-q', '-b', 'main');

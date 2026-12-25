@@ -125,14 +125,14 @@ function mergedInto(
   const timeoutKey = `${head} ${targetKey}`;
   const timedOut = mergeTimeouts.get(path);
   if (timedOut?.key === timeoutKey && Date.now() - timedOut.at < MERGE_TIMEOUT_BACKOFF_MS) {
-    return { into: standIn, deferred: false };
+    return { into: standIn, deferred: true };
   }
   if (budget.deadline !== undefined && Date.now() > budget.deadline) return { into: standIn, deferred: true };
   budget.deadline ??= Date.now() + MERGE_BUDGET_MS;
   const state = mergeState(path, target, { timeoutMs: GIT_TIMEOUT_MS });
   if (!state.merged && state.timedOut) {
     mergeTimeouts.set(path, { key: timeoutKey, at: Date.now() });
-    return { into: standIn, deferred: false };
+    return { into: standIn, deferred: true };
   }
   const verdict = state.merged ? state.into : null;
   writeMergeCache({ path, head, target: targetKey, mergedInto: verdict });
