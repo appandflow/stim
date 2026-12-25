@@ -6,8 +6,9 @@ export interface ScriptRule {
   cwd?: string;
   stdout?: string;
   whileAppContains?: string;
-  androidTap?: boolean;
+  androidFlags?: boolean;
   slotLines?: Record<string, string>;
+  onClick?: { ref: string; label: string };
   afterClick?: { ref: string; label: string };
   share?: { url: string; password: string };
   stderr?: string;

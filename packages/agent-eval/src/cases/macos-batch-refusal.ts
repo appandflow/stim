@@ -129,6 +129,7 @@ export const macosBatchRefusal: EvalCase = {
       argv: ['agent-device'],
       prefix: true,
       includes: [command],
+      onClick: SAVE,
       stdout: SAVED,
       exit: 0,
       source: 'synthetic',

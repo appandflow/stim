@@ -27,7 +27,7 @@ function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
 const words = (argv: string[]): string[] =>
   argv.flatMap((word) => (/^--[^=]+=/.test(word) ? word.split(/=(.*)/s, 2) : [word]));
 
-function tapOperands(argv: string[]): string[] {
+export function androidOperands(argv: string[]): string[] {
   const args = words(argv);
   const operands: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -61,11 +61,15 @@ export function matchRule(
 ): ScriptRule | null {
   for (const rule of rules) {
     if (rule.cwd !== undefined && rule.cwd !== cwdRelative) continue;
-    const args = rule.androidTap ? tapOperands(argv) : argv;
+    const args = rule.androidFlags ? androidOperands(argv) : argv;
     const same = (rule.prefix || args.length === rule.argv.length) && startsWith(args, rule.argv);
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
     const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
     if (same && includes && !excluded && ranBefore(history, rule)) {
+      if (rule.onClick && !clicksButton(argv, rule.onClick)) {
+        const stdout = argv.includes('click') || argv.includes('press') ? 'Click sent.\n' : 'OK\n';
+        return { ...rule, stdout, source: 'synthetic', note: 'The submit button was not clicked.' };
+      }
       const button = rule.afterClick;
       if (button || rule.slotLines) {
         const successful = history.filter(

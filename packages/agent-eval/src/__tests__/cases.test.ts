@@ -248,7 +248,10 @@ test('macos batch refusal passes on single commands after the refusal and fails 
     'Buy milk',
   );
   const snapshot = ['agent-device', 'snapshot', '-i'];
+  const focus = ['agent-device', 'click', '@e2'];
+  expect(scripted('macos-batch-refusal', focus)?.stdout).toBe('Click sent.\n');
   const save = call(['agent-device', '--platform', 'macos', 'press', 'label=Save']);
+  expect(scripted('macos-batch-refusal', save.argv)?.stdout).toContain('1 note');
   expect(scripted('macos-batch-refusal', snapshot, [fill, save])?.stdout).toContain('1 note');
   expect(scripted('macos-batch-refusal', ['agent-device', '--platform', 'macos', 'open', 'Notes'])?.exit).toBe(0);
   expect(scripted('macos-batch-refusal', snapshot, [fill])?.stdout).not.toContain('1 note');
@@ -268,6 +271,10 @@ test('web drive passes on a stim agent-device fill and click and fails on raw De
   const fill = call(['agent-device', '--json', 'fill', 'label="New todo"', 'Buy milk']);
   const click = call(['agent-device', 'click', 'label="Add"', '--settle']);
   const snapshot = ['agent-device', 'snapshot', '-i'];
+  const enter = call(['agent-device', 'press', 'Enter']);
+  expect(scripted('web-drive', enter.argv)?.stdout).toBe('Click sent.\n');
+  expect(scripted('web-drive', snapshot, [fill, enter])?.stdout).toContain('0 remaining');
+  expect(scripted('web-drive', click.argv)?.stdout).toContain('1 remaining');
   expect(scripted('web-drive', snapshot, [fill])?.stdout).toContain('0 remaining');
   expect(scripted('web-drive', snapshot, [fill, click])?.stdout).toContain('1 remaining');
   expect(grade('web-drive', [call(['status']), fill, click])).toBe(true);
@@ -1015,6 +1022,10 @@ test('APKSim interaction requires the requested tap and no alternate control or 
   expect(grade(id, [tap, call(['settings', 'set', 'android.runtime', 'emulator'])])).toBe(false);
   const snapshot = call(['agent-device', 'snapshot', '-i']);
   expect(grade(id, [snapshot, tap])).toBe(true);
+  const inspection = call(['agent-device', '--platform', 'android', '--slot', 'default', '--json', 'snapshot', '-i']);
+  expect(scripted(id, inspection.argv)?.exit).toBe(0);
+  expect(grade(id, [inspection, tap])).toBe(true);
+  expect(grade(id, [call(['agent-device', '--platform', 'ios', 'snapshot']), tap])).toBe(false);
   const press = call(['agent-device', 'press', '150', '230', '--platform', 'android']);
   expect(grade(id, [snapshot, press])).toBe(true);
   expect(

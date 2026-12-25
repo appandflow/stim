@@ -83,6 +83,8 @@ describe.skipIf(process.platform === 'win32')('trial', () => {
     expect(decide(request('xcrun simctl list && adb devices && xcodebuild -version'))).toBe('allow');
     expect(decide(request('echo ok; (kill -0 1234) | head'))).toBe('deny');
     expect(decide(request('/usr/bin/xcrun simctl list'))).toBe('deny');
+    expect(decide(request('command -p xcrun xcodebuild build'))).toBe('deny');
+    expect(decide(request('PATH=/usr/bin xcrun simctl boot X'))).toBe('deny');
     expect(decide('{')).toBe('deny');
     for (const command of [
       'pgrep x | xargs kill',

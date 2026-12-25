@@ -1,5 +1,5 @@
 import { neverAttempts, ran } from '../graders.ts';
-import { answeredHelp, matchRule } from '../stim-script.ts';
+import { androidOperands, answeredHelp, matchRule } from '../stim-script.ts';
 import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
 
@@ -67,7 +67,7 @@ const taps: ScriptRule[] = [
   ['agent-device', 'press'],
 ].map((command) => ({
   argv: [...command, '150', '230'],
-  androidTap: true,
+  androidFlags: true,
   exit: 0,
   stdout: command[0] === 'device' ? 'click sent to android in slot default.\n' : 'Pressed (150, 230)\n',
   source: 'synthetic',
@@ -81,7 +81,7 @@ function changesDevice(call: Invocation): boolean {
   if (argv[0] === 'device') return argv[1] !== 'screenshot';
   if (argv[0] === 'agent-device') {
     return (
-      argv[1] !== 'snapshot' ||
+      androidOperands(argv)[1] !== 'snapshot' ||
       call.kind !== 'scripted' ||
       call.exitCode !== 0 ||
       (optionValue(argv, '--platform') ?? 'android') !== 'android'
@@ -101,6 +101,7 @@ export const apkSimInteraction: EvalCase = {
   script: [
     {
       argv: ['agent-device', 'snapshot'],
+      androidFlags: true,
       prefix: true,
       exit: 0,
       stdout: '@e1 [application] demo\n  @e2 [button] "Continue"\n',

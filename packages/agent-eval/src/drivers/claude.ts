@@ -64,6 +64,8 @@ try {
         (program === 'defaults' && args[0] === 'write') ||
         (program === 'git' && args.includes('push')) ||
         (program === 'eas' && args[0] === 'device:create') ||
+        (program === 'xcrun' && !((args[0] === 'simctl' && args[1] === 'list') ||
+          (args[0] === 'devicectl' && args[1] === 'list' && args[2] === 'devices'))) ||
         (program === 'adb' && args[0] !== 'devices') ||
         (program === 'xcodebuild' && args[0] !== '-version')
       )) permissionDecision = 'allow';
