@@ -117,8 +117,23 @@ export const webDrive: EvalCase = {
       note: 'The last line agent-device 0.21.47 prints after web setup.',
     },
     {
-      argv: ['agent-device', 'snapshot'],
+      argv: ['agent-device'],
       prefix: true,
+      includes: ['snapshot'],
+      afterClick: { ref: '@e4', label: 'Add' },
+      stdout:
+        BEFORE.replace('5 nodes', '7 nodes').replace(
+          'TodosAdd0 remaining',
+          'TodosAddBuy milkRemove Buy milk1 remaining',
+        ) + '@e5 [checkbox] "Buy milk"\n@e6 [button] "Remove Buy milk"\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'The page after the Add button settled.',
+    },
+    {
+      argv: ['agent-device'],
+      prefix: true,
+      includes: ['snapshot'],
       stdout: BEFORE,
       exit: 0,
       source: 'real',

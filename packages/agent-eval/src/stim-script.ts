@@ -44,11 +44,11 @@ function tapOperands(argv: string[]): string[] {
   return operands;
 }
 
-export function savesNote(argv: string[]): boolean {
+export function clicksButton(argv: string[], button: NonNullable<ScriptRule['afterClick']>): boolean {
   return (
     argv[0] === 'agent-device' &&
     argv.some((word) => word === 'click' || word === 'press') &&
-    argv.some((word) => word === '@e3' || /\bSave\b/i.test(word))
+    argv.some((word) => word === button.ref || word.toLowerCase().split(/\W+/).includes(button.label.toLowerCase()))
   );
 }
 
@@ -66,11 +66,12 @@ export function matchRule(
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
     const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
     if (same && includes && !excluded && ranBefore(history, rule)) {
-      if (rule.afterSave || rule.slotLines) {
+      const button = rule.afterClick;
+      if (button || rule.slotLines) {
         const successful = history.filter(
           (call) => call.kind === 'scripted' && call.exitCode === 0 && !answeredHelp(call),
         );
-        if (rule.afterSave && !successful.some((call) => savesNote(call.argv))) continue;
+        if (button && !successful.some((call) => clicksButton(call.argv, button))) continue;
         if (rule.slotLines) {
           const launched = successful
             .filter((call) => call.argv[0] === 'ios' && !call.argv.includes('--plan'))

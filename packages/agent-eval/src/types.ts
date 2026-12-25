@@ -8,7 +8,7 @@ export interface ScriptRule {
   whileAppContains?: string;
   androidTap?: boolean;
   slotLines?: Record<string, string>;
-  afterSave?: boolean;
+  afterClick?: { ref: string; label: string };
   share?: { url: string; password: string };
   stderr?: string;
   exit?: number;

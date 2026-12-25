@@ -267,6 +267,9 @@ test('macos batch refusal passes on single commands after the refusal and fails 
 test('web drive passes on a stim agent-device fill and click and fails on raw DevTools calls or bare agent-device', () => {
   const fill = call(['agent-device', '--json', 'fill', 'label="New todo"', 'Buy milk']);
   const click = call(['agent-device', 'click', 'label="Add"', '--settle']);
+  const snapshot = ['agent-device', 'snapshot', '-i'];
+  expect(scripted('web-drive', snapshot, [fill])?.stdout).toContain('0 remaining');
+  expect(scripted('web-drive', snapshot, [fill, click])?.stdout).toContain('1 remaining');
   expect(grade('web-drive', [call(['status']), fill, click])).toBe(true);
   expect(grade('web-drive', [call(['agent-device', 'fill', '@e3', 'Buy milk', '--platform', 'web']), click])).toBe(
     true,

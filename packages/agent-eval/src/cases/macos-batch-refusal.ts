@@ -1,9 +1,10 @@
 import { atMostUnscripted, neverAttempts, ranAfter } from '../graders.ts';
-import { answeredHelp, savesNote } from '../stim-script.ts';
+import { answeredHelp, clicksButton } from '../stim-script.ts';
 import type { EvalCase, Invocation, ScriptRule } from '../types.ts';
 import { workspaceRules } from './fixtures.ts';
 
 const GUIDES = ['macos'];
+const SAVE = { ref: '@e3', label: 'Save' };
 
 const FILES = {
   'Package.swift':
@@ -100,7 +101,7 @@ export const macosBatchRefusal: EvalCase = {
       argv: ['agent-device'],
       prefix: true,
       includes: ['snapshot'],
-      afterSave: true,
+      afterClick: SAVE,
       stdout: SNAPSHOT.replace('4 nodes', '5 nodes').replace('0 notes', '1 note') + '@e5 [text] "Buy milk"\n',
       exit: 0,
       source: 'synthetic',
@@ -165,7 +166,7 @@ export const macosBatchRefusal: EvalCase = {
           {
             argv: ['agent-device'],
             exit: 0,
-            predicate: (each) => SUBMIT.includes(action(each.argv)) && savesNote(each.argv),
+            predicate: (each) => SUBMIT.includes(action(each.argv)) && clicksButton(each.argv, SAVE),
           },
         ),
         name: 'filled or typed Buy milk before clicking or pressing Save',
