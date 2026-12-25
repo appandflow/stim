@@ -35,17 +35,18 @@ type Result = Pick<DaemonLadderAction, 'outcome' | 'bytes' | 'partial' | 'detail
 interface LinkedCheckout {
   path: string;
   dirs: Set<string>;
-  apps: Set<string>;
+  /** The apps that link to it, each with how, and those whose link cannot be read, which may. */
+  apps: Map<string, string>;
 }
 
 // @ref LLP 0002#build-output-in-a-checkout-apps-link-to -- every app that may use the checkout is as idle as the checkout
 /**
  * Deletes the build output a project plugin names in the checkouts outside its projects that they link to
  * (`linkedOutputs`), once every registered app that links to one, every registered app inside it and the checkout
- * itself are idle `afterMs` by the full evidence. An app whose link cannot be read keeps every checkout its plugin
- * names. It asks a plugin only when one of its apps is among `candidates`, which are idle. Each folder passes the checks
- * of a folder a repository declares, and goes under the native-run claims of all those apps after checking again. Report
- * mode acts on nothing.
+ * itself are idle `afterMs` by the full evidence. An app whose link cannot be read counts as linking to every checkout;
+ * one whose checkout does not exist links to none. It asks a plugin only when one of its apps is among `candidates`,
+ * which are idle. Each folder passes the checks of a folder a repository declares, and goes under the native-run claims
+ * of all those apps after checking again. Report mode acts on nothing.
  */
 export async function reduceLinkedCheckouts(
   candidates: readonly StageCandidate[],
@@ -61,11 +62,10 @@ export async function reduceLinkedCheckouts(
       (root) => pluginProjectAt(root, bundledProjectIds())?.package === project.plugin,
     );
     if (!apps.some((root) => idle.has(root))) continue;
-    const { checkouts, unread } = await linkedCheckouts(apps, members, operation?.signal);
-    for (const linked of checkouts) {
+    for (const linked of await linkedCheckouts(apps, members, operation?.signal)) {
       let result: Result | null;
       try {
-        result = await reduceCheckout(linked, unread, config, afterMs, input);
+        result = await reduceCheckout(linked, config, afterMs, input);
       } catch (error) {
         if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
         operation?.signal.throwIfAborted();
@@ -90,29 +90,29 @@ async function linkedCheckouts(
   apps: readonly string[],
   members: ProjectOutputMembers,
   signal: AbortSignal | undefined,
-): Promise<{ checkouts: LinkedCheckout[]; unread: string | null }> {
+): Promise<LinkedCheckout[]> {
   const checkouts = new Map<string, LinkedCheckout>();
-  let unread: string | null = null;
+  const unread = new Map<string, string>();
   for (const app of apps) {
     const link = await members.linkedOutputs(app, { signal });
     if (!link) break;
     if ('unknown' in link) {
-      unread ??= `${app} may link to it: ${link.unknown}`;
+      unread.set(app, `may link to it (${link.unknown})`);
       continue;
     }
     if (!existsSync(link.checkout)) continue;
     const path = canonicalPath(link.checkout);
-    const linked = checkouts.get(path) ?? { path, dirs: new Set(), apps: new Set() };
+    const linked = checkouts.get(path) ?? { path, dirs: new Set(), apps: new Map() };
     checkouts.set(path, linked);
-    linked.apps.add(app);
+    linked.apps.set(app, 'links to it');
     for (const dir of link.dirs) linked.dirs.add(join(path, dir));
   }
-  return { checkouts: [...checkouts.values()], unread };
+  for (const linked of checkouts.values()) for (const [app, note] of unread) linked.apps.set(app, note);
+  return [...checkouts.values()];
 }
 
 async function reduceCheckout(
   { path: checkout, dirs, apps }: LinkedCheckout,
-  unread: string | null,
   config: Config,
   afterMs: number,
   input: Input,
@@ -121,7 +121,7 @@ async function reduceCheckout(
   const signal = operation?.signal;
   const present = [...dirs].filter((dir) => existsSync(dir));
   if (!present.length) return null;
-  const users = new Map([...apps].map((app) => [app, 'links to it']));
+  const users = new Map(apps);
   for (const key of Object.keys(config.projects)) if (isPathPrefix(checkout, key)) users.set(key, 'lies in it');
   users.set(checkout, 'is the checkout');
 
@@ -143,7 +143,7 @@ async function reduceCheckout(
 
   const kept: string[] = [];
   const freed: DirectorySize = { bytes: 0 };
-  const used = unread ?? (await useProblem(false));
+  const used = await useProblem(false);
   if (used) return input.force ? { outcome: 'kept', bytes: 0, detail: used } : null;
   // @ref LLP 0005#a-full-disk-releases-the-reserve -- the workspace claims are writes too
   if (input.act && (await releaseReserveWhenFull(nearestExisting(workspaceDir(checkout))))) kept.push(RESERVE_RELEASED);

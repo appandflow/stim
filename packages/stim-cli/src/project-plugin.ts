@@ -546,7 +546,8 @@ export interface ProjectPluginTargets {
 /**
  * What `linkedOutputs` reports: the absolute path of the `checkout`, and in `dirs` the folders in it, relative to it,
  * that the next build makes again, existing or not. Stim refuses a Cargo `target/`, a dependency tree and a folder git
- * does not ignore. `unknown` says why the link cannot be read; Stim then cleans no checkout projects of the type link to.
+ * does not ignore. A `checkout` that does not exist counts as no link.
+ * `unknown` says why the link cannot be read; the project then counts as linking to every checkout its type links to.
  */
 export type ProjectPluginLinkedOutputs = { checkout: string; dirs: string[] } | { unknown: string };
 

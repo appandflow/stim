@@ -471,8 +471,8 @@ built-in project folder; any failure keeps the folder.
 linkedOutputs() names the source checkout outside the project its builds use
 and the build output they leave there: { checkout, dirs } (dirs relative to
 it), or { unknown }. The dormant reduction deletes those folders once every
-registered app linking there and the checkout are idle; one app of the type
-with an unknown link keeps them.
+registered app linking there and the checkout are idle; an unknown link counts
+as one to every checkout, a missing checkout as none.
 
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a

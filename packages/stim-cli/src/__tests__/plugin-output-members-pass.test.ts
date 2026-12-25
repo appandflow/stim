@@ -273,9 +273,9 @@ export const createProjectPlugin = ({ root }) => ({
     git(fork, 'commit', '-q', '-m', 'init');
   });
 
-  function linkedApp(name: string): string {
+  function linkedApp(name: string, checkout = fork): string {
     mkdirSync(join(base, name));
-    writeFileSync(join(base, name, 'link'), fork);
+    writeFileSync(join(base, name, 'link'), checkout);
     return idleCheckout(name, true);
   }
   const pass = async (act = true) =>
@@ -297,10 +297,35 @@ export const createProjectPlugin = ({ root }) => ({
     expect(existsSync(join(fork, 'src', 'main'))).toBe(true);
   });
 
+  test('an idle app whose link cannot be read does not keep it', async () => {
+    linkedApp('one');
+    idleCheckout('two', true);
+    turnOnFixture();
+
+    expect(await pass()).toEqual([expect.objectContaining({ outcome: 'done' })]);
+    expect(left()).toEqual([]);
+  });
+
+  test('an app in use whose link names a path that is gone does not keep it', async () => {
+    linkedApp('one');
+    recordWorkspaceUse(linkedApp('two', join(base, 'gone')), new Date());
+    turnOnFixture();
+
+    expect(await pass()).toEqual([expect.objectContaining({ outcome: 'done' })]);
+    expect(left()).toEqual([]);
+  });
+
   test.each([
     ['another app that links to it was used', (app: string) => recordWorkspaceUse(app, new Date()), 'links to it'],
     ['its source was edited', () => writeFileSync(join(fork, 'src', 'main'), 'y'), 'is the checkout'],
-    ["another app's link cannot be read", (app: string) => rmSync(join(app, 'link')), 'it names no checkout'],
+    [
+      'an app whose link cannot be read was used',
+      (app: string) => {
+        rmSync(join(app, 'link'));
+        recordWorkspaceUse(app, new Date());
+      },
+      'two may link to it (it names no checkout)',
+    ],
   ])('stays whole while %s', async (_, change, why) => {
     linkedApp('one');
     const other = linkedApp('two');

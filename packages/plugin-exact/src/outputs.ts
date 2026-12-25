@@ -178,7 +178,10 @@ export async function exactLinkedOutputs({
     if (top && common && basename(common) === '.git')
       checkout = from(resolve(dirname(common), relative(top, realpathSync(root))));
   }
-  if (!checkout) return { unknown: `there is no Exact checkout at ${resolve(root, path)}` };
+  if (!checkout) {
+    const named = resolve(root, path);
+    return existsSync(named) ? { unknown: `${named} is not an Exact checkout` } : { checkout: named, dirs: [] };
+  }
   const android = join(checkout, 'host', 'android');
   const modules = existsSync(android) ? readdirSync(android, { withFileTypes: true }) : [];
   return {

@@ -143,9 +143,11 @@ Several apps can link to one checkout. So a folder goes only when every
 registered app that links to the checkout, every registered app inside it and
 the checkout itself have been idle for `idle.dormantDays` by the full evidence,
 and their native-run claims are all held for the delete. An app of that plugin
-whose link cannot be read may use any checkout, so while there is one, nothing
-goes. `stim gc` names it. The checks of a folder a repository declares apply,
-except that a SwiftPM `.build` may hold SwiftPM's own clean clones.
+whose link cannot be read may use any checkout, so it counts as linking to all
+of them: it keeps their output until it is idle too, and `stim gc` names it. An
+app whose link names a path that does not exist links to nothing. The checks of
+a folder a repository declares apply, except that a SwiftPM `.build` may hold
+SwiftPM's own clean clones.
 
 `target/` and `node_modules` in the checkout stay, and so do caches shared by
 all apps, such as `~/.cache/exact`. A `git worktree lock` on the checkout does

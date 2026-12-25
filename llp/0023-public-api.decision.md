@@ -1074,7 +1074,8 @@ reduction asks each registered project of the plugin, and only when one of them
 is idle; what it then deletes is in
 [LLP 0002](./0002-cleanup-never-deletes.decision.md#build-output-in-a-checkout-apps-link-to).
 A failed call, or an answer with a relative `checkout` or a folder outside it,
-counts as `unknown`, which keeps every checkout that plugin's projects link to.
+counts as `unknown`: the project then counts as linking to every checkout that
+plugin's projects link to. A `checkout` that does not exist counts as no link.
 It has the 30-second limits, and its host is bound to the project.
 
 The `exact` plugin reads the default path in `exact.mjs` without running it, and
