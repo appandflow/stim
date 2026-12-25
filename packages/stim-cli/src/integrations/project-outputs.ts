@@ -1,5 +1,5 @@
 import type { BuildLedgerPlatform } from '@stim-cli/core/state';
-import type { ProjectPluginManifest } from '../project-plugin.ts';
+import type { ProjectPluginLinkedOutputs, ProjectPluginManifest } from '../project-plugin.ts';
 import { KNOWN_PLUGINS, type KnownPlugin } from './known-plugins.ts';
 import { isStimInstalled, type ProjectPluginEntry } from './plugin-projects.ts';
 import { configuredProjectPlugins } from './projects.ts';
@@ -142,6 +142,8 @@ export interface ProjectOutputMembers {
   outputUse(dir: string, options?: { signal?: AbortSignal }): OutputUse | Promise<OutputUse>;
   /** Asks the project's own tool to clean the output folder `dir`, or with `dryRun` to list what it would remove. */
   cleanOutput(dir: string, options: { dryRun?: boolean; signal?: AbortSignal }): Promise<OutputClean>;
+  /** The checkout the project at `root` links to and its build output there; null when its module has no such member. */
+  linkedOutputs(root: string, options?: { signal?: AbortSignal }): Promise<ProjectPluginLinkedOutputs | null>;
 }
 
 export interface DeclaredMembers {

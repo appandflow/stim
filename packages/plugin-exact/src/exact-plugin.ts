@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ProjectPluginHost, ProjectPluginIos, ProjectPluginTargets } from 'stim/plugin';
 import { exactOffload } from './offload.ts';
-import { exactCleanOutput, exactOutputUse } from './outputs.ts';
+import { exactCleanOutput, exactLinkedOutputs, exactOutputUse } from './outputs.ts';
 import { isObject, localToolProblems, readManifest } from './toolchain.ts';
 
 const EXACT_CLI = 'exact.mjs';
@@ -129,5 +129,6 @@ export function createProjectPlugin(host: ProjectPluginHost): ProjectPluginTarge
     ios: exactIos(host),
     outputUse: exactOutputUse,
     cleanOutput: (dir, options) => exactCleanOutput(host, dir, options),
+    linkedOutputs: () => exactLinkedOutputs(host),
   };
 }

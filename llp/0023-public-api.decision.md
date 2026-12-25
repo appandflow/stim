@@ -1066,6 +1066,25 @@ build may lead stimd to load a plugin".
   the built-in Exact cleaner's two limits (the coordinator's choices, for
   parity and safety).
 
+A third optional member, `linkedOutputs()`, names the source checkout outside
+the project that its builds use and the build output they leave there:
+`{ checkout, dirs }`, with an absolute `checkout` and `dirs` relative to it, or
+`{ unknown }` with the reason. A module without it links to none. The dormant
+reduction asks each registered project of the plugin, and only when one of them
+is idle; what it then deletes is in
+[LLP 0002](./0002-cleanup-never-deletes.decision.md#build-output-in-a-checkout-apps-link-to).
+A failed call, or an answer with a relative `checkout` or a folder outside it,
+counts as `unknown`: the project then counts as linking to every checkout that
+plugin's projects link to. A `checkout` that does not exist counts as no link.
+It has the 30-second limits, and its host is bound to the project.
+
+The `exact` plugin reads the default path in `exact.mjs` without running it, and
+looks from the main checkout when a linked worktree's relative path leads
+nowhere, as the launcher does. A checkout set only through `EXACT` or `EXACT2`
+in a shell is not seen. The member and its shape are choices of the pull request
+for [#7660](https://github.com/appandflow/stim/issues/7660), not the
+maintainer's words.
+
 ## Exact is a plugin
 
 Stim bundles no Exact integration. Exact apps are served by the npm package

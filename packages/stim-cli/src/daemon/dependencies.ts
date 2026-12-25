@@ -48,6 +48,7 @@ import { buildOutputDirs, dependencyTreeSignature } from '../workspace/discovery
 import { ARTIFACT_DIRS, regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import { writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { reduceDormantOutputs } from './dormant-outputs.ts';
+import { reduceLinkedCheckouts } from './linked-outputs.ts';
 import { markWriter, refreshCargoHolderMarks } from './marks.ts';
 import { dependencyMarkObserver } from './dependency-marks.ts';
 import { normalDependencySelection } from './normal-dependency-marks.ts';
@@ -706,7 +707,8 @@ export async function clearSourceDependencies(
 
 /**
  * The dormant stage's step, at most hourly with a cadence clock: first the regenerable build outputs of every
- * workspace idle `idle.dormantDays` (`reduceDormantOutputs`), then the node_modules and Pods of linked worktrees
+ * workspace idle `idle.dormantDays` (`reduceDormantOutputs`) and of the checkouts they link to
+ * (`reduceLinkedCheckouts`), then the node_modules and Pods of linked worktrees
  * idle `idle.dormantDays` whose private bytes reach REAL_BYTES_THRESHOLD or are not measured yet, most first, each
  * recorded so the next Stim command restores it. A tree is taken even when `stim worktree warm` could not put the
  * same versions back, since a reinstall does; copy-on-write clones below the threshold stay. Then, as the last
@@ -848,6 +850,7 @@ async function takeIdleDependencies(
         signal: operation?.signal,
         items: (taken) => taken?.length,
       });
+  if (!source) actions.push(...(await reduceLinkedCheckouts(candidates, config, afterMs, input)));
   await between();
   const idle = candidates.filter((candidate) => source || candidate.role === 'linked');
   const inventory = input.marks

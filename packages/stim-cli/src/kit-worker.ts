@@ -49,6 +49,7 @@ const TOP_LEVEL_MEMBERS = [
   'doctor',
   'outputUse',
   'cleanOutput',
+  'linkedOutputs',
 ] as const satisfies readonly (keyof ProjectPluginTargets)[];
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a malformed top-level doctor fails only a doctor call

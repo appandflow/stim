@@ -1,7 +1,12 @@
-import { lstatSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import type { ProjectPluginHost, ProjectPluginOutputClean, ProjectPluginOutputUse } from 'stim/plugin';
-import { homeOf, isObject } from './toolchain.ts';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import type {
+  ProjectPluginHost,
+  ProjectPluginLinkedOutputs,
+  ProjectPluginOutputClean,
+  ProjectPluginOutputUse,
+} from 'stim/plugin';
+import { homeOf, isObject, launcherPins, readLauncher } from './toolchain.ts';
 
 const LEDGER = '.exact-sweep.json';
 const RECENT = "Exact's ledger stamps a unit in that time";
@@ -10,6 +15,8 @@ const HELP_TIMEOUT_MS = 60_000;
 // Exact's clean waits up to 60 seconds for its sweep's lock before it reports busy. Stim gives one cleanOutput call
 // 240 seconds, the help run included.
 const CLEAN_TIMEOUT_MS = 170_000;
+const GIT_TIMEOUT_MS = 10_000;
+const CHECKOUT_OUTPUTS = ['host/web/dist', 'host/apple/.build', 'host/apple/.launch-parts', 'host/android/build'];
 
 /**
  * The newest stamp per profile in Exact's `.exact-sweep.json` ledger (`{ units: { "<profile>#<hash>": ms } }`), which
@@ -147,4 +154,41 @@ export async function exactCleanOutput(
         unsupported: `the Exact checkout at ${checkout} has no clean that reports version 1 JSON (appandflow/exact#41): ${why}`,
       }
     : { unknown: why };
+}
+
+/**
+ * The Exact checkout the app's launcher names by default and what builds leave in it, read without running the
+ * launcher. As the launcher does, a path that leads nowhere from a linked worktree is tried from the main checkout. A
+ * checkout named only by `EXACT` or `EXACT2` in a shell is not seen. Exact's own `target/`, the vendored Hermes
+ * installer's and `node_modules` are left out.
+ */
+export async function exactLinkedOutputs({
+  root,
+  exec,
+}: Pick<ProjectPluginHost, 'root' | 'exec'>): Promise<ProjectPluginLinkedOutputs> {
+  const path = launcherPins(readLauncher(root) ?? '').exact2Default;
+  if (path === null) return { unknown: `${root}/exact.mjs names no default Exact checkout the way Stim reads it` };
+  const from = (base: string) =>
+    existsSync(resolve(base, path, 'scripts', 'app-cli.mjs')) ? resolve(base, path) : null;
+  let checkout = from(root);
+  if (!checkout) {
+    const args = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
+    const { code, stdout } = await exec('git', args, { timeoutMs: GIT_TIMEOUT_MS });
+    const [top, common] = stdout.trim().split('\n');
+    if (code !== 0 || !top || !common) return { unknown: `git cannot tell whether ${root} is a linked worktree` };
+    if (basename(common) === '.git') checkout = from(resolve(dirname(common), relative(top, realpathSync(root))));
+  }
+  if (!checkout) {
+    const named = resolve(root, path);
+    return existsSync(named) ? { unknown: `${named} is not an Exact checkout` } : { checkout: named, dirs: [] };
+  }
+  const android = join(checkout, 'host', 'android');
+  const modules = existsSync(android) ? readdirSync(android, { withFileTypes: true }) : [];
+  return {
+    checkout,
+    dirs: [
+      ...CHECKOUT_OUTPUTS,
+      ...modules.filter((entry) => entry.isDirectory()).map(({ name }) => `host/android/${name}/build`),
+    ],
+  };
 }

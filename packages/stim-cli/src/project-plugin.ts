@@ -535,7 +535,21 @@ export interface ProjectPluginTargets {
    * first, then the clean. Default: Stim keeps the folder whole.
    */
   cleanOutput?(dir: string, options: { dryRun: boolean }): Awaitable<ProjectPluginOutputClean>;
+  /**
+   * The source checkout outside the project that its builds use, and the build output they leave in it. Stim deletes
+   * that output once every registered app that links to the checkout and the checkout itself are idle. Default: the
+   * project links to none.
+   */
+  linkedOutputs?(): Awaitable<ProjectPluginLinkedOutputs>;
 }
+
+/**
+ * What `linkedOutputs` reports: the absolute path of the `checkout`, and in `dirs` the folders in it, relative to it,
+ * that the next build makes again, existing or not. Stim refuses a Cargo `target/`, a dependency tree and a folder git
+ * does not ignore. A `checkout` that does not exist counts as no link.
+ * `unknown` says why the link cannot be read; the project then counts as linking to every checkout its type links to.
+ */
+export type ProjectPluginLinkedOutputs = { checkout: string; dirs: string[] } | { unknown: string };
 
 /**
  * What `outputUse` reports: the time in ms of the newest recorded use of each Cargo profile, keyed by its path relative
