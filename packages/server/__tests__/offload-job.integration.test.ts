@@ -540,6 +540,18 @@ test('an offload-test job needs the test approval, and a test record starts no b
   await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
 }, 120_000);
 
+test.skipIf(process.platform !== 'win32')(
+  'stim test runs on a Windows worker that never built the checkout',
+  async () => {
+    const { machine } = await testWorker();
+    const app = realpathSync.native(checkout());
+    const { code, stdout, stderr } = await stimTest(app, machine, "console.log('ran')").exited;
+    expect({ code, stdout, stderr }).toEqual({ code: 0, stdout: 'ran\n', stderr: expect.any(String) });
+    await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
+  },
+  180_000,
+);
+
 describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
   test('runs the command in the synced checkout there and relays its output and exit status', async () => {
     const { machine } = await testWorker();

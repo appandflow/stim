@@ -2279,7 +2279,9 @@ async function relayCommand(
  * command in this worker's process group. Its output goes out as `output` lines, its exit as the result.
  */
 async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> {
-  const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'), true);
+  const checkout = join(job.area, 'src');
+  if (process.platform === 'win32') ensureCheckout(job.area, checkout, { project: job.dir });
+  const prepared = await prepareMirror({ ...job, project: job.dir }, checkout, true);
   if (prepared.problem) return testFailure(prepared.problem.code, prepared.problem.message);
   const { src, realSrc, realRoot: root, mirrored } = prepared;
   note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);
