@@ -92,6 +92,8 @@ import {
   vitestVersionFor,
   type PackageManager,
 } from '../../engine/test-run.ts';
+import { releaseBuildSlot, tryAcquireBuildSlot } from '../../engine/build-slots.ts';
+import { slotRunMarker } from '../../engine/slot-queue.ts';
 import { logLines, parseNdjsonText, type NdjsonWriter } from '../../ndjson.ts';
 import type { Optimizations } from '../../optimizations.ts';
 import { isReleaseConfiguration, podAction } from '../../commands/ios/support.ts';
@@ -2299,10 +2301,22 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   }
   if (job.slot === 'build') {
     const cargo = cargoBuildJobs(process.env, root, job.slots);
-    const env = { ...process.env, ...(cargo ? { CARGO_BUILD_JOBS: String(cargo.jobs) } : {}) };
+    // @ref LLP 0014#a-build-on-another-machine -- a nested stim build sees this home's slots, not the machine's
+    const slot = tryAcquireBuildSlot({ max: 1, root });
+    const env = {
+      ...process.env,
+      ...(cargo ? { CARGO_BUILD_JOBS: String(cargo.jobs) } : {}),
+      ...(slot ? { STIM_BUILD_RUN: slotRunMarker(slot) } : {}),
+    };
     const started = cargo ? `with CARGO_BUILD_JOBS=${cargo.jobs} (${cargo.basis})` : 'with its own job count';
     const run = (childEnv: NodeJS.ProcessEnv) => relayCommand(job.argv, root, childEnv, started);
-    return allowsBuildSccache(job.argv) ? withSccache(root, env, run, { cacheDir: job.sccacheDir }) : run(env);
+    try {
+      return await (allowsBuildSccache(job.argv)
+        ? withSccache(root, env, run, { cacheDir: job.sccacheDir })
+        : run(env));
+    } finally {
+      releaseBuildSlot(slot);
+    }
   }
   const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
   const workers = testWorkerCount({ cores: job.cores, slots: job.slots, load1, fixed: job.fixed });

@@ -570,11 +570,13 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(Buffer.byteLength(recorded[0]?.errorTail ?? '', 'utf8')).toBeLessThanOrEqual(2048);
   }, 180_000);
 
-  test('stim build --remote runs under a build slot there, with its job count and no test run record', async () => {
+  test('stim build --remote runs under a build slot there, which a nested stim build shares, and relays its bytes', async () => {
     const { machine } = await testWorker();
     const app = checkout();
     const script = `const slots = require('node:fs').readdirSync(${JSON.stringify(join(home, 'build-slots'))}, { recursive: true });
-console.log(JSON.stringify({ jobs: process.env.CARGO_BUILD_JOBS, dir: require('node:path').basename(process.cwd()), held: slots.length > 0 }));
+const nested = require('node:child_process').spawnSync(process.execPath, [${JSON.stringify(stimCli)}, 'build', '--no-wait', '--', 'node', '-e', ''], { env: { ...process.env, STIM_MAX_BUILDS: '1' }, encoding: 'utf8' });
+process.stdout.write(Buffer.from([0xff, 0x0a]));
+console.log(JSON.stringify({ jobs: process.env.CARGO_BUILD_JOBS, dir: require('node:path').basename(process.cwd()), held: slots.length > 0, nested: nested.status }));
 process.exitCode = 3;`;
     const env: NodeJS.ProcessEnv = { ...process.env };
     delete env.CARGO_BUILD_JOBS;
@@ -582,14 +584,23 @@ process.exitCode = 3;`;
       cwd: app,
       env,
     });
-    let stdout = '';
-    child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+    const stdout: Buffer[] = [];
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on('data', (chunk) => (stderr += String(chunk)));
     const code = await new Promise((resolve) => child.once('close', resolve));
-    expect({ code, ran: JSON.parse(stdout) }).toEqual({
-      code: 3,
-      ran: { jobs: expect.stringMatching(/^[1-9]\d*$/), dir: 'src', held: true },
+    const bytes = Buffer.concat(stdout);
+    expect({ code, stderr }).toEqual({ code: 3, stderr: expect.stringContaining('node exited 3 after') });
+    expect([...bytes.subarray(0, 2)]).toEqual([0xff, 0x0a]);
+    expect(JSON.parse(bytes.subarray(2).toString())).toEqual({
+      jobs: expect.stringMatching(/^[1-9]\d*$/),
+      dir: 'src',
+      held: true,
+      nested: 0,
     });
-    expect(readWorkspaceTests(readWorkspaceState(realpathSync(app)))).toEqual([]);
+    const state = readWorkspaceState(realpathSync(app));
+    expect(readWorkspaceTests(state)).toEqual([]);
+    expect(readBuildAreas(state)).toMatchObject([{ machine, checkout: realpathSync(app) }]);
   }, 180_000);
 
   test('a local network worker that approved only test runs gets its key pinned once confirmed, and takes the run test.remote sends', async () => {

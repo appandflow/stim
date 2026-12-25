@@ -118,6 +118,11 @@ describe.skipIf(process.platform === 'win32')('stim build', () => {
     const here = await start(['--remote', 'remote', '--', 'make-app']).done;
     expect(here).toMatchObject({ code: 0, stderr: expect.stringContaining('running here') });
     expect(JSON.parse(here.stdout)).toMatchObject({ cwd: app });
+    const noCargo = await start(['--remote', 'remote', 'rust'], { PATH: join(home, 'empty') }).done;
+    expect(noCargo).toMatchObject({ code: 1, stderr: expect.stringContaining('cargo not on PATH') });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ remote: { buildPoolDisabled: ['local'] } }));
+    const disabled = await start(['--remote', 'remote', '--', 'make-app']).done;
+    expect(disabled).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
   }, 60_000);
 
   test('a second build waits for the slot unless --no-wait refuses, and a nested one runs under its parent', async () => {

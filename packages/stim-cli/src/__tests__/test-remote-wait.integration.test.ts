@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -247,6 +247,18 @@ test('a build waits for a build slot there, not for a test slot', async () => {
   expect(await build.outcome).toMatchObject({ exit: 0, machine: 'mini' });
 }, 60_000);
 
+test('a machine disabled for builds takes a build only when it is named', async () => {
+  await worker('mini');
+  const config = join(scratch, 'home', 'config.json');
+  const settings = JSON.parse(readFileSync(config, 'utf8'));
+  writeFileSync(config, JSON.stringify({ ...settings, remote: { machines: ['mini'], buildPoolDisabled: ['mini'] } }));
+
+  expect(await remoteTest('app', 'remote-only', { slot: true }, { slot: 'build' }).outcome).toMatchObject({
+    failure: expect.stringContaining('enabled for builds'),
+  });
+  expect(await remoteTest('named', 'mini', { slot: true }, { slot: 'build' }).outcome).toMatchObject({ exit: 0 });
+});
+
 test('a worker that knows only test slots is refused for a build', async () => {
   await worker('mini', { area: 'cold', waits: true, declined: 'all 1 test slots busy' });
 
@@ -255,24 +267,28 @@ test('a worker that knows only test slots is refused for a build', async () => {
   });
 });
 
-test('a build whose connection dropped keeps its slot until its process exits', async () => {
-  const file = (name: string) => join(scratch, name);
-  await worker('mini', undefined, {
-    run: `import { existsSync, writeFileSync } from 'node:fs';
+test.skipIf(process.platform === 'win32')(
+  'a build whose connection dropped keeps its slot until its process exits',
+  async () => {
+    const file = (name: string) => join(scratch, name);
+    await worker('mini', undefined, {
+      run: `import { existsSync, writeFileSync } from 'node:fs';
 process.on('SIGTERM', () => writeFileSync(${JSON.stringify(file('stopping'))}, ''));
 writeFileSync(${JSON.stringify(file('started'))}, '');
 while (!existsSync(${JSON.stringify(file('go'))})) await new Promise((resolve) => setTimeout(resolve, 20));`,
-  });
-  const next = (name: string) => remoteTest(name, 'mini', { slot: true, ceilingMs: 0 }, { slot: 'build' }).outcome;
-  const dropped = next('first');
-  await vi.waitUntil(() => existsSync(file('started')), 20_000);
+    });
+    const next = (name: string) => remoteTest(name, 'mini', { slot: true, ceilingMs: 0 }, { slot: 'build' }).outcome;
+    const dropped = next('first');
+    await vi.waitUntil(() => existsSync(file('started')), 20_000);
 
-  for (const server of servers) for (const client of server.clients) client.terminate();
-  expect(await dropped).toMatchObject({ exit: 1 });
-  await vi.waitUntil(() => existsSync(file('stopping')), 20_000);
+    for (const server of servers) for (const client of server.clients) client.terminate();
+    expect(await dropped).toMatchObject({ exit: 1 });
+    await vi.waitUntil(() => existsSync(file('stopping')), 20_000);
 
-  expect(await next('second')).toMatchObject({ failure: expect.stringContaining('1 build slot'), busy: true });
-  writeFileSync(file('go'), '');
-  await Promise.all(jobs);
-  expect(await next('third')).toMatchObject({ exit: 0 });
-}, 60_000);
+    expect(await next('second')).toMatchObject({ failure: expect.stringContaining('1 build slot'), busy: true });
+    writeFileSync(file('go'), '');
+    await Promise.all(jobs);
+    expect(await next('third')).toMatchObject({ exit: 0 });
+  },
+  60_000,
+);

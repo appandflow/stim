@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { placementWord } from '@stim-cli/core/state';
+import { automaticMachineEnabled, placementWord } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { formatElapsed } from '../command-output.ts';
@@ -18,11 +18,11 @@ import {
   waitCeilingMs,
 } from '../engine/slot-command.ts';
 import { heldSlotRun } from '../engine/slot-queue.ts';
+import { resolveTestWorkspaceRoot } from '../engine/test-history.ts';
 import { allowsBuildSccache, cargoBuildJobs } from '../engine/test-run.ts';
 import { getExecutor } from '../exec.ts';
 import { commandPlacement, runRemoteTest } from '../offload/test-client.ts';
 import { admissionLimits } from '../workspace/config.ts';
-import { findServerWorkspace } from '../workspace/project.ts';
 
 const note = (context: StimContext, text: string) => slotNote(context, 'build', text);
 
@@ -31,7 +31,6 @@ function resolveBuild(
   context: StimContext,
   kinds: string[],
   after: string[],
-  remote: boolean,
 ): { argv: string[]; dir: string; kind?: 'rust' } | { refused: number } {
   const refuse = (message: string, remedy: string) => ({ refused: refusal(context, 'STIM_BAD_ARG', message, remedy) });
   const [kind, ...others] = kinds;
@@ -47,8 +46,6 @@ function resolveBuild(
   const dir = nearestCargoDir(context.cwd);
   if (dir === null)
     return refuse(`No Cargo.toml was found from ${context.cwd}.`, 'Run it from the Cargo package or workspace.');
-  if (!remote && getExecutor().findExecutable('cargo', { cwd: dir, env: context.env }) === null)
-    return refuse('Cannot run the rust build kind on this host: cargo not on PATH.', 'Install the missing toolchain.');
   return { argv: ['cargo', 'build', ...after], dir, kind: 'rust' };
 }
 
@@ -60,18 +57,23 @@ async function runRemoteBuild(
   { argv, dir, kind }: { argv: string[]; dir: string; kind?: 'rust' },
   ceilingMs: number | undefined,
 ): Promise<number | null> {
-  const fallback = placementWord(selected) === 'remote';
+  const fallback = placementWord(selected) === 'remote' && automaticMachineEnabled('build', 'local');
+  const started = Date.now();
   const remote = await runRemoteTest(
     context,
     selected,
-    findServerWorkspace(context.cwd)?.root ?? null,
+    resolveTestWorkspaceRoot(context.cwd, dir),
     { argv, dir, script: null, manager: 'npm', extra: [], slot: 'build', ...(kind ? { kind } : {}) },
     { slot: !fallback, ceilingMs },
     (text) => note(context, text),
     null,
   );
   if (context.signal.aborted) return 1;
-  if ('exit' in remote) return remote.exit;
+  if ('exit' in remote) {
+    debugLog.log('build_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
+    note(context, `${basename(argv[0] ?? '')} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
+    return remote.exit;
+  }
   if (fallback) {
     note(context, `no remote machine took the build (${remote.failure}); running here`);
     return null;
@@ -105,14 +107,22 @@ async function runBuild(
       'stim build --remote local',
     );
   const kinds = operands.slice(0, beforeDash);
-  const build = resolveBuild(context, kinds, operands.slice(beforeDash), selected !== 'local');
+  const build = resolveBuild(context, kinds, operands.slice(beforeDash));
   if ('refused' in build) return build.refused;
   const { argv, dir } = build;
+  const program = basename(argv[0] ?? '');
   const started = Date.now();
   if (selected !== 'local') {
     const exit = await runRemoteBuild(context, selected, build, ceilingMs);
     if (exit !== null) return exit;
   }
+  if (build.kind && getExecutor().findExecutable('cargo', { cwd: dir, env: context.env }) === null)
+    return refusal(
+      context,
+      'STIM_BAD_ARG',
+      'Cannot run the rust build kind on this host: cargo not on PATH.',
+      'Install the missing toolchain.',
+    );
   const nested = heldSlotRun(context.env.STIM_BUILD_RUN, listBuildSlots);
   let slot: BuildSlotHandle | undefined;
   let retain = false;
@@ -130,7 +140,6 @@ async function runBuild(
     if (context.signal.aborted) return 1;
     const cargo = cargoBuildJobs(context.env, dir, admissionLimits({ env: context.env }).maxBuilds);
     const env = { ...context.env, ...(cargo ? { CARGO_BUILD_JOBS: String(cargo.jobs) } : {}) };
-    const program = basename(argv[0] ?? '');
     note(context, `running ${program}${cargo ? ` with CARGO_BUILD_JOBS=${cargo.jobs} (${cargo.basis})` : ''}`);
     const run = (childEnv: NodeJS.ProcessEnv) => runSlotCommand(context, argv, dir, childEnv, !nested, 'build');
     const result = allowsBuildSccache(argv) ? await withSccache(dir, env, run, { context }) : await run(env);

@@ -4,6 +4,7 @@ import { StringDecoder } from 'node:string_decoder';
 import type { StimContext } from '@stim-cli/core';
 import type { TestStartParams } from '@stim-cli/core/protocol';
 import {
+  automaticMachineEnabled,
   isJsonObject,
   parseMachine,
   placementWord,
@@ -90,10 +91,13 @@ export function testPlacement({
  * The machines a remote test run asks, in `remote.machines` order: each one a build or device-host credential pins the
  * key of, preferring an approved credential.
  */
-// @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled does not apply to test runs
-function testMachines(selected: string): Array<MachineCredential & { serverKey: string }> {
+// @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled applies to a stim build, not to test runs
+function testMachines(selected: string, building: boolean): Array<MachineCredential & { serverKey: string }> {
   const pinned = testCredentials(readBuildMachines());
-  const entries = placementWord(selected) === null ? [selected] : (configuredMachines() ?? []);
+  const entries =
+    placementWord(selected) === null
+      ? [selected]
+      : (configuredMachines() ?? []).filter((entry) => !building || automaticMachineEnabled('build', entry));
   return entries.flatMap((entry) => pinned.find((each) => each.machine === entry) ?? []);
 }
 
@@ -193,13 +197,13 @@ export async function runRemoteTest(
   lead: string | null,
   onStarted?: (machine: string) => void | Promise<void>,
 ): Promise<RemoteOutcome> {
-  const machines = testMachines(selected);
+  const machines = testMachines(selected, run.slot === 'build');
   if (!machines.length)
     return {
       failure:
         placementWord(selected) === null
           ? `${selected} is not a paired machine`
-          : 'no machine in remote.machines is paired with this one',
+          : `no machine in remote.machines is paired with this one${run.slot ? ' and enabled for builds' : ''}`,
       unapproved: true,
     };
   let identity: RepoIdentity;
@@ -304,7 +308,9 @@ async function runOn(
   connection.onEvent((event) => {
     if (event.event === 'test.output' && (event.stream === 'stdout' || event.stream === 'stderr')) {
       if (startSent) void notifyStarted();
-      const text = decoders[event.stream].write(Buffer.from(String(event.data), 'base64'));
+      const bytes = Buffer.from(String(event.data), 'base64');
+      if (run.slot) return void process[event.stream].write(bytes);
+      const text = decoders[event.stream].write(bytes);
       outputTail.push(text, event.stream);
       context.output(event.stream, text);
     } else if (event.event === 'test.exit') {

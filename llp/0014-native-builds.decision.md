@@ -647,10 +647,16 @@ A lost connection stops the build, and its slot and area stay held until every
 process of its group has exited, so no second build starts beside one that still
 runs.
 
-The worker's job count and compiler cache apply, not the caller's environment.
+The worker's job count and compiler cache apply, not the caller's environment. A
+`stim build` the command starts there runs under the same slot: the worker holds
+a slot in the area's own Stim home for as long as the command runs.
 
-Maintainer decision: none is recorded for the placement. The words, the local
-default and the use of the test approval were chosen by the pull request.
+`remote.buildPoolDisabled` applies as for an app build: `remote` and
+`remote-only` pass over a disabled machine, and `remote` does not come back to a
+disabled `local`. A machine named explicitly takes the build.
+
+The local default and the use of the test approval are choices of the coordinator
+of #7271, not maintainer decisions.
 
 ## Code
 
