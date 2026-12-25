@@ -677,6 +677,9 @@ After updating Stim Host, unregister and register the helper again.`,
     the checkout, booted device, leased, driven, locked, hosted, pinned,
     idle.minutes 0; a target/ used in that time, locked, open, holding a
     mount or trim recovery.
+  Build output in a checkout apps link to (exact plugin: the Exact checkout's
+  host/ builds, never its target/ or node_modules), all of them idle as above
+    dormant reduction, N. An app whose link cannot be read counts too.
   The same: node_modules and ios/Pods of a linked worktree, recorded so the next
   Stim command restores them with worktree warm, or asks for an install
     dormant reduction, N. Kept: source checkout, under 256 MB of its own (a

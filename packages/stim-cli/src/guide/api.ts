@@ -468,6 +468,11 @@ plugins names, a cleanup pass (stimd or stim gc) loads the module in a fresh
 worker per call: outputUse for a target/ holding the useRecord, cleanOutput
 after a dry run for the idle declared output beside its project. Never in a
 built-in project folder; any failure keeps the folder.
+linkedOutputs() names the source checkout outside the project its builds use
+and the build output they leave there: { checkout, dirs } (dirs relative to
+it), or { unknown }. The dormant reduction deletes those folders once every
+registered app linking there and the checkout are idle; an unknown link counts
+as one to every checkout, a missing checkout as none.
 
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a
