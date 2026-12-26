@@ -22,6 +22,9 @@ struct MachineView: View {
   @AppStorage("settingsTab") private var settingsTab = "app"
   @State private var selectedMachine: String?
   @State var selectedTab: MachineTab = .overview
+  @State private var hoveredTab: MachineTab?
+  @Namespace private var tabUnderline
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var selectedPairing: String?
   @State private var hosted = HostedSessionsModel()
   @ObservedObject private var pairedSessions = PairedServerSessions.shared
@@ -84,6 +87,12 @@ struct MachineView: View {
       LazyVStack(alignment: .leading, spacing: Space.xxl) {
         header
         machineChoices
+        if choice == .thisMachine {
+          tabs
+          if selectedTab != .builds, let daemon = pressure.daemon, pressure.dismissedLevel != daemon.level {
+            pressureBanner(daemon)
+          }
+        }
         if pairing == nil, selectedTab == .overview,
           let variant = Tips.emptyState(
             gate: tips.established, machines: buildMachines.entries, settingsError: buildMachines.settings.error,
@@ -111,17 +120,6 @@ struct MachineView: View {
             model: buildMachines, checkout: checkout, selectedMachine: machine, displayName: remoteName(machine),
             placed: PlacedWork.list(status.ownedEnvironments).filter { $0.isOn(machine) })
         } else {
-          let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.lg)) : AnyLayout(HStackLayout())
-          layout {
-            MachineHeading(
-              icon: "laptopcomputer", title: Host.current().localizedName ?? MachineChoices.thisMachineName,
-              subtitle: MachineChoices.thisMachineName
-            ) {
-              EmptyView()
-            }
-            tabs
-          }
-          if let daemon = pressure.daemon, pressure.dismissedLevel != daemon.level { pressureBanner(daemon) }
           switch selectedTab {
           case .overview:
             MachineResourceSummary(
@@ -143,7 +141,6 @@ struct MachineView: View {
           case .builds:
             ThisMacPlacements(model: buildMachines, showsEmpty: true)
           case .storage:
-            storageHeader
             headline(report)
             if let usage = status.payload?.archivedUsage { ArchivedStorageSection(usage: usage) }
             safeToFree(report)
@@ -249,7 +246,8 @@ struct MachineView: View {
   private func chip(for choice: MachineChoice) -> MachineChip {
     switch choice {
     case .thisMachine:
-      return MachineChip(title: MachineChoices.thisMachineName, subtitle: "Local", tone: nil)
+      return MachineChip(
+        title: MachineChoices.thisMachineName, subtitle: "Local", tone: nil, help: Host.current().localizedName)
     case .remote(let entry):
       let readiness = buildMachines.check(in: checkout)?.statuses.first { $0.machine == entry }?.readiness
       return MachineChip(
@@ -266,11 +264,58 @@ struct MachineView: View {
   }
 
   private var tabs: some View {
-    Picker("Machine details", selection: $selectedTab) {
-      ForEach(MachineTab.allCases, id: \.self) { tab in
-        Text(tab.rawValue).tag(tab)
+    HStack(spacing: Space.xs) {
+      HStack(spacing: compact ? Space.lg : Space.xxl) {
+        ForEach(MachineTab.allCases, id: \.self) { tab in
+          let selected = tab == selectedTab
+          Button {
+            selectedTab = tab
+          } label: {
+            Text(tab.rawValue).font(.stim(.body, weight: .semibold)).hidden()
+              .overlay {
+                Text(tab.rawValue).font(.stim(.body, weight: selected ? .semibold : .medium))
+                  .foregroundStyle(selected || hoveredTab == tab ? Palette.text : Palette.secondary)
+              }
+              .frame(height: Space.huge)
+              .contentShape(Rectangle())
+              .overlay(alignment: .bottom) {
+                if selected {
+                  Palette.primary.frame(height: 2).matchedGeometryEffect(id: "selection", in: tabUnderline)
+                }
+              }
+          }
+          .buttonStyle(.plain)
+          .focusable(false)
+          .accessibilityLabel(tab.rawValue)
+          .accessibilityAddTraits(selected ? .isSelected : [])
+          .onHover { inside in
+            if inside {
+              hoveredTab = tab
+            } else if hoveredTab == tab {
+              hoveredTab = nil
+            }
+          }
+        }
       }
-    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+      .fixedSize()
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selectedTab)
+      .focusable()
+      .onKeyPress(.leftArrow) { moveTab(by: -1) }
+      .onKeyPress(.rightArrow) { moveTab(by: 1) }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("Machine details")
+      Spacer(minLength: 0)
+      if selectedTab == .storage { storageActions.layoutPriority(1) }
+    }
+    .background(alignment: .bottom) { Palette.border.frame(height: 1) }
+  }
+
+  private func moveTab(by offset: Int) -> KeyPress.Result {
+    let tabs = MachineTab.allCases
+    if let index = tabs.firstIndex(of: selectedTab), tabs.indices.contains(index + offset) {
+      selectedTab = tabs[index + offset]
+    }
+    return .handled
   }
 
   private var choice: MachineChoice {
@@ -314,14 +359,16 @@ struct MachineView: View {
     }
   }
 
-  private var storageHeader: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Space.lg) {
-      Text("Storage").font(.stim(.headline))
-      Spacer()
+  private var storageActions: some View {
+    HStack(spacing: Space.xs) {
       if let at = storage.measuredAt, !storage.measuring, !gc.running {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-          Text("Measured \(Format.age(context.date.timeIntervalSince(at)))")
-            .font(.stim(.caption)).foregroundStyle(Palette.tertiary)
+          let age = Format.age(context.date.timeIntervalSince(at))
+          ViewThatFits(in: .horizontal) {
+            Text("Measured \(age)")
+            Text(age).accessibilityLabel("Measured \(age)")
+          }
+          .font(.stim(.caption)).foregroundStyle(Palette.secondary).lineLimit(1)
         }
       }
       Button("Refresh", systemImage: "arrow.clockwise") {
@@ -330,6 +377,7 @@ struct MachineView: View {
       }
       .buttonStyle(.stim(.plain))
       .environment(\.stimButtonAccent, Palette.secondary)
+      .fixedSize()
       .disabled(storage.measuring || gc.running)
     }
   }

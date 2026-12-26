@@ -42,6 +42,7 @@ struct MachineChoiceBar: View {
         }
       }
       .pickerStyle(.menu)
+      .help(chip(selection).help ?? "")
       .frame(maxWidth: 360, alignment: .leading)
     }
   }
