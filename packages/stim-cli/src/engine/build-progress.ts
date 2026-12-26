@@ -290,8 +290,14 @@ export function startBuildProgress({
       note(`Build progress could not be recorded in the workspace state: ${(error as Error)?.message || error}`);
     }
   };
-  const write = (before: (state: WorkspaceState) => WorkspaceState = (state) => state) =>
-    guard(() => updateWorkspaceState(root, (state) => ({ ...before(state), [ACTIVE_BUILD_KEY]: record })));
+  let written = false;
+  const write = (before: (state: WorkspaceState) => WorkspaceState = (state) => state) => {
+    written = false;
+    guard(() => {
+      updateWorkspaceState(root, (state) => ({ ...before(state), [ACTIVE_BUILD_KEY]: record }));
+      written = true;
+    });
+  };
   write(withInterruptedBuild);
   const phases = trace.phases(`${platform} build`);
   phases.enter('prepare');
@@ -407,7 +413,7 @@ export function startBuildProgress({
       else if (kind) waits.delete(kind);
       else waits.clear();
       const first = [...waits.values()].toSorted((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
-      if (isDeepStrictEqual(first, record.waitingFor)) return;
+      if (written && isDeepStrictEqual(first, record.waitingFor)) return;
       if (first) record.waitingFor = first;
       else delete record.waitingFor;
       write();

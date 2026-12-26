@@ -187,7 +187,7 @@ describe('active build record', () => {
     releaseClaim(claim);
   });
 
-  test('a slot wait writes the workspace state only when what it reports changes', () => {
+  test('a slot wait writes the workspace state when what it reports changes, and again after a failed write', () => {
     const claim = takeClaim();
     const progress = startBuildProgress({ root, platform: 'ios', slot: 'default', claim, now: () => T0 });
     const wait = { kind: 'build-slot' as const, inUse: 1, max: 1, since: new Date(T0).toISOString() };
@@ -196,6 +196,12 @@ describe('active build record', () => {
     const first = written();
     progress.waitingFor({ ...wait, position: 2 });
     expect(written()).toBe(first);
+
+    const blocker = `${workspaceStateFile(root)}.tmp-${process.pid}`;
+    mkdirSync(blocker);
+    progress.waitingFor({ ...wait, position: 1 });
+    expect(activeRecord()?.waitingFor).toMatchObject({ position: 2 });
+    rmSync(blocker, { recursive: true });
     progress.waitingFor({ ...wait, position: 1 });
     expect(activeRecord()?.waitingFor).toMatchObject({ position: 1 });
     progress.clear();
