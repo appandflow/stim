@@ -402,10 +402,12 @@
 [*] interface DiscoveryReport { @@1 rootsChangedSinceCensus: boolean;
 [*] interface DiscoveryReport { @@1 scan: ScanSummary;
 [*] interface DiskPacerVolume {
+[*] interface DiskPacerVolume { @@1 criticalMb?: number;
 [*] interface DiskPacerVolume { @@1 device: number;
 [*] interface DiskPacerVolume { @@1 fillMbPerSecond: number | null;
 [*] interface DiskPacerVolume { @@1 firstFreeMs: number | null;
 [*] interface DiskPacerVolume { @@1 freeMb: number;
+[*] interface DiskPacerVolume { @@1 highMb?: number;
 [*] interface DiskPacerVolume { @@1 observedAt: number;
 [*] interface DiskPacerVolume { @@1 predictive?: {
 [*] interface DiskPacerVolume { @@1 volume: string;

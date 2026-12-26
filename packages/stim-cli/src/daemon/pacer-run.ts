@@ -91,7 +91,16 @@ export async function runDiskPacer({
   }
   const status = pacer.status().flatMap((entry) => {
     const volume = measured.measurement.disk.find(({ device }) => device === entry.device);
-    return volume ? [{ ...entry, volume: volume.volume }] : [];
+    if (!volume) return [];
+    const { highMb, criticalMb } = volumeThresholds(thresholds, volume);
+    return [
+      {
+        ...entry,
+        volume: volume.volume,
+        ...(highMb > 0 ? { highMb } : {}),
+        ...(criticalMb > 0 && !thresholds.criticalOff ? { criticalMb } : {}),
+      },
+    ];
   });
   return { pressure, intervalMs, pending, status };
 }

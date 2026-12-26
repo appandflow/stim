@@ -12601,6 +12601,14 @@
         "freeMb": {
           "type": "number"
         },
+        "highMb": {
+          "type": "number",
+          "description": "Free space in MiB below which this volume reaches high disk pressure."
+        },
+        "criticalMb": {
+          "type": "number",
+          "description": "Free space in MiB below which this volume reaches critical pressure, including the hard floor."
+        },
         "fillMbPerSecond": {
           "type": [
             "number",

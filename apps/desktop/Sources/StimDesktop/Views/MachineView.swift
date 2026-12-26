@@ -416,8 +416,33 @@ struct MachineView: View {
 
   private static let untrackedColor = Palette.tertiary.opacity(0.3)
 
+  private struct DiskLimit {
+    let title: String
+    let color: Color
+    let size: String
+    let position: CGFloat
+
+    var label: String { "\(title) at \(size)" }
+  }
+
+  private func diskLimits(for volume: DiskVolume?) -> [DiskLimit] {
+    guard let volume, volume.totalBytes > 0, let reading = pressure.daemon?.diskPacerVolume(for: volume) else { return [] }
+    let limits: [(String, Color, Double?)] = [
+      ("Cleanup starts", Palette.warning, reading.highMb),
+      ("Critical", Palette.error, reading.criticalMb),
+    ]
+    return limits.compactMap { title, color, mb in
+      guard let mb, mb > 0 else { return nil }
+      let bytes = mb * 1024 * 1024
+      return DiskLimit(
+        title: title, color: color, size: "\(Format.fileSize(reported: bytes)) free",
+        position: max(0, 1 - bytes / Double(volume.totalBytes)))
+    }
+  }
+
   private func headline(_ report: StorageReport) -> some View {
     let lowest = lowestVolume
+    let limits = diskLimits(for: lowest)
     let disk = pressure.daemon?.pressure?.disk
     let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { category in
       (category, lowest.map { report.total(category, on: $0, among: metrics.volumes) } ?? report.total(category))
@@ -468,6 +493,21 @@ struct MachineView: View {
         .frame(height: 9)
         .background(lowest == nil ? Color.clear : Palette.border)
         .clipShape(Capsule())
+        .overlay {
+          GeometryReader { proxy in
+            ForEach(limits, id: \.title) { limit in
+              Rectangle().fill(limit.color)
+                .frame(width: 2, height: 15)
+                .padding(.horizontal, 1)
+                .background(Palette.groupedRow)
+                .frame(width: 10)
+                .contentShape(Rectangle())
+                .help(limit.label)
+                .accessibilityHidden(true)
+                .position(x: proxy.size.width * limit.position, y: proxy.size.height / 2)
+            }
+          }
+        }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: Space.xxl)], alignment: .leading, spacing: Space.md) {
           ForEach(categories, id: \.0) { category, value in
             HStack(spacing: Space.sm) {
@@ -491,6 +531,15 @@ struct MachineView: View {
               Text(Format.fileSize(untracked)).font(.stim(.footnote, mono: true))
             }
             .help("Used space outside the categories Stim measures")
+          }
+          ForEach(limits, id: \.title) { limit in
+            HStack(spacing: Space.sm) {
+              Rectangle().fill(limit.color).frame(width: 2, height: 13).frame(width: 9)
+              Text(limit.title).foregroundStyle(Palette.secondary)
+              Spacer(minLength: Space.sm)
+              Text(limit.size).font(.stim(.footnote, mono: true))
+            }
+            .accessibilityRepresentation { Text(limit.label) }
           }
         }
         .finiteAccessibilityFrame()

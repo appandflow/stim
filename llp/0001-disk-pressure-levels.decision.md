@@ -205,6 +205,17 @@ raise to 20gb)", 2026-11-11, for `disk.criticalFreeGb`.
 Maintainer decision: "40gb for high sounds good too", 2026-11-11, for
 `disk.minFreeGb`. The 40 GB figure was proposed by the coordinator.
 
+## Storage shows the limits for the displayed volume
+
+Desktop marks high and critical pressure on the Storage bar using the
+enabled limits stimd reports for that volume in `daemon.diskPacer`. Settings
+alone cannot give those positions because defaults scale per volume and the
+hard floor can raise the critical limit. When the volume cannot be matched
+or a limit is absent, Desktop leaves that mark out.
+
+Maintainer decision: "Also can we show a little bar where tresholds are",
+2026-12-25, quoted on [#7681](https://github.com/appandflow/stim/issues/7681).
+
 ## Predictive disk cleanup
 
 The daemon keeps five minutes of free-space readings per device in memory,

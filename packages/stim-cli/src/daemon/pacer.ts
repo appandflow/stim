@@ -157,6 +157,8 @@ export function diskPacerVolumes(value: unknown): DiskPacerVolume[] {
       typeof entry.volume !== 'string' ||
       !finite(entry.observedAt) ||
       !finite(entry.freeMb) ||
+      (entry.highMb !== undefined && !finite(entry.highMb)) ||
+      (entry.criticalMb !== undefined && !finite(entry.criticalMb)) ||
       !(entry.fillMbPerSecond === null || (finite(entry.fillMbPerSecond) && entry.fillMbPerSecond >= 0)) ||
       !(entry.firstFreeMs === null || (finite(entry.firstFreeMs) && entry.firstFreeMs >= 0))
     )

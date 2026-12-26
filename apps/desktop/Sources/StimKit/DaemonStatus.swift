@@ -62,6 +62,8 @@ public struct DaemonStatus: Decodable, Equatable, Sendable {
     public var volume: String
     public var observedAt: Double
     public var freeMb: Double
+    public var highMb: Double?
+    public var criticalMb: Double?
     public var fillMbPerSecond: Double?
     public var firstFreeMs: Double?
     public var predictive: Predictive?
@@ -151,6 +153,19 @@ public struct DaemonStatus: Decodable, Equatable, Sendable {
     recent = try fields.decodeIfPresent([Action].self, forKey: .recent)
     gcMarks = try? fields.decodeIfPresent(GcMarks.self, forKey: .gcMarks)
     diskPacer = try? fields.decodeIfPresent([DiskPacerVolume].self, forKey: .diskPacer)
+  }
+
+  public func diskPacerVolume(for disk: DiskVolume) -> DiskPacerVolume? {
+    guard let diskPacer else { return nil }
+    if let device = disk.device, let match = diskPacer.first(where: { $0.device == device }) {
+      return match
+    }
+    let startup = ["/", "/System/Volumes/Data"]
+    let matches = diskPacer.filter { entry in
+      if startup.contains(disk.id) { return startup.contains(entry.volume) }
+      return disk.device == nil && entry.volume == disk.id
+    }
+    return matches.count == 1 ? matches.first : nil
   }
 
   /// The level of the last tick, `normal` until a daemon with the pressure ladder ticked.

@@ -90,10 +90,34 @@ import Testing
     #expect(volumes.count == 2)
     #expect(volumes[0].predictive?.targetFreeMb == 45000)
     #expect(volumes[0].firstFreeMs == 750)
+    #expect(volumes[1].highMb == nil)
+    #expect(volumes[1].criticalMb == nil)
     #expect(volumes[1].fillMbPerSecond == nil)
     #expect(volumes[1].firstFreeMs == nil)
     #expect(volumes[1].predictive == nil)
     #expect(status.gcMarks == nil)
+  }
+
+  @Test func diskLimitsFollowTheDeviceOrAnUnambiguousStartupVolume() throws {
+    let status = try #require(
+      try daemon(
+        """
+        {"mode":"on","diskPacer":[
+          {"device":1,"volume":"/builds","observedAt":1000,"freeMb":90000,"highMb":81920,"criticalMb":20480},
+          {"device":2,"volume":"/System/Volumes/Data","observedAt":1000,"freeMb":60000,"criticalMb":15360}
+        ]}
+        """))
+    var disk = DiskVolume(id: "/Volumes/SSD", name: "SSD", availableBytes: 1, totalBytes: 2, holds: [])
+    disk.device = 1
+    let external = try #require(status.diskPacerVolume(for: disk))
+    #expect(external.highMb == 81920)
+    #expect(external.criticalMb == 20480)
+    disk.device = 3
+    #expect(status.diskPacerVolume(for: disk) == nil)
+    disk.id = "/"
+    let startup = try #require(status.diskPacerVolume(for: disk))
+    #expect(startup.highMb == nil)
+    #expect(startup.criticalMb == 15360)
   }
 
   @Test func malformedCleanupBlocksDoNotHideCriticalPressure() throws {

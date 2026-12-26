@@ -51,6 +51,48 @@ function tick(freeMb = 2 * 1024): HomePasses {
   };
 }
 
+async function reportedVolumes(env: NodeJS.ProcessEnv) {
+  const passes = tick();
+  passes.operation = testContext({ env });
+  passes.measured.measurement.disk = [
+    { device: 1, volume: '/small', freeMb: 50000, totalMb: 256 * 1024 },
+    { device: 2, volume: '/large', freeMb: 100000, totalMb: 800 * 1024 },
+  ];
+  const { status } = await runDiskPacer({
+    pacer: createDiskPacer(),
+    passes,
+    intervalMs: minute,
+    act: false,
+    log: () => {},
+  });
+  return status;
+}
+
+test('the first tick reports scaled limits per volume without waiting for prediction', async () => {
+  expect(await reportedVolumes({})).toMatchObject([
+    { volume: '/small', highMb: 40 * 1024, criticalMb: 15 * 1024 },
+    { volume: '/large', highMb: 80 * 1024, criticalMb: 24 * 1024 },
+  ]);
+});
+
+test.each([
+  { critical: '20', effective: 20 },
+  { critical: '4', effective: 8 },
+])('status applies explicit limits with critical $critical GB and an 8 GB floor', async ({ critical, effective }) => {
+  const [volume] = await reportedVolumes({
+    STIM_DISK_MIN_FREE_GB: '80',
+    STIM_DISK_CRITICAL_FREE_GB: critical,
+    STIM_DISK_HARD_FLOOR_GB: '8',
+  });
+  expect(volume).toMatchObject({ highMb: 80 * 1024, criticalMb: effective * 1024 });
+});
+
+test('disabled limits are absent even with a hard floor', async () => {
+  const [volume] = await reportedVolumes({ STIM_DISK_MIN_FREE_GB: '0', STIM_DISK_CRITICAL_FREE_GB: '0' });
+  expect(volume).not.toHaveProperty('highMb');
+  expect(volume).not.toHaveProperty('criticalMb');
+});
+
 function filling() {
   const pacer = createDiskPacer();
   pacer.observe(
