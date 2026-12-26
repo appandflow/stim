@@ -78,6 +78,7 @@ test('the first tick reports scaled limits per volume without waiting for predic
 test.each([
   { critical: '20', effective: 20 },
   { critical: '4', effective: 8 },
+  { critical: '0', effective: 8 },
 ])('status applies explicit limits with critical $critical GB and an 8 GB floor', async ({ critical, effective }) => {
   const [volume] = await reportedVolumes({
     STIM_DISK_MIN_FREE_GB: '80',
@@ -87,8 +88,12 @@ test.each([
   expect(volume).toMatchObject({ highMb: 80 * 1024, criticalMb: effective * 1024 });
 });
 
-test('disabled limits are absent even with a hard floor', async () => {
-  const [volume] = await reportedVolumes({ STIM_DISK_MIN_FREE_GB: '0', STIM_DISK_CRITICAL_FREE_GB: '0' });
+test('zero limits are absent when the hard floor is also zero', async () => {
+  const [volume] = await reportedVolumes({
+    STIM_DISK_MIN_FREE_GB: '0',
+    STIM_DISK_CRITICAL_FREE_GB: '0',
+    STIM_DISK_HARD_FLOOR_GB: '0',
+  });
   expect(volume).not.toHaveProperty('highMb');
   expect(volume).not.toHaveProperty('criticalMb');
 });

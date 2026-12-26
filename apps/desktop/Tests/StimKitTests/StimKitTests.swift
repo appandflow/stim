@@ -1157,6 +1157,18 @@ import Testing
     #expect(reclaimable == GcReport.Reclaimable(bytes: 4096 + 1000 + 500 + 80000, entries: 5, unsized: 1))
   }
 
+  @Test func aSymlinkToAnotherVolumeKeepsTheDeviceOfTheReportedMount() throws {
+    let files = FileManager.default
+    let link = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createSymbolicLink(atPath: link.path, withDestinationPath: "/dev")
+    defer { try? files.removeItem(at: link) }
+
+    let disk = try #require(DiskUsage.volumes(for: [("Repositories", link.path)]).first)
+    let mount = try files.attributesOfItem(atPath: disk.id)
+    let device = try #require(mount[.systemNumber] as? NSNumber)
+    #expect(disk.device == device.intValue)
+  }
+
   @Test func mergesLocationsOnTheSameVolume() {
     let volumes = DiskUsage.merge([
       DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Repositories"]),

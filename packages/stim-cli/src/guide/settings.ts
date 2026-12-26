@@ -12,8 +12,10 @@ Under disk.minFreeGb on a volume Stim writes to the pressure level is high,
 under disk.criticalFreeGb critical, and under disk.hardFloorGb start, ios and
 android refuse with STIM_LOW_DISK after the pressure ladder ran. When unset,
 minFreeGb and criticalFreeGb scale per volume (256 GB: 40/15 GB, 512 GB:
-51/15 GB, 926 GB: 93/28 GB, 1 TB+: 100/30 GB). 0 turns a threshold off. They
-apply in every Stim home, STIM_HOME ones included. A value of the wrong shape
+51/15 GB, 926 GB: 93/28 GB, 1 TB+: 100/30 GB). 0 turns a threshold off.
+Disk pressure still becomes critical below the hard floor, even with
+criticalFreeGb at 0. These settings apply in every Stim home, STIM_HOME
+ones included. A value of the wrong shape
 refuses start, ios and android with STIM_BAD_ARG. Memory has no threshold to
 set: it never refuses, and the ladder's memory level is fixed. At high and
 critical, the node_modules or Pods of an idle linked worktree, and last of an

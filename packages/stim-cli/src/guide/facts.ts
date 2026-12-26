@@ -2131,8 +2131,9 @@ RULES
     { level, disk, memory, reasons, memoryWarningSince } (\`guide lifecycle
     budget\`), absent until a tick measured it; the snapshot also lists the
     ladder's actions. diskPacer lists each measured volume and device with
-    freeMb and the enabled highMb and criticalMb limits in MiB. Defaults
-    scale per volume and the hard floor can raise criticalMb.
+    freeMb and the effective highMb and criticalMb limits in MiB. Defaults
+    scale per volume. criticalMb is the higher of the critical limit and
+    the hard floor. A zero result omits the corresponding field.
     waiting lists the runs queued for a build slot or a
     device boot now, { resource: "build" | "boot", position, workspace,
     label, platform?, since }, absent when none waits. recent is the last 20

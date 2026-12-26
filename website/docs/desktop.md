@@ -72,7 +72,9 @@ The Storage bar shows the volume with the least free space. The amber tick
 marks **Cleanup starts** and the red tick marks **Critical**. The legend shows
 how much free space remains at each [pressure level](./maintenance.md#phases).
 Desktop uses decimal GB, so a limit of 80 GiB in settings appears as 85.9 GB.
-Disabled limits and limits the engine does not report have no tick.
+With `disk.criticalFreeGb` set to zero, the red tick still marks
+`disk.hardFloorGb`. It disappears when both are zero. Desktop skips any
+limit the engine does not report.
 
 agent-device 0.22.5 deletes the session journal on close, including during
 `stim stop`. To review a past session, play its recording in the device viewer

@@ -98,7 +98,7 @@ export async function runDiskPacer({
         ...entry,
         volume: volume.volume,
         ...(highMb > 0 ? { highMb } : {}),
-        ...(criticalMb > 0 && !thresholds.criticalOff ? { criticalMb } : {}),
+        ...(criticalMb > 0 ? { criticalMb } : {}),
       },
     ];
   });

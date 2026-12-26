@@ -420,7 +420,7 @@ struct MachineView: View {
     let title: String
     let color: Color
     let size: String
-    let position: CGFloat
+    let bytes: Double
 
     var label: String { "\(title) at \(size)" }
   }
@@ -436,7 +436,7 @@ struct MachineView: View {
       let bytes = mb * 1024 * 1024
       return DiskLimit(
         title: title, color: color, size: "\(Format.fileSize(reported: bytes)) free",
-        position: max(0, 1 - bytes / Double(volume.totalBytes)))
+        bytes: bytes)
     }
   }
 
@@ -450,7 +450,15 @@ struct MachineView: View {
     let tracked = categories.map { $0.1.bytes }.reduce(0, +)
     let used = lowest.map { $0.totalBytes - $0.freeBytes }
     let untracked = used.map { max(0, $0 - tracked) }
-    let total = max(1, lowest.map { max($0.totalBytes, tracked + $0.freeBytes) } ?? tracked)
+    let total = Double(max(1, lowest?.totalBytes ?? tracked))
+    func fractionUsed(free: Double) -> CGFloat { max(0, 1 - free / total) }
+    var segments: [(category: DiskCategory?, bytes: Int64)] = categories.compactMap { category, value in
+      value.bytes > 0 ? (category, value.bytes) : nil
+    }
+    if let untracked, untracked > 0 { segments.append((nil, untracked)) }
+    let flexible = segments.max { $0.bytes < $1.bytes }?.category
+    let segmentBytes = CGFloat(max(1, tracked + (untracked ?? 0)))
+    let gaps = Space.xxs * CGFloat(max(0, segments.count - 1))
     let under = disk == "high" || disk == "critical"
     return Card(clipsContent: false) {
       VStack(alignment: .leading, spacing: Space.lg) {
@@ -472,23 +480,19 @@ struct MachineView: View {
           Spacer()
         }
         GeometryReader { proxy in
+          let usedWidth = proxy.size.width * fractionUsed(free: Double(lowest?.freeBytes ?? 0))
           HStack(spacing: Space.xxs) {
-            ForEach(categories, id: \.0) { category, value in
-              if value.bytes > 0 {
-                Rectangle()
-                  .fill(Self.color(category))
-                  .frame(width: max(2, (proxy.size.width - 12) * CGFloat(value.bytes) / CGFloat(total)))
-                  .help("\(category.title): \(Format.fileSize(value.bytes))")
-              }
-            }
-            if let untracked, untracked > 0 {
+            ForEach(segments, id: \.category) { category, bytes in
+              let width = (usedWidth - gaps) * CGFloat(bytes) / segmentBytes
+              let size = Format.fileSize(bytes)
               Rectangle()
-                .fill(Self.untrackedColor)
-                .frame(width: max(2, (proxy.size.width - 12) * CGFloat(untracked) / CGFloat(total)))
-                .help("Untracked: \(Format.fileSize(untracked)) used outside what Stim measures")
+                .fill(category.map(Self.color) ?? Self.untrackedColor)
+                .frame(width: category == flexible ? nil : max(2, width))
+                .frame(minWidth: 2)
+                .help(category.map { "\($0.title): \(size)" } ?? "Untracked: \(size) used outside what Stim measures")
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(width: usedWidth, alignment: .leading)
         }
         .frame(height: 9)
         .background(lowest == nil ? Color.clear : Palette.border)
@@ -504,7 +508,7 @@ struct MachineView: View {
                 .contentShape(Rectangle())
                 .help(limit.label)
                 .accessibilityHidden(true)
-                .position(x: proxy.size.width * limit.position, y: proxy.size.height / 2)
+                .position(x: proxy.size.width * fractionUsed(free: limit.bytes), y: proxy.size.height / 2)
             }
           }
         }

@@ -26,8 +26,6 @@ export interface DiskThresholds {
   highAuto?: boolean;
   /** Set while `disk.criticalFreeGb` is unset so each volume scales to 3% of its size, clamped to 15..30 GB. */
   criticalAuto?: boolean;
-  /** An explicit zero disables the critical mark even when the hard floor still applies. */
-  criticalOff?: true;
 }
 
 /** Effective high, critical and hard-floor thresholds in MiB for one volume. */
@@ -63,7 +61,6 @@ export function diskThresholds(
       hardFloorMb,
       ...(highAuto ? { highAuto: true } : {}),
       ...(criticalAuto ? { criticalAuto: true } : {}),
-      ...(critical.value === 0 ? { criticalOff: true } : {}),
     },
     error: high.error ?? critical.error ?? floor.error,
   };

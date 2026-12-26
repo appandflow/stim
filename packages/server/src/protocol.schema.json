@@ -12607,7 +12607,7 @@
         },
         "criticalMb": {
           "type": "number",
-          "description": "Free space in MiB below which this volume reaches critical pressure, including the hard floor."
+          "description": "The higher of the critical limit and the hard floor in MiB. Absent when both are zero."
         },
         "fillMbPerSecond": {
           "type": [

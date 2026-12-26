@@ -110,7 +110,7 @@ export interface DiskPacerVolume {
   freeMb: number;
   /** Free space in MiB below which this volume reaches high disk pressure. */
   highMb?: number;
-  /** Free space in MiB below which this volume reaches critical pressure, including the hard floor. */
+  /** The higher of the critical limit and the hard floor in MiB. Absent when both are zero. */
   criticalMb?: number;
   fillMbPerSecond: number | null;
   firstFreeMs: number | null;

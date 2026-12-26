@@ -237,7 +237,7 @@ public enum DiskUsage {
       availableBytes: available, totalBytes: Int64(total), holds: [label], paths: [path],
       unpurgeableFreeBytes: values.volumeAvailableCapacity.map(Int64.init))
     var info = stat()
-    if stat(url.path, &info) == 0 { result.device = Int(info.st_dev) }
+    if stat(volume.path, &info) == 0 { result.device = Int(info.st_dev) }
     return result
   }
 }
