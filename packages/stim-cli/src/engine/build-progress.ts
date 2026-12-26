@@ -1,6 +1,7 @@
 import type { ReclaimObserver } from '../stimd/passes/budget.ts';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { formatElapsed, plural } from '../command-output.ts';
 import { readClaimSet, type ClaimHandle, type ClaimSurvey } from '../ownership-claim.ts';
 import { clearWorkspaceStateKey, updateWorkspaceState } from '../workspace/workspace-state.ts';
@@ -406,6 +407,7 @@ export function startBuildProgress({
       else if (kind) waits.delete(kind);
       else waits.clear();
       const first = [...waits.values()].toSorted((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
+      if (isDeepStrictEqual(first, record.waitingFor)) return;
       if (first) record.waitingFor = first;
       else delete record.waitingFor;
       write();

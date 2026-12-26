@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '../ownership-claim.ts';
+import { workspaceStateFile } from '../workspace/paths.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import {
   ACTIVE_BUILD_KEY,
@@ -182,6 +183,21 @@ describe('active build record', () => {
     expect(report()).toMatchObject({ phase: 'compile', waitingFor: build });
     progress.waitingFor(null, 'build-slot');
     expect(report().waitingFor).toBeUndefined();
+    progress.clear();
+    releaseClaim(claim);
+  });
+
+  test('a slot wait writes the workspace state only when what it reports changes', () => {
+    const claim = takeClaim();
+    const progress = startBuildProgress({ root, platform: 'ios', slot: 'default', claim, now: () => T0 });
+    const wait = { kind: 'build-slot' as const, inUse: 1, max: 1, since: new Date(T0).toISOString() };
+    const written = () => statSync(workspaceStateFile(root)).ino;
+    progress.waitingFor({ ...wait, position: 2 });
+    const first = written();
+    progress.waitingFor({ ...wait, position: 2 });
+    expect(written()).toBe(first);
+    progress.waitingFor({ ...wait, position: 1 });
+    expect(activeRecord()?.waitingFor).toMatchObject({ position: 1 });
     progress.clear();
     releaseClaim(claim);
   });
