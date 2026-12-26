@@ -45,7 +45,9 @@ struct MachineView: View {
   private var compact: Bool { width < 860 }
 
   private var checkout: String? {
-    doctorCheckouts(status.payload?.environments ?? [], project: status.project(ofPath:)).first?.path
+    doctorCheckouts(
+      status.payload?.environments ?? [], project: status.project(ofPath:), isCheckout: status.gitCheckouts.contains
+    ).first?.path
   }
 
   private var machine: String? {

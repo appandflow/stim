@@ -95,8 +95,26 @@ import Testing
     var paths: [[String]] { payloads.map { $0.environments.map(\.path) } }
   }
 
-  private func feed(_ recorder: Recorder) -> ServerStatusFeed {
+  @MainActor private final class Sleeps {
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var durations: [Duration] = []
+
+    func sleep(_ duration: Duration) async {
+      durations.append(duration)
+      await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func wake() {
+      for continuation in waiting { continuation.resume() }
+      waiting = []
+    }
+  }
+
+  private func feed(
+    _ recorder: Recorder, sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+  ) -> ServerStatusFeed {
     ServerStatusFeed(
+      sleep: sleep,
       onPayload: { result, _, _ in
         switch result {
         case .success(let payload): recorder.payloads.append(payload)
@@ -136,6 +154,87 @@ import Testing
     ])
     #expect(await until { recorder.paths.last == [] })
     #expect(recorder.delivering == [true])
+  }
+
+  @Test func changesThatArriveTogetherShareOnePayload() async throws {
+    let (client, socket) = try await openClient()
+    defer { client.stop() }
+    let recorder = Recorder()
+    let feed = feed(recorder)
+    feed.use(client)
+    await settle()
+    await subscribe(socket)
+    socket.reply(workspaces(["/w/a"]))
+    #expect(await until { recorder.paths == [["/w/a"]] })
+
+    socket.reply([
+      "event": .string("workspaces"), "subscription": .string("s1"), "seq": .number(1),
+      "workspaces": .object(["upsert": .array([]), "remove": .array([.string("/w/a")])]),
+    ])
+    socket.reply(machine(live: 3))
+    #expect(await until { recorder.live.last == 3 })
+    #expect(recorder.paths == [["/w/a"], []])
+  }
+
+  @Test func aHiddenAppGetsItsChangesLaterOrOnceItIsVisible() async throws {
+    let (client, socket) = try await openClient()
+    defer { client.stop() }
+    let recorder = Recorder()
+    let sleeps = Sleeps()
+    let feed = feed(recorder, sleep: { await sleeps.sleep($0) })
+    feed.use(client)
+    await settle()
+    await subscribe(socket)
+    socket.reply(workspaces(["/w/a"]))
+    #expect(await until { recorder.delivering == [true] })
+
+    feed.isVisible = false
+    socket.reply(machine(live: 3))
+    #expect(await until { sleeps.durations == [.seconds(3)] })
+    #expect(recorder.live == [-1])
+    sleeps.wake()
+    #expect(await until { recorder.live == [-1, 3] })
+
+    socket.reply(machine(live: 4))
+    #expect(await until { sleeps.durations.count == 2 })
+    #expect(recorder.live == [-1, 3])
+    feed.isVisible = true
+    #expect(await until { recorder.live == [-1, 3, 4] })
+    sleeps.wake()
+  }
+
+  @Test func aHiddenAppStillGetsEachPhaseOfARunningBuild() async throws {
+    let (client, socket) = try await openClient()
+    defer { client.stop() }
+    let recorder = Recorder()
+    let sleeps = Sleeps()
+    let feed = feed(recorder, sleep: { await sleeps.sleep($0) })
+    feed.isVisible = false
+    feed.use(client)
+    await settle()
+    await subscribe(socket)
+    var snapshot = workspaces([])
+    snapshot["snapshot"] = .object([
+      "workspaces": .array([
+        .object([
+          "path": .string("/w/a"), "live": .bool(true), "warnings": .array([]), "issues": .array([]),
+          "memoryMb": .number(0),
+          "build": .object([
+            "state": .string("running"), "platform": .string("ios"), "slot": .string("default"), "basis": .number(0),
+            "phase": .string("compile"),
+            "startedAt": .string("2026-10-01T00:00:00Z"), "phaseStartedAt": .string("2026-10-01T00:00:00Z"),
+            "elapsedMs": .number(0),
+          ]),
+        ])
+      ]), "worktrees": .array([]),
+      "archived": .object(["count": .number(0), "bytes": .number(0), "newest": .array([])]),
+    ])
+    socket.reply(snapshot)
+    #expect(await until { recorder.payloads.last?.environments.first?.build?.isRunning == true })
+
+    socket.reply(machine(live: 3))
+    #expect(await until { sleeps.durations == [.milliseconds(100)] })
+    sleeps.wake()
   }
 
   @Test(arguments: ["workspaces", "machine"])
@@ -226,12 +325,15 @@ import Testing
     let (client, first) = try await openClient(transports: transports)
     defer { client.stop() }
     let recorder = Recorder()
-    let feed = feed(recorder)
+    let sleeps = Sleeps()
+    let feed = feed(recorder, sleep: { await sleeps.sleep($0) })
     feed.use(client)
     await settle()
     await subscribe(first)
     first.reply(workspaces(["/removed"]))
     #expect(await until { recorder.paths.last == ["/removed"] })
+    first.reply(machine(live: 3))
+    #expect(await until { sleeps.durations.count == 1 })
     let count = recorder.payloads.count
 
     client.stop()
@@ -240,6 +342,9 @@ import Testing
     let second = try #require(transports.value.last)
     second.answer("hello", hello)
     await settle()
+    sleeps.wake()
+    await settle()
+    #expect(recorder.payloads.count == count)
     await subscribe(second)
     second.reply(machine(live: 0))
     await settle()
