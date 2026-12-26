@@ -11,7 +11,7 @@ private final class Clock {
 }
 
 private func volume(_ name: String) -> [DiskVolume] {
-  [DiskVolume(id: name, name: name, availableBytes: 1, totalBytes: 2, holds: ["Stim home"])]
+  [DiskVolume(id: name, name: name, freeBytes: 1, totalBytes: 2, holds: ["Stim home"])]
 }
 
 @MainActor
