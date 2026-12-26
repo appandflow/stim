@@ -107,7 +107,7 @@ import Testing
           {"device":2,"volume":"/System/Volumes/Data","observedAt":1000,"freeMb":60000,"criticalMb":15360}
         ]}
         """))
-    var disk = DiskVolume(id: "/Volumes/SSD", name: "SSD", availableBytes: 1, totalBytes: 2, holds: [])
+    var disk = DiskVolume(id: "/Volumes/SSD", name: "SSD", freeBytes: 1, totalBytes: 2, holds: [])
     disk.device = 1
     let external = try #require(status.diskPacerVolume(for: disk))
     #expect(external.highMb == 81920)

@@ -1171,9 +1171,9 @@ import Testing
 
   @Test func mergesLocationsOnTheSameVolume() {
     let volumes = DiskUsage.merge([
-      DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Repositories"]),
-      DiskVolume(id: "/Volumes/X", name: "X", availableBytes: 3, totalBytes: 4, holds: ["Simulators"]),
-      DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Stim home"]),
+      DiskVolume(id: "/", name: "Macintosh HD", freeBytes: 1, totalBytes: 2, holds: ["Repositories"]),
+      DiskVolume(id: "/Volumes/X", name: "X", freeBytes: 3, totalBytes: 4, holds: ["Simulators"]),
+      DiskVolume(id: "/", name: "Macintosh HD", freeBytes: 1, totalBytes: 2, holds: ["Stim home"]),
     ])
     #expect(volumes.map(\.holds) == [["Repositories", "Stim home"], ["Simulators"]])
   }

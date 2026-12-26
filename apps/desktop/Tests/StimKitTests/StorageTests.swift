@@ -120,8 +120,8 @@ import Testing
     let report = StorageReport.make(
       environments: [try workspace()], gc: try inventoryGc(),
       disk: DiskMeasurements(sizes: ["/r/.worktrees/a/node_modules": 4096]), paths: paths)
-    let startup = DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Stim home"])
-    let projects = DiskVolume(id: "/r", name: "Projects", availableBytes: 1, totalBytes: 2, holds: ["Repositories"])
+    let startup = DiskVolume(id: "/", name: "Macintosh HD", freeBytes: 1, totalBytes: 2, holds: ["Stim home"])
+    let projects = DiskVolume(id: "/r", name: "Projects", freeBytes: 1, totalBytes: 2, holds: ["Repositories"])
     let volumes = [startup, projects]
     for category in DiskCategory.allCases {
       let onStartup = report.total(category, on: startup, among: volumes).bytes
@@ -136,9 +136,9 @@ import Testing
 
   /// Catches a Stim home that is a symlink to another volume counting its caches on the startup volume.
   @Test func countsPathsUnderASymlinkedStimHomeOnTheVolumeItWasProbedOn() {
-    let startup = DiskVolume(id: "/", name: "Macintosh HD", availableBytes: 1, totalBytes: 2, holds: ["Simulators"])
+    let startup = DiskVolume(id: "/", name: "Macintosh HD", freeBytes: 1, totalBytes: 2, holds: ["Simulators"])
     let external = DiskVolume(
-      id: "/Volumes/External", name: "External", availableBytes: 1, totalBytes: 2, holds: ["Stim home"],
+      id: "/Volumes/External", name: "External", freeBytes: 1, totalBytes: 2, holds: ["Stim home"],
       paths: ["/Users/me/.stim"])
     let volumes = [startup, external]
     #expect(DiskVolume.id(holding: "/Users/me/.stim/cache/actions", among: volumes) == external.id)

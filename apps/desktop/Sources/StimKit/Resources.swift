@@ -153,28 +153,22 @@ public struct DiskVolume: Equatable, Identifiable, Sendable {
   var device: Int?
   public var id: String
   public var name: String
-  public var availableBytes: Int64
+  /// Free space without purgeable space, which is what Stim's disk budget measures.
+  public var freeBytes: Int64
   public var totalBytes: Int64
   public var holds: [String]
   /// The locations probed onto this volume, as spelled before symlinks were followed.
   public var paths: [String]
-  /// Free space without purgeable space, which is what Stim's disk budget measures.
-  public var unpurgeableFreeBytes: Int64?
-
-  /// The free space Stim Desktop shows: without purgeable space when the volume reports it.
-  public var freeBytes: Int64 { unpurgeableFreeBytes ?? availableBytes }
 
   public init(
-    id: String, name: String, availableBytes: Int64, totalBytes: Int64, holds: [String], paths: [String] = [],
-    unpurgeableFreeBytes: Int64? = nil
+    id: String, name: String, freeBytes: Int64, totalBytes: Int64, holds: [String], paths: [String] = []
   ) {
     self.id = id
     self.name = name
-    self.availableBytes = availableBytes
+    self.freeBytes = freeBytes
     self.totalBytes = totalBytes
     self.holds = holds
     self.paths = paths
-    self.unpurgeableFreeBytes = unpurgeableFreeBytes
   }
 }
 
@@ -224,18 +218,16 @@ public enum DiskUsage {
       url.deleteLastPathComponent()
     }
     let keys: Set<URLResourceKey> = [
-      .volumeURLKey, .volumeNameKey, .volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey,
-      .volumeAvailableCapacityKey,
+      .volumeURLKey, .volumeNameKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey,
     ]
     guard let values = try? url.resourceValues(forKeys: keys),
       let volume = values.volume,
-      let available = values.volumeAvailableCapacityForImportantUsage,
+      let free = values.volumeAvailableCapacity,
       let total = values.volumeTotalCapacity
     else { return nil }
     var result = DiskVolume(
       id: volume.path, name: values.volumeName ?? volume.lastPathComponent,
-      availableBytes: available, totalBytes: Int64(total), holds: [label], paths: [path],
-      unpurgeableFreeBytes: values.volumeAvailableCapacity.map(Int64.init))
+      freeBytes: Int64(free), totalBytes: Int64(total), holds: [label], paths: [path])
     var info = stat()
     if stat(volume.path, &info) == 0 { result.device = Int(info.st_dev) }
     return result
