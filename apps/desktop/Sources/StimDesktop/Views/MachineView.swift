@@ -264,7 +264,7 @@ struct MachineView: View {
   }
 
   private var tabs: some View {
-    HStack(spacing: Space.md) {
+    HStack(spacing: Space.xs) {
       HStack(spacing: compact ? Space.lg : Space.xxl) {
         ForEach(MachineTab.allCases, id: \.self) { tab in
           let selected = tab == selectedTab
@@ -288,7 +288,13 @@ struct MachineView: View {
           .focusable(false)
           .accessibilityLabel(tab.rawValue)
           .accessibilityAddTraits(selected ? .isSelected : [])
-          .onHover { inside in hoveredTab = inside ? tab : nil }
+          .onHover { inside in
+            if inside {
+              hoveredTab = tab
+            } else if hoveredTab == tab {
+              hoveredTab = nil
+            }
+          }
         }
       }
       .fixedSize()
@@ -299,7 +305,7 @@ struct MachineView: View {
       .accessibilityElement(children: .contain)
       .accessibilityLabel("Machine details")
       Spacer(minLength: 0)
-      if selectedTab == .storage { storageActions }
+      if selectedTab == .storage { storageActions.layoutPriority(1) }
     }
     .background(alignment: .bottom) { Palette.border.frame(height: 1) }
   }
