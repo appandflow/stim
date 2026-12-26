@@ -17,6 +17,8 @@ public final class StatusStore: ObservableObject {
       sidebarCache = nil
     }
   }
+  /// The payload's workspaces outside scratch folders whose git checkout exists, for ``doctorCheckouts``.
+  public private(set) var gitCheckouts: Set<String> = []
   private var projectTitleMap: [String: String] = [:]
   private var resolvedExistence: [String: Bool] = [:]
   private var newestArchiveCache: [ArchivedWorkspace]?
@@ -30,6 +32,13 @@ public final class StatusStore: ObservableObject {
   /// process or git command.
   @Published public private(set) var paired: [String: PairedStatus] = [:]
 
+  /// Whether a person can see the app; while false, changes reach the store less often.
+  public var isVisible = true {
+    didSet {
+      serverFeed.isVisible = isVisible
+      for followed in pairedFeeds.values { followed.feed.isVisible = isVisible }
+    }
+  }
   private var started = false
   private var payloadSource: (client: ServerClient, generation: Int, payload: StatusPayload)?
   private var serverConnection: (client: ServerClient, home: String)?
@@ -104,6 +113,7 @@ public final class StatusStore: ObservableObject {
             guard let self, let client, self.pairedFeeds[id]?.client === client else { return }
             self.paired[id]?.delivering = delivering
           })
+        feed.isVisible = isVisible
         pairedFeeds[id] = (client, feed)
         if paired[id] == nil { paired[id] = PairedStatus() }
         if case .paired(id) = shownWorkspace?.owner, let path = shownWorkspace?.path { feed.follow([path]) }
@@ -223,6 +233,7 @@ public final class StatusStore: ObservableObject {
         }
         return await group.reduce(into: [String: (project: Project, exists: Bool)]()) { $0[$1.0] = ($1.1, $1.2) }
       }
+      let checkouts = Set(payload.environments.map(\.path).filter { !isScratchPath($0) && isGitCheckout($0) })
       await MainActor.run {
         DebugLog.debug(
           .server,
@@ -243,6 +254,7 @@ public final class StatusStore: ObservableObject {
           payload.environments[i].project = self.project(ofPath: payload.environments[i].path)
         }
         self.payloadSource = source.map { (client: $0.client, generation: $0.generation, payload: payload) }
+        self.gitCheckouts = checkouts
         self.payload = payload
         self.followShown()
         self.error = nil
@@ -354,7 +366,8 @@ public final class StatusStore: ObservableObject {
       case .open(let hello) = client.state
     else { return }
     doctorCheckedAt = now
-    let checkouts = doctorCheckouts(payload.environments, project: project(ofPath:))
+    let checkouts = doctorCheckouts(
+      payload.environments, project: project(ofPath:), isCheckout: gitCheckouts.contains)
     let paths = Set(checkouts.map(\.path))
     doctor = doctor.filter { paths.contains($0.key) }
     let runs = doctorRuns

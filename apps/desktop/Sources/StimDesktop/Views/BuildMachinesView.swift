@@ -23,7 +23,10 @@ struct BuildMachinesView: View {
   @AppStorage(AppPreferences.Key.updatesBuildMachines) private var updatesAutomatically = false
 
   private var checkout: String? {
-    doctorCheckout(for: workspace, in: store.payload?.environments ?? [], project: store.project(ofPath:))?.path
+    doctorCheckout(
+      for: workspace, in: store.payload?.environments ?? [], project: store.project(ofPath:),
+      isCheckout: store.gitCheckouts.contains
+    )?.path
   }
 
   private var connections: [OutgoingConnection] {

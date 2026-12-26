@@ -138,6 +138,45 @@ import Testing
     #expect(recorder.delivering == [true])
   }
 
+  @Test func changesThatArriveTogetherShareOnePayload() async throws {
+    let (client, socket) = try await openClient()
+    defer { client.stop() }
+    let recorder = Recorder()
+    let feed = feed(recorder)
+    feed.use(client)
+    await settle()
+    await subscribe(socket)
+    socket.reply(workspaces(["/w/a"]))
+    #expect(await until { recorder.paths == [["/w/a"]] })
+
+    socket.reply([
+      "event": .string("workspaces"), "subscription": .string("s1"), "seq": .number(1),
+      "workspaces": .object(["upsert": .array([]), "remove": .array([.string("/w/a")])]),
+    ])
+    socket.reply(machine(live: 3))
+    #expect(await until { recorder.live.last == 3 })
+    #expect(recorder.paths == [["/w/a"], []])
+  }
+
+  @Test func aHiddenAppGetsItsChangesLaterOrOnceItIsVisible() async throws {
+    let (client, socket) = try await openClient()
+    defer { client.stop() }
+    let recorder = Recorder()
+    let feed = feed(recorder)
+    feed.use(client)
+    await settle()
+    await subscribe(socket)
+    socket.reply(workspaces(["/w/a"]))
+    #expect(await until { recorder.delivering == [true] })
+
+    feed.isVisible = false
+    socket.reply(machine(live: 3))
+    try? await Task.sleep(nanoseconds: 500_000_000)
+    #expect(recorder.live == [-1])
+    feed.isVisible = true
+    #expect(await until { recorder.live == [-1, 3] })
+  }
+
   @Test(arguments: ["workspaces", "machine"])
   func aFailedViewStaysUnavailableUntilThatViewRecovers(_ failed: String) async throws {
     let retries = Box<[@MainActor () -> Void]>([])

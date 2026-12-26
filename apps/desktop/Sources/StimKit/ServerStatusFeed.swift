@@ -42,7 +42,16 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
 /// errors or is dropped, so the caller can mark its retained status as unavailable. `onPayload` includes its authenticated
 /// client and transport generation so consumers can reject retained snapshots after reconnect. For a paired server's
 /// client, the debug log gets no server-supplied text: only fixed messages and a decode failure's sanitized path.
+/// While it delivers, changes that arrive within `delay` of the first one share a payload, or within `hiddenDelay`
+/// while `isVisible` is false; the views of one server reading arrive together.
 @MainActor public final class ServerStatusFeed {
+  /// Whether a person can see the app. Becoming visible delivers a waiting change at once.
+  public var isVisible = true {
+    didSet { if isVisible, !oldValue, waiting != nil { decodeNow() } }
+  }
+  private let delay: Duration
+  private let hiddenDelay: Duration
+  private var waiting: Task<Void, Never>?
   private let readsArchives: Bool
   private let onPayload: @MainActor (Result<StatusPayload, Error>, ServerClient, Int) -> Void
   private let onDelivering: @MainActor (Bool) -> Void
@@ -72,11 +81,13 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
   }
 
   public init(
-    readsArchives: Bool = true,
+    readsArchives: Bool = true, delay: Duration = .milliseconds(100), hiddenDelay: Duration = .seconds(10),
     onPayload: @escaping @MainActor (Result<StatusPayload, Error>, ServerClient, Int) -> Void,
     onDelivering: @escaping @MainActor (Bool) -> Void
   ) {
     self.readsArchives = readsArchives
+    self.delay = delay
+    self.hiddenDelay = hiddenDelay
     self.onPayload = onPayload
     self.onDelivering = onDelivering
   }
@@ -155,6 +166,8 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
     details = [:]
     archivesRead?.cancel()
     archivesRead = nil
+    waiting?.cancel()
+    waiting = nil
     decoding = nil
     decodePending = false
     generation += 1
@@ -202,6 +215,8 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
     refreshPending = false
     archivesRead?.cancel()
     archivesRead = nil
+    waiting?.cancel()
+    waiting = nil
     decoding = nil
     decodePending = false
     delivering = false
@@ -310,6 +325,22 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
   }
 
   private func decode() {
+    guard delivering, !refreshing else {
+      decodeNow()
+      return
+    }
+    guard waiting == nil else { return }
+    let wait = isVisible ? delay : hiddenDelay
+    waiting = Task { [weak self] in
+      try? await Task.sleep(for: wait)
+      guard !Task.isCancelled else { return }
+      self?.decodeNow()
+    }
+  }
+
+  private func decodeNow() {
+    waiting?.cancel()
+    waiting = nil
     guard failures.isEmpty, let client else { return }
     if client.isRemote, decoding != nil {
       decodePending = true
@@ -342,7 +373,7 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
         decoding = nil
         if decodePending {
           decodePending = false
-          decode()
+          decodeNow()
         }
       }
     }
