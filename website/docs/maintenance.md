@@ -46,7 +46,7 @@ every volume Stim writes to:
 | Level    | When                                                                                                                                                 |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | high     | free disk under `disk.minFreeGb` (default 10% of volume, clamped to 40-100 GB), a macOS memory warning for 10 minutes, or under 10% of RAM available |
-| critical | free disk under `disk.criticalFreeGb` (default 3% of volume, clamped to 15-30 GB), or critical memory on macOS                                       |
+| critical | free disk under `disk.criticalFreeGb` (default 3% of volume, clamped to 15-30 GB) or `disk.hardFloorGb`, or critical memory on macOS                 |
 | refuse   | free disk under `disk.hardFloorGb` (5 GB) after cleanup ran                                                                                          |
 
 Above normal, cleanup works down a ladder, cheapest to rebuild first, on the

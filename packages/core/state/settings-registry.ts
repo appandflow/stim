@@ -1025,7 +1025,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 3% of each volume, clamped to 15 to 30 GB; 0 turns the critical disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 3% of each volume, clamped to 15 to 30 GB; the hard floor still applies at 0',
   },
   {
     key: 'disk.criticalDependencyMinGb',

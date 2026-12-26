@@ -65,8 +65,16 @@ logs and recordings stay under **Archived**.
 | Diagnose a build or app error    | **Builds** for timings and cache results, **Logs** for output. |
 | Start or stop workspace services | The workspace's **Services** section.                          |
 | Review an agent's changes        | The workspace's Git chip, then **Review Changes**.             |
-| Free disk space                  | **Machines > This Mac**.                                       |
+| Free disk space                  | **Machines > This machine > Storage**.                         |
 | Share a live device in a browser | **Share…** in the device menu. See [Web shares](./share.md).   |
+
+The Storage bar shows the volume with the least free space. The amber tick
+marks **Cleanup starts** and the red tick marks **Critical**. The legend shows
+how much free space remains at each [pressure level](./maintenance.md#phases).
+Desktop uses decimal GB, so a limit of 80 GiB in settings appears as 85.9 GB.
+With `disk.criticalFreeGb` set to zero, the red tick still marks
+`disk.hardFloorGb`. It disappears when both are zero. Desktop skips any
+limit the engine does not report.
 
 agent-device 0.22.5 deletes the session journal on close, including during
 `stim stop`. To review a past session, play its recording in the device viewer

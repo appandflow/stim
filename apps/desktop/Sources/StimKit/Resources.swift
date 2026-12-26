@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// One row of `ps -axo pid=,ppid=,rss=,time=,args=`.
@@ -149,6 +150,7 @@ public struct ResourceSampler: Sendable {
 
 /// A mounted volume and the Stim locations on it.
 public struct DiskVolume: Equatable, Identifiable, Sendable {
+  var device: Int?
   public var id: String
   public var name: String
   public var availableBytes: Int64
@@ -230,10 +232,13 @@ public enum DiskUsage {
       let available = values.volumeAvailableCapacityForImportantUsage,
       let total = values.volumeTotalCapacity
     else { return nil }
-    return DiskVolume(
+    var result = DiskVolume(
       id: volume.path, name: values.volumeName ?? volume.lastPathComponent,
       availableBytes: available, totalBytes: Int64(total), holds: [label], paths: [path],
       unpurgeableFreeBytes: values.volumeAvailableCapacity.map(Int64.init))
+    var info = stat()
+    if stat(volume.path, &info) == 0 { result.device = Int(info.st_dev) }
+    return result
   }
 }
 

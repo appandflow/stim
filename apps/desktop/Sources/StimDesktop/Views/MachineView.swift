@@ -464,8 +464,33 @@ struct MachineView: View {
 
   private static let untrackedColor = Palette.tertiary.opacity(0.3)
 
+  private struct DiskLimit {
+    let title: String
+    let color: Color
+    let size: String
+    let bytes: Double
+
+    var label: String { "\(title) at \(size)" }
+  }
+
+  private func diskLimits(for volume: DiskVolume?) -> [DiskLimit] {
+    guard let volume, volume.totalBytes > 0, let reading = pressure.daemon?.diskPacerVolume(for: volume) else { return [] }
+    let limits: [(String, Color, Double?)] = [
+      ("Cleanup starts", Palette.warning, reading.highMb),
+      ("Critical", Palette.error, reading.criticalMb),
+    ]
+    return limits.compactMap { title, color, mb in
+      guard let mb, mb > 0 else { return nil }
+      let bytes = mb * 1024 * 1024
+      return DiskLimit(
+        title: title, color: color, size: "\(Format.fileSize(reported: bytes)) free",
+        bytes: bytes)
+    }
+  }
+
   private func headline(_ report: StorageReport) -> some View {
     let lowest = lowestVolume
+    let limits = diskLimits(for: lowest)
     let disk = pressure.daemon?.pressure?.disk
     let categories: [(DiskCategory, CategoryTotal)] = DiskCategory.allCases.map { category in
       (category, lowest.map { report.total(category, on: $0, among: metrics.volumes) } ?? report.total(category))
@@ -473,7 +498,15 @@ struct MachineView: View {
     let tracked = categories.map { $0.1.bytes }.reduce(0, +)
     let used = lowest.map { $0.totalBytes - $0.freeBytes }
     let untracked = used.map { max(0, $0 - tracked) }
-    let total = max(1, lowest.map { max($0.totalBytes, tracked + $0.freeBytes) } ?? tracked)
+    let total = Double(max(1, lowest?.totalBytes ?? tracked))
+    func fractionUsed(free: Double) -> CGFloat { max(0, 1 - free / total) }
+    var segments: [(category: DiskCategory?, bytes: Int64)] = categories.compactMap { category, value in
+      value.bytes > 0 ? (category, value.bytes) : nil
+    }
+    if let untracked, untracked > 0 { segments.append((nil, untracked)) }
+    let flexible = segments.max { $0.bytes < $1.bytes }?.category
+    let segmentBytes = CGFloat(max(1, tracked + (untracked ?? 0)))
+    let gaps = Space.xxs * CGFloat(max(0, segments.count - 1))
     let under = disk == "high" || disk == "critical"
     return Card(clipsContent: false) {
       VStack(alignment: .leading, spacing: Space.lg) {
@@ -495,27 +528,38 @@ struct MachineView: View {
           Spacer()
         }
         GeometryReader { proxy in
+          let usedWidth = proxy.size.width * fractionUsed(free: Double(lowest?.freeBytes ?? 0))
           HStack(spacing: Space.xxs) {
-            ForEach(categories, id: \.0) { category, value in
-              if value.bytes > 0 {
-                Rectangle()
-                  .fill(Self.color(category))
-                  .frame(width: max(2, (proxy.size.width - 12) * CGFloat(value.bytes) / CGFloat(total)))
-                  .help("\(category.title): \(Format.fileSize(value.bytes))")
-              }
-            }
-            if let untracked, untracked > 0 {
+            ForEach(segments, id: \.category) { category, bytes in
+              let width = (usedWidth - gaps) * CGFloat(bytes) / segmentBytes
+              let size = Format.fileSize(bytes)
               Rectangle()
-                .fill(Self.untrackedColor)
-                .frame(width: max(2, (proxy.size.width - 12) * CGFloat(untracked) / CGFloat(total)))
-                .help("Untracked: \(Format.fileSize(untracked)) used outside what Stim measures")
+                .fill(category.map(Self.color) ?? Self.untrackedColor)
+                .frame(width: category == flexible ? nil : max(2, width))
+                .frame(minWidth: 2)
+                .help(category.map { "\($0.title): \(size)" } ?? "Untracked: \(size) used outside what Stim measures")
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(width: usedWidth, alignment: .leading)
         }
         .frame(height: 9)
         .background(lowest == nil ? Color.clear : Palette.border)
         .clipShape(Capsule())
+        .overlay {
+          GeometryReader { proxy in
+            ForEach(limits, id: \.title) { limit in
+              Rectangle().fill(limit.color)
+                .frame(width: 2, height: 15)
+                .padding(.horizontal, 1)
+                .background(Palette.groupedRow)
+                .frame(width: 10)
+                .contentShape(Rectangle())
+                .help(limit.label)
+                .accessibilityHidden(true)
+                .position(x: proxy.size.width * fractionUsed(free: limit.bytes), y: proxy.size.height / 2)
+            }
+          }
+        }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: Space.xxl)], alignment: .leading, spacing: Space.md) {
           ForEach(categories, id: \.0) { category, value in
             HStack(spacing: Space.sm) {
@@ -539,6 +583,15 @@ struct MachineView: View {
               Text(Format.fileSize(untracked)).font(.stim(.footnote, mono: true))
             }
             .help("Used space outside the categories Stim measures")
+          }
+          ForEach(limits, id: \.title) { limit in
+            HStack(spacing: Space.sm) {
+              Rectangle().fill(limit.color).frame(width: 2, height: 13).frame(width: 9)
+              Text(limit.title).foregroundStyle(Palette.secondary)
+              Spacer(minLength: Space.sm)
+              Text(limit.size).font(.stim(.footnote, mono: true))
+            }
+            .accessibilityRepresentation { Text(limit.label) }
           }
         }
         .finiteAccessibilityFrame()

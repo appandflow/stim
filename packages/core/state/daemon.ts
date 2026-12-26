@@ -108,6 +108,10 @@ export interface DiskPacerVolume {
   volume: string;
   observedAt: number;
   freeMb: number;
+  /** Free space in MiB below which this volume reaches high disk pressure. */
+  highMb?: number;
+  /** The higher of the critical limit and the hard floor in MiB. Absent when both are zero. */
+  criticalMb?: number;
   fillMbPerSecond: number | null;
   firstFreeMs: number | null;
   predictive?: { since: number; targetFreeMb: number; lastAttemptAt: number; checkedAt: number; freeMb: number };

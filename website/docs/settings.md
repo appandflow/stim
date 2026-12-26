@@ -106,7 +106,8 @@ Silicon macOS and Android CLI 1.1.17205650+. Attaching agent-device to APKSim re
   reclaiming caches, devices, build outputs, stale runtimes/system images and
   dormant workspaces, with tighter staleness ages at critical. Below the hard
   floor, `start`, `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a
-  threshold off.
+  threshold off. Disk pressure still becomes critical below the hard floor,
+  even when `disk.criticalFreeGb` is `0`.
 - `disk.criticalDependencyMinGb` (`1`, or
   `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): an idle `node_modules` or Pods
   tree, in a linked worktree or a main checkout, must exceed this private

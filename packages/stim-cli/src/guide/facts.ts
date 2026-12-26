@@ -2114,7 +2114,7 @@ RULES
   What is using CPU and memory now is the top-level machine section:
 
   daemon { mode, setting?, running: { pid, since } | null, older?: { pid, stop, verified }, lastTickAt, intervalMs,
-           claim?, pressure?, waiting?, recent? }
+           claim?, pressure?, waiting?, recent?, diskPacer? }
     mode is on, report or off: the running daemon's mode, which it keeps from
     the command that started it, else daemon.mode as resolved here. setting is that resolved daemon.mode when it differs from the
     running daemon's. running comes from a live claim at
@@ -2130,7 +2130,11 @@ RULES
     path and reason with removeCommand. pressure is the last tick's
     { level, disk, memory, reasons, memoryWarningSince } (\`guide lifecycle
     budget\`), absent until a tick measured it; the snapshot also lists the
-    ladder's actions. waiting lists the runs queued for a build slot or a
+    ladder's actions. diskPacer lists each measured volume and device with
+    freeMb and the effective highMb and criticalMb limits in MiB. Defaults
+    scale per volume. criticalMb is the higher of the critical limit and
+    the hard floor. A zero result omits the corresponding field.
+    waiting lists the runs queued for a build slot or a
     device boot now, { resource: "build" | "boot", position, workspace,
     label, platform?, since }, absent when none waits. recent is the last 20
     actions any daemon of this home took, oldest first, each a ladder action

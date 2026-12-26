@@ -159,8 +159,8 @@ Free disk on any volume Stim writes to sets the level:
 | refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB                                         |
 
 Unset thresholds scale per volume (`256 GB -> 40 GB / 15 GB`, `512 GB -> 51 GB / 15 GB`,
-`1 TB -> 100 GB / 30 GB`, `2 TB+ -> 100 GB / 30 GB`); setting an explicit number (or `0` to turn a
-level off) overrides scaling for every volume. When a volume's total size is unavailable, the
+`1 TB -> 100 GB / 30 GB`, `2 TB+ -> 100 GB / 30 GB`); an explicit number overrides scaling for
+every volume. A zero disables that threshold. Critical pressure still applies below the hard floor. When a volume's total size is unavailable, the
 minimum clamp (`40 GB` high, `15 GB` critical) applies.
 
 Maintainer decision: "Also I wonder if our default disk tresholds should be based on disk size",
@@ -204,6 +204,18 @@ raise to 20gb)", 2026-11-11, for `disk.criticalFreeGb`.
 
 Maintainer decision: "40gb for high sounds good too", 2026-11-11, for
 `disk.minFreeGb`. The 40 GB figure was proposed by the coordinator.
+
+## Storage shows the limits for the displayed volume
+
+Desktop marks high and critical pressure on the Storage bar using the
+limits stimd reports for that volume in `daemon.diskPacer`. The fill and
+the marks share one scale so the fill crosses each mark at the reported
+limit. Defaults scale per volume. The critical mark stays at the hard floor
+when `disk.criticalFreeGb` is zero and disappears only when both are zero.
+Desktop leaves out a mark when the limit is absent or the volume cannot be matched.
+
+Maintainer decision: "Also can we show a little bar where tresholds are",
+2026-12-25, quoted on [#7681](https://github.com/appandflow/stim/issues/7681).
 
 ## Predictive disk cleanup
 
