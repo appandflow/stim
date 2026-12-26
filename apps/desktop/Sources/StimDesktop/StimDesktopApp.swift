@@ -288,6 +288,7 @@ struct StimDesktopApp: App {
     let onboarding = Onboarding(environment: environment, actions: actions)
     self.onboarding = onboarding
     DispatchQueue.main.async {
+      store.isVisible = NSApp.occlusionState.contains(.visible)
       store.start()
       oversight.start()
       discovery.start(actions: actions)

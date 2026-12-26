@@ -182,6 +182,31 @@ struct StatusStoreTests {
     #expect(await until { store.projects[app] == Project(fallbackFor: app) })
   }
 
+  @Test func gitCheckoutsAreReadAgainWhenTheWorkspaceListChanges() async throws {
+    let directory = try doctorWorkspace()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let git = directory.appendingPathComponent(".git")
+    try "gitdir: /missing".write(to: git, atomically: true, encoding: .utf8)
+    let store = makeStore()
+    func show(_ paths: [String], _ live: Int) async throws {
+      let data = try JSONSerialization.data(withJSONObject: [
+        "environments": paths.map { ["path": $0, "live": false, "warnings": [], "memoryMb": 0] },
+        "capacity": ["liveCount": live, "committedMb": 0, "totalMemoryMb": 0, "overCapacity": false],
+      ])
+      store.accept(.success(try JSONDecoder().decode(StatusPayload.self, from: data)))
+      #expect(await until { store.payload?.capacity?.liveCount == live })
+    }
+
+    try await show([directory.path], 1)
+    #expect(store.gitCheckouts == [])
+    try FileManager.default.removeItem(at: git)
+    try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+    try await show([directory.path], 2)
+    #expect(store.gitCheckouts == [])
+    try await show([directory.path, "/other"], 3)
+    #expect(store.gitCheckouts == [directory.path])
+  }
+
   @Test func aFailedServerReadKeepsThePayloadUntilTheNextSuccess() async {
     let store = makeStore()
     store.accept(.success(payload(live: 1)))

@@ -43,7 +43,8 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
 /// client and transport generation so consumers can reject retained snapshots after reconnect. For a paired server's
 /// client, the debug log gets no server-supplied text: only fixed messages and a decode failure's sanitized path.
 /// While it delivers, changes that arrive within `delay` of the first one share a payload, or within `hiddenDelay`
-/// while `isVisible` is false; the views of one server reading arrive together.
+/// while `isVisible` is false and the last payload has no running build, so that build notifications see each phase. The
+/// views of one server reading arrive together.
 @MainActor public final class ServerStatusFeed {
   /// Whether a person can see the app. Becoming visible delivers a waiting change at once.
   public var isVisible = true {
@@ -51,7 +52,9 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
   }
   private let delay: Duration
   private let hiddenDelay: Duration
+  private let sleep: (Duration) async -> Void
   private var waiting: Task<Void, Never>?
+  private var building = false
   private let readsArchives: Bool
   private let onPayload: @MainActor (Result<StatusPayload, Error>, ServerClient, Int) -> Void
   private let onDelivering: @MainActor (Bool) -> Void
@@ -81,13 +84,15 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
   }
 
   public init(
-    readsArchives: Bool = true, delay: Duration = .milliseconds(100), hiddenDelay: Duration = .seconds(10),
+    readsArchives: Bool = true, delay: Duration = .milliseconds(100), hiddenDelay: Duration = .seconds(3),
+    sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) },
     onPayload: @escaping @MainActor (Result<StatusPayload, Error>, ServerClient, Int) -> Void,
     onDelivering: @escaping @MainActor (Bool) -> Void
   ) {
     self.readsArchives = readsArchives
     self.delay = delay
     self.hiddenDelay = hiddenDelay
+    self.sleep = sleep
     self.onPayload = onPayload
     self.onDelivering = onDelivering
   }
@@ -330,9 +335,9 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
       return
     }
     guard waiting == nil else { return }
-    let wait = isVisible ? delay : hiddenDelay
-    waiting = Task { [weak self] in
-      try? await Task.sleep(for: wait)
+    let wait = isVisible || building ? delay : hiddenDelay
+    waiting = Task { [weak self, sleep] in
+      await sleep(wait)
       guard !Task.isCancelled else { return }
       self?.decodeNow()
     }
@@ -341,7 +346,7 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
   private func decodeNow() {
     waiting?.cancel()
     waiting = nil
-    guard failures.isEmpty, let client else { return }
+    guard failures.isEmpty, let client, connectionGeneration == client.generation else { return }
     if client.isRemote, decoding != nil {
       decodePending = true
       return
@@ -387,7 +392,12 @@ public func desktopAuthorityRefusal(action: String) -> ServerError {
       if line != loggedDecodeFailure { DebugLog.warning(.server, line) }
       loggedDecodeFailure = line
     }
-    if case .success = result { delivering = true } else { delivering = false }
+    if case .success(let payload) = result {
+      building = payload.environments.contains { $0.build?.isRunning == true }
+      delivering = true
+    } else {
+      delivering = false
+    }
     onPayload(result, client, connectionGeneration)
     if refreshing {
       refreshing = false

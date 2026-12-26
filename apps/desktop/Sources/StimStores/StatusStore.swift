@@ -17,8 +17,10 @@ public final class StatusStore: ObservableObject {
       sidebarCache = nil
     }
   }
-  /// The payload's workspaces outside scratch folders whose git checkout exists, for ``doctorCheckouts``.
+  /// The payload's workspaces outside scratch folders whose git checkout exists, for ``doctorCheckouts``. Read again when
+  /// the list of workspaces changes, and otherwise at most once per `doctorCheckInterval`.
   public private(set) var gitCheckouts: Set<String> = []
+  private var checkoutsRead: (paths: Set<String>, at: Date)?
   private var projectTitleMap: [String: String] = [:]
   private var resolvedExistence: [String: Bool] = [:]
   private var newestArchiveCache: [ArchivedWorkspace]?
@@ -222,7 +224,10 @@ public final class StatusStore: ObservableObject {
     let reported = Dictionary(
       (payload.unprovisionedWorktrees ?? []).compactMap { w in w.repository.map { (w.path, Project(root: $0)) } },
       uniquingKeysWith: { first, _ in first })
-    let paths = Set(payload.environments.map(\.path) + (payload.unprovisionedWorktrees ?? []).map(\.path))
+    let listed = Set(payload.environments.map(\.path))
+    let readsCheckouts =
+      checkoutsRead.map { $0.paths != listed || -$0.at.timeIntervalSinceNow >= Self.doctorCheckInterval } ?? true
+    let paths = listed.union((payload.unprovisionedWorktrees ?? []).map(\.path))
     Task.detached {
       let resolved = await withTaskGroup(of: (String, Project, Bool).self) { group in
         for path in paths where reported[path] == nil {
@@ -233,7 +238,7 @@ public final class StatusStore: ObservableObject {
         }
         return await group.reduce(into: [String: (project: Project, exists: Bool)]()) { $0[$1.0] = ($1.1, $1.2) }
       }
-      let checkouts = Set(payload.environments.map(\.path).filter { !isScratchPath($0) && isGitCheckout($0) })
+      let checkouts = readsCheckouts ? listed.filter { !isScratchPath($0) && isGitCheckout($0) } : nil
       await MainActor.run {
         DebugLog.debug(
           .server,
@@ -254,7 +259,10 @@ public final class StatusStore: ObservableObject {
           payload.environments[i].project = self.project(ofPath: payload.environments[i].path)
         }
         self.payloadSource = source.map { (client: $0.client, generation: $0.generation, payload: payload) }
-        self.gitCheckouts = checkouts
+        if let checkouts {
+          self.gitCheckouts = checkouts
+          self.checkoutsRead = (listed, Date())
+        }
         self.payload = payload
         self.followShown()
         self.error = nil
