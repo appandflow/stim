@@ -729,13 +729,16 @@ version with `gc --dry-run --json`.
 
 ## Machines
 
-**Machines** has a selector for **This Mac** and its configured remote Macs
+**Machines** has a selector for **This machine** and its configured remote Macs
 (see [Remote Machines](#remote-machines)), with visible choices across the top and
 a menu when they do not fit. **Link Machine** opens **Settings >
 Remote Machines**. Selected machines use the accent color; other choices have neutral
-surfaces and remote readiness labels. Select **This Mac** for **Overview**,
-**Builds**, and **Storage** tabs; select a remote Mac for its readiness, capacity
-and build history. Removing a selected machine returns the page to **This Mac**.
+surfaces and remote readiness labels. Hover over the **This machine** card
+to see the Mac's name. The tabs below the card switch between **Overview**,
+**Builds** and **Storage**. The disk pressure banner appears on Overview and
+Storage. Storage shows the measurement time and **Refresh** beside the tabs.
+Select a remote Mac for its readiness, capacity and build history.
+Removing a selected machine returns the page to **This machine**.
 **Overview** puts whole-Mac memory, tracked-process CPU and available disk space
 in one compact row, stacking the cards in a narrow window. It shows the three
 largest process groups, with **View all processes** to expand the list, and a
