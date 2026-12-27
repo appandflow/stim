@@ -4405,6 +4405,31 @@ describe('launch verification', () => {
     }
   });
 
+  test('a libc fatal signal for the app pid fails the launch while its process is still alive', async () => {
+    const h = harness({
+      verifyLaunched: async () => ({
+        verified: true,
+        processAlive: true,
+        waitedMs: 12800,
+        errors: [
+          {
+            src: 'device',
+            platform: 'android',
+            proc: 'libc(3128)',
+            level: 'fatal',
+            msg: 'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), pid 3128 (com.example.app)',
+          },
+        ],
+      }),
+    });
+    const result = await h.run();
+    const text = h.stderr.join('\n');
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('STIM_LAUNCH_FAILED');
+    expect(text).toContain('the app reported a native crash');
+    expect(text).not.toContain('Fast Refresh should apply the edit');
+  });
+
   test("a verified launch reports launched: true and polls this workspace's timeline", async () => {
     const h = harness();
     const result = await h.run();

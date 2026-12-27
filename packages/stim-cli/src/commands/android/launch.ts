@@ -1,4 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
+import type { NdjsonRecord } from '../../ndjson.ts';
 import { launchSlotScope, nativeRunCommand, siblingPlatformSlots } from '../../engine/slot-launch.ts';
 import { androidPackageInstalled } from '../../engine/installed-artifact.ts';
 import { deviceSlotPlatforms } from '../../devices/device-slots.ts';
@@ -386,6 +387,29 @@ async function verifyAndroidProcessRun({
   return { state: LAUNCH_FATAL };
 }
 
+// A libc fatal signal logged by the app's own process (tag libc, logcat pid) and naming that pid and package in its text.
+function isAppFatalSignal(record: { src?: unknown; level?: unknown; proc?: unknown; msg?: unknown }, appId: string) {
+  const proc = /^libc\((\d+)\)$/.exec(String(record.proc ?? ''));
+  return (
+    Boolean(proc) &&
+    record.src === 'device' &&
+    record.level === 'fatal' &&
+    typeof record.msg === 'string' &&
+    /^Fatal signal \d+ \(/.test(record.msg) &&
+    record.msg.includes(`pid ${proc![1]} (${appId})`)
+  );
+}
+
+function flagNativeFatal(
+  verification: { fatal?: boolean; errors?: NdjsonRecord[] },
+  crashes: NdjsonRecord[],
+  appId: string,
+): void {
+  if (crashes.length || verification.errors?.some((record) => isAppFatalSignal(record, appId))) {
+    verification.fatal = true;
+  }
+}
+
 function reloadRemedy(runCommand: string) {
   return `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
 }
@@ -495,9 +519,7 @@ export async function verifyAndroidMetroRun({
   const nativeCrashes = verification.errors?.some((record) => record.event === 'native_crash')
     ? []
     : await readNativeCrashes();
-  if (nativeCrashes.length) {
-    verification.fatal = true;
-  }
+  flagNativeFatal(verification, nativeCrashes, androidPackage);
   verification.errors = await errorDiagnostics([...(verification.errors ?? []), ...nativeCrashes], {
     root,
     logsDir,
@@ -507,7 +529,9 @@ export async function verifyAndroidMetroRun({
   if (verification.readiness)
     phase('readiness', appReadinessMessage(verification.readiness, verification.waitedMs ?? 0));
   if (verification?.fatal) {
-    const nativeFatal = verification.errors?.some((record) => record.event === 'native_crash');
+    const nativeFatal = verification.errors?.some(
+      (record) => record.event === 'native_crash' || isAppFatalSignal(record, androidPackage),
+    );
     if (
       !nativeFatal &&
       !apksim &&
