@@ -48,7 +48,14 @@ import {
   transientAdbDeviceState,
   restartedAppNote,
 } from '../../engine/app-install.ts';
-import { appReadinessMessage, formatDuration, launchErrorReport, phaseLine, stepTimer } from '../../command-output.ts';
+import {
+  appReadinessMessage,
+  formatDuration,
+  launchErrorReport,
+  phaseLine,
+  stepTimer,
+  type LaunchErrorRecord,
+} from '../../command-output.ts';
 import { launchErrorPreview } from '../../diagnostics/launch-error-preview.ts';
 import {
   workspaceDevServerMode,
@@ -397,7 +404,7 @@ function isAppFatalSignal(record: { src?: unknown; level?: unknown; proc?: unkno
 }
 
 function flagNativeFatal(
-  verification: { fatal?: boolean; errors?: NdjsonRecord[] },
+  verification: { fatal?: boolean; errors?: LaunchErrorRecord[] },
   crashes: NdjsonRecord[],
   appId: string,
 ): void {
