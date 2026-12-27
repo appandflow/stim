@@ -390,14 +390,10 @@ async function verifyAndroidProcessRun({
 // A libc fatal signal logged by the app's own process (tag libc, logcat pid) and naming that pid and package in its text.
 function isAppFatalSignal(record: { src?: unknown; level?: unknown; proc?: unknown; msg?: unknown }, appId: string) {
   const proc = /^libc\((\d+)\)$/.exec(String(record.proc ?? ''));
-  return (
-    Boolean(proc) &&
-    record.src === 'device' &&
-    record.level === 'fatal' &&
-    typeof record.msg === 'string' &&
-    /^Fatal signal \d+ \(/.test(record.msg) &&
-    record.msg.includes(`pid ${proc![1]} (${appId})`)
-  );
+  if (!proc || record.src !== 'device' || record.level !== 'fatal' || typeof record.msg !== 'string') {
+    return false;
+  }
+  return /^Fatal signal \d+ \(/.test(record.msg) && record.msg.includes(`pid ${proc[1]} (${appId})`);
 }
 
 function flagNativeFatal(
