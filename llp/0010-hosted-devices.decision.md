@@ -192,7 +192,41 @@ macOS batch cannot open, launch or relaunch the app: a batch step cannot carry
 `--surface app`, and the agent feed binds a macOS session to its app only from
 an `open` event with surface `app`. Hosted `argent` on macOS is refused.
 
+## A locked Mac takes no macOS app
+
+Implementation choices for [#7707](https://github.com/appandflow/stim/issues/7707):
+
+A Mac whose screen is locked, or that has no active display, cannot show a macOS
+app or answer screenshots and input for it. The server reports `screenLocked`
+and `hasDisplay`; placement skips such a Mac, and a launch that names it refuses
+before building. Only macOS apps are held back: simulators and emulators do not
+need the host's screen. The block outranks a full or loaded host: a free slot
+does not make that Mac usable, so `remote-only` does not wait for it. An absent or
+null value keeps the Mac eligible, so a client still uses an older stim-server
+and a Mac that could not answer in time.
+
+The lock state is the login session's `CGSSessionScreenIsLocked`. The IOKit
+root's `IOConsoleLocked` stays `No` on a macOS 27 Mac whose lock screen is up.
+
+The screen state and the setup report travel in the authenticated `hello` of a
+`device-host` client only. `/health` answers a remote peer with the version alone
+(LLP 0008). On loopback, the screen state joins `/health.host` only when the
+server runs under Stim Host, because Stim Desktop decodes that object only with
+its grants; the setup report is `/health.deviceHost`, sent while this Mac hosts
+for an approved client. Probes are cached and a reply waits one second at most
+for them.
+
+Stim warns about the settings that lock the screen or sleep the display and
+prints the commands that turn them off. It never runs them: an unlocked Mac is a
+security choice for its owner, so the text tells an agent to pass it on.
+
+The setup report also names a stale LaunchAgent, and an agent-device that hosted
+commands cannot use while `hosting.agentDriver` allows it. The server starts
+agent-device's JavaScript entry with its own Node, so a service `PATH` without
+`node` is reported only when the installed command cannot start because of it.
+
 ## Code
 
+- [Screen and setup probes](../packages/server/src/device-host-state.ts), [their parsing and warnings](../packages/core/state/device-host-readiness.ts), and [placement](../packages/stim-cli/src/device-host/placement.ts).
 - [Session admission, resume and teardown](../packages/server/src/device-host.ts), [hosted agent executor](../packages/server/src/agent-driver.ts), [capture and input](../packages/server/src/hosted-view.ts).
 - [Bridge RPCs](../packages/server/src/handlers/device-host.ts), [Metro forwarding](../packages/stim-cli/src/device-host/metro-request.ts), [hosted agent RPC client](../packages/stim-cli/src/device-host/hosted-agent.ts), and [native worker](../packages/stim-cli/src/device-host/worker.ts).

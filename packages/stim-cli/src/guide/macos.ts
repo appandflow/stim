@@ -275,7 +275,9 @@ ios.remote or a Mac name from remote.machines; the flag overrides the setting:
 auto, remote and remote-only take an approved Mac with room and a load per core
 under its own server.maxLoadPerCore: first the Mac the build preference names
 (--remote-build, STIM_REMOTE_BUILD or remote.build), then remote.machines order.
-Load does not rank them. remote.devicePoolDisabled excludes members from this
+Load does not rank them. A Mac whose screen is locked or that has no active
+display is skipped, and refused by name with STIM_HOSTING_REFUSED before the
+build: ask the user to unlock it. remote.devicePoolDisabled excludes members from this
 automatic placement. A placement word picks the Mac on a new launch and keeps
 the recorded one while an app runs there, until stim stop. The command prints a
 placement: line with the choice and the skipped Macs. eas and proxy refuse with

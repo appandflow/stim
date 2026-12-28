@@ -29,6 +29,7 @@ import { prepareHostedNative, type HostedNativeTarget } from './hosted-native.ts
 import { readHostedNative, writeHostedNativeAsync } from '../workspace/placement-state.ts';
 import {
   decideDevicePlacement,
+  screenRemedy,
   type EasFallbackCheck,
   type PlacementHere,
   type PlacementProbe,
@@ -102,6 +103,7 @@ export async function probeHost(
           platform,
           choice,
           declined: offer.declined,
+          screen: host.connection.screen,
           capacity: { available: typeof offer.capacity.available === 'number' ? offer.capacity.available : null },
           resources: {
             ...(typeof resources.maxLoadPerCore === 'number' &&
@@ -292,11 +294,13 @@ export async function automaticDevicePlacement(
     if (decision.kind !== 'refused' || !decision.hostsFull) break;
     const waited = now() - waitStarted;
     const immediate = noWait || waitMs <= 0;
-    if (immediate || waited >= waitMs)
+    if (immediate || waited >= waitMs) {
+      const unblock = screenRemedy(decision.skipped);
       throw Object.assign(new Error(refusalText(decision, immediate ? null : waited)), {
         code: 'STIM_AT_CAPACITY',
-        remedy: `Wait for a remote machine in remote.machines to have room, ${hostedDesktop(platform) ? 'retry later' : 'retry with a longer --wait <seconds>'}, or select a placement that may run here.`,
+        remedy: `Wait for a remote machine in remote.machines to have room, ${hostedDesktop(platform) ? 'retry later' : 'retry with a longer --wait <seconds>'}, or select a placement that may run here.${unblock ? ` ${unblock}` : ''}`,
       });
+    }
     if (!announced) {
       announced = true;
       onWait(
@@ -317,11 +321,12 @@ export async function automaticDevicePlacement(
     throw Object.assign(new Error(refusalText(decision, null)), {
       code: 'STIM_HOSTING_REFUSED',
       remedy:
-        placement === 'remote-only'
+        screenRemedy(decision.skipped) ??
+        (placement === 'remote-only'
           ? entries.length === 0
             ? `Add an approved ${platform === 'windows' ? 'Windows host' : platform === 'linux' ? 'Linux host' : 'Mac'} to remote.machines (stim guide settings remote), or select a placement that may run here.`
             : 'Wait for a remote machine in remote.machines to have room, check stim doctor for the ones that are unreachable or unapproved, or select a placement that may run here.'
-          : 'Enable an available member in remote.devicePoolDisabled or select a machine explicitly.',
+          : 'Enable an available member in remote.devicePoolDisabled or select a machine explicitly.'),
     });
   if (decision.kind === 'eas') return viaEas(decision.code, decision.reason, decision.skipped);
   if (decision.kind === 'local') return local(decision.code, decision.reason, decision.skipped);

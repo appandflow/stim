@@ -976,6 +976,51 @@ setTimeout(() => console.log(fs.readFileSync(${JSON.stringify(grants)}, 'utf8'))
     expect(await (await fetch(`http://127.0.0.1:${port}/health`)).json()).toHaveProperty('host', null);
   });
 
+  describe('what a hosting Mac reports', () => {
+    const screen = { screenLocked: true, hasDisplay: true };
+    const readiness = { staleService: { label: 'dev.stim.server', reason: 'its LaunchAgent is old' } };
+    const deviceHostState = { screen: async () => screen, readiness: async () => readiness };
+    const health = async (port: number): Promise<unknown> => (await fetch(`http://127.0.0.1:${port}/health`)).json();
+
+    it('reaches a device-host client in a valid hello, and no build client', async () => {
+      const port = await start({ deviceHostState });
+      const { keyPair } = setupClient(['build', 'device-host']);
+      const hello = async (access: string) => {
+        const client = await connect(port, '100.64.0.2', { keyPair });
+        const reply = await client.request('hello', { client: CLIENT, access });
+        if (!('result' in reply)) throw new Error(JSON.stringify(reply));
+        return reply.result;
+      };
+      const hosting = await hello('device-host');
+      expect(hosting).toMatchObject({ host: { ...screen, deviceHost: readiness } });
+      const validator = new Ajv2020({ strict: false, validateFormats: false });
+      validator.addSchema(protocolJsonSchema(), 'protocol');
+      expect(validator.compile({ $ref: 'protocol#/$defs/HelloResult' })(hosting)).toBe(true);
+      const build = await hello('build');
+      expect(build).toHaveProperty('host');
+      expect(build).not.toHaveProperty('host.screenLocked');
+      expect(build).not.toHaveProperty('host.deviceHost');
+    });
+
+    it('is in /health only while this Mac hosts for another machine, and never for a tailnet peer', async () => {
+      const port = await start({ deviceHostState });
+      expect(await health(port)).not.toHaveProperty('deviceHost');
+      setupClient(['device-host']);
+      expect(await health(port)).toMatchObject({ deviceHost: readiness });
+      expect(await health(port)).not.toHaveProperty('host');
+      const peer = await fetch(`http://127.0.0.1:${port}/health`, { headers: { 'x-forwarded-for': '100.64.0.2' } });
+      expect(await peer.json()).toEqual({ version: '1.2.3' });
+    });
+
+    test.skipIf(process.platform === 'win32')('adds the screen to the Stim Host grants Desktop decodes', async () => {
+      const executable = join(root, 'host-probe');
+      const grants = { screenRecording: true, accessibility: true };
+      writeFileSync(executable, `#!/bin/sh\necho '${JSON.stringify(grants)}'\n`, { mode: 0o755 });
+      const port = await start({ host: { executable, name: 'Stim Host Dev' }, deviceHostState });
+      expect(await health(port)).toHaveProperty('host', { name: 'Stim Host Dev', ...grants, ...screen });
+    });
+  });
+
   it('serves only this machine when loopback only, refusing peers a tailscale serve route forwards', async () => {
     const port = await start({ loopbackOnly: true });
     const local = await fetch(`http://127.0.0.1:${port}/health`);

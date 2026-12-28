@@ -22,8 +22,11 @@ import {
   type ClaimHolder,
 } from '@stim-cli/core/ownership-claim';
 import { inspectProcessIdentity, sameProcessRecord, waitForProcessExit } from '@stim-cli/core/process-identity';
+import type { ScreenLockSettings } from '@stim-cli/core/protocol';
 import {
+  parseDeviceHostReadiness,
   readJsonObject,
+  screenLockWarnings,
   stimBuildDigest,
   stimdClaimRoot,
   stimdRecordFile,
@@ -320,6 +323,7 @@ interface Health {
   keepAwake?: KeepAwakeStatus;
   workerRoot?: WorkerRootUsage | null;
   storage?: { dir: string; problem: string | null };
+  deviceHost?: unknown;
 }
 
 export async function fetchHealth(port: number): Promise<Health | null> {
@@ -705,6 +709,8 @@ export interface ServiceStatus {
     workerRoot: WorkerRootUsage | null;
     /** The server's `storage.dir` directory and why it cannot be used now; absent while the setting is unset. */
     storage?: { dir: string; problem: string | null };
+    /** The settings that lock this Mac's screen; absent when it hosts devices for no other machine. */
+    screenLock?: ScreenLockSettings;
   } | null;
   serve: ServeRecord | null;
   logPath: string | null;
@@ -795,6 +801,7 @@ export async function serviceStatus(label: string): Promise<ServiceStatus> {
   const home = installed?.stimHome && isAbsolute(installed.stimHome) ? installed.stimHome : join(homedir(), '.stim');
   const job = await loaded(label);
   const health = installed?.port ? await fetchHealth(installed.port) : null;
+  const { screenLock } = parseDeviceHostReadiness(health?.deviceHost);
   const listener = installed?.port
     ? await portListener(unitHome(installed.stimHome), installed.port, job?.pid ?? null)
     : null;
@@ -825,6 +832,7 @@ export async function serviceStatus(label: string): Promise<ServiceStatus> {
           keepAwake: health.keepAwake ?? null,
           workerRoot: health.workerRoot ?? null,
           ...(health.storage ? { storage: health.storage } : {}),
+          ...(screenLock ? { screenLock } : {}),
         }
       : null,
     serve: installed?.serve ?? null,
@@ -953,6 +961,10 @@ export function statusLines(status: ServiceStatus, panes: { screen: string; cont
   if (status.health?.tailscale) lines.push(`  tailscale: ${status.health.tailscale}`);
   if (status.health?.route) lines.push(`  tailscale route: ${status.health.route}`);
   if (status.health?.keepAwake) lines.push(`  keep awake: ${keepAwakeText(status.health.keepAwake)}`);
+  if (status.health?.screenLock) {
+    for (const { problem, command } of screenLockWarnings(status.health.screenLock))
+      lines.push(`  screen lock: ${problem}; if this Mac may stay unlocked, turn that off with \`${command}\``);
+  }
   if (status.health) lines.push(`  worker root: ${workerRootText(status.health.workerRoot)}`);
   if (status.health?.storage)
     lines.push(`  storage: ${status.health.storage.problem ?? `ok, ${status.health.storage.dir}`}`);

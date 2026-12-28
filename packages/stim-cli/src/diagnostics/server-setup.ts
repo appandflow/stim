@@ -1,8 +1,9 @@
 import { basename, dirname } from 'node:path';
-import { DESKTOP_API } from '@stim-cli/core/protocol';
+import { DESKTOP_API, type DeviceHostReadiness } from '@stim-cli/core/protocol';
 import { UPGRADE_GUIDE_URL, type InstalledService, type LaunchdJob, type UnitJob } from '@stim-cli/core/state';
 import { serviceInstallCommand, stuckShimReport } from '@stim-cli/server/service-plist';
 import type { Finding } from './doctor.ts';
+import { screenLockReport } from './screen-lock.ts';
 import { compareStimVersions } from './stim-installations.ts';
 
 /** @internal The `code` of each finding this module reports, which the settings guide topic documents and its test reads. */
@@ -16,6 +17,7 @@ export const SERVER_FINDING_CODES = [
   'server-home',
   'server-leftover',
   'server-keep-awake',
+  'server-screen-lock',
   'server-tailscale',
   'server-tailscale-route',
   'server-funnel',
@@ -60,6 +62,8 @@ export interface ServerHealthReading {
   loopbackOnly?: boolean;
   host?: { name: string; screenRecording: boolean; accessibility: boolean };
   lan?: boolean;
+  /** Reported while the server hosts devices for another machine. */
+  deviceHost?: DeviceHostReadiness;
 }
 
 export interface InstalledServerService {
@@ -510,6 +514,21 @@ function keepAwakeFindings(setup: ServerSetup): Finding[] {
   ];
 }
 
+function screenLockFindings(setup: ServerSetup): Finding[] {
+  const settings = setup.servers.find((server) => server.kind !== 'share' && server.health?.deviceHost?.screenLock)
+    ?.health?.deviceHost?.screenLock;
+  const report = settings ? screenLockReport(settings) : null;
+  if (!report) return [];
+  return [
+    {
+      code: 'server-screen-lock',
+      level: 'note',
+      title: 'This Mac hosts devices for other machines but may lock its screen or sleep its display',
+      ...report,
+    },
+  ];
+}
+
 function desktopAuthorityFindings(setup: ServerSetup): Finding[] {
   const local = setup.local;
   if (!local || local.desktopApi >= DESKTOP_API) return [];
@@ -540,5 +559,6 @@ export function serverSetupFindings(setup: ServerSetup): Finding[] {
     ...desktopAuthorityFindings(setup),
     ...leftoverFindings(setup),
     ...keepAwakeFindings(setup),
+    ...screenLockFindings(setup),
   ];
 }

@@ -21,6 +21,7 @@ import {
   parseLaunchctlPrint,
   parseSystemctlShow,
   parseUnit,
+  parseDeviceHostReadiness,
   readServerClientCounts,
   tailscaleEnv,
   SHOW_PROPERTIES,
@@ -231,6 +232,7 @@ async function readHealth(port: number): Promise<ServerHealthReading | null> {
           }
         : {}),
       ...(isJsonObject(body.lan) ? { lan: true } : {}),
+      ...(isJsonObject(body.deviceHost) ? { deviceHost: parseDeviceHostReadiness(body.deviceHost) } : {}),
       ...(keep && typeof keep.setting === 'boolean' && typeof keep.held === 'boolean'
         ? {
             keepAwake: {

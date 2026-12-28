@@ -17,6 +17,7 @@ import {
   validatePort,
 } from './service-plist.ts';
 import { PROTOCOL_VERSION, type Capability } from './protocol.ts';
+import { macDeviceHostState } from './device-host-state.ts';
 import { startServiceLogRotation } from './service-log.ts';
 import { serviceManagerOrNull, type ServiceManager } from './service-manager.ts';
 import {
@@ -186,6 +187,9 @@ export async function serve(
       ...(options.owner ? { owner: options.owner } : {}),
       name: () => tailnet.hostName(),
       host: captureHost,
+      ...(process.platform === 'darwin'
+        ? { deviceHostState: macDeviceHostState({ env: currentEnv, serviceLabel }) }
+        : {}),
       hosts: ['127.0.0.1'],
       ...(loopbackOnly ? { loopbackOnly: true } : {}),
       ...(shareOnly ? { shareServer: { idle: () => (kept ? undefined : idle()) } } : {}),

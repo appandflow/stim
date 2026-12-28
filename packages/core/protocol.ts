@@ -556,6 +556,35 @@ export interface HelloHost {
   owner: 'desktop' | 'service' | 'cli';
   capabilities: HostCapability[];
   app: { name: string; screenRecording: boolean; accessibility: boolean } | null;
+  /**
+   * Whether the screen of the login session the server runs in is locked now, and whether it has an active display. Sent
+   * by a Mac to a `device-host` client; null when macOS did not say, absent from an older server and other platforms.
+   */
+  screenLocked?: boolean | null;
+  hasDisplay?: boolean | null;
+  /** Sent by a Mac to a `device-host` client. */
+  deviceHost?: DeviceHostReadiness;
+}
+
+/** What a hosting Mac reports about its own setup; a field is absent when it does not apply or could not be read. */
+export interface DeviceHostReadiness {
+  screenLock?: ScreenLockSettings;
+  /** The LaunchAgent does not run what `stim service install` writes now. */
+  staleService?: { label: string; reason: string };
+  /** Why hosted agent commands cannot use agent-device while `hosting.agentDriver` allows it. */
+  agentDevice?: { problem: 'missing' | 'no-node' | 'outdated'; version: string | null; required: string };
+}
+
+/** The macOS settings that lock the screen or sleep the display; null when unset. */
+export interface ScreenLockSettings {
+  /** `DisableScreenLock` in `com.apple.loginwindow`. */
+  disableScreenLock: boolean | null;
+  /** `askForPassword` in `com.apple.screensaver`. */
+  askForPassword: boolean | null;
+  /** `idleTime` in `com.apple.screensaver`: 0 never starts the screen saver. */
+  idleTimeSeconds: Integer | null;
+  /** `pmset displaysleep` for the current power source: 0 never sleeps the display. */
+  displaySleepMinutes: Integer | null;
 }
 
 export interface HelloResult {

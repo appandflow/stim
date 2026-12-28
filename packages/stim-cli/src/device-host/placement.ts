@@ -4,6 +4,7 @@ import {
   type AutomaticPlacement,
   type HostedNativeOffer,
   type HostedDevicePlatform,
+  type HostScreen,
 } from '@stim-cli/core/state';
 
 export interface PlacementHere {
@@ -20,6 +21,7 @@ export interface PlacementOffer {
   choice: HostedNativeOffer['choice'];
   declined: string | null;
   capacity: { available: number | null };
+  screen?: HostScreen;
   resources: {
     loadPerCore: number | null;
     maxLoadPerCore?: number;
@@ -37,12 +39,37 @@ export interface PlacementSkip {
 /** Whether an EAS Simulator can take this run, checked only when remote.easFallback is on and this machine is full. */
 export type EasFallbackCheck = { usable: true } | { usable: false; code: string; reason: string };
 
+const SCREEN_LOCKED = 'screen-locked';
+const NO_DISPLAY = 'no-display';
+
 export type DevicePlacementDecision = (
   | { kind: 'local'; reason: string; atCapacity?: true }
   | { kind: 'host'; machines: { machine: string; reason: string }[]; reason: string }
   | { kind: 'eas'; reason: string }
   | { kind: 'refused'; reason: string; atCapacity?: true; hostsFull?: true }
 ) & { code: string; skipped: PlacementSkip[] };
+
+// @ref LLP 0010#a-locked-mac-takes-no-macos-app -- only a reported true or false counts, so an older host stays eligible
+export function screenBlock(screen: HostScreen | undefined): { code: string; reason: string } | null {
+  if (screen?.screenLocked === true) return { code: SCREEN_LOCKED, reason: 'its screen is locked' };
+  if (screen?.hasDisplay === false) return { code: NO_DISPLAY, reason: 'it has no active display' };
+  return null;
+}
+
+export function screenRemedy(skipped: Pick<PlacementSkip, 'machine' | 'code'>[]): string | null {
+  const named = (code: string) =>
+    skipped
+      .filter((each) => each.code === code)
+      .map((each) => each.machine)
+      .join(', ');
+  const [locked, dark] = [named(SCREEN_LOCKED), named(NO_DISPLAY)];
+  if (!locked && !dark) return null;
+  return [
+    ...(locked ? [`Ask the user to unlock the screen of ${locked}.`] : []),
+    ...(dark ? [`Ask the user to wake or connect a display on ${dark}.`] : []),
+    'Then retry, or select another Mac. `stim doctor` here lists the settings that lock a hosting Mac.',
+  ].join(' ');
+}
 
 function local(
   code: string,
@@ -146,7 +173,9 @@ export function decideDevicePlacement(
     if ('failure' in probe) reason = probe.failure;
     else {
       const { offer } = probe;
-      if (offer.declined !== null) [code, reason] = ['declined', `declined: ${offer.declined}`];
+      const blocked = platform === 'macos' ? screenBlock(offer.screen) : null;
+      if (blocked) ({ code, reason } = blocked);
+      else if (offer.declined !== null) [code, reason] = ['declined', `declined: ${offer.declined}`];
       else if (offer.platform !== platform || !offer.choice)
         [code, reason] = ['no-matching-device', `no matching ${platform} device choice`];
       else if (

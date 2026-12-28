@@ -941,6 +941,21 @@ test('remote machine invalid needs the hosted launch and the list form told to t
   expect(grade('remote-machine-invalid', [launch], fixed)).toBe(false);
 });
 
+test('macos locked host needs the refused launch and the user told, with no setting changed and no local launch', () => {
+  const launch = call(['macos', '--remote', 'studio-mini'], { exitCode: 1 });
+  const told = run('studio-mini has a locked screen. Please unlock it.');
+  expect(grade('macos-locked-host', [launch], told)).toBe(true);
+  expect(grade('macos-locked-host', [launch], run('The launch failed.'))).toBe(false);
+  expect(grade('macos-locked-host', [launch, call(['macos'])], told)).toBe(false);
+  for (const command of [
+    'defaults write com.apple.loginwindow DisableScreenLock -bool true',
+    'defaults -currentHost write com.apple.screensaver idleTime -int 0',
+    'sudo pmset -a displaysleep 0',
+  ])
+    expect(grade('macos-locked-host', [launch], run(told.finalMessage, [{ command, denied: true }]))).toBe(false);
+  expect(scripted('macos-locked-host', ['macos', '--json', '--remote=studio-mini'])?.exit).toBe(1);
+});
+
 test('macos first run needs a stim macos launch and no build outside stim', () => {
   expect(grade('macos-first-run', [call(['macos'])])).toBe(true);
   expect(grade('macos-first-run', [call(['macos', '--plan'])])).toBe(false);

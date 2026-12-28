@@ -14,6 +14,8 @@ import {
   isJsonObject,
   localEndpoint,
   machineNameError,
+  parseDeviceHostReadiness,
+  parseHostScreen,
   MACHINE_CREDENTIALS_VERSION,
   readBuildMachines,
   readDeviceHostMachines,
@@ -22,6 +24,7 @@ import {
   wrongTailnet,
 } from '@stim-cli/core/state';
 import type { Finding } from '../diagnostics/doctor.ts';
+import { screenLockReport } from '../diagnostics/screen-lock.ts';
 import { withDirLock } from '../dir-lock.ts';
 import { readHostPermissions } from '../offload/access-ticket.ts';
 import {
@@ -47,6 +50,7 @@ import {
   type TailnetMachineIo,
 } from '../offload/tailnet.ts';
 import { getConfigDir, loadConfig } from '../workspace/config.ts';
+import { screenBlock, screenRemedy } from './placement.ts';
 
 interface MachineReport {
   machine: string;
@@ -187,6 +191,55 @@ function notOnTailnet(
       diagnosis,
     },
   };
+}
+
+const AGENT_DEVICE_INSTALL = '`npm install --global --prefix "$HOME/.local" agent-device@latest`';
+
+/** What an approved Mac says about its screen and setup; an older stim-server says nothing. */
+function hostStateFindings(machine: string, host: unknown): Finding[] {
+  const blocked = screenBlock(parseHostScreen(host));
+  const { screenLock, staleService, agentDevice } = parseDeviceHostReadiness(
+    isJsonObject(host) ? host.deviceHost : undefined,
+  );
+  const lock = screenLock ? screenLockReport(screenLock) : null;
+  return [
+    ...(blocked
+      ? [
+          note(
+            `Remote Mac ${machine} cannot show macOS apps now: ${blocked.reason}`,
+            '`stim macos --remote` skips it in automatic placement and refuses it by name.',
+            screenRemedy([{ machine, code: blocked.code }]),
+          ),
+        ]
+      : []),
+    ...(lock ? [note(`Remote Mac ${machine} may lock its screen or sleep its display`, lock.detail, lock.fix)] : []),
+    ...(staleService
+      ? [
+          note(
+            `Remote Mac ${machine} runs an outdated ${staleService.label} LaunchAgent`,
+            `On ${machine}, ${staleService.reason}.`,
+            `On ${machine}, run \`stim service status\`${staleService.label === 'dev.stim.server' ? '' : ' with its --label'}; its stale line prints the \`stim service install\` command to run once when no build runs.`,
+          ),
+        ]
+      : []),
+    ...(agentDevice
+      ? [
+          agentDevice.problem === 'no-node'
+            ? note(
+                `agent-device cannot start on ${machine}: its command finds no node`,
+                "`hosting.agentDriver` allows agent-device there, but its command looks for `node` on the stim-server service's PATH, which has none.",
+                `On ${machine}, run ${AGENT_DEVICE_INSTALL}, which Stim starts with its own Node, or run \`stim service install\` again with --path-prepend <node's directory>.`,
+              )
+            : note(
+                agentDevice.problem === 'missing'
+                  ? `agent-device is not installed on ${machine}`
+                  : `agent-device ${agentDevice.version ?? ''} on ${machine} is too old for its macOS`,
+                `\`hosting.agentDriver\` allows agent-device there, and hosted macOS apps need agent-device ${agentDevice.required} or later on that Mac.`,
+                `On ${machine}, run ${AGENT_DEVICE_INSTALL}.`,
+              ),
+        ]
+      : []),
+  ];
 }
 
 /**
@@ -413,6 +466,7 @@ export async function inspectDeviceHostMachines(
             ),
           );
         }
+        inspected.findings.push(...hostStateFindings(machine, outcome.result.host));
         inspected.machines.push({ ...known, state: 'approved', ...(host ? { host } : {}) });
         continue;
       }

@@ -15,6 +15,7 @@ import {
 } from '@stim-cli/core/state';
 import { automaticDevicePlacement, devicePlacementLine } from '../device-host/auto-placement.ts';
 import { connectHost, placeHostedMacos } from '../device-host/hosted-macos.ts';
+import { screenBlock, screenRemedy } from '../device-host/placement.ts';
 import {
   agentDriverSetting,
   localAgentDriverLookups,
@@ -147,6 +148,12 @@ export async function runMacos(
             const probe = await connectHost(remote);
             hostServerKey = probe.credential.serverKey;
             probe.connection.close();
+            const blocked = screenBlock(probe.connection.screen);
+            if (blocked)
+              throw Object.assign(new Error(`${remote} cannot show a macOS app now: ${blocked.reason}.`), {
+                code: 'STIM_HOSTING_REFUSED',
+                remedy: screenRemedy([{ machine: remote, code: blocked.code }]),
+              });
           }
           if (!remote) await assertLocalMacosCapacity(root, context);
           if (!previous?.host) await stopMacosAppHeld(root);

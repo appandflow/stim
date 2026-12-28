@@ -22,6 +22,7 @@ import {
   readSetupJournal,
   isJournalExpired,
   isJsonObject,
+  type HostScreen,
   loadConfig,
   stimBuildDigest,
   type StatusPayload,
@@ -82,6 +83,7 @@ import {
   PROTOCOL_VERSION,
   type ErrorCode,
   type ProtocolError,
+  type DeviceHostReadiness,
   type HelloHost,
   type Methods,
   type RequestId,
@@ -188,7 +190,10 @@ export type { ServerOptions } from './handlers/context.ts';
 const SHARE_SERVER_GRACE_MS = 2 * 60_000;
 
 interface ServerHealth {
-  host?: HelloHost['app'];
+  /** Stim Host's grants, with the screen state `hello.host` carries. Stim Desktop needs all three grant fields. */
+  host?: (NonNullable<HelloHost['app']> & Partial<HostScreen>) | null;
+  /** The setup this Mac reports to the machines it hosts devices for; absent when it hosts for none. */
+  deviceHost?: DeviceHostReadiness;
   startup: StartupState;
   server: 'stim-server';
   name: string;
@@ -1988,13 +1993,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     return first ? { lan: { addresses: bound.map(({ host }) => host), port: first.port } } : {};
   };
   const answerHealth = async (response: ServerResponse) => {
+    const reading = Promise.all([
+      hostHealth(),
+      options.host ? options.deviceHostState?.screen() : undefined,
+      startup.state === 'ready' && approved().deviceHost.length > 0 ? options.deviceHostState?.readiness() : undefined,
+    ]);
     const { state, route } = await tailnet.health(addresses[0]!.port, HEALTH_ROUTE_TIMEOUT_MS);
     const storage = storageStatus();
+    const [app, screen, readiness] = await reading;
     const body: ServerHealth = {
       ...health,
       name: await serverName(),
       startup,
-      ...(options.host ? { host: await hostHealth() } : {}),
+      ...(options.host ? { host: app ? { ...app, ...screen } : null } : {}),
+      ...(readiness ? { deviceHost: readiness } : {}),
       busy: {
         builds: jobs.running(),
         hostedSessions: hostedDevices.active(),

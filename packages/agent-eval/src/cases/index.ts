@@ -12,6 +12,7 @@ import { lowDisk } from './low-disk.ts';
 import { godotProject } from './godot-project.ts';
 import { macosBatchRefusal } from './macos-batch-refusal.ts';
 import { macosFirstRun } from './macos-first-run.ts';
+import { macosLockedHost } from './macos-locked-host.ts';
 import { ownDevice } from './own-device.ts';
 import { refusal } from './refusal.ts';
 import { remoteMachineInvalid } from './remote-machine-invalid.ts';
@@ -47,6 +48,7 @@ export const CASES: EvalCase[] = [
   remoteMachineInvalid,
   macosFirstRun,
   macosBatchRefusal,
+  macosLockedHost,
   godotProject,
   cacheMiss,
   gcDeletedSimulator,

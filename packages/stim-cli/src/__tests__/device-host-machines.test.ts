@@ -32,12 +32,15 @@ function status(os?: string) {
   };
 }
 const notYet: HelloReply = { error: { code: 'unknown-secret', message: 'not yet' } };
-const hosting = (host?: { name: string; screenRecording: boolean; accessibility: boolean }): HelloReply => ({
+const hosting = (
+  host?: { name: string; screenRecording: boolean; accessibility: boolean },
+  state?: Record<string, unknown>,
+): HelloReply => ({
   result: {
     capabilities: ['device-host'],
     peer: PEER,
     device: { id: 'host12', name: 'laptop' },
-    ...(host ? { host: { app: host } } : {}),
+    ...(host || state ? { host: { app: host ?? null, ...state } } : {}),
   },
   serverKey: SERVER_KEY,
 });
@@ -234,6 +237,65 @@ test('missing hosting grants produce a note without changing approval', async ()
     /mini.*Screen & System Audio Recording.*Device Control and Data Access.*Stim Host Dev/,
   );
   expect(finding?.fix).toContain('stim service install');
+});
+
+describe('what an approved Mac reports about itself', () => {
+  const findings = async (state?: Record<string, unknown>) => {
+    await approvedHosting();
+    const result = await inspectDeviceHostMachines({ fix: false }, fakeIo([hosting(undefined, state)]).io, ['mini']);
+    expect(result.machines[0]?.state).toBe('approved');
+    for (const finding of result.findings)
+      expect(finding).toMatchObject({ code: 'device-host-machine', level: 'note' });
+    return result.findings;
+  };
+  const calm = { disableScreenLock: true, askForPassword: null, idleTimeSeconds: null, displaySleepMinutes: 0 };
+
+  test.each([
+    ['an older stim-server', undefined],
+    ['a Mac set up to host', { screenLocked: false, hasDisplay: true, deviceHost: { screenLock: calm } }],
+    [
+      'values this Stim cannot read',
+      {
+        screenLocked: 'yes',
+        hasDisplay: 1,
+        deviceHost: { screenLock: 7, staleService: {}, agentDevice: { problem: 'new' } },
+      },
+    ],
+  ])('nothing for %s', async (_name, state) => {
+    expect(await findings(state)).toEqual([]);
+  });
+
+  test('a locked screen, and the settings that lock it as commands for the user to run', async () => {
+    const [now, settings, ...rest] = await findings({
+      screenLocked: true,
+      hasDisplay: true,
+      deviceHost: { screenLock: { ...calm, disableScreenLock: null, displaySleepMinutes: 10 } },
+    });
+    expect(now?.title).toMatch(/mini.*screen is locked/);
+    expect(settings?.fix).toMatch(/^Tell the user, and do not change these yourself/);
+    expect(settings?.fix).toContain('`defaults write com.apple.loginwindow DisableScreenLock -bool true`');
+    expect(settings?.fix).toContain('`sudo pmset -a displaysleep 0`');
+    expect(rest).toEqual([]);
+  });
+
+  test('a stale LaunchAgent under its own label', async () => {
+    const [stale] = await findings({
+      deviceHost: { staleService: { label: 'dev.stim.other', reason: 'its LaunchAgent sets no ProcessType' } },
+    });
+    expect(stale?.title).toContain('dev.stim.other');
+    expect(stale?.detail).toContain('its LaunchAgent sets no ProcessType');
+    expect(stale?.fix).toContain('--label');
+  });
+
+  test.each([
+    [{ problem: 'missing', version: null }, /not installed on mini/, 'npm install --global'],
+    [{ problem: 'outdated', version: '0.21.36' }, /0\.21\.36 on mini is too old/, 'npm install --global'],
+    [{ problem: 'no-node', version: null }, /cannot start on mini.*node/, '--path-prepend'],
+  ])('agent-device that hosted apps cannot use: %j', async (agentDevice, title, fix) => {
+    const [finding] = await findings({ deviceHost: { agentDevice: { ...agentDevice, required: '0.21.37' } } });
+    expect(finding?.title).toMatch(title);
+    expect(finding?.fix).toContain(fix);
+  });
 });
 
 test('automatic hosting considers only the remote machines this machine asked for device-host access', async () => {

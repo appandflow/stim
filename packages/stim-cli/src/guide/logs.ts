@@ -584,7 +584,7 @@ A build candidate's warmth (artifact, checkout, dependencies or project) is what
 it holds for the build; it ranks ahead of remote.machines order.
 Candidate codes: accepted, unreachable, busy, disk, load, plugin-tools, version-mismatch
 (detail lists the toolchain parts: xcode, arch, jdk, ...), no-matching-device,
-declined, memory, no-capacity; with machine eas, why an EAS Simulator was not
+declined, screen-locked, no-display, memory, no-capacity; with machine eas, why an EAS Simulator was not
 used: eas-named-slot, eas-local-flags, eas-no-agent-device, eas-no-cli,
 eas-cli-too-old, eas-session-busy, eas-metro-unreachable, eas-logged-out, eas-not-enabled,
 eas-unavailable. Choice codes for a build: placed, named,

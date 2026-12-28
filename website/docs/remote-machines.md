@@ -534,6 +534,29 @@ stim settings set server.devicesPaused true`} />
 
 <StimTabs code="stim settings set server.keepAwake true" />
 
+## Keep a Mac ready for macOS apps
+
+`stim macos --remote` needs a Mac with an unlocked screen and an active display.
+Automatic placement skips a Mac that is locked or has no display, and naming one
+refuses before the build. Simulators and emulators are not affected. A worker
+whose stim-server predates this check is not skipped.
+
+`stim doctor` on your machine reports what each approved Mac says about itself:
+a screen that is locked now, settings that will lock it, a LaunchAgent that needs
+`stim service install`, and an `agent-device` that is missing or too old while
+`hosting.agentDriver` allows it. `stim service status` and `stim doctor` on the
+Mac list the settings too.
+
+Stim prints these commands and never runs them. Anyone who can reach an unlocked
+Mac can use it, so run them only on a Mac where you accept that:
+
+```bash
+defaults write com.apple.loginwindow DisableScreenLock -bool true
+defaults -currentHost write com.apple.screensaver idleTime -int 0
+defaults write com.apple.screensaver askForPassword -int 0
+sudo pmset -a displaysleep 0
+```
+
 ## Undo
 
 - Here: **Settings > Connections > This machine uses > Remove**, or
