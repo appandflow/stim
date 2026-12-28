@@ -9,7 +9,8 @@ import {
 import { getSwiftpmCacheUsage } from '../devices/swiftpm-cache-usage.ts';
 import { getAgentDeviceUsage } from '../devices/agent-device-usage.ts';
 import assert from 'node:assert';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { windowsShortPath } from './_windows-short-path.ts';
 import { createStim } from '../api.ts';
 import {
   existsSync,
@@ -445,11 +446,7 @@ test('CLI and createStim().stats() agree for a real monorepo worktree and its sy
   ];
   if (process.platform === 'win32') {
     const shortInputs = inputs.map(([path, repository]): [string, string] => {
-      const short = execSync('for %I in ("%STIM_STATS_TEST_PATH%") do @echo %~sI', {
-        encoding: 'utf8',
-        shell: 'cmd.exe',
-        env: { ...process.env, STIM_STATS_TEST_PATH: path },
-      }).trim();
+      const short = windowsShortPath(path);
       assert.notStrictEqual(
         short.toLowerCase(),
         path.toLowerCase(),
