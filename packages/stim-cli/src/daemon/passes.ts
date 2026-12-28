@@ -754,7 +754,13 @@ async function runCommandLadder(
         lastRung: 8,
         ...(protectedRoot ? { protectedRoot } : {}),
         ...(headroom
-          ? { operation: headroom.operation, stop: headroom.stop, volume: headroom.device, between: headroom.between }
+          ? {
+              headroom,
+              operation: headroom.operation,
+              stop: headroom.stop,
+              volume: headroom.device,
+              between: headroom.between,
+            }
           : {}),
       },
       pressure,

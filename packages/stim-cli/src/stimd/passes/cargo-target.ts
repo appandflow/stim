@@ -18,6 +18,7 @@ import {
 import { refreshMeasure, unchangedSince } from '../../disk-usage.ts';
 import { projectOutputMembers } from '../../integrations/project-outputs.ts';
 import { RESERVE_RELEASED } from '../../disk-reserve.ts';
+import { measureDisk } from '../../daemon/measure.ts';
 import { diskPressure, diskThresholds } from '../../daemon/pressure.ts';
 import { measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { canonicalPath, realpathAsync } from '../../commands/gc/paths.ts';
@@ -240,8 +241,16 @@ function profilesOutside(dir: string, gone: readonly string[]): string[] {
 }
 
 export async function measuredDiskLevel(dir: string, signal?: AbortSignal): Promise<PressureLevel> {
-  const { thresholds } = diskThresholds(loadConfig());
-  return diskPressure(await readVolumeSpaceAsync([dir], signal), thresholds).level;
+  signal?.throwIfAborted();
+  const target = await stat(dir).catch(() => null);
+  signal?.throwIfAborted();
+  if (!target) return 'normal';
+  const config = loadConfig();
+  const disk = await measureDisk(config, signal);
+  return diskPressure(
+    disk.filter((volume) => volume.device === target.dev),
+    diskThresholds(config).thresholds,
+  ).level;
 }
 
 /**

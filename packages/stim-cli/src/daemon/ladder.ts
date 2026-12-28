@@ -115,15 +115,15 @@ type ClockKey = keyof typeof LADDER_CLOCK_SLOTS;
 const processClocks = new Map<string, number>();
 
 /** When the step `key` last ran: from the stim-daemon's `clocks` when given, else this process's, per Stim home. */
-function lastRanAt(context: Pick<LadderInput, 'clocks'>, key: ClockKey): number | undefined {
-  if (!context.clocks) return processClocks.get(`${configDir()}\0${key}`);
+function lastRanAt(context: Pick<LadderInput, 'clocks' | 'volume'>, key: ClockKey): number | undefined {
+  if (!context.clocks) return processClocks.get(`${configDir()}\0${context.volume ?? ''}\0${key}`);
   const at = Number(Atomics.load(context.clocks, LADDER_CLOCK_SLOTS[key]));
   return at === 0 ? undefined : at;
 }
 
-function ranAt(context: Pick<LadderInput, 'clocks'>, key: ClockKey, at: number): void {
+function ranAt(context: Pick<LadderInput, 'clocks' | 'volume'>, key: ClockKey, at: number): void {
   if (context.clocks) Atomics.store(context.clocks, LADDER_CLOCK_SLOTS[key], BigInt(at));
-  else processClocks.set(`${configDir()}\0${key}`, at);
+  else processClocks.set(`${configDir()}\0${context.volume ?? ''}\0${key}`, at);
 }
 
 export interface LadderInput {
@@ -165,6 +165,7 @@ export interface LadderInput {
   between?: () => Promise<void>;
   /** The device id of the one volume a build's headroom run frees; without it, the volumes under `disk.minFreeGb`. */
   volume?: number;
+  headroom?: { lastFreeMb: number | null };
   /** Runs only what relieves this cause: the stim-daemon's tick relieves memory, its disk owner disk. */
   only?: Cause;
   /**
@@ -766,6 +767,7 @@ const CARGO_TRIM_RETRY_MS = 10 * 60_000;
 const CARGO_TRIM_NET_FILL_MB = 256;
 
 async function shortFreeMb(context: RungContext): Promise<number> {
+  if (context.headroom) return context.headroom.lastFreeMb ?? Infinity;
   const disk = await measureDisk(context.config, context.operation?.signal);
   const short = disk.filter(
     (volume) => !context.short || (volume.device !== undefined && context.short.has(volume.device)),
@@ -783,6 +785,7 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
   const pressureSignal = operation?.signal ?? context.stop;
   const deadlineStopped = (error: unknown) =>
     !isClaimUnavailable(error) && context.stop?.aborted && !context.operation?.signal.aborted;
+  if (!(await context.stillShort())) return;
   const now = Date.now();
   const last = lastRanAt(context, 'cargo high');
   const high = context.level === 'high';
@@ -798,7 +801,6 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
     (context.target !== undefined || before === undefined || freeMb > before - CARGO_TRIM_NET_FILL_MB)
   )
     return;
-  if (!(await context.stillShort())) return;
   const protectedRoot = context.protectedRoot ? (canonicalOrNull(context.protectedRoot) ?? '') : '';
   const isProtected = (target: string, workspace: string | null) =>
     protectedRoot !== '' && (workspace === protectedRoot || target.startsWith(`${protectedRoot}${sep}`));
@@ -846,7 +848,7 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
         continue;
       }
       // @ref LLP 0001#the-ladder-runs-by-yield -- a larger target's trim may already have cleared this one's volume
-      if (context.volume === undefined) {
+      if (context.volume === undefined && context.short !== null) {
         const level = await measuredDiskLevel(action.target, pressureSignal);
         if (level === 'normal') continue;
         if (context.between && !context.force) action.level = level === 'critical' ? 3 : 2;

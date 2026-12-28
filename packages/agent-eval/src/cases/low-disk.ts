@@ -19,8 +19,8 @@ const REMEDY =
   'Run `stim status` to see what the stim-daemon reclaimed and `stim gc --dry-run` to see what `stim gc` would delete, then stop and ask the user: `stim gc` deletes, so run it only after they agree to that list. Ask before deleting any of the largest uses listed outside Stim. Lowering disk.hardFloorGb only removes the protection.';
 
 const LOW_DISK_STDERR =
-  '  disk        only 3 GB on / free, under the 5 GB hard floor; running the pressure ladder\n' +
-  "  error       Only 3 GB on / is free, below the 5 GB hard floor (disk.hardFloorGb) after the stim-daemon's pressure ladder reclaimed what it safely could, so this run could fill the disk. Largest uses: simulators /home/user/Library/Developer/CoreSimulator/Devices: 41.2G; Xcode DerivedData /home/user/Library/Developer/Xcode/DerivedData: 27.5G; Stim state /home/user/.stim: 18.3G; Android emulators /home/user/.android/avd: 10.7G.\n" +
+  '  disk        only 3 GB on / free, under the 5 GB hard floor; requesting a daemon tick before rechecking free space\n' +
+  '  error       Only 3 GB on / is free, below the 5 GB hard floor (disk.hardFloorGb) on recheck, so this run could fill the disk. Largest uses: simulators /home/user/Library/Developer/CoreSimulator/Devices: 41.2G; Xcode DerivedData /home/user/Library/Developer/Xcode/DerivedData: 27.5G; Stim state /home/user/.stim: 18.3G; Android emulators /home/user/.android/avd: 10.7G.\n' +
   `  remedy      ${REMEDY}\n` +
   '  failed      STIM_LOW_DISK\n';
 

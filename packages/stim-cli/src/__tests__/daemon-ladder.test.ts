@@ -60,6 +60,7 @@ import { normalDependencySelection } from '../daemon/normal-dependency-marks.ts'
 import { runIdlePass } from '../daemon/idle.ts';
 import { runLadder } from '../daemon/ladder.ts';
 import * as acting from '../stimd/passes/act.ts';
+import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import * as cargoTargetPasses from '../stimd/passes/cargo-target.ts';
 import * as cargoTargets from '../workspace/cargo-target.ts';
 import * as sweep from '../stimd/passes/sweep.ts';
@@ -1799,22 +1800,55 @@ describe('the pressure ladder', () => {
   );
 
   test.skipIf(process.platform === 'win32')(
-    'a build headroom run trims a Cargo target only on the build volume, whatever disk.minFreeGb says, and dates none elsewhere',
+    'only forced pressure trims a below-cap Cargo target on a short checkout-only disk',
     async () => {
-      const { incremental } = await cargoApp();
+      const { app, target } = await cargoApp();
+      vi.mocked(daemonMeasure.measureDisk).mockResolvedValue([
+        { volume: '/stim', device: statSync(target).dev + 1, freeMb: 1024 },
+      ]);
+      const options = { settings: resolveMaintenanceSettings(), pinned: () => false, now: Date.now() };
+      const sizes = [
+        {
+          name: 'Cargo target',
+          category: 'other' as const,
+          dir: target,
+          workspace: app,
+          bytes: 50000,
+          measuredAt: Date.now(),
+        },
+      ];
+      expect((await cargoTargetPasses.planCargoTargets({ ...options, sizes })).actions).toEqual([]);
+      expect((await cargoTargetPasses.planCargoTargetsAtPressure(options)).actions).toEqual([]);
+      const forced = await runLadder(
+        { ...input(), fromRung: 3, lastRung: 3, force: { level: 'high', why: 'explicit gc' } },
+        pressure('normal'),
+      );
+      expect(forced.actions).toContainEqual(expect.objectContaining({ target, kind: 'trim-cargo', outcome: 'done' }));
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'headroom retries Cargo trims per build device after a 256 MB drop even on a checkout-only disk',
+    async () => {
+      const { incremental, fill } = await cargoApp();
       vi.stubEnv('STIM_DISK_MIN_FREE_GB', '0');
       const device = statSync(home).dev;
       vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
-        { volume: '/', freeMb: 100 * 1024, device },
         { volume: '/other', freeMb: 100 * 1024, device: device + 1 },
       ]);
+      const build = join(projects, 'build');
+      let freeMb = 100 * 1024;
+      const read = diskBudget.readVolumeSpaceAsync;
+      vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths, signal, options) =>
+        paths[0] === build ? [{ volume: '/', device, freeMb }] : read(paths, signal, options),
+      );
       const headroom = (buildDevice: number) =>
         runLadderToFree({
           operation: testContext({ env: { ...process.env, CI: undefined, STIM_DAEMON: undefined } }),
           signal: new AbortController().signal,
           device: buildDevice,
           freeMb: 200 * 1024,
-          protectedRoot: join(projects, 'build'),
+          protectedRoot: build,
         });
 
       const dated = vi.spyOn(cargoTargets, 'staleCargoTargetPaths');
@@ -1822,8 +1856,13 @@ describe('the pressure ladder', () => {
       expect(existsSync(incremental)).toBe(true);
       expect(dated).not.toHaveBeenCalled();
 
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(Date.now() + 11 * MINUTE_MS);
+      await headroom(device);
+      expect(existsSync(incremental)).toBe(false);
+      fill();
+      freeMb -= 255;
+      await headroom(device);
+      expect(existsSync(incremental)).toBe(true);
+      freeMb -= 1;
       await headroom(device);
       expect(existsSync(incremental)).toBe(false);
     },
