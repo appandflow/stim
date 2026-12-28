@@ -150,13 +150,18 @@ merge target or idle days.
 
 ## Levels and defaults
 
-Free disk on any volume Stim writes to sets the level:
+Maintainer decision: "For 2. It should omly look at the disk where stim builds folder is",
+2026-12-27, quoted on [#7692](https://github.com/appandflow/stim/issues/7692#issuecomment-8136616770).
+
+Only volumes holding the Stim home, storage directory, build worker root or
+Metro cache set disk pressure. Registering a checkout adds no volume. The
+hard floor separately checks the workspace and Stim home volumes on each run.
 
 | Level    | Free disk under                       | Setting               | Default                                      |
 | -------- | ------------------------------------- | --------------------- | -------------------------------------------- |
 | high     | the high level                        | `disk.minFreeGb`      | 10% of volume total, clamped to 40 to 100 GB |
 | critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 3% of volume total, clamped to 15 to 30 GB   |
-| refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB                                         |
+| refuse   | the hard floor on recheck             | `disk.hardFloorGb`    | 5 GB                                         |
 
 Unset thresholds scale per volume (`256 GB -> 40 GB / 15 GB`, `512 GB -> 51 GB / 15 GB`,
 `1 TB -> 100 GB / 30 GB`, `2 TB+ -> 100 GB / 30 GB`); an explicit number overrides scaling for
@@ -1287,7 +1292,15 @@ volume as short. The Gradle, Kotlin and watchman stops relieve memory and are
 not gated. `stim gc --pressure` treats every volume as short; `stim gc` at the
 measured level is gated, its idle pass included.
 
-Reason: free disk on any volume sets the level, but deleting on a healthy volume
+The coordinator reads [#7692](https://github.com/appandflow/stim/issues/7692#issuecomment-8136616770)
+to exclude device data as a trigger. When owned simulators or AVDs live on a
+volume holding none of the four roots, low space there starts no cleanup.
+A measured pass on another volume leaves those devices alone. Pool limits
+and idle and dormant rules still apply. The same volume gate keeps checkout
+dependencies and Cargo targets on an unmeasured volume. Size caps and cleanup
+of finished or idle worktrees still apply.
+
+Reason: deleting on a healthy volume
 frees nothing where space is needed. A project on an external disk under the
 high level made every tick clear the `node_modules`, outputs and caches of the
 internal disk, and the level never cleared (#5877).

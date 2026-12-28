@@ -81,7 +81,7 @@ export function recordDiskFloorRefusal(command: 'start' | 'ios' | 'android', cod
 }
 
 const LOW_DISK_REMEDY =
-  'Run `stim status` to see what the stim-daemon reclaimed and `stim gc --dry-run` to see what `stim gc` would delete, then stop and ask the user: `stim gc` deletes, so run it only after they agree to that list. Ask before deleting any of the largest uses listed outside Stim. Lowering disk.hardFloorGb only removes the protection.';
+  'Free space on the affected volume. Run `stim gc --dry-run` to see what `stim gc` would delete, then stop and ask the user: `stim gc` deletes, so run it only after they agree to that list. Ask before deleting any of the largest uses listed outside Stim. Lowering disk.hardFloorGb only removes the protection.';
 
 /**
  * The hard floor, before `start`, `ios` and `android` do their work: while free disk on the
@@ -115,7 +115,7 @@ export async function diskFloorGate({
     chalk.yellow(
       phaseLine(
         'disk',
-        `only ${tight()} free, under the ${formatSpace(thresholds.hardFloorMb)} hard floor; running the pressure ladder`,
+        `only ${tight()} free, under the ${formatSpace(thresholds.hardFloorMb)} hard floor; requesting a daemon tick before rechecking free space`,
       ),
     ),
   );
@@ -140,7 +140,7 @@ export async function diskFloorGate({
     refusal: {
       code: LOW_DISK_CODE,
       message:
-        `Only ${tight()} is free, below the ${formatSpace(thresholds.hardFloorMb)} hard floor (disk.hardFloorGb) after the stim-daemon's pressure ladder reclaimed what it safely could, so this run could fill the disk.` +
+        `Only ${tight()} is free, below the ${formatSpace(thresholds.hardFloorMb)} hard floor (disk.hardFloorGb) on recheck, so this run could fill the disk.` +
         (users.length ? ` Largest uses: ${users.join('; ')}.` : ''),
       remedy: LOW_DISK_REMEDY,
     },

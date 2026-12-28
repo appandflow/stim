@@ -14,6 +14,7 @@ import {
   type PressureLevel,
 } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
+import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import { runMaintenance } from '../stimd/passes/run.ts';
 import { createTieredNdjsonWriter } from '../ndjson.ts';
 import { forgetGitReads, openGitReads } from '../workspace/git-reads.ts';
@@ -708,7 +709,7 @@ async function runCommandLadder(
   const readings = freeDiskReadings();
   const classify = async (): Promise<DaemonPressure> => {
     if (headroom) {
-      const pressure = await headroomPressure(config, headroom);
+      const pressure = await headroomPressure(config, headroom, protectedRoot);
       if (headroom.disk) readings.observe(headroom.disk);
       return pressure;
     }
@@ -796,7 +797,11 @@ const NORMAL_PRESSURE: DaemonPressure = {
  * every other volume and memory, and is normal once `stop` aborts or once an action that removed something left the
  * build device's free space no higher, which ends the run between two rungs or two actions.
  */
-async function headroomPressure(config: Config, headroom: HeadroomRun): Promise<DaemonPressure> {
+async function headroomPressure(
+  config: Config,
+  headroom: HeadroomRun,
+  protectedRoot?: string,
+): Promise<DaemonPressure> {
   if (headroom.stop.aborted || Date.now() >= headroom.deadline || headroom.helpless) return NORMAL_PRESSURE;
   let disk;
   try {
@@ -806,6 +811,9 @@ async function headroomPressure(config: Config, headroom: HeadroomRun): Promise<
       Math.max(0, headroom.deadline - Date.now()),
       headroom.stop,
     );
+    if (protectedRoot && !disk.some((entry) => entry.device === headroom.device)) {
+      disk = await readVolumeSpaceAsync([protectedRoot], headroom.stop, { deadline: headroom.deadline });
+    }
     headroom.disk = disk;
   } catch (error) {
     if (headroom.stop.aborted) return NORMAL_PRESSURE;

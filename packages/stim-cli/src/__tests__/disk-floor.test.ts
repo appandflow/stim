@@ -72,7 +72,7 @@ describe('with a daemon holding the home', () => {
       return true;
     });
     await expect(gate({ ...process.env, STIM_DAEMON: 'on' })).resolves.toMatchObject({
-      refusal: { code: 'STIM_LOW_DISK', message: expect.stringContaining("after the stim-daemon's pressure ladder") },
+      refusal: { code: 'STIM_LOW_DISK', message: expect.stringContaining('on recheck') },
     });
     expect(tick).toHaveBeenCalledOnce();
 

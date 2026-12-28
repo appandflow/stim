@@ -42,7 +42,9 @@ are: the Stim home, or the storage directory when `storage.dir` is set (LLP
 0041). Android and plugin builds, including macOS exports, probe the checkout
 volume, since Gradle and a plugin's own tool do their work there. Only the
 exported app or APK of a plugin goes to `workspaceOutputDir`.
-The daemon tracks all of these volumes. A build directory symlinked to another
+When the requested device is absent from the automatic pressure readings,
+the daemon probes the protected checkout for this turn only and uses it only
+if its device matches the request. A build directory symlinked to another
 volume is not probed, and shared caches on other volumes are not counted. The
 checkout remains protected from reclaim when headroom checks another volume.
 

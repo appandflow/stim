@@ -2612,13 +2612,15 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
       summary: 'the pressure level, the ladder that reclaims under it, the dormant stage, and STIM_LOW_DISK',
       body: () => `PRESSURE: ONE LEVEL, ONE LADDER (ON BY DEFAULT)
   Each stim-daemon tick (every 60s, 5 min in a quiet home at normal, and
-  when a run asks) classifies the
-  machine from free disk on every volume Stim writes to ($STIM_HOME, every
-  registered project, the build worker root) and memory:
+  when a run asks) checks memory and free space on the volumes holding
+  $STIM_HOME, the storage directory, the build worker root or the Metro cache.
+  Registering a project adds no volume. Low space on another disk holding
+  owned simulators or AVDs triggers no cleanup, but pool limits and idle
+  and dormant rules still apply.
 
     normal    otherwise
     high      free disk under disk.minFreeGb (default 10% of volume, clamped
-              to 40-100 GB) on any volume, macOS memory pressure warning for
+              to 40-100 GB) on any measured volume, macOS memory pressure warning for
               10 minutes, or available memory under 10% of RAM
     critical  free disk under disk.criticalFreeGb (default 3% of volume,
               clamped to 15-30 GB), or under disk.hardFloorGb when that is
@@ -2740,7 +2742,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
 
   HARD FLOOR: \`start\`, \`ios\` and \`android\` refuse with STIM_LOW_DISK only
   while free disk on the workspace's or $STIM_HOME's volume is under
-  disk.hardFloorGb (5 GB) after the ladder ran: they ask the daemon
+  disk.hardFloorGb (5 GB) on recheck. They ask the daemon
   for a tick first, or run the ladder themselves when no daemon holds the
   home. With no daemon holding the home, they run
   automatic maintenance and the ladder from rung 2 in the command before

@@ -40,14 +40,16 @@ or input to a device; for dormant, also a file or git write or a process in
 the checkout. App logs do not count. A clean linked worktree with no commits of
 its own counts as finished.
 
-The machine has one level, set every minute from memory and the free disk of
-every volume Stim writes to:
+The machine has one level, set from memory and free space on the volumes holding
+the Stim home, storage directory, build worker root or Metro cache. Registering
+a project adds no volume. Low space on another disk holding owned simulators
+or AVDs triggers no cleanup, but pool limits and idle and dormant rules still apply.
 
 | Level    | When                                                                                                                                                 |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | high     | free disk under `disk.minFreeGb` (default 10% of volume, clamped to 40-100 GB), a macOS memory warning for 10 minutes, or under 10% of RAM available |
 | critical | free disk under `disk.criticalFreeGb` (default 3% of volume, clamped to 15-30 GB) or `disk.hardFloorGb`, or critical memory on macOS                 |
-| refuse   | free disk under `disk.hardFloorGb` (5 GB) after cleanup ran                                                                                          |
+| refuse   | free disk under `disk.hardFloorGb` (5 GB) on the workspace or Stim home volume on recheck                                                            |
 
 Above normal, cleanup works down a ladder, cheapest to rebuild first, on the
 short volume only, and stops once the level is normal. High cleanup also runs
