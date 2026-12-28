@@ -66,6 +66,7 @@ import { EngineUpdates } from '../server-update.ts';
 import { HostedPresenceBridge } from '../hosted-presence-bridge.ts';
 import type { ServeRoute, DesktopPlanRefusal } from '@stim-cli/core/protocol';
 import type { DesktopSetup } from '../desktop-setup.ts';
+import type { DeviceHostState } from '../device-host-state.ts';
 import type { MetroLink } from '@stim-cli/core';
 
 export const INPUT_METHODS = [
@@ -120,6 +121,8 @@ export interface ServerOptions {
   /** What `stim setup` runs with when Stim Desktop approves a request here; `defaultSetupDeps` by default. */
   setupDeps?: () => SetupDeps;
   host?: { executable: string; name: string };
+  /** What this Mac reports to the machines it hosts devices for. Without it, nothing is reported. */
+  deviceHostState?: DeviceHostState;
   /** The name clients show for this machine, or how to read it when the first client asks. */
   name: string | (() => Promise<string>);
   hosts: string[];

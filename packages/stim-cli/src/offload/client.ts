@@ -29,6 +29,8 @@ import {
   stimBuildId,
   type BuildMachineCredential,
   type MachineCapacity,
+  parseHostScreen,
+  type HostScreen,
 } from '@stim-cli/core/state';
 import type { CcacheActivity, CompilationCacheActivity } from '../engine/build-facts.ts';
 import { CCACHE_NOT_RUN, CCACHE_UNAVAILABLE } from '../engine/ccache.ts';
@@ -552,6 +554,8 @@ export class BuildConnection {
   private readonly socket: NoiseSocket;
   private readonly host: readonly string[];
   private readonly appChunkEncodings: readonly unknown[];
+  /** The machine's screen as its `hello` reported it. */
+  readonly screen: HostScreen;
   private readonly context: StimContext | undefined;
   private readonly unregisterExitCleanup: (() => void) | undefined;
   /** The machine's id for the job this connection talks to, which a new connection takes over after a drop. */
@@ -561,11 +565,13 @@ export class BuildConnection {
     socket: NoiseSocket,
     host: readonly string[],
     appChunkEncodings: readonly unknown[],
+    screen: HostScreen,
     context: StimContext | undefined,
   ) {
     this.socket = socket;
     this.host = host;
     this.appChunkEncodings = appChunkEncodings;
+    this.screen = screen;
     this.context = context;
     this.unregisterExitCleanup = closeOnExit(socket, context);
     this.keepalive = setInterval(() => {
@@ -682,6 +688,7 @@ export class BuildConnection {
       socket,
       listed.filter((each): each is string => typeof each === 'string'),
       Array.isArray(appChunkEncodings) ? appChunkEncodings : [],
+      parseHostScreen(host),
       context,
     );
   }

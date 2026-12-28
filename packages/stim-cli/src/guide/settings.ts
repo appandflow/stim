@@ -2113,6 +2113,12 @@ list, a \`note\` finding only the doctor report:
   server-leftover        note: servers started by hand, with pid, home and port
   server-keep-awake      note: this Mac serves approved build or device-host clients
                          with server.keepAwake off
+  server-screen-lock     note: this Mac hosts devices for other machines and macOS may lock
+                         its screen or sleep its display, which stops hosted macOS apps;
+                         it prints the defaults and pmset commands, which only the user
+                         runs. For an approved hosting Mac, doctor reports the same from
+                         here, with a screen locked now, a stale LaunchAgent and an
+                         agent-device that is missing or too old
   server-tailscale       cost: Tailscale is off or signed out while a service has a tailnet
                          route or approved clients depend on the tailnet
   server-tailscale-route cost/note: no tailscale serve route reaches the server, or the

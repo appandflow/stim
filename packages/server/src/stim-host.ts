@@ -23,7 +23,7 @@ const FLAVORS = {
 };
 const SOURCES = fileURLToPath(new URL('./stim-host/', import.meta.url));
 
-function run(file: string, args: string[], timeout: number, env?: NodeJS.ProcessEnv): Promise<string> {
+export function run(file: string, args: string[], timeout: number, env?: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(file, args, { timeout, killSignal: 'SIGKILL', encoding: 'utf8', env }, (error, stdout, stderr) => {
       if (error) reject(new ServiceError(`${file} ${args[0]} failed: ${stderr.trim() || error.message}`));

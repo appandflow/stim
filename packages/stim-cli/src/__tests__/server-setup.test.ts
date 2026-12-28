@@ -427,6 +427,30 @@ describe('serverSetupFindings', () => {
     });
   });
 
+  describe('screen lock', () => {
+    const screenLock = { disableScreenLock: null, askForPassword: true, idleTimeSeconds: 300, displaySleepMinutes: 0 };
+    const hosting = (over: object) =>
+      setup({ servers: [reading({ health: health({ deviceHost: { screenLock: { ...screenLock, ...over } } }) })] });
+
+    it('lists only the commands for what can lock this hosting Mac, for the user to run', () => {
+      const [finding, ...rest] = serverSetupFindings(hosting({}));
+      expect(rest).toEqual([]);
+      expect(finding).toMatchObject({ code: 'server-screen-lock', level: 'note' });
+      expect(finding?.fix).toMatch(/^Tell the user, and do not change these yourself/);
+      for (const command of [
+        'defaults write com.apple.loginwindow DisableScreenLock -bool true',
+        'defaults -currentHost write com.apple.screensaver idleTime -int 0',
+        'defaults write com.apple.screensaver askForPassword -int 0',
+      ])
+        expect(finding?.fix).toContain(`\`${command}\``);
+      expect(finding?.fix).not.toContain('pmset');
+    });
+
+    it('is quiet once the screen lock is off and the display stays on', () => {
+      expect(codes(hosting({ disableScreenLock: true }))).toEqual([]);
+    });
+  });
+
   describe('Desktop write authority', () => {
     it('flags a service server on the local socket without desktopApi, with the update command', () => {
       const [finding] = serverSetupFindings(

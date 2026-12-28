@@ -94,8 +94,9 @@ stim macos --remote <mac> --remote-build <mac>   # also build there
 stim stop`}
 />
 
-A named Mac is strict and never falls back to this one. Building there needs a
-separate approval. Set `macos.remote` for a default.
+A named Mac is strict and never falls back to this one. A Mac with a locked
+screen or no active display [cannot take the app](./remote-machines.md#keep-a-mac-ready-for-macos-apps).
+Building there needs a separate approval. Set `macos.remote` for a default.
 
 For artifact caching, hosted agent control, resource rules and the
 development copy of Stim Desktop itself, run `stim guide macos`.

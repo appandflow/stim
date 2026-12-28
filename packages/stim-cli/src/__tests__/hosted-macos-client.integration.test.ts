@@ -73,6 +73,8 @@ const GRANT = {
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 interface FakeHost {
+  /** What `hello` reports about the Mac; an older stim-server reports nothing. */
+  host?: { screenLocked: boolean; hasDisplay: boolean };
   onRequest?: (method: string) => void;
   methods: string[];
   blobs: Map<string, Buffer>;
@@ -152,7 +154,12 @@ async function fakeHost(): Promise<FakeHost> {
       if (host.silentMethods.has(method)) return;
       const reply = (result: unknown) => socket.send(JSON.stringify({ id, result }));
       if (method === 'hello')
-        return reply({ capabilities: host.capabilities, peer: PEER, device: { id: 'client1', name: 'laptop' } });
+        return reply({
+          capabilities: host.capabilities,
+          peer: PEER,
+          device: { id: 'client1', name: 'laptop' },
+          ...(host.host ? { host: host.host } : {}),
+        });
       if (host.forgetSession === params.session && (method === 'device-host.attach' || method === 'device-host.stop')) {
         return socket.send(
           JSON.stringify({
@@ -639,6 +646,21 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
       expect(spawned).toEqual([]);
       expect(readMacosRecord(root)).toBeNull();
     });
+
+    test.each(['mini', 'remote-only'])(
+      'macos.remote %s refuses a locked Mac by name before it builds',
+      async (remote) => {
+        configure({ remote });
+        host.host = { screenLocked: true, hasDisplay: true };
+        await expect(runMacos(testContext(), root, () => {})).rejects.toMatchObject({
+          code: 'STIM_HOSTING_REFUSED',
+          message: expect.stringMatching(/mini.*its screen is locked/),
+          remedy: expect.stringContaining('unlock the screen of mini'),
+        });
+        expect(host.methods).not.toContain('device-host.reserve');
+        expect(spawned).toEqual([]);
+      },
+    );
 
     test('macos.remote remote-only waits for a Mac past its own load limit, and refuses at once for one that is paused', async () => {
       configure({ remote: 'remote-only' });

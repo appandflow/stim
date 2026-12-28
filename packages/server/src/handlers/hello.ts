@@ -119,6 +119,8 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
       CLOSE_REFUSED,
     );
   }
+  const hosting = access === 'device-host' ? ctx.options.deviceHostState : undefined;
+  const hostState = Promise.all([hosting?.screen(), hosting?.readiness()]);
   const serverName = await ctx.serverName();
   const tooOld = ctx.local ? null : helloRefusal(params.client, access, serverName, ctx.options.stimVersion);
   // compat C9 permanent
@@ -153,6 +155,7 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
   const probeWaited = Date.now();
   const host = ctx.options.host ? await probing : undefined;
   if (ctx.options.host) ctx.tracker.step(id, 'probe', Date.now() - probeWaited);
+  const [screen, readiness] = await hostState;
   const result: HelloResult = {
     host: {
       owner: ctx.options.owner ?? (ctx.options.service?.label ? 'service' : 'cli'),
@@ -161,6 +164,8 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
           ? [...HOST_CAPABILITIES]
           : ['physical-android', 'windows-window', 'linux-window'],
       app: host ?? null,
+      ...screen,
+      ...(readiness ? { deviceHost: readiness } : {}),
     },
     protocol: PROTOCOL_VERSION,
     peer: PEER,

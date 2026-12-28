@@ -414,6 +414,7 @@ export async function reloadBrowser(
 export async function start(
   overrides: {
     host?: ServerOptions['host'];
+    deviceHostState?: ServerOptions['deviceHostState'];
     loopbackOnly?: boolean;
     keepAwake?: ServerOptions['keepAwake'];
     deviceHostPlatform?: ServerOptions['deviceHostPlatform'];
@@ -468,6 +469,7 @@ export async function start(
   chmodSync(tailscale, 0o755);
   server = await startServer({
     host: overrides.host,
+    deviceHostState: overrides.deviceHostState,
     deviceHostPlatform: overrides.deviceHostPlatform ?? 'darwin',
     attached: overrides.attached,
     hosts: ['127.0.0.1'],

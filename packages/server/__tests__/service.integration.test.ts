@@ -304,6 +304,30 @@ describe('service status permissions', () => {
     );
   });
 
+  it('prints what can lock a hosting Mac with the command that turns it off, and nothing otherwise', () => {
+    const health = {
+      startup: { state: 'ready' as const },
+      version: '1',
+      stim: '1',
+      stimHome: '/h',
+      tailscale: null,
+      route: null,
+      keepAwake: null,
+      workerRoot: null,
+    };
+    const lines = (screenLock?: NonNullable<ServiceStatus['health']>['screenLock']) =>
+      statusLines(
+        { ...status, health: { ...health, ...(screenLock ? { screenLock } : {}) } },
+        permissionPanes(27),
+      ).filter((each) => each.startsWith('  screen lock:'));
+    const off = { disableScreenLock: true, askForPassword: null, idleTimeSeconds: 0, displaySleepMinutes: 0 };
+    expect(lines({ ...off, displaySleepMinutes: 10 })).toEqual([
+      '  screen lock: the display sleeps after 10 idle minutes; if this Mac may stay unlocked, turn that off with `sudo pmset -a displaysleep 0`',
+    ]);
+    expect(lines(off)).toEqual([]);
+    expect(lines()).toEqual([]);
+  });
+
   it('reports whether the keep-awake assertion is held, and why not', () => {
     const health = {
       startup: { state: 'ready' as const },

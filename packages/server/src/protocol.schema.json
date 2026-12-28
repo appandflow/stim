@@ -10536,6 +10536,23 @@
               "type": "null"
             }
           ]
+        },
+        "screenLocked": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the screen of the login session the server runs in is locked now, and whether it has an active display. Sent by a Mac to a `device-host` client; null when macOS did not say, absent from an older server and other platforms."
+        },
+        "hasDisplay": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "deviceHost": {
+          "$ref": "#/$defs/DeviceHostReadiness",
+          "description": "Sent by a Mac to a `device-host` client."
         }
       },
       "required": [
@@ -10562,6 +10579,111 @@
         "native-xcode-build",
         "native-xcode-toolchain"
       ]
+    },
+    "DeviceHostReadiness": {
+      "type": "object",
+      "properties": {
+        "screenLock": {
+          "$ref": "#/$defs/ScreenLockSettings"
+        },
+        "staleService": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "description": "The LaunchAgent does not run what `stim service install` writes now."
+        },
+        "agentDevice": {
+          "type": "object",
+          "properties": {
+            "problem": {
+              "type": "string",
+              "enum": [
+                "missing",
+                "no-node",
+                "outdated"
+              ]
+            },
+            "version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "required": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "problem",
+            "version",
+            "required"
+          ],
+          "additionalProperties": false,
+          "description": "Why hosted agent commands cannot use agent-device while `hosting.agentDriver` allows it."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a hosting Mac reports about its own setup; a field is absent when it does not apply or could not be read."
+    },
+    "ScreenLockSettings": {
+      "type": "object",
+      "properties": {
+        "disableScreenLock": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "`DisableScreenLock` in `com.apple.loginwindow`."
+        },
+        "askForPassword": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "`askForPassword` in `com.apple.screensaver`."
+        },
+        "idleTimeSeconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`idleTime` in `com.apple.screensaver`: 0 never starts the screen saver."
+        },
+        "displaySleepMinutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`pmset displaysleep` for the current power source: 0 never sleeps the display."
+        }
+      },
+      "required": [
+        "disableScreenLock",
+        "askForPassword",
+        "idleTimeSeconds",
+        "displaySleepMinutes"
+      ],
+      "additionalProperties": false,
+      "description": "The macOS settings that lock the screen or sleep the display; null when unset."
     },
     "Capability": {
       "type": "string",

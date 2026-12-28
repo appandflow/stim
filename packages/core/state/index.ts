@@ -42,6 +42,7 @@ export * from './daemon.ts';
 export * from './stimd-boots.ts';
 export * from './stats.ts';
 export * from './device-host.ts';
+export * from './device-host-readiness.ts';
 export * from './hosted-app.ts';
 export * from './device-host-machines.ts';
 export * from './macos.ts';

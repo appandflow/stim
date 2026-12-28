@@ -141,7 +141,7 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 600_000;
 const DEFAULT_RECORDING_MAX_DURATION_MS = 10 * 60_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
-const MIN_AGENT_DEVICE_VERSION = [0, 21, 30] as const;
+export const MIN_AGENT_DEVICE_VERSION = [0, 21, 30] as const;
 const KILL_GRACE_MS = 2000;
 const PID_POLL_MS = 25;
 const TOOL_SERVER_FILE = /^tool-server(?:-.*)?\.json$/;
@@ -170,7 +170,7 @@ function refusedResult(refusal: HostedAgentRefusal): HostedAgentExecResult {
   return { code: 1, signal: null, stdout: '', stderr: '', refusal };
 }
 
-function versionAtLeast(version: string | null, wanted: readonly [number, number, number]): boolean {
+export function versionAtLeast(version: string | null, wanted: readonly [number, number, number]): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? '');
   if (!match) return false;
   const [major, minor, patch] = match.slice(1).map(Number);
@@ -180,7 +180,7 @@ function versionAtLeast(version: string | null, wanted: readonly [number, number
   return Number(patch) >= wantPatch;
 }
 
-function readAgentDevicePackageVersion(scriptPath: string | undefined): string | null {
+export function readAgentDevicePackageVersion(scriptPath: string | undefined): string | null {
   if (!scriptPath) return null;
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(dirname(scriptPath), '..', 'package.json'), 'utf8'));
