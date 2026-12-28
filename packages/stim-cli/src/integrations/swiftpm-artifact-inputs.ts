@@ -3,8 +3,8 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { buildCacheKey } from '../cache/build-cache.ts';
 import { manifestDigest } from '../offload/manifest.ts';
-import { swiftpmSourceManifest } from './swiftpm-source.ts';
-import { nativeFileDigest, type NativeTransferFile } from '../offload/native-source.ts';
+import { swiftpmSourceManifest, type SwiftpmSourceManifest } from './swiftpm-source.ts';
+import { nativeFileDigest } from '../offload/native-source.ts';
 import { gitAsync } from '../workspace/git.ts';
 import { fingerprintNativeInputs } from './native-inputs.ts';
 import { getExecutor } from '../exec.ts';
@@ -91,11 +91,12 @@ export function swiftpmArtifactInputs(value: unknown): SwiftpmArtifactInputs {
   };
 }
 
-async function regularInput(repository: string, path: string, signal?: AbortSignal): Promise<void> {
+async function regularInput(repository: string, path: string, signal?: AbortSignal, binaryLink = false): Promise<void> {
   const parts = path.split('/');
   for (let index = 1; index <= parts.length; index++) {
     signal?.throwIfAborted();
     const entry = await lstat(join(repository, ...parts.slice(0, index)));
+    if (binaryLink && index === parts.length && entry.isSymbolicLink()) return;
     if (entry.isSymbolicLink()) throw new Error(`SwiftPM cache input ${path} contains a symbolic link.`);
     if (index === parts.length ? !entry.isFile() : !entry.isDirectory())
       throw new Error(`SwiftPM cache input ${path} must be an exact regular file with real directory parents.`);
@@ -113,7 +114,7 @@ export async function swiftpmArtifactSnapshot(
   signal?: AbortSignal,
   options: {
     compilationCachePrefixMapping?: boolean;
-    sources?: NativeTransferFile[];
+    sources?: SwiftpmSourceManifest;
     context?: StimContext;
     mode?: 'plan';
   } = {},
@@ -130,8 +131,9 @@ export async function swiftpmArtifactSnapshot(
   const sources =
     options.sources ??
     (await swiftpmSourceManifest(repository, project, { signal, context: options.context, mode: options.mode }));
-  const files = new Map(sources.map((file) => [file.path, file]));
+  const files = new Map(sources.files.map((file) => [file.path, file]));
   for (const path of declaration.ignored) {
+    if (files.has(path)) continue;
     await regularInput(repository, path, signal);
     const info = await lstat(join(repository, path));
     files.set(path, {
@@ -142,7 +144,10 @@ export async function swiftpmArtifactSnapshot(
   }
   for (const file of files.values()) {
     if (!repositoryPath(file.path)) throw new Error('SwiftPM cache inputs must be repository-relative.');
-    await regularInput(repository, file.path, signal);
+    const binaryLink =
+      file.kind === 'link' &&
+      [...sources.binaries].some((directory) => join(repository, file.path).startsWith(directory + sep));
+    await regularInput(repository, file.path, signal, binaryLink);
     if (declaration.outputs.some((output) => below(file.path, output) || below(output, file.path)))
       throw new Error(
         `SwiftPM source ${file.path} overlaps a declared generated output; ignore generated outputs in Git.`,

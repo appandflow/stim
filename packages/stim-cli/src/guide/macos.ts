@@ -144,9 +144,10 @@ and CPU architecture. ignored names exact Git-ignored repository-relative input 
 outputs names generated repository-relative directories already ignored by Git.
 localFiles names exact additional private files, relative to the package or
 absolute; environment names additional build-time variables. Their values and
-contents are hashed locally and never leave this Mac. Symbolic links in source
-inventories make the app ineligible. Without a valid declaration Stim compiles
-normally and keeps SwiftPM incremental reuse.
+contents are hashed locally. Declaring them does not send them to a worker.
+Stim hashes symbolic links inside local binary targets by their link text.
+Other source links make the app ineligible. Without a valid declaration Stim
+compiles normally and keeps SwiftPM incremental reuse.
 
 A hit comes from the shared build cache (optimizations.buildCache, or a
 cache.provider files capability such as S3), or after those miss from an
@@ -184,11 +185,13 @@ plus network access to fetch package dependencies the first time. It keeps
 SwiftPM dependencies in a per-client cache and incremental outputs per
 repository. It runs fixed swift build commands without JavaScript installs,
 prebuild or pods. Stim sends Git-visible files and uses swift package describe
-on this Mac to find ignored sources, resources and local binary targets in
-the package and its in-repository path dependencies. It skips ignored .build,
-DerivedData, node_modules and .env files. The worker requests only missing
-file contents. Keep extra macos.resources and macos.assetCatalog inputs
-visible to Git.
+on this Mac to find ignored manifests, sources, headers, module maps, resources
+and local binary targets in the package and its in-repository path dependencies.
+It skips ignored .build, DerivedData, node_modules, .env and .env.* files.
+If this Mac cannot describe the package, Stim explains why, sends only
+Git-visible files and skips completed-app caching. The worker requests only
+missing file contents. Keep extra macos.resources and macos.assetCatalog
+inputs visible to Git.
 
 With --remote <machine> and --remote-build naming the same machine, the app is
 built and run there, so this Mac's Xcode, macOS SDK and CPU architecture do not

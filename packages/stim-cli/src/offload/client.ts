@@ -56,7 +56,7 @@ import {
   sourceManifest,
   type NativeTransferFile,
 } from './native-source.ts';
-import { swiftpmSourceManifest } from '../integrations/swiftpm-source.ts';
+import { SwiftpmDescriptionError, swiftpmSourceManifest } from '../integrations/swiftpm-source.ts';
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
 import { configuredProjectPlugins } from '../integrations/projects.ts';
@@ -1133,11 +1133,45 @@ const XCODE_UNSUPPORTED = 'This worker does not support native Xcode builds.';
 const ANDROID_PACKAGE = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+$/;
 const FINGERPRINT = /^[0-9a-f]{40,128}$/;
 
-function nativeTransferInput(request: BuildRequest): NativeInputSnapshot | GradleTransfer | 'swiftpm' | undefined {
-  if (request.platform === 'macos') return 'swiftpm';
-  if (!('native' in request)) return undefined;
-  const { native } = request;
-  return native?.provider === 'xcode' ? native.snapshot : native?.transfer;
+async function swiftpmPeerDigest(identity: RepoIdentity): Promise<string | null> {
+  const context = ambientContext();
+  try {
+    const { files } = await swiftpmSourceManifest(identity.repoRoot, identity.project, {
+      context,
+      signal: runCancellationSignal(context) ?? context?.signal,
+    });
+    return manifestDigest(files);
+  } catch (error) {
+    if (error instanceof SwiftpmDescriptionError) return null;
+    throw error;
+  }
+}
+
+async function buildTransfer(
+  request: BuildRequest,
+  identity: RepoIdentity,
+  note: (line: string) => void,
+  signal?: AbortSignal,
+) {
+  if (request.platform === 'macos') {
+    try {
+      const { files } = await swiftpmSourceManifest(identity.repoRoot, identity.project, {
+        context: ambientContext(),
+        mode: 'sync',
+        signal,
+      });
+      return { request, native: files };
+    } catch (error) {
+      if (!(error instanceof SwiftpmDescriptionError)) throw error;
+      const reason = error.message.trim().split('\n').at(-1);
+      note(
+        `SwiftPM ignored inputs were not sent because swift package describe failed here (${reason}). Sending only Git-visible files.`,
+      );
+      return { request: { ...request, cacheArtifact: false, artifactInputs: undefined } };
+    }
+  }
+  const native = 'native' in request ? request.native : undefined;
+  return { request, native: native?.provider === 'xcode' ? native.snapshot : native?.transfer };
 }
 
 type MachineProbe =
@@ -1289,25 +1323,22 @@ export async function chooseBuildMachine({
         target.local,
       )
     : null;
-  const swiftpmQuery = swiftpmArtifact?.artifactInputs
-    ? swiftpmArtifactQuery({
-        project: identity.project,
-        sourceDigest: manifestDigest(
-          await swiftpmSourceManifest(identity.repoRoot, identity.project, {
-            signal: runCancellationSignal(ambientContext()) ?? ambientContext()?.signal,
-            context: ambientContext(),
-          }),
-        ),
-        compat: target.local.compat,
-        inputs: swiftpmArtifact.artifactInputs,
-        build: {
-          product: swiftpmArtifact.product,
-          infoPlist: swiftpmArtifact.infoPlist,
-          resources: swiftpmArtifact.resources ?? {},
-          assetCatalog: swiftpmArtifact.assetCatalog ?? null,
-        },
-      })
-    : null;
+  const swiftpmDigest = swiftpmArtifact?.artifactInputs ? await swiftpmPeerDigest(identity) : null;
+  const swiftpmQuery =
+    swiftpmArtifact && swiftpmDigest
+      ? swiftpmArtifactQuery({
+          project: identity.project,
+          sourceDigest: swiftpmDigest,
+          compat: target.local.compat,
+          inputs: swiftpmArtifact.artifactInputs,
+          build: {
+            product: swiftpmArtifact.product,
+            infoPlist: swiftpmArtifact.infoPlist,
+            resources: swiftpmArtifact.resources ?? {},
+            assetCatalog: swiftpmArtifact.assetCatalog ?? null,
+          },
+        })
+      : null;
   const asked = await Promise.all(
     machines.map((credential) =>
       probeMachine(
@@ -1566,16 +1597,8 @@ async function peerArtifact(
       )
     )
       throw new Error('The SwiftPM artifact query does not match the build request.');
-    if (
-      manifestDigest(
-        await swiftpmSourceManifest(choice.identity.repoRoot, choice.identity.project, {
-          signal: runCancellationSignal(ambientContext()) ?? ambientContext()?.signal,
-          context: ambientContext(),
-        }),
-      ) !== swiftpm.sourceDigest
-    )
-      return null;
-    return matchingArtifact(choice.offer, 'swiftpm', allowsSwiftpmPrefixMapping(request.optimizations));
+    const artifact = matchingArtifact(choice.offer, 'swiftpm', allowsSwiftpmPrefixMapping(request.optimizations));
+    return artifact && (await swiftpmPeerDigest(choice.identity)) === swiftpm.sourceDigest ? artifact : null;
   }
   const reactNative = choice.reactNativeArtifact;
   if (reactNative) {
@@ -1709,7 +1732,7 @@ export async function syncSource(
   connection: BuildConnection,
   identity: RepoIdentity,
   onEnter: (phase: string) => void,
-  native?: NativeInputSnapshot | GradleTransfer | 'swiftpm',
+  native?: NativeInputSnapshot | GradleTransfer | NativeTransferFile[],
   signal?: AbortSignal,
   ignored: readonly string[] = [],
   admission?: Admission,
@@ -1720,12 +1743,8 @@ export async function syncSource(
   onEnter('sync');
   const syncStarted = Date.now();
   let manifest: NativeTransferFile[];
-  if (native === 'swiftpm') {
-    manifest = await swiftpmSourceManifest(identity.repoRoot, identity.project, {
-      signal,
-      mode: 'sync',
-      context: ambientContext(),
-    });
+  if (Array.isArray(native)) {
+    manifest = native;
   } else if (native && 'declaration' in native) {
     manifest = (await nativeGradleTransfer(join(identity.repoRoot, identity.project), native.declaration, signal))
       .files;
@@ -2303,7 +2322,8 @@ export async function offloadBuild(
         break;
       }
       if (choice.cacheOnly) return fail('The exact artifact is no longer available.');
-      const start = prepareBuildStart(choice, request, expectedFingerprint, inputs);
+      const transfer = await buildTransfer(request, identity, note, signal);
+      const start = prepareBuildStart(choice, transfer.request, expectedFingerprint, inputs);
       if (typeof start === 'string') {
         if (moveOn(start)) continue;
         return fail(start);
@@ -2312,7 +2332,7 @@ export async function offloadBuild(
         choice.connection,
         identity,
         onEnter,
-        nativeTransferInput(request),
+        transfer.native,
         signal,
         inputs?.ignored,
         choice.offer.area
