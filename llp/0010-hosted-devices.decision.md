@@ -200,8 +200,10 @@ A Mac whose screen is locked, or that has no active display, cannot show a macOS
 app or answer screenshots and input for it. The server reports `screenLocked`
 and `hasDisplay`; placement skips such a Mac, and a launch that names it refuses
 before building. Only macOS apps are held back: simulators and emulators do not
-need the host's screen. An absent or null value keeps the Mac eligible, so a
-client still uses an older stim-server and a Mac that could not answer in time.
+need the host's screen. The block outranks a full or loaded host: a free slot
+does not make that Mac usable, so `remote-only` does not wait for it. An absent or
+null value keeps the Mac eligible, so a client still uses an older stim-server
+and a Mac that could not answer in time.
 
 The lock state is the login session's `CGSSessionScreenIsLocked`. The IOKit
 root's `IOConsoleLocked` stays `No` on a macOS 27 Mac whose lock screen is up.

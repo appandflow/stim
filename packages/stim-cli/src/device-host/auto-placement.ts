@@ -294,11 +294,13 @@ export async function automaticDevicePlacement(
     if (decision.kind !== 'refused' || !decision.hostsFull) break;
     const waited = now() - waitStarted;
     const immediate = noWait || waitMs <= 0;
-    if (immediate || waited >= waitMs)
+    if (immediate || waited >= waitMs) {
+      const unblock = screenRemedy(decision.skipped);
       throw Object.assign(new Error(refusalText(decision, immediate ? null : waited)), {
         code: 'STIM_AT_CAPACITY',
-        remedy: `Wait for a remote machine in remote.machines to have room, ${hostedDesktop(platform) ? 'retry later' : 'retry with a longer --wait <seconds>'}, or select a placement that may run here.`,
+        remedy: `Wait for a remote machine in remote.machines to have room, ${hostedDesktop(platform) ? 'retry later' : 'retry with a longer --wait <seconds>'}, or select a placement that may run here.${unblock ? ` ${unblock}` : ''}`,
       });
+    }
     if (!announced) {
       announced = true;
       onWait(

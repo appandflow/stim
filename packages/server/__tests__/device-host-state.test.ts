@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as agentDeviceBin from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { agentDeviceProblem, cachedProbe, parseScreenLockSettings } from '../src/device-host-state.ts';
 
 describe('cachedProbe', () => {
@@ -78,6 +79,10 @@ describe.skipIf(process.platform === 'win32')('agentDeviceProblem', () => {
   });
 
   it('is missing where hosted commands need it, and unread where they use no agent-device', async () => {
+    const resolve = vi.spyOn(agentDeviceBin, 'resolveAgentDevice').mockImplementation(() => {
+      throw new Error('agent-device is not installed');
+    });
+    onTestFinished(() => resolve.mockRestore());
     expect(await problem('auto', 27)).toMatchObject({ problem: 'missing', required: '0.21.37' });
     expect(await problem(undefined, 27)).toBeUndefined();
     expect(await problem('argent', 27)).toBeUndefined();

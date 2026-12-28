@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { busyBuildMachineRemedy } from '../build-placement.ts';
+import { automaticDevicePlacement } from '../device-host/auto-placement.ts';
 import {
   decideDevicePlacement,
   screenRemedy,
@@ -127,6 +131,61 @@ describe('a hosting Mac that cannot show an app', () => {
     expect(refused).not.toHaveProperty('hostsFull');
     expect(screenRemedy(refused.skipped)).toMatch(/unlock the screen of locked\..*display on dark\./);
     expect(screenRemedy([{ machine: 'mini', code: 'no-capacity' }])).toBeNull();
+  });
+
+  describe('when every hosted slot is taken too', () => {
+    let home: string;
+    beforeEach(() => {
+      home = mkdtempSync(join(tmpdir(), 'stim-placement-'));
+      vi.stubEnv('STIM_HOME', home);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    });
+
+    const occupied = (machine: string, screenLocked: boolean, hasDisplay: boolean): PlacementProbe => {
+      const { offer } = offered(machine, 0.5, 100, { available: 0, declined: 'every hosted slot is occupied' });
+      const choice27 = { architecture: 'arm64' as const, macosVersion: '27.0' };
+      return {
+        machine,
+        offer: { ...offer, platform: 'macos', choice: choice27, screen: { screenLocked, hasDisplay } },
+      };
+    };
+    const remoteOnly = async (probes: PlacementProbe[]) => {
+      const started = Date.now();
+      const refusal = await automaticDevicePlacement(
+        { root: home, slot: 'default', platform: 'macos', placement: 'remote-only', selectors: {}, noWait: false },
+        {
+          machines: () => probes.map((each) => each.machine),
+          probe: async (machine) => ({
+            probe: probes.find((each) => each.machine === machine) ?? { machine, failure: 'unknown machine' },
+          }),
+          capacity: () => ({ cpus: 4, loadPerCore: 0, builds: 0, maxBuilds: 0, maxLoadPerCore: 2 }),
+          memory: () => 'normal',
+          budget: async () => null,
+          sleep: (ms) => vi.advanceTimersByTimeAsync(ms),
+        },
+      ).catch((error: unknown) => error);
+      return { refusal, waited: Date.now() - started };
+    };
+
+    it.each([
+      ['locked', occupied('mini', true, true), 'unlock the screen of mini'],
+      ['displayless', occupied('mini', false, false), 'display on mini'],
+    ])('refuses a %s Mac at once with its remedy, since a free slot would not help', async (_name, probe, remedy) => {
+      expect(await remoteOnly([probe])).toMatchObject({
+        refusal: { code: 'STIM_HOSTING_REFUSED', remedy: expect.stringContaining(remedy) },
+        waited: 0,
+      });
+    });
+
+    it('still waits for a full Mac with a usable screen, then also names the locked one', async () => {
+      expect(await remoteOnly([occupied('locked', true, true), occupied('mini', false, true)])).toMatchObject({
+        refusal: { code: 'STIM_AT_CAPACITY', remedy: expect.stringContaining('unlock the screen of locked.') },
+        waited: 600_000,
+      });
+    });
   });
 
   it('keeps taking simulators', () => {

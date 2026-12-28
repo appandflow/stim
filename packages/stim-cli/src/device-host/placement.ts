@@ -174,10 +174,10 @@ export function decideDevicePlacement(
     else {
       const { offer } = probe;
       const blocked = platform === 'macos' ? screenBlock(offer.screen) : null;
-      if (offer.declined !== null) [code, reason] = ['declined', `declined: ${offer.declined}`];
+      if (blocked) ({ code, reason } = blocked);
+      else if (offer.declined !== null) [code, reason] = ['declined', `declined: ${offer.declined}`];
       else if (offer.platform !== platform || !offer.choice)
         [code, reason] = ['no-matching-device', `no matching ${platform} device choice`];
-      else if (blocked) ({ code, reason } = blocked);
       else if (
         offer.resources.memoryPressure !== 'normal' &&
         !((platform === 'windows' || platform === 'linux') && offer.resources.memoryPressure === null)
