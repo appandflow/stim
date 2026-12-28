@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
@@ -26,7 +26,8 @@ const TMP_KEYS = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR'];
 // unix(4)).
 export default function setup(project: TestProject): () => void {
   const previous = TMP_KEYS.map((key) => [key, process.env[key]] as const);
-  const root = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'stim-vitest-'));
+  const temp = process.platform === 'darwin' ? '/tmp' : tmpdir();
+  const root = mkdtempSync(join(process.platform === 'win32' ? realpathSync.native(temp) : temp, 'stim-vitest-'));
   for (const key of TMP_KEYS) process.env[key] = root;
 
   return () => {

@@ -45,7 +45,7 @@ test('parseLaunchdJob reads the top-level state and the job environment, not the
   expect(parseLaunchdJob('').running).toBe(true);
 });
 
-test('only a stopped stimd job whose Stim home is gone is removed', async () => {
+test.skipIf(process.platform === 'win32')('only a stopped stimd job whose Stim home is gone is removed', async () => {
   const alive = join(dir, 'alive');
   mkdirSync(alive);
   const removed = launchctl({
@@ -62,7 +62,7 @@ test('only a stopped stimd job whose Stim home is gone is removed', async () => 
   expect(removed).toEqual(['dev.stim.stimd.aaaaaaaaaaaa.000001']);
 });
 
-test('findStaleHomeJobs removes nothing', async () => {
+test.skipIf(process.platform === 'win32')('findStaleHomeJobs removes nothing', async () => {
   const removed = launchctl({
     'dev.stim.stimd.aaaaaaaaaaaa.000001': { pid: '-', state: 'not running', home: join(dir, 'gone') },
   });
