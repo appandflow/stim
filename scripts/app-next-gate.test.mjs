@@ -86,6 +86,28 @@ test.each([
   },
 );
 
+test('a push runs Desktop on its last commit, and a partial CI run below it is no gate run', async () => {
+  const history = [
+    { name: 'c3', files: 'website', desktop: 'success' },
+    { name: 'b2', files: 'desktop', ci: 'success', checks: ['published runtime (node 22.12.0)'] },
+    base,
+  ];
+  expect(await gate(history)).toEqual({ sha: sha('c3'), gated: sha('a1') });
+});
+
+test.each([
+  ['success', { sha: sha('c3'), gated: sha('a1') }],
+  ['failure', held('c3')],
+  ['cancelled', held('c3')],
+])('a Desktop run on the head decides the gate, not an older passing run: %s', async (desktop, result) => {
+  const history = [
+    { name: 'c3', files: 'website', desktop },
+    { name: 'b2', files: 'desktop', desktop: 'success' },
+    base,
+  ];
+  expect(await gate(history)).toEqual(result);
+});
+
 test('a passing Desktop run supersedes the cancelled run of an older skipped commit', async () => {
   const history = [
     { name: 'c3', files: 'desktop', desktop: 'success' },

@@ -14,6 +14,7 @@ import {
 
 const APP_WORKFLOWS = { desktop: 'desktop.yml', mobile: 'mobile.yml' };
 const CI_WORKFLOW = 'ci.yml';
+const UNIT_CHECKS = ['test (node 22)', 'test (node 24)'];
 
 // YAML allows blank lines and comments inside the list. Any other line this cannot read refuses the whole list.
 function pushPaths(workflow) {
@@ -68,27 +69,37 @@ async function appHeadGate({ commits, app, checkRunsAt, workflowRunsAt, changedF
   const runsOn = (workflow, sha) => triggers(pushPaths(workflowAt(workflow, sha)), changedFiles(sha));
   const latestWorkflowRun = async (workflow, sha) =>
     (await workflowRunsAt(workflow, sha)).toSorted((a, b) => b.id - a.id)[0];
-  let appCommit;
-  for (const sha of commits) {
+  let appIndex = -1;
+  for (const [index, sha] of commits.entries()) {
     const checkRuns = await checkRunsAt(sha);
     if (gatePassed(checkRuns)) {
-      if (appCommit) {
-        const run = await latestWorkflowRun(appWorkflow, appCommit);
-        if (!run) return { reason: `${appWorkflow} has not run on ${appCommit}` };
-        if (run.conclusion !== 'success') {
-          return { reason: `${appWorkflow} on ${appCommit} is ${run.conclusion ?? run.status}` };
+      if (appIndex >= 0) {
+        const appCommit = commits[appIndex];
+        let newest;
+        for (const newer of commits.slice(0, appIndex + 1)) {
+          const run = await latestWorkflowRun(appWorkflow, newer);
+          if (run) {
+            newest = { run, commit: newer };
+            break;
+          }
+        }
+        if (!newest) return { reason: `${appWorkflow} has not run on ${appCommit}` };
+        if (newest.run.conclusion !== 'success') {
+          return { reason: `${appWorkflow} on ${newest.commit} is ${newest.run.conclusion ?? newest.run.status}` };
         }
       }
       return { sha: commits[0], gated: sha };
     }
     const ci = await latestWorkflowRun(CI_WORKFLOW, sha);
-    const ran = ['merge gate', ...CI_GATE].some((name) => latestRun(checkRuns, name));
+    const ciSkipped = !runsOn(CI_WORKFLOW, sha);
+    const gateChecks = ciSkipped ? ['merge gate', ...UNIT_CHECKS] : ['merge gate', ...CI_GATE];
+    const ran = gateChecks.some((name) => latestRun(checkRuns, name));
     if (ran || (ci && ci.conclusion !== 'success')) {
       const run = ci ? `, ${CI_WORKFLOW}: ${ci.conclusion ?? ci.status}` : '';
       return { reason: `${sha} has not passed its gate (${gateState(checkRuns)}${run})` };
     }
-    if (runsOn(CI_WORKFLOW, sha)) return { reason: `${CI_WORKFLOW} has not run on ${sha}` };
-    if (!appCommit && runsOn(appWorkflow, sha)) appCommit = sha;
+    if (!ciSkipped) return { reason: `${CI_WORKFLOW} has not run on ${sha}` };
+    if (appIndex < 0 && runsOn(appWorkflow, sha)) appIndex = index;
   }
   return { reason: `none of the newest ${commits.length} commits on main passed its gate` };
 }
