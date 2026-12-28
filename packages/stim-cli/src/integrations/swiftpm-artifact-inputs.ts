@@ -144,10 +144,16 @@ export async function swiftpmArtifactSnapshot(
   }
   for (const file of files.values()) {
     if (!repositoryPath(file.path)) throw new Error('SwiftPM cache inputs must be repository-relative.');
-    const binaryLink =
-      file.kind === 'link' &&
-      [...sources.binaries].some((directory) => join(repository, file.path).startsWith(directory + sep));
-    await regularInput(repository, file.path, signal, binaryLink);
+    const link = join(repository, file.path);
+    const binary =
+      file.kind === 'link' ? [...sources.binaries].find((directory) => link.startsWith(directory + sep)) : undefined;
+    await regularInput(repository, file.path, signal, binary !== undefined);
+    if (binary !== undefined) {
+      const destination = await realpath(link);
+      const input = relative(repository, destination).split(sep).join('/');
+      if (!destination.startsWith(binary + sep) || ![...files.keys()].some((path) => below(path, input)))
+        throw new Error(`SwiftPM cache input ${file.path} links outside its local binary target.`);
+    }
     if (declaration.outputs.some((output) => below(file.path, output) || below(output, file.path)))
       throw new Error(
         `SwiftPM source ${file.path} overlaps a declared generated output; ignore generated outputs in Git.`,

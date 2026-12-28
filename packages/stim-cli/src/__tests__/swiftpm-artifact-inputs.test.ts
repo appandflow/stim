@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { swiftpmArtifactSnapshot } from '../integrations/swiftpm-artifact-inputs.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { makeExecutor } from './_factories.ts';
@@ -104,6 +104,21 @@ test.skipIf(process.platform === 'win32')('the cache hashes link text inside a l
   rmSync(link);
   symlinkSync('B', link);
   expect((await snapshot(firstRoot)).key).not.toBe(first.key);
+});
+
+describe.skipIf(process.platform === 'win32')('links leaving a local binary target', () => {
+  test.each([
+    ['outside the repository', () => join(secondRoot, 'private.txt')],
+    ['at an ignored file that is not an input', () => join(firstRoot, 'private.txt')],
+    ['at an excluded file inside the target', () => join(firstRoot, framework, '.env')],
+  ])('a binary target link pointing %s is not cached', async (_where, destination) => {
+    const link = framework + '/Versions/A/SDK';
+    write(firstRoot, framework + '/Versions/A/Info.plist', 'plist');
+    write(firstRoot, framework + '/.env', 'secret');
+    ignored.push(link, framework + '/.env');
+    symlinkSync(relative(dirname(join(firstRoot, link)), destination()), join(firstRoot, link));
+    await expect(snapshot(firstRoot)).rejects.toThrow('links outside its local binary target');
+  });
 });
 
 test.each([false, true])('failed SwiftPM discovery never certifies a cache identity, cancelled=%s', async (cancel) => {

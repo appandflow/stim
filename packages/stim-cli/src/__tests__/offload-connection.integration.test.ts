@@ -1059,7 +1059,9 @@ describe('macOS artifact transfer', () => {
     const describe = vi
       .spyOn(executor, 'runFileAsync')
       .mockImplementation((file, args, options) =>
-        file === 'swift' ? Promise.reject(new Error('requires Swift 6.5')) : original(file, args, options),
+        file === 'swift'
+          ? Promise.reject(new Error('error: requires Swift 6.5\nerror: fatalError'))
+          : original(file, args, options),
       );
     onTestFinished(() => describe.mockRestore());
     const { machine, build, notes } = await swiftpmTransfer();

@@ -145,8 +145,8 @@ outputs names generated repository-relative directories already ignored by Git.
 localFiles names exact additional private files, relative to the package or
 absolute; environment names additional build-time variables. Their values and
 contents are hashed locally. Declaring them does not send them to a worker.
-Stim hashes symbolic links inside local binary targets by their link text.
-Other source links make the app ineligible. Without a valid declaration Stim
+Stim hashes symbolic links that stay inside a local binary target by their link
+text. Other source links make the app ineligible. Without a valid declaration Stim
 compiles normally and keeps SwiftPM incremental reuse.
 
 A hit comes from the shared build cache (optimizations.buildCache, or a

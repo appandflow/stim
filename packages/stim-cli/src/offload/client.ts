@@ -1163,7 +1163,8 @@ async function buildTransfer(
       return { request, native: files };
     } catch (error) {
       if (!(error instanceof SwiftpmDescriptionError)) throw error;
-      const reason = error.message.trim().split('\n').at(-1);
+      const lines = error.message.trim().split('\n');
+      const reason = lines.find((line) => /error: (?!fatalError$|.*Invalid manifest)/.test(line)) ?? lines.at(-1);
       note(
         `SwiftPM ignored inputs were not sent because swift package describe failed here (${reason}). Sending only Git-visible files.`,
       );

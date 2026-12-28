@@ -147,9 +147,9 @@ binary targets. A target can cover the repository root, so the target path
 alone never selects a whole source tree. Ignored `.build`, `DerivedData`,
 `node_modules`, `.env` and `.env.*` entries stay out of the transfer.
 
-The client and worker use the same inventory for completed apps. Links inside
-a local binary target contribute their link text so a versioned framework can
-be cached. Other source links still prevent reuse. When the client cannot
+The client and worker use the same inventory for completed apps. Links that
+stay inside a local binary target and lead to its inputs contribute their link
+text so a versioned framework can be cached. Other source links still prevent reuse. When the client cannot
 describe the package, it reports why, sends only Git-visible files and skips
 completed-app caching. The worker may have a newer Swift toolchain that can
 build those files. Cancellation still ends the operation.
