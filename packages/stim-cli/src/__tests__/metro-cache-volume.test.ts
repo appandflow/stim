@@ -4,16 +4,20 @@ import { join, sep } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildCacheRoot, metroCacheRoot } from '@stim-cli/core';
 import * as daemonMeasure from '../daemon/measure.ts';
-import { runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
+import * as ladder from '../daemon/ladder.ts';
+import { runLadderToFree } from '../daemon/passes.ts';
+import { measureLevel, runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
 
 const volume = vi.hoisted(() => ({
-  metro: '',
+  shortRoot: '',
   dev: -1,
   holds(path: unknown, separator: string): boolean {
     return (
-      this.metro !== '' && typeof path === 'string' && (path === this.metro || path.startsWith(this.metro + separator))
+      this.shortRoot !== '' &&
+      typeof path === 'string' &&
+      (path === this.shortRoot || path.startsWith(this.shortRoot + separator))
     );
   },
 }));
@@ -72,10 +76,33 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  volume.metro = '';
+  volume.shortRoot = '';
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(base, { recursive: true, force: true });
+});
+
+test('a short checkout volume counts only for a build requesting headroom there', async () => {
+  const project = join(base, 'project');
+  mkdirSync(project);
+  saveConfig({ version: 2, projects: { [project]: {} }, repos: {} });
+  volume.shortRoot = project;
+  volume.dev = statSync(base).dev + 1;
+  const run = vi.spyOn(ladder, 'runLadder').mockImplementation(async (_input, pressure) => ({ actions: [], pressure }));
+
+  expect((await measureLevel()).level).toBe('normal');
+  await runLadderToFree({
+    operation: testContext(),
+    signal: new AbortController().signal,
+    device: volume.dev,
+    freeMb: 20 * 1024,
+    protectedRoot: project,
+  });
+  expect(run).toHaveBeenCalledWith(
+    expect.objectContaining({ volume: volume.dev }),
+    expect.objectContaining({ disk: 'high' }),
+  );
+  expect((await measureLevel()).level).toBe('normal');
 });
 
 test('a Metro cache on a short volume of its own is reclaimed while the build cache on the healthy volume stays', async () => {
@@ -87,7 +114,7 @@ test('a Metro cache on a short volume of its own is reclaimed while the build ca
     writeFileSync(join(entry, 'file'), 'x');
     utimesSync(entry, hourAgo, hourAgo);
   }
-  volume.metro = metroCacheRoot();
+  volume.shortRoot = metroCacheRoot();
   volume.dev = statSync(base).dev + 1;
 
   const run = await runMaintenanceAtLevel({

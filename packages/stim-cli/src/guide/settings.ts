@@ -8,9 +8,11 @@ In ~/.stim/config.json, or the environment, which overrides the file:
   disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 3% of volume (15-30 GB)
   disk.hardFloorGb        STIM_DISK_HARD_FLOOR_GB        default 5
 
-Under disk.minFreeGb on a volume Stim writes to the pressure level is high,
-under disk.criticalFreeGb critical, and under disk.hardFloorGb start, ios and
-android refuse with STIM_LOW_DISK after the pressure ladder ran. When unset,
+Disk pressure measures the volumes holding the Stim home, storage directory,
+build worker root or Metro cache. It is high below disk.minFreeGb and critical
+below disk.criticalFreeGb. If the workspace or Stim home volume stays below
+disk.hardFloorGb on recheck, start, ios and android refuse with STIM_LOW_DISK.
+When unset,
 minFreeGb and criticalFreeGb scale per volume (256 GB: 40/15 GB, 512 GB:
 51/15 GB, 926 GB: 93/28 GB, 1 TB+: 100/30 GB). 0 turns a threshold off.
 Disk pressure still becomes critical below the hard floor, even with

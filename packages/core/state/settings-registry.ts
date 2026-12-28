@@ -1008,7 +1008,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     env: 'STIM_DISK_MIN_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is high and the stim-daemon reclaims; unset scales to 10% of each volume, clamped to 40 to 100 GB; 0 turns the high disk level off',
+      'Free disk, in GB, on a volume holding the Stim home, storage directory, build worker root or Metro cache below which the pressure level is high and the stim-daemon reclaims; unset scales to 10% of each volume, clamped to 40 to 100 GB; 0 turns the high disk level off',
   },
   {
     key: 'disk.hardFloorGb',
@@ -1017,7 +1017,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 5,
     env: 'STIM_DISK_HARD_FLOOR_GB',
     description:
-      "Free disk, in GB, below which start, ios and android refuse with STIM_LOW_DISK after the stim-daemon's pressure ladder ran; 0 never refuses",
+      'Free disk, in GB, on the workspace or Stim home volume below which start, ios and android refuse with STIM_LOW_DISK on recheck; 0 never refuses',
   },
   {
     key: 'disk.criticalFreeGb',
@@ -1025,7 +1025,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical; unset scales to 3% of each volume, clamped to 15 to 30 GB; the hard floor still applies at 0',
+      'Free disk, in GB, on a volume holding the Stim home, storage directory, build worker root or Metro cache below which the pressure level is critical; unset scales to 3% of each volume, clamped to 15 to 30 GB; the hard floor still applies at 0',
   },
   {
     key: 'disk.criticalDependencyMinGb',

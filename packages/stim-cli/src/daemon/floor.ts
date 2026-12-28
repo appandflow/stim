@@ -115,7 +115,7 @@ export async function diskFloorGate({
     chalk.yellow(
       phaseLine(
         'disk',
-        `only ${tight()} free, under the ${formatSpace(thresholds.hardFloorMb)} hard floor; running the pressure ladder`,
+        `only ${tight()} free, under the ${formatSpace(thresholds.hardFloorMb)} hard floor; requesting a daemon tick before rechecking free space`,
       ),
     ),
   );
@@ -140,7 +140,7 @@ export async function diskFloorGate({
     refusal: {
       code: LOW_DISK_CODE,
       message:
-        `Only ${tight()} is free, below the ${formatSpace(thresholds.hardFloorMb)} hard floor (disk.hardFloorGb) after the stim-daemon's pressure ladder reclaimed what it safely could, so this run could fill the disk.` +
+        `Only ${tight()} is free, below the ${formatSpace(thresholds.hardFloorMb)} hard floor (disk.hardFloorGb) on recheck, so this run could fill the disk.` +
         (users.length ? ` Largest uses: ${users.join('; ')}.` : ''),
       remedy: LOW_DISK_REMEDY,
     },

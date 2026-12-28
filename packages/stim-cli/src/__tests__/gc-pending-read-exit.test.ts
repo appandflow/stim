@@ -113,22 +113,13 @@ test('a cleanup refusal from the scan still fails the gc', async () => {
   await expect(runGc({ dryRun: true })).rejects.toBe(state.scan);
 });
 
-test('diskPressurePaths measures Stim roots before registered projects, maps macOS TCC home projects to homedir, and readVolumeSpaceAsync bounds a hung stat', async () => {
+test('diskPressurePaths excludes registered projects and their home directory', () => {
+  const projects = { [join(home, 'project')]: {}, [join(homedir(), 'Documents', 'app')]: {} };
+  expect(diskPressurePaths({ version: 2, projects, repos: {} })).toEqual(diskPressurePaths(null));
+});
+
+test('readVolumeSpaceAsync bounds a hung stat', async () => {
   const hungProject = join(home, 'hung-project');
-  const paths = diskPressurePaths({ version: 2, projects: { [hungProject]: {} }, repos: {} });
-  expect(paths.at(-1)).toBe(hungProject);
-
-  const originalPlatform = process.platform;
-  Object.defineProperty(process, 'platform', { value: 'darwin' });
-  try {
-    const docsProject = join(homedir(), 'Documents', 'app');
-    const darwinPaths = diskPressurePaths({ version: 2, projects: { [docsProject]: {} }, repos: {} });
-    expect(darwinPaths).not.toContain(docsProject);
-    expect(darwinPaths).toContain(homedir());
-  } finally {
-    Object.defineProperty(process, 'platform', { value: originalPlatform });
-  }
-
   state.hangPaths.add(hungProject);
   const reached = new Promise<void>((resolve) => {
     state.onHang = (path) => {
