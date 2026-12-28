@@ -47,7 +47,7 @@ function globRegExp(glob) {
     .split(/(\*\*\/|\*\*|\*)/)
     .map((part) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' })[part] ?? part.replace(/[.^$|()\\]/g, '\\$&'))
     .join('');
-  return new RegExp(`^${source}$`);
+  return new RegExp(`^${source}$`, 's');
 }
 
 function triggers(paths, files) {

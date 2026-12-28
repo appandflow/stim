@@ -8,6 +8,7 @@ const FILES = {
   desktopNotes: ['apps/desktop/RELEASING.md'],
   frames: ['apps/desktop/Sources/SimulatorFrames/Frames.swift'],
   mobile: ['apps/mobile/app/index.tsx'],
+  lineBreak: ['apps/desktop/Sources/StimKit/New\nFile.swift'],
   vectors: ['apps/desktop/Tests/StimKitTests/Fixtures/log-entries-vectors.json'],
   website: ['website/docs/intro.md'],
 };
@@ -55,6 +56,7 @@ test.each([
   ['its Desktop run is queued', { files: 'desktop', desktop: 'queued' }],
   ['its Desktop run was cancelled', { files: 'desktop', desktop: 'cancelled' }],
   ['its Desktop run failed', { files: 'desktop', desktop: 'failure' }],
+  ['its Desktop run failed on a file name with a line break', { files: 'lineBreak', desktop: 'failure' }],
   ['CI covers it and has not started', { files: 'cli' }],
   ['CI covers a re-included Desktop path and has not started', { files: 'frames', desktop: 'success' }],
   ['a CI run on it has not finished', { files: 'desktop', desktop: 'success', ci: 'queued' }],
