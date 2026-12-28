@@ -53,7 +53,7 @@ const HOME_PRIVACY_FOLDERS = [
 const normalizePosix = (path: string): string => posix.normalize(path.replaceAll('\\', '/')).toLowerCase();
 
 /** macOS home folders guarded by TCC privacy prompts, all living on the home volume. */
-export function inMacosHomePrivacyFolder(path: string, home: string): boolean {
+function inMacosHomePrivacyFolder(path: string, home: string): boolean {
   const target = normalizePosix(path);
   const homePosix = home.replaceAll('\\', '/');
   return HOME_PRIVACY_FOLDERS.some((dir) => {
