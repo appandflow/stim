@@ -87,13 +87,14 @@ composite action `.github/actions/desktop-build`.
 
 - **Trigger.** A push to `main` that changes `apps/desktop/**`, the composite action or the workflow. An
   hourly schedule is the safety net, and Actions -> Desktop next -> Run workflow with `publish` set on
-  `main` builds the head without waiting for the throttle. Every run first checks that Desktop changed
+  `main` publishes without waiting for the throttle. Every run first checks that Desktop changed
   since the newest published build, the newest stable tag or the newest next item in the appcast, whichever
-  is later, so a run with no Desktop change builds nothing. It builds the head of `main` at the time it runs,
-  once that head passed the merge queue's `merge gate`, or the CI release-gate jobs for a push that
-  bypassed the queue, and skips a head that is already in the appcast.
+  is later, so a run with no Desktop change builds nothing, and skips a commit that is already in the appcast.
+- **Which commit.** `scripts/app-next-commit.mjs` walks first parents back from the head of `main` and
+  builds the newest [checked commit](#checked-commits). It never goes past the commit of the newest next
+  item in the appcast, and looks at 50 commits at most.
 - **Throttle.** A cheap Linux job waits until 30 minutes (`DESKTOP_NEXT_THROTTLE_MINUTES`) after the newest
-  next prerelease was published, then the macOS job builds whatever is the head of `main` then. GitHub keeps
+  next prerelease was published, then picks a commit from the head of `main` at that moment. GitHub keeps
   one run active and one pending under the workflow's own concurrency group, so a burst of merges queues at
   most one build, and a pending stable release is never replaced because the stable workflow has another
   group. Next builds never hold a stable release. The notarization of a build takes minutes of a macOS runner, which is the cost of each build.
@@ -121,14 +122,29 @@ composite action `.github/actions/desktop-build`.
   installed prerelease until a newer stable release. A prerelease is a candidate only for a build with a
   lower commit count, so a stable release tagged at a commit older than the newest next build is not offered
   to builds on the channel until a newer item appears.
-- **Engine version.** A next build embeds `stim@next` as `StimEngineVersion` and is built only once that
-  version names the Desktop commit or a later one. While `next` carries a release candidate, whose version
-  names no commit, the workflow skips with a notice.
+- **Engine version.** A next build embeds `stim@next` as `StimEngineVersion`. It is built only once that
+  version contains the newest commit up to the built one that `ci.yml` runs on, so a Desktop-only commit
+  does not wait for an npm publish of its own, and only while that version has the same `DESKTOP_API` as
+  the built commit. While `next` carries a release candidate, whose version names no commit, the workflow
+  skips with a notice.
 - **Pause.** `gh variable set DESKTOP_NEXT_PAUSED --body true` skips the workflow until
   `gh variable delete DESKTOP_NEXT_PAUSED`.
 - **Dry run.** Dispatching the workflow on `main` with `publish` off builds the head with the `release`
   environment's secrets and publishes nothing. The environment only runs `main` and the release tags, so
   another branch cannot start it.
+
+### Checked commits
+
+`Desktop next` and [`Mobile next`](../mobile/README.md#stim-next) publish a commit when the merge queue's
+`merge gate` passed on it, or when both of these hold:
+
+- **CI.** The jobs `test (node 22)`, `test (node 24)` and `published runtime (node 22.12.0)` passed on it,
+  or the `push` paths of `ci.yml` skip every file it changes and its first parent passes this rule.
+- **App.** The app workflow (`desktop.yml` or `mobile.yml`) passed on it, or that workflow's `push` paths
+  skip every file it changes and its first parent passes this rule.
+
+A check that is red, cancelled, running or has not started holds its commit. A newer commit with its own
+passing app run supersedes an older red or cancelled one.
 
 ## Appcast publish
 

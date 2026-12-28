@@ -26,7 +26,41 @@ const output = (line) => process.env.GITHUB_OUTPUT && appendFileSync(process.env
 
 const commitStamp = (date) => new Date(date).toISOString().replace(/\D/g, '').slice(0, 14);
 
-async function selectNextCommit({ commits, checkRunsAt, nextVersion, log = () => {} }) {
+function githubApi(repo) {
+  return async (path) => {
+    const res = await fetch(`${process.env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${repo}/${path}`, {
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${process.env.GH_TOKEN}` },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+}
+
+function checkRunsReader(api) {
+  return async (sha) => {
+    const runs = [];
+    for (let page = 1; ; page += 1) {
+      const { check_runs } = await api(`commits/${sha}/check-runs?per_page=100&page=${page}`);
+      runs.push(...check_runs);
+      if (check_runs.length < 100) return runs;
+    }
+  };
+}
+
+function skip(reason) {
+  console.log(`::notice::${reason}; not publishing`);
+  output('skip=true');
+}
+
+function ownGate(checkRunsAt) {
+  return async (commit) => {
+    const checkRuns = await checkRunsAt(commit.sha);
+    return gatePassed(checkRuns) ? null : `${commit.sha} has not passed its gate (${gateState(checkRuns)})`;
+  };
+}
+
+async function selectNextCommit({ commits, checkRunsAt, heldBy = ownGate(checkRunsAt), nextVersion, log = () => {} }) {
   const next = nextVersion?.match(/-next\.(\d{14})\.g([0-9a-f]{7})$/);
   const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
   const chain = [];
@@ -35,8 +69,8 @@ async function selectNextCommit({ commits, checkRunsAt, nextVersion, log = () =>
   }
   const nextIndex = next ? chain.findIndex((commit) => commit.sha.startsWith(next[2])) : -1;
   for (const [index, commit] of chain.entries()) {
-    const checkRuns = await checkRunsAt(commit.sha);
-    if (gatePassed(checkRuns)) {
+    const held = await heldBy(commit);
+    if (!held) {
       if (next && nextIndex === -1 && commitStamp(commit.date) <= next[1]) {
         return { reason: `${commit.sha} passed its gate but is not newer than next (${nextVersion})` };
       }
@@ -45,7 +79,7 @@ async function selectNextCommit({ commits, checkRunsAt, nextVersion, log = () =>
     if (index === nextIndex) {
       return { reason: `next already carries ${commit.sha} and no newer commit on main passed its gate` };
     }
-    log(`${commit.sha} has not passed its gate (${gateState(checkRuns)})`);
+    log(held);
   }
   return { reason: `none of the newest ${chain.length} commits on main passed its gate` };
 }
@@ -65,23 +99,8 @@ function versionFilesProblem(head, selected) {
 }
 
 async function main() {
-  const repo = process.env.GITHUB_REPOSITORY;
-  const api = async (path) => {
-    const res = await fetch(`${process.env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${repo}/${path}`, {
-      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${process.env.GH_TOKEN}` },
-    });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status} ${await res.text()}`);
-    return res.json();
-  };
-  const checkRunsAt = async (sha) => {
-    const runs = [];
-    for (let page = 1; ; page += 1) {
-      const { check_runs } = await api(`commits/${sha}/check-runs?per_page=100&page=${page}`);
-      runs.push(...check_runs);
-      if (check_runs.length < 100) return runs;
-    }
-  };
+  const api = githubApi(process.env.GITHUB_REPOSITORY);
+  const checkRunsAt = checkRunsReader(api);
   const versionFilesAt = async (sha) => {
     const files = {};
     for (const path of VERSION_FILES) {
@@ -90,11 +109,6 @@ async function main() {
     }
     return files;
   };
-  const skip = (reason) => {
-    console.log(`::notice::${reason}; not publishing`);
-    output('skip=true');
-  };
-
   const head = process.env.HEAD_SHA;
   const page = new Map((await api(`commits?sha=${head}&per_page=${WALK_LIMIT}`)).map((c) => [c.sha, c]));
   const commits = [];
@@ -122,4 +136,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await main();
 }
 
-export { selectNextCommit, versionFilesProblem, WALK_LIMIT };
+export {
+  CI_GATE,
+  checkRunsReader,
+  gatePassed,
+  gateState,
+  githubApi,
+  latestRun,
+  output,
+  selectNextCommit,
+  skip,
+  versionFilesProblem,
+  WALK_LIMIT,
+};
