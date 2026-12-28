@@ -1,4 +1,5 @@
 import { execFileSync, execSync } from 'node:child_process';
+import { windowsShortPath } from './_windows-short-path.ts';
 import {
   chmodSync,
   existsSync,
@@ -420,7 +421,7 @@ test.skipIf(process.platform === 'win32')('failed mark unlink does not undo succ
 test.skipIf(process.platform !== 'win32')(
   'owned removal retires actual short-spelling and native mark keys for the same worktree',
   async (context) => {
-    const alias = realpathSync(worktree);
+    const alias = windowsShortPath(worktree);
     const native = realpathSync.native(worktree);
     if (alias === native) context.skip();
     upsertProject(alias, {});

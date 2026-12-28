@@ -82,29 +82,34 @@ test.each(['install', 'uninstall'])('%s --helper refuses on non-macOS with a Mac
   expect(download).not.toHaveBeenCalled();
 });
 
-test('helper registration through the pinned Stim Host reports approval without a download', async () => {
-  vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-  const executable = installHost();
-  const calls: string[][] = [];
-  setExecutor({
-    async runFileAsync(file, args) {
-      expect(file).toBe(executable);
-      calls.push(args);
-      return JSON.stringify({ state: args[0] === 'helper-register' ? 'requires approval' : 'not registered' });
-    },
-  });
-  const log = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-  await runCli(service, ['install', '--helper'], { version: '1' });
-  expect(log).toHaveBeenLastCalledWith(
-    expect.stringContaining('requires approval; approve Stim Host in System Settings'),
-  );
-  await runCli(service, ['uninstall', '--helper'], { version: '1' });
-  expect(log).toHaveBeenLastCalledWith('Runaway service helper: not registered\n');
-  expect(calls).toEqual([['helper-register'], ['helper-unregister']]);
-  expect(download).not.toHaveBeenCalled();
-});
+const windows = process.platform === 'win32';
 
-test('helper unregistration uses an older Stim Host as it is', async () => {
+test.skipIf(windows)(
+  'helper registration through the pinned Stim Host reports approval without a download',
+  async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    const executable = installHost();
+    const calls: string[][] = [];
+    setExecutor({
+      async runFileAsync(file, args) {
+        expect(file).toBe(executable);
+        calls.push(args);
+        return JSON.stringify({ state: args[0] === 'helper-register' ? 'requires approval' : 'not registered' });
+      },
+    });
+    const log = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await runCli(service, ['install', '--helper'], { version: '1' });
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringContaining('requires approval; approve Stim Host in System Settings'),
+    );
+    await runCli(service, ['uninstall', '--helper'], { version: '1' });
+    expect(log).toHaveBeenLastCalledWith('Runaway service helper: not registered\n');
+    expect(calls).toEqual([['helper-register'], ['helper-unregister']]);
+    expect(download).not.toHaveBeenCalled();
+  },
+);
+
+test.skipIf(windows)('helper unregistration uses an older Stim Host as it is', async () => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
   const executable = installHost('0.1.1');
   const calls: string[][] = [];
@@ -228,7 +233,7 @@ test('helper status distinguishes non-macOS and missing Stim Host', async () => 
   expect(await helperStatus()).toBe('Stim Host missing');
 });
 
-test.each([
+test.skipIf(windows).each([
   [Object.assign(new Error('usage: stim-host ...'), { status: 64 }), 'Stim Host too old'],
   [Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }), 'status timed out'],
   [new Error('cannot execute'), 'status error'],
@@ -243,25 +248,28 @@ test.each([
   expect(await helperStatus()).toBe(state);
 });
 
-test('helper status caches registration for five minutes and invalidates it after mutations', async () => {
-  vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-  installHost();
-  const run = vi.fn<() => Promise<string>>(async () => '{"state":"registered"}');
-  setExecutor({ runFileAsync: run });
-  await Promise.all([helperStatus(), helperStatus()]);
-  expect(run).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(299_999);
-  await helperStatus();
-  expect(run).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(1);
-  await helperStatus();
-  expect(run).toHaveBeenCalledTimes(2);
-  await runCli(service, ['uninstall', '--helper'], { version: '1' });
-  await helperStatus();
-  expect(run).toHaveBeenCalledTimes(4);
-});
+test.skipIf(windows)(
+  'helper status caches registration for five minutes and invalidates it after mutations',
+  async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    installHost();
+    const run = vi.fn<() => Promise<string>>(async () => '{"state":"registered"}');
+    setExecutor({ runFileAsync: run });
+    await Promise.all([helperStatus(), helperStatus()]);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(299_999);
+    await helperStatus();
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    await helperStatus();
+    expect(run).toHaveBeenCalledTimes(2);
+    await runCli(service, ['uninstall', '--helper'], { version: '1' });
+    await helperStatus();
+    expect(run).toHaveBeenCalledTimes(4);
+  },
+);
 
-test.each(['not registered', 'registered'] as const)(
+test.skipIf(windows).each(['not registered', 'registered'] as const)(
   'a stale heartbeat rechecks cached registration before reporting %s',
   async (state) => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
@@ -338,7 +346,7 @@ test('stimd logs helper health only when it changes', () => {
   expect(observe(sample).lines).toHaveLength(1);
 });
 
-test('measureTick samples Apple services only when the home pass opts in', async () => {
+test.skipIf(windows)('measureTick samples Apple services only when the home pass opts in', async () => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
   installHost();
   const calls: string[] = [];

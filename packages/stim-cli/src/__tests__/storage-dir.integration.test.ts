@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  killStimdUnder(scratch);
+  if (process.platform !== 'win32') killStimdUnder(scratch);
   rmSync(scratch, { recursive: true, force: true });
 });
 

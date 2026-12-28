@@ -22,6 +22,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { execFileSync, execSync } from 'node:child_process';
+import { windowsShortPath } from './_windows-short-path.ts';
 import { realpath as nativeRealpath } from 'node:fs/promises';
 import * as protectedLocations from '../workspace/protected-locations.ts';
 import type { MockInstance } from 'vitest';
@@ -2439,8 +2440,9 @@ describe('the pressure ladder', () => {
     async (context) => {
       vi.stubEnv('STIM_HOME', '');
       vi.spyOn(protectedLocations, 'isProtectedLocation').mockReturnValue(false);
-      const known = join(projects, 'known-long-name');
-      const saved = join(projects, 'saved-long-name');
+      const short = windowsShortPath(projects);
+      const known = join(short, 'known-long-name');
+      const saved = join(short, 'saved-long-name');
       for (const root of [known, saved]) {
         mkdirSync(root, { recursive: true });
         writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
