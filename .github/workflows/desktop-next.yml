@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the newest checked commit of main without waiting for the throttle. Off, or on any other ref, builds the checked-out commit as a dry run that publishes nothing.
+        description: Publish the head of main without waiting for the throttle. Off, or on any other ref, builds the checked-out commit as a dry run that publishes nothing.
         type: boolean
         default: false
 
@@ -96,36 +96,39 @@ jobs:
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ steps.head.outputs.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       # The main ruleset requires the merge queue's `merge gate` check, but repository admins can
-      # bypass it, and CI skips a commit that only its app workflow covers. scripts/app-next-commit.mjs
-      # walks back from the head to the newest commit whose checks passed.
-      - name: Select the newest commit on main that passed its checks
+      # bypass it, and CI skips a commit that only its app workflow covers. The script comes from the
+      # commit of this workflow and reads the head as data.
+      - name: The head passed its required checks
         id: gate
-        if: steps.mode.outputs.publish == 'true'
         env:
           HEAD_SHA: ${{ steps.head.outputs.sha }}
+          PUBLISH: ${{ steps.mode.outputs.publish }}
         run: |
-          appcast="$RUNNER_TEMP/appcast.xml"
-          : > "$appcast"
-          assets=$(gh release view desktop-latest --json assets --jq '.assets[].name')
-          if grep -qx appcast.xml <<<"$assets"; then
-            gh release download desktop-latest --pattern appcast.xml --dir "$RUNNER_TEMP/appcast-download" --clobber
-            mv "$RUNNER_TEMP/appcast-download/appcast.xml" "$appcast"
+          if [ "$PUBLISH" = true ]; then
+            node scripts/app-next-gate.mjs desktop
+          else
+            echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
           fi
-          served=$(node scripts/desktop-appcast.mjs list --current "$appcast")
-          newest=$(printf '%s\n' "$served" | awk -F'\t' '$1 == "next" { print $2 "\t" $3 }' | sort -n | tail -1 | cut -f2)
-          NEXT_VERSION="$newest" node scripts/app-next-commit.mjs desktop
+          grep -qE '^(skip=true|sha=[0-9a-f]{40})$' "$GITHUB_OUTPUT" || { echo "::error::the gate chose no commit"; exit 1; }
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          ref: ${{ steps.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Decide whether Desktop changed and compute the version
         id: plan
         if: steps.gate.outputs.skip != 'true'
         env:
-          SHA: ${{ steps.gate.outputs.sha || steps.head.outputs.sha }}
-          CI_SHA: ${{ steps.gate.outputs.ci_sha }}
+          SHA: ${{ steps.gate.outputs.sha }}
+          GATED_SHA: ${{ steps.gate.outputs.gated }}
           PUBLISH: ${{ steps.mode.outputs.publish }}
         run: |
           paths=(apps/desktop .github/actions/desktop-build .github/workflows/desktop-next.yml)
@@ -142,7 +145,13 @@ jobs:
           echo "latest stable: ${stable:-none}; next version: $version"
 
           if [ "$PUBLISH" = true ]; then
-            served=$(node scripts/desktop-appcast.mjs list --current "$RUNNER_TEMP/appcast.xml")
+            appcast="$RUNNER_TEMP/appcast.xml"
+            : > "$appcast"
+            if gh release view desktop-latest --json assets --jq '.assets[].name' 2>/dev/null | grep -qx appcast.xml; then
+              gh release download desktop-latest --pattern appcast.xml --dir "$RUNNER_TEMP/appcast-download" --clobber
+              mv "$RUNNER_TEMP/appcast-download/appcast.xml" "$appcast"
+            fi
+            served=$(node scripts/desktop-appcast.mjs list --current "$appcast")
             printf '%s\n' "$served"
             if printf '%s\n' "$served" | cut -f3 | grep -q "\.g${SHA:0:7}\$"; then
               echo "::notice::$SHA is already on the next channel; nothing to build"
@@ -175,8 +184,7 @@ jobs:
             fi
           fi
           # The app installs the engine version it embeds, so a publish waits until stim@next is built from
-          # CI_SHA or a later commit; the hourly run builds it once the npm next channel catches up. A later
-          # engine with a newer DESKTOP_API would refuse this build's actions.
+          # GATED_SHA or a later commit; the hourly run builds it once the npm next channel catches up.
           engine=$(npm view stim@next version)
           if [[ ! "$engine" =~ \.g([0-9a-f]{7,})$ ]]; then
             echo "::notice::stim@next is $engine, which names no commit (a release candidate holds next); not building"
@@ -184,13 +192,14 @@ jobs:
           fi
           engine_sha=${BASH_REMATCH[1]}
           if [ "$PUBLISH" = true ]; then
-            if ! git merge-base --is-ancestor "$CI_SHA" "$engine_sha" 2>/dev/null; then
-              echo "::notice::stim@next $engine is not built from $CI_SHA or a later commit yet; not building"
+            if ! git merge-base --is-ancestor "$GATED_SHA" "$engine_sha" 2>/dev/null; then
+              echo "::notice::stim@next $engine is not built from $GATED_SHA or a later commit yet; not building"
               exit 0
             fi
-            desktop_api() { git show "$1:packages/core/protocol.ts" | sed -nE 's/^export const DESKTOP_API = ([0-9]+).*/\1/p'; }
-            if [ "$(desktop_api "$engine_sha")" != "$(desktop_api "$SHA")" ]; then
-              echo "::notice::stim@next $engine has another DESKTOP_API than $SHA; not building"
+            app_api=$(git show "$SHA:apps/desktop/Sources/StimKit/ServerProtocol.swift" | sed -nE 's/.* static let desktopApi = ([0-9]+)$/\1/p')
+            engine_api=$(git show "$engine_sha:packages/core/protocol.ts" | sed -nE 's/^export const DESKTOP_API = ([0-9]+).*/\1/p')
+            if [ -z "$app_api" ] || [ "$app_api" != "$engine_api" ]; then
+              echo "::notice::$SHA has desktopApi ${app_api:-unreadable} and stim@next $engine has DESKTOP_API ${engine_api:-unreadable}; not building"
               exit 0
             fi
           fi

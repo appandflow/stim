@@ -8,7 +8,7 @@ on:
       - 'packages/core/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/mobile-next.yml'
-  # Picks up a commit whose checks finished after its push run; it only warns about a build missing from TestFlight.
+  # Picks up a head whose push run skipped the gate; it only warns about a build missing from TestFlight.
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
@@ -49,20 +49,22 @@ jobs:
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ steps.head.outputs.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       # The main ruleset requires the merge queue's `merge gate` check, but repository admins can
-      # bypass it, and CI skips a commit that only its app workflow covers. scripts/app-next-commit.mjs
-      # walks back from the head to the newest commit whose checks passed.
-      - name: Select the newest commit on main that passed its checks
+      # bypass it, and CI skips a commit that only its app workflow covers. The script comes from the
+      # commit of this workflow and reads the head as data.
+      - name: The head passed its required checks
         id: gate
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.head.outputs.sha }}
-        run: node scripts/app-next-commit.mjs mobile
+        run: |
+          node scripts/app-next-gate.mjs mobile
+          grep -qE '^(skip=true|sha=[0-9a-f]{40})$' "$GITHUB_OUTPUT" || { echo "::error::the gate chose no commit"; exit 1; }
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: steps.gate.outputs.skip != 'true'
@@ -104,7 +106,6 @@ jobs:
         if: steps.gate.outputs.skip != 'true'
         env:
           SHA: ${{ steps.gate.outputs.sha }}
-          HEAD_SHA: ${{ steps.head.outputs.sha }}
         run: |
           runtime="$(npx expo-updates fingerprint:generate --platform ios | jq -r .hash)"
           echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
@@ -117,22 +118,6 @@ jobs:
               ;;
           esac
           latest="$(eas build:list --platform ios --build-profile next --status finished --limit 1 --json --non-interactive | jq -c '.[0] // empty')"
-          if ! updates="$(eas update:list --branch next --platform ios --limit 50 --json --non-interactive 2>"$RUNNER_TEMP/update-list.err")"; then
-            if ! grep -q 'Could not find branch' "$RUNNER_TEMP/update-list.err"; then
-              cat "$RUNNER_TEMP/update-list.err" >&2
-              exit 1
-            fi
-            updates='{}'
-          fi
-          newest_update="$(jq -r '[(.currentPage // [])[].message][0] // empty' <<<"$updates" | sed -nE 's/^"?next ([0-9a-f]{40}) bundle:.*/\1/p')"
-          for published in "$(jq -r '.gitCommitHash // empty' <<<"$latest")" "$newest_update"; do
-            if [ -n "$published" ] && [ "$published" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$published" 2>/dev/null &&
-              git merge-base --is-ancestor "$published" "$HEAD_SHA"; then
-              echo "::notice::Stim Next already has $published, which is newer than $SHA; publishing nothing."
-              echo "mode=none" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
           if [ -z "$latest" ] || [ "$(jq -r '.runtime.version // empty' <<<"$latest")" != "$runtime" ]; then
             if [ "$(jq -r '.gitCommitHash // empty' <<<"$newest")" = "$SHA" ]; then
               echo "::warning::Next build $(jq -r .id <<<"$newest") of $SHA ended $(jq -r .status <<<"$newest"); not building the same commit again. The next commit on main, or eas build --profile next by hand, tries again."
@@ -162,6 +147,13 @@ jobs:
             exit 0
           fi
 
+          if ! updates="$(eas update:list --branch next --platform ios --limit 50 --json --non-interactive 2>"$RUNNER_TEMP/update-list.err")"; then
+            if ! grep -q 'Could not find branch' "$RUNNER_TEMP/update-list.err"; then
+              cat "$RUNNER_TEMP/update-list.err" >&2
+              exit 1
+            fi
+            updates='{}'
+          fi
           last="$(jq -r --arg runtime "$runtime" '[(.currentPage // [])[] | select(.runtimeVersion == $runtime) | .message][0] // empty' <<<"$updates")"
           update_sha="$(sed -nE 's/^"?next ([0-9a-f]{40}) bundle:([0-9a-f]+).*/\1/p' <<<"$last")"
           update_hash="$(sed -nE 's/^"?next ([0-9a-f]{40}) bundle:([0-9a-f]+).*/\2/p' <<<"$last")"

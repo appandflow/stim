@@ -48,19 +48,7 @@ function checkRunsReader(api) {
   };
 }
 
-function skip(reason) {
-  console.log(`::notice::${reason}; not publishing`);
-  output('skip=true');
-}
-
-function ownGate(checkRunsAt) {
-  return async (commit) => {
-    const checkRuns = await checkRunsAt(commit.sha);
-    return gatePassed(checkRuns) ? null : `${commit.sha} has not passed its gate (${gateState(checkRuns)})`;
-  };
-}
-
-async function selectNextCommit({ commits, checkRunsAt, heldBy = ownGate(checkRunsAt), nextVersion, log = () => {} }) {
+async function selectNextCommit({ commits, checkRunsAt, nextVersion, log = () => {} }) {
   const next = nextVersion?.match(/-next\.(\d{14})\.g([0-9a-f]{7})$/);
   const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
   const chain = [];
@@ -69,8 +57,8 @@ async function selectNextCommit({ commits, checkRunsAt, heldBy = ownGate(checkRu
   }
   const nextIndex = next ? chain.findIndex((commit) => commit.sha.startsWith(next[2])) : -1;
   for (const [index, commit] of chain.entries()) {
-    const held = await heldBy(commit);
-    if (!held) {
+    const checkRuns = await checkRunsAt(commit.sha);
+    if (gatePassed(checkRuns)) {
       if (next && nextIndex === -1 && commitStamp(commit.date) <= next[1]) {
         return { reason: `${commit.sha} passed its gate but is not newer than next (${nextVersion})` };
       }
@@ -79,7 +67,7 @@ async function selectNextCommit({ commits, checkRunsAt, heldBy = ownGate(checkRu
     if (index === nextIndex) {
       return { reason: `next already carries ${commit.sha} and no newer commit on main passed its gate` };
     }
-    log(held);
+    log(`${commit.sha} has not passed its gate (${gateState(checkRuns)})`);
   }
   return { reason: `none of the newest ${chain.length} commits on main passed its gate` };
 }
@@ -109,6 +97,11 @@ async function main() {
     }
     return files;
   };
+  const skip = (reason) => {
+    console.log(`::notice::${reason}; not publishing`);
+    output('skip=true');
+  };
+
   const head = process.env.HEAD_SHA;
   const page = new Map((await api(`commits?sha=${head}&per_page=${WALK_LIMIT}`)).map((c) => [c.sha, c]));
   const commits = [];
@@ -145,7 +138,6 @@ export {
   latestRun,
   output,
   selectNextCommit,
-  skip,
   versionFilesProblem,
   WALK_LIMIT,
 };
