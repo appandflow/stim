@@ -370,6 +370,15 @@
 [*] interface DeviceActivity { @@1 recent?: Partial<Record<ActivityRecencyBasis, string>>;
 [*] interface DeviceActivity { @@1 state: ActivityState;
 [*] interface DeviceActivity { @@1 unknown?: string[];
+[*] interface DeviceHostReadiness {
+[*] interface DeviceHostReadiness { @@1 agentDevice?: {
+[*] interface DeviceHostReadiness { @@1 screenLock?: ScreenLockSettings;
+[*] interface DeviceHostReadiness { @@1 staleService?: {
+[*] interface DeviceHostReadiness { @@2 label: string;
+[*] interface DeviceHostReadiness { @@2 problem: "missing" | "no-node" | "outdated";
+[*] interface DeviceHostReadiness { @@2 reason: string;
+[*] interface DeviceHostReadiness { @@2 required: string;
+[*] interface DeviceHostReadiness { @@2 version: string | null;
 [*] interface DeviceOutcome {
 [*] interface DeviceOutcome { @@1 [key: string]: DeviceOutcomeEntry | null | undefined;
 [*] interface DeviceOutcome { @@1 android: DeviceOutcomeEntry | null;
@@ -663,7 +672,10 @@
 [*] interface HelloHost {
 [*] interface HelloHost { @@1 app: {
 [*] interface HelloHost { @@1 capabilities: HostCapability[];
+[*] interface HelloHost { @@1 deviceHost?: DeviceHostReadiness;
+[*] interface HelloHost { @@1 hasDisplay?: boolean | null;
 [*] interface HelloHost { @@1 owner: "desktop" | "service" | "cli";
+[*] interface HelloHost { @@1 screenLocked?: boolean | null;
 [*] interface HelloHost { @@1 } | null;
 [*] interface HelloHost { @@2 accessibility: boolean;
 [*] interface HelloHost { @@2 name: string;
@@ -1256,6 +1268,11 @@
 [*] interface RunLeaseFacts {
 [*] interface RunLeaseFacts { @@1 expiresAt: string;
 [*] interface RunLeaseFacts { @@1 kind: string;
+[*] interface ScreenLockSettings {
+[*] interface ScreenLockSettings { @@1 askForPassword: boolean | null;
+[*] interface ScreenLockSettings { @@1 disableScreenLock: boolean | null;
+[*] interface ScreenLockSettings { @@1 displaySleepMinutes: Integer | null;
+[*] interface ScreenLockSettings { @@1 idleTimeSeconds: Integer | null;
 [*] interface SettingEntry {
 [*] interface SettingEntry { @@1 defaultReason?: string;
 [*] interface SettingEntry { @@1 env?: {
@@ -1839,6 +1856,7 @@
 [*] type HostedIosStatus = { @@1 } | null;
 [*] type HostedIosStatus = { @@2 name: string;
 [*] type HostedIosStatus = { @@2 runtime: string;
+[*] type Integer = number;
 [*] type InventoryOwner = "workspace" | "parked" | "orphaned" | "otherStimHome" | "user";
 [*] type IosBuildOptions = Omit<Extract<PlatformBuildOptions, {
 [*] type IosBuildOptions = Omit<Extract<PlatformBuildOptions, { @@1 platform: "ios";
