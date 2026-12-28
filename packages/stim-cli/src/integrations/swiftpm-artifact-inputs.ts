@@ -3,7 +3,8 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { buildCacheKey } from '../cache/build-cache.ts';
 import { manifestDigest } from '../offload/manifest.ts';
-import { nativeFileDigest, sourceManifest } from '../offload/native-source.ts';
+import { swiftpmSourceManifest, type SwiftpmSourceManifest } from './swiftpm-source.ts';
+import { nativeFileDigest } from '../offload/native-source.ts';
 import { gitAsync } from '../workspace/git.ts';
 import { fingerprintNativeInputs } from './native-inputs.ts';
 import { getExecutor } from '../exec.ts';
@@ -90,11 +91,12 @@ export function swiftpmArtifactInputs(value: unknown): SwiftpmArtifactInputs {
   };
 }
 
-async function regularInput(repository: string, path: string, signal?: AbortSignal): Promise<void> {
+async function regularInput(repository: string, path: string, signal?: AbortSignal, binaryLink = false): Promise<void> {
   const parts = path.split('/');
   for (let index = 1; index <= parts.length; index++) {
     signal?.throwIfAborted();
     const entry = await lstat(join(repository, ...parts.slice(0, index)));
+    if (binaryLink && index === parts.length && entry.isSymbolicLink()) return;
     if (entry.isSymbolicLink()) throw new Error(`SwiftPM cache input ${path} contains a symbolic link.`);
     if (index === parts.length ? !entry.isFile() : !entry.isDirectory())
       throw new Error(`SwiftPM cache input ${path} must be an exact regular file with real directory parents.`);
@@ -110,7 +112,12 @@ export async function swiftpmArtifactSnapshot(
   toolchain: SwiftpmArtifactToolchain,
   env: NodeJS.ProcessEnv,
   signal?: AbortSignal,
-  compilationCachePrefixMapping = false,
+  options: {
+    compilationCachePrefixMapping?: boolean;
+    sources?: SwiftpmSourceManifest;
+    context?: StimContext;
+    mode?: 'plan';
+  } = {},
 ): Promise<{ hash: string; key: string }> {
   signal?.throwIfAborted();
   const declaration = swiftpmArtifactInputs(value);
@@ -121,8 +128,12 @@ export async function swiftpmArtifactSnapshot(
   if (project && !repositoryPath(project)) throw new Error('The SwiftPM project leaves its repository.');
   if (Object.values(toolchain).some((version) => !version.trim()))
     throw new Error('The SwiftPM toolchain identity is unavailable.');
-  const files = new Map((await sourceManifest(repository, true, signal)).map((file) => [file.path, file]));
+  const sources =
+    options.sources ??
+    (await swiftpmSourceManifest(repository, project, { signal, context: options.context, mode: options.mode }));
+  const files = new Map(sources.files.map((file) => [file.path, file]));
   for (const path of declaration.ignored) {
+    if (files.has(path)) continue;
     await regularInput(repository, path, signal);
     const info = await lstat(join(repository, path));
     files.set(path, {
@@ -133,7 +144,16 @@ export async function swiftpmArtifactSnapshot(
   }
   for (const file of files.values()) {
     if (!repositoryPath(file.path)) throw new Error('SwiftPM cache inputs must be repository-relative.');
-    await regularInput(repository, file.path, signal);
+    const link = join(repository, file.path);
+    const binary =
+      file.kind === 'link' ? [...sources.binaries].find((directory) => link.startsWith(directory + sep)) : undefined;
+    await regularInput(repository, file.path, signal, binary !== undefined);
+    if (binary !== undefined) {
+      const destination = await realpath(link);
+      const input = relative(repository, destination).split(sep).join('/');
+      if (!destination.startsWith(binary + sep) || ![...files.keys()].some((path) => below(path, input)))
+        throw new Error(`SwiftPM cache input ${file.path} links outside its local binary target.`);
+    }
     if (declaration.outputs.some((output) => below(file.path, output) || below(output, file.path)))
       throw new Error(
         `SwiftPM source ${file.path} overlaps a declared generated output; ignore generated outputs in Git.`,
@@ -205,7 +225,7 @@ export async function swiftpmArtifactSnapshot(
           ...(configuration === 'release' ? { configuration } : {}),
         },
         toolchain,
-        ...(compilationCachePrefixMapping ? { compilationCachePrefixMapping: true } : {}),
+        ...(options.compilationCachePrefixMapping ? { compilationCachePrefixMapping: true } : {}),
       }),
     )
     .digest('hex');

@@ -110,8 +110,9 @@ environments[].builds.macos.
 --plan checks the Swift Package directory, macos settings, plist and resources
 without building, signing, stopping or launching an app, writing workspace
 state or claiming a build slot. It does not execute Package.swift, so it cannot
-check the executable product or package dependencies. It applies --remote-build,
-including named-machine setup refusals, without contacting a worker; --remote
+check the executable product or package dependencies. It skips the cache check
+when identifying ignored inputs would require running SwiftPM. It applies
+--remote-build and named-machine setup checks without contacting a worker. --remote
 refuses with --plan. The JSON plan has platform "macos", product and
 buildMachine; fingerprint and cacheKey for an eligible cache identity; cacheHit
 for a verified local completed artifact; cacheSkipped true when artifact caching
@@ -137,25 +138,26 @@ complete declares pinned, repeatable build inputs and an app that runs after its
 original checkout and scratch directory are gone. Do not enable it for mutable
 dependencies, build-time network data, undeclared environment or local inputs,
 or code that needs its original absolute source paths (including #filePath).
-Stim hashes Git-visible repository source, Package.resolved even when ignored,
-the development plist, declared resources, Swift/Xcode/SDK identity and CPU
-architecture. ignored names exact Git-ignored repository-relative input files;
+Stim hashes the files listed under BUILD OFFLOAD, Package.resolved even when
+ignored, the development plist, declared resources, Swift/Xcode/SDK identity
+and CPU architecture. ignored names exact Git-ignored repository-relative input files;
 outputs names generated repository-relative directories already ignored by Git.
 localFiles names exact additional private files, relative to the package or
 absolute; environment names additional build-time variables. Their values and
-contents are hashed locally and never leave this Mac. Symbolic links in source
-inventories make the app ineligible. Without a valid declaration Stim compiles
-normally and keeps SwiftPM incremental reuse.
+contents are hashed locally. Declaring them does not send them to a worker.
+Stim hashes symbolic links that stay inside a local binary target by their link
+text. Other source links make the app ineligible. Without a valid declaration Stim
+compiles normally and keeps SwiftPM incremental reuse.
 
 A hit comes from the shared build cache (optimizations.buildCache, or a
 cache.provider files capability such as S3), or after those miss from an
 enabled paired worker with swiftpm-peer-cache that verified the archive. It
 skips compilation and placement, then gets this workspace's identifier and name
 on a re-signed copy. Corrupt or incompatible entries fall back to compilation;
-inputs changed during compilation prevent publication. Ignored bundle files must
-be declared in ignored or localFiles for peer reuse. Custom Swift launchers and
-SWIFT_EXEC or SWIFT_EXEC_MANIFEST overrides need the original checkout, or they
-miss. Explicit local placement, disabled pool members and
+inputs changed during compilation prevent publication. Ignored bundle files
+outside the transfer need an ignored or localFiles declaration for peer reuse.
+Custom Swift launchers and SWIFT_EXEC or SWIFT_EXEC_MANIFEST overrides need
+the original checkout, or they miss. Explicit local placement, disabled pool members and
 optimizations.remoteBuildCache false skip the peer lookup.
 
 BUILD OFFLOAD
@@ -181,9 +183,15 @@ Configure remote.machines and approve build access as stim guide settings
 describes. The worker needs matching Stim, CPU architecture, Xcode and macOS SDK,
 plus network access to fetch package dependencies the first time. It keeps
 SwiftPM dependencies in a per-client cache and incremental outputs per
-repository, runs fixed swift build commands without JavaScript installs,
-prebuild or pods, and receives only the files git lists (tracked and untracked,
-not ignored). Resource and catalog sources must be among those files.
+repository. It runs fixed swift build commands without JavaScript installs,
+prebuild or pods. Stim sends Git-visible files and uses swift package describe
+on this Mac to find ignored manifests, sources, headers, module maps, resources
+and local binary targets in the package and its in-repository path dependencies.
+It skips ignored .build, DerivedData, node_modules, .env and .env.* files.
+If this Mac cannot describe the package, Stim explains why, sends only
+Git-visible files and skips completed-app caching. The worker requests only
+missing file contents. Keep extra macos.resources and macos.assetCatalog
+inputs visible to Git.
 
 With --remote <machine> and --remote-build naming the same machine, the app is
 built and run there, so this Mac's Xcode, macOS SDK and CPU architecture do not

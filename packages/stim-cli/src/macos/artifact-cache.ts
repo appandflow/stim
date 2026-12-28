@@ -109,7 +109,7 @@ async function contained(path: string, directory: string): Promise<void> {
 
 export interface MacosArtifactCache {
   peer?(): { inputs: BuildSwiftpmArtifactQuery['inputs']; write: boolean } | null;
-  identity(): Promise<{ hash: string; key: string }>;
+  identity(mode?: 'plan'): Promise<{ hash: string; key: string }>;
   has(key: string): Promise<boolean>;
   restore(key: string, directory: string): Promise<{ bundle: string; tier: 'local' | 'provider' } | null>;
   store(key: string, bundle: string, directory: string, prefixMapped?: boolean): Promise<void>;
@@ -169,7 +169,7 @@ export function swiftpmArtifactCache(
     await validateMacosArtifactPlatform(context, bundle, recipe.product, signal);
     return bundle;
   };
-  const identity = async () => {
+  const identity = async (mode?: 'plan') => {
     const signal = activeSignal();
     const prefixMapped = allowPrefixMapping && (await swiftpmSupportsCompilationCache(context, root, true, signal));
     const snapshot = await swiftpmArtifactSnapshot(
@@ -179,7 +179,7 @@ export function swiftpmArtifactCache(
       await readSwiftpmArtifactToolchain(context, signal, root),
       context.env,
       signal,
-      prefixMapped,
+      { compilationCachePrefixMapping: prefixMapped, context, mode },
     );
     return { ...snapshot, prefixMapped };
   };

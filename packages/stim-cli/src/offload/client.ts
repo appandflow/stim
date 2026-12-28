@@ -1,7 +1,8 @@
 import { readFile, readlink, realpath } from 'node:fs/promises';
-import { createHash, webcrypto } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   closeSync,
+  createReadStream,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -55,6 +56,7 @@ import {
   sourceManifest,
   type NativeTransferFile,
 } from './native-source.ts';
+import { SwiftpmDescriptionError, swiftpmSourceManifest } from '../integrations/swiftpm-source.ts';
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
 import { configuredProjectPlugins } from '../integrations/projects.ts';
@@ -1034,13 +1036,12 @@ export async function nativeTransferRefusal(
   }
 }
 
-async function blobContent(repoRoot: string, file: ManifestFile, signal?: AbortSignal): Promise<Buffer<ArrayBuffer>> {
+async function* blobChunks(repoRoot: string, file: ManifestFile, signal?: AbortSignal): AsyncGenerator<Buffer> {
   const absolute = join(repoRoot, file.path);
-  return file.kind === 'directory'
-    ? Buffer.alloc(0)
-    : file.kind === 'link'
-      ? Buffer.from(await readlink(absolute))
-      : await readFile(absolute, { signal });
+  if (file.kind === 'directory') yield Buffer.alloc(0);
+  else if (file.kind === 'link') yield Buffer.from(await readlink(absolute));
+  else if (file.size <= CHUNK_BYTES) yield await readFile(absolute, { signal });
+  else yield* createReadStream(absolute, { highWaterMark: CHUNK_BYTES, signal });
 }
 
 interface OffloadTimings {
@@ -1132,10 +1133,46 @@ const XCODE_UNSUPPORTED = 'This worker does not support native Xcode builds.';
 const ANDROID_PACKAGE = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+$/;
 const FINGERPRINT = /^[0-9a-f]{40,128}$/;
 
-function nativeTransferInput(
-  native: Extract<BuildRequest, { platform: 'ios' | 'android' }>['native'],
-): NativeInputSnapshot | GradleTransfer | undefined {
-  return native?.provider === 'xcode' ? native.snapshot : native?.transfer;
+async function swiftpmPeerDigest(identity: RepoIdentity): Promise<string | null> {
+  const context = ambientContext();
+  try {
+    const { files } = await swiftpmSourceManifest(identity.repoRoot, identity.project, {
+      context,
+      signal: runCancellationSignal(context) ?? context?.signal,
+    });
+    return manifestDigest(files);
+  } catch (error) {
+    if (error instanceof SwiftpmDescriptionError) return null;
+    throw error;
+  }
+}
+
+async function buildTransfer(
+  request: BuildRequest,
+  identity: RepoIdentity,
+  note: (line: string) => void,
+  signal?: AbortSignal,
+) {
+  if (request.platform === 'macos') {
+    try {
+      const { files } = await swiftpmSourceManifest(identity.repoRoot, identity.project, {
+        context: ambientContext(),
+        mode: 'sync',
+        signal,
+      });
+      return { request, native: files };
+    } catch (error) {
+      if (!(error instanceof SwiftpmDescriptionError)) throw error;
+      const lines = error.message.trim().split('\n');
+      const reason = lines.find((line) => /error: (?!fatalError$|.*Invalid manifest)/.test(line)) ?? lines.at(-1);
+      note(
+        `SwiftPM ignored inputs were not sent because swift package describe failed here (${reason}). Sending only Git-visible files.`,
+      );
+      return { request: { ...request, cacheArtifact: false, artifactInputs: undefined } };
+    }
+  }
+  const native = 'native' in request ? request.native : undefined;
+  return { request, native: native?.provider === 'xcode' ? native.snapshot : native?.transfer };
 }
 
 type MachineProbe =
@@ -1287,26 +1324,22 @@ export async function chooseBuildMachine({
         target.local,
       )
     : null;
-  const swiftpmQuery = swiftpmArtifact?.artifactInputs
-    ? swiftpmArtifactQuery({
-        project: identity.project,
-        sourceDigest: manifestDigest(
-          await sourceManifest(
-            identity.repoRoot,
-            true,
-            runCancellationSignal(ambientContext()) ?? ambientContext()?.signal,
-          ),
-        ),
-        compat: target.local.compat,
-        inputs: swiftpmArtifact.artifactInputs,
-        build: {
-          product: swiftpmArtifact.product,
-          infoPlist: swiftpmArtifact.infoPlist,
-          resources: swiftpmArtifact.resources ?? {},
-          assetCatalog: swiftpmArtifact.assetCatalog ?? null,
-        },
-      })
-    : null;
+  const swiftpmDigest = swiftpmArtifact?.artifactInputs ? await swiftpmPeerDigest(identity) : null;
+  const swiftpmQuery =
+    swiftpmArtifact && swiftpmDigest
+      ? swiftpmArtifactQuery({
+          project: identity.project,
+          sourceDigest: swiftpmDigest,
+          compat: target.local.compat,
+          inputs: swiftpmArtifact.artifactInputs,
+          build: {
+            product: swiftpmArtifact.product,
+            infoPlist: swiftpmArtifact.infoPlist,
+            resources: swiftpmArtifact.resources ?? {},
+            assetCatalog: swiftpmArtifact.assetCatalog ?? null,
+          },
+        })
+      : null;
   const asked = await Promise.all(
     machines.map((credential) =>
       probeMachine(
@@ -1565,17 +1598,8 @@ async function peerArtifact(
       )
     )
       throw new Error('The SwiftPM artifact query does not match the build request.');
-    if (
-      manifestDigest(
-        await sourceManifest(
-          choice.identity.repoRoot,
-          true,
-          runCancellationSignal(ambientContext()) ?? ambientContext()?.signal,
-        ),
-      ) !== swiftpm.sourceDigest
-    )
-      return null;
-    return matchingArtifact(choice.offer, 'swiftpm', allowsSwiftpmPrefixMapping(request.optimizations));
+    const artifact = matchingArtifact(choice.offer, 'swiftpm', allowsSwiftpmPrefixMapping(request.optimizations));
+    return artifact && (await swiftpmPeerDigest(choice.identity)) === swiftpm.sourceDigest ? artifact : null;
   }
   const reactNative = choice.reactNativeArtifact;
   if (reactNative) {
@@ -1709,7 +1733,7 @@ export async function syncSource(
   connection: BuildConnection,
   identity: RepoIdentity,
   onEnter: (phase: string) => void,
-  native?: NativeInputSnapshot | GradleTransfer,
+  native?: NativeInputSnapshot | GradleTransfer | NativeTransferFile[],
   signal?: AbortSignal,
   ignored: readonly string[] = [],
   admission?: Admission,
@@ -1719,25 +1743,30 @@ export async function syncSource(
 > {
   onEnter('sync');
   const syncStarted = Date.now();
-  const ignoredPaths: string[] = [];
-  for (const path of ignored) {
-    const inRepo = relative(identity.repoRoot, join(await realpath(dirname(path)), basename(path)));
-    if (inRepo && !isAbsolute(inRepo) && inRepo !== '..' && !inRepo.startsWith(`..${sep}`))
-      ignoredPaths.push(inRepo.split(sep).join('/'));
+  let manifest: NativeTransferFile[];
+  if (Array.isArray(native)) {
+    manifest = native;
+  } else if (native && 'declaration' in native) {
+    manifest = (await nativeGradleTransfer(join(identity.repoRoot, identity.project), native.declaration, signal))
+      .files;
+    if (manifestDigest(manifest) !== native.digest)
+      return { failure: 'The native Gradle source changed before upload.' };
+  } else if (native) {
+    manifest = await nativeTransferManifest(
+      identity.repoRoot,
+      native,
+      await sourceManifest(identity.repoRoot, false, signal),
+      signal,
+    );
+  } else {
+    const ignoredPaths: string[] = [];
+    for (const path of ignored) {
+      const inRepo = relative(identity.repoRoot, join(await realpath(dirname(path)), basename(path)));
+      if (inRepo && !isAbsolute(inRepo) && inRepo !== '..' && !inRepo.startsWith(`..${sep}`))
+        ignoredPaths.push(inRepo.split(sep).join('/'));
+    }
+    manifest = await sourceManifest(identity.repoRoot, false, signal, ignoredPaths);
   }
-  const manifest =
-    native && 'declaration' in native
-      ? (await nativeGradleTransfer(join(identity.repoRoot, identity.project), native.declaration, signal)).files
-      : native
-        ? await nativeTransferManifest(
-            identity.repoRoot,
-            native,
-            await sourceManifest(identity.repoRoot, false, signal),
-            signal,
-          )
-        : await sourceManifest(identity.repoRoot, false, signal, ignoredPaths);
-  if (native && 'declaration' in native && manifestDigest(manifest) !== native.digest)
-    return { failure: 'The native Gradle source changed before upload.' };
   const bySha = new Map(manifest.map((file) => [file.sha256, file]));
   const missing: string[] = [];
   for (let index = 0; index < manifest.length || index === 0;) {
@@ -1763,15 +1792,18 @@ export async function syncSource(
   for (const digest of missing) {
     const file = bySha.get(digest);
     if (!file) return { failure: `sync: the machine asked for an unknown blob ${digest}` };
-    const content = await blobContent(identity.repoRoot, file, signal);
-    if (Buffer.from(await webcrypto.subtle.digest('SHA-256', content)).toString('hex') !== digest)
-      return { failure: `sync: ${file.path} changed while syncing` };
+    const hash = createHash('sha256');
     const header = Buffer.from(digest, 'hex');
-    for (let offset = 0; offset < content.length || offset === 0; offset += CHUNK_BYTES) {
-      await connection.sendBinary(Buffer.concat([header, content.subarray(offset, offset + CHUNK_BYTES)]));
-      if (content.length === 0) break;
+    let size = 0;
+    for await (const chunk of blobChunks(identity.repoRoot, file, signal)) {
+      size += chunk.length;
+      if (size > file.size) break;
+      hash.update(chunk);
+      await connection.sendBinary(Buffer.concat([header, chunk]));
     }
-    uploadedBytes += content.length;
+    if (size !== file.size || hash.digest('hex') !== digest)
+      return { failure: `sync: ${file.path} changed while syncing` };
+    uploadedBytes += size;
     if (connection.failure) return { failure: `sync: ${connection.failure}` };
   }
   const syncMs = Date.now() - syncStarted;
@@ -2291,7 +2323,8 @@ export async function offloadBuild(
         break;
       }
       if (choice.cacheOnly) return fail('The exact artifact is no longer available.');
-      const start = prepareBuildStart(choice, request, expectedFingerprint, inputs);
+      const transfer = await buildTransfer(request, identity, note, signal);
+      const start = prepareBuildStart(choice, transfer.request, expectedFingerprint, inputs);
       if (typeof start === 'string') {
         if (moveOn(start)) continue;
         return fail(start);
@@ -2300,7 +2333,7 @@ export async function offloadBuild(
         choice.connection,
         identity,
         onEnter,
-        nativeTransferInput(native),
+        transfer.native,
         signal,
         inputs?.ignored,
         choice.offer.area

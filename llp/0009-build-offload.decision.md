@@ -135,6 +135,25 @@ available" ([#7589](https://github.com/appandflow/stim/issues/7589)).
 [Placement rules](https://github.com/appandflow/stim/pull/4331),
 [Remote artifact reuse](https://github.com/appandflow/stim/pull/3594).
 
+## SwiftPM source transfer
+
+Chosen by the implementer for [#7693](https://github.com/appandflow/stim/issues/7693).
+
+For macOS packages the client adds ignored files to the Git-visible checkout
+using `swift package describe --type json` for the package and its local path
+dependencies inside the repository. It includes their package manifests,
+listed sources, target headers and module maps, resource trees and local
+binary targets. A target can cover the repository root, so the target path
+alone never selects a whole source tree. Ignored `.build`, `DerivedData`,
+`node_modules`, `.env` and `.env.*` entries stay out of the transfer.
+
+The client and worker use the same inventory for completed apps. Links that
+stay inside a local binary target and lead to its inputs contribute their link
+text so a versioned framework can be cached. Other source links still prevent reuse. When the client cannot
+describe the package, it reports why, sends only Git-visible files and skips
+completed-app caching. The worker may have a newer Swift toolchain that can
+build those files. Cancellation still ends the operation.
+
 ## Signing files sync like any other file
 
 An offload sends signing files the way it sends every other file: a keystore,

@@ -22,7 +22,7 @@ import {
 } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { acceptNoiseConnections, FAKE_SERVER_PUBLIC } from './_noise-server.ts';
 import type { BuildMachineCredential, MachineCapacity } from '@stim-cli/core/state';
@@ -932,6 +932,169 @@ describe('offloadBuild', () => {
 });
 
 describe('macOS artifact transfer', () => {
+  async function swiftpmTransfer(missing: string[] = []) {
+    const machine = await fakeMachine(
+      'mini',
+      offer(0.1),
+      { result: { job: 'j1' } },
+      {
+        syncReply: { result: { missing } },
+      },
+    );
+    machines.push(machine);
+    const request: Extract<BuildRequest, { platform: 'macos' }> = {
+      platform: 'macos',
+      product: 'App',
+      infoPlist: 'Info.plist',
+      bundleId: 'dev.example.App',
+      cacheArtifact: true,
+      artifactInputs: { complete: true, ignored: [], outputs: [], localFiles: [], environment: [] },
+    };
+    const notes: string[] = [];
+    const choice = await chooseBuildMachine({
+      projectRoot: repo,
+      target: {
+        platform: 'macos',
+        runsOnWorker: true,
+        local: { stimBuild: 'b1', compat: 1, arch: 'arm64', xcode: 'Xcode 27.0', macosSdk: '27.0' },
+      },
+      selected: 'mini',
+      here: HERE,
+      machines: [credential('mini')],
+      note: (line) => notes.push(line),
+      swiftpmArtifact: request,
+    });
+    if (typeof choice === 'string') throw new Error(choice);
+    const build = () =>
+      offloadBuild({
+        choice,
+        request,
+        stagingDir: join(home, 'staging'),
+        onPhase: () => {},
+        onEnter: () => {},
+        onRecord: () => {},
+        note: (line) => notes.push(line),
+      });
+    return { machine, choice, build, notes };
+  }
+
+  test('SwiftPM sync and peer lookup agree on ignored package files, including local dependencies', async () => {
+    const binary = 'Libs/Kit.xcframework/macos-arm64/libKit.a';
+    const inputs = [
+      binary,
+      'Sources/App/Generated.swift',
+      'Sources/App/Media/copy.txt',
+      'Local/Code/Generated.swift',
+      'Local/Package.swift',
+      'Local/Package@swift-6.1.swift',
+      'Local/Code/include/Generated.h',
+      'Local/Code/module.modulemap',
+    ];
+    const skipped = [
+      'Sources/App/excluded.swift',
+      'Sources/App/notes.txt',
+      'Sources/App/Media/.env.local',
+      'Sources/App/Media/DerivedData/cache',
+      'Libs/Kit.xcframework/.build/product',
+      'remote/archive/Download.zip',
+      'other/private.txt',
+      'Local/Code/private.txt',
+      'Local/Other/Package.swift',
+      'Local/Other/Unrelated.h',
+    ];
+    writeFileSync(join(repo, '.gitignore'), 'Libs/\nSources/\nLocal/\nremote/\nother/\n');
+    for (const path of [...inputs, ...skipped]) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), path === binary ? Buffer.alloc(150_000, 7) : path);
+    }
+    const executor = getExecutor();
+    const original = executor.runFileAsync.bind(executor);
+    const describe = vi.spyOn(executor, 'runFileAsync').mockImplementation((file, args, options) => {
+      if (file !== 'swift') return original(file, args, options);
+      const local = join(repo, 'Local');
+      return Promise.resolve(
+        JSON.stringify(
+          options.cwd === local
+            ? { dependencies: [], targets: [{ type: 'library', path: 'Code', sources: ['Generated.swift'] }] }
+            : {
+                dependencies: [
+                  { type: 'fileSystem', path: local },
+                  { type: 'fileSystem', path: home },
+                ],
+                targets: [
+                  { type: 'binary', path: 'Libs/Kit.xcframework' },
+                  { type: 'binary', path: 'remote/archive/Download.zip' },
+                  {
+                    type: 'executable',
+                    path: 'Sources/App',
+                    sources: ['Generated.swift'],
+                    resources: [{ path: join(repo, 'Sources/App/Media') }],
+                  },
+                ],
+              },
+        ),
+      );
+    });
+    onTestFinished(() => describe.mockRestore());
+    const digest = createHash('sha256')
+      .update(readFileSync(join(repo, binary)))
+      .digest('hex');
+    const { machine, build } = await swiftpmTransfer([digest]);
+    await build();
+    const files = machine.requests.find((entry) => entry.method === 'build.sync')?.params.files;
+    if (!Array.isArray(files)) throw new Error('Expected a SwiftPM source manifest.');
+    expect(files.map((file) => file.path).toSorted()).toEqual(['.gitignore', 'package.json', ...inputs].toSorted());
+    const fingerprint = manifestDigest(files);
+    expect(machine.requests.find((entry) => entry.method === 'build.offer')?.params.swiftpmArtifact).toMatchObject({
+      sourceDigest: fingerprint,
+    });
+    expect(machine.requests.find((entry) => entry.method === 'build.start')?.params.fingerprint).toBe(fingerprint);
+  });
+
+  test('a client unable to describe the package can still offload Git-visible files without cache reuse', async () => {
+    writeFileSync(join(repo, '.gitignore'), 'build.log\n');
+    writeFileSync(join(repo, 'build.log'), 'ignored');
+    const executor = getExecutor();
+    const original = executor.runFileAsync.bind(executor);
+    const describe = vi
+      .spyOn(executor, 'runFileAsync')
+      .mockImplementation((file, args, options) =>
+        file === 'swift'
+          ? Promise.reject(new Error('error: requires Swift 6.5\nerror: fatalError'))
+          : original(file, args, options),
+      );
+    onTestFinished(() => describe.mockRestore());
+    const { machine, build, notes } = await swiftpmTransfer();
+    await build();
+    expect(machine.requests.find((entry) => entry.method === 'build.offer')?.params.swiftpmArtifact).toBeUndefined();
+    const files = machine.requests.find((entry) => entry.method === 'build.sync')?.params.files;
+    if (!Array.isArray(files)) throw new Error('Expected a source transfer.');
+    expect(files.map((file) => file.path).toSorted()).toEqual(['.gitignore', 'package.json']);
+    const start = machine.requests.find((entry) => entry.method === 'build.start')?.params;
+    expect(start).toMatchObject({ platform: 'macos', fingerprint: manifestDigest(files) });
+    expect(start).not.toHaveProperty('cacheArtifact');
+    expect(start).not.toHaveProperty('macos.artifactInputs');
+    expect(notes).toEqual([expect.stringMatching(/ignored inputs.*not sent.*requires Swift 6.5/i)]);
+  });
+
+  test('changing a file after its first frame prevents the worker from starting', async () => {
+    const path = join(repo, 'large.a');
+    const original = Buffer.alloc(512 * 1024, 1);
+    writeFileSync(path, original);
+    const digest = createHash('sha256').update(original).digest('hex');
+    const { machine, choice, build } = await swiftpmTransfer([digest]);
+    const send = choice.connection.sendBinary.bind(choice.connection);
+    vi.spyOn(choice.connection, 'sendBinary').mockImplementationOnce(async (frame) => {
+      await send(frame);
+      writeFileSync(path, Buffer.alloc(original.length, 2));
+    });
+    expect(await build()).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('large.a changed while syncing'),
+    });
+    expect(machine.methods).not.toContain('build.start');
+  });
+
   it.each([
     'valid',
     'missing-plist',

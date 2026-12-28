@@ -68,7 +68,7 @@ let package = Package(name: "PeerCacheApp", platforms: [.macOS(.v14)], products:
       [
         'Sources/PeerCacheApp/main.swift',
         `import Foundation
-let path = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Metadata.txt")
+let path = Bundle.main.bundleURL.appendingPathComponent(generatedPath)
 print(try String(contentsOf: path, encoding: .utf8), terminator: "")
 `,
       ],
@@ -76,6 +76,8 @@ print(try String(contentsOf: path, encoding: .utf8), terminator: "")
         'Info.plist',
         '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.stim.peer.compat</string><key>CFBundleExecutable</key><string>PeerCacheApp</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string></dict></plist>',
       ],
+      ['.gitignore', 'Generated.swift\n'],
+      ['Sources/PeerCacheApp/Generated.swift', 'let generatedPath = "Contents/Resources/Metadata.txt"\n'],
       ['metadata.txt', 'relocated SwiftPM resource\n'],
     ]);
     await command('git', ['init', '-q', project]);

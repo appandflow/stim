@@ -29,6 +29,7 @@ beforeEach(() => {
     makeExecutor({
       runFile: (file, args) => {
         if (file === 'git') {
+          if (args?.includes('-oi')) return '';
           if (args?.includes('ls-files')) return 'Package.swift\0Info.plist\0.stim.json\0';
           return args?.includes('--git-common-dir') ? join(root, '.git') : root;
         }
