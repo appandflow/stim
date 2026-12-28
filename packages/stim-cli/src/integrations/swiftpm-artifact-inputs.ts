@@ -3,7 +3,8 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { buildCacheKey } from '../cache/build-cache.ts';
 import { manifestDigest } from '../offload/manifest.ts';
-import { nativeFileDigest, sourceManifest } from '../offload/native-source.ts';
+import { swiftpmSourceManifest } from './swiftpm-source.ts';
+import { nativeFileDigest, type NativeTransferFile } from '../offload/native-source.ts';
 import { gitAsync } from '../workspace/git.ts';
 import { fingerprintNativeInputs } from './native-inputs.ts';
 import { getExecutor } from '../exec.ts';
@@ -110,7 +111,12 @@ export async function swiftpmArtifactSnapshot(
   toolchain: SwiftpmArtifactToolchain,
   env: NodeJS.ProcessEnv,
   signal?: AbortSignal,
-  compilationCachePrefixMapping = false,
+  options: {
+    compilationCachePrefixMapping?: boolean;
+    sources?: NativeTransferFile[];
+    context?: StimContext;
+    mode?: 'plan';
+  } = {},
 ): Promise<{ hash: string; key: string }> {
   signal?.throwIfAborted();
   const declaration = swiftpmArtifactInputs(value);
@@ -121,7 +127,10 @@ export async function swiftpmArtifactSnapshot(
   if (project && !repositoryPath(project)) throw new Error('The SwiftPM project leaves its repository.');
   if (Object.values(toolchain).some((version) => !version.trim()))
     throw new Error('The SwiftPM toolchain identity is unavailable.');
-  const files = new Map((await sourceManifest(repository, true, signal)).map((file) => [file.path, file]));
+  const sources =
+    options.sources ??
+    (await swiftpmSourceManifest(repository, project, { signal, context: options.context, mode: options.mode }));
+  const files = new Map(sources.map((file) => [file.path, file]));
   for (const path of declaration.ignored) {
     await regularInput(repository, path, signal);
     const info = await lstat(join(repository, path));
@@ -205,7 +214,7 @@ export async function swiftpmArtifactSnapshot(
           ...(configuration === 'release' ? { configuration } : {}),
         },
         toolchain,
-        ...(compilationCachePrefixMapping ? { compilationCachePrefixMapping: true } : {}),
+        ...(options.compilationCachePrefixMapping ? { compilationCachePrefixMapping: true } : {}),
       }),
     )
     .digest('hex');

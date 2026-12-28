@@ -60,7 +60,7 @@ export async function planMacos(
   let cacheHit = false;
   if (recipe.cache) {
     try {
-      identity = await recipe.cache.identity();
+      identity = await recipe.cache.identity('plan');
       cacheHit = await recipe.cache.has(identity.key);
     } catch (error) {
       if (error instanceof Error && 'reportCleanup' in error) throw error;

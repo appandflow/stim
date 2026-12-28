@@ -44,6 +44,7 @@ beforeEach(async () => {
     makeExecutor({
       runFile: (file, args) => {
         if (file === 'git' && args?.includes('rev-parse')) return root;
+        if (file === 'git' && args?.includes('-oi')) return '';
         if (file === 'git' && args?.includes('ls-files')) return visible.join('\0') + '\0';
         throw new Error(`Unexpected command ${file}`);
       },
@@ -76,6 +77,7 @@ test('a nested project retains repository-scoped resources and project-scoped pr
     makeExecutor({
       runFile: (file, args) => {
         if (file === 'git' && args?.includes('rev-parse')) return repository;
+        if (file === 'git' && args?.includes('-oi')) return '';
         if (file === 'git' && args?.includes('ls-files')) return visible.join('\0') + '\0';
         throw new Error(`Unexpected command ${file}`);
       },

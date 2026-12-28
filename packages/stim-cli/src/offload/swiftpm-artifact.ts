@@ -13,7 +13,7 @@ import {
 } from '../integrations/swiftpm-artifact-inputs.ts';
 import { gitAsync } from '../workspace/git.ts';
 import { manifestDigest } from './manifest.ts';
-import { sourceManifest } from './native-source.ts';
+import { swiftpmSourceManifest } from '../integrations/swiftpm-source.ts';
 import { getExecutor } from '../exec.ts';
 
 export interface SwiftpmWorkerToolchain extends SwiftpmArtifactToolchain {
@@ -145,7 +145,7 @@ export async function swiftpmWorkerArtifactSnapshot(
   const project = relative(repository, await realpath(root))
     .split(sep)
     .join('/');
-  const visible = await sourceManifest(repository, true, signal);
+  const visible = await swiftpmSourceManifest(repository, project, { signal });
   if (query.project !== project || manifestDigest(visible) !== query.sourceDigest)
     throw new Error('The SwiftPM worker source does not match its completed transfer.');
   const declaration = swiftpmArtifactInputs(query.inputs);
@@ -168,6 +168,7 @@ export async function swiftpmWorkerArtifactSnapshot(
     },
     env,
     signal,
+    { sources: visible },
   );
   const sourcePaths = new Set(visible.map((file) => file.path));
   const privatePaths = new Set([

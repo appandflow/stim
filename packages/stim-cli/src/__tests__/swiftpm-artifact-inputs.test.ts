@@ -10,6 +10,7 @@ let roots: string[];
 let firstRoot: string;
 let secondRoot: string;
 const visible = ['Package.swift', 'Package.resolved', 'Sources/App/main.swift', 'Development.plist'];
+const generated = 'Sources/App/Generated.swift';
 const declaration = {
   complete: true,
   ignored: ['generated.json'],
@@ -31,12 +32,18 @@ beforeEach(() => {
   secondRoot = join(directory, 'two');
   roots = [firstRoot, secondRoot];
   for (const root of roots) {
-    for (const path of [...visible, 'generated.json', 'private.txt']) write(root, path, `content:${path}`);
+    for (const path of [...visible, generated, 'generated.json', 'private.txt']) write(root, path, `content:${path}`);
   }
   setExecutor(
     makeExecutor({
       runFile: (file, args, options) => {
         if (file === 'git' && args?.includes('rev-parse')) return options?.cwd ?? '';
+        if (file === 'git' && args?.includes('-oi')) return generated + '\0';
+        if (file === 'swift')
+          return JSON.stringify({
+            dependencies: [],
+            targets: [{ type: 'executable', path: 'Sources/App', sources: ['Generated.swift'] }],
+          });
         if (file === 'git' && args?.includes('ls-files')) return visible.join('\0') + '\0';
         throw new Error(`Unexpected command ${file}`);
       },
@@ -56,7 +63,7 @@ const snapshot = (root: string, env: NodeJS.ProcessEnv = { FLAVOR: 'blue' }) =>
 test('source, lockfile, ignored inputs, private files and declared environment each invalidate reuse', async () => {
   const root = firstRoot;
   let before = await snapshot(root);
-  for (const path of ['Sources/App/main.swift', 'Package.resolved', 'generated.json', 'private.txt']) {
+  for (const path of ['Sources/App/main.swift', generated, 'Package.resolved', 'generated.json', 'private.txt']) {
     write(root, path, 'changed');
     const after = await snapshot(root);
     expect(after.hash).not.toBe(before.hash);

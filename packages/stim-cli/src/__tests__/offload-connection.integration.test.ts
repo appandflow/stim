@@ -22,7 +22,7 @@ import {
 } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { acceptNoiseConnections, FAKE_SERVER_PUBLIC } from './_noise-server.ts';
 import type { BuildMachineCredential, MachineCapacity } from '@stim-cli/core/state';
@@ -932,6 +932,105 @@ describe('offloadBuild', () => {
 });
 
 describe('macOS artifact transfer', () => {
+  test('SwiftPM sync and peer lookup agree on ignored package files, including local dependencies', async () => {
+    const binary = 'Libs/Kit.xcframework/macos-arm64/libKit.a';
+    const inputs = [binary, 'Sources/App/Generated.swift', 'Sources/App/Media/copy.txt', 'Local/Code/Generated.swift'];
+    const skipped = [
+      'Sources/App/excluded.swift',
+      'Sources/App/notes.txt',
+      'Sources/App/Media/.env.local',
+      'Sources/App/Media/DerivedData/cache',
+      'Libs/Kit.xcframework/.build/product',
+      'remote/archive/Download.zip',
+      'other/private.txt',
+    ];
+    writeFileSync(join(repo, '.gitignore'), 'Libs/\nSources/\nLocal/Code/\nremote/\nother/\n');
+    for (const path of [...inputs, ...skipped]) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), path === binary ? Buffer.alloc(150_000, 7) : path);
+    }
+    const executor = getExecutor();
+    const original = executor.runFileAsync.bind(executor);
+    const describe = vi.spyOn(executor, 'runFileAsync').mockImplementation((file, args, options) => {
+      if (file !== 'swift') return original(file, args, options);
+      const local = join(repo, 'Local');
+      return Promise.resolve(
+        JSON.stringify(
+          options.cwd === local
+            ? { dependencies: [], targets: [{ type: 'library', path: 'Code', sources: ['Generated.swift'] }] }
+            : {
+                dependencies: [
+                  { type: 'fileSystem', path: local },
+                  { type: 'fileSystem', path: home },
+                ],
+                targets: [
+                  { type: 'binary', path: 'Libs/Kit.xcframework' },
+                  { type: 'binary', path: 'remote/archive/Download.zip' },
+                  {
+                    type: 'executable',
+                    path: 'Sources/App',
+                    sources: ['Generated.swift'],
+                    resources: [{ path: join(repo, 'Sources/App/Media') }],
+                  },
+                ],
+              },
+        ),
+      );
+    });
+    onTestFinished(() => describe.mockRestore());
+    const digest = createHash('sha256')
+      .update(readFileSync(join(repo, binary)))
+      .digest('hex');
+    const machine = await fakeMachine(
+      'mini',
+      offer(0.1),
+      { result: { job: 'j1' } },
+      {
+        syncReply: { result: { missing: [digest] } },
+      },
+    );
+    machines.push(machine);
+    const request: Extract<BuildRequest, { platform: 'macos' }> = {
+      platform: 'macos',
+      product: 'App',
+      infoPlist: 'Info.plist',
+      bundleId: 'dev.example.App',
+      artifactInputs: { complete: true, ignored: [], outputs: [], localFiles: [], environment: [] },
+    };
+    const choice = await chooseBuildMachine({
+      projectRoot: repo,
+      target: {
+        platform: 'macos',
+        local: { stimBuild: 'b1', compat: 1, arch: 'arm64', xcode: 'Xcode 27.0', macosSdk: '27.0' },
+      },
+      selected: 'remote',
+      here: HERE,
+      machines: [credential('mini')],
+      note: () => {},
+      swiftpmArtifact: request,
+    });
+    if (typeof choice === 'string') throw new Error(choice);
+    await offloadBuild({
+      choice,
+      request,
+      stagingDir: join(home, 'staging'),
+      onPhase: () => {},
+      onEnter: () => {},
+      onRecord: () => {},
+      note: () => {},
+    });
+    const files = machine.requests.find((entry) => entry.method === 'build.sync')?.params.files;
+    if (!Array.isArray(files)) throw new Error('Expected a SwiftPM source manifest.');
+    expect(files.map((file) => file.path).toSorted()).toEqual(['.gitignore', 'package.json', ...inputs].toSorted());
+    const fingerprint = manifestDigest(files);
+    expect(machine.requests.find((entry) => entry.method === 'build.offer')?.params.swiftpmArtifact).toMatchObject({
+      sourceDigest: fingerprint,
+    });
+    expect(machine.requests.find((entry) => entry.method === 'build.start')?.params.fingerprint).toBe(fingerprint);
+    expect(machine.messageBytes.filter((bytes) => bytes > 10_000)).toHaveLength(3);
+    expect(Math.max(...machine.messageBytes)).toBeLessThanOrEqual(64 * 1024);
+  });
+
   it.each([
     'valid',
     'missing-plist',

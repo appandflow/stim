@@ -561,6 +561,11 @@ stim settings set server.devicesPaused true`} />
   shell when project code enumerates `process.env`. These can hold secrets: Stim
   assumes every paired machine belongs to you. It never sends `node_modules`,
   Stim's own secrets, or toolchain and home paths.
+- For macOS Swift packages, Stim runs `swift package describe` on this Mac to
+  identify ignored target sources, resources and local binaries such as
+  `.xcframework` bundles. It includes local package dependencies inside the
+  repository. Ignored `.build`, `DerivedData`, `node_modules` and `.env` files
+  stay here. The worker requests only file contents it does not already have.
 - Signing files in the checkout, such as keystores, `keystore.properties`,
   `*.p8`, `*.p12` and provisioning profiles, are sent like any other file.
   iOS device builds are signed here and never offload.
