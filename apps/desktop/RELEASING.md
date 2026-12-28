@@ -36,8 +36,8 @@ The app carries no server or Node. It embeds `StimEngineVersion`, the published
 `stim` it installs or moves the Stim engine to: `stim@latest` for a stable tag,
 `stim@next` for a prerelease tag, read when the workflow runs. Tag after the npm
 release the Desktop needs is published. A `Desktop next` build embeds `stim@next`
-and publishes only once that version is built from the Desktop commit or a later
-one (its version names the commit); until then the hourly run skips it, and a
+and publishes only once that version satisfies the
+[engine version](#next-channel) rule; until then the hourly run skips it, and a
 `next` publish that changes `desktopApi` dispatches it.
 
 The workflow, `.github/workflows/desktop-release.yml`:
@@ -90,8 +90,7 @@ composite action `.github/actions/desktop-build`.
   `main` builds the head without waiting for the throttle. Every run first checks that Desktop changed
   since the newest published build, the newest stable tag or the newest next item in the appcast, whichever
   is later, so a run with no Desktop change builds nothing. It builds the head of `main` at the time it runs,
-  once that head passed the merge queue's `merge gate`, or the CI release-gate jobs for a push that
-  bypassed the queue, and skips a head that is already in the appcast.
+  once that head is [checked](#checked-head), and skips a head that is already in the appcast.
 - **Throttle.** A cheap Linux job waits until 30 minutes (`DESKTOP_NEXT_THROTTLE_MINUTES`) after the newest
   next prerelease was published, then the macOS job builds whatever is the head of `main` then. GitHub keeps
   one run active and one pending under the workflow's own concurrency group, so a burst of merges queues at
@@ -121,14 +120,31 @@ composite action `.github/actions/desktop-build`.
   installed prerelease until a newer stable release. A prerelease is a candidate only for a build with a
   lower commit count, so a stable release tagged at a commit older than the newest next build is not offered
   to builds on the channel until a newer item appears.
-- **Engine version.** A next build embeds `stim@next` as `StimEngineVersion` and is built only once that
-  version names the Desktop commit or a later one. While `next` carries a release candidate, whose version
-  names no commit, the workflow skips with a notice.
+- **Engine version.** A next build embeds `stim@next` as `StimEngineVersion`. It is built only once that
+  version is built from the newest commit, up to the Desktop commit, whose CI jobs or `merge gate` passed,
+  or a later one, so a commit that `ci.yml` skips does not wait for an npm publish of its own. That
+  version's `DESKTOP_API` must also equal `ServerProtocol.desktopApi` of the Desktop commit. While `next`
+  carries a release candidate, whose version names no commit, the workflow skips with a notice.
 - **Pause.** `gh variable set DESKTOP_NEXT_PAUSED --body true` skips the workflow until
   `gh variable delete DESKTOP_NEXT_PAUSED`.
 - **Dry run.** Dispatching the workflow on `main` with `publish` off builds the head with the `release`
   environment's secrets and publishes nothing. The environment only runs `main` and the release tags, so
   another branch cannot start it.
+
+### Checked head
+
+`Desktop next` and [`Mobile next`](../mobile/README.md#stim-next) publish only the head of `main`. It is
+checked when the merge queue's `merge gate` passed on it, or the CI jobs `test (node 22)`,
+`test (node 24)` and `published runtime (node 22.12.0)` did. `scripts/app-next-gate.mjs` also accepts a
+head that `ci.yml`'s `push` paths skip, when:
+
+- they skip every commit below it down to one that passed that gate, at most 50 commits back, and
+- the newest of those skipped commits that the app workflow's `push` paths cover (`desktop.yml` or
+  `mobile.yml`) has a successful run of it.
+
+A commit that CI covers and has no run, and a run that is pending, cancelled or red, holds the head; the
+run's notice names the commit and the reason. Re-run a cancelled or failed run, or wait for a newer commit
+with its own passing run.
 
 ## Appcast publish
 
