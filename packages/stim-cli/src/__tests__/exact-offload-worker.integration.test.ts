@@ -198,6 +198,82 @@ async function build(
 
 const LAUNCHER = '#!/bin/sh\n# ensureBun("1.4.2")\nenv > env-seen.txt\nexit 3\n';
 
+const packages = JSON.stringify({ dependencies: { '@exact/in-app-browser': '1.0.0' } });
+
+test('Exact can load an app package installed by the pinned Bun in the named checkout', async () => {
+  process.env.STIM_ACCESS_TICKET = 'worker-only';
+  write(
+    join(home, '.bun-1.4.2', 'bin', 'bun'),
+    `#!/bin/sh
+if [ "$1" = --version ]; then echo 1.4.2; exit; fi
+[ "$*" = "install --frozen-lockfile" ] && [ "$CI" = 1 ] && [ -z "$STIM_ACCESS_TICKET" ] || exit 2
+mkdir -p node_modules/@exact/in-app-browser
+echo installed > node_modules/@exact/in-app-browser/index.js
+`,
+    0o755,
+  );
+  const { area } = await build({
+    'app.json': '{}',
+    'exact.mjs': '#!/bin/sh\ncat node_modules/@exact/in-app-browser/index.js > loaded\n',
+    'package.json': packages,
+    'bun.lock': 'locked',
+  });
+  expect(readFileSync(join(area, 'src', 'loaded'), 'utf8').trim()).toBe('installed');
+});
+
+test('a nested Exact app uses the workspace npm lockfile for an offline install', async () => {
+  process.env.npm_config_offline = 'true';
+  process.env.npm_config_cache = join(root, 'npm-cache');
+  const workspace = { name: 'shop', version: '1.0.0', dependencies: { tool: 'file:tool' } };
+  const { area } = await build(
+    {
+      'package.json': JSON.stringify(workspace),
+      'package-lock.json': JSON.stringify({
+        ...workspace,
+        lockfileVersion: 3,
+        packages: {
+          '': workspace,
+          'node_modules/tool': { resolved: 'tool', link: true },
+          tool: { version: '1.0.0' },
+        },
+      }),
+      'tool/package.json': JSON.stringify({ name: 'tool', version: '1.0.0' }),
+      'apps/shop/package.json': JSON.stringify({ dependencies: { tool: '1.0.0' } }),
+      'apps/shop/app.json': '{}',
+      'apps/shop/exact.mjs': '#!/bin/sh\nnode -p "require(\'tool/package.json\').version" > loaded\n',
+    },
+    { project: 'apps/shop' },
+  );
+  expect(readFileSync(join(area, 'src', 'apps/shop', 'loaded'), 'utf8').trim()).toBe('1.0.0');
+});
+
+test('a failed frozen install reports the command and error before any simulator or build starts', async () => {
+  vi.mocked(createOwnedIosSim).mockClear();
+  write(
+    join(home, '.bun-1.4.2', 'bin', 'bun'),
+    '#!/bin/sh\nif [ "$1" = --version ]; then echo 1.4.2; exit; fi\necho "lockfile would change"\nexit 1\n',
+    0o755,
+  );
+  const { result, area } = await build({
+    'app.json': JSON.stringify({ modules: ['shop-map'] }),
+    'exact.mjs': LAUNCHER,
+    'package.json': packages,
+    'bun.lockb': 'stale',
+  });
+  expect(result).toMatchObject({
+    ok: false,
+    code: 'deps-failed',
+    message: /bun install --frozen-lockfile[\s\S]*lockfile would change/,
+  });
+  expect(vi.mocked(createOwnedIosSim)).not.toHaveBeenCalled();
+  expect(existsSync(join(area, 'src', 'env-seen.txt'))).toBe(false);
+});
+
+test('Exact refuses an unpinned install when the synced app declares packages without a lockfile', async () => {
+  const { result } = await build({ 'app.json': '{}', 'exact.mjs': LAUNCHER, 'package.json': packages });
+  expect(result).toMatchObject({ ok: false, code: 'deps-failed', message: expect.stringContaining('lockfile') });
+});
+
 test('the worker returns the missing Hermes bundle and its install command', async () => {
   const checkout = '/worker/repos/shop-app-checkout/exact2';
   const target = 'aarch64-apple-ios-sim';

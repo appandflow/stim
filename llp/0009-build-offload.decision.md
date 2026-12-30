@@ -204,6 +204,15 @@ clone --shared`) with a copy of its `node_modules`, never outside the area, in t
 worker made it; a repository-root app's checkout sits as many folders below the area as that path climbs, and an app in
 a subdirectory whose exact2 sits more than one folder above its repository builds on the client.
 
+The Exact plugin requests a frozen install for an app that declares packages in
+`package.json`. The transfer leaves out ignored `node_modules`, and exact2's
+own packages do not supply imports in the app's Contract. The nearest synced
+lockfile up to the repository root selects the install. For `bun.lock` or
+`bun.lockb` the worker uses the Bun it verified for the app and includes its
+path in the install marker. A missing lockfile fails the install. These choices
+for [#6777](https://github.com/appandflow/stim/issues/6777) keep the app's
+dependency versions fixed across machines.
+
 For an app that declares native modules, the worker creates a simulator in the build's own Stim home, boots it
 through device boot admission, passes it as `EXACT_SIM`, and deletes it through centralized teardown when the build
 ends or the job is stopped (a stopped job waits for a creation in progress, LLP 0013); every offloaded build starts by deleting any simulator that home's ledger still
@@ -313,10 +322,14 @@ holds every marker of the plugin outside any built-in project folder
 in an operation the job's cancellation ends, and runs the sequence of an Exact
 build: the project check, the toolchain, the second checkout at the app's
 relative path, placed from the checkout `source` names with the rules of Exact
-builds, the environment, a probe simulator when `simulator` asks for one, then
+builds, a worker dependency install when the plugin's optional
+`dependencies` member requests it, the environment, a probe simulator when `simulator` asks for one, then
 `build`, with the request's scheme, configuration and architecture, and
 `result`. The build program runs in the worker's own process group, as Exact's
-does, so the cleanup rules below cover it. Its failures carry `<project id>-tools`, `<project
+does, so the cleanup rules below cover it. The dependency install has its
+own five-minute timeout outside the plugin's 30-second member limit. It
+reports `deps-failed`, which the client surfaces as `STIM_DEPS_FAILED` when
+placement rules prevent local fallback. Other failures carry `<project id>-tools`, `<project
 id>-simulator` and `<project id>-build-failed`. The client reports a machine
 that lacks the plugin's toolchain with the problem code `plugin`, naming the
 plugin's project type (`Exact's`) in the remedy. The published

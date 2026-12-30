@@ -551,6 +551,7 @@ export async function acquireIosArtifact(
   }
 
   interface Candidate {
+    localEnabled: boolean;
     cacheOnly: boolean;
     here: MachineCapacity;
     code: string;
@@ -600,7 +601,15 @@ export async function acquireIosArtifact(
         cachePolicy.remote &&
         recipe.offload !== undefined
       ) {
-        return { cacheOnly: true, here, code: placement.code, reason: placement.reason, runtime, machines };
+        return {
+          localEnabled,
+          cacheOnly: true,
+          here,
+          code: placement.code,
+          reason: placement.reason,
+          runtime,
+          machines,
+        };
       }
       logWriter().write(
         buildPlacementRecord({
@@ -621,6 +630,7 @@ export async function acquireIosArtifact(
       if (predicted) throw new OffloadRefusal(buildMachine, predicted.reason, predicted.remedy);
     }
     return {
+      localEnabled,
       cacheOnly: false,
       here,
       code: placement.code,
@@ -763,6 +773,17 @@ export async function acquireIosArtifact(
     step('compile');
     if (!outcome.ok || !prepared) {
       const why = reason ?? 'the fetched app is not installable';
+      if (
+        !outcome.ok &&
+        why.startsWith('deps-failed: ') &&
+        (namedBuildMachine(buildMachine) || !candidate.localEnabled)
+      )
+        fail({
+          code: 'STIM_DEPS_FAILED',
+          message: `${choice.machine}: ${why.slice('deps-failed: '.length)}`,
+          remedy: `Fix the package install error reported by ${choice.machine}, then run the same command again.`,
+          build: { ...buildFailure, buildMachine, builtOn: choice.machine },
+        });
       fallbackMachine = choice.machine;
       fallBack(`${choice.machine}: ${why}`, `offload failed: ${why}`, {
         code: 'offload-failed',

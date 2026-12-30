@@ -320,13 +320,20 @@ toolchain under the user that runs its Stim service. A worker without the
 plugin or the toolchain is skipped, and the placement line names the missing
 piece and the command that installs it. See `stim guide lifecycle exact-ios`.
 
+If the app declares JavaScript packages, include the lockfile in Git. The
+worker installs from the closest lockfile between the app and the repository
+root. It runs the app's pinned Bun for `bun.lock` or `bun.lockb`, pnpm for
+`pnpm-lock.yaml` or Yarn for `yarn.lock`, all with `install --frozen-lockfile`.
+For `package-lock.json` it runs `npm ci`. If the lockfile is missing or the
+install fails and local fallback is disabled, Stim reports `STIM_DEPS_FAILED`.
+
 ### Plugin apps on the worker
 
 A project plugin builds its iOS app on the worker when its module declares
 `offload`. For a plugin added with `stim plugin add`, the worker's owner adds
 the same version there with `stim plugin add <package>@<version>`; the worker
 uses that install when its package, version and lockfile integrity match
-yours, and never runs npm for a build. A worker without it, or with another
+yours, and never installs a plugin during a build. A worker without it, or with another
 version, is skipped with the problem code `plugin` and that command. A
 worker whose install of that version has another integrity keeps it, and is
 skipped with `npm view <package>@<version> dist.integrity` to compare the

@@ -9,11 +9,16 @@ const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'package-lock.json'] as const;
  * The lockfile that governs the project at `project` inside `root`: the first one found from that directory up to
  * `root`, as package managers resolve their own. `dir` is relative to `root`, `.` for `root` itself.
  */
-export function dependencyLockfile(root: string, project = '.'): { dir: string; file: string } | null {
+export function dependencyLockfile(
+  root: string,
+  project = '.',
+  includeBun = false,
+): { dir: string; file: string } | null {
+  const files = includeBun ? ['bun.lock', 'bun.lockb', ...LOCKFILES] : LOCKFILES;
   let dir = normalize(project);
   if (isAbsolute(dir)) return null;
   while (true) {
-    const file = LOCKFILES.find((name) => existsSync(join(root, dir, name)));
+    const file = files.find((name) => existsSync(join(root, dir, name)));
     if (file) return { dir, file };
     const parent = dirname(dir);
     if (dir === '.' || parent === dir) return null;
@@ -32,18 +37,26 @@ export function dependencyInstall(
   root: string,
   project = '.',
   env: NodeJS.ProcessEnv = process.env,
+  bun?: string,
 ): {
-  command: 'pnpm' | 'yarn' | 'npm';
+  command: string;
   args: string[];
   dir: string;
   marker: string;
   lockfile: string;
   digest: string;
 } | null {
-  const selected = dependencyLockfile(root, project);
+  const selected = dependencyLockfile(root, project, !!bun);
   if (!selected) return null;
   const { dir, file } = selected;
-  const command = file === 'pnpm-lock.yaml' ? 'pnpm' : file === 'yarn.lock' ? 'yarn' : 'npm';
+  const command =
+    bun && file.startsWith('bun.lock')
+      ? bun
+      : file === 'pnpm-lock.yaml'
+        ? 'pnpm'
+        : file === 'yarn.lock'
+          ? 'yarn'
+          : 'npm';
   const args = command === 'npm' ? ['ci'] : ['install', '--frozen-lockfile'];
   const bytes = readFileSync(join(root, dir, file));
   const node = projectNodeBin(join(root, project), env, undefined, root)?.version.split('.')[0] ?? 'path';
@@ -58,6 +71,7 @@ export function dependencyInstall(
     lockfile: createHash('sha256').update(bytes).digest('hex'),
     get digest() {
       const hash = createHash('sha256').update(bytes).update(JSON.stringify(args)).update(`node ${node}`);
+      if (command === bun) hash.update(command);
       const installed = join(root, dir, 'node_modules', '.package-lock.json');
       if (command === 'npm' && existsSync(installed)) hash.update(readFileSync(installed));
       return hash.digest('hex');
@@ -71,13 +85,14 @@ export function reusableDependencies(
   project: string,
   lockfile: string,
   env: NodeJS.ProcessEnv = process.env,
+  bun?: string,
 ): boolean {
   try {
     const root = realpathSync(join(area, 'src'));
     const selected = realpathSync(join(root, project));
     const path = relative(root, selected);
     if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return false;
-    const install = dependencyInstall(root, path, env);
+    const install = dependencyInstall(root, path, env, bun);
     return (
       install?.lockfile === lockfile &&
       existsSync(join(root, install.dir, 'node_modules')) &&

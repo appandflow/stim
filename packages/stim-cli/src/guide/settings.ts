@@ -1733,7 +1733,8 @@ A name never prompts for pairing, tries another remote machine or falls back her
 remote-only refuses instead of building here for a build that cannot leave this
 machine (device, an unknown simulator runtime, the build cache off), and when no
 pairing or approval exists.
-Any refusal or failure is STIM_OFFLOAD_REFUSED with the remote machine and reason.
+Refusals report STIM_OFFLOAD_REFUSED with the remote machine and reason.
+A plugin's failed JavaScript install reports STIM_DEPS_FAILED.
 Device, --remote, Android CAS compiler builds, builds with the build cache off, and an unknown simulator runtime cannot build there
 and refuse on a cache miss, with a remedy to rerun with --remote-build local or
 auto. An iOS simulator Release or other non-Debug build can: the remote machine

@@ -408,7 +408,7 @@ export interface ProjectPluginIos {
  * `stim plugin add` install of the client's package, version and lockfile integrity. `pins` and `payload` are JSON objects: `pins` travel in
  * the machine's offer and in the build request, `payload` only in the build request. On the machine, the host's
  * `root` is a new empty folder for `check` and an offer's `tools`, and the synced project for the build's `project`,
- * `tools`, `source` and `env`. `plan` and `check` are required; Stim uses the stated default for any other member the
+ * `tools`, `source`, `dependencies` and `env`. `plan` and `check` are required; Stim uses the stated default for any other member the
  * object leaves out.
  */
 export interface ProjectPluginIosOffload {
@@ -438,6 +438,11 @@ export interface ProjectPluginIosOffload {
    * checkout at `checkout.sibling` is placed at from it. Required when `plan` gives a sibling. Default: none.
    */
   source?(pins: Record<string, unknown>): Awaitable<{ dir: string; commit: string }>;
+  /**
+   * Request a frozen JavaScript install from the nearest lockfile before the build. Supply the absolute path of the
+   * worker's Bun for a Bun lockfile. Other lockfiles select pnpm, Yarn or npm. Null or absent skips installation.
+   */
+  dependencies?(pins: Record<string, unknown>): Awaitable<{ bun?: string } | null>;
   /** Why the synced project at `root` cannot build with `payload`, which the build then reports; null when it can. Default: null. */
   project?(
     root: string,

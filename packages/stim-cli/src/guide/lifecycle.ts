@@ -499,6 +499,11 @@ bun --version, rustup and git; it never runs the app's code.
 Remote builds: with paired build Macs (guide remote), remote.build and
 --remote-build place an Exact build like any iOS simulator build; the build
 machine needs the same plugin version this Mac has (stim plugin add there).
+If the app declares JavaScript packages in package.json, include its lockfile
+in the sync. The worker installs from the nearest lockfile in the repository
+before building. It uses Exact's pinned Bun for bun.lock or bun.lockb, pnpm or
+Yarn with --frozen-lockfile, or npm ci for package-lock.json. Missing lockfiles
+and install failures report STIM_DEPS_FAILED when the build cannot fall back here.
 The worker runs the same ./exact.mjs ios --no-install [--release] in the app's directory,
 with EXACT2 at the worker's exact2 checkout for the app's commit (or at the
 copy it places at the app's relative path to exact2) and no simulator, and this Mac installs the .app on its owned or hosted simulator;

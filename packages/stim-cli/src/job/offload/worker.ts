@@ -820,9 +820,18 @@ function useXcodeNode(iosDir: string): void {
 
 /** Installs JavaScript dependencies when the lockfile, or the install command, changed since the last install. */
 // @ref LLP 0009#worker-dependency-installs -- a package.json or patch changed since the last install means a clean install
-async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'manifest'>, src: string): Promise<void> {
-  const install = dependencyInstall(src, relative(src, realpathSync(join(src, job.project))));
-  if (!install) return;
+async function ensureDependencies(
+  job: Pick<WorkerJob, 'area' | 'project' | 'manifest'>,
+  src: string,
+  plugin?: { bun?: string },
+): Promise<void> {
+  const project = relative(src, realpathSync(join(src, job.project)));
+  const install = dependencyInstall(src, project, process.env, plugin?.bun);
+  if (!install) {
+    if (plugin)
+      throw new Error('The app declares JavaScript packages but has no supported lockfile in the synced checkout.');
+    return;
+  }
   const { command, args, lockfile } = install;
   const marker = join(job.area, install.marker);
   const record = `${marker}.inputs`;
@@ -865,14 +874,35 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     ])
       if (!synced.has(dir === '.' ? '' : `/${dir}`))
         rmSync(join(src, dir, 'node_modules'), { recursive: true, force: true });
-  } else if (reusableDependencies(job.area, job.project, lockfile)) return installed();
+  } else if (reusableDependencies(job.area, job.project, lockfile, process.env, plugin?.bun)) return installed();
   note(
     'deps',
     `${clean ? 'clean ' : ''}${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`,
   );
   rmSync(marker, { force: true });
+  const cwd = join(src, install.dir);
+  if (plugin) {
+    const env =
+      command === plugin.bun
+        ? { ...process.env, BUN: command, PATH: [dirname(command), process.env.PATH].join(delimiter) }
+        : withProjectNode(join(src, project), process.env, { top: src }).env;
+    await getExecutor().runFileAsync(command, args, {
+      cwd,
+      env: { ...env, CI: '1' },
+      omitEnv: ['STIM_ACCESS_TICKET'],
+      signal: cancelled.signal,
+      timeoutMs: 300_000,
+      cleanupOnExit: true,
+    });
+  } else await installWorkerPackages(command, args, cwd);
+  writeFileSync(marker, install.digest);
+  writeFileSync(record, `${inputs} ${statSync(marker).mtimeMs}`);
+  installed();
+}
+
+async function installWorkerPackages(command: string, args: string[], cwd: string): Promise<void> {
   const child = getExecutor().spawn(command, args, {
-    cwd: join(src, install.dir),
+    cwd,
     env: { ...process.env, CI: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -888,9 +918,6 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     child.on('exit', resolve);
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
-  writeFileSync(marker, install.digest);
-  writeFileSync(record, `${inputs} ${statSync(marker).mtimeMs}`);
-  installed();
 }
 
 /** The labels of the simulators offloaded builds create and delete, which another build must not borrow. */
@@ -1773,6 +1800,21 @@ async function buildPlugin(
         })
       : null;
   if (unplaced) return { ok: false, code: `${id}-tools`, message: `${unplaced}.` };
+  try {
+    const dependencies = await offload.dependencies(plugin.pins);
+    if (dependencies)
+      await time('depsMs', () => ensureDependencies(job, realpathSync(join(job.area, 'src')), dependencies));
+  } catch (error) {
+    if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
+    const [message, ...lines] = (error instanceof Error ? error.message : String(error)).split('\n');
+    const stdout = error instanceof Error && 'stdout' in error ? String(error.stdout).split('\n') : [];
+    const tail = [...stdout, ...lines].filter(Boolean).slice(-5).join(' | ').slice(-1500);
+    return {
+      ok: false,
+      code: 'deps-failed',
+      message: `${name} app package install failed: ${message}${tail ? `: ${tail}` : ''}`,
+    };
+  }
   const env = await offload.env({
     root,
     payload: plugin.payload,

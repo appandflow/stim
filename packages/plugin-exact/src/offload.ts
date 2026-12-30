@@ -344,6 +344,17 @@ export function exactOffload(host: ProjectPluginHost): ProjectPluginIosOffload {
         commit: pins.exact2,
       };
     },
+    dependencies(value) {
+      const pins = readPins(value);
+      const file = join(host.root, 'package.json');
+      if (!pins || !existsSync(file)) return null;
+      const pkg: unknown = JSON.parse(readFileSync(file, 'utf8'));
+      if (!isObject(pkg)) throw new Error('package.json is not a JSON object.');
+      const declared = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].some(
+        (key) => isObject(pkg[key]) && Object.keys(pkg[key]).length > 0,
+      );
+      return declared ? { bun: join(homeOf(process.env), `.bun-${pins.bun}`, 'bin', 'bun') } : null;
+    },
     project(root, payload) {
       let manifest: unknown;
       try {

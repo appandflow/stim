@@ -415,7 +415,9 @@ in root without a shell and returns { code, stdout, stderr }. Stim owns the
 simulator, build and launch. ios.cache and android.cache return a cache plan
 (ProjectPluginCachePlan) that keys the app in this machine's cache; a fault
 builds uncached. ios.offload sends builds to build machines holding an added
-plugin's version. An added plugin keeps finding codes.
+plugin's version. Its optional dependencies(pins) returns {} to request a
+frozen JS install, { bun: absolutePath } to support Bun lockfiles too, or null
+to skip it (the default). An added plugin keeps finding codes.
 Startup and each member have separate 30-second limits. Module failures
 report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
 the module. On exit Stim ends the worker

@@ -37,6 +37,7 @@ const OFFLOAD_MEMBERS = [
   'check',
   'tools',
   'source',
+  'dependencies',
   'project',
   'env',
 ] as const satisfies readonly (keyof ProjectPluginIosOffload)[];

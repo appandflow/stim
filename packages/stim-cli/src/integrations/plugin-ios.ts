@@ -116,6 +116,7 @@ export interface IosPluginOffload<
   tools(pins: Pins, env: NodeJS.ProcessEnv): Awaitable<Array<{ reason: string; commands: string[] }>>;
   /** This machine's checkout for `pins`, and the commit a second checkout beside the app is placed at; null for none. */
   source(pins: Pins): Awaitable<{ dir: string; commit: string } | null>;
+  dependencies(pins: Pins): Awaitable<{ bun?: string } | null>;
   /** Why the synced project at `root` cannot build with `payload`, as a build refusal; null when it can. */
   project(root: string, payload: Payload): Awaitable<{ code: string; message: string } | null>;
   /** The environment the build runs with, from this machine's; `sibling` is the placed second checkout, or null. */
