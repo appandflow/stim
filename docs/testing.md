@@ -66,11 +66,30 @@ stage and never affects unit discovery. The hosted Android daemon probe requires
 agent-device 0.21.30 or later installed at the host's fixed binary location
 (or `STIM_AGENT_DEVICE_BIN`) and `STIM_AGENT_DEVICE_ANDROID_SERIAL` naming a
 booted emulator created and owned exclusively by this validation. Use a short
-absolute temporary directory for `TMPDIR`. Launch the fixture through Stim with
-`HOME` set to `$TMPDIR/home` and use `$TMPDIR/home/.stim` for its Stim state.
+absolute temporary directory for `TMPDIR`. Launch and tear down the fixture
+through Stim with `HOME="$TMPDIR/home"`, `STIM_HOME="$TMPDIR/home/.stim"`, and
+`STIM_DAEMON=off` (or run `stim settings set daemon.mode off --scope machine`
+in that `STIM_HOME` before the first launch):
+
+```sh
+export TMPDIR=/tmp/stim-compat
+mkdir -p "$TMPDIR/home"
+HOME="$TMPDIR/home" STIM_HOME="$TMPDIR/home/.stim" STIM_DAEMON=off stim ...
+```
+
+Set `STIM_HOME="$TMPDIR/home/.stim"` explicitly even though it matches
+`$HOME/.stim`. Stim's scoped-home guard disables machine-wide cleanup (temp
+folders in `/tmp` and `$TMPDIR`, Gradle and Kotlin daemon stops, rung 9
+toolchains and Gradle caches, iOS simulator runtimes, Xcode leftovers, and
+checkout discovery) only when `STIM_HOME` is set; leaving `STIM_HOME` unset
+with a redirected `HOME` treats the fixture as an unscoped primary home with
+none of the real home's projects registered. Keeping `STIM_HOME` at
+`$TMPDIR/home/.stim` also preserves the path the compatibility workers read:
+`vitest.setup.ts` redirects `HOME` to `$TMPDIR/home`, so the workers read the
+fixture's emulator-console token from `$TMPDIR/home` and its ownership ledger
+from `$TMPDIR/home/.stim`.
 Run the compatibility suite with the same `TMPDIR`, `ANDROID_HOME`,
-`ANDROID_AVD_HOME` and ADB server settings. The workers use `$TMPDIR/home` to
-read the fixture's emulator-console token and Stim ownership ledger. If the
+`ANDROID_AVD_HOME` and ADB server settings. If the
 machine already has a shared ADB server, run a dedicated one for the fixture on
 an unused loopback port and pass `ANDROID_ADB_SERVER_PORT` to both the fixture
 and the suite. The hosted probe starts a private real daemon and verifies its
@@ -78,7 +97,8 @@ policy digest, backend, filtered inventory and refusals for foreign serials,
 unsafe commands, shutdown and batch steps. It stops
 the daemon and its fixed helpers only on that serial. It does not create or
 delete the emulator; retain the validation fixture record and clean it through
-centralized Stim teardown. Missing binary, serial, adb or emulator fails the
+centralized Stim teardown with the same `HOME`, `STIM_HOME`, and
+`STIM_DAEMON=off`. Missing binary, serial, adb or emulator fails the
 explicit stage and is unavailable validation, never a compatibility pass.
 It builds generated scratch projects, signs temporary apps ad hoc, decodes
 fixture provisioning profiles, reads signing identities, and queries devices and
