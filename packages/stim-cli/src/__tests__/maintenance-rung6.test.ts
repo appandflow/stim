@@ -455,6 +455,30 @@ test('a scoped STIM_HOME plans no daemon stop and says why', async () => {
   expect(readFileSync(gcLogFile(), 'utf8')).toContain('STIM_HOME scopes this config');
 });
 
+test('STIM_HOME matching HOME/.stim still skips machine-wide rung 6 sweeps', async () => {
+  const privateHome = join(home, 'private-home');
+  const scopedStimHome = join(privateHome, '.stim');
+  mkdirSync(scopedStimHome, { recursive: true });
+  const collect = vi.spyOn(memory, 'collectMemoryReport');
+  const { actions, skips } = await planRung6(
+    { gradleVersionIdleDays: 1, olderThanDays: 1 },
+    {
+      disk: true,
+      memory: true,
+      operation: testContext({
+        home: scopedStimHome,
+        env: { ...process.env, HOME: privateHome, STIM_HOME: scopedStimHome },
+      }),
+    },
+  );
+  expect(actions).toEqual([]);
+  expect(skips).toContainEqual({
+    target: 'Gradle daemons and versions',
+    reason: expect.stringContaining('STIM_HOME scopes this config'),
+  });
+  expect(collect).not.toHaveBeenCalled();
+});
+
 const GIB = 1024 ** 3;
 
 function watchmanReport(bytes: number, detail: string | null = null) {

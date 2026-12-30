@@ -1093,6 +1093,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const hostedBridge = new HostedPresenceBridge(hostConnections, presence);
   let revocationCheck: NodeJS.Timeout | null = null;
   let checkedRegistry: string | null = null;
+  let checkedCapabilities = new Map<string, string>();
   const checkRevocations = () => {
     const registries = readApprovals();
     if (!registries) {
@@ -1115,20 +1116,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       ...registries.test,
       ...registries.settings,
     ];
-    const registry = JSON.stringify(devices);
-    if (registry === checkedRegistry) return;
-    checkedRegistry = registry;
     const paired = new Map(devices.map((device) => [device.id, device]));
-    push.refresh();
     for (const [socket, device] of sessions) {
       if (device.id !== LOCAL_DEVICE_ID && !paired.has(device.id)) socket.close(CLOSE_REFUSED, 'unauthorized');
     }
-    hostedDevices.revoke();
     for (const { approval, client, kind } of jobs.live())
       if (!paired.get(approval)?.capabilities.includes(kind === 'offload-test' ? 'test' : 'build'))
         void jobs.stop(client, approval);
-    builds.abandonDetached((client) => workerApproved(registries, client), buildClientsReadable());
-    void builds.sweepDaemons();
     for (const [socket, controller] of controllers) {
       if (controller.device.id === LOCAL_DEVICE_ID) continue;
       const capabilities = paired.get(controller.device.id)?.capabilities;
@@ -1138,6 +1132,15 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         controllers.delete(socket);
       }
     }
+
+    const registry = JSON.stringify(devices);
+    if (registry === checkedRegistry) return;
+    checkedRegistry = registry;
+    checkedCapabilities = new Map(devices.map((device) => [device.id, JSON.stringify(device.capabilities)]));
+    push.refresh();
+    hostedDevices.revoke();
+    builds.abandonDetached((client) => workerApproved(registries, client), buildClientsReadable());
+    void builds.sweepDaemons();
   };
   let watcher: FSWatcher | null = null;
   let revocationPoll: NodeJS.Timeout | null = null;
@@ -1394,7 +1397,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       },
       set device(value) {
         device = value;
-        if (!local) checkedRegistry = null;
+        if (
+          value &&
+          value.id !== LOCAL_DEVICE_ID &&
+          checkedCapabilities.get(value.id) !== JSON.stringify(value.capabilities)
+        ) {
+          checkedRegistry = null;
+        }
       },
       get desktopChallenge() {
         return desktopChallenge;

@@ -1167,6 +1167,32 @@ describe('the pressure ladder', () => {
     expect(surveys).toHaveBeenCalledTimes(2);
   });
 
+  test('rung 9 skips toolchains and tool caches when STIM_HOME explicitly matches HOME/.stim', async () => {
+    const privateHome = join(home, 'private-home');
+    const scopedStimHome = join(privateHome, '.stim');
+    const surveyedToolchains = vi.spyOn(toolchains, 'surveyToolchains');
+    const surveyedCaches = vi.spyOn(unowned, 'surveyToolCaches');
+
+    const result = await runLadder(
+      {
+        ...input(true, async () => pressure('critical')),
+        volume: statSync(projects).dev,
+        operation: testContext({
+          home: scopedStimHome,
+          env: { ...process.env, HOME: privateHome, STIM_HOME: scopedStimHome, ANDROID_HOME: projects },
+        }),
+        clocks: new BigInt64Array(Object.keys(LADDER_CLOCK_SLOTS).length),
+        fromRung: 9,
+        lastRung: 9,
+      },
+      pressure('critical'),
+    );
+
+    expect(result.actions).toEqual([]);
+    expect(surveyedToolchains).not.toHaveBeenCalled();
+    expect(surveyedCaches).not.toHaveBeenCalled();
+  });
+
   test.each([
     ['failed', 0],
     ['failed', GIB],
