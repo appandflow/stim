@@ -1093,6 +1093,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const hostedBridge = new HostedPresenceBridge(hostConnections, presence);
   let revocationCheck: NodeJS.Timeout | null = null;
   let checkedRegistry: string | null = null;
+  let checkedCapabilities = new Map<string, string>();
   const checkRevocations = () => {
     const registries = readApprovals();
     if (!registries) {
@@ -1135,6 +1136,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const registry = JSON.stringify(devices);
     if (registry === checkedRegistry) return;
     checkedRegistry = registry;
+    checkedCapabilities = new Map(devices.map((device) => [device.id, JSON.stringify(device.capabilities)]));
     push.refresh();
     hostedDevices.revoke();
     builds.abandonDetached((client) => workerApproved(registries, client), buildClientsReadable());
@@ -1395,6 +1397,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       },
       set device(value) {
         device = value;
+        if (
+          value &&
+          value.id !== LOCAL_DEVICE_ID &&
+          checkedCapabilities.get(value.id) !== JSON.stringify(value.capabilities)
+        ) {
+          checkedRegistry = null;
+        }
       },
       get desktopChallenge() {
         return desktopChallenge;

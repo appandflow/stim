@@ -68,6 +68,7 @@ import { DesktopBootstrap } from '../src/desktop-bootstrap.ts';
 import { HostedAgentExecutor } from '../src/agent-driver.ts';
 import { BuildWorkerRoot } from '../src/build.ts';
 import { DeviceHost } from '../src/device-host.ts';
+import { PushNotifier } from '../src/push.ts';
 import { FeedPool } from '../src/feed.ts';
 import { FramePool } from '../src/frames.ts';
 import {
@@ -764,6 +765,48 @@ describe('pairing', () => {
     await returning(port, keyPair);
     await vi.advanceTimersByTimeAsync(1000);
     expect(sweep).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes push registrations when a newly paired phone registers and is revoked between polls', async () => {
+    registryWatch.dropEvents = true;
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const refresh = vi.spyOn(PushNotifier.prototype, 'refresh');
+    onTestFinished(() => refresh.mockRestore());
+    const port = await start();
+    await vi.advanceTimersByTimeAsync(1000);
+    const { id, keyPair } = await pair(port);
+    const live = await returning(port, keyPair);
+    expect(
+      await live.request('push.register', {
+        token: 'ExponentPushToken[abc123]',
+        events: ['stuck'],
+        ref: 'mac-1',
+      }),
+    ).toEqual({ id: 2, result: {} });
+    refresh.mockClear();
+
+    expect(revokeDevice(id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await live.closedWith).toEqual({ code: 4401, reason: 'unauthorized' });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('revokes hosted devices when a newly approved device-host client connects and is revoked between polls', async () => {
+    registryWatch.dropEvents = true;
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const revoke = vi.spyOn(DeviceHost.prototype, 'revoke');
+    onTestFinished(() => revoke.mockRestore());
+    const port = await start({ deviceHostPlatform: 'darwin' });
+    await vi.advanceTimersByTimeAsync(1000);
+    const { keyPair, records: clientRecords } = setupClient(['device-host']);
+    const live = await connect(port, '100.64.0.2', { keyPair });
+    expect(await live.request('hello', { client: CLIENT, access: 'device-host' })).toHaveProperty('result');
+    revoke.mockClear();
+
+    expect(revokeDevice(clientRecords['device-host']!.id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await live.closedWith).toEqual({ code: 4401, reason: 'unauthorized' });
+    expect(revoke).toHaveBeenCalledOnce();
   });
 
   it('keeps sessions and revokes nothing while the Stim home is away, then serves again once it is back', async () => {
