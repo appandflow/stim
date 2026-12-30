@@ -303,6 +303,49 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+test.each([
+  ['every file is ignored there', 'build/\n', [], null],
+  ['one is tracked there', 'build/\n', ['build/kept'], 'it holds files git tracks'],
+  ['one is not ignored there', '*.apk\n', [], 'it holds files git does not ignore'],
+])(
+  'the build output of a Gradle module in a nested repository is judged by its own git: %s',
+  async (_, ignore, tracked, reason) => {
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), 'build/\n');
+    const nested = dir('sub');
+    execSync('git init -q', { cwd: nested });
+    writeFileSync(join(nested, '.gitignore'), ignore);
+    writeFileSync(join(nested, 'build.gradle'), '');
+    const build = dir('sub', 'build');
+    for (const file of ['app.apk', 'kept']) writeFileSync(join(build, file), 'x');
+    for (const file of tracked) execSync(`git add -f ${file}`, { cwd: nested });
+
+    expect((await existingBuildDirKindsAsync(root)).dirs).toEqual([build]);
+    expect(await regenerableDirProblem(root, build, undefined)).toBe(reason);
+  },
+);
+
+test('the project folder itself is never regenerable, even when git ignores every file in it', async () => {
+  execSync('git init -q', { cwd: root });
+  writeFileSync(join(root, '.git', 'info', 'exclude'), '*\n');
+  writeFileSync(join(root, 'notes.txt'), 'x');
+
+  expect(await regenerableDirProblem(root, root, undefined)).toBe('it is the project folder itself');
+});
+
+test('build output that the outer repository tracks stays when its folder becomes a repository of its own', async () => {
+  execSync('git init -q', { cwd: root });
+  writeFileSync(join(root, '.gitignore'), 'build/\n');
+  const nested = dir('sub');
+  const build = dir('sub', 'build');
+  writeFileSync(join(build, 'kept'), 'x');
+  execSync('git add -f sub/build/kept', { cwd: root });
+  execSync('git init -q', { cwd: nested });
+  writeFileSync(join(nested, '.gitignore'), 'build/\n');
+
+  expect(await regenerableDirProblem(root, build, undefined)).toBe('it holds files git tracks');
+});
+
 test.skipIf(process.platform === 'win32').each([
   ['a git-ignored folder is deleted', 'out/cli', null],
   ['a folder git does not ignore stays', 'plain', 'it holds files git does not ignore'],
