@@ -57,6 +57,7 @@ interface Job extends JobScope {
   child: ChildProcess;
   socket: NoiseSocket | null;
   grace: NodeJS.Timeout | null;
+  drain: { socket: NoiseSocket; clear: () => void } | null;
   exited?: Promise<void>;
 }
 
@@ -148,14 +149,44 @@ export class OffloadJobs {
   /** Passes one decrypted message of `socket` to its job unread, pausing `socket` while the job's stdin is full. */
   deliver(socket: NoiseSocket, data: Buffer, binary: boolean): void {
     const job = this.spliced.get(socket);
-    if (!job?.child.stdin || job.child.stdin.destroyed) return;
-    if (!job.child.stdin.write(jobFrame(data, binary))) {
-      socket.pause();
-      job.child.stdin.once('drain', () => socket.resume());
-    }
+    if (!job?.child.stdin || !job.child.stdin.writable) return;
+    if (!job.child.stdin.write(jobFrame(data, binary))) this.pauseForDrain(job, socket);
   }
 
   // compat end
+  private pauseForDrain(job: Job, socket: NoiseSocket): void {
+    const stdin = job.child.stdin;
+    if (!stdin || !stdin.writable || job.drain || socket.readyState !== socket.OPEN) return;
+    socket.pause();
+    const resume = () => {
+      if (job.drain?.clear !== clear) return;
+      this.clearDrain(job, job.socket === socket);
+    };
+    const clear = () => {
+      stdin.off('drain', resume);
+      stdin.off('close', resume);
+      stdin.off('error', resume);
+      stdin.off('finish', resume);
+    };
+    job.drain = { socket, clear };
+    stdin.once('drain', resume);
+    stdin.once('close', resume);
+    stdin.once('error', resume);
+    stdin.once('finish', resume);
+  }
+
+  private clearDrain(job: Job, resumeSocket = false): void {
+    const drain = job.drain;
+    if (!drain) return;
+    job.drain = null;
+    drain.clear();
+    if (
+      resumeSocket &&
+      (drain.socket.readyState === drain.socket.OPEN || drain.socket.readyState === drain.socket.CLOSING)
+    ) {
+      drain.socket.resume();
+    }
+  }
   /** Takes one binary message of an upload `job.start` asked for; false when `socket` has none. */
   receive(socket: object, frame: Buffer): boolean | string {
     const upload = this.uploads.get(socket);
@@ -187,6 +218,7 @@ export class OffloadJobs {
     if (!job) return;
     this.spliced.delete(socket);
     job.socket = null;
+    this.clearDrain(job);
     if (code !== CLOSE_ABNORMAL || this.closed || job.kind === 'offload-test') return void job.child.stdin?.end();
     const root = ifStorage(() => areaWaitRoot(join(buildWorkerRoot(), job.client), job.repo));
     if (root && readClaimSet(root).live.some((ticket) => ticket.owner.pid === job.child.pid))
@@ -409,7 +441,7 @@ export class OffloadJobs {
       env: { ...this.options.env(), STIM_JOB_SPEC: JSON.stringify(spec) },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
-    const job: Job = { id: randomUUID(), kind, ...scope, child, socket: null, grace: null };
+    const job: Job = { id: randomUUID(), kind, ...scope, child, socket: null, grace: null, drain: null };
     this.jobs.set(job.id, job);
     child.stdin.on('error', () => {});
     const reader = new JobFrameReader();
@@ -441,6 +473,7 @@ export class OffloadJobs {
           this.spliced.delete(socket);
           socket.close(code === 0 ? 1000 : code === JOB_BAD_REQUEST ? CLOSE_BAD_REQUEST : 1011, 'job ended');
         }
+        this.clearDrain(job, true);
         if (![...this.jobs.values()].some((each) => each.client === job.client)) this.options.idle(job.client);
         resolve();
       });
@@ -461,7 +494,10 @@ export class OffloadJobs {
     const job = this.jobs.get(id);
     if (!job || job.approval !== client.id || !job.child.stdin?.writable)
       return refused('bad-request', 'No such job for this device; it ended.');
-    if (job.socket) this.spliced.delete(job.socket);
+    if (job.socket) {
+      this.spliced.delete(job.socket);
+      this.clearDrain(job, true);
+    }
     this.attachSocket(job, socket);
     return { result: { job: job.id } };
   }
