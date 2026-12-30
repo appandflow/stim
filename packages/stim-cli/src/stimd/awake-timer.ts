@@ -22,3 +22,25 @@ export function awakeTimeout(ms: number, fire: () => void): () => void {
   timer.unref();
   return () => clearInterval(timer);
 }
+
+/**
+ * Calls `onWake` with the current wall time when a gap longer than 60 s appears on either the monotonic or wall clock,
+ * indicating system sleep, a major clock step, or a long loop stall. `check` runs the same check on demand before
+ * recording sleep-sensitive measurements.
+ */
+export function watchSleep(onWake: (at: number) => void): { check(): void; stop(): void } {
+  let lastMono = performance.now();
+  let lastWall = Date.now();
+  const check = () => {
+    const mono = performance.now();
+    const wall = Date.now();
+    const monoGap = mono - lastMono;
+    const wallGap = wall - lastWall;
+    lastMono = mono;
+    lastWall = wall;
+    if (monoGap > GAP_CAP_MS || wallGap > GAP_CAP_MS || wallGap < -GAP_CAP_MS) onWake(wall);
+  };
+  const timer = setInterval(check, STEP_MS);
+  timer.unref();
+  return { check, stop: () => clearInterval(timer) };
+}
