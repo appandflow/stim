@@ -1,8 +1,11 @@
 import assert from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { withAmbientContext } from '@stim-cli/core';
+import { readClaimSet, releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
+import { processContext } from '../cli-operation.ts';
 import {
   DEPS_ERROR,
   extractPodDiagnostics,
@@ -15,6 +18,7 @@ import {
   readPodState,
 } from '../engine/deps.ts';
 import { makeChildProcess, makeError, makeWriter } from './_factories.ts';
+import { testContext } from './_context.ts';
 
 type WriteRecord = { src: string; level: string; msg: string };
 
@@ -24,9 +28,13 @@ let root: string;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'stim-deps-'));
+  vi.stubEnv('HOME', root);
+  vi.stubEnv('USERPROFILE', root);
+  vi.stubEnv('STIM_HOME', join(root, 'home'));
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -159,6 +167,99 @@ test('runCaptured stops collecting when a descendant keeps stderr open', async (
 });
 
 describe('runPodInstall', () => {
+  test('another workspace waits for the shared CocoaPods cache even across Stim homes', async () => {
+    const other = join(root, 'other');
+    mkdirSync(join(root, 'ios'));
+    mkdirSync(join(other, 'ios'), { recursive: true });
+    const first = makeChildProcess();
+    const installing = withAmbientContext(testContext(), () => runPodInstall(root, null, { spawnFn: () => first }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const spawn = vi.fn<() => typeof first>(() => fakePodChild());
+    const progress: string[] = [];
+    const queued = withAmbientContext(testContext({ home: join(root, 'other-home') }), () =>
+      runPodInstall(other, null, { spawnFn: spawn, onHeartbeat: (line) => progress.push(line) }),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(progress).toEqual([expect.stringMatching(/waiting.*CocoaPods/)]);
+
+    first.emit('exit', 1, null);
+    expect((await installing).failed).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await queued).ok).toBe(true);
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+
+  test('cancelling a wait for the CocoaPods cache never starts the installer', async () => {
+    mkdirSync(join(root, 'ios'));
+    const first = makeChildProcess();
+    const installing = runPodInstall(root, null, { spawnFn: () => first });
+    await vi.advanceTimersByTimeAsync(0);
+    const controller = new AbortController();
+    const spawn = vi.fn<() => typeof first>(() => fakePodChild());
+    const queued = withAmbientContext(testContext({ signal: controller.signal }), () =>
+      runPodInstall(root, null, { spawnFn: spawn, onHeartbeat: () => controller.abort() }),
+    );
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+    first.emit('exit', 0, null);
+    await installing;
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  test('uses HOME from the ambient environment for the CocoaPods lock root', async () => {
+    mkdirSync(join(root, 'ios'));
+    const customHome = join(root, 'custom-home');
+    const customLock = join(customHome, '.stim', 'machine', 'cocoapods.lock');
+    const hold = tryAcquireClaim({ root: customLock, mode: 'exclusive', label: 'cocoapods lock' });
+    assert(hold.acquired);
+    const spawn = vi.fn<() => ReturnType<typeof fakePodChild>>(() => fakePodChild());
+    const progress: string[] = [];
+    const queued = withAmbientContext(
+      testContext({ env: { ...process.env, HOME: customHome, USERPROFILE: customHome } }),
+      () => runPodInstall(root, null, { spawnFn: spawn, onHeartbeat: (line) => progress.push(line) }),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(progress).toEqual([expect.stringMatching(/waiting.*CocoaPods/)]);
+    expect(existsSync(join(root, '.stim', 'machine', 'cocoapods.lock'))).toBe(false);
+
+    releaseClaim(hold.acquired);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await queued).ok).toBe(true);
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'wraps an unwritable CocoaPods lock directory as ClaimUnavailableError',
+    async () => {
+      mkdirSync(join(root, 'ios'));
+      const machineDir = join(root, '.stim', 'machine');
+      mkdirSync(machineDir, { recursive: true });
+      chmodSync(machineDir, 0o500);
+      try {
+        await expect(runPodInstall(root, null, { spawnFn: () => fakePodChild() })).rejects.toMatchObject({
+          code: 'STIM_CLAIM_UNAVAILABLE',
+          message: expect.stringContaining(join(machineDir, 'cocoapods.lock')),
+        });
+      } finally {
+        chmodSync(machineDir, 0o700);
+      }
+    },
+  );
+
+  test('records the spawned pod child on the CocoaPods lock claim when an ambient context is active', async () => {
+    mkdirSync(join(root, 'ios'));
+    const child = makeChildProcess({ pid: process.pid });
+    const context = processContext(root, new AbortController().signal);
+    const pending = withAmbientContext(context, () => runPodInstall(root, null, { spawnFn: () => child }));
+    await vi.advanceTimersByTimeAsync(0);
+    const lockPath = join(root, '.stim', 'machine', 'cocoapods.lock');
+    expect(readClaimSet(lockPath).live).toMatchObject([{ child: { pid: process.pid } }]);
+    child.emit('exit', 0, null);
+    expect((await pending).ok).toBe(true);
+  });
+
   test("a `pods` heartbeat carries this project's last pod install when stats have one", async () => {
     mkdirSync(join(root, 'ios'), { recursive: true });
     const beats: string[] = [];
