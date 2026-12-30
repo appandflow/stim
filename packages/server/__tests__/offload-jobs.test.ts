@@ -35,7 +35,7 @@ import { DEFAULT_BUILD_LIMITS } from '../src/build.ts';
 import { OffloadJobs } from '../src/offload-jobs.ts';
 
 class FakeChild extends EventEmitter {
-  readonly stdin = new PassThrough();
+  readonly stdin = new PassThrough({ highWaterMark: 16 * 1024 });
   readonly stdout = new PassThrough();
   exited = false;
   killedSignals: Array<string | undefined> = [];
@@ -62,6 +62,7 @@ function openTrackedSocket(): {
   socket: NoiseSocket;
   pause: ReturnType<typeof vi.fn<() => void>>;
   resume: ReturnType<typeof vi.fn<() => void>>;
+  setReadyState: (state: number) => void;
 } {
   const raw = new EventEmitter();
   const pause = vi.fn<() => void>();
@@ -74,7 +75,7 @@ function openTrackedSocket(): {
     bufferedAmount: 0,
     send() {},
     close() {
-      readyState = 3;
+      if (readyState === 1) readyState = 2;
     },
     terminate() {
       readyState = 3;
@@ -102,6 +103,9 @@ function openTrackedSocket(): {
     ),
     pause,
     resume,
+    setReadyState: (state: number) => {
+      readyState = state;
+    },
   };
 }
 
@@ -339,8 +343,10 @@ describe('OffloadJobs stdin drain backpressure', () => {
       const child = spawned[0];
       if (!child) throw new Error('Expected spawned child');
 
+      const writeSpy = vi.spyOn(child.stdin, 'write');
       for (let i = 0; i < 15; i++) jobs.deliver(socket, payload, true);
 
+      expect(writeSpy.mock.results.filter((entry) => entry.value === false).length).toBeGreaterThan(10);
       expect(child.stdin.listenerCount('drain')).toBe(1);
       expect(pause).toHaveBeenCalledTimes(1);
       expect(resume).toHaveBeenCalledTimes(0);
@@ -475,5 +481,74 @@ describe('OffloadJobs stdin drain backpressure', () => {
     jobs.deliver(socket, payload, true);
     expect(pause).toHaveBeenCalledTimes(1);
     expect(child.stdin.listenerCount('drain')).toBe(0);
+    child.kill('SIGTERM');
+  });
+
+  test('a non-open socket is not paused and registers no drain listeners on backpressure', async () => {
+    const { socket, pause, setReadyState } = openTrackedSocket();
+    const started = await jobs.start(CLIENT, socket, {
+      kind: 'offload-build',
+      stim: '2.0.0',
+      build: ownBuild,
+      repo: 'app',
+    });
+    expect(started).toMatchObject({ result: { job: expect.any(String) } });
+    const child = spawned[0];
+    if (!child) throw new Error('Expected spawned child');
+
+    setReadyState(socket.CLOSING);
+    for (let i = 0; i < 12; i++) jobs.deliver(socket, payload, true);
+
+    expect(pause).toHaveBeenCalledTimes(0);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
+  });
+
+  test('a paused socket entering CLOSING is resumed once on drain and on child exit', async () => {
+    const first = openTrackedSocket();
+    const startedFirst = await jobs.start(CLIENT, first.socket, {
+      kind: 'offload-build',
+      stim: '2.0.0',
+      build: ownBuild,
+      repo: 'app',
+    });
+    expect(startedFirst).toMatchObject({ result: { job: expect.any(String) } });
+    const firstChild = spawned[0];
+    if (!firstChild) throw new Error('Expected first spawned child');
+
+    for (let i = 0; i < 12; i++) jobs.deliver(first.socket, payload, true);
+    expect(first.pause).toHaveBeenCalledTimes(1);
+    expect(firstChild.stdin.listenerCount('drain')).toBe(1);
+
+    first.socket.close();
+    expect(first.socket.readyState).toBe(first.socket.CLOSING);
+    firstChild.stdin.resume();
+    await flushTicks();
+
+    expect(first.resume).toHaveBeenCalledTimes(1);
+    expect(firstChild.stdin.listenerCount('drain')).toBe(0);
+    expect(firstChild.stdin.listenerCount('close')).toBe(0);
+
+    const second = openTrackedSocket();
+    const startedSecond = await jobs.start(CLIENT, second.socket, {
+      kind: 'offload-build',
+      stim: '2.0.0',
+      build: ownBuild,
+      repo: 'app',
+    });
+    expect(startedSecond).toMatchObject({ result: { job: expect.any(String) } });
+    const secondChild = spawned[1];
+    if (!secondChild) throw new Error('Expected second spawned child');
+
+    for (let i = 0; i < 12; i++) jobs.deliver(second.socket, payload, true);
+    expect(second.pause).toHaveBeenCalledTimes(1);
+    expect(secondChild.stdin.listenerCount('drain')).toBe(1);
+
+    secondChild.kill('SIGTERM');
+    await flushTicks();
+
+    expect(second.socket.readyState).toBe(second.socket.CLOSING);
+    expect(second.resume).toHaveBeenCalledTimes(1);
+    expect(secondChild.stdin.listenerCount('drain')).toBe(0);
+    expect(secondChild.stdin.listenerCount('close')).toBe(0);
   });
 });
