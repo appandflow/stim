@@ -1,5 +1,4 @@
 import type { StimContext } from '@stim-cli/core';
-import type { NdjsonRecord } from '../../ndjson.ts';
 import { launchSlotScope, nativeRunCommand, siblingPlatformSlots } from '../../engine/slot-launch.ts';
 import { androidPackageInstalled } from '../../engine/installed-artifact.ts';
 import { deviceSlotPlatforms } from '../../devices/device-slots.ts';
@@ -48,14 +47,7 @@ import {
   transientAdbDeviceState,
   restartedAppNote,
 } from '../../engine/app-install.ts';
-import {
-  appReadinessMessage,
-  formatDuration,
-  launchErrorReport,
-  phaseLine,
-  stepTimer,
-  type LaunchErrorRecord,
-} from '../../command-output.ts';
+import { appReadinessMessage, formatDuration, launchErrorReport, phaseLine, stepTimer } from '../../command-output.ts';
 import { launchErrorPreview } from '../../diagnostics/launch-error-preview.ts';
 import {
   workspaceDevServerMode,
@@ -394,23 +386,33 @@ async function verifyAndroidProcessRun({
   return { state: LAUNCH_FATAL };
 }
 
-// A libc fatal signal logged by the app's own process (tag libc, logcat pid) and naming that pid and package in its text.
+// Android Bionic debuggerd_handler logs /proc/self/comm, which Linux TASK_COMM_LEN truncates to the last 15 chars of the package name.
+const ANDROID_COMM_MAX = 15;
+
 function isAppFatalSignal(record: { src?: unknown; level?: unknown; proc?: unknown; msg?: unknown }, appId: string) {
-  const proc = /^libc\((\d+)\)$/.exec(String(record.proc ?? ''));
-  if (!proc || record.src !== 'device' || record.level !== 'fatal' || typeof record.msg !== 'string') {
+  if (
+    !appId ||
+    record.src !== 'device' ||
+    record.level !== 'fatal' ||
+    typeof record.proc !== 'string' ||
+    typeof record.msg !== 'string'
+  ) {
     return false;
   }
-  return /^Fatal signal \d+ \(/.test(record.msg) && record.msg.includes(`pid ${proc[1]} (${appId})`);
+  const proc = /^libc\((\d+)\)$/.exec(record.proc);
+  if (!proc) return false;
+  const match = /^Fatal signal \d+ \([^)]+\), .*, pid (\d+) \(([^)]+)\)$/.exec(record.msg);
+  if (!match || match[1] !== proc[1]) return false;
+  const comm = appId.length > ANDROID_COMM_MAX ? appId.slice(-ANDROID_COMM_MAX) : appId;
+  return match[2] === appId || match[2] === comm;
 }
 
-function flagNativeFatal(
-  verification: { fatal?: boolean; errors?: LaunchErrorRecord[] },
-  crashes: NdjsonRecord[],
-  appId: string,
-): void {
-  if (crashes.length || verification.errors?.some((record) => isAppFatalSignal(record, appId))) {
-    verification.fatal = true;
-  }
+function hasNativeCrash(errors: readonly Record<string, unknown>[] | undefined): boolean {
+  return Boolean(errors?.some((record) => record.event === 'native_crash'));
+}
+
+function hasAppFatalSignal(errors: readonly Record<string, unknown>[] | undefined, appId: string): boolean {
+  return Boolean(errors?.some((record) => isAppFatalSignal(record, appId)));
 }
 
 function reloadRemedy(runCommand: string) {
@@ -522,7 +524,10 @@ export async function verifyAndroidMetroRun({
   const nativeCrashes = verification.errors?.some((record) => record.event === 'native_crash')
     ? []
     : await readNativeCrashes();
-  flagNativeFatal(verification, nativeCrashes, androidPackage);
+  const fatalSignal = hasAppFatalSignal(verification.errors, androidPackage);
+  if (nativeCrashes.length || fatalSignal) {
+    verification.fatal = true;
+  }
   verification.errors = await errorDiagnostics([...(verification.errors ?? []), ...nativeCrashes], {
     root,
     logsDir,
@@ -532,9 +537,7 @@ export async function verifyAndroidMetroRun({
   if (verification.readiness)
     phase('readiness', appReadinessMessage(verification.readiness, verification.waitedMs ?? 0));
   if (verification?.fatal) {
-    const nativeFatal = verification.errors?.some(
-      (record) => record.event === 'native_crash' || isAppFatalSignal(record, androidPackage),
-    );
+    const nativeFatal = fatalSignal || hasNativeCrash(verification.errors);
     if (
       !nativeFatal &&
       !apksim &&

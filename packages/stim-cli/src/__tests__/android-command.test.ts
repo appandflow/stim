@@ -4405,29 +4405,95 @@ describe('launch verification', () => {
     }
   });
 
-  test('a libc fatal signal for the app pid fails the launch while its process is still alive', async () => {
+  test.each([
+    [
+      'exact package name',
+      'com.example.app',
+      'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), pid 3128 (com.example.app)',
+    ],
+    [
+      '15-char Bionic /proc/self/comm tail truncation',
+      'com.appandflow.stim',
+      'Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 3425 (main), pid 3128 (appandflow.stim)',
+    ],
+  ])(
+    'a libc fatal signal for the app pid fails the launch while its process is still alive (%s)',
+    async (_, pkg, msg) => {
+      writeFileSync(join(root, 'android', 'app', 'build.gradle'), `android {\n  namespace "${pkg}"\n}\n`);
+      const h = harness({
+        verifyLaunched: async () => ({
+          verified: true,
+          processAlive: true,
+          waitedMs: 12800,
+          errors: [
+            {
+              src: 'device',
+              platform: 'android',
+              proc: 'libc(3128)',
+              level: 'fatal',
+              msg,
+            },
+          ],
+        }),
+      });
+      const result = await h.run();
+      const text = h.stderr.join('\n');
+      expect(result.ok).toBe(false);
+      expect(result.error?.code).toBe('STIM_LAUNCH_FAILED');
+      expect(text).toContain('the app reported a native crash');
+      expect(text).toContain('Fix the crash, then run `stim android` again');
+      expect(text).toContain('Metro reload cannot recover it.');
+      expect(text).not.toContain('Fast Refresh should apply the edit');
+    },
+  );
+
+  test.each([
+    [
+      'mismatched pid',
+      'libc(9999)',
+      'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), pid 3128 (com.example.app)',
+    ],
+    [
+      'mismatched package',
+      'libc(3128)',
+      'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), pid 3128 (com.other.app)',
+    ],
+    [
+      'non-libc tag',
+      'AndroidRuntime(3128)',
+      'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), pid 3128 (com.example.app)',
+    ],
+    [
+      'malformed ppid token',
+      'libc(3128)',
+      'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), ppid 3128 (com.example.app)',
+    ],
+    [
+      'conflicting trailing pid',
+      'libc(3128)',
+      'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), pid 3128 (com.example.app), pid 9999 (com.other.app)',
+    ],
+  ])('ignores a non-matching fatal signal record (%s)', async (_, proc, msg) => {
     const h = harness({
       verifyLaunched: async () => ({
         verified: true,
         processAlive: true,
-        waitedMs: 12800,
+        waitedMs: 2500,
         errors: [
           {
             src: 'device',
             platform: 'android',
-            proc: 'libc(3128)',
+            proc,
             level: 'fatal',
-            msg: 'Fatal signal 5 (SIGTRAP), code 128 (SI_KERNEL), fault addr 0x0 in tid 3425 (mqt_v_native), pid 3128 (com.example.app)',
+            msg,
           },
         ],
       }),
     });
     const result = await h.run();
     const text = h.stderr.join('\n');
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('STIM_LAUNCH_FAILED');
-    expect(text).toContain('the app reported a native crash');
-    expect(text).not.toContain('Fast Refresh should apply the edit');
+    expect(result.ok).toBe(true);
+    expect(text).not.toContain('the app reported a native crash');
   });
 
   test("a verified launch reports launched: true and polls this workspace's timeline", async () => {
