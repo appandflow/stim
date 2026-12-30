@@ -58,8 +58,14 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function openSocket(): NoiseSocket {
+function openTrackedSocket(): {
+  socket: NoiseSocket;
+  pause: ReturnType<typeof vi.fn<() => void>>;
+  resume: ReturnType<typeof vi.fn<() => void>>;
+} {
   const raw = new EventEmitter();
+  const pause = vi.fn<() => void>();
+  const resume = vi.fn<() => void>();
   let readyState = 1;
   const socket: RawSocket = {
     get readyState() {
@@ -73,6 +79,8 @@ function openSocket(): NoiseSocket {
     terminate() {
       readyState = 3;
     },
+    pause,
+    resume,
     on(event, listener) {
       return raw.on(event, listener);
     },
@@ -81,16 +89,24 @@ function openSocket(): NoiseSocket {
     },
   };
   const key = Buffer.alloc(32, 1);
-  return new NoiseSocket(
-    socket,
-    new NoiseTransport({
-      send: new CipherState(key),
-      receive: new CipherState(key),
-      maxSendBytes: 1024,
-      maxReceiveBytes: 1024,
-    }),
-    key,
-  );
+  return {
+    socket: new NoiseSocket(
+      socket,
+      new NoiseTransport({
+        send: new CipherState(key),
+        receive: new CipherState(key),
+        maxSendBytes: 1024,
+        maxReceiveBytes: 1024,
+      }),
+      key,
+    ),
+    pause,
+    resume,
+  };
+}
+
+function openSocket(): NoiseSocket {
+  return openTrackedSocket().socket;
 }
 
 const CLIENT = { id: 'client-1', name: 'Laptop' };
@@ -296,5 +312,168 @@ describe('OffloadJobs upload cleanup on socket attach', () => {
     expect(spawned[0]?.stdin.writableEnded).toBe(true);
     expect(spawned[0]?.exited).toBe(true);
     expect(counts.at(-1)).toBe(0);
+  });
+});
+
+async function flushTicks(): Promise<void> {
+  await new Promise<void>((resolve) => process.nextTick(resolve));
+  await new Promise<void>((resolve) => process.nextTick(resolve));
+}
+
+describe('OffloadJobs stdin drain backpressure', () => {
+  const payload = Buffer.alloc(16 * 1024, 0x41);
+
+  test('a burst of backpressured frames registers one drain listener and resumes once per drain cycle', async () => {
+    const warnings: Error[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning);
+    process.on('warning', onWarning);
+    try {
+      const { socket, pause, resume } = openTrackedSocket();
+      const started = await jobs.start(CLIENT, socket, {
+        kind: 'offload-build',
+        stim: '2.0.0',
+        build: ownBuild,
+        repo: 'app',
+      });
+      expect(started).toMatchObject({ result: { job: expect.any(String) } });
+      const child = spawned[0];
+      if (!child) throw new Error('Expected spawned child');
+
+      for (let i = 0; i < 15; i++) jobs.deliver(socket, payload, true);
+
+      expect(child.stdin.listenerCount('drain')).toBe(1);
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(resume).toHaveBeenCalledTimes(0);
+
+      child.stdin.resume();
+      await flushTicks();
+
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(child.stdin.listenerCount('drain')).toBe(0);
+      expect(child.stdin.listenerCount('close')).toBe(0);
+      expect(child.stdin.listenerCount('error')).toBe(1);
+      expect(child.stdin.listenerCount('finish')).toBe(1);
+
+      child.stdin.pause();
+      for (let i = 0; i < 12; i++) jobs.deliver(socket, payload, true);
+
+      expect(child.stdin.listenerCount('drain')).toBe(1);
+      expect(pause).toHaveBeenCalledTimes(2);
+      expect(resume).toHaveBeenCalledTimes(1);
+
+      child.stdin.resume();
+      await flushTicks();
+
+      expect(resume).toHaveBeenCalledTimes(2);
+      expect(child.stdin.listenerCount('drain')).toBe(0);
+      expect(warnings.filter((warning) => warning.name === 'MaxListenersExceededWarning')).toEqual([]);
+    } finally {
+      process.off('warning', onWarning);
+    }
+  });
+
+  test('disconnecting into detach grace clears stale drain listeners and reattaching pauses and resumes the new socket', async () => {
+    const first = openTrackedSocket();
+    const started = await jobs.start(CLIENT, first.socket, {
+      kind: 'offload-build',
+      stim: '2.0.0',
+      build: ownBuild,
+      repo: 'app',
+    });
+    if (!('result' in started) || !('job' in started.result)) throw new Error('Expected running job');
+    const jobId = started.result.job;
+    const child = spawned[0];
+    if (!child) throw new Error('Expected spawned child');
+
+    for (let i = 0; i < 12; i++) jobs.deliver(first.socket, payload, true);
+    expect(child.stdin.listenerCount('drain')).toBe(1);
+    expect(first.pause).toHaveBeenCalledTimes(1);
+
+    jobs.disconnected(first.socket, 1006);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
+    expect(child.stdin.listenerCount('close')).toBe(0);
+    expect(first.resume).toHaveBeenCalledTimes(0);
+
+    const second = openTrackedSocket();
+    const attached = await jobs.start(CLIENT, second.socket, { attach: jobId });
+    expect(attached).toEqual({ result: { job: jobId } });
+
+    for (let i = 0; i < 12; i++) jobs.deliver(second.socket, payload, true);
+    expect(child.stdin.listenerCount('drain')).toBe(1);
+    expect(second.pause).toHaveBeenCalledTimes(1);
+    expect(second.resume).toHaveBeenCalledTimes(0);
+
+    child.stdin.resume();
+    await flushTicks();
+
+    expect(second.resume).toHaveBeenCalledTimes(1);
+    expect(first.resume).toHaveBeenCalledTimes(0);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
+  });
+
+  test('reattaching over a live paused socket resumes it once and moves backpressure to the replacement socket', async () => {
+    const first = openTrackedSocket();
+    const started = await jobs.start(CLIENT, first.socket, {
+      kind: 'offload-build',
+      stim: '2.0.0',
+      build: ownBuild,
+      repo: 'app',
+    });
+    if (!('result' in started) || !('job' in started.result)) throw new Error('Expected running job');
+    const jobId = started.result.job;
+    const child = spawned[0];
+    if (!child) throw new Error('Expected spawned child');
+
+    for (let i = 0; i < 12; i++) jobs.deliver(first.socket, payload, true);
+    expect(child.stdin.listenerCount('drain')).toBe(1);
+    expect(first.pause).toHaveBeenCalledTimes(1);
+
+    const second = openTrackedSocket();
+    const attached = await jobs.start(CLIENT, second.socket, { attach: jobId });
+    expect(attached).toEqual({ result: { job: jobId } });
+    expect(first.resume).toHaveBeenCalledTimes(1);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
+
+    for (let i = 0; i < 12; i++) jobs.deliver(second.socket, payload, true);
+    expect(child.stdin.listenerCount('drain')).toBe(1);
+    expect(second.pause).toHaveBeenCalledTimes(1);
+
+    child.stdin.resume();
+    await flushTicks();
+
+    expect(second.resume).toHaveBeenCalledTimes(1);
+    expect(first.resume).toHaveBeenCalledTimes(1);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
+  });
+
+  test('destroying stdin before drain resumes the paused socket once and ignores further writes', async () => {
+    const { socket, pause, resume } = openTrackedSocket();
+    const started = await jobs.start(CLIENT, socket, {
+      kind: 'offload-build',
+      stim: '2.0.0',
+      build: ownBuild,
+      repo: 'app',
+    });
+    expect(started).toMatchObject({ result: { job: expect.any(String) } });
+    const child = spawned[0];
+    if (!child) throw new Error('Expected spawned child');
+
+    for (let i = 0; i < 12; i++) jobs.deliver(socket, payload, true);
+    expect(child.stdin.listenerCount('drain')).toBe(1);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(resume).toHaveBeenCalledTimes(0);
+
+    child.stdin.destroy(new Error('broken pipe'));
+    await flushTicks();
+
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
+    expect(child.stdin.listenerCount('close')).toBe(0);
+    expect(child.stdin.listenerCount('error')).toBe(1);
+    expect(child.stdin.listenerCount('finish')).toBe(1);
+
+    jobs.deliver(socket, payload, true);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(child.stdin.listenerCount('drain')).toBe(0);
   });
 });
