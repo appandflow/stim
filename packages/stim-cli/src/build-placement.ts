@@ -73,6 +73,8 @@ export function workerBuildFailedRemedy(machine: string, reason: string, local =
   const retry = `run the same command again${local ? ', or rerun with --remote-build local' : ''}.`;
   if (reason.startsWith('prebuild-refused: '))
     return `Make the change the message from ${machine} names, then ${retry}`;
+  if (reason.startsWith('metal-toolchain-missing: '))
+    return `Run \`xcodebuild -downloadComponent MetalToolchain\` on ${machine}, then ${retry}`;
   if (!WORKER_BUILD_FAILED.test(reason)) return undefined;
   return `Fix what the message reports, or what \`stim logs --source build\` shows from ${machine} when the build wrote output there, then ${retry}`;
 }
