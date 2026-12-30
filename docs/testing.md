@@ -65,14 +65,17 @@ local fixture process and does not drive a simulator. Missing source fails this
 stage and never affects unit discovery. The hosted Android daemon probe requires
 agent-device 0.21.30 or later installed at the host's fixed binary location
 (or `STIM_AGENT_DEVICE_BIN`) and `STIM_AGENT_DEVICE_ANDROID_SERIAL` naming a
-booted emulator created and owned exclusively by this validation. Use a short
-absolute temporary directory for `TMPDIR`. Launch and tear down the fixture
-through Stim with `HOME="$TMPDIR/home"`, `STIM_HOME="$TMPDIR/home/.stim"`, and
-`STIM_DAEMON=off` (or run `stim settings set daemon.mode off --scope machine`
-in that `STIM_HOME` before the first launch):
+booted emulator created and owned exclusively by this validation. Create a
+fresh, short absolute temporary directory for `TMPDIR` on each validation run
+and retain it through teardown; reusing an existing directory can admit a
+`stimd` started under an unscoped environment or active cleanup mode. Launch
+and tear down the fixture through Stim with `HOME="$TMPDIR/home"`,
+`STIM_HOME="$TMPDIR/home/.stim"`, and `STIM_DAEMON=off` (or run
+`stim settings set daemon.mode off --scope machine` in that `STIM_HOME` before
+the first launch):
 
 ```sh
-export TMPDIR=/tmp/stim-compat
+export TMPDIR=$(mktemp -d /tmp/stim-compat.XXXXXX)
 mkdir -p "$TMPDIR/home"
 HOME="$TMPDIR/home" STIM_HOME="$TMPDIR/home/.stim" STIM_DAEMON=off stim ...
 ```
