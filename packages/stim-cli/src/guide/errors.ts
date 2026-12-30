@@ -90,7 +90,7 @@ the code, never on the message.`,
   longer matches the PODFILE CHECKSUM in Podfile.lock, or when the
   fingerprint's autolinked native modules changed since Stim last ran pod
   install for this checkout.
-  Stim runs one pod command at a time per user on this Mac, across all Stim
+  Stim runs one pod install or repair at a time per user on this Mac, across all Stim
   homes, to protect the shared CocoaPods cache. If a cache .lock file goes
   missing, wait for any pod installs outside Stim to finish and retry.
   WHICH POD COMMAND: Stim takes the nearest Gemfile from the directory pod

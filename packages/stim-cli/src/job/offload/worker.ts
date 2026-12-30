@@ -1,5 +1,6 @@
 import { withSccache } from '../../engine/sccache.ts';
 import { dependencyInstall, reusableDependencies, type StimContext, withAmbientContext } from '@stim-cli/core';
+import { ClaimRefusedError, ClaimUnavailableError } from '@stim-cli/core/ownership-claim';
 import { processContext } from '../../cli-operation.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -1080,9 +1081,19 @@ async function prepareReplayNative(
       note('pods', `${pods.reason ?? 'Pods are stale'} -> pod install`);
       // CocoaPods refuses an external-source pod such as hermes-engine whose version differs from the one stored here
       rmSync(join(iosProject.dir, 'Pods', 'Local Podspecs'), { recursive: true, force: true });
-      const result = await time('podsMs', () =>
-        runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
-      );
+      let result;
+      try {
+        result = await time('podsMs', () =>
+          withAmbientContext(processContext(root, cancelled.signal), () =>
+            runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
+          ),
+        );
+      } catch (error) {
+        if (error instanceof ClaimRefusedError || error instanceof ClaimUnavailableError) {
+          return { code: 'pods-failed', message: error.message };
+        }
+        throw error;
+      }
       if (result?.failed) return { code: 'pods-failed', message: result.reason ?? 'pod install failed.' };
       await recordPodsAutolinking(root, podState.dir, initial.inputs).catch(() => {});
       mutations.push('pod install');
