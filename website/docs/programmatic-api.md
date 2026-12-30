@@ -429,7 +429,11 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
   request the plugin cannot build. The optional `tools`, `source`, `project`
   and `env` list what the machine lacks, name the machine's checkout a second
   checkout beside the app is placed from, refuse a synced project and set the
-  build's environment. A build machine loads a plugin added with
+  build's environment. The optional `dependencies(pins)` requests a frozen
+  JavaScript install from the nearest synced lockfile before the build.
+  Return `{}` for npm, pnpm or Yarn, or `{ bun: absolutePath }` to support Bun
+  lockfiles too. Returning `null` or omitting the function skips the install.
+  A build machine loads a plugin added with
   `stim plugin add` from its owner's install of the same package, version and
   lockfile integrity, and is skipped with `stim plugin add <package>@<version>`
   without it. A plugin loaded from a directory always builds on this

@@ -82,9 +82,11 @@ the code, never on the message.`,
     },
     STIM_DEPS_FAILED: {
       separator: '--- BUILD-PATH CODES (`stim ios` / `stim android`) ---',
-      summary: 'pod install or gradle sync failed; the bundler ladder and BUNDLE_FROZEN',
+      summary: 'plugin package install, pod install or gradle sync failed; the bundler ladder and BUNDLE_FROZEN',
       body: () => `STIM_DEPS_FAILED
-  \`pod install\` (iOS) or the gradle dependency sync (Android) failed. On iOS
+  For a plugin build on a worker, check the reported JavaScript install error
+  and make sure the app's lockfile is synced and matches package.json.
+  Otherwise, \`pod install\` (iOS) or the gradle dependency sync (Android) failed. On iOS
   this runs only when Pods is absent or Podfile.lock and Pods/Manifest.lock
   disagree (exactly what a carried worktree produces), when the Podfile no
   longer matches the PODFILE CHECKSUM in Podfile.lock, or when the

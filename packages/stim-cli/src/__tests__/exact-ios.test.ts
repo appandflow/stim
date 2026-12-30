@@ -21,6 +21,7 @@ import { processContext } from '../cli-operation.ts';
 import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { BuildConnection } from '../offload/client.ts';
+import * as offloadClient from '../offload/client.ts';
 import * as tailnet from '../offload/tailnet.ts';
 import * as volumeBudget from '../stimd/passes/budget.ts';
 import { writeConfigSetting } from '../workspace/config.ts';
@@ -295,7 +296,7 @@ describe('a build-only run, as stim ci build runs it', () => {
   );
 });
 
-describe('a build named for a build machine that lacks part of Exact', () => {
+describe('an Exact build on a named build machine', () => {
   const XCODE = 'Xcode 27.0\nBuild version 27A266a';
   const bun = 'curl -fsSL https://bun.sh/install | BUN_INSTALL="$HOME/.bun-1.4.2" bash -s "bun-v1.4.2"';
   let app: string;
@@ -420,6 +421,22 @@ describe('a build named for a build machine that lacks part of Exact', () => {
     delete env.EXACT2;
     return buildIosOperation(testContext({ projectRoot: app, cwd: app, env }), app, { remoteBuild: 'mini' });
   };
+
+  test.skipIf(process.platform === 'win32')(
+    'a failed app install reports a dependency error without pairing advice',
+    async () => {
+      vi.spyOn(offloadClient, 'offloadBuild').mockResolvedValue({
+        ok: false,
+        machine: 'mini',
+        reason: 'deps-failed: Exact app package install failed: lockfile would change',
+      });
+      await expect(build()).rejects.toMatchObject({
+        code: 'STIM_DEPS_FAILED',
+        message: 'mini: Exact app package install failed: lockfile would change',
+        remedy: expect.not.stringContaining('doctor --fix'),
+      });
+    },
+  );
 
   test.skipIf(process.platform === 'win32')(
     'refuses before building, with the commands that install each missing piece there',

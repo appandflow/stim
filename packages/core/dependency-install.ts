@@ -1,20 +1,55 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { projectNodeBin } from './toolchain.ts';
 
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'package-lock.json'] as const;
 
+function containedDir(canonicalRoot: string, candidate: string): string | null {
+  try {
+    const real = realpathSync(candidate);
+    const rel = relative(canonicalRoot, real);
+    if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+    return lstatSync(real).isDirectory() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+function containedFile(canonicalRoot: string, candidate: string): string | null {
+  try {
+    const real = realpathSync(candidate);
+    const rel = relative(canonicalRoot, real);
+    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+    return lstatSync(real).isFile() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The lockfile that governs the project at `project` inside `root`: the first one found from that directory up to
  * `root`, as package managers resolve their own. `dir` is relative to `root`, `.` for `root` itself.
  */
-export function dependencyLockfile(root: string, project = '.'): { dir: string; file: string } | null {
+export function dependencyLockfile(
+  root: string,
+  project = '.',
+  includeBun = false,
+): { dir: string; file: string } | null {
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = realpathSync(root);
+  } catch {
+    return null;
+  }
+  const files = includeBun ? ['bun.lock', 'bun.lockb', ...LOCKFILES] : LOCKFILES;
   let dir = normalize(project);
-  if (isAbsolute(dir)) return null;
+  if (isAbsolute(dir) || dir === '..' || dir.startsWith(`..${sep}`)) return null;
   while (true) {
-    const file = LOCKFILES.find((name) => existsSync(join(root, dir, name)));
-    if (file) return { dir, file };
+    if (containedDir(canonicalRoot, join(canonicalRoot, dir))) {
+      const file = files.find((name) => containedFile(canonicalRoot, join(canonicalRoot, dir, name)) !== null);
+      if (file) return { dir, file };
+    }
     const parent = dirname(dir);
     if (dir === '.' || parent === dir) return null;
     dir = parent;
@@ -32,21 +67,38 @@ export function dependencyInstall(
   root: string,
   project = '.',
   env: NodeJS.ProcessEnv = process.env,
+  bun?: string,
 ): {
-  command: 'pnpm' | 'yarn' | 'npm';
+  command: string;
   args: string[];
   dir: string;
   marker: string;
   lockfile: string;
   digest: string;
 } | null {
-  const selected = dependencyLockfile(root, project);
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = realpathSync(root);
+  } catch {
+    return null;
+  }
+  const selected = dependencyLockfile(canonicalRoot, project, !!bun);
   if (!selected) return null;
   const { dir, file } = selected;
-  const command = file === 'pnpm-lock.yaml' ? 'pnpm' : file === 'yarn.lock' ? 'yarn' : 'npm';
+  const lockPath = containedFile(canonicalRoot, join(canonicalRoot, dir, file));
+  if (!lockPath) return null;
+  const command =
+    bun && file.startsWith('bun.lock')
+      ? bun
+      : file === 'pnpm-lock.yaml'
+        ? 'pnpm'
+        : file === 'yarn.lock'
+          ? 'yarn'
+          : 'npm';
   const args = command === 'npm' ? ['ci'] : ['install', '--frozen-lockfile'];
-  const bytes = readFileSync(join(root, dir, file));
-  const node = projectNodeBin(join(root, project), env, undefined, root)?.version.split('.')[0] ?? 'path';
+  const bytes = readFileSync(lockPath);
+  const node =
+    projectNodeBin(join(canonicalRoot, project), env, undefined, canonicalRoot)?.version.split('.')[0] ?? 'path';
   return {
     command,
     args,
@@ -58,8 +110,9 @@ export function dependencyInstall(
     lockfile: createHash('sha256').update(bytes).digest('hex'),
     get digest() {
       const hash = createHash('sha256').update(bytes).update(JSON.stringify(args)).update(`node ${node}`);
-      const installed = join(root, dir, 'node_modules', '.package-lock.json');
-      if (command === 'npm' && existsSync(installed)) hash.update(readFileSync(installed));
+      if (command === bun) hash.update(command);
+      const installed = containedFile(canonicalRoot, join(canonicalRoot, dir, 'node_modules', '.package-lock.json'));
+      if (command === 'npm' && installed) hash.update(readFileSync(installed));
       return hash.digest('hex');
     },
   };
@@ -71,13 +124,14 @@ export function reusableDependencies(
   project: string,
   lockfile: string,
   env: NodeJS.ProcessEnv = process.env,
+  bun?: string,
 ): boolean {
   try {
     const root = realpathSync(join(area, 'src'));
     const selected = realpathSync(join(root, project));
     const path = relative(root, selected);
     if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return false;
-    const install = dependencyInstall(root, path, env);
+    const install = dependencyInstall(root, path, env, bun);
     return (
       install?.lockfile === lockfile &&
       existsSync(join(root, install.dir, 'node_modules')) &&

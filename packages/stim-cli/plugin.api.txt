@@ -333,6 +333,7 @@
 [project] interface ProjectPluginIosLaunch { @@1 devServerArguments?: readonly string[];
 [project] interface ProjectPluginIosOffload {
 [project] interface ProjectPluginIosOffload { @@1 check(pins: Record<string, unknown>, payload: Record<string, unknown> | null): Awaitable<string | null>;
+[project] interface ProjectPluginIosOffload { @@1 dependencies?(pins: Record<string, unknown>): Awaitable<{
 [project] interface ProjectPluginIosOffload { @@1 env?(input: {
 [project] interface ProjectPluginIosOffload { @@1 plan(root: string, env: NodeJS.ProcessEnv): Awaitable<{
 [project] interface ProjectPluginIosOffload { @@1 project?(root: string, payload: Record<string, unknown>): Awaitable<{
@@ -342,6 +343,7 @@
 [project] interface ProjectPluginIosOffload { @@1 } | {
 [project] interface ProjectPluginIosOffload { @@1 }[]>;
 [project] interface ProjectPluginIosOffload { @@1p }): Awaitable<NodeJS.ProcessEnv>;
+[project] interface ProjectPluginIosOffload { @@2 bun?: string;
 [project] interface ProjectPluginIosOffload { @@2 checkout: {
 [project] interface ProjectPluginIosOffload { @@2 code: "bad-project" | "bad-request";
 [project] interface ProjectPluginIosOffload { @@2 commands: string[];

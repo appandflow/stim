@@ -459,6 +459,7 @@ function localOnly(unsupported: string): IosPluginOffload {
     },
     tools: () => [],
     source: () => null,
+    dependencies: () => null,
     project: () => null,
     env: ({ env }) => env,
   };
@@ -503,6 +504,15 @@ function moduleOffload(name: string, call: MemberCall): IosPluginOffload {
           isAbsolute(value.dir) &&
           isString(value.commit) &&
           COMMIT.test(value.commit),
+        () => null,
+      ),
+    dependencies: (pins) =>
+      call(
+        'offload.dependencies',
+        [pins],
+        (value): value is { bun?: string } | null =>
+          value === null ||
+          (isJsonObject(value) && (value.bun === undefined || (isString(value.bun) && isAbsolute(value.bun)))),
         () => null,
       ),
     project: (root, payload) =>
