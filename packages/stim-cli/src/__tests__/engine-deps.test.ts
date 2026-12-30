@@ -1,19 +1,10 @@
 import assert from 'node:assert';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { withAmbientContext } from '@stim-cli/core';
-import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
+import { readClaimSet, releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
 import { processContext } from '../cli-operation.ts';
 import {
   DEPS_ERROR,
@@ -239,7 +230,7 @@ describe('runPodInstall', () => {
     expect(spawn).toHaveBeenCalledOnce();
   });
 
-  test.skipIf(process.platform === 'win32')(
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'wraps an unwritable CocoaPods lock directory as ClaimUnavailableError',
     async () => {
       mkdirSync(join(root, 'ios'));
@@ -263,8 +254,8 @@ describe('runPodInstall', () => {
     const context = processContext(root, new AbortController().signal);
     const pending = withAmbientContext(context, () => runPodInstall(root, null, { spawnFn: () => child }));
     await vi.advanceTimersByTimeAsync(0);
-    const lockDir = join(root, '.stim', 'machine', 'cocoapods.lock', 'exclusive');
-    expect(readdirSync(lockDir).some((entry) => entry.endsWith('.child'))).toBe(true);
+    const lockPath = join(root, '.stim', 'machine', 'cocoapods.lock');
+    expect(readClaimSet(lockPath).live).toMatchObject([{ child: { pid: process.pid } }]);
     child.emit('exit', 0, null);
     expect((await pending).ok).toBe(true);
   });
