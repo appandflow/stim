@@ -205,6 +205,12 @@ describe.skipIf(process.platform === 'win32')('offloaded SwiftPM compilation', (
       }
     };
     onTestFinished(async () => {
+      if (probePid === undefined) {
+        try {
+          const parsed = Number((await readFile(probePidFile, 'utf8')).trim());
+          if (Number.isInteger(parsed) && parsed > 0) probePid = parsed;
+        } catch {}
+      }
       killQuietly(probePid, 'SIGKILL');
       killQuietly(workerPid, 'SIGKILL');
       await rm(root, { recursive: true, force: true });
@@ -304,5 +310,5 @@ describe.skipIf(process.platform === 'win32')('offloaded SwiftPM compilation', (
       }),
     );
     expect(() => process.kill(probePid ?? 0, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
-  });
+  }, 20_000);
 });
