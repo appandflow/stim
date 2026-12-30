@@ -2792,6 +2792,8 @@ async function runStimdInner(
             }
           }
         : undefined;
+      sleepWatch.check();
+      const tickEpoch = diskPacer.epoch();
       const passes = await runHomePasses({
         act: mode === 'on',
         log,
@@ -2870,6 +2872,7 @@ async function runStimdInner(
         pacer: diskPacer,
         passes,
         intervalMs: interval,
+        epoch: tickEpoch,
         pending,
         act: mode === 'on',
         diskPass,
