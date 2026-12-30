@@ -10,6 +10,7 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -129,17 +130,22 @@ async function build(
     project = '',
     env = {},
     link = null,
-  }: { project?: string; env?: Record<string, string>; link?: string | null } = {},
+    links = {},
+  }: { project?: string; env?: Record<string, string>; link?: string | null; links?: Record<string, string> } = {},
 ): Promise<{ result: Record<string, unknown>; area: string; records: Record<string, unknown>[] }> {
   const client = join(root, 'client');
   const blobs = join(root, 'blobs');
   for (const [path, text] of Object.entries(files))
     write(join(client, path), text, path.endsWith('exact.mjs') ? 0o755 : 0o644);
+  for (const [path, target] of Object.entries(links)) {
+    mkdirSync(dirname(join(client, path)), { recursive: true });
+    symlinkSync(target, join(client, path));
+  }
   git(client, 'init', '-q');
   git(client, 'add', '.');
   const manifest = await sourceManifest(client);
-  for (const { path, sha256 } of manifest) {
-    const text = readFileSync(join(client, path), 'utf8');
+  for (const { path, kind, sha256 } of manifest) {
+    const text = kind === 'link' ? readlinkSync(join(client, path)) : readFileSync(join(client, path), 'utf8');
     write(join(blobs, sha256.slice(0, 2), sha256), text);
   }
   const pins = { exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: sha, url: null };
@@ -273,6 +279,29 @@ test('Exact refuses an unpinned install when the synced app declares packages wi
   const { result } = await build({ 'app.json': '{}', 'exact.mjs': LAUNCHER, 'package.json': packages });
   expect(result).toMatchObject({ ok: false, code: 'deps-failed', message: expect.stringContaining('lockfile') });
 });
+
+test.skipIf(process.platform === 'win32')(
+  'Exact refuses a lockfile symlink pointing outside the synced checkout',
+  async () => {
+    vi.mocked(createOwnedIosSim).mockClear();
+    const outsideLock = join(root, 'outside-bun.lock');
+    const ranBun = join(root, 'ran-bun');
+    write(outsideLock, 'outside-locked');
+    write(
+      join(home, '.bun-1.4.2', 'bin', 'bun'),
+      `#!/bin/sh\nif [ "$1" = --version ]; then echo 1.4.2; exit; fi\ntouch "${ranBun}"\nexit 9\n`,
+      0o755,
+    );
+    const { result, area } = await build(
+      { 'app.json': JSON.stringify({ modules: ['shop-map'] }), 'exact.mjs': LAUNCHER, 'package.json': packages },
+      { links: { 'bun.lock': outsideLock } },
+    );
+    expect(result).toMatchObject({ ok: false, code: 'deps-failed', message: expect.stringContaining('lockfile') });
+    expect(existsSync(ranBun)).toBe(false);
+    expect(vi.mocked(createOwnedIosSim)).not.toHaveBeenCalled();
+    expect(existsSync(join(area, 'src', 'env-seen.txt'))).toBe(false);
+  },
+);
 
 test('the worker returns the missing Hermes bundle and its install command', async () => {
   const checkout = '/worker/repos/shop-app-checkout/exact2';

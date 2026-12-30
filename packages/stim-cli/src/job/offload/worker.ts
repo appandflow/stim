@@ -884,7 +884,7 @@ async function ensureDependencies(
   if (plugin) {
     const env =
       command === plugin.bun
-        ? { ...process.env, BUN: command, PATH: [dirname(command), process.env.PATH].join(delimiter) }
+        ? { ...process.env, BUN: command, PATH: [dirname(command), process.env.PATH].filter(Boolean).join(delimiter) }
         : withProjectNode(join(src, project), process.env, { top: src }).env;
     await getExecutor().runFileAsync(command, args, {
       cwd,
@@ -1807,7 +1807,8 @@ async function buildPlugin(
   } catch (error) {
     if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
     const [message, ...lines] = (error instanceof Error ? error.message : String(error)).split('\n');
-    const stdout = error instanceof Error && 'stdout' in error ? String(error.stdout).split('\n') : [];
+    const stdout =
+      error instanceof Error && 'stdout' in error && typeof error.stdout === 'string' ? error.stdout.split('\n') : [];
     const tail = [...stdout, ...lines].filter(Boolean).slice(-5).join(' | ').slice(-1500);
     return {
       ok: false,

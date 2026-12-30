@@ -293,8 +293,9 @@ Otherwise, when another accepted `plugins` entry serves the requested
 project id, which would make the added install conflict, the remedy removes
 that entry first: `stim plugin remove <entry>` for an install, or taking a
 directory out of `plugins`. An entry of that version that is not usable,
-for a damaged install or a rejected entry, gets the same `add`. The job
-never runs npm: each build machine's owner installs plugins.
+for a damaged install or a rejected entry, gets the same `add`. The job never runs npm to install plugins: each build machine's owner installs
+plugins (synced app dependencies may still install through the app's lockfile,
+including `npm ci`).
 
 These remedies, the offer item's `fix`, which says what its commands do when
 they do not install what `reason` names, and the per-job copy are choices
