@@ -210,3 +210,16 @@ test('a sample gap over six minutes or a backward clock step resets fill-rate hi
   expect(pacer.observe([read(1, 80 * 1024)], beforeJump - 30_000)).toEqual([{ device: 1, fillMbPerMs: null }]);
   expect(pacer.targets(80 * 1024, minute)).toEqual([]);
 });
+
+test('a backward clock step invalidates the pre-step sample even when the next reading lands past its timestamp', () => {
+  const pacer = createDiskPacer();
+  const beforeStep = Date.now();
+  pacer.observe([read(1, 100 * 1024)], beforeStep);
+  pacer.noteWake(beforeStep - 4 * minute);
+  expect(pacer.status()).toEqual([
+    expect.objectContaining({ device: 1, observedAt: beforeStep, freeMb: 100 * 1024, fillMbPerSecond: null }),
+  ]);
+
+  expect(pacer.observe([read(1, 81 * 1024)], beforeStep + minute)).toEqual([{ device: 1, fillMbPerMs: null }]);
+  expect(pacer.targets(80 * 1024, 5 * minute)).toEqual([]);
+});

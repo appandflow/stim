@@ -2785,9 +2785,11 @@ async function runStimdInner(
       const ladder = threads.ladder?.bind(threads);
       const diskPass = ladder
         ? async (input: DiskPassInput) => {
-            const result = await ladder(input);
-            sleepWatch.check();
-            return result;
+            try {
+              return await ladder(input);
+            } finally {
+              sleepWatch.check();
+            }
           }
         : undefined;
       const passes = await runHomePasses({

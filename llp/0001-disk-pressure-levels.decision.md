@@ -249,8 +249,9 @@ Learning currently uses completed saved-output removals and Cargo pressure
 trims. It pairs adjacent same-device free-space probes before a candidate
 handoff, after its claims, child and locks settle. The first positive delta per
 device/pass includes queue wait and probe time, bounded to the five-minute
-prediction window; sweeps that span a detected sleep, exceed five minutes, or
-observe a backward clock step do not train it (#7646). Unknown devices, failed
+prediction window; observations that span a detected sleep, take more than five minutes from
+sweep start to the first positive delta, or see a backward clock step do not
+train it (#7646). Unknown devices, failed
 or kept actions, pending trash estimates and another owner's later free space do
 not train it. Uninstrumented cleanup can make the learned lead conservative.
 Rates and timing disappear when the daemon exits or a volume disappears.

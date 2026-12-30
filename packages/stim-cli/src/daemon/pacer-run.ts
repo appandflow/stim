@@ -45,7 +45,9 @@ export async function runDiskPacer({
         thresholds,
         measured.measurement.disk.find((entry) => entry.device === device),
       ).highMb;
+    const batchEpoch = pacer.epoch();
     for (const target of pacer.targets(targetFor, intervalMs)) {
+      if (pacer.epoch() !== batchEpoch) break;
       operation.signal.throwIfAborted();
       try {
         const result = await diskPass({
@@ -57,14 +59,20 @@ export async function runDiskPacer({
           target: { device: target.device, freeMb: target.freeMb, observedAt: now },
         });
         passes.actions.push(...result.actions);
-        for (const point of result.firstFree ?? [])
-          pacer.recordFirstFree(point.device, point.startedAt, point.observedAt);
+        const wokeDuringPass = pacer.epoch() !== batchEpoch;
+        if (!wokeDuringPass)
+          for (const point of result.firstFree ?? [])
+            pacer.recordFirstFree(point.device, point.startedAt, point.observedAt);
         pressure = result.pressure;
         const attempt = result.predictive;
         if (pressure.level !== 'normal') {
           pacer.endPredictive();
           intervalMs = 0;
           pending = 'measured pressure awaits its cleanup turn';
+          break;
+        }
+        if (wokeDuringPass) {
+          pacer.endPredictive();
           break;
         }
         if (attempt?.admittedAt !== undefined && attempt.freeMb !== null && attempt.freeMb < attempt.targetFreeMb)

@@ -229,3 +229,41 @@ test('a sleep during a predictive pass prevents learning its skewed firstFree or
   expect(result.status.find(({ device }) => device === 1)).toMatchObject({ firstFreeMs: null });
   expect(result.status.find(({ device }) => device === 1)?.predictive).toBeUndefined();
 });
+
+test('a wake during the first volume pass skips remaining queued targets and clears predictive state', async () => {
+  const pacer = createDiskPacer();
+  const admittedAt = Date.now();
+  pacer.observe(
+    [
+      { device: 1, freeMb: 8 * 1024, level: 'normal' },
+      { device: 2, freeMb: 8 * 1024, level: 'normal' },
+    ],
+    admittedAt - 2 * minute,
+  );
+  pacer.observe(
+    [
+      { device: 1, freeMb: 5 * 1024, level: 'normal' },
+      { device: 2, freeMb: 5 * 1024, level: 'normal' },
+    ],
+    admittedAt - minute,
+  );
+  const passes = tick();
+  passes.measured.measurement.disk = [
+    { device: 1, volume: '/builds', freeMb: 2 * 1024 },
+    { device: 2, volume: '/other', freeMb: 2 * 1024 },
+  ];
+  const diskPass = vi.fn<(input: DiskPassInput) => Promise<DiskPassResult>>(async () => {
+    vi.advanceTimersByTime(2 * minute);
+    pacer.noteWake(admittedAt - 30_000);
+    return {
+      actions: [],
+      pressure: normal,
+      firstFree: [{ device: 1, startedAt: admittedAt, observedAt: admittedAt + 15_000 }],
+      predictive: { device: 1, targetFreeMb: 4 * 1024, admittedAt, freeMb: 2 * 1024, checkedAt: Date.now() },
+    };
+  });
+  const result = await runDiskPacer({ pacer, passes, intervalMs: minute, act: true, diskPass, log: () => {} });
+  expect(diskPass).toHaveBeenCalledOnce();
+  expect(result.status.find(({ device }) => device === 1)).toMatchObject({ firstFreeMs: null });
+  expect(result.status.every(({ predictive }) => predictive === undefined)).toBe(true);
+});
