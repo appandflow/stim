@@ -225,7 +225,9 @@ Maintainer decision: "Also can we show a little bar where tresholds are",
 ## Predictive disk cleanup
 
 The daemon keeps five minutes of free-space readings per device in memory,
-coalesced by minute. A filling volume still measured normal can request high
+coalesced by minute; sample gaps beyond six minutes, backward clock steps, or a
+detected sleep reset the rate window so pre-sleep readings do not skew post-wake
+rates (#7646). A filling volume still measured normal can request high
 cleanup on that device toward `disk.minFreeGb + fill rate × lead time`. Lead
 time is the last sweep's first measured positive free-space delta plus the
 actual next tick interval (one minute active, five minutes quiet); before a
@@ -246,8 +248,11 @@ both.
 Learning currently uses completed saved-output removals and Cargo pressure
 trims. It pairs adjacent same-device free-space probes before a candidate
 handoff, after its claims, child and locks settle. The first positive delta per
-device/pass includes queue wait and probe time. Unknown devices, failed or
-kept actions, pending trash estimates and another owner's later free space do
+device/pass includes queue wait and probe time, bounded to the five-minute
+prediction window; observations that span a detected sleep, take more than five minutes from
+sweep start to the first positive delta, or see a backward clock step do not
+train it (#7646). Unknown devices, failed
+or kept actions, pending trash estimates and another owner's later free space do
 not train it. Uninstrumented cleanup can make the learned lead conservative.
 Rates and timing disappear when the daemon exits or a volume disappears.
 

@@ -5,11 +5,15 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { clearTimeout as clearDrainTimeout, setTimeout as setDrainTimeout } from 'node:timers';
 import { isDeepStrictEqual } from 'node:util';
+import { phaseLine } from '../command-output.ts';
+import { ClaimUnavailableError } from '@stim-cli/core/ownership-claim';
 import { getExecutor, spawnManagedCapture } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { createLineReader, stripAnsi, waitForChild } from '../process-output.ts';
 import { spawnDeclared } from './spawn-claims.ts';
 import { bundlerPin } from './bundler.ts';
+import { nativeRunWaitNotice, runCancellationSignal } from './native-run.ts';
+import { withWorkspaceProcessLock, workspaceProcessLockPath } from './workspace-process-lock.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat } from './xcode.ts';
 import { ambientContext, ambientEnv, type StimContext } from '@stim-cli/core';
 import type { Input } from '../fingerprint/key.ts';
@@ -793,16 +797,49 @@ export async function runPodInstall(
 
   const args = [...(bundler ? ['bundle', 'exec', 'pod'] : ['pod']), ...podArgs];
   const command = args.join(' ');
+  const env = bundler && pin ? await bundlerEnv(root, pin.gemfile) : await podEnvForRubyAsync(readRubyVersion(root));
   const markers = readBuildMarkers(join(iosDir, 'Pods'));
-  const run = await runCaptured({
-    ...ctx,
-    cmd: args[0] as string,
-    args: args.slice(1),
-    cwd: iosDir,
-    env: bundler && pin ? await bundlerEnv(root, pin.gemfile) : await podEnvForRubyAsync(readRubyVersion(root)),
-    event: 'pod_install',
-    label: 'pods',
-    estimateMs,
+  const context = ambientContext();
+  const lockHome = (process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME) || homedir();
+  const lockRoot = join(lockHome, '.stim', 'machine');
+  const lockPath = workspaceProcessLockPath(lockRoot, 'cocoapods', true);
+  const notice = nativeRunWaitNotice({
+    now,
+    write: (line) => onHeartbeat(phaseLine('pods', line)),
+    describe: (holder) => `pid ${holder.owner.pid} to release the CocoaPods cache`,
+  });
+  // https://github.com/CocoaPods/CocoaPods/pull/12932
+  let locked = false;
+  const run = await withWorkspaceProcessLock(
+    lockRoot,
+    'cocoapods',
+    () => {
+      locked = true;
+      return runCaptured({
+        ...ctx,
+        cmd: args[0] as string,
+        args: args.slice(1),
+        cwd: iosDir,
+        env,
+        event: 'pod_install',
+        label: 'pods',
+        estimateMs,
+      });
+    },
+    {
+      external: true,
+      declareSpawnsFor: context,
+      signal: AbortSignal.any([context?.signal, runCancellationSignal(context)].filter((each) => each !== undefined)),
+      waitMs: Number.POSITIVE_INFINITY,
+      onHeld: (holder) => notice(holder, `waiting for the CocoaPods cache held by pid ${holder.owner.pid}`),
+    },
+  ).catch((error: unknown) => {
+    const code =
+      error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : '';
+    if (!locked && ['EACCES', 'EPERM', 'EROFS', 'ENOENT'].includes(code)) {
+      throw new ClaimUnavailableError(error instanceof Error ? error.message : String(error), { claimPath: lockPath });
+    }
+    throw error;
   });
   const restored = restoreBuildMarkers(markers);
   if (restored.length) {

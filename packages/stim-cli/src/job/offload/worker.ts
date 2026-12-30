@@ -1,5 +1,6 @@
 import { withSccache } from '../../engine/sccache.ts';
 import { dependencyInstall, reusableDependencies, type StimContext, withAmbientContext } from '@stim-cli/core';
+import { ClaimRefusedError, ClaimUnavailableError } from '@stim-cli/core/ownership-claim';
 import { processContext } from '../../cli-operation.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -1107,9 +1108,19 @@ async function prepareReplayNative(
       note('pods', `${pods.reason ?? 'Pods are stale'} -> pod install`);
       // CocoaPods refuses an external-source pod such as hermes-engine whose version differs from the one stored here
       rmSync(join(iosProject.dir, 'Pods', 'Local Podspecs'), { recursive: true, force: true });
-      const result = await time('podsMs', () =>
-        runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
-      );
+      let result;
+      try {
+        result = await time('podsMs', () =>
+          withAmbientContext(processContext(root, cancelled.signal), () =>
+            runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
+          ),
+        );
+      } catch (error) {
+        if (error instanceof ClaimRefusedError || error instanceof ClaimUnavailableError) {
+          return { code: 'pods-failed', message: error.message };
+        }
+        throw error;
+      }
       if (result?.failed) return { code: 'pods-failed', message: result.reason ?? 'pod install failed.' };
       await recordPodsAutolinking(root, podState.dir, initial.inputs).catch(() => {});
       mutations.push('pod install');
@@ -2050,6 +2061,7 @@ async function compileMacos(
   if (!options) return { ok: false, code: 'bad-request', message: 'The job has no SwiftPM options.' };
   const src = join(job.area, 'src');
   const scratch = join(job.area, 'macos', job.project.replaceAll('/', '_') || 'root');
+  let metalFailed = false;
   const run = async (args: string[], capture = false, onLine?: (line: string) => void): Promise<string> => {
     const child = spawnDeclared(context, () =>
       getExecutor().spawn('swift', args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }),
@@ -2060,6 +2072,7 @@ async function compileMacos(
     const write = (msg: string) => {
       const plain = stripAnsi(msg);
       onLine?.(plain);
+      if (/\bCompileMetalFile\b.*\bfailed\b/.test(plain)) metalFailed = true;
       if (firstError === null && /\.swift:\d+:\d+: error:/.test(plain)) firstError = plain;
       tail.push(plain);
       if (tail.length > 3) tail.shift();
@@ -2156,6 +2169,20 @@ async function compileMacos(
     if (error instanceof Error && 'code' in error && error.code === COMPILATION_CACHE_CORRUPT) {
       const remedy = 'remedy' in error && typeof error.remedy === 'string' ? ` ${error.remedy}` : '';
       return { ok: false, code: COMPILATION_CACHE_CORRUPT, message: `${error.message}${remedy}` };
+    }
+    if (metalFailed && !cancelled.signal.aborted) {
+      const component = await getExecutor().runFileQuietAsync('xcodebuild', ['-showComponent', 'MetalToolchain'], {
+        cwd: root,
+        signal: cancelled.signal,
+        timeoutMs: 10_000,
+        declareFor: context,
+      });
+      if (component && /^\s*Status:\s*(?:uninstalled|missing)\s*$/im.test(component))
+        return {
+          ok: false,
+          code: 'metal-toolchain-missing',
+          message: 'The worker is missing the Metal Toolchain required by CompileMetalFile.',
+        };
     }
     return { ok: false, code: 'swift-failed', message: (error as Error).message };
   }
