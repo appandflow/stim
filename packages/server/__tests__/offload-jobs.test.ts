@@ -501,6 +501,7 @@ describe('OffloadJobs stdin drain backpressure', () => {
 
     expect(pause).toHaveBeenCalledTimes(0);
     expect(child.stdin.listenerCount('drain')).toBe(0);
+    child.kill('SIGTERM');
   });
 
   test('a paused socket entering CLOSING is resumed once on drain and on child exit', async () => {
