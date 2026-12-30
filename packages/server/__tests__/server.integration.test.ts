@@ -803,7 +803,9 @@ describe('pairing', () => {
     expect(await live.request('hello', { client: CLIENT, access: 'device-host' })).toHaveProperty('result');
     revoke.mockClear();
 
-    expect(revokeDevice(clientRecords['device-host']!.id)).toBe(true);
+    const hosted = clientRecords['device-host'];
+    if (!hosted) throw new Error('Expected device-host record');
+    expect(revokeDevice(hosted.id)).toBe(true);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await live.closedWith).toEqual({ code: 4401, reason: 'unauthorized' });
     expect(revoke).toHaveBeenCalledOnce();
