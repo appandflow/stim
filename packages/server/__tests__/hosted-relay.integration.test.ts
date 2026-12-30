@@ -866,15 +866,19 @@ it('applies the local text character budget before forwarding hosted input', asy
   expect(requests.filter((request) => request.method === 'device-host.input.text')).toHaveLength(1);
 });
 
-it('ends relayed controls on local revocation and records their local target', async () => {
-  const local = await client();
+it('ends relayed control granted and revoked between polls and records its local target', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  const local = await client(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  grantDevice(local.device.id, capabilitiesFor(true));
   const session = (await local.request('control.begin', target())).result.session!;
   grantDevice(local.device.id, ['read']);
-  expect(await local.next()).toMatchObject({ event: 'control-ended', session, reason: 'forbidden' });
-  await vi.waitFor(() => expect(host.clients.size).toBe(0));
+  await vi.advanceTimersByTimeAsync(1000);
   expect(await local.request('input.text', { session, text: 'late' })).toMatchObject({
     error: { code: 'unknown-session' },
   });
+  expect(await local.next()).toMatchObject({ event: 'control-ended', session, reason: 'forbidden' });
+  await vi.waitFor(() => expect(host.clients.size).toBe(0));
   expect(readAudit().filter((record) => record.workspace === workspace)).toEqual([
     expect.objectContaining({ action: 'control.begin', workspace, platform: 'macos', ok: true }),
     expect.objectContaining({

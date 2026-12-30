@@ -66,6 +66,7 @@ import { createStim } from 'stim';
 import * as stimSelf from 'stim/internal/api-self';
 import { DesktopBootstrap } from '../src/desktop-bootstrap.ts';
 import { HostedAgentExecutor } from '../src/agent-driver.ts';
+import { BuildWorkerRoot } from '../src/build.ts';
 import { DeviceHost } from '../src/device-host.ts';
 import { FeedPool } from '../src/feed.ts';
 import { FramePool } from '../src/frames.ts';
@@ -750,6 +751,21 @@ describe('pairing', () => {
       }
     },
   );
+  it('skips the daemon sweep when a client reconnects with unchanged approvals', async () => {
+    registryWatch.dropEvents = true;
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const sweep = vi.spyOn(BuildWorkerRoot.prototype, 'sweepDaemons');
+    onTestFinished(() => sweep.mockRestore());
+    const port = await start();
+    const { keyPair } = await pair(port);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sweep).toHaveBeenCalledOnce();
+
+    await returning(port, keyPair);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sweep).toHaveBeenCalledOnce();
+  });
+
   it('keeps sessions and revokes nothing while the Stim home is away, then serves again once it is back', async () => {
     const home = linkedHome();
     const port = await start();
