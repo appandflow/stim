@@ -128,7 +128,13 @@ import { diskPressure, diskThresholds } from '../daemon/pressure.ts';
 import { inCodexSandbox } from '../diagnostics/sandbox.ts';
 import { listTestWaiting, listWaiting } from '../engine/wait-queue.ts';
 import type { HolderMarkScope } from '../daemon/marks.ts';
-import { runHomePasses, type HomePasses, type LadderPass, type HeadroomRequest } from '../daemon/passes.ts';
+import {
+  runHomePasses,
+  type DiskPassInput,
+  type HomePasses,
+  type LadderPass,
+  type HeadroomRequest,
+} from '../daemon/passes.ts';
 import { createDiskPacer } from '../daemon/pacer.ts';
 import { runDiskPacer } from '../daemon/pacer-run.ts';
 import { reclaimForBootWaiters } from '../daemon/reclaim.ts';
@@ -157,7 +163,7 @@ import { invocation, traceInvocation, withInvocation, type Invocation } from './
 import { createPassesLane, createThreadTable } from './threads.ts';
 import { markSegment, watchStalls } from './stall-watch.ts';
 import { POOL_RESTART_REASON, recentPoolRestart, refreshPoolWaiters } from './pool-refresh.ts';
-import { awakeTimeout } from './awake-timer.ts';
+import { awakeTimeout, watchSleep } from './awake-timer.ts';
 import { endWorkers } from './workers.ts';
 import { createCleanupWatch, isUnverifiedCleanup } from './cleanup-watch.ts';
 import { setReportChildLog } from '../report-child-log.ts';
@@ -2653,6 +2659,7 @@ async function runStimdInner(
     },
   });
   const stopStallWatch = watchStalls(log);
+  const sleepWatch = watchSleep((at) => diskPacer.noteWake(at));
   // @ref LLP 0021#a-wedged-thread-pool-restarts-stimd -- records its exit before the successor starts, only sync calls and a spawn, then SIGKILL, so no step waits on the pool
   let poolHoldLogged = false;
   const restartForWedgedPool = () => {
@@ -2775,7 +2782,14 @@ async function runStimdInner(
     let reclaimed: Awaited<ReturnType<typeof reclaimForBootWaiters>> = null;
     let reclaimMs = 0;
     try {
-      const diskPass = threads.ladder?.bind(threads);
+      const ladder = threads.ladder?.bind(threads);
+      const diskPass = ladder
+        ? async (input: DiskPassInput) => {
+            const result = await ladder(input);
+            sleepWatch.check();
+            return result;
+          }
+        : undefined;
       const passes = await runHomePasses({
         act: mode === 'on',
         log,
@@ -2849,6 +2863,7 @@ async function runStimdInner(
       );
       lapTail('pendingMs');
       markSegment('tick disk pacer');
+      sleepWatch.check();
       const prediction = await runDiskPacer({
         pacer: diskPacer,
         passes,
@@ -2980,6 +2995,7 @@ async function runStimdInner(
     stopBuildEndTimer();
     clearTimeout(attachedWatchdog);
     stopStallWatch();
+    sleepWatch.stop();
     stopPoolRefresh();
   }
   return true;

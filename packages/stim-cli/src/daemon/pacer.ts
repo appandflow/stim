@@ -2,6 +2,8 @@ import { isJsonObject, type DiskPacerVolume, type PressureLevel } from '@stim-cl
 
 const MINUTE_MS = 60_000;
 export const PREDICTION_WINDOW_MS: number = 5 * MINUTE_MS;
+const MAX_FIRST_FREE_MS = PREDICTION_WINDOW_MS;
+const MAX_SAMPLE_GAP_MS = PREDICTION_WINDOW_MS + MINUTE_MS;
 
 type Sample = { at: number; freeMb: number };
 interface Volume {
@@ -40,6 +42,7 @@ export interface DiskPacer {
     readings: readonly { device?: number; freeMb: number; level: PressureLevel }[],
     at: number,
   ): { device: number; fillMbPerMs: number | null }[];
+  noteWake(at: number): void;
   recordFirstFree(device: number, startedAt: number, observedAt: number): void;
   recordPredictive(device: number, freeMb: number, targetFreeMb: number, admittedAt: number, checkedAt?: number): void;
   endPredictive(device?: number): void;
@@ -49,21 +52,27 @@ export interface DiskPacer {
 
 export function createDiskPacer(): DiskPacer {
   const volumes = new Map<number, Volume>();
+  let wakeAt = -Infinity;
   return {
     observe(readings: readonly { device?: number; freeMb: number; level: PressureLevel }[], at: number) {
+      if (!Number.isFinite(at)) return [];
       const present = new Set(readings.flatMap(({ device }) => (device === undefined ? [] : [device])));
       for (const device of volumes.keys()) if (!present.has(device)) volumes.delete(device);
       return readings.flatMap(({ device, freeMb, level }) => {
-        if (device === undefined) return [];
+        if (device === undefined || !Number.isFinite(freeMb)) return [];
         let volume = volumes.get(device);
         if (!volume) volumes.set(device, (volume = { samples: [], level }));
         volume.level = level;
-        while (volume.samples[1] && volume.samples[1].at <= at - PREDICTION_WINDOW_MS) volume.samples.shift();
         const last = volume.samples.at(-1);
         const sample = { at, freeMb };
-        if (last && Math.floor(last.at / MINUTE_MS) === Math.floor(at / MINUTE_MS))
-          volume.samples[volume.samples.length - 1] = sample;
-        else volume.samples.push(sample);
+        if (at < wakeAt || (last && (at < last.at || at - last.at > MAX_SAMPLE_GAP_MS || last.at < wakeAt))) {
+          volume.samples = [sample];
+        } else {
+          while (volume.samples[1] && volume.samples[1].at <= at - PREDICTION_WINDOW_MS) volume.samples.shift();
+          if (last && Math.floor(last.at / MINUTE_MS) === Math.floor(at / MINUTE_MS))
+            volume.samples[volume.samples.length - 1] = sample;
+          else volume.samples.push(sample);
+        }
         const rate = fillRate(volume.samples);
         if (
           level !== 'normal' ||
@@ -76,13 +85,26 @@ export function createDiskPacer(): DiskPacer {
           volume.predictive.checkedAt = at;
           volume.predictive.freeMb = freeMb;
         }
-        return [{ device, fillMbPerMs: fillRate(volume.samples) }];
+        return [{ device, fillMbPerMs: rate }];
       });
+    },
+    /** Drops pre-wake rate history and active prediction so sweeps and samples spanning a sleep do not skew forecasts. */
+    noteWake(at: number): void {
+      if (!Number.isFinite(at)) return;
+      wakeAt = at;
+      for (const volume of volumes.values()) {
+        const last = volume.samples.at(-1);
+        volume.samples = last ? [last] : [];
+        delete volume.predictive;
+      }
     },
     /** Records the first immediate positive same-device measurement after completed cleanup, once per sweep. */
     recordFirstFree(device: number, startedAt: number, observedAt: number): void {
       const volume = volumes.get(device);
-      if (volume) volume.firstFreeMs = observedAt - startedAt;
+      if (!volume || !Number.isFinite(startedAt) || !Number.isFinite(observedAt)) return;
+      const elapsed = observedAt - startedAt;
+      if (elapsed < 0 || elapsed > MAX_FIRST_FREE_MS || startedAt < wakeAt) return;
+      volume.firstFreeMs = elapsed;
     },
     recordPredictive(
       device: number,
@@ -92,7 +114,7 @@ export function createDiskPacer(): DiskPacer {
       checkedAt: number = admittedAt,
     ): void {
       const volume = volumes.get(device);
-      if (!volume || volume.level !== 'normal' || freeMb >= targetFreeMb) return;
+      if (!volume || volume.level !== 'normal' || freeMb >= targetFreeMb || admittedAt < wakeAt) return;
       if (volume.predictive && freeMb >= volume.predictive.targetFreeMb) delete volume.predictive;
       if (!volume.predictive)
         volume.predictive = { since: admittedAt, targetFreeMb, lastAttemptAt: admittedAt, checkedAt, freeMb };
@@ -119,7 +141,7 @@ export function createDiskPacer(): DiskPacer {
       });
     },
     targets(minFreeMb: number | ((device: number) => number), tickMs: number): PacerTarget[] {
-      if (typeof minFreeMb === 'number' && minFreeMb <= 0) {
+      if ((typeof minFreeMb === 'number' && minFreeMb <= 0) || !Number.isFinite(tickMs) || tickMs < 0) {
         for (const volume of volumes.values()) delete volume.predictive;
         return [];
       }

@@ -211,3 +211,21 @@ test('an unavailable owner provides rates without an inline cleanup or stale adm
   expect(result.status.find(({ device }) => device === 1)).toMatchObject({ fillMbPerSecond: (3 * 1024) / 60 });
   expect(result.status.every(({ predictive }) => predictive === undefined)).toBe(true);
 });
+
+test('a sleep during a predictive pass prevents learning its skewed firstFree or recording stale prediction', async () => {
+  const pacer = filling();
+  const admittedAt = Date.now();
+  const diskPass = vi.fn<(input: DiskPassInput) => Promise<DiskPassResult>>(async () => {
+    vi.advanceTimersByTime(3 * minute);
+    pacer.noteWake(Date.now());
+    return {
+      actions: [],
+      pressure: normal,
+      firstFree: [{ device: 1, startedAt: admittedAt, observedAt: Date.now() }],
+      predictive: { device: 1, targetFreeMb: 4 * 1024, admittedAt, freeMb: 2 * 1024, checkedAt: Date.now() },
+    };
+  });
+  const result = await runDiskPacer({ pacer, passes: tick(), intervalMs: minute, act: true, diskPass, log: () => {} });
+  expect(result.status.find(({ device }) => device === 1)).toMatchObject({ firstFreeMs: null });
+  expect(result.status.find(({ device }) => device === 1)?.predictive).toBeUndefined();
+});
