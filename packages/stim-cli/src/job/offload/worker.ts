@@ -2116,10 +2116,10 @@ async function compileMacos(
       const remedy = 'remedy' in error && typeof error.remedy === 'string' ? ` ${error.remedy}` : '';
       return { ok: false, code: COMPILATION_CACHE_CORRUPT, message: `${error.message}${remedy}` };
     }
-    if (metalFailed) {
+    if (metalFailed && !cancelled.signal.aborted) {
       const component = await getExecutor().runFileQuietAsync('xcodebuild', ['-showComponent', 'MetalToolchain'], {
         cwd: root,
-        signal: context.signal,
+        signal: cancelled.signal,
         timeoutMs: 10_000,
         declareFor: context,
       });

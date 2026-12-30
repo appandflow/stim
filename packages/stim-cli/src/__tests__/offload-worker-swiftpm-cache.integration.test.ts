@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { workerBuildFailedRemedy, workerFailureReason } from '../build-placement.ts';
 import { register } from '../cache/cache-manifest.ts';
@@ -189,5 +189,120 @@ describe.skipIf(process.platform === 'win32')('offloaded SwiftPM compilation', (
     expect(await readFile(join(ownerCas, 'keep'), 'utf8')).toBe('owner cache entry');
     const log = await readFile(join(home, 'gc', 'gc.ndjson'), 'utf8');
     expect(JSON.parse(log)).toMatchObject({ event: 'maintenance_action', target: cas, via: 'macos build' });
+  });
+
+  test('cancelling a worker aborts an in-flight Metal Toolchain probe before its timeout', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'stim-worker-metal-cancel-')));
+    let workerPid: number | undefined;
+    let probePid: number | undefined;
+    const probePidFile = join(root, 'xcodebuild.pid');
+    const killQuietly = (pid: number | undefined, signal: NodeJS.Signals) => {
+      if (!pid) return;
+      try {
+        process.kill(pid, signal);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      }
+    };
+    onTestFinished(async () => {
+      killQuietly(probePid, 'SIGKILL');
+      killQuietly(workerPid, 'SIGKILL');
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const area = join(root, 'area');
+    const home = join(area, 'home');
+    const blobs = join(root, 'blobs');
+    const fakeBin = join(root, 'bin');
+    const swiftpmCache = join(root, 'dependencies');
+    const plist = JSON.stringify({ CFBundleIdentifier: 'dev.example.app', CFBundleExecutable: 'App' });
+    const sha256 = createHash('sha256').update(plist).digest('hex');
+    const manifest = [{ path: 'Info.plist', kind: 'file' as const, sha256 }];
+    const job = {
+      job: 'job-id',
+      area,
+      blobs,
+      manifest,
+      platform: 'macos',
+      macos: { product: 'App', infoPlist: 'Info.plist', bundleId: 'dev.example.app' },
+      swiftpmCache,
+      project: '',
+      expectedFingerprint: manifestDigest(manifest),
+      optimizations: { compilationCache: false, swiftCompilationCache: null, prefixMapping: false },
+    };
+
+    await mkdir(join(blobs, sha256.slice(0, 2)), { recursive: true });
+    await writeFile(join(blobs, sha256.slice(0, 2), sha256), plist);
+    await mkdir(home, { recursive: true });
+    await mkdir(fakeBin, { recursive: true });
+    const swiftScript = join(fakeBin, 'swift');
+    await writeFile(swiftScript, `#!/bin/sh\necho '${metalFailure}' >&2\nexit 1\n`);
+    await chmod(swiftScript, 0o755);
+    const xcodebuildScript = join(fakeBin, 'xcodebuild');
+    await writeFile(
+      xcodebuildScript,
+      `#!/bin/sh\necho "$$" > "$PROBE_PID_FILE.tmp"\nmv "$PROBE_PID_FILE.tmp" "$PROBE_PID_FILE"\nexec sleep 30\n`,
+    );
+    await chmod(xcodebuildScript, 0o755);
+
+    const cli = resolve(import.meta.dirname, '../../bin/cli.ts');
+    const child = getExecutor().spawn(
+      process.execPath,
+      [...process.execArgv, cli, '__job', 'offload-worker', 'build'],
+      {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ''}`,
+          STIM_HOME: home,
+          PROBE_PID_FILE: probePidFile,
+        },
+      },
+    );
+    workerPid = child.pid;
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    const exited = new Promise<number | null>((resolveExit, rejectExit) => {
+      child.once('error', rejectExit);
+      child.once('close', (code) => resolveExit(code));
+    });
+    child.stdin?.end(JSON.stringify(job));
+
+    await vi.waitFor(
+      async () => {
+        const text = (await readFile(probePidFile, 'utf8')).trim();
+        const pid = Number(text);
+        expect(Number.isInteger(pid) && pid > 0).toBe(true);
+        probePid = pid;
+      },
+      { timeout: 10_000, interval: 25 },
+    );
+
+    const startedCancel = Date.now();
+    child.kill('SIGTERM');
+    const code = await exited;
+    const elapsedMs = Date.now() - startedCancel;
+
+    expect({ code, stderr }).toMatchObject({ code: 143 });
+    expect(elapsedMs).toBeLessThan(5_000);
+    const messages = stdout
+      .split('\n')
+      .filter((line) => line.trim().length > 0)
+      .map((line) => JSON.parse(line));
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        type: 'result',
+        ok: false,
+        code: 'cancelled',
+        fingerprintSettled: true,
+      }),
+    );
+    expect(() => process.kill(probePid ?? 0, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
   });
 });
