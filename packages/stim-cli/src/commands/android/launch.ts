@@ -386,6 +386,35 @@ async function verifyAndroidProcessRun({
   return { state: LAUNCH_FATAL };
 }
 
+// Android Bionic debuggerd_handler logs /proc/self/comm, which Linux TASK_COMM_LEN truncates to the last 15 chars of the package name.
+const ANDROID_COMM_MAX = 15;
+
+function isAppFatalSignal(record: { src?: unknown; level?: unknown; proc?: unknown; msg?: unknown }, appId: string) {
+  if (
+    !appId ||
+    record.src !== 'device' ||
+    record.level !== 'fatal' ||
+    typeof record.proc !== 'string' ||
+    typeof record.msg !== 'string'
+  ) {
+    return false;
+  }
+  const proc = /^libc\((\d+)\)$/.exec(record.proc);
+  if (!proc) return false;
+  const match = /^Fatal signal \d+ \([^)]+\), .*, pid (\d+) \(([^)]+)\)$/.exec(record.msg);
+  if (!match || match[1] !== proc[1]) return false;
+  const comm = appId.length > ANDROID_COMM_MAX ? appId.slice(-ANDROID_COMM_MAX) : appId;
+  return match[2] === appId || match[2] === comm;
+}
+
+function hasNativeCrash(errors: readonly Record<string, unknown>[] | undefined): boolean {
+  return Boolean(errors?.some((record) => record.event === 'native_crash'));
+}
+
+function hasAppFatalSignal(errors: readonly Record<string, unknown>[] | undefined, appId: string): boolean {
+  return Boolean(errors?.some((record) => isAppFatalSignal(record, appId)));
+}
+
 function reloadRemedy(runCommand: string) {
   return `run \`stim reload android\`. Do not run \`${runCommand}\` unless native inputs changed or the app process exits.`;
 }
@@ -495,7 +524,8 @@ export async function verifyAndroidMetroRun({
   const nativeCrashes = verification.errors?.some((record) => record.event === 'native_crash')
     ? []
     : await readNativeCrashes();
-  if (nativeCrashes.length) {
+  const fatalSignal = hasAppFatalSignal(verification.errors, androidPackage);
+  if (nativeCrashes.length || fatalSignal) {
     verification.fatal = true;
   }
   verification.errors = await errorDiagnostics([...(verification.errors ?? []), ...nativeCrashes], {
@@ -507,7 +537,7 @@ export async function verifyAndroidMetroRun({
   if (verification.readiness)
     phase('readiness', appReadinessMessage(verification.readiness, verification.waitedMs ?? 0));
   if (verification?.fatal) {
-    const nativeFatal = verification.errors?.some((record) => record.event === 'native_crash');
+    const nativeFatal = fatalSignal || hasNativeCrash(verification.errors);
     if (
       !nativeFatal &&
       !apksim &&
