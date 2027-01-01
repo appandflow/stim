@@ -315,6 +315,12 @@ test('env:* ignores UV_THREADPOOL_SIZE, LC_CTYPE, agent session vars, and host t
     ANTIGRAVITY_SOURCE_METADATA: 'meta-1',
     ANTIGRAVITY_AGENTAPI_EXE: '/opt/antigravity/bin',
     T3_ACP_MCP_NODE: '/opt/t3/node',
+    T3CODE_CLI_PATH: '/opt/t3/bin/t3',
+    T3CODE_THREAD_ID: 'thread-123',
+    T3CODE_DESKTOP_HOST_SCOPE: 'scope-abc',
+    T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: '1',
+    ELECTRON_RUN_AS_NODE: '1',
+    PYTHONUNBUFFERED: '1',
     CLAUDE_CODE_SSE_PORT: '1234',
     CODEX_HOME: '/Users/dev/.codex',
     SHELL: '/bin/zsh',
@@ -331,7 +337,12 @@ test('env:* ignores UV_THREADPOOL_SIZE, LC_CTYPE, agent session vars, and host t
     PAGER: 'cat',
     XPC_FLAGS: '0x0',
   };
-  const base = { APP_VARIANT: 'development', T3CODE_RELAY_URL: 'https://relay.example.com' };
+  const base = {
+    APP_VARIANT: 'development',
+    T3CODE_RELAY_URL: 'https://relay.example.com',
+    T3CODE_MOBILE_VERSION: '1.2.3',
+    T3CODE_IOS_PERSONAL_TEAM: 'TEAM123',
+  };
   expect(enumerationRow({ ...ambient, ...base }, form)).toEqual(enumerationRow(base, form));
   expect(enumerationRow({ ...ambient, ...base }, form, false)).toEqual(enumerationRow(base, form, false));
   expect(
