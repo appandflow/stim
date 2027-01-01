@@ -4663,6 +4663,23 @@ describe('launch verification', () => {
     expect(h.stderr.join('\n')).not.toContain('no bundle request reached');
   });
 
+  test('unverified timeout after a failed manifest request reports the manifest failure', async () => {
+    const h = harness({
+      verifyLaunched: async () => ({
+        verified: false,
+        timedOut: true,
+        manifestFailure: { elapsedMs: 6200, statusCode: 500 },
+      }),
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(result.facts?.launched).toBe(LAUNCH_UNVERIFIED);
+    expect(h.stderr.join('\n')).toContain('manifest endpoint');
+    expect(h.stderr.join('\n')).toContain('HTTP 500');
+    expect(h.stderr.join('\n')).toContain('runtimeVersion.policy: "fingerprint"');
+    expect(h.stderr.join('\n')).not.toContain('no bundle request reached');
+  });
+
   test('unverified coverage still reports captured app errors', async () => {
     const h = harness({
       verifyLaunched: async () => ({

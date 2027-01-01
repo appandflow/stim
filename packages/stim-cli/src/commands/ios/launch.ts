@@ -18,6 +18,7 @@ import {
   LAUNCH_UNVERIFIED,
   readCollectorRecords,
   appErrorRecords,
+  manifestFailureLaunchLines,
   unattributedLaunchLines,
   unverifiedLaunchLines,
   RELEASE_VERIFY_WAIT_MS,
@@ -554,6 +555,18 @@ function reportUnverified({
       state: LAUNCH_UNVERIFIED,
       warning: hasAppErrors ? 'app errors detected; inspect the error above' : undefined,
     };
+  }
+
+  if (verification.manifestFailure) {
+    const [headline, ...lines] = manifestFailureLaunchLines({
+      platform: PLATFORM,
+      metroPort: metroPort ?? DEFAULT_METRO_PORT,
+      manifestFailure: verification.manifestFailure,
+      mode: workspaceDevServerMode(root),
+    });
+    phase('verify', chalk.yellow(headline));
+    for (const line of lines) note(chalk.yellow(phaseLine('', line)));
+    return { state: LAUNCH_UNVERIFIED };
   }
 
   phase('verify', chalk.yellow("UNVERIFIED: no bundle request reached this workspace's Metro"));
