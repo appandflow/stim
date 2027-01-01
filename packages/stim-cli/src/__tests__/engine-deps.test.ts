@@ -590,6 +590,61 @@ describe('extractPodDiagnostics', () => {
     expect(extracted.lines[0]).toBe('[!] The one line that matters');
     expect(extracted.lines[15]).toBe('(+6 more [!] lines in the build log)');
   });
+
+  test('skips the CocoaPods crash banner to extract the ### Error section', () => {
+    const transcript = [
+      '### Error',
+      '```',
+      'Errno::ENOENT - No such file or directory @ apply2files - /tmp/Caches/CocoaPods/a.lock',
+      '```',
+      '[!] Oh no, an error occurred.',
+      '',
+      'Search for existing GitHub issues similar to yours:',
+      'https://github.com/CocoaPods/CocoaPods/search?q=ENOENT',
+    ].join('\n');
+    const extracted = extractPodDiagnostics(transcript);
+    assert(extracted);
+    expect(extracted.source).toBe('cocoapods');
+    expect(extracted.lines).toEqual([
+      'Errno::ENOENT - No such file or directory @ apply2files - /tmp/Caches/CocoaPods/a.lock',
+    ]);
+  });
+
+  test('matches Ruby 3.4 <internal:...rb> LoadError heads', () => {
+    const transcript = [
+      "<internal:/Users/dev/.rvm/rubies/ruby-3.4.8/lib/ruby/3.4.0/rubygems/core_ext/kernel_require.rb>:136:in 'Kernel#require': linked to incompatible /Users/dev/.rvm/rubies/ruby-3.3.10/lib/libruby.3.3.dylib - /Users/dev/.rvm/gems/ruby-3.4.8/gems/bigdecimal-4.1.3/lib/bigdecimal.bundle (LoadError)",
+      "\tfrom <internal:/Users/dev/.rvm/rubies/ruby-3.4.8/lib/ruby/3.4.0/rubygems/core_ext/kernel_require.rb>:136:in 'Kernel#require'",
+    ].join('\n');
+    const extracted = extractPodDiagnostics(transcript);
+    assert(extracted);
+    expect(extracted.source).toBe('ruby');
+    expect(extracted.lines[0]).toContain('bigdecimal.bundle (LoadError)');
+  });
+});
+
+test('podEnvForRuby replaces non-UTF-8 locales with en_US.UTF-8', () => {
+  const env = podEnvForRuby(null, {
+    env: { PATH: '/usr/bin', LANG: 'C', LC_ALL: 'POSIX', GEM_HOME: '/gems' },
+    home: '/home/u',
+    exists: () => false,
+  });
+  expect(env.LANG).toBe('en_US.UTF-8');
+  expect(env.LC_ALL).toBe('en_US.UTF-8');
+});
+
+test('runPodInstall gives a gem pristine remedy for incompatible libruby LoadError', async () => {
+  mkdirSync(join(root, 'ios'), { recursive: true });
+  const result = await runPodInstall(root, collectingWriter(), {
+    spawnFn: () =>
+      fakePodChild({
+        code: 1,
+        lines: [
+          "<internal:/ruby/kernel_require.rb>:136:in 'Kernel#require': linked to incompatible /ruby-3.3/libruby.3.3.dylib - /gems/ruby-3.4/bigdecimal-4.1.3/lib/bigdecimal.bundle (LoadError)",
+        ],
+      }),
+  });
+  expect(result.failed).toBe(true);
+  expect(result.remedy).toContain('gem pristine bigdecimal');
 });
 
 describe('podConflictNames', () => {

@@ -204,13 +204,21 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
           directory: root,
           estimateMs: context.estimates().podsMs,
         });
-        if (result.failed)
+        if (result.failed) {
+          const lines = result.diagnosticLines?.length ? result.diagnosticLines : (result.lastLines || []).slice(-5);
+          context.logWriter()?.write?.({
+            src: 'build',
+            level: 'error',
+            event: 'pod_install_failed',
+            msg: lines.join('\n') || result.reason || '`pod install` failed.',
+          });
           throw new IosRecipeRefusal({
             code: result.code ?? 'STIM_DEPS_FAILED',
             message: result.reason,
-            remedy: result.remedy ?? `See ${context.logFile}.`,
-            lines: result.lastLines,
+            remedy: result.remedy ?? 'Run `stim logs --source build` to inspect the pod install log.',
+            lines,
           });
+        }
         context.setPodsMs(result.durationMs ?? 0);
         mutations.push('pod install');
         reselect();
