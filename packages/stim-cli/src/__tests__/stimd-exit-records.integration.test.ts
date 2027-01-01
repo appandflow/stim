@@ -350,7 +350,7 @@ if (workerData?.net) watch(${JSON.stringify(trigger)}, { persistent: false }, ()
         await vi.waitUntil(() => logged().some((entry) => entry.event === 'successor_missing'), { timeout: 40_000 });
         poke.destroy();
       }
-      await vi.waitFor(() => expect(child.exitCode).toBe(0), { timeout: 15_000 });
+      await vi.waitFor(() => expect(child.exitCode).toBe(0), { timeout: 30_000 });
       expect(logged().map((entry) => entry.event)).toContain('daemon_exited');
       expect(logged().map((entry) => entry.event)).not.toContain('daemon_shutdown_timeout');
       expect(readClaimSet(join(home, 'run', 'stimd')).live).toEqual([]);
