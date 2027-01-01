@@ -2,7 +2,13 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readRawTailscaleStatus, readTailscaleStatus, serveRoute, whois } from '../src/tailscale.ts';
+import {
+  probeTailscaleStatus,
+  readRawTailscaleStatus,
+  readTailscaleStatus,
+  serveRoute,
+  whois,
+} from '../src/tailscale.ts';
 
 const APP_CLI = `#!/usr/bin/env node
 const term = process.env.TERM;
@@ -60,5 +66,40 @@ describe.skipIf(process.platform === 'win32')('Tailscale CLI environment', () =>
     expect(await readTailscaleStatus(binary, env)).toMatchObject({ state: 'running', dnsName: 'dumb.tail.ts.net' });
     expect(await readRawTailscaleStatus(binary, env)).toMatchObject({ BackendState: 'Running' });
     expect(await serveRoute(binary, env, 7787, [])).toMatchObject({ state: 'missing' });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('probeTailscaleStatus failure classification', () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'stim-tailscale-probe-'));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function script(name: string, body: string): string {
+    const file = join(dir, name);
+    writeFileSync(file, `#!/usr/bin/env node\n${body}\n`);
+    chmodSync(file, 0o755);
+    return file;
+  }
+
+  it('distinguishes timeouts and non-JSON output from genuine stopped state', async () => {
+    const env = { PATH: process.env.PATH };
+    const slow = script('slow', 'setTimeout(() => {}, 10_000);');
+    const stopped = script('stopped', 'console.log(JSON.stringify({ BackendState: "Stopped" })); process.exit(1);');
+    const broken = script('broken', 'console.log("not json");');
+
+    expect(await probeTailscaleStatus(slow, env, 100)).toEqual({
+      state: { state: 'unavailable', reason: '`tailscale status --json` failed: it timed out' },
+      raw: null,
+    });
+    expect(await probeTailscaleStatus(stopped, env, 1000)).toEqual({
+      state: { state: 'not-running', backendState: 'Stopped' },
+      raw: null,
+    });
+    expect(await probeTailscaleStatus(broken, env, 1000)).toEqual({
+      state: { state: 'unavailable', reason: '`tailscale status --json` printed output that is not JSON' },
+      raw: null,
+    });
   });
 });

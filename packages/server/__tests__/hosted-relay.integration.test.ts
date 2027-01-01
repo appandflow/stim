@@ -6,6 +6,12 @@ import { WebSocketServer } from 'ws';
 import { generateNoiseKeyPair, type NoiseKeyPair } from '@stim-cli/core/noise';
 import { acceptNoise, newSecret, type NoiseSocket } from '@stim-cli/core/noise-session';
 import { clientIdentity, deviceHostMachinesFile, workspaceStateFile, type Endpoint } from '@stim-cli/core/state';
+import {
+  tailscaleTransport,
+  watchTailscale,
+  type TailscaleState,
+  type TailscaleStatusProbe,
+} from '@stim-cli/transport-tailscale';
 import { deviceCli } from './device-cli.ts';
 import { readAudit } from '../src/actions.ts';
 import { DESKTOP_API, MAX_INPUT_TEXT, PEER } from '../src/protocol.ts';
@@ -252,8 +258,16 @@ function saveCredential() {
   );
 }
 
-async function client(control = true, controlLimits?: Parameters<typeof startServer>[0]['controlLimits']) {
+async function client(
+  control = true,
+  controlLimits?: Parameters<typeof startServer>[0]['controlLimits'],
+  transport?: ReturnType<typeof tailscaleTransport>,
+) {
   saveCredential();
+  const endpoint = (pinned: Endpoint) => {
+    endpointCalls.push(pinned);
+    return { ...pinned, url: `ws://127.0.0.1:${(host.address() as AddressInfo).port}` };
+  };
   server ??= await startServer({
     name: 'Client machine',
     hosts: ['127.0.0.1'],
@@ -262,29 +276,29 @@ async function client(control = true, controlLimits?: Parameters<typeof startSer
     stimVersion: '1',
     serverVersion: '1.2.3',
     env: process.env,
-    tailscale: null,
-    tailscaleState: { state: 'not-running', backendState: 'Stopped' },
+    ...(transport
+      ? { transports: [transport] }
+      : { tailscale: null, tailscaleState: { state: 'not-running', backendState: 'Stopped' } }),
     record: false,
     controlLimits,
     history: false,
     frameHelper: null,
     pullRequests: async () => new Map(),
-    hostedRelay: {
-      status: () => ({
-        BackendState: 'Running',
-        Peer: {
-          peer: {
-            ID: 'mini-node',
-            DNSName: 'mini.tail.ts.net.',
-            TailscaleIPs: ['100.64.0.8'],
-          },
+    hostedRelay: transport
+      ? { endpoint }
+      : {
+          status: () => ({
+            BackendState: 'Running',
+            Peer: {
+              peer: {
+                ID: 'mini-node',
+                DNSName: 'mini.tail.ts.net.',
+                TailscaleIPs: ['100.64.0.8'],
+              },
+            },
+          }),
+          endpoint,
         },
-      }),
-      endpoint: (pinned) => {
-        endpointCalls.push(pinned);
-        return { ...pinned, url: `ws://127.0.0.1:${(host.address() as AddressInfo).port}` };
-      },
-    },
   });
   await server.ready;
   const { socket } = await noiseConnect(`ws://127.0.0.1:${server.addresses[0]!.port}`, {
@@ -1042,4 +1056,95 @@ it('shares a host connection across macOS and a named iOS slot without confusing
   });
   expect(await local.request('unsubscribe', { subscription: phone.result.subscription })).toMatchObject({ result: {} });
   await vi.waitFor(() => expect(host.clients.size).toBe(0));
+});
+
+describe('hosted relay Tailscale status resilience', () => {
+  const RUNNING_STATE: TailscaleState = {
+    state: 'running',
+    ips: [],
+    dnsName: 'laptop.tail.ts.net',
+    hostName: 'laptop',
+  };
+  const RUNNING_RAW = {
+    BackendState: 'Running',
+    TailscaleIPs: ['100.64.0.1'],
+    Self: { DNSName: 'laptop.tail.ts.net.', HostName: 'laptop' },
+    Peer: {
+      mini: {
+        ID: 'mini-node',
+        DNSName: 'mini.tail.ts.net.',
+        TailscaleIPs: ['100.64.0.8'],
+      },
+    },
+  };
+  const TIMED_OUT: TailscaleStatusProbe = {
+    state: { state: 'unavailable', reason: '`tailscale status --json` failed: it timed out' },
+    raw: null,
+  };
+  const STOPPED: TailscaleStatusProbe = {
+    state: { state: 'not-running', backendState: 'Stopped' },
+    raw: null,
+  };
+
+  it('keeps hosted frame subscriptions working through a transient Tailscale status timeout when the monitor is running', async () => {
+    const start = Date.now();
+    const monitor = watchTailscale({
+      env: {},
+      initial: { binary: '/usr/bin/tailscale', state: RUNNING_STATE },
+      initialRaw: RUNNING_RAW,
+      probe: async () => TIMED_OUT,
+      backoffMs: 60_000,
+      maxMs: 60_000,
+    });
+    const probe = vi.fn<() => Promise<TailscaleStatusProbe>>(async () => TIMED_OUT);
+    const transport = tailscaleTransport({
+      env: {},
+      snapshot: { binary: '/usr/bin/tailscale', state: RUNNING_STATE },
+      monitor,
+      initialRaw: RUNNING_RAW,
+      probe,
+    });
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(start + 20_000);
+    try {
+      const local = await client(true, undefined, transport);
+      const reply = await local.request('frames.subscribe', target());
+      expect(reply.error).toBeUndefined();
+      expect(reply.result.subscription).toBe('s1');
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(await local.request('unsubscribe', { subscription: reply.result.subscription })).toMatchObject({
+        result: {},
+      });
+    } finally {
+      nowSpy.mockRestore();
+      monitor.stop();
+    }
+  });
+
+  it('reports the Tailscale status probe failure instead of Tailscale is not running on cold-start timeouts', async () => {
+    const transport = tailscaleTransport({
+      env: {},
+      snapshot: { binary: '/usr/bin/tailscale', state: RUNNING_STATE },
+      probe: async () => TIMED_OUT,
+    });
+    const local = await client(true, undefined, transport);
+    const reply = await local.request('frames.subscribe', target());
+    expect(reply.error).toMatchObject({
+      code: 'frames-failed',
+      message: 'mini: `tailscale status --json` failed: it timed out',
+    });
+  });
+
+  it('still reports Tailscale is not running when Tailscale genuinely reports Stopped', async () => {
+    const transport = tailscaleTransport({
+      env: {},
+      snapshot: { binary: '/usr/bin/tailscale', state: { state: 'not-running', backendState: 'Stopped' } },
+      probe: async () => STOPPED,
+    });
+    const local = await client(true, undefined, transport);
+    const reply = await local.request('frames.subscribe', target());
+    expect(reply.error).toMatchObject({
+      code: 'frames-failed',
+      message: 'mini: Tailscale is not running',
+    });
+  });
 });

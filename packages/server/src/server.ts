@@ -1020,6 +1020,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     version: options.serverVersion,
     stimDir: dirname(dirname(options.stimCli)),
     status: () => tailnet.rawStatus(),
+    resolve: (machine) => tailnet.resolve(machine),
     endpoint: options.hostedRelay?.endpoint,
   });
   const updates = new EngineUpdates({
@@ -1085,7 +1086,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const desktopSessions = new Set<ServerSocket>();
   const hostConnections = new HostConnections(
     {
-      ...(options.hostedRelay ?? { status: () => tailnet.rawStatus() }),
+      status: options.hostedRelay?.status ?? (() => tailnet.rawStatus()),
+      ...(options.hostedRelay?.resolve
+        ? { resolve: options.hostedRelay.resolve }
+        : options.hostedRelay?.status
+          ? {}
+          : { resolve: (machine) => tailnet.resolve(machine) }),
+      ...(options.hostedRelay?.endpoint ? { endpoint: options.hostedRelay.endpoint } : {}),
       log: requestLog.host,
     },
     options.serverVersion,

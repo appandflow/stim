@@ -144,6 +144,7 @@ export interface MachineUpdateOptions {
   /** The `stim` package directory this server runs from. */
   stimDir: string;
   status: () => unknown | Promise<unknown>;
+  resolve?: (machine: string) => Promise<Endpoint | string>;
   endpoint?: (found: Endpoint) => Endpoint;
 }
 
@@ -184,7 +185,9 @@ export class MachineUpdates {
     const credential = build ?? host;
     if (!credential?.serverKey)
       throw new Error(`${machine} has not approved this machine for builds or device hosting.`);
-    const found = await dialEndpoint(credential.machine, this.options.status);
+    const found = this.options.resolve
+      ? await this.options.resolve(credential.machine)
+      : await dialEndpoint(credential.machine, this.options.status);
     if (typeof found === 'string') throw new Error(found);
     const upstream = new Upstream(this.options.endpoint?.(found) ?? found, credential.serverKey);
     try {

@@ -206,6 +206,7 @@ export function machineEndpoint(machine: string, current: unknown): Endpoint | s
 /** Where the tailnet peer `name` serves `port` now, from `tailscale status --json`, or why that is not known. */
 export function peerEndpoint(name: string, port: number, current: unknown): Endpoint | string {
   if (!isJsonObject(current)) return 'Tailscale is not running';
+  if (typeof current.BackendState === 'string' && current.BackendState !== 'Running') return 'Tailscale is not running';
   const peer = findPeer(current, name);
   if (peer === 'missing') return `no peer on this tailnet is named ${name}`;
   if (peer === 'ambiguous') return `several tailnet peers match ${name}`;

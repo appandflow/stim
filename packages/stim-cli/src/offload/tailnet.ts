@@ -32,6 +32,7 @@ import {
 export { parseMachine, findPeer, endpoint, type Endpoint, type TailnetPeer } from '@stim-cli/core/state';
 import {
   parseJson,
+  probeTailscaleStatusAsync,
   rawTailscaleStatus,
   tailscaleStatus,
   tailscaleStatusAsync,
@@ -477,19 +478,27 @@ export async function diagnoseTailscale(io: TailnetMachineIo): Promise<RemoteDia
  */
 export async function resolveEndpoint(
   credential: Pick<MachineCredential, 'machine'> & Partial<Pick<MachineCredential, 'address' | 'tailnet'>>,
-  status: () => unknown = () => tailscaleStatusAsync(signal),
+  status?: () => unknown,
   signal?: AbortSignal,
 ): Promise<Endpoint | string> {
   const parsed = parseMachine(credential.machine);
   if (!parsed) return `${credential.machine} is not a tailnet name or local: address`;
   let current: unknown = null;
+  const readStatus =
+    status ??
+    (async () => {
+      const probe = await probeTailscaleStatusAsync(signal);
+      if (probe.kind === 'running') return probe.status;
+      if (probe.kind === 'not-running') return null;
+      throw new Error(probe.reason);
+    });
   const transport =
     parsed.transport === 'local'
       ? localTransport({ entries: () => [] })
       : (await import('@stim-cli/transport-tailscale')).tailscaleTransport({
           env: {},
           snapshot: { binary: null, state: { state: 'unavailable', reason: 'status is read by the caller' } },
-          status: async () => (current = await status()),
+          status: async () => (current = await readStatus()),
         });
   const found = await transport.resolve({
     name: `${parsed.name}:${parsed.port}`,
