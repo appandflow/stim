@@ -306,3 +306,39 @@ test('embedded env enumeration keys and forwards values not pinned in that envir
     jobEnv({ CI: 'worker', LANG: 'worker', PATH: '/bin' }, { set: { CI: 'client' }, absent: [] }, true, true),
   ).toEqual({ CI: 'client', PATH: '/bin' });
 });
+
+test('env:* ignores UV_THREADPOOL_SIZE, LC_CTYPE, agent session vars, and host toolchain paths', () => {
+  const form = (path: string) => path;
+  const ambient = {
+    UV_THREADPOOL_SIZE: '16',
+    LC_CTYPE: 'UTF-8',
+    ANTIGRAVITY_SOURCE_METADATA: 'meta-1',
+    ANTIGRAVITY_AGENTAPI_EXE: '/opt/antigravity/bin',
+    T3_ACP_MCP_NODE: '/opt/t3/node',
+    CLAUDE_CODE_SSE_PORT: '1234',
+    CODEX_HOME: '/Users/dev/.codex',
+    SHELL: '/bin/zsh',
+    HOMEBREW_PREFIX: '/opt/homebrew',
+    GEM_HOME: '/Users/dev/.rvm/gems/ruby-3.3.10',
+    CARGO_HOME: '/Users/dev/.cargo',
+    GEMINI_HOME: '/Users/dev/.gemini',
+    XDG_CACHE_HOME: '/Users/dev/.cache',
+    USER: 'dev',
+    LOGNAME: 'dev',
+    PAGER: 'cat',
+    XPC_FLAGS: '0x0',
+  };
+  const base = { APP_VARIANT: 'development', T3CODE_RELAY_URL: 'https://relay.example.com' };
+  expect(enumerationRow({ ...ambient, ...base }, form)).toEqual(enumerationRow(base, form));
+  expect(enumerationRow({ ...ambient, ...base }, form, false)).toEqual(enumerationRow(base, form, false));
+  expect(
+    fingerprintJobEnv([{ name: 'env:*', kind: 'env', hash: 'x' }], { ...ambient, ...base }, () => 'outside:hash'),
+  ).toEqual({ set: base, absent: [] });
+  expect(
+    fingerprintJobEnv(
+      [{ name: 'env:*', kind: 'env', hash: 'x' }],
+      { ...ambient, ...base, CUSTOM_OUTSIDE_DIR: '/outside' },
+      () => 'outside:hash',
+    ),
+  ).toBeNull();
+});
