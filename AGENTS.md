@@ -229,43 +229,6 @@ the type and priority.
   else: `.github/`, `scripts/`, `test/`, `packaging/`, `patches/` and root
   configuration.
 
-### Issue triage and complexity bar
-
-When triaging open issues, refresh remote refs and verify each issue against
-current `origin/main` before changing labels or keeping it open:
-
-- **Close stale issues.** When commit history, source, and tests show the
-  reported behavior is already fixed, close the issue with the fixing commit
-  SHA(s) and concrete verification evidence.
-- **Consolidate duplicates.** When an issue's remaining unfixed scope is
-  already tracked by an active issue, close the narrower or superseded issue
-  and point to the retained issue and the specific item covering what remains.
-  Keep overlapping issues separate when they have distinct failure modes, root
-  causes, or acceptance criteria.
-- **Apply the complexity bar to rare edge cases.** Prefer closing an issue as
-  not planned over adding speculative branches, protocol fields, discovery
-  rules, or version-specific workarounds when all four hold:
-  1. It fires only in a rare or contrived edge case outside normal developer
-     and agent workflows.
-  2. It creates no data-loss path, security or privacy exposure, unintended
-     deletion or termination of unowned resources, or silent build/cache
-     corruption.
-  3. Current behavior fails safely or conservatively, or has a simple
-     documented workaround.
-  4. Fixing it adds ongoing code, protocol, or maintenance complexity out of
-     proportion to the impact.
-- **Never close on priority alone.** Keep `priority: P3` issues that touch
-  build or cache correctness, ownership boundaries, destructive cleanup, or
-  sensitive-data redaction until verified safe or fixed.
-- **Keep trackers narrow and `P1` actionable.** When an umbrella or
-  performance tracker has shipped most of its scope, narrow it to the
-  remaining measured work. Move blocked research and long-running trackers out
-  of `priority: P1` so `P1` stays limited to actionable next-up work.
-- **Complete missing labels and confirm judgment calls.** Fill missing
-  `type:`, `priority:`, and `area:` labels and close verified stale issues
-  directly. During bulk triage, confirm duplicate consolidations and
-  not-planned closures with the maintainer unless already approved.
-
 Claim an issue before you implement it. Every agent works as the same GitHub
 user, so assignees mean nothing; the claim is a comment plus a branch. Before
 starting, check the issue for an open pull request or a `Claimed: <branch>`
@@ -353,6 +316,43 @@ each change on each platform it affects, and gets the same fresh review and
 green CI as any pull request; a commit added after the review needs a new review.
 The reviewer checks each commit against this definition, and one that falls
 outside it moves to its own issue and pull request.
+
+### Issue triage and complexity bar
+
+When triaging open issues, refresh remote refs and verify each issue against
+current `origin/main` before changing labels or keeping it open:
+
+- **Close stale issues.** When commit history, source, and tests show the
+  reported behavior is already fixed, close the issue with the fixing commit
+  SHA(s) and concrete verification evidence.
+- **Consolidate duplicates.** When an issue's remaining unfixed scope is
+  already tracked by an active issue, close the narrower or superseded issue
+  and point to the retained issue and the specific item covering what remains.
+  Keep overlapping issues separate when they have distinct failure modes, root
+  causes, or acceptance criteria.
+- **Apply the complexity bar to rare edge cases.** Prefer closing an issue as
+  not planned over adding speculative branches, protocol fields, discovery
+  rules, or version-specific workarounds when all four hold:
+  1. It fires only in a rare or contrived edge case outside normal developer
+     and agent workflows.
+  2. It creates no data-loss path, security or privacy exposure, unintended
+     deletion or termination of unowned resources, or silent build/cache
+     corruption.
+  3. Current behavior fails safely or conservatively, or has a simple
+     documented workaround.
+  4. Fixing it adds ongoing code, protocol, or maintenance complexity out of
+     proportion to the impact.
+- **Never close on priority alone.** Keep `priority: P3` issues that touch
+  build or cache correctness, ownership boundaries, destructive cleanup, or
+  sensitive-data redaction until verified safe or fixed.
+- **Keep trackers narrow and `P1` actionable.** When an umbrella or
+  performance tracker has shipped most of its scope, narrow it to the
+  remaining measured work. Move blocked research and long-running trackers out
+  of `priority: P1` so `P1` stays limited to actionable next-up work.
+- **Complete missing labels and confirm judgment calls.** Fill missing
+  `type:`, `priority:`, and `area:` labels and close verified stale issues
+  directly. During bulk triage, confirm duplicate consolidations and
+  not-planned closures with the maintainer unless already approved.
 
 ## Architecture rules
 
