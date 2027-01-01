@@ -624,6 +624,16 @@ export async function startDevServer(
     if (tunnel) note(chalk.dim("note   requesting an Expo tunnel for this workspace's dev server"));
 
     const managedRemote = remote && !tunnel && !publicUrl && tunnelMode !== 'off';
+    const earlyAttach = createEarlyMetroAttacher({
+      root,
+      settings,
+      waitSeconds,
+      resetCache,
+      managedRemote,
+      tunnel,
+      operationSignal,
+      ensureMetro: d.ensureMetro,
+    });
     const runStart = async (claim: ClaimHandle, tunnelClaim: ClaimHandle): Promise<StartFacts> => {
       const claims = [claim, tunnelClaim];
       const appIds = await detectAppIds(
@@ -786,6 +796,105 @@ export async function startDevServer(
         })();
         metro.request = request;
         return request;
+      };
+
+      const waitForExistingSupervisor = async ({
+        initialSupervisor,
+        origin,
+        managedTunnelExited,
+        failExitedManagedTunnel,
+        requireExpoTunnel,
+      }: {
+        initialSupervisor: NonNullable<ReturnType<typeof liveSupervisor>>;
+        origin: string | null;
+        managedTunnelExited: () => boolean;
+        failExitedManagedTunnel: () => Promise<never>;
+        requireExpoTunnel: () => void;
+      }): Promise<StartFacts> => {
+        note(
+          chalk.dim(
+            `Supervisor pid ${initialSupervisor.pid} is already running for this workspace; waiting for it to answer on port ${port}...`,
+          ),
+        );
+        const existing = earlyAttach.claim(initialSupervisor.pid, port);
+        const attachController = existing?.controller ?? new AbortController();
+        const attachSignal = operationSignal
+          ? AbortSignal.any([operationSignal, attachController.signal])
+          : attachController.signal;
+        const ensureAttached =
+          existing?.promise ??
+          d.ensureMetro(
+            { root, port, tunnel, publicOrigin: origin, attachOnly: true },
+            (tunnel ? 2 : 1) * waitSeconds * 1000 + METRO_ANSWER_SLACK_MS,
+            ambientContext(),
+            attachSignal,
+          );
+        if (!existing) void ensureAttached.catch(() => {});
+        let attached = false;
+        try {
+          const supervisorStopped = () =>
+            !liveSupervisor({ state: readWorkspaceState(root), project: getProject(root), port });
+          const found = await waitForMetro({
+            port,
+            probe: probeAt,
+            seconds: waitSeconds,
+            aborted: () => managedTunnelExited() || supervisorStopped(),
+          });
+          if (!found.metro) {
+            if (managedTunnelExited()) return failExitedManagedTunnel();
+            if (supervisorStopped()) {
+              return fail({
+                code: 'STIM_METRO_TIMEOUT',
+                message: `Supervisor pid ${initialSupervisor.pid} exited before serving port ${port}.`,
+                lines: [lastCheckLine(found, port), ...logTailLines(metroOutput)],
+                remedy: 'Check `stim logs --source metro` and run `stim start` again.',
+              });
+            }
+            return fail({
+              code: 'STIM_METRO_TIMEOUT',
+              message: `Supervisor pid ${initialSupervisor.pid} did not serve port ${port} within ${waitSeconds}s.`,
+              lines: [lastCheckLine(found, port), ...logTailLines(metroOutput)],
+              remedy: 'Run `stim stop` to halt it, then `stim start` again.',
+            });
+          }
+          if (tunnel) {
+            const tunnelReady = await waitForExpoTunnel({
+              root,
+              seconds: waitSeconds,
+              aborted: supervisorStopped,
+            });
+            if (!tunnelReady) {
+              const stillLive = !supervisorStopped();
+              return fail({
+                code: 'STIM_REMOTE_START_REQUIRED',
+                message: stillLive
+                  ? `The Expo dev server on port ${port} is local-only and cannot gain a tunnel while it is running.`
+                  : `The Expo dev server on port ${port} stopped before its tunnel became ready.`,
+                remedy: stillLive ? 'Run `stim stop`, then `stim start --remote`.' : 'Run `stim start --remote` again.',
+              });
+            }
+          }
+          const currentSupervisor =
+            liveSupervisor({
+              state: readWorkspaceState(root),
+              project: getProject(root),
+              port,
+            }) || (tunnel ? null : initialSupervisor);
+          requireExpoTunnel();
+          if (managedTunnelExited()) return failExitedManagedTunnel();
+          attached = true;
+          const answer = await ensureAttached;
+          if (answer === null)
+            fail({
+              code: 'STIM_DAEMON_UNAVAILABLE',
+              message: `The Stim daemon did not answer for the dev server on port ${port}.`,
+              remedy: 'Run `stim doctor`, then retry `stim start`.',
+            });
+          else if (answer.op === 'error') fail(metroRefusal(answer, port));
+          return startFacts({ root, port, supervisor: currentSupervisor, logsDir, alreadyRunning: true });
+        } finally {
+          if (!attached) attachController.abort();
+        }
       };
 
       const attempt = async (): Promise<StartFacts> => {
@@ -981,67 +1090,12 @@ export async function startDevServer(
         }
 
         if (!metro.request && supervisor) {
-          note(
-            chalk.dim(
-              `Supervisor pid ${supervisor.pid} is already running for this workspace; waiting for it to answer on port ${port}...`,
-            ),
-          );
-          const found = await waitForMetro({
-            port,
-            probe: probeAt,
-            seconds: waitSeconds,
-            aborted: managedTunnel ? managedTunnelExited : undefined,
-          });
-          if (!found.metro) {
-            if (managedTunnelExited()) return failExitedManagedTunnel();
-            return fail({
-              code: 'STIM_METRO_TIMEOUT',
-              message: `Supervisor pid ${supervisor.pid} did not serve port ${port} within ${waitSeconds}s.`,
-              lines: [lastCheckLine(found, port), ...logTailLines(metroOutput)],
-              remedy: 'Run `stim stop` to halt it, then `stim start` again.',
-            });
-          }
-          if (tunnel) {
-            const tunnelReady = await waitForExpoTunnel({
-              root,
-              seconds: waitSeconds,
-              aborted: () =>
-                !liveSupervisor({
-                  state: readWorkspaceState(root),
-                  project: getProject(root),
-                  port,
-                }),
-            });
-            if (!tunnelReady) {
-              const stillLive = liveSupervisor({
-                state: readWorkspaceState(root),
-                project: getProject(root),
-                port,
-              });
-              return fail({
-                code: 'STIM_REMOTE_START_REQUIRED',
-                message: stillLive
-                  ? `The Expo dev server on port ${port} is local-only and cannot gain a tunnel while it is running.`
-                  : `The Expo dev server on port ${port} stopped before its tunnel became ready.`,
-                remedy: stillLive ? 'Run `stim stop`, then `stim start --remote`.' : 'Run `stim start --remote` again.',
-              });
-            }
-          }
-          supervisor =
-            liveSupervisor({
-              state: readWorkspaceState(root),
-              project: getProject(root),
-              port,
-            }) || (tunnel ? null : supervisor);
-          requireExpoTunnel();
-          if (managedTunnelExited()) return failExitedManagedTunnel();
-          await heldByStimd();
-          return startFacts({
-            root,
-            port,
-            supervisor,
-            logsDir,
-            alreadyRunning: true,
+          return waitForExistingSupervisor({
+            initialSupervisor: supervisor,
+            origin: publicOrigin,
+            managedTunnelExited,
+            failExitedManagedTunnel,
+            requireExpoTunnel,
           });
         }
 
@@ -1213,9 +1267,10 @@ export async function startDevServer(
                 external: true,
                 waitMs: waitSeconds * 1000,
                 signal: operationSignal,
+                onHeld: earlyAttach.attach,
               },
             ),
-          { signal: operationSignal, waitMs: waitSeconds * 1000 },
+          { signal: operationSignal, waitMs: waitSeconds * 1000, onHeld: earlyAttach.attach },
         );
       } catch (error) {
         if (error instanceof WorkspaceProcessCleanupError || error instanceof StartRefusal) throw error;
@@ -1234,14 +1289,15 @@ export async function startDevServer(
         });
       }
     };
-    if (!managedRemote) return startLocked();
     try {
+      if (!managedRemote) return await startLocked();
       return await d.withWorktreeLock(worktreeRoot, startLocked, {
         signal: operationSignal,
         waitMs: waitSeconds * 1000,
+        onHeld: earlyAttach.attach,
       });
     } catch (err) {
-      if (err instanceof WorkspaceProcessCleanupError || err instanceof StartRefusal) throw err;
+      if (!managedRemote || err instanceof WorkspaceProcessCleanupError || err instanceof StartRefusal) throw err;
       throwIfCancelled(operationSignal, 'Metro startup');
       const lockError = workspaceProcessLockError(err);
       if (lockError === 'refused') {
@@ -1259,6 +1315,8 @@ export async function startDevServer(
         });
       }
       throw err;
+    } finally {
+      earlyAttach.abort();
     }
   };
   try {
@@ -1470,6 +1528,71 @@ interface MetroRequest {
 }
 
 const METRO_ANSWER_SLACK_MS = 10_000;
+
+function createEarlyMetroAttacher({
+  root,
+  settings,
+  waitSeconds,
+  resetCache,
+  managedRemote,
+  tunnel,
+  operationSignal,
+  ensureMetro,
+}: {
+  root: string;
+  settings: SettingsObject;
+  waitSeconds: number;
+  resetCache: boolean;
+  managedRemote: boolean;
+  tunnel: boolean;
+  operationSignal: AbortSignal | undefined;
+  ensureMetro: StartCommandDeps['ensureMetro'];
+}) {
+  const maxWaitWindows = (managedRemote ? 3 : 2) + (tunnel ? 2 : 1);
+  const attachTimeoutMs = maxWaitWindows * waitSeconds * 1000 + METRO_ANSWER_SLACK_MS;
+  let attachment: {
+    pid: number;
+    port: number;
+    controller: AbortController;
+    promise: Promise<Record<string, unknown> | null>;
+    claimed: boolean;
+  } | null = null;
+  const attach = () => {
+    if (resetCache) return;
+    if (managedRemote && readMetroTunnel(root)?.kind !== 'managed') return;
+    const state = readWorkspaceState(root);
+    const project = getProject(root);
+    const recordedPort =
+      metroPortSetting(settings, ambientEnv()).port ??
+      project?.metroPort ??
+      (typeof state?.supervisor?.port === 'number' ? state.supervisor.port : undefined);
+    if (!recordedPort) return;
+    const current = liveSupervisor({ state, project, port: recordedPort });
+    if (!current) return;
+    if (attachment && attachment.pid === current.pid && attachment.port === current.port) return;
+    if (attachment && !attachment.claimed) attachment.controller.abort();
+    const controller = new AbortController();
+    const signal = operationSignal ? AbortSignal.any([operationSignal, controller.signal]) : controller.signal;
+    const promise = ensureMetro(
+      { root, port: current.port, attachOnly: true },
+      attachTimeoutMs,
+      ambientContext(),
+      signal,
+    );
+    void promise.catch(() => {});
+    attachment = { pid: current.pid, port: current.port, controller, promise, claimed: false };
+  };
+  const claim = (pid: number, port: number) => {
+    if (!attachment || attachment.claimed || attachment.pid !== pid || attachment.port !== port) return null;
+    attachment.claimed = true;
+    return { controller: attachment.controller, promise: attachment.promise };
+  };
+  const abort = () => {
+    if (attachment && !attachment.claimed) attachment.controller.abort();
+    attachment = null;
+  };
+  return { attach, claim, abort };
+}
 
 const ANSWER_AFTER_READY_MS = 2_000;
 

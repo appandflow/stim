@@ -6,7 +6,8 @@ import { rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import type { SpawnOptions } from 'node:child_process';
+import { spawn as spawnChild, type SpawnOptions } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,7 +26,9 @@ import { readMetroTunnel } from '../stimd/metro/state.ts';
 import * as supervisorState from '../stimd/metro/state.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { OUTPUT_LINE_MAX_CHARS, readOutputTail, truncateOutputLine } from '../stimd/metro/child-server.ts';
-import { liveSupervisor, failureEvidence, startOp } from '../commands/start.ts';
+import { liveSupervisor, failureEvidence, startDevServer, startOp } from '../commands/start.ts';
+import { closeMetroChildren, ensureMetro, openMetroChildren } from '../stimd/metro/children.ts';
+import { resolveProjectSettingsAsync } from '../workspace/settings.ts';
 import { asProcessExit } from './_factories.ts';
 
 vi.mock('../devices/stim-desktop.ts', async (importOriginal) => {
@@ -90,6 +93,12 @@ const stimdMetro: NonNullable<StartOverrides['ensureMetro']> = (params, _timeout
       state: 'running',
       pid: recorded.pid,
       port: params.port,
+    });
+  if (params.attachOnly)
+    return Promise.resolve({
+      op: 'error',
+      code: 'metro-exited',
+      message: 'the dev server exited before it answered',
     });
   return new Promise((resolve) => {
     signal?.addEventListener('abort', () => resolve(null), { once: true });
@@ -2192,6 +2201,171 @@ describe('action: an existing supervisor that is not answering', { timeout: 30_0
       }).status,
     ).toBe('ours');
   });
+
+  test('fails promptly instead of waiting the full timeout when the supervisor exits', async () => {
+    const port = 8159;
+    const child = spawnChild(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 250)'], {
+      stdio: 'ignore',
+    });
+    assert(child.pid);
+    await once(child, 'spawn');
+    const exec = metroExecutor({ listeners: {} });
+    setExecutor(exec);
+    upsertProject(root, { metroPort: port });
+    writeWorkspaceState(root, {
+      supervisor: {
+        pid: child.pid,
+        processToken: captureProcessToken(child.pid),
+        port,
+        mode: 'expo-child',
+        startedAt: 'T',
+      },
+    });
+    const started = Date.now();
+    const result = await runAction({ json: true, wait: '20' });
+    const elapsedMs = Date.now() - started;
+
+    expect(result.exitCode).toBe(1);
+    expect(elapsedMs).toBeLessThan(8_000);
+    expect(result.errs.join('\n')).toMatch(
+      new RegExp(`Supervisor pid ${child.pid} exited before serving port ${port}`),
+    );
+  });
+
+  test('registers with stimd before waitForMetro resolves and aborts on supervisor exit', async () => {
+    const port = 8160;
+    const child = spawnChild(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 300)'], {
+      stdio: 'ignore',
+    });
+    assert(child.pid);
+    await once(child, 'spawn');
+    const exec = metroExecutor({ listeners: {} });
+    setExecutor(exec);
+    upsertProject(root, { metroPort: port });
+    writeWorkspaceState(root, {
+      supervisor: {
+        pid: child.pid,
+        processToken: captureProcessToken(child.pid),
+        port,
+        mode: 'expo-child',
+        startedAt: 'T',
+      },
+    });
+    let ensureCalled = false;
+    let abortedBeforeExit = false;
+    const result = await runAction({ json: true, wait: '10' }, () =>
+      registerPosixStart({
+        ensureMetro: (_params, _timeoutMs, _operation, signal) => {
+          ensureCalled = true;
+          return new Promise((resolve) => {
+            signal?.addEventListener(
+              'abort',
+              () => {
+                abortedBeforeExit = true;
+                resolve(null);
+              },
+              { once: true },
+            );
+          });
+        },
+      }),
+    );
+
+    expect(ensureCalled).toBe(true);
+    expect(abortedBeforeExit).toBe(true);
+    expect(result.exitCode).toBe(1);
+    expect(result.errs.join('\n')).toMatch(
+      new RegExp(`Supervisor pid ${child.pid} exited before serving port ${port}`),
+    );
+  });
+
+  test('concurrent CLI start attaches while locks are held and keeps the starting supervisor alive when caller A times out', async () => {
+    const tempServer = createServer();
+    await new Promise<void>((resolve) => tempServer.listen(0, '127.0.0.1', resolve));
+    const address = tempServer.address();
+    assert(address && typeof address === 'object');
+    const port = address.port;
+    await new Promise<void>((resolve) => tempServer.close(() => resolve()));
+    const readyFile = join(root, 'ready.flag');
+    writeFileSync(
+      join(root, 'slow-start.cjs'),
+      `const fs = require('node:fs');
+const http = require('node:http');
+const port = Number(process.argv[2]);
+const readyFile = process.argv[3];
+const server = http.createServer((_req, res) => res.end('packager-status:running'));
+const timer = setInterval(() => {
+  if (!fs.existsSync(readyFile)) return;
+  clearInterval(timer);
+  server.listen(port, '127.0.0.1');
+}, 50);
+`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'slow-start.cjs', '{port}', readyFile] } }),
+    );
+    upsertProject(root, { metroPort: port });
+    resetExecutor();
+    const { context: settingsContext, settings } = await resolveProjectSettingsAsync(root);
+    let markAttached!: () => void;
+    const callerBAttached = new Promise<void>((resolve) => {
+      markAttached = resolve;
+    });
+    let attachTimeoutMs: number | undefined;
+    const realEnsure = (
+      params: Parameters<NonNullable<StartOverrides['ensureMetro']>>[0],
+      timeoutMs: number,
+      _operation: Parameters<NonNullable<StartOverrides['ensureMetro']>>[2],
+      signal?: AbortSignal,
+    ): Promise<Record<string, unknown> | null> => {
+      if (params.attachOnly) {
+        attachTimeoutMs = timeoutMs;
+        markAttached();
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      });
+      return Promise.race([
+        ensureMetro(params, () => {}, undefined, signal).finally(() => clearTimeout(timer)),
+        timeout,
+      ]);
+    };
+    const deps: Partial<Parameters<typeof startDevServer>[1]> = {
+      ensureMetro: realEnsure,
+      platform: process.platform === 'win32' ? 'linux' : process.platform,
+    };
+    openMetroChildren();
+    try {
+      const callerA = startDevServer(
+        { root, settings, settingsContext, waitSeconds: 2, out: () => {}, note: () => {} },
+        deps,
+      );
+      await vi.waitFor(() => expect(typeof readWorkspaceState(root)?.supervisor?.pid).toBe('number'), {
+        timeout: 10_000,
+      });
+      const initialPid = readWorkspaceState(root)?.supervisor?.pid;
+      const callerB = startDevServer(
+        { root, settings, settingsContext, waitSeconds: 15, out: () => {}, note: () => {} },
+        deps,
+      );
+      await callerBAttached;
+      expect(attachTimeoutMs).toBeGreaterThanOrEqual(3 * 15 * 1000 + 10_000);
+
+      const resultA = await callerA;
+      expect(resultA).toMatchObject({ ok: false, error: { code: 'STIM_METRO_TIMEOUT' } });
+      writeFileSync(readyFile, 'go');
+
+      const resultB = await callerB;
+      expect(resultB).toMatchObject({
+        ok: true,
+        facts: { port, supervisorPid: initialPid, alreadyRunning: true },
+      });
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
 
   test('and reports success once that supervisor answers', async () => {
     const { server, port } = await metroListener();

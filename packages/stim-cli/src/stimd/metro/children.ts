@@ -159,6 +159,8 @@ interface MetroChild {
   stopping?: boolean;
   /** Ends the wait for the child's first answer, which a stop does before it queues. */
   readiness?: AbortController;
+  /** Number of active callers waiting for an unready starting child to answer. */
+  startingWaiters?: number;
   /** Closes the hosted Metro links this child serves. */
   closeLinks: (() => Promise<void>) | null;
   roots: MetroWatchRoots | null;
@@ -190,6 +192,9 @@ const tunnels = new Map<string, TunnelChild>();
 const pendingClaims = new Map<string, { path: string; refusal: Answer }>();
 const busy = new Map<string, Promise<Answer>>();
 const queued = new Map<string, number>();
+const pendingStops = new Map<string, Array<{ pid: unknown; processToken: unknown }>>();
+const hasPendingStop = (child: MetroChild): boolean =>
+  pendingStops.get(child.root)?.some((t) => t.pid === child.pid && t.processToken === child.processToken) ?? false;
 let backgroundStopped = false;
 let closingChildren = false;
 let tickWork: Promise<void> | null = null;
@@ -1050,6 +1055,7 @@ async function spawnHelper(
 /** Records that `child` answered, so a stimd that adopts it later does not wait for it to start. */
 function markReady(child: MetroChild): void {
   child.ready = true;
+  child.startingWaiters = 0;
   if (child.claim.details.starting !== true) return;
   const { starting: _starting, ...details } = child.claim.details;
   try {
@@ -1066,9 +1072,11 @@ function markReady(child: MetroChild): void {
 async function awaitReady(child: MetroChild, stderr: string, signal: AbortSignal | undefined): Promise<Answer> {
   const readiness = new AbortController();
   child.readiness = readiness;
+  child.startingWaiters = (child.startingWaiters ?? 0) + 1;
+  let transferred = false;
   try {
     for (const deadline = Date.now() + READY_MS; Date.now() < deadline;) {
-      if (readiness.signal.aborted)
+      if (readiness.signal.aborted || hasPendingStop(child))
         return { op: 'error', code: 'metro-stopping', message: 'a stop ended the dev server before it answered' };
       if (!running(child))
         return {
@@ -1081,34 +1089,54 @@ async function awaitReady(child: MetroChild, stderr: string, signal: AbortSignal
         return answer(child, 'started');
       }
       if (signal?.aborted) {
-        if ((queued.get(child.root) ?? 0) <= 1)
+        if ((child.startingWaiters ?? 0) <= 1 && (queued.get(child.root) ?? 0) <= 1)
           await stopChild(child, 'the command that started it ended before it answered');
         return { op: 'error', code: 'cancelled', message: 'the operation ended before the dev server answered' };
       }
       await new Promise((done) => setTimeout(done, 100));
     }
-    if (signal) stopWhenOperationEnds(child, signal);
+    if (signal) {
+      transferred = true;
+      stopWhenOperationEnds(child, signal);
+    }
     return answer(child, 'starting');
   } finally {
+    if (!transferred && child.startingWaiters) child.startingWaiters -= 1;
     if (child.readiness === readiness) child.readiness = undefined;
   }
 }
 
 /** After `READY_MS`, a child that still does not answer stops when the requesting operation ends, as it does before. */
 function stopWhenOperationEnds(child: MetroChild, signal: AbortSignal): void {
+  let released = false;
   const stop = () =>
     void serialize(child.root, async () => {
+      if (!released) {
+        released = true;
+        if (child.startingWaiters) child.startingWaiters -= 1;
+      }
       if (children.get(child.root) !== child || child.ready || !running(child)) return answer(child, 'starting');
       if (await childAnswers(child)) {
         markReady(child);
         return answer(child, 'started');
       }
-      if ((queued.get(child.root) ?? 0) <= 1)
+      if ((child.startingWaiters ?? 0) === 0 && (queued.get(child.root) ?? 0) <= 1)
         await stopChild(child, 'the command that started it ended before it answered');
       return answer(child, 'starting');
     });
   if (signal.aborted) stop();
   else signal.addEventListener('abort', stop, { once: true });
+}
+
+async function stopUnreadyIfAbandoned(root: string): Promise<void> {
+  const child = children.get(root);
+  if (!child || child.ready || !running(child)) return;
+  if ((child.startingWaiters ?? 0) !== 0 || (queued.get(root) ?? 0) > 1) return;
+  if (await childAnswers(child)) {
+    markReady(child);
+    return;
+  }
+  await stopChild(child, 'the command that started it ended before it answered');
 }
 
 async function ensure(
@@ -1118,34 +1146,43 @@ async function ensure(
   log: Log,
   operationEnv?: NodeJS.ProcessEnv,
   signal?: AbortSignal,
-  options: Launch & { resetCache?: boolean } = { tunnel: false, publicOrigin: null },
+  options: Launch & { resetCache?: boolean; attachOnly?: boolean } = { tunnel: false, publicOrigin: null },
 ): Promise<Answer> {
+  const attachOnly = options.attachOnly === true;
   const pending = pendingRefusal(root);
   if (pending) return pending;
   await adoptFromPredecessor(root, log);
   await settleIfHelperEnded(root);
-  if (signal?.aborted) return { op: 'error', code: 'cancelled', message: 'the operation ended' };
+  if (signal?.aborted) {
+    await stopUnreadyIfAbandoned(root);
+    return { op: 'error', code: 'cancelled', message: 'the operation ended' };
+  }
   const child = children.get(root);
   if (child?.stopping && cleanupFailure) throw cleanupFailure;
   if (child) child.ensuredAt = Date.now();
   // @ref LLP 0023#project-plugin-dev-server -- a same-port replacement runs the plugin's dev server Stim recorded
   const recorded = child && child.port === port ? (child.launch.server ?? null) : null;
   if (child && child.port === port && running(child)) {
+    if (!child.ready && hasPendingStop(child))
+      return { op: 'error', code: 'metro-stopping', message: 'a stop ended the dev server before it answered' };
     // compat C6 permanent
-    if (launch && child.digest !== injectedDigest() && !(await checkStorage()))
+    if (!attachOnly && launch && child.digest !== injectedDigest() && !(await checkStorage()))
       await stopChild(child, 'a launch restarts a Metro of other injected files');
     // compat end
-    // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an adopted Metro that was still starting is waited for, not restarted
-    else if (!child.ready && !child.helperProcess) return awaitReady(child, outputFiles(root).stderr, signal);
+    // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an adopted or starting Metro is waited for, not restarted
+    else if (!child.ready) return awaitReady(child, outputFiles(root).stderr, signal);
     else if (heartbeatFresh(child) || (await childAnswers(child))) {
       markReady(child);
       return answer(child);
-    } else
+    } else if (attachOnly) return { op: 'error', code: 'metro-exited', message: 'the dev server stopped answering' };
+    else
       await stopChild(
         child,
         `no heartbeat for ${HEARTBEAT_FRESH_MS / 1000} s and ${child.launch.server?.probe.path ?? '/status'} did not answer`,
       );
-  } else if (child)
+  }
+  if (attachOnly) return { op: 'error', code: 'metro-exited', message: 'the dev server exited before it answered' };
+  if (child && (child.port !== port || !running(child)))
     await stopChild(child, child.port === port ? 'it no longer runs' : `the workspace now uses port ${port}`);
   const found = await resolveProjectMetro(port, root);
   if (found.metro) {
@@ -1154,7 +1191,7 @@ async function ensure(
   }
   if (found.notOurs) return { op: 'error', code: 'port-taken', message: found.notOurs };
   if (signal?.aborted) return { op: 'error', code: 'cancelled', message: 'the operation ended' };
-  const { resetCache = false, ...how } = options;
+  const { resetCache = false, attachOnly: _attachOnly, ...how } = options;
   return start(
     root,
     port,
@@ -1205,7 +1242,9 @@ export function ensureMetro(
   if (
     !busy.has(root) &&
     child?.helperProcess &&
+    child.ready &&
     !child.stopping &&
+    !hasPendingStop(child) &&
     child.port === port &&
     fields.launch !== true &&
     running(child) &&
@@ -1218,6 +1257,7 @@ export function ensureMetro(
     tunnel: fields.tunnel === true,
     publicOrigin: typeof fields.publicOrigin === 'string' ? fields.publicOrigin : null,
     resetCache: fields.resetCache === true,
+    attachOnly: fields.attachOnly === true,
   };
   return serialize(root, () => ensure(root, port, fields.launch === true, log, operationEnv, signal, options));
 }
@@ -1235,7 +1275,12 @@ export function stopManagedMetro(params: unknown, log: Log): Promise<Answer> {
   const root = stopRoot(String(fields.root));
   if (root === null)
     return Promise.resolve({ op: 'error', code: 'bad-root', message: 'The workspace is unavailable.' });
-  children.get(root)?.readiness?.abort();
+  const target = { pid: fields.pid, processToken: fields.processToken };
+  const list = pendingStops.get(root) ?? [];
+  list.push(target);
+  pendingStops.set(root, list);
+  const current = children.get(root);
+  if (current && current.pid === fields.pid && current.processToken === fields.processToken) current.readiness?.abort();
   return serialize(root, async () => {
     const pending = pendingRefusal(root);
     if (pending) return pending;
@@ -1259,6 +1304,12 @@ export function stopManagedMetro(params: unknown, log: Log): Promise<Answer> {
       return { op: 'error', code: 'metro-changed', message: 'The managed dev server changed before it could stop.' };
     await stopChild(child, 'requested by a command');
     return { op: 'metro.stopped', state: 'stopped' };
+  }).finally(() => {
+    const active = pendingStops.get(root);
+    if (!active) return;
+    const index = active.indexOf(target);
+    if (index >= 0) active.splice(index, 1);
+    if (active.length === 0) pendingStops.delete(root);
   });
 }
 
