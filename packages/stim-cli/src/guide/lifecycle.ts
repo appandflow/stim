@@ -1832,8 +1832,8 @@ result as proof instead of requiring an unrelated screenshot.`,
 
   A file that changes on every run without changing the native build keeps
   every run cold: a report a tool rewrites, a build stamp.
-  List it in \`.fingerprintignore\` at the project root (same syntax as
-  .gitignore) and commit it:
+  List it in \`.fingerprintignore\` at the project root (root-anchored like
+  @expo/fingerprint; use \`**/\` for nested paths) and commit it:
 
     # .fingerprintignore
     ios/reports/last-run.json

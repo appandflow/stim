@@ -144,26 +144,24 @@ describe('.fingerprintignore matcher', () => {
     'sub/c.txt': '',
     'deep/x/gen/out.c': '',
     'out/file': '',
+    'other/out/file': '',
     'nested/out': '',
     'dir/keep.txt': '',
     '#hash': '',
   };
   test.each([
     ['comments and blank lines match nothing; an escaped # is a name', '# a.log\n\n\\#hash', ['#hash']],
-    ['a pattern without a slash matches at any depth, and ! re-includes', '*.log\n!keep.log', ['a.log', 'sub/b.log']],
+    ['patterns without **/ anchor to the app root', '*.log', ['a.log', 'keep.log']],
+    ['**/ matches at any depth, and ! re-includes', '**/*.log\n!keep.log', ['a.log', 'sub/b.log']],
     [
       'a leading or inner slash anchors to the app root',
       '/top.txt\nsub/*.txt',
       ['sub/c.txt', 'sub/top.txt', 'top.txt'],
     ],
-    [
-      'an escaped letter is that letter, and an invalid pattern matches nothing',
-      '[z-a].txt\n\\d.txt',
-      ['d.txt', 'other/sub/d.txt'],
-    ],
+    ['an escaped letter is that letter, and an invalid pattern matches nothing', '[z-a].txt\n\\d.txt', ['d.txt']],
     ['a negated class never matches a slash', 'a[!x]b', ['ayb']],
     ['** crosses directories', '**/gen/**', ['deep/x/gen/out.c']],
-    ['a trailing slash matches directories only', 'out/', ['out/file']],
+    ['a trailing slash matches root directories only', 'out/', ['out/file']],
     ['! cannot re-include a file under an excluded directory', 'dir/\n!dir/keep.txt', ['dir/keep.txt']],
   ])('%s', (_case, ignore, excluded) => {
     const root = tree(files);
@@ -174,7 +172,8 @@ describe('.fingerprintignore matcher', () => {
   test('the project can re-include what a built-in exclude drops', () => {
     const root = tree({ 'android/local.properties': 'sdk.dir=/x', 'android/build.gradle': '' });
     expect(names(walked(root))).toEqual(['android/build.gradle']);
-    expect(names(walked(root, { ignore: '!local.properties' }))).toContain('android/local.properties');
+    expect(names(walked(root, { ignore: '!android/local.properties' }))).toContain('android/local.properties');
+    expect(names(walked(root, { ignore: '!**/local.properties' }))).toContain('android/local.properties');
   });
 });
 
@@ -391,6 +390,28 @@ describe('native subsets and static inputs', () => {
     );
     expect(result.native).toBe(mode);
     expect(names(result.inputs).includes('ios/Podfile')).toBe(mode === 'tracked');
+  });
+
+  test('ios/ and android/ in .fingerprintignore keep local module native directories', () => {
+    const root = project({
+      'package.json': '{}',
+      '.fingerprintignore': 'ios/\nandroid/\n',
+      'ios/Podfile': '',
+      'android/build.gradle': '',
+      'modules/local-mod/expo-module.config.json': '{}',
+      'modules/local-mod/ios/View.swift': 'struct View {}',
+      'modules/local-mod/android/View.kt': 'class View',
+    });
+    const iosInputs = names(inputsOf(root, { expoResolves: true, tracked: new Set() }, { platform: 'ios' }).inputs);
+    expect(iosInputs).toContain('modules/local-mod/ios/View.swift');
+    expect(iosInputs).toContain('modules/local-mod/android/View.kt');
+    expect(iosInputs).not.toContain('ios/Podfile');
+    expect(iosInputs).not.toContain('android/build.gradle');
+    const trackedIos = names(
+      inputsOf(root, { expoResolves: true, tracked: new Set([join(root, 'ios/Podfile')]) }, { platform: 'ios' }).inputs,
+    );
+    expect(trackedIos).not.toContain('ios/Podfile');
+    expect(trackedIos).toContain('modules/local-mod/ios/View.swift');
   });
 
   test('an iOS project at the app root counts the app minus generated state, ignored paths and other platforms', () => {
