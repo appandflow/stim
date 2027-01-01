@@ -5,6 +5,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { configDir } from '../config-dir.ts';
 import { machineSettingValue } from './settings-registry.ts';
+import { trackWorker } from './workers.ts';
 
 const CHECK_TIMEOUT_MS = 10_000;
 const RECHECK_MS = 30_000;
@@ -125,7 +126,7 @@ function probeNow(dir: string, timeoutMs = CHECK_TIMEOUT_MS): Probe {
   const { port1, port2: port } = new MessageChannel();
   const options = { cwd: homedir(), timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true };
   const workerData = { args: ['-e', CHECK, dir, STORAGE_FOLDER, MARKER], options, done, port };
-  const worker = new Worker(PROBE_NOW, { eval: true, execArgv: [], workerData, transferList: [port] });
+  const worker = trackWorker(new Worker(PROBE_NOW, { eval: true, execArgv: [], workerData, transferList: [port] }));
   worker.on('error', () => {}).unref();
   Atomics.wait(done, 0, 0, timeoutMs + 250);
   return describe(dir, receiveMessageOnPort(port1)?.message ?? null, timeoutMs);

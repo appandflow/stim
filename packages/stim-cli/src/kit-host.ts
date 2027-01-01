@@ -1,5 +1,5 @@
 import { kindError, projectPlugin } from '@stim-cli/core/plugin-loader';
-import type { PluginKind } from '@stim-cli/core/state';
+import { trackWorker, type PluginKind } from '@stim-cli/core/state';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -139,29 +139,31 @@ export async function startKitWorker({
   }
   let worker: Worker;
   try {
-    worker = new Worker(spawnEntry('kit-worker'), {
-      env: { ...env },
-      stdout: true,
-      stderr: true,
-      transferList: controller ? [controller.signal] : [],
-      workerData: {
-        stimKit: true,
-        href,
-        factory,
-        input,
-        capabilities,
-        moduleCapabilities,
-        idMember,
-        hostMembers: host ? hostMembers(host) : [],
-        project: project && {
-          id: project.id,
-          root: project.root,
-          signal: controller?.signal,
-          ...(project.topLevel ? { topLevel: true } : {}),
-          ...(project.target === 'android' ? { target: 'android' } : {}),
+    worker = trackWorker(
+      new Worker(spawnEntry('kit-worker'), {
+        env: { ...env },
+        stdout: true,
+        stderr: true,
+        transferList: controller ? [controller.signal] : [],
+        workerData: {
+          stimKit: true,
+          href,
+          factory,
+          input,
+          capabilities,
+          moduleCapabilities,
+          idMember,
+          hostMembers: host ? hostMembers(host) : [],
+          project: project && {
+            id: project.id,
+            root: project.root,
+            signal: controller?.signal,
+            ...(project.topLevel ? { topLevel: true } : {}),
+            ...(project.target === 'android' ? { target: 'android' } : {}),
+          },
         },
-      },
-    });
+      }),
+    );
   } catch (error) {
     if (project) await closeHost();
     return { unavailable: `the input could not be cloned: ${error instanceof Error ? error.message : String(error)}` };

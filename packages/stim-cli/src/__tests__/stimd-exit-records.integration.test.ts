@@ -104,6 +104,17 @@ const watch = isMainThread && setInterval(() => {
 }, 100);
 if (watch) watch.unref();\n`,
   );
+  writeFileSync(
+    join(dir, 'hang.mjs'),
+    `import { open } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { isMainThread } from 'node:worker_threads';
+if (isMainThread && process.argv[2] === '__stimd') {
+  const fifo = process.env.STIM_TEST_HANG;
+  execFileSync('/usr/bin/mkfifo', [fifo]);
+  open(fifo, 'r', () => {});
+}\n`,
+  );
   env = {
     ...process.env,
     HOME: dir,
@@ -313,6 +324,40 @@ if (workerData?.net) watch(${JSON.stringify(trigger)}, { persistent: false }, ()
       reason: expect.stringContaining('did not bind'),
     });
   }, 90_000);
+
+  test.each(['a signal', 'an engine switch'])(
+    'a stimd whose main thread has a filesystem call that never returns exits after %s',
+    async (cause) => {
+      const dist = join(machineCopy(PACKAGE, join(dir, 'prefix')), 'dist');
+      const child = spawn(process.execPath, [join(dist, 'cli.mjs'), '__stimd', '--mode', 'report'], {
+        env: {
+          ...env,
+          NODE_OPTIONS: `--import=${join(dir, 'hang.mjs')}`,
+          STIM_TEST_HANG: join(dir, 'hang.fifo'),
+          UV_THREADPOOL_SIZE: '8',
+        },
+        stdio: 'ignore',
+      });
+      children.push(child);
+      await bound(child);
+      if (cause === 'a signal') child.kill('SIGTERM');
+      else {
+        const { socket } = JSON.parse(readFileSync(join(home, 'run', 'stimd.json'), 'utf8'));
+        rmSync(dist, { recursive: true, force: true });
+        const poke = connect(socket);
+        poke.on('error', () => {});
+        poke.write(`${JSON.stringify({ kind: 'cli', build: 'bbbbbbbbbbbb', version: '9.9.8' })}\n`);
+        await vi.waitUntil(() => logged().some((entry) => entry.event === 'successor_missing'), { timeout: 40_000 });
+        poke.destroy();
+      }
+      await vi.waitFor(() => expect(child.exitCode).toBe(0), { timeout: 15_000 });
+      expect(logged().map((entry) => entry.event)).toContain('daemon_exited');
+      expect(logged().map((entry) => entry.event)).not.toContain('daemon_shutdown_timeout');
+      expect(readClaimSet(join(home, 'run', 'stimd')).live).toEqual([]);
+      expect(boots().some((boot) => boot.abnormal)).toBe(false);
+    },
+    90_000,
+  );
 
   test('a stimd whose build left the disk leaves the home to the next client build once idle', async () => {
     const dist = join(machineCopy(PACKAGE, join(dir, 'prefix')), 'dist');

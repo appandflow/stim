@@ -24,6 +24,7 @@ export * from './ndjson.ts';
 export * from './ndjson-tail.ts';
 export * from './paths.ts';
 export * from './storage.ts';
+export * from './workers.ts';
 export * from './metro-exit.ts';
 export * from './placement.ts';
 export * from './plugin-installs.ts';
