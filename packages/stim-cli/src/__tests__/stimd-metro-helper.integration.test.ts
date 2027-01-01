@@ -479,13 +479,45 @@ setTimeout(() => {
     try {
       const firstController = new AbortController();
       const first = ensureMetro({ root, port }, () => {}, undefined, firstController.signal);
-      await new Promise((done) => setTimeout(done, 150));
+      await vi.waitFor(() => expect(typeof readWorkspaceState(root)?.supervisor?.pid).toBe('number'), {
+        timeout: 5_000,
+      });
+      const initialPid = readWorkspaceState(root)?.supervisor?.pid;
       const second = ensureMetro({ root, port }, () => {});
       await new Promise((done) => setTimeout(done, 150));
       firstController.abort();
 
       expect(await first).toMatchObject({ op: 'error', code: 'cancelled' });
-      expect(await second).toMatchObject({ op: 'metro', state: 'started', port });
+      expect(await second).toMatchObject({ op: 'metro', state: 'started', port, pid: initialPid });
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
+
+  test('aborting all queued callers waiting on an unready child stops it instead of stranding it', async () => {
+    const port = 8307;
+    writeFileSync(join(root, 'never-ready-queued.cjs'), 'setInterval(() => {}, 1000);\n');
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'never-ready-queued.cjs', '{port}'] } }),
+    );
+    upsertProject(root, { metroPort: port });
+    openMetroChildren();
+    try {
+      const firstController = new AbortController();
+      const secondController = new AbortController();
+      const first = ensureMetro({ root, port }, () => {}, undefined, firstController.signal);
+      await vi.waitFor(() => expect(typeof readWorkspaceState(root)?.supervisor?.pid).toBe('number'), {
+        timeout: 5_000,
+      });
+      const second = ensureMetro({ root, port }, () => {}, undefined, secondController.signal);
+      await new Promise((done) => setTimeout(done, 100));
+      secondController.abort();
+      firstController.abort();
+
+      expect(await first).toMatchObject({ op: 'error', code: 'cancelled' });
+      expect(await second).toMatchObject({ op: 'error', code: 'cancelled' });
+      expect(readWorkspaceState(root)?.supervisor).toBeUndefined();
     } finally {
       await closeMetroChildren();
     }

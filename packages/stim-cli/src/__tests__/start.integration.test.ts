@@ -2224,6 +2224,53 @@ describe('action: an existing supervisor that is not answering', { timeout: 30_0
     );
   });
 
+  test('registers with stimd before waitForMetro resolves and aborts on supervisor exit', async () => {
+    const port = 8160;
+    const child = spawnChild(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 300)'], {
+      stdio: 'ignore',
+    });
+    assert(child.pid);
+    await once(child, 'spawn');
+    const exec = metroExecutor({ listeners: {} });
+    setExecutor(exec);
+    upsertProject(root, { metroPort: port });
+    writeWorkspaceState(root, {
+      supervisor: {
+        pid: child.pid,
+        processToken: captureProcessToken(child.pid),
+        port,
+        mode: 'expo-child',
+        startedAt: 'T',
+      },
+    });
+    let ensureCalled = false;
+    let abortedBeforeExit = false;
+    const result = await runAction({ json: true, wait: '10' }, () =>
+      registerPosixStart({
+        ensureMetro: (_params, _timeoutMs, _operation, signal) => {
+          ensureCalled = true;
+          return new Promise((resolve) => {
+            signal?.addEventListener(
+              'abort',
+              () => {
+                abortedBeforeExit = true;
+                resolve(null);
+              },
+              { once: true },
+            );
+          });
+        },
+      }),
+    );
+
+    expect(ensureCalled).toBe(true);
+    expect(abortedBeforeExit).toBe(true);
+    expect(result.exitCode).toBe(1);
+    expect(result.errs.join('\n')).toMatch(
+      new RegExp(`Supervisor pid ${child.pid} exited before serving port ${port}`),
+    );
+  });
+
   test('and reports success once that supervisor answers', async () => {
     const { server, port } = await metroListener();
     const exec = metroExecutor({ listeners: {} });

@@ -1125,6 +1125,17 @@ function stopWhenOperationEnds(child: MetroChild, signal: AbortSignal): void {
   else signal.addEventListener('abort', stop, { once: true });
 }
 
+async function stopUnreadyIfAbandoned(root: string): Promise<void> {
+  const child = children.get(root);
+  if (!child || child.ready || !running(child)) return;
+  if ((child.startingWaiters ?? 0) !== 0 || (queued.get(root) ?? 0) > 1) return;
+  if (await childAnswers(child)) {
+    markReady(child);
+    return;
+  }
+  await stopChild(child, 'the command that started it ended before it answered');
+}
+
 async function ensure(
   root: string,
   port: number,
@@ -1138,7 +1149,10 @@ async function ensure(
   if (pending) return pending;
   await adoptFromPredecessor(root, log);
   await settleIfHelperEnded(root);
-  if (signal?.aborted) return { op: 'error', code: 'cancelled', message: 'the operation ended' };
+  if (signal?.aborted) {
+    await stopUnreadyIfAbandoned(root);
+    return { op: 'error', code: 'cancelled', message: 'the operation ended' };
+  }
   const child = children.get(root);
   if (child?.stopping && cleanupFailure) throw cleanupFailure;
   if (child) child.ensuredAt = Date.now();
@@ -1149,8 +1163,8 @@ async function ensure(
     if (launch && child.digest !== injectedDigest() && !(await checkStorage()))
       await stopChild(child, 'a launch restarts a Metro of other injected files');
     // compat end
-    // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an adopted Metro that was still starting is waited for, not restarted
-    else if (!child.ready && !child.helperProcess) return awaitReady(child, outputFiles(root).stderr, signal);
+    // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an adopted or starting Metro is waited for, not restarted
+    else if (!child.ready) return awaitReady(child, outputFiles(root).stderr, signal);
     else if (heartbeatFresh(child) || (await childAnswers(child))) {
       markReady(child);
       return answer(child);
