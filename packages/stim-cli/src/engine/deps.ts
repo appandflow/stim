@@ -34,9 +34,12 @@ const OUTPUT_DRAIN_MS = 250;
 const MAX_POD_DIAGNOSTIC_LINES = 15;
 
 const POD_MARKER = /^\[!\]/;
+const POD_CRASH_BANNER = /^\[!\] Oh no, an error occurred\./;
+const POD_ERROR_SECTION = /^### Error\s*$/;
+const POD_SECTION_END = /^(?:###\s|\u2015\u2015\u2015)/;
 const POD_CONTINUATION = /^\s+\S/;
 
-const RUBY_HEAD = /^\S.*\.rb:\d+:in\s+(?:`[^']*'|'[^']*'):\s*\S/;
+const RUBY_HEAD = /^(?:<internal:)?\S.*\.rb>?:\d+:in\s+(?:`[^']*'|'[^']*'):\s*\S/;
 const RUBY_FRAME = /^\s*from\s+\S/;
 
 const RUBY_CONTEXT_BEFORE = 4;
@@ -52,7 +55,12 @@ export interface PodDiagnostics {
 export function extractPodDiagnostics(transcript: string): PodDiagnostics | null {
   if (typeof transcript !== 'string' || transcript === '') return null;
   const lines = transcript.split('\n').map((line) => line.replace(/\r$/, ''));
-  return extractPodBangBlocks(lines) || extractRubyHead(lines);
+  return (
+    extractPodBangBlocks(lines, { skipBanner: true }) ||
+    extractPodErrorSection(lines) ||
+    extractRubyHead(lines) ||
+    extractPodBangBlocks(lines, { skipBanner: false })
+  );
 }
 
 const POD_CONFLICT = /could not find compatible versions for pods? ((?:"[^"]+"(?:,\s*)?)+)/g;
@@ -69,11 +77,12 @@ export function podConflictNames(transcript: string): string[] {
   return [...names].filter((name) => /^[A-Za-z0-9_]/.test(name));
 }
 
-function extractPodBangBlocks(lines: string[]): PodDiagnostics | null {
+function extractPodBangBlocks(lines: string[], { skipBanner }: { skipBanner: boolean }): PodDiagnostics | null {
   const blocks: string[][] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     if (line === undefined || !POD_MARKER.test(line)) continue;
+    if (skipBanner && POD_CRASH_BANNER.test(line)) continue;
     const block = [line];
     let j = i + 1;
     for (; j < lines.length; j += 1) {
@@ -99,6 +108,25 @@ function extractPodBangBlocks(lines: string[]): PodDiagnostics | null {
   }
   if (dropped > 0) out.push(`(+${dropped} more [!] lines in the build log)`);
   return { source: 'cocoapods', lines: out };
+}
+
+function extractPodErrorSection(lines: string[]): PodDiagnostics | null {
+  const heading = lines.findIndex((line) => POD_ERROR_SECTION.test(line));
+  if (heading < 0) return null;
+  const body: string[] = [];
+  for (let i = heading + 1; i < lines.length && body.length < MAX_POD_DIAGNOSTIC_LINES; i += 1) {
+    const line = lines[i];
+    if (line === undefined) break;
+    if (POD_SECTION_END.test(line) || POD_MARKER.test(line)) break;
+    const trimmed = line.trim();
+    if (trimmed === '```') {
+      if (body.length > 0) break;
+      continue;
+    }
+    if (trimmed === '') continue;
+    body.push(line);
+  }
+  return body.length > 0 ? { source: 'cocoapods', lines: body } : null;
 }
 
 function extractRubyHead(lines: string[]): PodDiagnostics | null {

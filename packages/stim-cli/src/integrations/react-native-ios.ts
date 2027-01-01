@@ -139,7 +139,6 @@ function reactNativeIosArtifact(
   {
     operation,
     root,
-    logFile,
     configuration,
     buildScheme,
     buildProfile,
@@ -484,11 +483,18 @@ function reactNativeIosArtifact(
         for (const line of result?.notes || []) note(chalk.dim(phaseLine('pods', line)));
         if (result?.failed) {
           phase('pods', 'FAILED');
+          const lines = result.diagnosticLines?.length ? result.diagnosticLines : (result.lastLines || []).slice(-5);
+          logWriter()?.write?.({
+            src: 'build',
+            level: 'error',
+            event: 'pod_install_failed',
+            msg: lines.join('\n') || result.reason || '`pod install` failed.',
+          });
           fail({
             code: result.code || 'STIM_DEPS_FAILED',
             message: result.reason || '`pod install` failed.',
-            remedy: result.remedy || `See ${logFile} for the transcript.`,
-            lines: result.diagnosticLines?.length ? result.diagnosticLines : (result.lastLines || []).slice(-5),
+            remedy: result.remedy || 'Run `stim logs --source build` to inspect the pod install log.',
+            lines,
           });
         }
         if (storeFingerprint) await recordPodsAutolinking(root, podState.dir, storeFingerprint.inputs).catch(() => {});

@@ -3447,6 +3447,7 @@ describe('pods', () => {
           failed: true,
           code: 'STIM_DEPS_FAILED',
           reason: '`pod install` failed (exit code 1).',
+          diagnosticLines: ['[!] CocoaPods could not find compatible versions'],
           lastLines: ['[!] CocoaPods could not find compatible versions'],
         }),
       },
@@ -3455,6 +3456,11 @@ describe('pods', () => {
     expect(!calls.order.includes('buildIos')).toBeTruthy();
     expect(errs.join('\n')).toMatch(/STIM_DEPS_FAILED/);
     expect(errs.join('\n')).toMatch(/could not find compatible versions/);
+    expect(errs.join('\n')).toContain('stim logs --source build');
+    expect(errs.join('\n')).not.toContain('build-ios.ndjson');
+    expect(buildRecords().some((record) => record.level === 'error' && record.event === 'pod_install_failed')).toBe(
+      true,
+    );
   });
 });
 
