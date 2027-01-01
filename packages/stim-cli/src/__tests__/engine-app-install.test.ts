@@ -653,9 +653,28 @@ describe('verifyLaunch', () => {
 
     test('a manifest request for the other platform, or one that failed, extends nothing', async () => {
       expect((await run([manifest('started', 1000 + 5000, 'm1', 'ios')])).elapsed).toBe(VERIFY_TIMEOUT_MS);
-      expect((await run([manifest('started', 1000 + 5000), manifest('failed', 1000 + 6000)])).elapsed).toBe(
-        VERIFY_TIMEOUT_MS,
-      );
+      const clientClose = await run([
+        manifest('started', 1000 + 1000),
+        { ...manifest('failed', 1000 + 16000), statusCode: 200 },
+      ]);
+      expect(clientClose.elapsed).toBe(VERIFY_TIMEOUT_MS);
+      expect(clientClose.result.manifestFailure).toEqual({ elapsedMs: 15000 });
+      const serverError = await run([
+        manifest('started', 1000 + 5000),
+        { ...manifest('failed', 1000 + 11000), statusCode: 500 },
+      ]);
+      expect(serverError.elapsed).toBe(VERIFY_TIMEOUT_MS);
+      expect(serverError.result.manifestFailure).toEqual({ elapsedMs: 6000, statusCode: 500 });
+    });
+
+    test('a later finished manifest request clears an earlier manifest failure', async () => {
+      const { result } = await run([
+        manifest('started', 1000 + 1000, 'm1'),
+        { ...manifest('failed', 1000 + 3000, 'm1'), statusCode: 500 },
+        manifest('started', 1000 + 4000, 'm2'),
+        manifest('finished', 1000 + 5000, 'm2'),
+      ]);
+      expect(result.manifestFailure).toBeUndefined();
     });
   });
 

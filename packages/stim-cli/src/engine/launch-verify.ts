@@ -1,4 +1,4 @@
-import { isAppLaunchError } from '../command-output.ts';
+import { formatDuration, isAppLaunchError } from '../command-output.ts';
 import { cancellableSleep } from '../cancellation.ts';
 import { join } from 'node:path';
 import { getExecutor, type Executor } from '../exec.ts';
@@ -9,6 +9,11 @@ import { ANDROID_DISABLE_AUTO_LAUNCH_EXTRA, androidAppProcess, deviceShellArg } 
 import { ownBuildRecords } from '../stimd/metro/injected.ts';
 import { MODE_REPACK } from '../stimd/metro/state.ts';
 
+export interface ManifestFailure {
+  elapsedMs?: number;
+  statusCode?: number;
+}
+
 export type VerifyLaunchResult = {
   verified: boolean;
   record?: NdjsonRecord;
@@ -18,6 +23,7 @@ export type VerifyLaunchResult = {
   timedOut?: boolean;
   requested?: boolean;
   unattributed?: boolean;
+  manifestFailure?: ManifestFailure;
   /** Error-level Re.Pack output of the compile that produced the delivered bundle. */
   compileErrors?: NdjsonRecord[];
   mode: string | null;
@@ -288,6 +294,33 @@ function manifestDeadline(
   return servedAt === null ? base : Math.min(cap, Math.max(base, servedAt + MANIFEST_GRACE_MS));
 }
 
+function latestManifestFailure(records: NdjsonRecord[]): ManifestFailure | undefined {
+  const starts = new Map<unknown, number>();
+  let failure: ManifestFailure | undefined;
+  for (const record of records.toSorted((a, b) => Number(a.ts) - Number(b.ts))) {
+    const ts = Number(record.ts);
+    if (!Number.isFinite(ts)) continue;
+    if (record.event === 'manifest_request_started') {
+      starts.set(record.requestId, ts);
+    } else if (record.event === 'manifest_request_failed') {
+      const startedAt = starts.get(record.requestId);
+      starts.delete(record.requestId);
+      const statusCode =
+        typeof record.statusCode === 'number' && Number.isFinite(record.statusCode) && record.statusCode >= 400
+          ? record.statusCode
+          : undefined;
+      failure = {
+        ...(startedAt !== undefined ? { elapsedMs: Math.max(0, ts - startedAt) } : {}),
+        ...(statusCode !== undefined ? { statusCode } : {}),
+      };
+    } else if (record.event === 'manifest_request_finished') {
+      starts.delete(record.requestId);
+      failure = undefined;
+    }
+  }
+  return failure;
+}
+
 export async function verifyLaunch({
   slot,
   appPid,
@@ -425,13 +458,10 @@ export async function verifyLaunch({
           (deviceStreamId === undefined || (deviceStreamId !== null && record.streamId === deviceStreamId)),
       );
       const clientRecords = readClient().filter((record) => after(record, since) && !platformShared);
-      bundleDeadline = manifestDeadline(
-        metroRecords.filter(
-          (record) =>
-            String(record.event).startsWith('manifest_request_') && (!platform || record.platform === platform),
-        ),
-        { startedAt, timeoutMs: baseTimeoutMs },
+      const manifestRecords = metroRecords.filter(
+        (record) => String(record.event).startsWith('manifest_request_') && (!platform || record.platform === platform),
       );
+      bundleDeadline = manifestDeadline(manifestRecords, { startedAt, timeoutMs: baseTimeoutMs });
       const crash = crashProbe.poll();
       if (crash) return { ...crash, waitedMs: now() - startedAt };
       if (deliveryId === null) {
@@ -639,6 +669,7 @@ export async function verifyLaunch({
           platform,
           mode,
           waitedMs: now() - startedAt,
+          manifestFailure: latestManifestFailure(manifestRecords),
         });
       }
       const deadline = runtimeWaiting
@@ -701,6 +732,7 @@ async function bundleTimeoutOutcome({
   platform,
   mode,
   waitedMs,
+  manifestFailure,
 }: {
   requested: NdjsonRecord | null;
   unattributed: NdjsonRecord | null;
@@ -709,6 +741,7 @@ async function bundleTimeoutOutcome({
   platform: 'ios' | 'android' | null;
   mode: string | null;
   waitedMs: number;
+  manifestFailure?: ManifestFailure;
 }): Promise<VerifyLaunchResult> {
   if ((await processAlive?.()) === false) {
     const errors = deviceRecords.filter(
@@ -720,9 +753,15 @@ async function bundleTimeoutOutcome({
     return { verified: false, fatal: true, errors, processAlive: false, mode, waitedMs };
   }
   if (requested) return { verified: false, timedOut: true, requested: true, record: requested, mode, waitedMs };
-  return unattributed
-    ? { verified: false, timedOut: true, unattributed: true, record: unattributed, mode, waitedMs }
-    : { verified: false, timedOut: true, mode, waitedMs };
+  if (unattributed)
+    return { verified: false, timedOut: true, unattributed: true, record: unattributed, mode, waitedMs };
+  return {
+    verified: false,
+    timedOut: true,
+    mode,
+    waitedMs,
+    ...(manifestFailure ? { manifestFailure } : {}),
+  };
 }
 
 function after(record: NdjsonRecord, since: number | string | undefined): boolean {
@@ -869,6 +908,30 @@ function tailNdjson(logsDir: string | undefined, name: string): () => NdjsonReco
   // compat C6 permanent
   return () => ownBuildRecords(tail());
   // compat end
+}
+
+export function manifestFailureLaunchLines({
+  platform,
+  metroPort,
+  manifestFailure,
+}: {
+  platform: 'ios' | 'android';
+  metroPort: number | string;
+  manifestFailure: ManifestFailure;
+  mode?: string | null;
+}): string[] {
+  const status = manifestFailure.statusCode ? ` (HTTP ${manifestFailure.statusCode})` : '';
+  const duration = manifestFailure.elapsedMs !== undefined ? ` after ${formatDuration(manifestFailure.elapsedMs)}` : '';
+  const lines = [
+    `UNVERIFIED: the app reached Metro's manifest endpoint (port ${metroPort}), which failed${status}${duration}, so no bundle was requested`,
+  ];
+  if ((manifestFailure.elapsedMs ?? 0) >= 5000 || (manifestFailure.statusCode ?? 0) >= 500) {
+    lines.push(
+      `A slow or failing ${platform} manifest response commonly indicates Expo's runtimeVersion.policy: "fingerprint" timing out or failing during config evaluation (check APP_VARIANT and runtimeVersion in your Expo config).`,
+    );
+  }
+  lines.push('Run `stim logs --source metro` to inspect the manifest request error.');
+  return lines;
 }
 
 export function unattributedLaunchLines({

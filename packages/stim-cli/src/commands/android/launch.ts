@@ -26,6 +26,7 @@ import {
   LAUNCH_BUNDLING,
   LAUNCH_FATAL,
   LAUNCH_UNVERIFIED,
+  manifestFailureLaunchLines,
   unattributedLaunchLines,
   unverifiedLaunchLines,
   RELEASE_VERIFY_WAIT_MS,
@@ -642,6 +643,46 @@ export async function verifyAndroidMetroRun({
     return { state: LAUNCH_BUNDLING };
   }
 
+  return reportUnverifiedAndroid({
+    verification,
+    root,
+    slot,
+    siblings,
+    metroPort,
+    phase,
+    apksim,
+    androidPackage,
+    serial,
+    component,
+    scheme,
+    physical,
+    hostedLogs,
+  });
+}
+
+function reportUnverifiedAndroid({
+  verification,
+  root,
+  slot,
+  siblings,
+  metroPort,
+  phase,
+  apksim,
+  androidPackage,
+  serial,
+  component,
+  scheme,
+  physical,
+  hostedLogs,
+}: Pick<
+  VerifyAndroidRunArgs,
+  'root' | 'slot' | 'phase' | 'androidPackage' | 'serial' | 'component' | 'scheme' | 'physical' | 'hostedLogs'
+> & {
+  verification: VerifyLaunchResultLike;
+  siblings: string[];
+  metroPort: number | null;
+  apksim: boolean;
+}): { state: string; warning?: string; unattributed?: boolean } {
   if (verification?.unattributed) {
     const [headline, ...lines] = unattributedLaunchLines({ platform: 'android', metroPort, slot, siblings });
     phase('verify', chalk.yellow(headline));
@@ -657,6 +698,18 @@ export async function verifyAndroidMetroRun({
   }
 
   if (verification?.record) return unverifiedDeviceLogs(verification, root, phase, apksim);
+
+  if (verification?.manifestFailure) {
+    const [headline, ...lines] = manifestFailureLaunchLines({
+      platform: PLATFORM,
+      metroPort: metroPort ?? DEFAULT_METRO_PORT,
+      manifestFailure: verification.manifestFailure,
+      mode: workspaceDevServerMode(root),
+    });
+    phase('verify', chalk.yellow(headline));
+    for (const line of lines) phase('', chalk.yellow(line));
+    return { state: LAUNCH_UNVERIFIED };
+  }
 
   phase('verify', chalk.yellow("UNVERIFIED: no bundle request reached this workspace's Metro"));
   if (apksim) {

@@ -34,6 +34,8 @@ export interface LaunchResultLike {
   restartedPid?: number;
 }
 
+import type { ManifestFailure } from '../../engine/launch-verify.ts';
+
 export interface VerifyLaunchResultLike {
   record?: Record<string, unknown>;
   readiness?: 'ready' | 'timed-out' | 'error';
@@ -41,6 +43,7 @@ export interface VerifyLaunchResultLike {
   skipped?: boolean;
   requested?: boolean;
   unattributed?: boolean;
+  manifestFailure?: ManifestFailure;
   compileErrors?: LaunchErrorRecord[];
   fatal?: boolean;
   processAlive?: boolean | null;
