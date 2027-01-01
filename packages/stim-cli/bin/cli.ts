@@ -5,20 +5,18 @@ import { debugLog } from '../src/debug-log.ts';
 import { CliExit } from '../src/cli-operation.ts';
 import { CliUsageError, defineOp, runCli, type Op } from '../src/cli/define-op.ts';
 import { getConfigDir, refuseRelativeStimPaths } from '../src/workspace/config.ts';
+import { exitStimd, exitWithoutJoining } from '../src/stimd/process-exit.ts';
 import { hungRead } from '../src/workspace/bounded-read.ts';
 
 if (process.argv[2] === '__stimd') {
   await (await import('../src/stimd/main.ts')).runStimdEntry(process.argv.slice(3));
-  process.exit();
+  exitStimd();
 }
 
 if (process.argv[2] === '__job') {
   const code = await (await import('../src/job/main.ts')).runJobEntry(process.argv.slice(3));
   await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));
-  if (hungRead() !== null && process.platform !== 'win32' && process.execve) {
-    process.emit('exit', code);
-    process.execve('/bin/sh', ['sh', '-c', `exit ${code}`]);
-  }
+  if (hungRead() !== null) exitWithoutJoining(code);
   process.exit(code);
 }
 
@@ -192,11 +190,7 @@ export async function main(argv: string[], ctx: MainContext = {}): Promise<void>
   if (hung && exitCode === undefined) exitCode = typeof process.exitCode === 'number' ? process.exitCode : 0;
   if (exitCode !== undefined) {
     await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));
-    if (hung && process.platform !== 'win32' && process.execve) {
-      // process.exit joins every libuv thread pool thread, so it blocks on a filesystem read that never answers.
-      process.emit('exit', exitCode);
-      process.execve('/bin/sh', ['sh', '-c', `exit ${exitCode}`]);
-    }
+    if (hung) exitWithoutJoining(exitCode);
     process.exit(exitCode);
   }
 }

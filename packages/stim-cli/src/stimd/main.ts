@@ -112,6 +112,7 @@ import {
   type NetAnswer,
 } from '../daemon/client.ts';
 import { getExecutor } from '../exec.ts';
+import { exitWithoutJoining } from './process-exit.ts';
 import { THROTTLE_SECONDS } from '@stim-cli/server/service-plist';
 import { resolveTailscaleBinary } from '../engine/metro-reach.ts';
 import {
@@ -3145,7 +3146,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
       });
       writer.close();
     } catch {}
-    process.exit(1);
+    exitWithoutJoining(1);
   });
   process.once('exit', (code) => {
     if (code !== 0) markAbnormal?.(`exit code ${code}`);

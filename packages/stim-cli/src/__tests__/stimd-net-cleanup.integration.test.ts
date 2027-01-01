@@ -147,3 +147,16 @@ test('close during a restart starts no thread for the restart or an ask waiting 
   expect(net.running()).toBeNull();
   expect(current()).toBe(first);
 });
+
+test.each(['close', 'restart'] as const)('a status worker asked for during %s is not started', async (step) => {
+  const { net } = await listening();
+  const thread = current();
+  const port = { close: vi.fn<() => void>() };
+  const stopped = step === 'close' ? net.close() : net.restart(options, () => false);
+  thread.emit('message', { type: 'statusWorker', request: { worker: 'status', env: {}, cwd: '/', port } });
+  expect(current()).toBe(thread);
+  expect(port.close).toHaveBeenCalledOnce();
+  thread.emit('message', { type: 'closed' });
+  thread.emit('exit', 0);
+  await stopped;
+});

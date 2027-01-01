@@ -88,6 +88,10 @@ export function createNetThread(
   const sockets = new Map<number, Socket>();
   const post = (message: ToNet) => worker?.postMessage(message);
   const startStatusWorker = ({ worker: entry, env, cwd, port: statusPort }: StatusWorkerRequest) => {
+    if (ending || stopping) {
+      statusPort.close();
+      return;
+    }
     try {
       const status = trackWorker(
         new Worker(entry, { env, workerData: { cwd, port: statusPort }, transferList: [statusPort] }),

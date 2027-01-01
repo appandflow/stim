@@ -128,6 +128,17 @@ hung `open()`, or whose teardown waits on such a request in the libuv pool,
 never exits, so without the bound it would keep the process alive. By this point
 the claims are released or kept, every worker was told to stop, and the net
 thread had its 15 s stop, so the wait only lets workers close their handles.
+A worker started during that wait is terminated too, and the net thread gets no
+new status worker once its stop has begun.
+
+With its workers ended, stimd replaces itself through `process.execve` with a
+shell that exits with its code, rather than calling `process.exit`, which joins
+the libuv pool threads and so waits on a main-thread read that never returns, with
+no timer left to end it. A Node without `process.execve` sends SIGKILL instead when
+a bounded read is still pending. Reason: a service stimd logged `successor_job`,
+then stayed alive for over an hour with its port closed, and its job could not
+start the next one (#7723). `stim serve` and the other commands do the same only
+while a bounded read is pending.
 A service stimd's job starts the next stimd only once this process exits, so
 this wait is time the machine has no server. Reason: from 2026-12-14 two
 build Macs paid the full 10 minutes this wait used to allow at every engine
