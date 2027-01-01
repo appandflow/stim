@@ -2312,14 +2312,25 @@ const timer = setInterval(() => {
     const callerBAttached = new Promise<void>((resolve) => {
       markAttached = resolve;
     });
+    let attachTimeoutMs: number | undefined;
     const realEnsure = (
       params: Parameters<NonNullable<StartOverrides['ensureMetro']>>[0],
-      _timeoutMs: number,
+      timeoutMs: number,
       _operation: Parameters<NonNullable<StartOverrides['ensureMetro']>>[2],
       signal?: AbortSignal,
-    ) => {
-      if (params.attachOnly) markAttached();
-      return ensureMetro(params, () => {}, undefined, signal);
+    ): Promise<Record<string, unknown> | null> => {
+      if (params.attachOnly) {
+        attachTimeoutMs = timeoutMs;
+        markAttached();
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      });
+      return Promise.race([
+        ensureMetro(params, () => {}, undefined, signal).finally(() => clearTimeout(timer)),
+        timeout,
+      ]);
     };
     const deps: Partial<Parameters<typeof startDevServer>[1]> = {
       ensureMetro: realEnsure,
@@ -2340,6 +2351,7 @@ const timer = setInterval(() => {
         deps,
       );
       await callerBAttached;
+      expect(attachTimeoutMs).toBeGreaterThanOrEqual(3 * 15 * 1000 + 10_000);
 
       const resultA = await callerA;
       expect(resultA).toMatchObject({ ok: false, error: { code: 'STIM_METRO_TIMEOUT' } });

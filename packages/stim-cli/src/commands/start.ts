@@ -630,6 +630,7 @@ export async function startDevServer(
       waitSeconds,
       resetCache,
       managedRemote,
+      tunnel,
       operationSignal,
       ensureMetro: d.ensureMetro,
     });
@@ -824,7 +825,7 @@ export async function startDevServer(
           existing?.promise ??
           d.ensureMetro(
             { root, port, tunnel, publicOrigin: origin, attachOnly: true },
-            waitSeconds * 1000 + METRO_ANSWER_SLACK_MS,
+            (tunnel ? 2 : 1) * waitSeconds * 1000 + METRO_ANSWER_SLACK_MS,
             ambientContext(),
             attachSignal,
           );
@@ -1534,6 +1535,7 @@ function createEarlyMetroAttacher({
   waitSeconds,
   resetCache,
   managedRemote,
+  tunnel,
   operationSignal,
   ensureMetro,
 }: {
@@ -1542,9 +1544,12 @@ function createEarlyMetroAttacher({
   waitSeconds: number;
   resetCache: boolean;
   managedRemote: boolean;
+  tunnel: boolean;
   operationSignal: AbortSignal | undefined;
   ensureMetro: StartCommandDeps['ensureMetro'];
 }) {
+  const maxWaitWindows = (managedRemote ? 3 : 2) + (tunnel ? 2 : 1);
+  const attachTimeoutMs = maxWaitWindows * waitSeconds * 1000 + METRO_ANSWER_SLACK_MS;
   let attachment: {
     pid: number;
     port: number;
@@ -1570,7 +1575,7 @@ function createEarlyMetroAttacher({
     const signal = operationSignal ? AbortSignal.any([operationSignal, controller.signal]) : controller.signal;
     const promise = ensureMetro(
       { root, port: current.port, attachOnly: true },
-      waitSeconds * 1000 + METRO_ANSWER_SLACK_MS,
+      attachTimeoutMs,
       ambientContext(),
       signal,
     );
