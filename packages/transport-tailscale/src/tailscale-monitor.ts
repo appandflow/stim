@@ -1,4 +1,4 @@
-import { findTailscale, readTailscaleStatus, type TailscaleState } from './tailscale.ts';
+import { findTailscale, probeTailscaleStatus, type TailscaleState, type TailscaleStatusProbe } from './tailscale.ts';
 
 export interface TailscaleSnapshot {
   binary: string | null;
@@ -7,6 +7,8 @@ export interface TailscaleSnapshot {
 
 export interface TailscaleMonitor {
   current(): TailscaleSnapshot;
+  /** The last running `tailscale status --json` payload seen while Tailscale stays running, or null. */
+  rawStatus?(): Record<string, unknown> | null;
   onChange(listener: (snapshot: TailscaleSnapshot, previous: TailscaleSnapshot) => void): () => void;
   stop(): void;
 }
@@ -14,8 +16,10 @@ export interface TailscaleMonitor {
 export interface TailscaleMonitorOptions {
   env: NodeJS.ProcessEnv;
   initial: TailscaleSnapshot;
+  initialRaw?: Record<string, unknown> | null;
   find?: (env: NodeJS.ProcessEnv) => string | null;
   read?: (binary: string | null, env: NodeJS.ProcessEnv) => Promise<TailscaleState>;
+  probe?: (binary: string | null, env: NodeJS.ProcessEnv) => Promise<TailscaleStatusProbe>;
   backoffMs?: number;
   maxMs?: number;
 }
@@ -39,11 +43,12 @@ function sameState(a: TailscaleState, b: TailscaleState): boolean {
 
 export function watchTailscale(options: TailscaleMonitorOptions): TailscaleMonitor {
   const find = options.find ?? findTailscale;
-  const read = options.read ?? ((binary, env) => readTailscaleStatus(binary, env, STATUS_TIMEOUT_MS));
   const backoffMs = options.backoffMs ?? 2000;
   const maxMs = options.maxMs ?? 30_000;
   const listeners = new Set<(snapshot: TailscaleSnapshot, previous: TailscaleSnapshot) => void>();
   let snapshot = options.initial;
+  let lastRaw: Record<string, unknown> | null =
+    options.initial.state.state === 'running' ? (options.initialRaw ?? null) : null;
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   let misses = 0;
@@ -59,14 +64,27 @@ export function watchTailscale(options: TailscaleMonitorOptions): TailscaleMonit
     timer.unref();
   };
 
+  async function readNext(
+    binary: string | null,
+  ): Promise<{ state: TailscaleState; raw: Record<string, unknown> | null }> {
+    if (options.probe) return options.probe(binary, options.env);
+    if (options.read) return { state: await options.read(binary, options.env), raw: null };
+    return probeTailscaleStatus(binary, options.env, STATUS_TIMEOUT_MS);
+  }
+
   async function check(): Promise<void> {
     try {
       const binary = snapshot.binary ?? find(options.env);
-      const state = await read(binary, options.env);
+      const { state, raw } = await readNext(binary);
       if (stopped) return;
       if (state.state === 'unavailable' && snapshot.state.state === 'running' && ++silent < MISSES_BEFORE_DOWN) return;
       silent = 0;
       misses = state.state === 'running' ? 0 : misses + 1;
+      if (state.state === 'running') {
+        if (raw) lastRaw = raw;
+      } else {
+        lastRaw = null;
+      }
       if (binary !== snapshot.binary || !sameState(state, snapshot.state)) {
         const previous = snapshot;
         snapshot = { binary, state };
@@ -82,6 +100,7 @@ export function watchTailscale(options: TailscaleMonitorOptions): TailscaleMonit
   schedule();
   return {
     current: () => snapshot,
+    rawStatus: () => lastRaw,
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

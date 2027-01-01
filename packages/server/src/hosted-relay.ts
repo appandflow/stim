@@ -51,7 +51,8 @@ type Reply = { result: unknown } | { error: ProtocolError };
 type Event = Record<string, unknown> | Buffer;
 
 export interface HostedRelayOptions {
-  status: () => unknown | Promise<unknown>;
+  status?: () => unknown | Promise<unknown>;
+  resolve?: (machine: string) => Promise<Endpoint | string>;
   endpoint?: (found: Endpoint) => Endpoint;
   /** Receives each host connection's timings, and its failures with `failed`. */
   log?: (event: string, fields: Record<string, unknown>, failed?: boolean) => void;
@@ -300,7 +301,9 @@ export class HostConnections {
       const credential = readDeviceHostMachines().find((entry) => entry.machine === host.machine);
       if (!credential || credential.state !== 'approved' || !credential.serverKey)
         throw new FatalHostError('no approved device-host credential');
-      const found = await dialEndpoint(credential.machine, this.options.status);
+      const found = this.options.resolve
+        ? await this.options.resolve(credential.machine)
+        : await dialEndpoint(credential.machine, this.options.status ?? (() => null));
       if (typeof found === 'string') throw new Error(found);
       const endpoint = this.options.endpoint?.(found) ?? found;
       const key = JSON.stringify([

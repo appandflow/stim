@@ -1,9 +1,9 @@
 import { hostname } from 'node:os';
 import type { ServeRoute } from '@stim-cli/core/protocol';
-import { parseMachine, type Endpoint } from '@stim-cli/core/state';
+import { parseMachine, peerEndpoint, type Endpoint } from '@stim-cli/core/state';
 import { loadTransport } from '@stim-cli/transport';
 import { localTransport } from '@stim-cli/transport-local';
-import type { TailscaleState, TailscaleTransport } from '@stim-cli/transport-tailscale';
+import type { TailscaleState, TailscaleStatusCache, TailscaleTransport } from '@stim-cli/transport-tailscale';
 
 /** The Tailscale transport package, loaded only when something on this machine needs the tailnet. */
 export const tailscalePackage = (): Promise<typeof import('@stim-cli/transport-tailscale')> =>
@@ -55,6 +55,7 @@ export interface Tailnet {
   load(reason: string): Promise<TailscaleTransport | null>;
   health(port: number, timeoutMs: number): Promise<TailnetHealth>;
   rawStatus(): Promise<unknown>;
+  resolve(machine: string): Promise<Endpoint | string>;
   binary(): Promise<string | null>;
   /** Tailscale's HostName for this machine while it runs, else the OS host name. */
   hostName(): Promise<string>;
@@ -89,6 +90,11 @@ export function createTailnet(env: NodeJS.ProcessEnv, given: TailscaleTransport 
   let closed = false;
   const listeners: ((transport: TailscaleTransport) => void)[] = [];
   let cached: { until: number; read: Promise<CachedRead> } | null = null;
+  let statusCachePromise: Promise<TailscaleStatusCache> | null = null;
+  const unloadedCache = (): Promise<TailscaleStatusCache> =>
+    (statusCachePromise ??= tailscalePackage().then(({ createTailscaleStatusCache, findTailscale }) =>
+      createTailscaleStatusCache({ binary: () => findTailscale(env), env }),
+    ));
   const read = (): Promise<CachedRead> => {
     if (!cached || cached.until <= Date.now()) {
       const fresh = tailscalePackage().then(async ({ findTailscale, readTailscaleStatus }) => {
@@ -164,8 +170,36 @@ export function createTailnet(env: NodeJS.ProcessEnv, given: TailscaleTransport 
     },
     async rawStatus() {
       if (transport) return transport.rawStatus();
-      const { findTailscale, readRawTailscaleStatus } = await tailscalePackage();
-      return readRawTailscaleStatus(findTailscale(env), env);
+      const readStatus = await (await unloadedCache()).read();
+      return readStatus.kind === 'running' ? readStatus.raw : null;
+    },
+    async resolve(machine: string): Promise<Endpoint | string> {
+      const parsed = parseMachine(machine);
+      if (!parsed) return `${machine} is not a tailnet name or local: address`;
+      if (parsed.transport === 'local') {
+        const found = await localTransport({ entries: () => [] }).resolve({
+          name: `${parsed.name}:${parsed.port}`,
+          credential: { machine },
+        });
+        return 'unresolved' in found ? found.unresolved : found;
+      }
+      if (transport) {
+        const found = await transport.resolve({
+          name: `${parsed.name}:${parsed.port}`,
+          credential: { machine },
+        });
+        return 'unresolved' in found ? found.unresolved : found;
+      }
+      const cache = await unloadedCache();
+      const readStatus = await cache.read();
+      if (readStatus.kind === 'stopped') return 'Tailscale is not running';
+      if (readStatus.kind === 'unavailable') return readStatus.reason;
+      const found = peerEndpoint(parsed.name, parsed.port, readStatus.raw);
+      if (typeof found !== 'string' || !readStatus.fromCache) return found;
+      const refreshed = await cache.read({ force: true });
+      if (refreshed.kind === 'stopped') return 'Tailscale is not running';
+      if (refreshed.kind === 'unavailable') return refreshed.reason;
+      return peerEndpoint(parsed.name, parsed.port, refreshed.raw);
     },
     async binary() {
       return transport ? transport.snapshot().binary : (await tailscalePackage()).findTailscale(env);

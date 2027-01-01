@@ -6,6 +6,7 @@ import { planServe } from './serve-plan.ts';
 
 const MAC_APP_BINARY = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
 const TIMEOUT_MS = 3000;
+const STATUS_TIMEOUT_MS = 5000;
 // `tailscale status --json` lists every peer, which passes execFile's default 1 MiB on a large tailnet.
 const STATUS_MAX_BUFFER = 16 * 1024 * 1024;
 
@@ -59,25 +60,44 @@ export function tailscaleInstall(
   return (env.PATH ?? '').split(delimiter).some((dir) => dir && isExecutable(join(dir, 'tailscale'))) ? 'cli' : 'none';
 }
 
-function parseTailscaleStatus(value: unknown): TailscaleState {
+export type TailscaleStatusProbe =
+  | { state: Extract<TailscaleState, { state: 'running' }>; raw: Record<string, unknown> }
+  | { state: Extract<TailscaleState, { state: 'not-running' }>; raw: null }
+  | { state: Extract<TailscaleState, { state: 'unavailable' }>; raw: null; notFound?: true };
+
+function parseTailscaleStatus(value: unknown): TailscaleStatusProbe {
   if (!isJsonObject(value) || typeof value.BackendState !== 'string')
-    return { state: 'unavailable', reason: '`tailscale status --json` printed no BackendState' };
-  if (value.BackendState !== 'Running') return { state: 'not-running', backendState: value.BackendState };
+    return {
+      state: { state: 'unavailable', reason: '`tailscale status --json` printed no BackendState' },
+      raw: null,
+    };
+  if (value.BackendState !== 'Running')
+    return { state: { state: 'not-running', backendState: value.BackendState }, raw: null };
   const self = isJsonObject(value.Self) ? value.Self : {};
   const ips = Array.isArray(value.TailscaleIPs) ? value.TailscaleIPs.filter((ip) => typeof ip === 'string') : [];
   const dnsName = typeof self.DNSName === 'string' && self.DNSName ? self.DNSName.replace(/\.$/, '') : null;
   const hostName = typeof self.HostName === 'string' && self.HostName ? self.HostName : null;
-  return { state: 'running', ips, dnsName, hostName };
+  return { state: { state: 'running', ips, dnsName, hostName }, raw: value };
 }
 
-type StatusRead = { failed: string } | { status: unknown };
+type StatusRead = { failed: string; notFound?: true } | { status: unknown };
 
 async function readStatus(binary: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<StatusRead> {
-  const { error, stdout } = await runTailscale(binary, env, ['status', '--json'], {
+  const { error, stdout, stderr } = await runTailscale(binary, env, ['status', '--json'], {
     timeout: timeoutMs,
     maxBuffer: STATUS_MAX_BUFFER,
   });
-  if (error) return { failed: error.killed ? 'it timed out' : error.message.split('\n')[0]! };
+  if (error) {
+    if (!error.killed && stdout.trim()) {
+      try {
+        const status: unknown = JSON.parse(stdout);
+        if (isJsonObject(status) && typeof status.BackendState === 'string') return { status };
+      } catch {}
+    }
+    const notFound = error.code === 'ENOENT' ? true : undefined;
+    const detail = error.killed ? 'it timed out' : stderr.trim().split('\n')[0] || error.message.split('\n')[0]!;
+    return { failed: detail, ...(notFound ? { notFound } : {}) };
+  }
   try {
     const status: unknown = JSON.parse(stdout);
     return { status };
@@ -86,23 +106,46 @@ async function readStatus(binary: string, env: NodeJS.ProcessEnv, timeoutMs: num
   }
 }
 
-export async function readRawTailscaleStatus(binary: string | null, env: NodeJS.ProcessEnv): Promise<unknown> {
-  if (!binary) return null;
-  const read = await readStatus(binary, env, TIMEOUT_MS);
-  return 'status' in read && isJsonObject(read.status) && read.status.BackendState === 'Running' ? read.status : null;
+export async function probeTailscaleStatus(
+  binary: string | null,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number = STATUS_TIMEOUT_MS,
+): Promise<TailscaleStatusProbe> {
+  if (!binary)
+    return {
+      state: { state: 'unavailable', reason: 'the tailscale command was not found' },
+      raw: null,
+      notFound: true,
+    };
+  const read = await readStatus(binary, env, timeoutMs);
+  if ('failed' in read)
+    return {
+      state: { state: 'unavailable', reason: `\`tailscale status --json\` failed: ${read.failed}` },
+      raw: null,
+      ...(read.notFound ? { notFound: true } : {}),
+    };
+  if (read.status === undefined)
+    return {
+      state: { state: 'unavailable', reason: '`tailscale status --json` printed output that is not JSON' },
+      raw: null,
+    };
+  return parseTailscaleStatus(read.status);
+}
+
+export async function readRawTailscaleStatus(
+  binary: string | null,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number = STATUS_TIMEOUT_MS,
+): Promise<Record<string, unknown> | null> {
+  return (await probeTailscaleStatus(binary, env, timeoutMs)).raw;
 }
 
 export async function readTailscaleStatus(
   binary: string | null,
   env: NodeJS.ProcessEnv,
-  timeoutMs: number = TIMEOUT_MS,
+  timeoutMs: number = STATUS_TIMEOUT_MS,
 ): Promise<TailscaleState> {
-  if (!binary) return { state: 'unavailable', reason: 'the tailscale command was not found' };
-  const read = await readStatus(binary, env, timeoutMs);
-  if ('failed' in read) return { state: 'unavailable', reason: `\`tailscale status --json\` failed: ${read.failed}` };
-  if (read.status === undefined)
-    return { state: 'unavailable', reason: '`tailscale status --json` printed output that is not JSON' };
-  return parseTailscaleStatus(read.status);
+  return (await probeTailscaleStatus(binary, env, timeoutMs)).state;
 }
 
 /**
