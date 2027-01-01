@@ -545,6 +545,55 @@ setTimeout(() => {
     }
   }, 30_000);
 
+  test('stopManagedMetro aborts a queued ensure on an unready child instead of waiting for readiness', async () => {
+    const port = 8308;
+    writeFileSync(join(root, 'never-ready-stop.cjs'), 'setInterval(() => {}, 1000);\n');
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'never-ready-stop.cjs', '{port}'] } }),
+    );
+    upsertProject(root, { metroPort: port });
+    openMetroChildren();
+    try {
+      const first = ensureMetro({ root, port }, () => {});
+      await vi.waitFor(() => expect(typeof readWorkspaceState(root)?.supervisor?.pid).toBe('number'), {
+        timeout: 5_000,
+      });
+      const supervisor = identityOf(readWorkspaceState(root)?.supervisor);
+      const second = ensureMetro({ root, port }, () => {});
+      await new Promise((done) => setTimeout(done, 100));
+      const startedStop = Date.now();
+      const stopped = await stopManagedMetro({ root, ...supervisor }, () => {});
+
+      expect(Date.now() - startedStop).toBeLessThan(10_000);
+      expect(stopped).toMatchObject({ op: 'metro.stopped', state: 'stopped' });
+      expect(await first).toMatchObject({ op: 'error', code: 'metro-stopping' });
+      expect(await second).toMatchObject({ op: 'error', code: 'metro-stopping' });
+      expect(readWorkspaceState(root)?.supervisor).toBeUndefined();
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
+
+  test('ensureMetro with attachOnly does not spawn a new dev server when none runs', async () => {
+    const port = 8309;
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', '-e', 'setInterval(() => {}, 1000)'] } }),
+    );
+    upsertProject(root, { metroPort: port });
+    openMetroChildren();
+    try {
+      expect(await ensureMetro({ root, port, attachOnly: true }, () => {})).toMatchObject({
+        op: 'error',
+        code: 'metro-exited',
+      });
+      expect(readWorkspaceState(root)?.supervisor).toBeUndefined();
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
+
   test('a stop that finds the dev server already exited records its exit, not a stop', async () => {
     upsertProject(root, { metroPort: 8299 });
     openMetroChildren();

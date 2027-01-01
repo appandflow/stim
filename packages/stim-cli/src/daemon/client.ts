@@ -651,6 +651,7 @@ export interface MetroLaunchParams {
   tunnel?: boolean;
   publicOrigin?: string | null;
   resetCache?: boolean;
+  attachOnly?: boolean;
 }
 
 /**
