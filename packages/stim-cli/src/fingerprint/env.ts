@@ -13,7 +13,8 @@ type Env = NodeJS.ProcessEnv;
  */
 const DENIED =
   /^(?:DEBUG.*|NODE_DEBUG|NODE_V8_COVERAGE|NO_COLOR|NODE_DISABLE_COLORS|COLORTERM|TERM.*|TRACE_DEPRECATION|NO_DEPRECATION|__IS_WSL_TEST__|TEST_GRACEFUL_FS_GLOBAL_PATCH|COLUMNS|LINES|TRAVIS|CIRCLECI|APPVEYOR|GITLAB_CI|GITHUB_ACTIONS|BUILDKITE|DRONE|CI_NAME|TEAMCITY_VERSION|GITEA_ACTIONS|TF_BUILD|AGENT_NAME)$/;
-const VOLATILE = /^(?:PWD|OLDPWD|SHLVL|_|TMPDIR|SSH_.*|__CF.*|ITERM_.*|TMUX.*|VSCODE_.*|WINDOWID|STIM_.*)$/;
+const VOLATILE =
+  /^(?:PWD|OLDPWD|SHLVL|_|TMPDIR|SSH_.*|__CF.*|ITERM_.*|TMUX.*|VSCODE_.*|WINDOWID|STIM_.*|LC_(?!ALL$)[A-Z]+|ANTIGRAVITY_.*|AGY_.*|T3_ACP_.*|CLAUDECODE|CLAUDE_CODE_.*|CODEX_.*|CURSOR_.*|GEMINI_CLI_.*|XPC_FLAGS|XPC_SERVICE_NAME|COMMAND_MODE|OSLogRateLimit|USER|LOGNAME|PAGER|GIT_PAGER|GIT_EDITOR|BROWSER|NoDefaultCurrentDirectoryInExePath)$/;
 const PINS = { CI: '1', FORCE_COLOR: '0', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TZ: 'UTC' };
 const PINNED = new Set([...Object.keys(PINS), 'PWD', 'EXPO_NO_TELEMETRY']);
 /**
@@ -23,12 +24,13 @@ const PINNED = new Set([...Object.keys(PINS), 'PWD', 'EXPO_NO_TELEMETRY']);
 const MACHINE_LOCAL = new Set([
   'PATH',
   'HOME',
+  'SHELL',
+  'UV_THREADPOOL_SIZE',
   'USERPROFILE',
   'APPDATA',
   'LOCALAPPDATA',
   'TEMP',
   'TMP',
-  'SystemRoot',
   'JAVA_HOME',
   'ANDROID_HOME',
   'ANDROID_SDK_ROOT',
@@ -38,6 +40,35 @@ const MACHINE_LOCAL = new Set([
   'GRADLE_USER_HOME',
   'CP_HOME_DIR',
   'CP_CACHE_DIR',
+  'HOMEBREW_PREFIX',
+  'HOMEBREW_CELLAR',
+  'HOMEBREW_REPOSITORY',
+  'GEM_HOME',
+  'GEM_PATH',
+  'MY_RUBY_HOME',
+  'IRBRC',
+  'NVM_DIR',
+  'NVM_BIN',
+  'NVM_INC',
+  'FNM_DIR',
+  'VOLTA_HOME',
+  'PYENV_ROOT',
+  'ASDF_DIR',
+  'MISE_DATA_DIR',
+  'CARGO_HOME',
+  'RUSTUP_HOME',
+  'GOPATH',
+  'GOBIN',
+  'GEMINI_HOME',
+  'XDG_CACHE_HOME',
+  'XDG_CONFIG_DIRS',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_DIRS',
+  'XDG_DATA_HOME',
+  'XDG_RUNTIME_DIR',
+  'XDG_STATE_HOME',
+  'ZDOTDIR',
+  'SystemRoot',
   'npm_config_store_dir',
 ]);
 const BUILD_DENIED = new Set(['USE_CCACHE', 'APP_PATH', 'RCT_SKIP_CACHES', 'SENTRY_DOTENV_PATH']);
@@ -76,7 +107,12 @@ const defined = (env: Env) =>
 export function evaluatorEnv(requester: Env, root: string, platform: Platform): Record<string, string> {
   const env = defined(requester);
   for (const name of Object.keys(env))
-    if (isDenied(name) || name.startsWith('STIM_') || (platform === 'ios' && /^ANDROID_(?:HOME|SDK_ROOT)$/.test(name)))
+    if (
+      isDenied(name) ||
+      name.startsWith('STIM_') ||
+      name.startsWith('LC_') ||
+      (platform === 'ios' && /^ANDROID_(?:HOME|SDK_ROOT)$/.test(name))
+    )
       delete env[name];
   return { EXPO_NO_TELEMETRY: '1', ...env, ...PINS, PWD: root };
 }
