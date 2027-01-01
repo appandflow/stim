@@ -459,6 +459,60 @@ run();
     }
   }, 30_000);
 
+  test('aborting one caller while another waits for the same starting child keeps it alive for the waiter', async () => {
+    const port = 8305;
+    writeFileSync(
+      join(root, 'slow-start.cjs'),
+      `const http = require('node:http');
+const port = Number(process.argv[2]);
+setTimeout(() => {
+  http.createServer((_req, res) => res.end('packager-status:running')).listen(port, '127.0.0.1');
+}, 1200);
+`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'slow-start.cjs', '{port}'] } }),
+    );
+    upsertProject(root, { metroPort: port });
+    openMetroChildren();
+    try {
+      const firstController = new AbortController();
+      const first = ensureMetro({ root, port }, () => {}, undefined, firstController.signal);
+      await new Promise((done) => setTimeout(done, 150));
+      const second = ensureMetro({ root, port }, () => {});
+      await new Promise((done) => setTimeout(done, 150));
+      firstController.abort();
+
+      expect(await first).toMatchObject({ op: 'error', code: 'cancelled' });
+      expect(await second).toMatchObject({ op: 'metro', state: 'started', port });
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
+
+  test('aborting the only caller waiting for a starting child stops it', async () => {
+    const port = 8306;
+    writeFileSync(join(root, 'never-ready.cjs'), `setInterval(() => {}, 1000);\n`);
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'never-ready.cjs', '{port}'] } }),
+    );
+    upsertProject(root, { metroPort: port });
+    openMetroChildren();
+    try {
+      const controller = new AbortController();
+      const pending = ensureMetro({ root, port }, () => {}, undefined, controller.signal);
+      await new Promise((done) => setTimeout(done, 250));
+      controller.abort();
+
+      expect(await pending).toMatchObject({ op: 'error', code: 'cancelled' });
+      expect(readWorkspaceState(root)?.supervisor).toBeUndefined();
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
+
   test('a stop that finds the dev server already exited records its exit, not a stop', async () => {
     upsertProject(root, { metroPort: 8299 });
     openMetroChildren();

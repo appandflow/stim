@@ -986,14 +986,24 @@ export async function startDevServer(
               `Supervisor pid ${supervisor.pid} is already running for this workspace; waiting for it to answer on port ${port}...`,
             ),
           );
+          const supervisorStopped = () =>
+            !liveSupervisor({ state: readWorkspaceState(root), project: getProject(root), port });
           const found = await waitForMetro({
             port,
             probe: probeAt,
             seconds: waitSeconds,
-            aborted: managedTunnel ? managedTunnelExited : undefined,
+            aborted: () => (managedTunnel ? managedTunnelExited() : false) || supervisorStopped(),
           });
           if (!found.metro) {
             if (managedTunnelExited()) return failExitedManagedTunnel();
+            if (supervisorStopped()) {
+              return fail({
+                code: 'STIM_METRO_TIMEOUT',
+                message: `Supervisor pid ${supervisor.pid} exited before serving port ${port}.`,
+                lines: [lastCheckLine(found, port), ...logTailLines(metroOutput)],
+                remedy: 'Check `stim logs --source metro` and run `stim start` again.',
+              });
+            }
             return fail({
               code: 'STIM_METRO_TIMEOUT',
               message: `Supervisor pid ${supervisor.pid} did not serve port ${port} within ${waitSeconds}s.`,

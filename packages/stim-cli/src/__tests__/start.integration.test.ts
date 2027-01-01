@@ -6,7 +6,8 @@ import { rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import type { SpawnOptions } from 'node:child_process';
+import { spawn as spawnChild, type SpawnOptions } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -2191,6 +2192,36 @@ describe('action: an existing supervisor that is not answering', { timeout: 30_0
         reservedPort: getProject(root)?.metroPort,
       }).status,
     ).toBe('ours');
+  });
+
+  test('fails promptly instead of waiting the full timeout when the supervisor exits', async () => {
+    const port = 8159;
+    const child = spawnChild(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 250)'], {
+      stdio: 'ignore',
+    });
+    assert(child.pid);
+    await once(child, 'spawn');
+    const exec = metroExecutor({ listeners: {} });
+    setExecutor(exec);
+    upsertProject(root, { metroPort: port });
+    writeWorkspaceState(root, {
+      supervisor: {
+        pid: child.pid,
+        processToken: captureProcessToken(child.pid),
+        port,
+        mode: 'expo-child',
+        startedAt: 'T',
+      },
+    });
+    const started = Date.now();
+    const result = await runAction({ json: true, wait: '20' });
+    const elapsedMs = Date.now() - started;
+
+    expect(result.exitCode).toBe(1);
+    expect(elapsedMs).toBeLessThan(8_000);
+    expect(result.errs.join('\n')).toMatch(
+      new RegExp(`Supervisor pid ${child.pid} exited before serving port ${port}`),
+    );
   });
 
   test('and reports success once that supervisor answers', async () => {

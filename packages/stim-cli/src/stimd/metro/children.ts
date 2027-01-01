@@ -159,6 +159,8 @@ interface MetroChild {
   stopping?: boolean;
   /** Ends the wait for the child's first answer, which a stop does before it queues. */
   readiness?: AbortController;
+  /** Number of active callers waiting for an unready starting child to answer. */
+  startingWaiters?: number;
   /** Closes the hosted Metro links this child serves. */
   closeLinks: (() => Promise<void>) | null;
   roots: MetroWatchRoots | null;
@@ -1050,6 +1052,7 @@ async function spawnHelper(
 /** Records that `child` answered, so a stimd that adopts it later does not wait for it to start. */
 function markReady(child: MetroChild): void {
   child.ready = true;
+  child.startingWaiters = 0;
   if (child.claim.details.starting !== true) return;
   const { starting: _starting, ...details } = child.claim.details;
   try {
@@ -1066,6 +1069,8 @@ function markReady(child: MetroChild): void {
 async function awaitReady(child: MetroChild, stderr: string, signal: AbortSignal | undefined): Promise<Answer> {
   const readiness = new AbortController();
   child.readiness = readiness;
+  child.startingWaiters = (child.startingWaiters ?? 0) + 1;
+  let transferred = false;
   try {
     for (const deadline = Date.now() + READY_MS; Date.now() < deadline;) {
       if (readiness.signal.aborted)
@@ -1081,29 +1086,38 @@ async function awaitReady(child: MetroChild, stderr: string, signal: AbortSignal
         return answer(child, 'started');
       }
       if (signal?.aborted) {
-        if ((queued.get(child.root) ?? 0) <= 1)
+        if ((child.startingWaiters ?? 0) <= 1 && (queued.get(child.root) ?? 0) <= 1)
           await stopChild(child, 'the command that started it ended before it answered');
         return { op: 'error', code: 'cancelled', message: 'the operation ended before the dev server answered' };
       }
       await new Promise((done) => setTimeout(done, 100));
     }
-    if (signal) stopWhenOperationEnds(child, signal);
+    if (signal) {
+      transferred = true;
+      stopWhenOperationEnds(child, signal);
+    }
     return answer(child, 'starting');
   } finally {
+    if (!transferred && child.startingWaiters) child.startingWaiters -= 1;
     if (child.readiness === readiness) child.readiness = undefined;
   }
 }
 
 /** After `READY_MS`, a child that still does not answer stops when the requesting operation ends, as it does before. */
 function stopWhenOperationEnds(child: MetroChild, signal: AbortSignal): void {
+  let released = false;
   const stop = () =>
     void serialize(child.root, async () => {
+      if (!released) {
+        released = true;
+        if (child.startingWaiters) child.startingWaiters -= 1;
+      }
       if (children.get(child.root) !== child || child.ready || !running(child)) return answer(child, 'starting');
       if (await childAnswers(child)) {
         markReady(child);
         return answer(child, 'started');
       }
-      if ((queued.get(child.root) ?? 0) <= 1)
+      if ((child.startingWaiters ?? 0) === 0 && (queued.get(child.root) ?? 0) <= 1)
         await stopChild(child, 'the command that started it ended before it answered');
       return answer(child, 'starting');
     });
