@@ -622,31 +622,6 @@ describe('extractPodDiagnostics', () => {
   });
 });
 
-test('podEnvForRuby replaces non-UTF-8 locales with en_US.UTF-8', () => {
-  const env = podEnvForRuby(null, {
-    env: { PATH: '/usr/bin', LANG: 'C', LC_ALL: 'POSIX', GEM_HOME: '/gems' },
-    home: '/home/u',
-    exists: () => false,
-  });
-  expect(env.LANG).toBe('en_US.UTF-8');
-  expect(env.LC_ALL).toBe('en_US.UTF-8');
-});
-
-test('runPodInstall gives a gem pristine remedy for incompatible libruby LoadError', async () => {
-  mkdirSync(join(root, 'ios'), { recursive: true });
-  const result = await runPodInstall(root, collectingWriter(), {
-    spawnFn: () =>
-      fakePodChild({
-        code: 1,
-        lines: [
-          "<internal:/ruby/kernel_require.rb>:136:in 'Kernel#require': linked to incompatible /ruby-3.3/libruby.3.3.dylib - /gems/ruby-3.4/bigdecimal-4.1.3/lib/bigdecimal.bundle (LoadError)",
-        ],
-      }),
-  });
-  expect(result.failed).toBe(true);
-  expect(result.remedy).toContain('gem pristine bigdecimal');
-});
-
 describe('podConflictNames', () => {
   const conflict = (pods: string) =>
     [

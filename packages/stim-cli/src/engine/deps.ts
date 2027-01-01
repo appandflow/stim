@@ -46,7 +46,6 @@ const RUBY_CONTEXT_BEFORE = 4;
 
 const BUNDLER_FROZEN = /frozen mode|lockfile can't be updated|in deployment mode after changing/i;
 const BUNDLER_NO_COCOAPODS = /cocoapods is not currently included in the bundle|command not found: pod\b/i;
-const RUBY_NATIVE_EXT_MISMATCH = /linked to incompatible .*libruby.*?(?:-\s+\S*\/([^/\s]+)\.bundle)?\s*\(LoadError\)/i;
 
 export interface PodDiagnostics {
   source: 'cocoapods' | 'ruby';
@@ -351,10 +350,6 @@ function prependPath(entries: string[], existing: string | undefined): string {
     .join(delimiter);
 }
 
-function utf8Locale(value: string | undefined): string | undefined {
-  return value && /utf-?8/i.test(value) ? value : undefined;
-}
-
 export function podEnvForRuby(
   version: string | null,
   {
@@ -371,12 +366,12 @@ export function podEnvForRuby(
     loginEnv?: () => LoginRubyEnv | null;
   } = {},
 ): NodeJS.ProcessEnv {
-  const out: LoginRubyEnv & NodeJS.ProcessEnv = {
+  const out: NodeJS.ProcessEnv = {
     ...env,
     FORCE_COLOR: '0',
     CLICOLOR: '0',
-    LANG: utf8Locale(env.LANG) ?? 'en_US.UTF-8',
-    LC_ALL: utf8Locale(env.LC_ALL) ?? utf8Locale(env.LANG) ?? 'en_US.UTF-8',
+    LANG: env.LANG ?? 'en_US.UTF-8',
+    LC_ALL: env.LC_ALL ?? env.LANG ?? 'en_US.UTF-8',
   };
   const candidates: Array<{ bin: string; rvm?: string }> = version
     ? [
@@ -930,14 +925,6 @@ function podFailureRemedy(
         `installed. Run \`cd ${dirname(pin.gemfile)} && bundle install && bundle exec pod --version\` and make that work, then run again.`
       );
     }
-  }
-  const nativeExt = RUBY_NATIVE_EXT_MISMATCH.exec(transcript);
-  if (nativeExt) {
-    const gem = nativeExt[1];
-    return (
-      `A Ruby native extension failed to load against a different Ruby version${gem ? ` (${gem})` : ''}. ` +
-      `Run \`${gem ? `gem pristine ${gem}` : 'gem pristine --all'}\` or switch to the Ruby version matching your installed CocoaPods gems.`
-    );
   }
   const pinned = /Could not find proper version of cocoapods/.test(transcript) ? readRubyVersion(root) : null;
   if (!pinned) return undefined;
