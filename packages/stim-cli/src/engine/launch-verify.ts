@@ -10,7 +10,7 @@ import { ownBuildRecords } from '../stimd/metro/injected.ts';
 import { MODE_REPACK } from '../stimd/metro/state.ts';
 
 export interface ManifestFailure {
-  elapsedMs: number;
+  elapsedMs?: number;
   statusCode?: number;
 }
 
@@ -306,9 +306,11 @@ function latestManifestFailure(records: NdjsonRecord[]): ManifestFailure | undef
       const startedAt = starts.get(record.requestId);
       starts.delete(record.requestId);
       const statusCode =
-        typeof record.statusCode === 'number' && Number.isFinite(record.statusCode) ? record.statusCode : undefined;
+        typeof record.statusCode === 'number' && Number.isFinite(record.statusCode) && record.statusCode >= 400
+          ? record.statusCode
+          : undefined;
       failure = {
-        elapsedMs: startedAt === undefined ? 0 : Math.max(0, ts - startedAt),
+        ...(startedAt !== undefined ? { elapsedMs: Math.max(0, ts - startedAt) } : {}),
         ...(statusCode !== undefined ? { statusCode } : {}),
       };
     } else if (record.event === 'manifest_request_finished') {
@@ -912,7 +914,6 @@ export function manifestFailureLaunchLines({
   platform,
   metroPort,
   manifestFailure,
-  mode = null,
 }: {
   platform: 'ios' | 'android';
   metroPort: number | string;
@@ -920,15 +921,16 @@ export function manifestFailureLaunchLines({
   mode?: string | null;
 }): string[] {
   const status = manifestFailure.statusCode ? ` (HTTP ${manifestFailure.statusCode})` : '';
+  const duration = manifestFailure.elapsedMs !== undefined ? ` after ${formatDuration(manifestFailure.elapsedMs)}` : '';
   const lines = [
-    `UNVERIFIED: the app reached Metro's manifest endpoint (port ${metroPort}), which failed${status} after ${formatDuration(manifestFailure.elapsedMs)}, so no bundle was requested`,
+    `UNVERIFIED: the app reached Metro's manifest endpoint (port ${metroPort}), which failed${status}${duration}, so no bundle was requested`,
   ];
-  if (manifestFailure.elapsedMs >= 5000 || (manifestFailure.statusCode ?? 0) >= 500) {
+  if ((manifestFailure.elapsedMs ?? 0) >= 5000 || (manifestFailure.statusCode ?? 0) >= 500) {
     lines.push(
       `A slow or failing ${platform} manifest response commonly indicates Expo's runtimeVersion.policy: "fingerprint" timing out or failing during config evaluation (check APP_VARIANT and runtimeVersion in your Expo config).`,
     );
   }
-  lines.push(`Run \`stim logs --source metro\`${mode ? ` (${mode})` : ''} to inspect the manifest request error.`);
+  lines.push('Run `stim logs --source metro` to inspect the manifest request error.');
   return lines;
 }
 

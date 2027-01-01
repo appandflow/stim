@@ -1869,14 +1869,15 @@ describe('launch verification', () => {
         verifyLaunch: async () => ({
           verified: false,
           timedOut: true,
-          manifestFailure: { elapsedMs: 6200, statusCode: 500 },
+          manifestFailure: { elapsedMs: 15000 },
         }),
       },
     );
     expect(exitCode).toBe(null);
     expect(parseFirst(logs).launched).toBe('unverified');
     expect(errs.join('\n')).toContain('manifest endpoint');
-    expect(errs.join('\n')).toContain('HTTP 500');
+    expect(errs.join('\n')).toContain('15s');
+    expect(errs.join('\n')).not.toContain('HTTP 200');
     expect(errs.join('\n')).toContain('runtimeVersion.policy: "fingerprint"');
     expect(errs.join('\n')).not.toContain('no bundle request reached');
   });
