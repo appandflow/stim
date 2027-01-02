@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -112,6 +113,21 @@ afterEach(() => {
   vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
 });
+
+test.skipIf(process.platform === 'win32')(
+  'a large synced source is newer than its blob, so an incremental build sees the change',
+  { timeout: 30_000 },
+  async () => {
+    const text = 'x'.repeat(2 * 1024 * 1024);
+    await testJob({ 'yarn.lock': 'lock', 'package.json': '{}', 'large.cpp': text });
+    const source = join(root, 'area', 'src', 'large.cpp');
+    const sha256 = createHash('sha256').update(text).digest('hex');
+    expect(readFileSync(source, 'utf8') === text).toBe(true);
+    expect(lstatSync(source).mtimeMs).toBeGreaterThan(
+      lstatSync(join(root, 'blobs', sha256.slice(0, 2), sha256)).mtimeMs,
+    );
+  },
+);
 
 const app = (patch: string | null, lock = 'lock 1') => ({
   'yarn.lock': lock,

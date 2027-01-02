@@ -3,7 +3,7 @@ import { scopedIosOperation } from '../../integrations/ios-operation-scope.ts';
 import type { ClaimHandle } from '../../ownership-claim.ts';
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
 import type { PlatformBuildOptions } from '@stim-cli/core/protocol';
-import { constants, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { hostSimulatorArch, type StimContext } from '@stim-cli/core';
 import { phaseLine } from '../../command-output.ts';
@@ -17,6 +17,7 @@ import type { CompilationCacheActivity } from '../../engine/build-facts.ts';
 import { COMPILATION_CACHE_NOT_RUN, readBundleId } from '../../engine/xcode.ts';
 import { ledgerCompilerCache } from '../../engine/build-ledger.ts';
 import { runCancellationSignal, withNativeBuildRun } from '../../engine/native-run.ts';
+import { cloneOperationCopy } from '../../engine/operation-exec.ts';
 import { cancelledError, throwIfCancelled } from '../../cancellation.ts';
 import { checkEasAuth, resolveRemote, uploadRemote } from '../../engine/remote-cache.ts';
 import { createRunRecorder, readRunEstimates, recordRunStats, statsProjectKey } from '../../engine/stats.ts';
@@ -309,15 +310,7 @@ export async function buildIosOperation(
           await fs.mkdir(artifacts, { recursive: true });
           directory = await fs.mkdtemp(join(artifacts, 'ios-'));
           const appPath = join(directory, basename(artifact.path));
-          await fs.cp(artifact.path, appPath, {
-            recursive: true,
-            verbatimSymlinks: true,
-            mode: constants.COPYFILE_FICLONE,
-            filter: () => {
-              throwIfCancelled(runCancellationSignal(context), 'iOS build');
-              return true;
-            },
-          });
+          await cloneOperationCopy(context, artifact.path, appPath);
           throwIfCancelled(runCancellationSignal(context), 'iOS build');
           await artifact.completeUploads();
           const links = {

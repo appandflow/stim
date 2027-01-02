@@ -282,12 +282,22 @@ test('cancelling an app export drains the copy before cleanup and permits recove
     finish = resolve;
   });
   let destination = '';
-  vi.spyOn(fs, 'cp').mockImplementationOnce(async (...args) => {
-    destination = String(args[1]);
-    await copy(...args);
+  const hold = async (to: string, run: () => Promise<unknown>) => {
+    destination = to;
+    await run();
     began(true);
     await completion;
-  });
+  };
+  if (process.platform === 'darwin') {
+    const runFile = vi.mocked(getExecutor().runFileAsync).getMockImplementation();
+    vi.mocked(getExecutor().runFileAsync).mockImplementation(async (command, args, options) => {
+      const to = String(args.at(-1));
+      if (command !== 'cp' || destination || !to.startsWith(join(workspaceDir(root), 'artifacts')))
+        return (await runFile?.(command, args, options)) ?? '';
+      await hold(to, () => copy(String(args.at(-2)), to, { recursive: true }));
+      return '';
+    });
+  } else vi.spyOn(fs, 'cp').mockImplementationOnce((...args) => hold(String(args[1]), () => copy(...args)));
   const operation = buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
   let settled = false;
   void operation.then(

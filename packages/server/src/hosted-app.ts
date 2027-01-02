@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import {
-  constants,
   createReadStream,
   existsSync,
   lstatSync,
@@ -16,10 +16,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { brotliDecompressSync } from 'node:zlib';
-import { withDirLock } from '@stim-cli/core';
+import { cloneCopy, withDirLock } from '@stim-cli/core';
 import {
   HOSTED_APP_CHUNK_BYTES,
   HOSTED_APP_DECODED_CHUNK_BYTES,
@@ -261,7 +261,7 @@ export async function handOverHostedApp(
       const parent = realpathSync(dirname(source));
       if (parent !== root && !parent.startsWith(`${root}/`)) continue;
       if (file.kind === 'link') writeFileSync(temp, readlinkSync(source, { encoding: 'buffer' }), { mode: 0o600 });
-      else await copyFile(source, temp, constants.COPYFILE_FICLONE);
+      else await cloneCopy(source, temp, { runFile: promisify(execFile) });
       if (statSync(temp).size !== file.size || (await digest(temp)) !== file.sha256) continue;
       const placed = withDirLock(`${blobs}.lock`, () => {
         if (validHostedAppBlob(blob, file)) return false;

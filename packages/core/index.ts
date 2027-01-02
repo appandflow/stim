@@ -24,6 +24,7 @@ export { quotedPath } from './quoted-path.ts';
 export { dropInExecStart, quoteUnitWord, unitLines, unitWords, type UnitLine } from './systemd-unit.ts';
 export { artifactIn, artifactLinksContained, resolveArtifact, type StoreArtifactOptions } from './artifact-store.ts';
 export { storeArtifactAsync, type AsyncStoreArtifactOptions } from './artifact-store-async.ts';
+export { cloneCopy, CLONE_MIN_BYTES, type CloneCopyOptions } from './clone-copy.ts';
 export { compiledHelper } from './compiled-helper.ts';
 export { dependencyInstall, dependencyLockfile, reusableDependencies } from './dependency-install.ts';
 export {
