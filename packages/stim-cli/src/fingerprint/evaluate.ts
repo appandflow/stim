@@ -92,8 +92,8 @@ export interface FingerprintOptions {
   embedMode: 'development' | 'production';
   signal?: AbortSignal;
   operation?: StimContext;
-  /** `skip` computes without an index; `refresh` computes without reading it and records the result. Default `use`. */
-  index?: 'use' | 'skip' | 'refresh';
+  /** `use` reads and writes the index (default), `read` only reads, `refresh` only writes, `skip` does neither. */
+  index?: 'use' | 'read' | 'skip' | 'refresh';
   replay?: {
     native: NativeMode;
     sources: BuildFingerprintSource[];
@@ -865,7 +865,7 @@ async function evaluate(
     if (isUncertain(traced)) return traced;
     const derived: Derived = { ...traced, autolinking: autolinkingHash(name, output, wrapped, roots) };
     let keep = unrecorded;
-    if (session && done.trace.opaque.length === 0) {
+    if (session && opts.index !== 'read' && done.trace.opaque.length === 0) {
       const modes = [record(output).mode, partEnv.NODE_ENV, 'development', 'production'];
       const candidates = new Set(
         name === 'config' || name === 'configEmbedded'
@@ -1320,7 +1320,7 @@ async function fingerprintOwned(
   } catch (error) {
     return { uncertain: error instanceof Error ? error.message : String(error) };
   }
-  if (session) {
+  if (session && opts.index !== 'read') {
     session.save();
     writeWorkspaceEnv(project, workspaceEnv(filteredEnv), opts.operation?.home);
   }

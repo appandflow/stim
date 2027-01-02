@@ -2049,9 +2049,10 @@ WHAT THE KEY COUNTS
   index hit in the background (a disagreement drops the record and warns; a
   check still running three seconds after run end is cancelled). With
   daemon.mode on, active workspaces are precomputed in low-priority children
-  when HEAD, the lockfile or the install stamp changes. Doctor and
-  post-prebuild checks compute without the index. Project-created detached
-  sessions require project-managed cleanup.
+  when HEAD, the lockfile or the install stamp changes. \`--plan\` reuses
+  matching parts without updating the index or scheduling verification.
+  Doctor and post-prebuild checks compute without the index. Project-created
+  detached sessions require project-managed cleanup.
 
 THE KEY CAN MOVE MID-RUN
   \`expo prebuild\` and \`pod install\` rewrite fingerprinted files, so the run

@@ -331,14 +331,16 @@ async function buildAndroidInScope(
           }
           throw failure;
         } finally {
-          await settleArtifactCleanup(artifactFailure, artifact?.release());
+          const cleanup = unresolvedCleanup(artifactFailure);
+          if (!cleanup) await settleArtifactCleanup(artifactFailure, artifact?.release());
           failureAfterCleanup =
             built && runCancellationSignal(context)?.aborted ? cancelledError('Android build') : null;
           if (failureAfterCleanup) {
             finishRecord('failed', failureAfterCleanup.code, failureAfterCleanup.message);
             stats.record({ failed: true, durationMs: Date.now() - started });
           }
-          if ((!built || failureAfterCleanup) && directory) await fs.rm(directory, { recursive: true, force: true });
+          if ((!built || failureAfterCleanup) && directory && !cleanup)
+            await fs.rm(directory, { recursive: true, force: true });
           if (built && !failureAfterCleanup) {
             finishRecord('ok');
             recordBuild(

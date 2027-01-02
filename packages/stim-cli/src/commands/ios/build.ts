@@ -355,13 +355,15 @@ export async function buildIosOperation(
           }
           throw failure;
         } finally {
-          await settleArtifactCleanup(artifactFailure, artifact?.release());
+          const cleanup = unresolvedCleanup(artifactFailure);
+          if (!cleanup) await settleArtifactCleanup(artifactFailure, artifact?.release());
           failureAfterCleanup = built && runCancellationSignal(context)?.aborted ? cancelledError('iOS build') : null;
           if (failureAfterCleanup) {
             finish('failed', undefined, failureAfterCleanup.code, failureAfterCleanup.message);
             stats.record({ failed: true, durationMs: Date.now() - started });
           }
-          if ((!built || failureAfterCleanup) && directory) await fs.rm(directory, { recursive: true, force: true });
+          if ((!built || failureAfterCleanup) && directory && !cleanup)
+            await fs.rm(directory, { recursive: true, force: true });
           if (built && !failureAfterCleanup) {
             finish('ok', built.appPath);
             recordBuild(

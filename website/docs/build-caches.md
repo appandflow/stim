@@ -81,6 +81,10 @@ stim ios --plan       # predict the next build without building
 stim android --plan`}
 />
 
+For React Native and Expo projects, `--plan` reuses recorded config and
+autolinking results while their inputs still match. It evaluates missing or
+changed parts without updating the fingerprint index.
+
 Build the source checkout once before parallel work, so later worktrees start
 warm:
 

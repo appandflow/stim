@@ -59,6 +59,7 @@ beforeEach(() => {
   runsProjectNode = false;
   failBuild = false;
   cancelBuild = false;
+  controller = new AbortController();
   copies = [];
   projectBundleId = 'org.example.native';
   linkedApp = false;
@@ -347,3 +348,41 @@ test('cancellation after exporting the app still refuses the result and removes 
     expect.objectContaining({ result: 'cancelled', errorCode: 'STIM_CANCELLED' }),
   ]);
 });
+
+test.skipIf(process.platform !== 'darwin')(
+  'an unresolved cp cleanup error during app export keeps the source artifact and export directory',
+  async () => {
+    const cleanupError = Object.assign(new Error('cp cleanup unresolved'), {
+      code: 'STIM_CLAIM_UNAVAILABLE',
+      reportCleanup: true,
+    });
+    const acquire = artifacts.acquireIosArtifact;
+    let released = false;
+    let sourcePath = '';
+    vi.spyOn(artifacts, 'acquireIosArtifact').mockImplementationOnce(async (...args) => {
+      const result = await acquire(...args);
+      if (result.ok) {
+        sourcePath = result.artifact.path;
+        result.artifact.release = async () => {
+          released = true;
+        };
+      }
+      return result;
+    });
+    let destination = '';
+    const runFile = vi.mocked(getExecutor().runFileAsync).getMockImplementation();
+    vi.mocked(getExecutor().runFileAsync).mockImplementation(async (command, args, options) => {
+      const to = String(args.at(-1));
+      if (command !== 'cp' || destination || !to.startsWith(join(workspaceDir(root), 'artifacts')))
+        return (await runFile?.(command, args, options)) ?? '';
+      destination = to;
+      mkdirSync(to, { recursive: true });
+      writeFileSync(join(to, 'in-flight'), 'busy');
+      throw cleanupError;
+    });
+    await expect(buildIosOperation(buildContext(), root, { remoteBuild: 'local' })).rejects.toBe(cleanupError);
+    expect(released).toBe(false);
+    expect(existsSync(sourcePath)).toBe(true);
+    expect(existsSync(join(destination, 'in-flight'))).toBe(true);
+  },
+);

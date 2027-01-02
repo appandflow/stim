@@ -528,7 +528,6 @@ function initializeMirror(src: string, { run, hasGitDir, head }: ReturnType<type
   }
 }
 
-/** Copies a file or directory to `to`, which must not exist, as a clone where the volume can; ends with the job. */
 function cloneJobCopy(from: string, to: string): Promise<void> {
   return cloneCopy(from, to, {
     runFile: (file, args) =>
@@ -1344,13 +1343,31 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
     if (receipt && after && isDeepStrictEqual(receipt, after)) compiled.reactNativeArtifact = receipt;
   }
   if (!compiled.ok) return failed(compiled.code, compiled.message);
+  return packageCompiledArtifact(job, compiled, fingerprint, timings, time);
+}
+
+async function packageCompiledArtifact(
+  job: WorkerJob,
+  compiled: Extract<Compiled, { ok: true }>,
+  fingerprint: string | null,
+  timings: WorkerTimings,
+  time: Timer,
+): Promise<WorkerResult> {
+  let copyCleanupUnresolved = false;
   try {
     const out = join(job.area, 'out', job.job);
     if (!desktopBuild(job.platform)) rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     const archive = join(out, 'app.tgz');
     const name = basename(compiled.path);
-    if (job.platform === 'ios' || job.platform === 'android') await cloneJobCopy(compiled.path, join(out, name));
+    if (job.platform === 'ios' || job.platform === 'android') {
+      try {
+        await cloneJobCopy(compiled.path, join(out, name));
+      } catch (error) {
+        copyCleanupUnresolved = unresolvedCleanup(error);
+        throw error;
+      }
+    }
     await time('packageMs', () => packArchive(archive, dirname(compiled.path), name));
     const sha256 = await time('packageMs', () => sha256Of(archive));
     return {
@@ -1372,7 +1389,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
       timings,
     };
   } finally {
-    if (compiled.temporary) rmSync(compiled.temporary, { recursive: true, force: true });
+    if (compiled.temporary && !copyCleanupUnresolved) rmSync(compiled.temporary, { recursive: true, force: true });
   }
 }
 
@@ -1644,7 +1661,7 @@ async function placeSibling(
       await copyPackages(checkout, making);
       renameSync(making, at);
     }
-    const refreshing = gitQuiet(at, ['config', '--get', SIBLING_REFRESHING]) !== null;
+    const refreshing = gitQuiet(at, ['config', '--local', '--get', SIBLING_REFRESHING]) !== null;
     const head = gitQuiet(at, ['rev-parse', 'HEAD']);
     if (
       refreshing ||
@@ -1662,7 +1679,7 @@ async function placeSibling(
   try {
     await place();
   } catch (error) {
-    if (cancelled.signal.aborted) throw error;
+    if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
     rmSync(at, { recursive: true, force: true });
     await place();
   }
