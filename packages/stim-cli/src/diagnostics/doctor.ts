@@ -1698,6 +1698,8 @@ export async function detectFingerprintParity(
     iosProjectPath = DEFAULT_IOS_PROJECT_PATH,
     androidLayout,
     fingerprintInputs,
+    fingerprintEnv,
+    ignoreEnv,
     operation,
   }: {
     dirtyFiles?: (root: string) => string[] | Promise<string[]>;
@@ -1705,6 +1707,8 @@ export async function detectFingerprintParity(
     iosProjectPath?: string;
     androidLayout?: AndroidLayout;
     fingerprintInputs?: string[];
+    fingerprintEnv?: string[];
+    ignoreEnv?: string[];
     operation?: StimContext;
   } = {},
 ): Promise<Finding | null> {
@@ -1782,6 +1786,8 @@ export async function detectFingerprintParity(
         platform,
         iosProjectPath,
         fingerprintInputs,
+        fingerprintEnv,
+        ignoreEnv,
         embedMode: 'development',
         ...(androidLayout
           ? {

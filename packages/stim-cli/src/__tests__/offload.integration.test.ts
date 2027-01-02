@@ -760,6 +760,50 @@ describe('strict client routing', () => {
     ]);
   });
 
+  it('forwards candidate remedy when fingerprintInputs refuses with uncertain and remedy', async () => {
+    const connection = Object.assign(Object.create(BuildConnection.prototype), {
+      host: [],
+      request: vi.fn<BuildConnection['request']>().mockImplementation(async (method) => {
+        if (method === 'job.start') return { result: { job: 'job-1' } };
+        if (method === 'build.offer') return { result: offer({ capacity: capacity({ loadPerCore: 1.5 }) }) };
+        return { result: {} };
+      }),
+      close: vi.fn<() => void>(),
+      watch: () => {},
+      onProgress: () => {},
+    });
+    vi.spyOn(BuildConnection, 'open').mockResolvedValue(connection);
+    const choice = await choose();
+    assert(typeof choice !== 'string');
+    const outcome = await offloadBuild({
+      choice,
+      expectedFingerprint: 'fingerprint',
+      fingerprintInputs: async () => ({
+        uncertain: 'the fingerprint environment has absolute paths outside the project: TOOL_CLI_PATH',
+        remedy: 'Set cache.fingerprintEnv or cache.ignoreEnv in .stim.json (or ~/.stim/config.json).',
+      }),
+      request: {
+        platform: 'ios',
+        runtime: RUNTIME,
+        configuration: null,
+        scheme: null,
+        iosProjectPath: 'ios',
+        isExpo: false,
+        optimizations: {},
+      },
+      stagingDir: join(root, 'staging'),
+      onPhase: () => {},
+      onEnter: () => {},
+      onRecord: () => {},
+      note: () => {},
+    });
+    expect(outcome).toMatchObject({
+      ok: false,
+      reason: 'the fingerprint environment has absolute paths outside the project: TOOL_CLI_PATH',
+      remedy: 'Set cache.fingerprintEnv or cache.ignoreEnv in .stim.json (or ~/.stim/config.json).',
+    });
+  });
+
   it('an Android sync sends signing keys, tracked and gitignored', async () => {
     mkdirSync(join(root, 'android', 'app'), { recursive: true });
     const names = ['android/app/debug.keystore', 'android/app/release.keystore', 'android/keystore.properties'];

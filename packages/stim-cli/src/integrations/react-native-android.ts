@@ -22,6 +22,7 @@ import {
   type FingerprintCheck,
 } from '../fingerprint/operation.ts';
 import { explainBuildMiss } from '../fingerprint/miss.ts';
+import { scopedBuildEnv } from '../fingerprint/env.ts';
 import { isUncertain } from '../fingerprint/key.ts';
 import type { StaticTarget } from '../fingerprint/inputs.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
@@ -54,7 +55,7 @@ import { androidRequirements, androidToolchainAsync } from '../engine/toolchain.
 import { detectAndroidPackage, detectAppIds } from '../workspace/app-id.ts';
 import { detectIsExpo } from '../workspace/project-files.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveAndroidLayout,
   settingOriginScope,
   settingsLayers,
@@ -143,14 +144,7 @@ export function reactNativeAndroidProject(
           }, 'embedded-js')
         : androidMetroRuntime(prepareMetro),
     artifact: (artifactContext) =>
-      reactNativeAndroidArtifact(
-        artifactContext,
-        isExpo,
-        layout,
-        context,
-        fingerprintInputsSetting(settings),
-        dependencies,
-      ),
+      reactNativeAndroidArtifact(artifactContext, isExpo, layout, context, fingerprintSettings(settings), dependencies),
   };
 }
 
@@ -171,7 +165,7 @@ function reactNativeAndroidArtifact(
   isExpo: boolean,
   layout: AndroidLayout,
   context: ResolvedProjectSettings['context'],
-  fingerprintInputs: string[] | undefined,
+  fpSettings: ReturnType<typeof fingerprintSettings>,
   {
     fingerprint: computeFingerprint = fingerprint,
     fingerprintForBuild: computeForBuild = fingerprintForBuild,
@@ -202,9 +196,14 @@ function reactNativeAndroidArtifact(
   const fpTarget: StaticTarget = {
     platform: 'android',
     androidLayout: layout,
-    ...(fingerprintInputs === undefined ? {} : { fingerprintInputs }),
+    ...fpSettings,
   };
   const embedMode = release ? 'production' : 'development';
+  const buildEnv = () =>
+    scopedBuildEnv(operation?.env ?? processContext(root).env, {
+      allow: fpSettings.fingerprintEnv,
+      ignore: fpSettings.ignoreEnv,
+    });
   let lookupFingerprint: Fingerprint | null = null;
   let storeFingerprint: Fingerprint | null = null;
   let prebuildRan = false;
@@ -257,6 +256,7 @@ function reactNativeAndroidArtifact(
       phase('swap', chalk.yellow(`${(error as Error).message} -- building fresh instead`));
       return null;
     }
+    const filteredEnv = buildEnv();
     const swap = await swapApk({
       context: operation,
       onHeartbeat: out,
@@ -267,6 +267,7 @@ function reactNativeAndroidArtifact(
       layout,
       logWriter: writer,
       storedAssets: assets,
+      ...(filteredEnv ? { env: filteredEnv } : {}),
     });
     if (swap?.ok && swap.apkPath) {
       if (swap.note) phase('swap', chalk.yellow(swap.note));
@@ -360,7 +361,13 @@ function reactNativeAndroidArtifact(
       step('prebuild');
       const clean = plan === 'regenerate' && regeneratesClean(root, 'android');
       await recordPrebuildAsync(root, 'android', null);
-      const pre = await prebuild(root, 'android', writer, { isExpo, clean, keepLocal: true });
+      const filteredEnv = buildEnv();
+      const pre = await prebuild(root, 'android', writer, {
+        isExpo,
+        clean,
+        keepLocal: true,
+        ...(filteredEnv ? { env: filteredEnv } : {}),
+      });
       if (pre.failed && pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
       if (pre.failed)
         throw new AndroidRecipeRefusal({
@@ -438,8 +445,9 @@ function reactNativeAndroidArtifact(
       return identity();
     },
     materialize,
-    compile: () =>
-      build(
+    compile: () => {
+      const filteredEnv = buildEnv();
+      return build(
         { root, layout, logWriter: writer, variant, abi: target.abi },
         {
           estimateMs: estimates().coldBuildMs,
@@ -451,13 +459,18 @@ function reactNativeAndroidArtifact(
           buildCache: buildPlan.gradleBuildCache,
           pch: buildPlan.pch,
           compilerCacheDisabled: buildPlan.compilerCache === 'none',
+          ...(filteredEnv ? { env: filteredEnv } : {}),
         },
-      ),
+      );
+    },
     explain(rekeyedBy) {
       const explained = explainBuildMiss({
         root,
         platform: 'android',
-        current: { inputs: storeFingerprint?.inputs ?? [] },
+        current: {
+          inputs: storeFingerprint?.inputs ?? [],
+          envEnumerators: storeFingerprint?.envEnumerators,
+        },
         rekeyedBy,
         deps: { storedInputs, readState },
       });

@@ -1093,6 +1093,7 @@ export type OffloadOutcome =
       ok: false;
       machine: string | null;
       reason: string;
+      remedy?: string;
       refusalReason?: BuildRefusalReason;
       /** The worker's message when its build failed on a corrupt compilation cache. */
       compilationCacheCorrupt?: string;
@@ -2117,13 +2118,18 @@ export async function offloadBuild(
   const native = 'native' in request ? request.native : undefined;
   let sourceDigest: string | null = null;
   const started = Date.now();
-  const fail = (reason: string, refusalReason?: BuildRefusalReason): Extract<OffloadOutcome, { ok: false }> => {
+  const fail = (
+    reason: string,
+    refusalReason?: BuildRefusalReason,
+    remedy?: string,
+  ): Extract<OffloadOutcome, { ok: false }> => {
     closeOffload(choice);
     return {
       ok: false,
       machine: choice.machine,
       reason: reason.replace(/\s*\n\s*/g, ' ').slice(0, MAX_REASON_CHARS),
       ...(refusalReason ? { refusalReason } : {}),
+      ...(remedy ? { remedy } : {}),
     };
   };
   const signal = runCancellationSignal(ambientContext());
@@ -2314,7 +2320,7 @@ export async function offloadBuild(
       const candidate = await readFingerprintInputs();
       if (keyedByFingerprint) {
         if (!candidate) return fail('The fingerprint cannot be safely reproduced on a build worker.');
-        if ('uncertain' in candidate) return fail(candidate.uncertain);
+        if ('uncertain' in candidate) return fail(candidate.uncertain, undefined, candidate.remedy);
       }
       const inputs = candidate && !('uncertain' in candidate) ? candidate : null;
       recordBuildArea(choice.workspace, { machine: choice.machine, repo: identity.repo, checkout: identity.repoRoot });

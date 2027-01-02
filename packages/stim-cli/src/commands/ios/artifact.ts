@@ -642,6 +642,7 @@ export async function acquireIosArtifact(
 
   let localCocoapods: string | null = null;
   const workerFailureRemedy = (machine: string, outcome: Extract<OffloadOutcome, { ok: false }>) =>
+    outcome.remedy ??
     fingerprintMismatchRemedy(outcome.reason) ??
     missingPackageManagerRemedy(machine, outcome.reason) ??
     podsFailedRemedy(machine, outcome.reason, localCocoapods) ??
@@ -909,7 +910,8 @@ export async function acquireIosArtifact(
           remedy: `Run the same command again. If the message says Stim did not empty the cache on ${choice.machine}, rerun with --remote-build local to build here.`,
           build: buildFailure,
         });
-      fallBack(`${choice.machine}: ${why}`, `offload failed: ${why}`, {
+      const detail = !outcome.ok && outcome.remedy ? `${why} -- ${outcome.remedy}` : why;
+      fallBack(`${choice.machine}: ${why}`, `offload failed: ${detail}`, {
         code: corrupt === undefined ? 'offload-failed' : COMPILATION_CACHE_CORRUPT,
         machine: choice.machine,
         remedy: outcome.ok ? undefined : workerFailureRemedy(choice.machine, outcome),

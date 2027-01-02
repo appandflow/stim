@@ -55,6 +55,8 @@ const SHOWN_TEXT: ReadonlySet<string> = new Set([
   'plugins',
   'maintenance.managedFolders',
   'cache.fingerprintInputs',
+  'cache.fingerprintEnv',
+  'cache.ignoreEnv',
   'worktree.exclude',
 ]);
 

@@ -4,6 +4,7 @@ import { changedDuringBuildLine } from '../cache/build-cache.ts';
 import type { Fingerprint } from '../fingerprint/evaluate.ts';
 import { readFingerprint } from '../fingerprint-precompute.ts';
 import { configInputsChanged } from '../fingerprint/changes.ts';
+import { scopedBuildEnv } from '../fingerprint/env.ts';
 import { isUncertain } from '../fingerprint/key.ts';
 import { podAction } from '../commands/ios/support.ts';
 import { formatDuration, phaseLine, quotedPath } from '../command-output.ts';
@@ -22,7 +23,7 @@ import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.t
 import { fenceDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { withIdleWorkspace, workspaceInUse } from '../workspace/in-use.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveAndroidLayout,
   resolveIosProjectDir,
   type SettingsObject,
@@ -92,12 +93,18 @@ async function installPods(
   const { facts, hold, note, settings } = context;
   const iosDir = resolveIosProjectDir(settings, facts.root).dir;
   const spawnFn = installerSpawn(hold.installer, null);
+  const configured = fingerprintSettings(settings);
+  const filteredEnv = scopedBuildEnv(context.operation.env, {
+    allow: configured.fingerprintEnv,
+    ignore: configured.ignoreEnv,
+  });
   const run = async (podArgs: string[]): Promise<PodInstallResult> => {
     const result = await runPodInstall(facts.root, null, {
       spawnFn,
       directory: iosDir,
       podArgs,
       onHeartbeat: note,
+      ...(filteredEnv ? { env: filteredEnv } : {}),
     });
     for (const podNote of result.notes ?? []) note(phaseLine('pods', podNote));
     note(
@@ -140,18 +147,18 @@ async function installPods(
 async function repairPrebuild(context: RunContext, platform: NativePlatform, step: SourceRepairStep): Promise<boolean> {
   const { facts, repoRoot, settings, note } = context;
   const { root } = facts;
-  const inputs = fingerprintInputsSetting(settings);
+  const configured = fingerprintSettings(settings);
   const options =
     platform === 'ios'
       ? {
           platform,
           iosProjectPath: resolveIosProjectDir(settings, root).relative,
-          ...(inputs === undefined ? {} : { fingerprintInputs: inputs }),
+          ...configured,
         }
       : {
           platform,
           androidLayout: resolveAndroidLayout(settings, root, repoRoot),
-          ...(inputs === undefined ? {} : { fingerprintInputs: inputs }),
+          ...configured,
         };
   const fail = (message: string, lines: string[] = [], remedy: string | null = null): false => {
     describeFailure('prebuild', { code: 'STIM_PREBUILD_FAILED', message, lines, remedy }, note);
@@ -184,8 +191,16 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
 
   const clean = plan === 'regenerate' && regeneratesClean(root, platform);
   await recordPrebuildAsync(root, platform, null);
+  const filteredEnv = scopedBuildEnv(context.operation.env, {
+    allow: configured.fingerprintEnv,
+    ignore: configured.ignoreEnv,
+  });
   const generated = await fenced(context, async () => {
-    const prebuilt = await runPrebuild(root, platform, null, { clean, keepLocal: true });
+    const prebuilt = await runPrebuild(root, platform, null, {
+      clean,
+      keepLocal: true,
+      ...(filteredEnv ? { env: filteredEnv } : {}),
+    });
     if (prebuilt.failed) {
       if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));
       return fail(

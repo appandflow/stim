@@ -5,7 +5,9 @@ import { join } from 'path';
 import {
   androidAvdConfigSetting,
   cacheProviderSettingError,
+  fingerprintEnvSetting,
   fingerprintInputsSetting,
+  ignoreEnvSetting,
   mergeSettingsLayers,
   androidAvdConfigSettingError,
   androidLayoutSettingError,
@@ -46,6 +48,19 @@ test('fingerprint input settings distinguish unset from an explicit empty overri
   ]);
   expect(fingerprintInputsSetting(resolved)).toEqual([]);
   expect(() => fingerprintInputsSetting({ cache: { fingerprintInputs: 'shared' } })).toThrow('cache.fingerprintInputs');
+});
+
+test('fingerprint env settings validate names and * globs', () => {
+  expect(fingerprintEnvSetting({})).toBeUndefined();
+  expect(ignoreEnvSetting({})).toBeUndefined();
+  expect(fingerprintEnvSetting({ cache: { fingerprintEnv: ['APP_VARIANT', 'MY_*'] } })).toEqual([
+    'APP_VARIANT',
+    'MY_*',
+  ]);
+  expect(ignoreEnvSetting({ cache: { ignoreEnv: ['TOOL_*'] } })).toEqual(['TOOL_*']);
+  expect(() => fingerprintEnvSetting({ cache: { fingerprintEnv: ['BAD-NAME'] } })).toThrow('cache.fingerprintEnv');
+  expect(() => ignoreEnvSetting({ cache: { ignoreEnv: [''] } })).toThrow('cache.ignoreEnv');
+  expect(cacheProviderSettingError({ cache: { ignoreEnv: ['BAD-NAME'] } })).toMatch(/cache\.ignoreEnv/);
 });
 
 test('a __proto__ key in a committed .stim.json sets no effective setting', () => {
@@ -321,6 +336,8 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   },
   'worktree.defaultBranch': { valid: 'main', invalid: ['main'], expected: 'a string' },
   'cache.fingerprintInputs': { valid: ['shared'], invalid: [7], expected: 'an array of strings' },
+  'cache.fingerprintEnv': { valid: ['APP_VARIANT', 'MY_*'], invalid: [7], expected: 'an array of strings' },
+  'cache.ignoreEnv': { valid: ['TOOL_*'], invalid: [7], expected: 'an array of strings' },
   'cache.provider': { valid: './cache.cjs', invalid: {}, expected: 'a string' },
   'cache.options': { valid: { bucket: 'a' }, invalid: 'nope', expected: 'an object' },
   services: { valid: { web: { start: 'serve' } }, invalid: 'nope', expected: 'an object' },

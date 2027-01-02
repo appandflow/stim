@@ -12,12 +12,12 @@ const before = [
   row('package:react-native', 'package', 'a'),
 ];
 
-function explain(stored: unknown, current: Input[]) {
+function explain(stored: unknown, current: Input[], envEnumerators?: readonly string[]) {
   const state = { lastIosBuild: { platform: 'ios', fingerprint: 'old', cacheKey: 'k1', startedAt: '' } };
   return explainBuildMiss({
     root: '/app',
     platform: 'ios',
-    current: { inputs: current },
+    current: { inputs: current, envEnumerators },
     deps: {
       storedInputs: (_platform, cacheKey) => (cacheKey === 'k1' ? stored : null),
       readState: (): WorkspaceState => state,
@@ -72,6 +72,31 @@ describe('the miss explanation of the own key', () => {
     ]);
     expect(reason.summary).toBe('package.json install scripts changed');
     expect(reason.changes.map((change) => change.category)).toEqual(['package-scripts']);
+  });
+
+  test('explains a single env:* or env@embed:* change with enumerators and config hint', () => {
+    const withWildcard = [...before, row('env:*', 'env', 'a')];
+    const changed = [...before, row('env:*', 'env', 'b')];
+    expect(
+      explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: withWildcard }, changed, ['scripts/env.js']).summary,
+    ).toBe(
+      'environment variable * changed (enumerated by scripts/env.js) -- set cache.fingerprintEnv or cache.ignoreEnv to scope it',
+    );
+    const withEmbed = [...before, row('env@embed:*', 'env', 'a')];
+    const changedEmbed = [...before, row('env@embed:*', 'env', 'b')];
+    expect(explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: withEmbed }, changedEmbed).summary).toBe(
+      'environment variable * changed -- set cache.fingerprintEnv or cache.ignoreEnv to scope it',
+    );
+    const withBoth = [...before, row('env:*', 'env', 'a'), row('env@embed:*', 'env', 'a')];
+    const changedBoth = [...before, row('env:*', 'env', 'b'), row('env@embed:*', 'env', 'b')];
+    expect(
+      explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: withBoth }, changedBoth, [
+        'app.config.js',
+        'scripts/env.js',
+      ]).summary,
+    ).toBe(
+      'environment variable * changed (enumerated by app.config.js, scripts/env.js) -- set cache.fingerprintEnv or cache.ignoreEnv to scope it',
+    );
   });
 
   test.each([

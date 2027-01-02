@@ -334,6 +334,7 @@ export async function swapJsBundle({
   now = Date.now,
   heartbeatMs = HEARTBEAT_INTERVAL_MS,
   onHeartbeat = (line: string) => console.error(line),
+  env,
 }: {
   context?: StimContext;
   root: string;
@@ -349,6 +350,7 @@ export async function swapJsBundle({
   now?: () => number;
   heartbeatMs?: number;
   onHeartbeat?: (line: string) => void;
+  env?: NodeJS.ProcessEnv;
 }): Promise<JsSwapResult> {
   const e = exec || getExecutor();
   const startedAt = now();
@@ -424,7 +426,7 @@ export async function swapJsBundle({
       spawn(invocation.file, invocation.args, {
         cwd: root,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: swapBundlerEnv(root, context?.env ?? process.env),
+        env: swapBundlerEnv(root, env ?? context?.env ?? process.env),
       }),
     );
     killOnAbort(context ? (operationState(context).runSignal ?? context.signal) : undefined)(child);

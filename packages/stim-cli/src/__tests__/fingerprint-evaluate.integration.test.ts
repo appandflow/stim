@@ -1242,3 +1242,69 @@ test(
     expect(tail).toContain('FUZZ_REQUIRED_KEY is not set | 1 | *** | *** | *** | *** | *** | ok');
   },
 );
+
+test(
+  'cache.ignoreEnv and cache.fingerprintEnv keep enumerated ambient host vars out of the key and unblock offload',
+  SLOW,
+  async () => {
+    const root = expoApp({
+      'app.config.js': [
+        'const copy = { ...process.env };',
+        "module.exports = { name: 'demo', slug: 'demo', extra: { variant: copy.APP_VARIANT ?? 'default' } };",
+      ].join('\n'),
+    });
+    getExecutor().runFile('git', ['init', '--quiet', root], { timeoutMs: 20_000 });
+    const env = baseEnv({
+      APP_VARIANT: 'development',
+      TOOL_CLI_PATH: '/outside/bin/tool',
+      TOOL_SESSION_ID: 'session-1',
+    });
+    const unconfigured = await fingerprint(root, { platform: 'ios' }, { env, embedMode: 'development', index: 'skip' });
+    if (isUncertain(unconfigured)) throw new Error(unconfigured.uncertain);
+    expect(unconfigured.portable).toBe(false);
+    expect(unconfigured.outsideEnv).toContain('TOOL_CLI_PATH');
+    expect(unconfigured.envEnumerators).toContain('app.config.js');
+    const offloadRefusal = fingerprintOffloadInputs(root, { platform: 'ios' }, unconfigured, env);
+    expect(offloadRefusal).toMatchObject({
+      uncertain: expect.stringMatching(/TOOL_CLI_PATH.*app\.config\.js/),
+      remedy: expect.stringContaining('cache.ignoreEnv'),
+    });
+
+    const ignoredTarget = { platform: 'ios' as const, ignoreEnv: ['TOOL_*'] };
+    const ignored = await fingerprint(root, ignoredTarget, { env, embedMode: 'development', index: 'skip' });
+    const ignoredMoved = await fingerprint(root, ignoredTarget, {
+      env: baseEnv({
+        APP_VARIANT: 'development',
+        TOOL_CLI_PATH: '/other/outside/tool',
+        TOOL_SESSION_ID: 'session-2',
+      }),
+      embedMode: 'development',
+      index: 'skip',
+    });
+    if (isUncertain(ignored) || isUncertain(ignoredMoved)) throw new Error('expected fingerprint');
+    expect(ignored.portable).toBe(true);
+    expect(ignored.hash).toBe(ignoredMoved.hash);
+    const offloadIgnored = fingerprintOffloadInputs(root, ignoredTarget, ignored, env);
+    if (isUncertain(offloadIgnored)) throw new Error(offloadIgnored.uncertain);
+    expect(offloadIgnored.env.set.TOOL_CLI_PATH).toBeUndefined();
+    expect(offloadIgnored.env.set.TOOL_SESSION_ID).toBeUndefined();
+
+    const allowedTarget = { platform: 'ios' as const, fingerprintEnv: ['APP_VARIANT'] };
+    const allowed = await fingerprint(root, allowedTarget, { env, embedMode: 'development', index: 'skip' });
+    const allowedPreview = await fingerprint(root, allowedTarget, {
+      env: baseEnv({
+        APP_VARIANT: 'preview',
+        TOOL_CLI_PATH: '/outside/bin/tool',
+        TOOL_SESSION_ID: 'session-3',
+      }),
+      embedMode: 'development',
+      index: 'skip',
+    });
+    if (isUncertain(allowed) || isUncertain(allowedPreview)) throw new Error('expected fingerprint');
+    expect(allowed.portable).toBe(true);
+    expect(allowed.hash).not.toBe(allowedPreview.hash);
+    const offloadAllowed = fingerprintOffloadInputs(root, allowedTarget, allowed, env);
+    if (isUncertain(offloadAllowed)) throw new Error(offloadAllowed.uncertain);
+    expect(offloadAllowed.env.set).toEqual({ APP_VARIANT: 'development' });
+  },
+);

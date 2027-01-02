@@ -1971,6 +1971,9 @@ WHAT THE KEY COUNTS
   configuration and Metro-bundled JavaScript are excluded.
   fingerprint.config.js extraSources applies unless cache.fingerprintInputs
   is set to an array of app-relative paths; even an empty array overrides it.
+  If config code enumerates process.env (so ambient host or session vars
+  enter env:*), set cache.fingerprintEnv (project allowlist) or
+  cache.ignoreEnv (machine or project ignorelist) with exact names or * globs.
   The ExpoConfig flags of its sourceSkips remove config parts as
   @expo/fingerprint does (ExpoConfigExtraSection for a build time in extra).
   Other fingerprint.config.js options do not apply; stim doctor reports them.

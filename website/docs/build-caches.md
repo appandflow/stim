@@ -44,7 +44,12 @@ edits do not change it, and neither do files an install script reads; list
 those in `fingerprint.config.js` `extraSources` (or `cache.fingerprintInputs`).
 The `sourceSkips` option of `fingerprint.config.js` leaves app config parts out
 of the key as `@expo/fingerprint` does, for example `ExpoConfigExtraSection`
-when `extra` holds a build time.
+when `extra` holds a build time. If app config enumerates `process.env`, use
+`cache.fingerprintEnv` (project allowlist in `.stim.json`) or `cache.ignoreEnv`
+(machine or project ignorelist in `~/.stim/config.json` or `.stim.json`) with
+exact names or `*` globs to keep host or session variables out of
+fingerprinting and native builds (`expo prebuild`, `pod install`, `xcodebuild`,
+`gradle`), preserving cache soundness and allowing remote build offloads.
 
 Worktrees can share a native build when only a JavaScript URL in `.env.local`
 differs. Stim hashes the resolved Expo app config and the files and environment

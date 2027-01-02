@@ -167,6 +167,7 @@ interface Call {
   file?: string;
   args?: string[];
   opts?: ExecOptions;
+  spawnOpts?: Record<string, unknown>;
 }
 
 function manifest(assets: Record<string, string>): AssetManifest {
@@ -211,8 +212,8 @@ function harness({
       return '';
     },
   });
-  const spawnFn = (cmd: string, args: string[], _opts: Record<string, unknown>) => {
-    calls.push({ op: 'spawn', file: cmd, args });
+  const spawnFn = (cmd: string, args: string[], spawnOpts: Record<string, unknown>) => {
+    calls.push({ op: 'spawn', file: cmd, args, spawnOpts });
     return makeBundleChild(bundleExit);
   };
   const exists = (p: string) => {
@@ -376,6 +377,16 @@ describe('swapApkBundle', () => {
     expect(refused[0]?.file).toBe('cp');
     expect(refused.filter((c) => c.file === 'cp')).toHaveLength(1);
     expect(readFileSync(work2, 'utf-8')).toBe('cached apk bytes');
+  });
+
+  test('an explicit env override reaches the bundler instead of ambient env', async () => {
+    const { calls, run } = harness();
+    const result = await run({
+      env: { PATH: '/usr/bin', KEPT_VAR: 'yes' },
+    });
+    expect(result.ok).toBe(true);
+    const spawnCall = calls.find((c) => c.op === 'spawn');
+    expect(spawnCall?.spawnOpts?.env).toMatchObject({ PATH: '/usr/bin', KEPT_VAR: 'yes' });
   });
 
   test('win32 and linux never shell out to cp', async () => {

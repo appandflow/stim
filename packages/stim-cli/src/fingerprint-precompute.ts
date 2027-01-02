@@ -30,6 +30,8 @@ export interface FingerprintPrecomputeRequest {
   iosProjectPath?: string;
   androidLayout?: AndroidLayout;
   fingerprintInputs?: string[];
+  fingerprintEnv?: string[];
+  ignoreEnv?: string[];
 }
 
 async function runFingerprintChild(

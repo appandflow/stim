@@ -8,9 +8,13 @@ import {
   buildEnvRows,
   buildScripts,
   enumerationRow,
+  filterProjectEnv,
   fingerprintJobEnv,
+  isEnvPattern,
   jobEnv,
   materializeFingerprintEnv,
+  outsideEnvNames,
+  scopedBuildEnv,
   scriptEnvNames,
   templateEnvNames,
   workspaceEnv,
@@ -183,14 +187,39 @@ test('workspace replay keeps the selected home and run identity but not private 
   ).toEqual({ STIM_HOME: '/private/stim', STIM_RUN_ID: 'run' });
 });
 
-test('a worker removes extra keyed env when project code enumerated its environment', () => {
+test('a worker removes extra keyed env even when project code did not enumerate its environment', () => {
   expect(
     jobEnv(
       { PATH: '/worker/bin', STIM_HOME: '/worker/.stim', CI: '1', WORKER_ONLY: 'extra', APP_VARIANT: 'worker' },
       { set: { APP_VARIANT: 'client' }, absent: [] },
-      true,
     ),
   ).toEqual({ PATH: '/worker/bin', STIM_HOME: '/worker/.stim', CI: '1', APP_VARIANT: 'client' });
+});
+
+test('worker replay strips ignored Gradle env vars when no env:* row is present', () => {
+  const form = (path: string) => path;
+  const client = filterProjectEnv(
+    { PATH: '/client/bin', ORG_GRADLE_PROJECT_flavor: 'paid', APP_NAME: 'demo' },
+    { ignore: ['ORG_GRADLE_PROJECT_*'] },
+  );
+  const clientRows = buildEnvRows([], client, 'android', form).rows;
+  expect(clientRows).toEqual([]);
+  const sent = fingerprintJobEnv(clientRows, client, form);
+  expect(sent).toEqual({ set: {}, absent: [] });
+  if (!sent) throw new Error('expected replay env');
+  const values = materializeFingerprintEnv(sent, () => null);
+  if (!values) throw new Error('expected materialized replay env');
+  const workerEnv = jobEnv(
+    {
+      PATH: '/worker/bin',
+      GRADLE_USER_HOME: '/worker/gradle',
+      ORG_GRADLE_PROJECT_flavor: 'paid',
+      ORG_GRADLE_PROJECT_other: 'extra',
+    },
+    values,
+  );
+  expect(workerEnv).toEqual({ PATH: '/worker/bin', GRADLE_USER_HOME: '/worker/gradle' });
+  expect(buildEnvRows([], workerEnv, 'android', form).rows).toEqual([]);
 });
 
 test('enumerated env paths use the same relocated form as individually read env', () => {
@@ -279,7 +308,7 @@ test("a worker's isolation homes, stores and Stim settings overrides are not key
     set: { FLAG: 'yes' },
     absent: [],
   });
-  expect(jobEnv({ PATH: '/worker/bin', ...isolation }, { set: { FLAG: 'yes' }, absent: [] }, true)).toEqual({
+  expect(jobEnv({ PATH: '/worker/bin', ...isolation }, { set: { FLAG: 'yes' }, absent: [] })).toEqual({
     PATH: '/worker/bin',
     ...isolation,
     FLAG: 'yes',
@@ -290,7 +319,7 @@ test('enumerated app STIM_ variables affect the key and do not leak from the wor
   const first = enumerationRow({ STIM_APP_PUSH: 'one' }, (path) => path);
   const second = enumerationRow({ STIM_APP_PUSH: 'two' }, (path) => path);
   expect(first.hash).not.toBe(second.hash);
-  expect(jobEnv({ STIM_HOME: '/worker', STIM_APP_PUSH: 'worker' }, { set: {}, absent: [] }, true)).toEqual({
+  expect(jobEnv({ STIM_HOME: '/worker', STIM_APP_PUSH: 'worker' }, { set: {}, absent: [] })).toEqual({
     STIM_HOME: '/worker',
   });
 });
@@ -302,9 +331,82 @@ test('embedded env enumeration keys and forwards values not pinned in that envir
   const rows: Input[] = [{ name: 'env@embed:*', kind: 'env', hash: 'x' }];
   const sent = fingerprintJobEnv(rows, { CI: 'client' }, form);
   expect(sent).toEqual({ set: { CI: 'client' }, absent: [] });
+  expect(jobEnv({ CI: 'worker', LANG: 'worker', PATH: '/bin' }, { set: { CI: 'client' }, absent: [] }, true)).toEqual({
+    CI: 'client',
+    PATH: '/bin',
+  });
+});
+
+test('filterProjectEnv and outsideEnvNames scope ambient vars without dropping machine or pinned names', () => {
+  const ambient = {
+    PATH: '/usr/bin',
+    HOME: '/Users/dev',
+    CI: '0',
+    STIM_HOME: '/Users/dev/.stim',
+    STIM_SETUP_TICKET: 'ticket-secret',
+    APP_VARIANT: 'development',
+    TOOL_CLI_PATH: '/outside/bin/tool',
+    TOOL_SESSION_ID: 'session-1',
+    CUSTOM_FLAG: 'yes',
+  };
+  expect(isEnvPattern('TOOL_*')).toBe(true);
+  expect(isEnvPattern('BAD-NAME')).toBe(false);
+  expect(isEnvPattern('')).toBe(false);
+
+  const ignored = filterProjectEnv(ambient, { ignore: ['TOOL_*'] });
+  expect(ignored).toMatchObject({
+    PATH: '/usr/bin',
+    HOME: '/Users/dev',
+    CI: '0',
+    STIM_HOME: '/Users/dev/.stim',
+    STIM_SETUP_TICKET: 'ticket-secret',
+    APP_VARIANT: 'development',
+    CUSTOM_FLAG: 'yes',
+  });
+  expect(ignored.TOOL_CLI_PATH).toBeUndefined();
+  expect(ignored.TOOL_SESSION_ID).toBeUndefined();
+
+  const allowed = filterProjectEnv(ambient, { allow: ['APP_*', 'TOOL_*'], ignore: ['TOOL_*'] });
+  expect(allowed.APP_VARIANT).toBe('development');
+  expect(allowed.CUSTOM_FLAG).toBeUndefined();
+  expect(allowed.TOOL_CLI_PATH).toBeUndefined();
+  expect(allowed.TOOL_SESSION_ID).toBeUndefined();
+  expect(allowed.PATH).toBe('/usr/bin');
+  expect(allowed.STIM_SETUP_TICKET).toBe('ticket-secret');
+
+  const withSession = { ...ambient, TMPDIR: '/tmp/stim', USER: 'dev', SSH_AUTH_SOCK: '/tmp/ssh.sock' };
+  expect(scopedBuildEnv(withSession)).toBeUndefined();
+  const emptyAllow = scopedBuildEnv(withSession, { allow: [] });
+  expect(emptyAllow).toMatchObject({
+    PATH: '/usr/bin',
+    HOME: '/Users/dev',
+    CI: '0',
+    TMPDIR: '/tmp/stim',
+    USER: 'dev',
+    SSH_AUTH_SOCK: '/tmp/ssh.sock',
+    STIM_HOME: '/Users/dev/.stim',
+    STIM_SETUP_TICKET: 'ticket-secret',
+  });
+  expect(emptyAllow?.APP_VARIANT).toBeUndefined();
+  expect(emptyAllow?.TOOL_CLI_PATH).toBeUndefined();
+
+  const rows: Input[] = [{ name: 'env:*', kind: 'env', hash: 'x' }];
+  expect(outsideEnvNames(rows, ambient, (path) => (path.startsWith('/outside') ? 'outside:hash' : path))).toEqual([
+    'TOOL_CLI_PATH',
+  ]);
   expect(
-    jobEnv({ CI: 'worker', LANG: 'worker', PATH: '/bin' }, { set: { CI: 'client' }, absent: [] }, true, true),
-  ).toEqual({ CI: 'client', PATH: '/bin' });
+    outsideEnvNames(rows, ambient, (path) => (path.startsWith('/outside') ? 'outside:hash' : path), [], {
+      ignore: ['TOOL_*'],
+    }),
+  ).toEqual([]);
+  expect(fingerprintJobEnv(rows, ignored, (path) => (path.startsWith('/outside') ? 'outside:hash' : path))).toBeNull();
+  const { STIM_SETUP_TICKET: _, ...withoutSecret } = ignored;
+  expect(
+    fingerprintJobEnv(rows, withoutSecret, (path) => (path.startsWith('/outside') ? 'outside:hash' : path)),
+  ).toEqual({
+    set: { APP_VARIANT: 'development', CUSTOM_FLAG: 'yes' },
+    absent: [],
+  });
 });
 
 test('env:* ignores UV_THREADPOOL_SIZE, LC_CTYPE, agent session vars, and host toolchain paths', () => {

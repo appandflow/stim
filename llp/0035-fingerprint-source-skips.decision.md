@@ -94,7 +94,32 @@ shell values and absences for dotenv probes so expansion agrees.
 Debug and Release follow the same rule.
 [Release hits replace the bundle](./0014-native-builds.decision.md#release-cache-hits-use-current-javascript).
 
+## Configurable environment filtering
+
+[Issue #7734](https://github.com/appandflow/stim/issues/7734), 2027-01-01.
+
+Maintainer decision: "Can we void ignoring these very specific env vars I dont want project specific stuff like t3code in stim. Other options to auto detect or via config?" / "Good for stim PR go with that", 2027-01-01.
+
+Rather than adding tool- or project-specific variable names to Stim's built-in
+`VOLATILE` list, Stim exposes two settings accepting exact names or `*` globs:
+`cache.fingerprintEnv` (project-scoped allowlist of keyable env vars passed to
+fingerprinting and native builds) and `cache.ignoreEnv` (machine- or
+project-scoped ignorelist that takes precedence over `cache.fingerprintEnv`).
+Filtered variables are withheld from both fingerprinting and local or offloaded
+native builds (`expo prebuild`, `pod install`, `xcodebuild`, `gradle`), as well
+as release cache-hit bundle swaps (`swapJsBundle`, `swapApkBundle`), so local
+builds, cache hits, fingerprints, and worker replay see the same project
+environment. Offloaded workers always remove worker-local keyable non-session
+variables not supplied by the client, even when `env:*` is absent, so ignored
+variables cannot reappear during replay. Non-keyable machine locations, session
+variables, pinned variables, Stim machine variables, and private Stim credentials
+are never stripped so tool execution and the private-credential refusal remain
+intact. When `env:*` misses
+or an outside-path env var blocks offload, diagnostics name the enumerating
+files and blocking variables and point to both settings.
+
 ## Code
 
 - [Reading and applying `sourceSkips`](../packages/stim-cli/src/fingerprint/source-skips.ts).
 - [The config rows](../packages/stim-cli/src/fingerprint/evaluate.ts).
+- [Environment filtering](../packages/stim-cli/src/fingerprint/env.ts).

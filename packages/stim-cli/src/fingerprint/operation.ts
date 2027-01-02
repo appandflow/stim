@@ -13,7 +13,7 @@ import {
   type Fingerprint,
   type FingerprintRuntime,
 } from './evaluate.ts';
-import { fingerprintJobEnv } from './env.ts';
+import { filterProjectEnv, fingerprintJobEnv, outsideEnvNames } from './env.ts';
 import { installRoot, nativeDirectory, targetLayout, type StaticTarget } from './inputs.ts';
 import { isUncertain, OUTSIDE_LINKS_REASON, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
 import { neutralizedPodspecs, type NeutralPodspec } from './podfile-lock.ts';
@@ -96,6 +96,18 @@ export async function fingerprintForBuild(
   return { fingerprint: result, check };
 }
 
+function outsideEnvRefusal(vars: readonly string[], enumerators: readonly string[]): Uncertain {
+  const more = vars.length > 3 ? ` and ${vars.length - 3} more` : '';
+  const where = enumerators.length
+    ? ` (enumerated by ${enumerators.slice(0, 2).join(', ')}${enumerators.length > 2 ? ` and ${enumerators.length - 2} more` : ''})`
+    : '';
+  return {
+    uncertain: `the fingerprint environment has absolute paths outside the project: ${vars.slice(0, 3).join(', ')}${more}${where}`,
+    remedy:
+      'Set cache.fingerprintEnv or cache.ignoreEnv in .stim.json (or ~/.stim/config.json), or avoid enumerating process.env in config code.',
+  };
+}
+
 export function fingerprintOffloadInputs(
   root: string,
   target: StaticTarget,
@@ -104,8 +116,10 @@ export function fingerprintOffloadInputs(
 ): FingerprintInputs | Uncertain {
   if (!key.portable) {
     const links = key.outsideLinks;
-    if (links.length === 0)
+    if (links.length === 0) {
+      if (key.outsideEnv?.length) return outsideEnvRefusal(key.outsideEnv, key.envEnumerators ?? []);
       return { uncertain: 'the fingerprint has inputs that cannot be safely mapped to this worker' };
+    }
     const more = links.length > 3 ? ` and ${links.length - 3} more` : '';
     return { uncertain: `${OUTSIDE_LINKS_REASON}: ${links.slice(0, 3).join(', ')}${more}` };
   }
@@ -115,19 +129,21 @@ export function fingerprintOffloadInputs(
   if (isUncertain(files)) return files;
   const runtime = fingerprintRuntime(project, env);
   if (isUncertain(runtime)) return runtime;
-  const values = fingerprintJobEnv(
-    key.inputs,
-    env,
-    (path) => {
-      try {
-        return pathForm(realpathSync.native(path), roots);
-      } catch {
-        return pathForm(resolve(path), roots);
-      }
-    },
-    key.probes,
-  );
-  if (!values) return { uncertain: 'the fingerprint environment contains a private or nonportable input' };
+  const filter = { allow: target.fingerprintEnv, ignore: target.ignoreEnv };
+  const filteredEnv = filterProjectEnv(env, filter);
+  const mapPath = (path: string) => {
+    try {
+      return pathForm(realpathSync.native(path), roots);
+    } catch {
+      return pathForm(resolve(path), roots);
+    }
+  };
+  const values = fingerprintJobEnv(key.inputs, filteredEnv, mapPath, key.probes);
+  if (!values) {
+    const outside = outsideEnvNames(key.inputs, filteredEnv, mapPath, key.probes);
+    if (outside.length > 0) return outsideEnvRefusal(outside, key.envEnumerators ?? []);
+    return { uncertain: 'the fingerprint environment contains a private or nonportable input' };
+  }
   const podspecs = offloadPodspecs(roots, target, key.inputs);
   return {
     sources: key.inputs,

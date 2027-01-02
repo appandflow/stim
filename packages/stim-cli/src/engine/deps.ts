@@ -447,9 +447,10 @@ function defaultRuby(
   return null;
 }
 
-export async function podEnvForRubyAsync(version: string | null): Promise<NodeJS.ProcessEnv> {
+export async function podEnvForRubyAsync(version: string | null, env?: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
   let loginNeeded = false;
   const withoutLogin = podEnvForRuby(version, {
+    ...(env ? { env } : {}),
     loginEnv: () => {
       loginNeeded = true;
       return null;
@@ -457,7 +458,7 @@ export async function podEnvForRubyAsync(version: string | null): Promise<NodeJS
   });
   if (!loginNeeded) return withoutLogin;
   const login = await readLoginRubyEnvAsync();
-  return podEnvForRuby(version, { loginEnv: () => login });
+  return podEnvForRuby(version, { ...(env ? { env } : {}), loginEnv: () => login });
 }
 
 export function readRubyVersion(
@@ -497,8 +498,8 @@ export type PodInstallResult = {
 // lockfile is never edited. Gems still land wherever the project's own bundler config
 // points BUNDLE_PATH (the React Native template ships `.bundle/config` with
 // vendor/bundle), which is the project's dependency state, not Stim's (#137).
-async function bundlerEnv(root: string, gemfile: string): Promise<NodeJS.ProcessEnv> {
-  return { ...(await podEnvForRubyAsync(readRubyVersion(root))), BUNDLE_GEMFILE: gemfile, BUNDLE_FROZEN: 'true' };
+async function bundlerEnv(root: string, gemfile: string, env?: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+  return { ...(await podEnvForRubyAsync(readRubyVersion(root), env)), BUNDLE_GEMFILE: gemfile, BUNDLE_FROZEN: 'true' };
 }
 
 const BUNDLE_PATH_SETTING = /^BUNDLE_PATH:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m;
@@ -638,8 +639,9 @@ async function ensureBundledGems(
   root: string,
   pin: { gemfile: string; lockfile: string },
   ctx: RunContext,
+  baseEnv?: NodeJS.ProcessEnv,
 ): Promise<GemsResult> {
-  const env = await bundlerEnv(root, pin.gemfile);
+  const env = await bundlerEnv(root, pin.gemfile, baseEnv);
   const cwd = dirname(pin.gemfile);
 
   const check = await runCaptured({
@@ -784,6 +786,7 @@ export async function runPodInstall(
     onHeartbeat = (line: string) => console.error(line),
     directory = join(root, 'ios'),
     podArgs = ['install'],
+    env: baseEnv,
   }: {
     spawnFn?: SpawnFn | null;
     now?: () => number;
@@ -792,6 +795,7 @@ export async function runPodInstall(
     onHeartbeat?: (line: string) => void;
     directory?: string;
     podArgs?: readonly string[];
+    env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<PodInstallResult> {
   const iosDir = directory;
@@ -817,7 +821,7 @@ export async function runPodInstall(
   const pin = bundlerPin(root, iosDir);
   let bundler = false;
   if (pin) {
-    const gems = await ensureBundledGems(root, pin, ctx);
+    const gems = await ensureBundledGems(root, pin, ctx, baseEnv);
     if (gems.failure) return { ...gems.failure, notes };
     if (gems.note) notes.push(gems.note);
     bundler = gems.bundler;
@@ -825,7 +829,10 @@ export async function runPodInstall(
 
   const args = [...(bundler ? ['bundle', 'exec', 'pod'] : ['pod']), ...podArgs];
   const command = args.join(' ');
-  const env = bundler && pin ? await bundlerEnv(root, pin.gemfile) : await podEnvForRubyAsync(readRubyVersion(root));
+  const env =
+    bundler && pin
+      ? await bundlerEnv(root, pin.gemfile, baseEnv)
+      : await podEnvForRubyAsync(readRubyVersion(root), baseEnv);
   const markers = readBuildMarkers(join(iosDir, 'Pods'));
   const context = ambientContext();
   const lockHome = (process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME) || homedir();

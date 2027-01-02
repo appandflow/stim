@@ -306,6 +306,16 @@ describe('swapJsBundle with the React Native asset catalog', () => {
   };
   const emitImageset = () => mkdirSync(join(staging(), 'RNAssets.xcassets', 'assets_images_logo.imageset'));
 
+  test('an explicit env override reaches the bundler instead of ambient env', async () => {
+    const { calls, run } = harness();
+    const result = await run({
+      env: { PATH: '/usr/bin', KEPT_VAR: 'yes' },
+    });
+    expect(result.ok).toBe(true);
+    const spawnCall = calls.find((c) => c.op === 'spawn');
+    expect(spawnCall?.opts?.env).toMatchObject({ PATH: '/usr/bin', KEPT_VAR: 'yes' });
+  });
+
   test('an actool run that writes no Assets.car fails the swap, so a full build runs', async () => {
     cachedCatalog();
     const { calls, run } = harness({ infoPlist, onBundle: emitImageset });

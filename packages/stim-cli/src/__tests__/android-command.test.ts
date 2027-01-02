@@ -273,6 +273,7 @@ interface SwapArgs {
   root?: string;
   isExpo?: boolean;
   cachedApkPath?: string;
+  env?: NodeJS.ProcessEnv;
   keystore?: { path?: string; pass?: string };
   storedAssets?: AssetManifest | null;
 }
@@ -10192,3 +10193,49 @@ test.each([false, true])(
     });
   },
 );
+
+test('cache.fingerprintEnv strips disallowed project env vars from Android prebuild and gradle', async () => {
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ cache: { fingerprintEnv: [] } }));
+  vi.stubEnv('APP_VARIANT', 'paid');
+  try {
+    let prebuildOpts: { env?: NodeJS.ProcessEnv } | undefined;
+    let buildOpts: { env?: NodeJS.ProcessEnv } | undefined;
+    const h = harness({
+      planPrebuildFor: () => 'generate',
+      prebuild: async (_root: string, _platform: string, _log: unknown, opts?: { env?: NodeJS.ProcessEnv }) => {
+        prebuildOpts = opts;
+        return { ok: true, durationMs: 100 };
+      },
+      build: async (_args: BuildArgs = {}, opts?: { env?: NodeJS.ProcessEnv }) => {
+        buildOpts = opts;
+        return makeAndroidBuildSuccess({ apkPath: fakeApk(), durationMs: 100, lastLines: [] });
+      },
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(prebuildOpts?.env).toBeDefined();
+    expect(prebuildOpts?.env?.APP_VARIANT).toBeUndefined();
+    expect(buildOpts?.env).toBeDefined();
+    expect(buildOpts?.env?.APP_VARIANT).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test('cache.ignoreEnv strips ignored env vars from Release cache-hit APK swaps', async () => {
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ cache: { ignoreEnv: ['EXPO_PUBLIC_*'] } }));
+  vi.stubEnv('EXPO_PUBLIC_FLAG', 'secret');
+  try {
+    const cached = join(root, 'cached.apk');
+    const h = harness({
+      variant: 'productionRelease',
+      resolveCached: () => cached,
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(h.calls.swapApk[0]?.env).toBeDefined();
+    expect(h.calls.swapApk[0]?.env?.EXPO_PUBLIC_FLAG).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

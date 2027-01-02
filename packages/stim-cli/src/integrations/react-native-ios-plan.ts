@@ -13,7 +13,7 @@ import { statsProjectKey } from '../engine/stats.ts';
 import { artifactCachePolicy, optimizationBuildProfile, resolveOptimizations } from '../optimizations.ts';
 import {
   cacheProviderSettingError,
-  fingerprintInputsSetting,
+  fingerprintSettings,
   publicUrlSetting,
   resolveIosProjectDir,
   type ResolvedProjectSettings,
@@ -146,11 +146,10 @@ export async function planReactNativeIos(
     isReleaseConfiguration(configuration),
   );
 
-  const fingerprintInputs = fingerprintInputsSetting(settings);
   const fpTarget = {
     platform: 'ios' as const,
     iosProjectPath: iosProject.relative,
-    ...(fingerprintInputs === undefined ? {} : { fingerprintInputs }),
+    ...fingerprintSettings(settings),
   };
   let fingerprint;
   try {

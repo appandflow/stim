@@ -27,7 +27,9 @@ import {
   enumerationRow,
   envRows,
   evaluatorEnv,
+  filterProjectEnv,
   isDenied,
+  isEnvPattern,
   isSessionName,
   privateReplayEnv,
   workspaceEnv,
@@ -115,6 +117,10 @@ export interface Fingerprint {
   portable: boolean;
   /** The project links whose target lies outside the project and install root, which make the key non-portable. */
   outsideLinks: string[];
+  /** App files that enumerated `process.env`, making `env:*` part of the key. */
+  envEnumerators?: string[];
+  /** Env variable names whose absolute paths mapped outside the project and install root. */
+  outsideEnv?: string[];
   /** Parts whose result came from code that spawned, connected or loaded native code, or ran without ESM capture. */
   opaque: string[];
   /** `index` when any evaluator part came from the validation index instead of a child. */
@@ -453,6 +459,9 @@ function traceRows(
     rows.push(dir && content(dir) ? contentRow(path, dir) : fileRow(path, roots));
   }
   const enumerated = trace.enumerators.some(inApp);
+  const envEnumerators = [...new Set(trace.enumerators.filter(inApp).map((file) => pathForm(file, roots)))].toSorted(
+    byCodeUnit,
+  );
   return {
     rows,
     packages: [...packages],
@@ -464,6 +473,7 @@ function traceRows(
       .filter((value) => value.read || enumerated)
       .map(({ name: key, path, hash }) => ({ name: key, path: path && pathForm(path, roots), hash })),
     enumerated,
+    envEnumerators,
     portable,
   };
 }
@@ -779,10 +789,15 @@ async function evaluate(
 ) {
   const root = roots.project;
   let outsideValue = false;
-  const form = (path: string) => {
+  const outsideEnv = new Set<string>();
+  const form = (path: string, name?: string) => {
     const keyed = realForm(path, roots);
-    if (keyed.startsWith('outside:')) outsideValue = true;
-    if (keyed.startsWith('npm:') && !projectPackagePath(root, realOr(path))) outsideValue = true;
+    const nonPortable =
+      keyed.startsWith('outside:') || (keyed.startsWith('npm:') && !projectPackagePath(root, realOr(path)));
+    if (nonPortable) {
+      outsideValue = true;
+      if (name) outsideEnv.add(name);
+    }
     return keyed;
   };
   const env = evaluatorEnv(opts.env, root, platform);
@@ -1145,6 +1160,8 @@ async function evaluate(
     opaque,
     fromIndex: evaluated.some((part) => part.fromIndex),
     outsideLinks: pathRows.outsideLinks,
+    envEnumerators: [...new Set(evaluated.flatMap((part) => part.derived.envEnumerators ?? []))].toSorted(byCodeUnit),
+    outsideEnv: [...outsideEnv].toSorted(byCodeUnit),
     portable:
       pathRows.portable &&
       evaluated.every((part) => part.derived.portable) &&
@@ -1225,12 +1242,23 @@ async function fingerprintOwned(
   if (isUncertain(native)) return native;
   const settled = new AbortController();
   const running: Promise<unknown>[] = [];
+  const badEnv = [
+    ...(target.fingerprintEnv ?? []).map((pattern) => ['cache.fingerprintEnv', pattern] as const),
+    ...(target.ignoreEnv ?? []).map((pattern) => ['cache.ignoreEnv', pattern] as const),
+  ].find(([, pattern]) => !isEnvPattern(pattern));
+  if (badEnv)
+    return {
+      uncertain: `${badEnv[0]} contains an invalid environment variable pattern: ${JSON.stringify(badEnv[1])}`,
+      remedy: `Use environment variable names or * globs in ${badEnv[0]}.`,
+    };
+  const filteredEnv = filterProjectEnv(opts.env, { allow: target.fingerprintEnv, ignore: target.ignoreEnv });
+  const filteredOpts = filteredEnv === opts.env ? opts : { ...opts, env: filteredEnv };
   const evaluated = await evaluate(
     roots,
     target.platform,
     native,
     nativeDir,
-    opts,
+    filteredOpts,
     session,
     settled.signal,
     running,
@@ -1294,7 +1322,7 @@ async function fingerprintOwned(
   }
   if (session) {
     session.save();
-    writeWorkspaceEnv(project, workspaceEnv(opts.env), opts.operation?.home);
+    writeWorkspaceEnv(project, workspaceEnv(filteredEnv), opts.operation?.home);
   }
   const folded = new Set<string>();
   const caseCollision = inputs.some((input) => {
@@ -1322,6 +1350,8 @@ async function fingerprintOwned(
     sourceSkips: evaluated.sourceSkips,
     portable,
     outsideLinks: [...new Set([...statics.outsideLinks, ...evaluated.outsideLinks])],
+    envEnumerators: evaluated.envEnumerators,
+    outsideEnv: evaluated.outsideEnv,
     opaque: evaluated.opaque,
     from: evaluated.fromIndex ? 'index' : 'evaluated',
     fingerprintConfigKeys: strings(record(evaluated.fingerprintConfig).keys),

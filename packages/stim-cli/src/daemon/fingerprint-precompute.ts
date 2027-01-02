@@ -17,7 +17,7 @@ import { sizeScanDeferred } from '../stimd/passes/measure.ts';
 import type { Config, ProjectRecord } from '../workspace/config.ts';
 import { gitAsync } from '../workspace/git.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveAndroidLayout,
   resolveIosProjectDir,
   resolveProjectSettingsAsync,
@@ -111,8 +111,7 @@ async function precomputeRequests(
     signal: operation.signal,
     declareFor: operation,
   });
-  const inputs = fingerprintInputsSetting(settings);
-  const configured = inputs === undefined ? {} : { fingerprintInputs: inputs };
+  const configured = fingerprintSettings(settings);
   const requests: FingerprintPrecomputeRequest[] = [];
   const ios = used.has('ios') ? projectRegistry.selectIos(root) : null;
   if (ios && 'id' in ios && ios.id === 'react-native')
