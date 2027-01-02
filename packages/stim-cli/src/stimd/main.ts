@@ -71,6 +71,7 @@ import {
   type BuildEndMarker,
   watchStorage,
 } from '@stim-cli/core/state';
+import { withoutCliOperationCache } from '../operation-cache.ts';
 import { startBuildEndTimer } from './build-end-timer.ts';
 import {
   ClaimUnavailableError,
@@ -914,31 +915,33 @@ async function runCrashHold(
  * again each tick, and releases the claims that child held once it has stopped. During shutdown it cancels the
  * dependency size scan and waits for its cleanup and for any slow pass already running.
  */
-export async function runStimd(options: RunStimdOptions = {}): Promise<boolean> {
-  const netEnv = { ...process.env };
-  const toolchainErrors: string[] = [];
-  try {
-    Object.assign(process.env, discoverToolchain(process.env).env);
-  } catch (error) {
-    toolchainErrors.push(errorText(error));
-  }
-  const controller = new AbortController();
-  const startup: StimdStartup = { signal: controller.signal };
-  if (options.attached) {
-    const abort = () => controller.abort();
-    process.stdin.once('end', abort).once('error', abort);
-    process.stdin.resume();
-    startup.finish = () => process.stdin.off('end', abort).off('error', abort);
-  }
-  try {
-    return await runStimdInner(options, startup, netEnv, toolchainErrors);
-  } catch (error) {
-    await startup.cleanup?.(error);
-    throw error;
-  } finally {
-    startup.endDeadline?.();
-    startup.finish?.();
-  }
+export function runStimd(options: RunStimdOptions = {}): Promise<boolean> {
+  return withoutCliOperationCache(async () => {
+    const netEnv = { ...process.env };
+    const toolchainErrors: string[] = [];
+    try {
+      Object.assign(process.env, discoverToolchain(process.env).env);
+    } catch (error) {
+      toolchainErrors.push(errorText(error));
+    }
+    const controller = new AbortController();
+    const startup: StimdStartup = { signal: controller.signal };
+    if (options.attached) {
+      const abort = () => controller.abort();
+      process.stdin.once('end', abort).once('error', abort);
+      process.stdin.resume();
+      startup.finish = () => process.stdin.off('end', abort).off('error', abort);
+    }
+    try {
+      return await runStimdInner(options, startup, netEnv, toolchainErrors);
+    } catch (error) {
+      await startup.cleanup?.(error);
+      throw error;
+    } finally {
+      startup.endDeadline?.();
+      startup.finish?.();
+    }
+  });
 }
 
 async function runStimdInner(

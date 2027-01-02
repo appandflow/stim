@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withAmbientContext } from '@stim-cli/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetExecutor, setExecutor } from '../exec.ts';
-import { resolveEndpoint } from '../offload/tailnet.ts';
+import { doctorIo, resolveEndpoint } from '../offload/tailnet.ts';
+import { withCliOperationCache, withoutCliOperationCache } from '../operation-cache.ts';
+import { runReport } from '../report-runtime.ts';
 import {
   forgetTailscaleStatus,
   probeTailscaleStatusAsync,
@@ -366,5 +368,114 @@ console.log(JSON.stringify({
       expect(await probeTailscaleStatusAsync()).toEqual({ kind: 'running', status: RUNNING });
       expect(calls).toBe(2);
     });
+  });
+
+  it('does not cache not-running status as settled so a retry sees Tailscale once running', async () => {
+    let calls = 0;
+    setExecutor({
+      runFileAsync: async () => {
+        calls++;
+        if (calls === 1) return JSON.stringify({ BackendState: 'Starting' });
+        return JSON.stringify(RUNNING);
+      },
+      runFileQuiet: () => {
+        calls++;
+        return JSON.stringify({ BackendState: 'Stopped' });
+      },
+    });
+
+    await withAmbientContext(testContext(), async () => {
+      expect(await probeTailscaleStatusAsync()).toEqual({
+        kind: 'not-running',
+        raw: { BackendState: 'Starting' },
+      });
+      expect(await probeTailscaleStatusAsync()).toEqual({ kind: 'running', status: RUNNING });
+    });
+    expect(calls).toBe(2);
+
+    calls = 0;
+    await withAmbientContext(testContext(), async () => {
+      expect(rawTailscaleStatus()).toEqual({ BackendState: 'Stopped' });
+      expect(await probeTailscaleStatusAsync()).toEqual({ kind: 'running', status: RUNNING });
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('probes fresh on doctorIo calls even after a running status was cached', async () => {
+    let calls = 0;
+    setExecutor({
+      runFileAsync: async () => {
+        calls++;
+        if (calls === 1) return JSON.stringify({ BackendState: 'Starting' });
+        return JSON.stringify({
+          ...RUNNING,
+          Self: { DNSName: `laptop-${calls}.tail.ts.net.`, HostName: `laptop-${calls}` },
+        });
+      },
+    });
+
+    const context = testContext();
+    await withAmbientContext(context, async () => {
+      const io = doctorIo(context);
+      expect(await io.status()).toBeNull();
+      expect(await io.status()).toMatchObject({ Self: { HostName: 'laptop-2' } });
+      expect(await io.rawStatus?.()).toMatchObject({ Self: { HostName: 'laptop-3' } });
+    });
+    expect(calls).toBe(3);
+  });
+
+  it('closes the CLI operation scope on settlement and lets withoutCliOperationCache bypass it', async () => {
+    let calls = 0;
+    setExecutor({
+      runFileAsync: async () => {
+        calls++;
+        return JSON.stringify({
+          ...RUNNING,
+          Self: { DNSName: `laptop-${calls}.tail.ts.net.`, HostName: `laptop-${calls}` },
+        });
+      },
+    });
+
+    let deferredRead!: () => Promise<unknown>;
+    await withCliOperationCache(async () => {
+      expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-1' } });
+      expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-1' } });
+      expect(await withoutCliOperationCache(() => tailscaleStatusAsync())).toMatchObject({
+        Self: { HostName: 'laptop-2' },
+      });
+      deferredRead = () => tailscaleStatusAsync();
+    });
+
+    expect(await deferredRead()).toMatchObject({ Self: { HostName: 'laptop-3' } });
+    expect(calls).toBe(3);
+  });
+
+  it('isolates concurrent runReport scopes sharing a parent context so one timeout does not abort the other', async () => {
+    let calls = 0;
+    let releaseSlow!: (value: string) => void;
+    setExecutor({
+      runFileAsync: (_file, _args, opts) => {
+        calls++;
+        const call = calls;
+        return new Promise<string>((resolve, reject) => {
+          opts.signal?.addEventListener('abort', () => reject(opts.signal?.reason));
+          if (call === 2) releaseSlow = resolve;
+        });
+      },
+    });
+
+    const parent = testContext();
+    const shortReport = runReport(parent, (op) => withAmbientContext(op, () => probeTailscaleStatusAsync()), 10);
+    const longReport = runReport(parent, (op) => withAmbientContext(op, () => probeTailscaleStatusAsync()), 10_000);
+    const shortOutcome = shortReport.then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await shortOutcome).toMatchObject({ code: 'STIM_REPORT_TIMEOUT' });
+    expect(calls).toBe(2);
+    releaseSlow(JSON.stringify(RUNNING));
+    expect(await longReport).toEqual({ kind: 'running', status: RUNNING });
   });
 });

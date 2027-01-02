@@ -1,10 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { isAbsolute, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-error.ts';
-import { currentOperationContext, currentOperationEnv, getExecutor, isTimeoutError, type Executor } from '../exec.ts';
+import { ambientContext, ambientEnv, getExecutor, isTimeoutError, type Executor } from '../exec.ts';
 import {
+  combineSignals,
   gitRevParseCacheMap,
   joinSharedFlight,
   operationCacheScope,
@@ -43,27 +43,18 @@ export interface GitRevParseAsyncOptions {
   untrimmed?: boolean;
 }
 
-interface RevParseOutcome {
-  value: string | null;
-  definiteNull: boolean;
-}
-
 interface GitRevParseCacheEntry {
   executor: Executor;
-  settled?: RevParseOutcome;
+  settled?: string;
   inFlight?: {
-    flight: SharedFlight<RevParseOutcome>;
+    flight: SharedFlight<string | null>;
     timeoutMs: number | undefined;
     timeoutThrows: boolean;
   };
 }
 
-function canonicalDir(dir: string): string {
-  try {
-    return realpathSync(dir);
-  } catch {
-    return resolve(dir);
-  }
+function cwdKey(cwd: string): string {
+  return isAbsolute(cwd) ? cwd : `${process.cwd()}\0${cwd}`;
 }
 
 function gitEnvKey(env: NodeJS.ProcessEnv): string {
@@ -75,27 +66,23 @@ function gitEnvKey(env: NodeJS.ProcessEnv): string {
   return [...base, ...extra].join('\0');
 }
 
-function cacheKey(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, untrimmed: boolean): string {
-  return [canonicalDir(cwd), untrimmed ? '1' : '0', gitEnvKey(env), ...args].join('\0');
+function cacheKey(dir: string, args: readonly string[], env: NodeJS.ProcessEnv, untrimmed: boolean): string {
+  return [dir, untrimmed ? '1' : '0', gitEnvKey(env), ...args].join('\0');
 }
 
 /** Synchronous `git rev-parse` query memoized within the active operation scope. */
 export function cachedGitRevParseSync(cwd: string, args: readonly string[]): string | null {
-  const context = currentOperationContext();
-  const scope = operationCacheScope(context);
+  const scope = operationCacheScope(ambientContext());
+  if (!scope) return gitQuiet(cwd, args);
+
   const executor = getExecutor();
-  const key = scope ? cacheKey(cwd, args, currentOperationEnv(context), false) : null;
-  const map = scope ? gitRevParseCacheMap<GitRevParseCacheEntry>(scope) : null;
-  if (map && key !== null) {
-    const existing = map.get(key);
-    if (existing && existing.executor === executor && existing.settled) {
-      return existing.settled.value;
-    }
-  }
+  const key = cacheKey(cwdKey(cwd), args, ambientEnv(), false);
+  const map = gitRevParseCacheMap<GitRevParseCacheEntry>(scope);
+  const existing = map.get(key);
+  if (existing && existing.executor === executor && existing.settled !== undefined) return existing.settled;
+
   const out = gitQuiet(cwd, args);
-  if (map && key !== null && out !== null) {
-    map.set(key, { executor, settled: { value: out, definiteNull: false } });
-  }
+  if (out !== null) map.set(key, { executor, settled: out });
   return out;
 }
 
@@ -104,9 +91,9 @@ async function runGitRevParseAsync(
   args: readonly string[],
   options: GitRevParseAsyncOptions,
   signal: AbortSignal | undefined,
-): Promise<RevParseOutcome> {
+): Promise<string | null> {
   try {
-    const out = await gitAsync(cwd, args, {
+    return await gitAsync(cwd, args, {
       ...(options.env ? childEnvironment(options.env) : {}),
       signal,
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
@@ -114,14 +101,13 @@ async function runGitRevParseAsync(
       declareFor: options.declareFor,
       untrimmed: options.untrimmed,
     });
-    return { value: out, definiteNull: false };
   } catch (error) {
     if (error instanceof WorkspaceProcessCleanupError || (error instanceof Error && 'reportCleanup' in error))
       throw error;
     signal?.throwIfAborted();
     if (options.timeoutThrows && isTimeoutError(error)) throw error;
     options.onReadFailure?.(error);
-    return { value: null, definiteNull: !isTimeoutError(error) };
+    return null;
   }
 }
 
@@ -131,42 +117,34 @@ export async function cachedGitRevParseAsync(
   args: readonly string[],
   options: GitRevParseAsyncOptions = {},
 ): Promise<string | null> {
-  const context = currentOperationContext(options.declareFor);
-  const report = reportSignal(context);
-  options.signal?.throwIfAborted();
-  report?.throwIfAborted();
+  const context = options.declareFor ?? ambientContext();
+  const callerSignal = combineSignals(options.signal, reportSignal(context));
+  callerSignal?.throwIfAborted();
 
   const scope = operationCacheScope(context);
-  if (!scope) {
-    const outcome = await runGitRevParseAsync(cwd, args, options, options.signal ?? report);
-    return outcome.value;
-  }
+  if (!scope) return runGitRevParseAsync(cwd, args, options, callerSignal);
 
   const executor = getExecutor();
-  const env = options.env ?? currentOperationEnv(context);
-  const key = cacheKey(cwd, args, env, Boolean(options.untrimmed));
+  const env = options.env ?? ambientEnv();
+  const key = cacheKey(cwdKey(cwd), args, env, Boolean(options.untrimmed));
   const map = gitRevParseCacheMap<GitRevParseCacheEntry>(scope);
   const existing = map.get(key);
   if (existing && existing.executor === executor) {
-    if (existing.settled) {
-      if (existing.settled.value !== null) return existing.settled.value;
-      if (existing.settled.definiteNull && !options.timeoutThrows && !options.onReadFailure) return null;
-    }
+    if (existing.settled !== undefined) return existing.settled;
     if (
       existing.inFlight &&
       !options.onReadFailure &&
       existing.inFlight.timeoutMs === options.timeoutMs &&
       existing.inFlight.timeoutThrows === Boolean(options.timeoutThrows)
     ) {
-      const outcome = await joinSharedFlight(existing.inFlight.flight, options.signal, () => {
+      return joinSharedFlight(existing.inFlight.flight, callerSignal, () => {
         if (map.get(key) === existing) map.delete(key);
       });
-      return outcome.value;
     }
   }
 
   const entry: GitRevParseCacheEntry = { executor };
-  const flight = startSharedFlight((flightSignal) => runGitRevParseAsync(cwd, args, options, flightSignal), report);
+  const flight = startSharedFlight((flightSignal) => runGitRevParseAsync(cwd, args, options, flightSignal));
   entry.inFlight = {
     flight,
     timeoutMs: options.timeoutMs,
@@ -174,10 +152,10 @@ export async function cachedGitRevParseAsync(
   };
   map.set(key, entry);
   void flight.promise.then(
-    (outcome) => {
+    (value) => {
       if (map.get(key) !== entry) return undefined;
       entry.inFlight = undefined;
-      if (outcome.value !== null || outcome.definiteNull) entry.settled = outcome;
+      if (value !== null) entry.settled = value;
       else map.delete(key);
       return undefined;
     },
@@ -186,10 +164,9 @@ export async function cachedGitRevParseAsync(
       return undefined;
     },
   );
-  const outcome = await joinSharedFlight(flight, options.signal, () => {
+  return joinSharedFlight(flight, callerSignal, () => {
     if (map.get(key) === entry) map.delete(key);
   });
-  return outcome.value;
 }
 
 /** `git rev-parse <args>` in `cwd` as a native path, or null; Git runs with exactly `env` and dies when `signal` aborts. */

@@ -388,7 +388,7 @@ export const realIo: TailnetMachineIo = {
   ping: (address) => pingPeer(address),
 };
 export function doctorIo(operation?: StimContext): TailnetMachineIo {
-  const options = operation ? { context: operation } : undefined;
+  const options: TailscaleStatusOptions = operation ? { context: operation, fresh: true } : { fresh: true };
   return {
     status: () => tailscaleStatusAsync(operation?.signal, options),
     hello: (target, auth) => hello(target, auth, operation),

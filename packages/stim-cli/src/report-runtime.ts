@@ -1,6 +1,5 @@
 import { type StimContext } from '@stim-cli/core';
 import { inheritDeclaredSpawns } from './engine/operation-state.ts';
-import { inheritOperationCache } from './operation-cache.ts';
 
 interface ReportState {
   pending: Map<Promise<void>, Error | undefined>;
@@ -83,7 +82,6 @@ export async function runReport<T>(
     }) satisfies StimContext['output'],
   };
   inheritDeclaredSpawns(context, operation);
-  inheritOperationCache(context, operation);
   const pending = new Map<Promise<void>, Error | undefined>();
   const deadline = performance.now() + timeoutMs;
   const state: ReportState = { pending, recoveries: new Map(), abort: (reason) => controller.abort(reason), deadline };

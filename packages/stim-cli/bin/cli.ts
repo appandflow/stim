@@ -73,9 +73,20 @@ export interface MainContext {
   onLoadError?: (error: unknown) => unknown;
 }
 
+const UNSCOPED_CLI_COMMANDS = new Set(['serve', 'service', 'doctor', 'worktree', 'share', 'pair']);
+
+function shouldUseCliOperationCache(argv: string[]): boolean {
+  const first = argv[2];
+  if (!first || UNSCOPED_CLI_COMMANDS.has(first)) return false;
+  const args = argv.slice(2, terminator(argv));
+  if (first === 'logs' && (args.includes('--follow') || args.includes('-f'))) return false;
+  if (first === 'status' && (args.includes('--watch') || args.includes('-w'))) return false;
+  return true;
+}
+
 /** Runs the CLI for `argv`, in `process.argv`'s shape. */
 export function main(argv: string[], ctx: MainContext = {}): Promise<void> {
-  return withCliOperationCache(() => runMain(argv, ctx));
+  return shouldUseCliOperationCache(argv) ? withCliOperationCache(() => runMain(argv, ctx)) : runMain(argv, ctx);
 }
 
 async function runMain(argv: string[], ctx: MainContext = {}): Promise<void> {

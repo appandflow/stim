@@ -24,6 +24,7 @@ import {
   type ConnectFailure,
   type Endpoint,
 } from '../offload/tailnet.ts';
+import type { TailscaleStatusOptions } from '../tailscale-status.ts';
 import { configuredMachines, INVALID_MACHINES, INVALID_MACHINES_REMEDY } from './machines.ts';
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -115,10 +116,11 @@ export async function connectHost(
   timeoutMs: number = CONNECT_TIMEOUT_MS,
   strict = false,
   signal?: AbortSignal,
+  options?: TailscaleStatusOptions,
 ): Promise<HostConnection> {
   signal?.throwIfAborted();
   const credential = hostingCredential(machine);
-  const target = await resolveEndpoint(credential, undefined, signal);
+  const target = await resolveEndpoint(credential, undefined, signal, options);
   signal?.throwIfAborted();
   if (typeof target === 'string')
     throw Object.assign(new Error(`Stim does not connect to ${machine}: ${target}.`), { code: 'STIM_HOSTING_REFUSED' });

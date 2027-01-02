@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { withAmbientContext } from '@stim-cli/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runProcessOperation } from '../cli-operation.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { withCliOperationCache } from '../operation-cache.ts';
@@ -22,7 +22,30 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-afterEach(() => resetExecutor());
+function native(path: string): string {
+  return sep === '/' ? path : path.replaceAll('/', sep);
+}
+
+let tempRoot: string;
+let repoDir: string;
+let repoAppDir: string;
+let otherRepoDir: string;
+let commonDir: string;
+
+beforeEach(() => {
+  tempRoot = mkdtempSync(join(tmpdir(), 'stim-git-revparse-cache-'));
+  repoDir = join(tempRoot, 'repo');
+  repoAppDir = join(repoDir, 'app');
+  otherRepoDir = join(tempRoot, 'repo-b');
+  commonDir = join(repoDir, '.git');
+  mkdirSync(repoAppDir, { recursive: true });
+  mkdirSync(otherRepoDir, { recursive: true });
+});
+
+afterEach(() => {
+  resetExecutor();
+  rmSync(tempRoot, { recursive: true, force: true });
+});
 
 describe('operation-scoped git rev-parse memoization', () => {
   it('deduplicates sync-then-async and concurrent git-common-dir and show-toplevel calls within one context', async () => {
@@ -31,35 +54,35 @@ describe('operation-scoped git rev-parse memoization', () => {
     setExecutor({
       runFileQuiet: (_file, args) => {
         syncCalls.push(args);
-        if (args.includes('--git-common-dir')) return '/repo/.git';
-        if (args.includes('--show-toplevel')) return '/repo';
+        if (args.includes('--git-common-dir')) return commonDir;
+        if (args.includes('--show-toplevel')) return repoDir;
         return null;
       },
       runFileAsync: async (_file, args) => {
         asyncCalls.push(args);
-        if (args.includes('--git-common-dir')) return '/repo/.git';
-        if (args.includes('--show-toplevel')) return '/repo';
+        if (args.includes('--git-common-dir')) return commonDir;
+        if (args.includes('--show-toplevel')) return repoDir;
         throw new Error('unexpected git call');
       },
     });
 
     const context = testContext();
     await withAmbientContext(context, async () => {
-      expect(projectSettingsContext('/repo/app')).toEqual({
-        projectPath: '/repo/app',
-        gitCommonDir: '/repo/.git',
-        repoRoot: '/repo',
+      expect(projectSettingsContext(repoAppDir)).toEqual({
+        projectPath: repoAppDir,
+        gitCommonDir: native(commonDir),
+        repoRoot: native(repoDir),
       });
-      expect(await projectSettingsContextAsync('/repo/app', undefined, { env: context.env })).toEqual({
-        projectPath: '/repo/app',
-        gitCommonDir: '/repo/.git',
-        repoRoot: '/repo',
+      expect(await projectSettingsContextAsync(repoAppDir, undefined, { env: context.env })).toEqual({
+        projectPath: repoAppDir,
+        gitCommonDir: native(commonDir),
+        repoRoot: native(repoDir),
       });
-      expect(await gitPath('/repo/app', ['--path-format=absolute', '--git-common-dir'], context.env)).toBe(
-        '/repo/.git',
+      expect(await gitPath(repoAppDir, ['--path-format=absolute', '--git-common-dir'], context.env)).toBe(
+        native(commonDir),
       );
-      expect(await gitPath('/repo/app', ['--show-toplevel'], context.env)).toBe('/repo');
-      expect(await gitCommonDirAsync('/repo/app', { env: context.env })).toBe('/repo/.git');
+      expect(await gitPath(repoAppDir, ['--show-toplevel'], context.env)).toBe(native(repoDir));
+      expect(await gitCommonDirAsync(repoAppDir, { env: context.env })).toBe(native(commonDir));
     });
 
     expect(syncCalls).toHaveLength(2);
@@ -72,25 +95,29 @@ describe('operation-scoped git rev-parse memoization', () => {
     setExecutor({
       runFileQuiet: (_file, args) => {
         syncCalls.push(args);
-        if (args.includes('--git-common-dir')) return '/repo/.git';
-        if (args.includes('--show-toplevel')) return '/repo';
+        if (args.includes('--git-common-dir')) return commonDir;
+        if (args.includes('--show-toplevel')) return repoDir;
         return null;
       },
       runFileAsync: async (_file, args) => {
         asyncCalls.push(args);
-        if (args.includes('--git-common-dir')) return '/repo/.git';
-        if (args.includes('--show-toplevel')) return '/repo';
+        if (args.includes('--git-common-dir')) return commonDir;
+        if (args.includes('--show-toplevel')) return repoDir;
         throw new Error('unexpected git call');
       },
     });
 
     await withCliOperationCache(async () => {
-      expect(gitCommonDir('/repo/app')).toBe('/repo/.git');
-      expect(repoRoot('/repo/app')).toBe('/repo');
-      const { value } = await runProcessOperation('/repo/app', (operation) =>
-        projectSettingsContextAsync('/repo/app', undefined, { env: operation.env, signal: operation.signal }),
+      expect(gitCommonDir(repoAppDir)).toBe(native(commonDir));
+      expect(repoRoot(repoAppDir)).toBe(native(repoDir));
+      const { value } = await runProcessOperation(repoAppDir, (operation) =>
+        projectSettingsContextAsync(repoAppDir, undefined, { env: operation.env, signal: operation.signal }),
       );
-      expect(value).toEqual({ projectPath: '/repo/app', gitCommonDir: '/repo/.git', repoRoot: '/repo' });
+      expect(value).toEqual({
+        projectPath: repoAppDir,
+        gitCommonDir: native(commonDir),
+        repoRoot: native(repoDir),
+      });
     });
 
     expect(syncCalls).toHaveLength(2);
@@ -114,17 +141,17 @@ describe('operation-scoped git rev-parse memoization', () => {
       const cancelled = new AbortController();
       const kept = new AbortController();
 
-      const first = repoRootAsync('/repo/app', { signal: cancelled.signal });
-      const second = repoRootAsync('/repo/app', { signal: kept.signal });
+      const first = repoRootAsync(repoAppDir, { signal: cancelled.signal });
+      const second = repoRootAsync(repoAppDir, { signal: kept.signal });
 
       expect(calls).toBe(1);
       cancelled.abort(new Error('caller cancelled'));
       await expect(first).rejects.toThrow('caller cancelled');
       expect(signals[0]?.aborted).toBe(false);
 
-      gate.resolve('/repo');
-      expect(await second).toBe('/repo');
-      expect(repoRoot('/repo/app')).toBe('/repo');
+      gate.resolve(repoDir);
+      expect(await second).toBe(native(repoDir));
+      expect(repoRoot(repoAppDir)).toBe(native(repoDir));
       expect(calls).toBe(1);
     });
   });
@@ -143,31 +170,32 @@ describe('operation-scoped git rev-parse memoization', () => {
             });
           });
         }
-        return Promise.resolve('/repo');
+        return Promise.resolve(repoDir);
       },
     });
 
     const context = testContext();
     await withAmbientContext(context, async () => {
       const controller = new AbortController();
-      const first = repoRootAsync('/repo/app', { signal: controller.signal });
+      const first = repoRootAsync(repoAppDir, { signal: controller.signal });
       controller.abort(new Error('aborted'));
       await expect(first).rejects.toThrow('aborted');
       expect(aborted).toEqual([true]);
 
-      expect(await repoRootAsync('/repo/app')).toBe('/repo');
+      expect(await repoRootAsync(repoAppDir)).toBe(native(repoDir));
       expect(calls).toBe(2);
     });
   });
 
   it('keeps separate StimContexts, different repos, different git env, cache:false, and forgotten scopes isolated', async () => {
+    const overrideDir = join(tempRoot, 'override');
     let calls = 0;
     setExecutor({
       runFileAsync: async (_file, args, opts) => {
         calls++;
-        if (opts.env?.GIT_DIR) return `${opts.env.GIT_DIR}/top`;
-        if (args.includes('--show-toplevel')) return `${opts.cwd}/top-${calls}`;
-        return `${opts.cwd}/.git-${calls}`;
+        if (opts.env?.GIT_DIR) return join(opts.env.GIT_DIR, 'top');
+        if (args.includes('--show-toplevel')) return `${opts.cwd ?? ''}${sep}top-${calls}`;
+        return `${opts.cwd ?? ''}${sep}.git-${calls}`;
       },
     });
 
@@ -175,66 +203,85 @@ describe('operation-scoped git rev-parse memoization', () => {
     const second = testContext();
 
     const firstAnswer = await withAmbientContext(first, async () => {
-      const a = await repoRootAsync('/repo-a');
-      const b = await repoRootAsync('/repo-b');
-      const customEnv = await repoRootAsync('/repo-a', { env: { ...first.env, GIT_DIR: '/override' } });
-      expect(await repoRootAsync('/repo-a')).toBe(a);
+      const a = await repoRootAsync(repoAppDir);
+      const b = await repoRootAsync(otherRepoDir);
+      const customEnv = await repoRootAsync(repoAppDir, { env: { ...first.env, GIT_DIR: overrideDir } });
+      expect(await repoRootAsync(repoAppDir)).toBe(a);
       expect(b).not.toBe(a);
-      expect(customEnv).toBe('/override/top');
-      const uncached = await repoRootAsync('/repo-a', { cache: false });
+      expect(customEnv).toBe(native(join(overrideDir, 'top')));
+      const uncached = await repoRootAsync(repoAppDir, { cache: false });
       expect(uncached).not.toBe(a);
       forgetGitReads(first);
-      const afterForget = await repoRootAsync('/repo-a');
+      const afterForget = await repoRootAsync(repoAppDir);
       expect(afterForget).not.toBe(a);
       return afterForget;
     });
 
-    const secondAnswer = await withAmbientContext(second, () => repoRootAsync('/repo-a'));
+    const secondAnswer = await withAmbientContext(second, () => repoRootAsync(repoAppDir));
     expect(secondAnswer).not.toBe(firstAnswer);
     expect(calls).toBe(6);
   });
 
-  it('does not permanently cache git timeouts so a subsequent retry succeeds', async () => {
+  it('does not cache git timeouts or transient non-timeout failures so retries succeed', async () => {
     let calls = 0;
     setExecutor({
       runFileAsync: async () => {
         calls++;
         if (calls === 1) throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' });
-        return '/repo';
+        if (calls === 2) throw Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' });
+        return repoDir;
       },
     });
 
     const context = testContext();
     await withAmbientContext(context, async () => {
-      expect(await repoRootAsync('/repo')).toBeNull();
-      expect(await repoRootAsync('/repo')).toBe('/repo');
-      expect(await repoRootAsync('/repo')).toBe('/repo');
+      expect(await repoRootAsync(repoDir)).toBeNull();
+      expect(await repoRootAsync(repoDir)).toBeNull();
+      expect(await repoRootAsync(repoDir)).toBe(native(repoDir));
+      expect(await repoRootAsync(repoDir)).toBe(native(repoDir));
     });
-    expect(calls).toBe(2);
+    expect(calls).toBe(3);
   });
 
-  it.skipIf(process.platform === 'win32')('deduplicates symlinked paths resolving to the same directory', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-git-revparse-cache-')));
-    const target = join(dir, 'real');
-    const link = join(dir, 'link');
-    mkdirSync(target);
-    symlinkSync(target, link);
+  it('does not alias a missing-parent path to its parent directory', async () => {
+    const missingParent = `${repoDir}${sep}missing-dir${sep}..`;
+    const calls: string[] = [];
+    setExecutor({
+      runFileAsync: async (_file, _args, opts) => {
+        calls.push(opts.cwd ?? '');
+        if (opts.cwd === repoDir) return repoDir;
+        throw Object.assign(new Error('missing cwd'), { code: 'ENOENT' });
+      },
+    });
+
+    await withAmbientContext(testContext(), async () => {
+      expect(await repoRootAsync(repoDir)).toBe(native(repoDir));
+      expect(await repoRootAsync(missingParent)).toBeNull();
+    });
+    expect(calls).toEqual([repoDir, missingParent]);
+  });
+
+  it('keys implicit env reads from the ambient environment rather than declareFor.env', async () => {
+    const priorGitDir = process.env.GIT_DIR;
+    const ambientGitDir = join(tempRoot, 'ambient.git');
+    const explicitGitDir = join(tempRoot, 'explicit.git');
+    process.env.GIT_DIR = ambientGitDir;
     let calls = 0;
     setExecutor({
-      runFileAsync: async () => {
+      runFileAsync: async (_file, _args, opts) => {
         calls++;
-        return target;
+        return opts.env?.GIT_DIR ?? process.env.GIT_DIR ?? '';
       },
     });
 
     try {
-      await withAmbientContext(testContext(), async () => {
-        expect(await repoRootAsync(target)).toBe(target);
-        expect(await repoRootAsync(link)).toBe(target);
-      });
-      expect(calls).toBe(1);
+      const context = testContext({ env: { ...process.env, GIT_DIR: explicitGitDir } });
+      expect(await repoRootAsync(repoDir, { declareFor: context })).toBe(native(ambientGitDir));
+      expect(await repoRootAsync(repoDir, { declareFor: context, env: context.env })).toBe(native(explicitGitDir));
+      expect(calls).toBe(2);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      if (priorGitDir === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = priorGitDir;
     }
   });
 });

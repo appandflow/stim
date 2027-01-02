@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ambientEnv, ambientContext, type StimContext } from '@stim-cli/core';
+export { ambientContext, ambientEnv };
 import { resolveAgentDevice, type AgentDeviceInvocation } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { fenceDeclaredSpawns, spawnDeclared } from './engine/spawn-claims.ts';
 import { operationState } from './engine/operation-state.ts';
@@ -186,14 +187,6 @@ export interface Executor {
   reportSignal?(): AbortSignal | undefined;
   /** Absolute path of `name` on PATH, or null. Options override the operation's cwd/environment; Windows uses PATHEXT. */
   findExecutable(name: string, options?: { cwd?: string; env?: NodeJS.ProcessEnv }): string | null;
-}
-
-export function currentOperationContext(context?: StimContext): StimContext | undefined {
-  return context ?? ambientContext();
-}
-
-export function currentOperationEnv(context?: StimContext): NodeJS.ProcessEnv {
-  return context?.env ?? ambientEnv();
 }
 
 export interface DetachedChildObserver {

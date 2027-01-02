@@ -1,9 +1,11 @@
 import type { StimContext } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
-import { currentOperationContext, currentOperationEnv, getExecutor, isTimeoutError, type Executor } from './exec.ts';
+import { ambientContext, ambientEnv, getExecutor, isTimeoutError, type Executor } from './exec.ts';
 import {
+  combineSignals,
   joinSharedFlight,
   operationCacheScope,
+  registerScopeCleanup,
   startSharedFlight,
   type OperationCacheScope,
   type SharedFlight,
@@ -25,7 +27,7 @@ export interface TailscaleStatusOptions {
   fresh?: boolean;
 }
 
-type SettledTailscaleStatusProbe = Exclude<CliTailscaleStatusProbe, { kind: 'unavailable' }>;
+type SettledTailscaleStatusProbe = Extract<CliTailscaleStatusProbe, { kind: 'running' }>;
 
 interface TailscaleStatusCacheEntry {
   executor: Executor;
@@ -56,13 +58,14 @@ function cacheMap(scope: OperationCacheScope): Map<string, TailscaleStatusCacheE
   if (!map) {
     map = new Map();
     statusCaches.set(scope, map);
+    registerScopeCleanup(scope, () => statusCaches.delete(scope));
   }
   return map;
 }
 
 /** Drops any operation-scoped cached Tailscale status for `context` so the next read probes Tailscale fresh. */
 export function forgetTailscaleStatus(context?: StimContext): void {
-  const scope = operationCacheScope(currentOperationContext(context));
+  const scope = operationCacheScope(context ?? ambientContext());
   if (scope) statusCaches.delete(scope);
 }
 
@@ -161,16 +164,15 @@ export async function probeTailscaleStatusAsync(
   options?: TailscaleStatusOptions,
 ): Promise<CliTailscaleStatusProbe> {
   const explicitContext = options?.context;
-  const context = currentOperationContext(explicitContext);
-  const report = reportSignal(context);
-  signal?.throwIfAborted();
-  report?.throwIfAborted();
+  const context = explicitContext ?? ambientContext();
+  const callerSignal = combineSignals(signal, reportSignal(context));
+  callerSignal?.throwIfAborted();
 
   const scope = operationCacheScope(context);
-  if (!scope) return runProbeTailscaleStatusAsync(signal, explicitContext);
+  if (!scope) return runProbeTailscaleStatusAsync(callerSignal, explicitContext);
 
   const executor = getExecutor();
-  const key = tailscaleCacheKey(currentOperationEnv(context));
+  const key = tailscaleCacheKey(explicitContext?.env ?? ambientEnv());
   const map = cacheMap(scope);
   if (options?.fresh) {
     map.delete(key);
@@ -179,7 +181,7 @@ export async function probeTailscaleStatusAsync(
     if (existing && existing.executor === executor) {
       if (existing.settled) return existing.settled;
       if (existing.inFlight) {
-        return joinSharedFlight(existing.inFlight, signal, () => {
+        return joinSharedFlight(existing.inFlight, callerSignal, () => {
           if (map.get(key) === existing) map.delete(key);
         });
       }
@@ -187,14 +189,14 @@ export async function probeTailscaleStatusAsync(
   }
 
   const entry: TailscaleStatusCacheEntry = { executor };
-  const flight = startSharedFlight((probeSignal) => runProbeTailscaleStatusAsync(probeSignal, explicitContext), report);
+  const flight = startSharedFlight((probeSignal) => runProbeTailscaleStatusAsync(probeSignal, explicitContext));
   entry.inFlight = flight;
   map.set(key, entry);
   void flight.promise.then(
     (probe) => {
       if (map.get(key) !== entry) return undefined;
       entry.inFlight = undefined;
-      if (probe.kind === 'running' || probe.kind === 'not-running') entry.settled = probe;
+      if (probe.kind === 'running') entry.settled = probe;
       else map.delete(key);
       return undefined;
     },
@@ -203,26 +205,24 @@ export async function probeTailscaleStatusAsync(
       return undefined;
     },
   );
-  return joinSharedFlight(flight, signal, () => {
+  return joinSharedFlight(flight, callerSignal, () => {
     if (map.get(key) === entry) map.delete(key);
   });
 }
 
 export function rawTailscaleStatus(options?: TailscaleStatusOptions): unknown {
   const explicitContext = options?.context;
-  const context = currentOperationContext(explicitContext);
+  const context = explicitContext ?? ambientContext();
   const scope = operationCacheScope(context);
   const executor = getExecutor();
-  const key = scope ? tailscaleCacheKey(currentOperationEnv(context)) : null;
+  const key = scope ? tailscaleCacheKey(explicitContext?.env ?? ambientEnv()) : null;
   const map = scope ? cacheMap(scope) : null;
   if (map && key !== null) {
     if (options?.fresh) {
       map.delete(key);
     } else {
       const existing = map.get(key);
-      if (existing && existing.executor === executor && existing.settled) {
-        return existing.settled.kind === 'running' ? existing.settled.status : existing.settled.raw;
-      }
+      if (existing && existing.executor === executor && existing.settled) return existing.settled.status;
     }
   }
 
@@ -235,8 +235,10 @@ export function rawTailscaleStatus(options?: TailscaleStatusOptions): unknown {
       const parsed = parseJson(output);
       if (map && key !== null) {
         const probe = statusFromOutput(output);
-        if (probe.kind === 'running' || probe.kind === 'not-running') {
+        if (probe.kind === 'running') {
           map.set(key, { executor, settled: probe });
+        } else if (!map.get(key)?.inFlight) {
+          map.delete(key);
         }
       }
       return parsed;

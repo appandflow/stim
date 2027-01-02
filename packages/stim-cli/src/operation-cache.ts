@@ -3,24 +3,59 @@ import type { StimContext } from '@stim-cli/core';
 
 export interface OperationCacheScope {
   readonly kind: 'operation-cache-scope';
+  closed: boolean;
 }
 
 const contextScopes = new WeakMap<StimContext, OperationCacheScope>();
-const cliScope = new AsyncLocalStorage<OperationCacheScope>();
+const cliScope = new AsyncLocalStorage<OperationCacheScope | undefined>();
 const gitRevParseCaches = new WeakMap<OperationCacheScope, Map<string, unknown>>();
+const scopeCleanups = new WeakMap<OperationCacheScope, Set<() => void>>();
 
 function createScope(): OperationCacheScope {
-  return { kind: 'operation-cache-scope' };
+  return { kind: 'operation-cache-scope', closed: false };
 }
 
-/** Runs `fn` inside a single-CLI-invocation cache scope that exits when `fn` settles. */
-export function withCliOperationCache<T>(fn: () => T): T {
-  return cliScope.run(createScope(), fn);
+function closeScope(scope: OperationCacheScope): void {
+  scope.closed = true;
+  gitRevParseCaches.delete(scope);
+  const cleanups = scopeCleanups.get(scope);
+  if (cleanups) {
+    scopeCleanups.delete(scope);
+    for (const cleanup of cleanups) cleanup();
+  }
+}
+
+/** Registers a callback to drop cached state when `scope` closes. */
+export function registerScopeCleanup(scope: OperationCacheScope, cleanup: () => void): void {
+  let cleanups = scopeCleanups.get(scope);
+  if (!cleanups) {
+    cleanups = new Set();
+    scopeCleanups.set(scope, cleanups);
+  }
+  cleanups.add(cleanup);
+}
+
+/** Runs `fn` inside a single-CLI-invocation cache scope that closes when `fn` settles. */
+export function withCliOperationCache<T>(fn: () => Promise<T>): Promise<T> {
+  const scope = createScope();
+  return cliScope.run(scope, async () => {
+    try {
+      return await fn();
+    } finally {
+      closeScope(scope);
+    }
+  });
+}
+
+/** Runs `fn` outside any inherited CLI-invocation cache scope. */
+export function withoutCliOperationCache<T>(fn: () => T): T {
+  return cliScope.run(undefined, fn);
 }
 
 /** The active CLI invocation's cache scope, or undefined outside a CLI run. */
 export function currentCliOperationCache(): OperationCacheScope | undefined {
-  return cliScope.getStore();
+  const active = cliScope.getStore();
+  return active && !active.closed ? active : undefined;
 }
 
 /**
@@ -30,20 +65,28 @@ export function currentCliOperationCache(): OperationCacheScope | undefined {
 export function operationCacheScope(owner: StimContext | undefined): OperationCacheScope | undefined {
   if (owner) {
     let scope = contextScopes.get(owner);
+    if (scope?.closed) return undefined;
     if (!scope) {
       scope = createScope();
       contextScopes.set(owner, scope);
     }
     return scope;
   }
-  return cliScope.getStore();
+  const active = cliScope.getStore();
+  return active && !active.closed ? active : undefined;
 }
 
 /** Shares `parent`'s operation cache scope with a derived `child` context. */
 export function inheritOperationCache(parent: StimContext | OperationCacheScope | undefined, child: StimContext): void {
   if (!parent) return;
   const scope = 'kind' in parent ? parent : operationCacheScope(parent);
-  if (scope) contextScopes.set(child, scope);
+  if (scope && !scope.closed) contextScopes.set(child, scope);
+}
+
+/** Combines two optional abort signals without allocating when at most one distinct signal is present. */
+export function combineSignals(a: AbortSignal | undefined, b: AbortSignal | undefined): AbortSignal | undefined {
+  if (a && b && a !== b) return AbortSignal.any([a, b]);
+  return a ?? b;
 }
 
 /** The per-scope `git rev-parse` cache map, creating one when absent. */
@@ -73,14 +116,10 @@ export interface SharedFlight<T> {
  * Starts an in-flight async read whose underlying `AbortSignal` is decoupled from any individual caller's signal so
  * one cancelled caller does not abort other callers sharing the same flight.
  */
-export function startSharedFlight<T>(
-  run: (signal: AbortSignal) => Promise<T>,
-  reportSignal?: AbortSignal,
-): SharedFlight<T> {
+export function startSharedFlight<T>(run: (signal: AbortSignal) => Promise<T>): SharedFlight<T> {
   const controller = new AbortController();
-  const signal = reportSignal ? AbortSignal.any([controller.signal, reportSignal]) : controller.signal;
   let isSettled = false;
-  const promise = run(signal).finally(() => {
+  const promise = run(controller.signal).finally(() => {
     isSettled = true;
   });
   promise.catch(() => {});
