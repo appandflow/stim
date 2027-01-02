@@ -38,6 +38,7 @@ import {
   tailscaleStatusAsync,
   pingPeer,
   rawTailscaleStatusAsync,
+  type TailscaleStatusOptions,
 } from '../tailscale-status.ts';
 export { tailscaleStatusAsync } from '../tailscale-status.ts';
 import { localTransport } from '@stim-cli/transport-local';
@@ -387,10 +388,11 @@ export const realIo: TailnetMachineIo = {
   ping: (address) => pingPeer(address),
 };
 export function doctorIo(operation?: StimContext): TailnetMachineIo {
+  const options = operation ? { context: operation } : undefined;
   return {
-    status: () => tailscaleStatusAsync(operation?.signal),
+    status: () => tailscaleStatusAsync(operation?.signal, options),
     hello: (target, auth) => hello(target, auth, operation),
-    rawStatus: () => rawTailscaleStatusAsync(operation?.signal),
+    rawStatus: () => rawTailscaleStatusAsync(operation?.signal, options),
     startup: peerStartup,
     ping: (address) => pingPeer(address, operation?.signal),
   };
@@ -429,6 +431,7 @@ export async function diagnoseConnectFailure(
   machine: string,
   failure: ConnectFailure,
   signal?: AbortSignal,
+  options?: TailscaleStatusOptions,
 ): Promise<RemoteDiagnosis | null> {
   const parsed = parseMachine(machine);
   if (!parsed) return null;
@@ -447,7 +450,7 @@ export async function diagnoseConnectFailure(
       ...(failure.code ? { code: failure.code } : {}),
     });
   }
-  const status = await tailscaleStatusAsync(signal);
+  const status = await tailscaleStatusAsync(signal, options);
   const peer = findPeer(status, parsed.name);
   if (typeof peer === 'string') return null;
   return diagnoseOutcome(
@@ -480,6 +483,7 @@ export async function resolveEndpoint(
   credential: Pick<MachineCredential, 'machine'> & Partial<Pick<MachineCredential, 'address' | 'tailnet'>>,
   status?: () => unknown,
   signal?: AbortSignal,
+  options?: TailscaleStatusOptions,
 ): Promise<Endpoint | string> {
   const parsed = parseMachine(credential.machine);
   if (!parsed) return `${credential.machine} is not a tailnet name or local: address`;
@@ -487,7 +491,7 @@ export async function resolveEndpoint(
   const readStatus =
     status ??
     (async () => {
-      const probe = await probeTailscaleStatusAsync(signal);
+      const probe = await probeTailscaleStatusAsync(signal, options);
       if (probe.kind === 'running') return probe.status;
       if (probe.kind === 'not-running') return null;
       throw new Error(probe.reason);

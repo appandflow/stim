@@ -1663,7 +1663,7 @@ async function resumeJob(
   let delay = RESUME_DELAY_MS;
   let last = 'no attempt';
   while (!abandoned()) {
-    const target = await resolveEndpoint(credential);
+    const target = await resolveEndpoint(credential, undefined, undefined, { fresh: true });
     const connection =
       typeof target === 'string'
         ? { failure: target, refused: false }

@@ -24,7 +24,7 @@ import { git, gitAsync, gitQuiet, gitQuietAsync, shellQuoted } from './git.ts';
 import { isAbsentPathBounded, isOnMountedVolume } from '../fs-util.ts';
 import { removeTemporaryEntryAsync } from '../temporary.ts';
 import { warmTrash } from './worktree-trash.ts';
-import { childEnvironment } from './git-read.ts';
+import { cachedGitRevParseAsync, cachedGitRevParseSync, childEnvironment } from './git-read.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { clonePairs } from '../clone.ts';
 import { forgetGitReads, gitReadsOpen, sharedRead } from './git-reads.ts';
@@ -110,7 +110,9 @@ function gitRead(dir: string, args: string[], { removal }: ReadOptions): string 
 }
 
 export function gitCommonDir(cwd: string, opts: ReadOptions = {}): string | null {
-  const out = gitRead(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'], opts);
+  const out = opts.removal
+    ? removalCheck(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    : cachedGitRevParseSync(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   return out ? nativePath(out.trim()) : null;
 }
 
@@ -127,8 +129,8 @@ async function checkoutPathAsync(
   single: string[],
   options: AsyncReadOptions,
 ): Promise<string | null> {
-  if (options.removal || options.cache === false || !gitReadsOpen(options.declareFor))
-    return gitReadAsync(cwd, single, options);
+  if (options.removal || options.cache === false) return gitReadAsync(cwd, single, options);
+  if (!gitReadsOpen(options.declareFor)) return cachedGitRevParseAsync(cwd, single, options);
   const lines = (await sharedGitRead(cwd, CHECKOUT_PATHS, options))?.split('\n');
   return lines?.length === 3 ? (lines[index] ?? null) : sharedGitRead(cwd, single, options);
 }
@@ -144,7 +146,7 @@ export async function gitCommonDirAsync(cwd: string, options: AsyncReadOptions =
 }
 
 export function repoRoot(cwd: string): string | null {
-  const out = gitQuiet(cwd, ['rev-parse', '--show-toplevel']);
+  const out = cachedGitRevParseSync(cwd, ['rev-parse', '--show-toplevel']);
   return out ? nativePath(out.trim()) : null;
 }
 

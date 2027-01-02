@@ -1,4 +1,4 @@
-import { ambientEnv } from '@stim-cli/core';
+import { ambientContext, ambientEnv } from '@stim-cli/core';
 import {
   automaticMachineEnabled,
   isJsonObject,
@@ -22,6 +22,7 @@ import { readHostMemoryPressureAsync, type HostMemoryPressure } from '../host-me
 import { peekDeviceSlots } from '../engine/device-capacity.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { IosSimRecord } from '../devices/ios.ts';
+import { forgetTailscaleStatus } from '../tailscale-status.ts';
 import { getProject, loadConfig } from '../workspace/config.ts';
 import { hostingMachines, INVALID_MACHINES, INVALID_MACHINES_REMEDY } from './machines.ts';
 import { call, connectHost, type HostConnection } from './hosted-client.ts';
@@ -309,6 +310,7 @@ export async function automaticDevicePlacement(
     }
     await sleep(Math.min(HOST_WAIT_POLL_MS, waitMs - waited));
     signal?.throwIfAborted();
+    forgetTailscaleStatus(ambientContext());
   }
   if (
     (decision.kind === 'local' || decision.kind === 'refused') &&

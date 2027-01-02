@@ -188,6 +188,14 @@ export interface Executor {
   findExecutable(name: string, options?: { cwd?: string; env?: NodeJS.ProcessEnv }): string | null;
 }
 
+export function currentOperationContext(context?: StimContext): StimContext | undefined {
+  return context ?? ambientContext();
+}
+
+export function currentOperationEnv(context?: StimContext): NodeJS.ProcessEnv {
+  return context?.env ?? ambientEnv();
+}
+
 export interface DetachedChildObserver {
   begin(): string;
   started(token: string, pid: number): void;
