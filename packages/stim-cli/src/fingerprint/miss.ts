@@ -153,16 +153,25 @@ const ignoreHint = (name: string) =>
     ? ' -- list it in .fingerprintignore if it is build-irrelevant'
     : '';
 
+function enumeratedEnvSummary(name: string, envEnumerators: readonly string[]): string {
+  const where = envEnumerators.length
+    ? ` (enumerated by ${envEnumerators.slice(0, 2).join(', ')}${envEnumerators.length > 2 ? ` and ${envEnumerators.length - 2} more` : ''})`
+    : '';
+  return `environment variable ${name.slice(name.indexOf(':') + 1)} changed${where} -- set cache.fingerprintEnv or cache.ignoreEnv to scope it`;
+}
+
 function missReasonFromChanges({
   changes,
   baseline,
   rekeyedBy = [],
   schemaChanged = false,
+  envEnumerators = [],
 }: {
   changes: InputChange[];
   baseline: BuildMissReason['baseline'];
   rekeyedBy?: string[];
   schemaChanged?: boolean;
+  envEnumerators?: readonly string[];
 }): BuildMissReason {
   const prefix = rekeyedBy.length ? `${rekeyedBy.join(' and ')} changed native inputs; ` : '';
   const base = { baseline, rekeyedBy, changes: [], changeCount: 0 };
@@ -193,9 +202,11 @@ function missReasonFromChanges({
   const more = labels.length > 1 ? ` (+${labels.length - 1} more)` : '';
   const [only] = changes;
   const summary =
-    changes.length === 1 && only?.kind === 'file' && !/^(?:<|[^/]*:)|\p{Cc}/u.test(only.name)
-      ? `${only.name} ${only.change}${ignoreHint(only.name)}`
-      : `${labels[0]}${more}`;
+    changes.length === 1 && only?.kind === 'env' && (only.name === 'env:*' || only.name === 'env@embed:*')
+      ? enumeratedEnvSummary(only.name, envEnumerators)
+      : changes.length === 1 && only?.kind === 'file' && !/^(?:<|[^/]*:)|\p{Cc}/u.test(only.name)
+        ? `${only.name} ${only.change}${ignoreHint(only.name)}`
+        : `${labels[0]}${more}`;
   return {
     ...base,
     kind: 'changed',
@@ -220,7 +231,7 @@ export function explainBuildMiss({
 }: {
   root: string;
   platform: StatsPlatform;
-  current: { inputs: readonly Input[] };
+  current: { inputs: readonly Input[]; envEnumerators?: readonly string[] };
   rekeyedBy?: string[];
   deps: MissDeps;
 }): { reason: BuildMissReason; changedNames: string[]; previousHash: string | null } {
@@ -235,6 +246,7 @@ export function explainBuildMiss({
         : null,
       rekeyedBy,
       schemaChanged: baseline !== null && before === null,
+      envEnumerators: current.envEnumerators,
     }),
     changedNames: changes.map((change) => change.name),
     previousHash: baseline?.fingerprint ?? null,
@@ -250,7 +262,7 @@ export function predictBuildMiss({
 }: {
   root: string;
   platform: StatsPlatform;
-  current: { inputs: readonly Input[] };
+  current: { inputs: readonly Input[]; envEnumerators?: readonly string[] };
   prebuild: 'generate' | 'regenerate' | null;
   deps: MissDeps;
 }): BuildMissReason {

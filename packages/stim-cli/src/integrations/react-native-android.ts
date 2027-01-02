@@ -54,7 +54,7 @@ import { androidRequirements, androidToolchainAsync } from '../engine/toolchain.
 import { detectAndroidPackage, detectAppIds } from '../workspace/app-id.ts';
 import { detectIsExpo } from '../workspace/project-files.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveAndroidLayout,
   settingOriginScope,
   settingsLayers,
@@ -143,14 +143,7 @@ export function reactNativeAndroidProject(
           }, 'embedded-js')
         : androidMetroRuntime(prepareMetro),
     artifact: (artifactContext) =>
-      reactNativeAndroidArtifact(
-        artifactContext,
-        isExpo,
-        layout,
-        context,
-        fingerprintInputsSetting(settings),
-        dependencies,
-      ),
+      reactNativeAndroidArtifact(artifactContext, isExpo, layout, context, fingerprintSettings(settings), dependencies),
   };
 }
 
@@ -171,7 +164,7 @@ function reactNativeAndroidArtifact(
   isExpo: boolean,
   layout: AndroidLayout,
   context: ResolvedProjectSettings['context'],
-  fingerprintInputs: string[] | undefined,
+  fpSettings: ReturnType<typeof fingerprintSettings>,
   {
     fingerprint: computeFingerprint = fingerprint,
     fingerprintForBuild: computeForBuild = fingerprintForBuild,
@@ -202,7 +195,7 @@ function reactNativeAndroidArtifact(
   const fpTarget: StaticTarget = {
     platform: 'android',
     androidLayout: layout,
-    ...(fingerprintInputs === undefined ? {} : { fingerprintInputs }),
+    ...fpSettings,
   };
   const embedMode = release ? 'production' : 'development';
   let lookupFingerprint: Fingerprint | null = null;

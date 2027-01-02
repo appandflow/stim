@@ -41,6 +41,7 @@
     "lifecycle worktrees": 16384,
     "lifecycle devices": 12032,
     "cleanup gc": 80384,
-    "cleanup disk": 17152
+    "cleanup disk": 17152,
+    "settings project": 11776
   }
 }

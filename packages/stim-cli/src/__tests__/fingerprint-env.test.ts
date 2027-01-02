@@ -8,9 +8,12 @@ import {
   buildEnvRows,
   buildScripts,
   enumerationRow,
+  filterProjectEnv,
   fingerprintJobEnv,
+  isEnvPattern,
   jobEnv,
   materializeFingerprintEnv,
+  outsideEnvNames,
   scriptEnvNames,
   templateEnvNames,
   workspaceEnv,
@@ -305,6 +308,62 @@ test('embedded env enumeration keys and forwards values not pinned in that envir
   expect(
     jobEnv({ CI: 'worker', LANG: 'worker', PATH: '/bin' }, { set: { CI: 'client' }, absent: [] }, true, true),
   ).toEqual({ CI: 'client', PATH: '/bin' });
+});
+
+test('filterProjectEnv and outsideEnvNames scope ambient vars without dropping machine or pinned names', () => {
+  const ambient = {
+    PATH: '/usr/bin',
+    HOME: '/Users/dev',
+    CI: '0',
+    STIM_HOME: '/Users/dev/.stim',
+    STIM_SETUP_TICKET: 'ticket-secret',
+    APP_VARIANT: 'development',
+    TOOL_CLI_PATH: '/outside/bin/tool',
+    TOOL_SESSION_ID: 'session-1',
+    CUSTOM_FLAG: 'yes',
+  };
+  expect(isEnvPattern('TOOL_*')).toBe(true);
+  expect(isEnvPattern('BAD-NAME')).toBe(false);
+  expect(isEnvPattern('')).toBe(false);
+
+  const ignored = filterProjectEnv(ambient, { ignore: ['TOOL_*'] });
+  expect(ignored).toMatchObject({
+    PATH: '/usr/bin',
+    HOME: '/Users/dev',
+    CI: '0',
+    STIM_HOME: '/Users/dev/.stim',
+    STIM_SETUP_TICKET: 'ticket-secret',
+    APP_VARIANT: 'development',
+    CUSTOM_FLAG: 'yes',
+  });
+  expect(ignored.TOOL_CLI_PATH).toBeUndefined();
+  expect(ignored.TOOL_SESSION_ID).toBeUndefined();
+
+  const allowed = filterProjectEnv(ambient, { allow: ['APP_*', 'TOOL_*'], ignore: ['TOOL_*'] });
+  expect(allowed.APP_VARIANT).toBe('development');
+  expect(allowed.CUSTOM_FLAG).toBeUndefined();
+  expect(allowed.TOOL_CLI_PATH).toBeUndefined();
+  expect(allowed.TOOL_SESSION_ID).toBeUndefined();
+  expect(allowed.PATH).toBe('/usr/bin');
+  expect(allowed.STIM_SETUP_TICKET).toBe('ticket-secret');
+
+  const rows: Input[] = [{ name: 'env:*', kind: 'env', hash: 'x' }];
+  expect(outsideEnvNames(rows, ambient, (path) => (path.startsWith('/outside') ? 'outside:hash' : path))).toEqual([
+    'TOOL_CLI_PATH',
+  ]);
+  expect(
+    outsideEnvNames(rows, ambient, (path) => (path.startsWith('/outside') ? 'outside:hash' : path), [], {
+      ignore: ['TOOL_*'],
+    }),
+  ).toEqual([]);
+  expect(fingerprintJobEnv(rows, ignored, (path) => (path.startsWith('/outside') ? 'outside:hash' : path))).toBeNull();
+  const { STIM_SETUP_TICKET: _, ...withoutSecret } = ignored;
+  expect(
+    fingerprintJobEnv(rows, withoutSecret, (path) => (path.startsWith('/outside') ? 'outside:hash' : path)),
+  ).toEqual({
+    set: { APP_VARIANT: 'development', CUSTOM_FLAG: 'yes' },
+    absent: [],
+  });
 });
 
 test('env:* ignores UV_THREADPOOL_SIZE, LC_CTYPE, agent session vars, and host toolchain paths', () => {

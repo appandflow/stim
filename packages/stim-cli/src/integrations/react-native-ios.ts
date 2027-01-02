@@ -38,7 +38,7 @@ import { bundlerPin } from '../engine/bundler.ts';
 import { podsAutolinkingChanged, recordPodsAutolinking } from '../engine/deps.ts';
 import { buildsOnlyOnWorker, iosToolchainAsync } from '../engine/toolchain.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveIosProjectDir,
   type IosProjectDir,
   type SettingsObject,
@@ -127,7 +127,7 @@ export function reactNativeIosProject(
       runtimeKind(configuration) === 'embedded-js'
         ? iosProcessRuntime(prepareEmbedded, 'embedded-js')
         : iosMetroRuntime(prepareMetro),
-    artifact: (context) => reactNativeIosArtifact(context, isExpo, iosProject, d, fingerprintInputsSetting(settings)),
+    artifact: (context) => reactNativeIosArtifact(context, isExpo, iosProject, d, fingerprintSettings(settings)),
   };
 }
 
@@ -157,7 +157,7 @@ function reactNativeIosArtifact(
   isExpo: boolean,
   iosProject: IosProjectDir,
   d: ReactNativeIosDependencies,
-  fingerprintInputs: string[] | undefined,
+  fpSettings: ReturnType<typeof fingerprintSettings>,
 ): IosArtifactRecipe {
   const signingOptions = { env: operation?.env, signal: runCancellationSignal(operation) ?? operation?.signal };
   const physical = device !== null;
@@ -173,7 +173,7 @@ function reactNativeIosArtifact(
   const fpTarget: StaticTarget = {
     platform: PLATFORM,
     iosProjectPath: iosProject.relative,
-    ...(fingerprintInputs === undefined ? {} : { fingerprintInputs }),
+    ...fpSettings,
   };
   const embedMode = release ? 'production' : 'development';
   let lookupFingerprint: Fingerprint | null = null;

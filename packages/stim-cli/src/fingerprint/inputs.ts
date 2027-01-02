@@ -60,6 +60,8 @@ export interface StaticTarget {
   iosProjectPath?: string;
   androidLayout?: AndroidLayout | null;
   fingerprintInputs?: readonly string[];
+  fingerprintEnv?: readonly string[];
+  ignoreEnv?: readonly string[];
 }
 
 export interface StaticContext {

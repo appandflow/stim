@@ -29,7 +29,7 @@ import { checkEasAuth, loadProjectProvider, resolveRemote } from '../engine/remo
 import { statsProjectKey } from '../engine/stats.ts';
 import { getProject } from '../workspace/config.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   publicUrlSetting,
   remoteEasFallbackSetting,
   type AndroidLayout,
@@ -334,11 +334,10 @@ export async function planReactNativeAndroid(
     hostedAbi,
   });
 
-  const fingerprintInputs = fingerprintInputsSetting(settings);
   const fpTarget = {
     platform: 'android' as const,
     androidLayout: layout,
-    ...(fingerprintInputs === undefined ? {} : { fingerprintInputs }),
+    ...fingerprintSettings(settings),
   };
   let key;
   try {

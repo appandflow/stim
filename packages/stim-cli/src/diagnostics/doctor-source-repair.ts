@@ -22,7 +22,7 @@ import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.t
 import { fenceDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { withIdleWorkspace, workspaceInUse } from '../workspace/in-use.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveAndroidLayout,
   resolveIosProjectDir,
   type SettingsObject,
@@ -140,18 +140,18 @@ async function installPods(
 async function repairPrebuild(context: RunContext, platform: NativePlatform, step: SourceRepairStep): Promise<boolean> {
   const { facts, repoRoot, settings, note } = context;
   const { root } = facts;
-  const inputs = fingerprintInputsSetting(settings);
+  const configured = fingerprintSettings(settings);
   const options =
     platform === 'ios'
       ? {
           platform,
           iosProjectPath: resolveIosProjectDir(settings, root).relative,
-          ...(inputs === undefined ? {} : { fingerprintInputs: inputs }),
+          ...configured,
         }
       : {
           platform,
           androidLayout: resolveAndroidLayout(settings, root, repoRoot),
-          ...(inputs === undefined ? {} : { fingerprintInputs: inputs }),
+          ...configured,
         };
   const fail = (message: string, lines: string[] = [], remedy: string | null = null): false => {
     describeFailure('prebuild', { code: 'STIM_PREBUILD_FAILED', message, lines, remedy }, note);

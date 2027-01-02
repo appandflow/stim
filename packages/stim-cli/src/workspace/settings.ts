@@ -113,6 +113,8 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   gc: 'storage',
   cache: 'project',
   'cache.fingerprintInputs': 'android-build',
+  'cache.fingerprintEnv': 'project',
+  'cache.ignoreEnv': 'project',
   caches: 'maintenance',
   'caches.buildCache': 'storage',
   'caches.metroCache': 'storage',
@@ -943,6 +945,53 @@ export function fingerprintInputsSetting(settings: unknown): string[] | undefine
   return value as string[];
 }
 
+const ENV_PATTERN = /^[A-Za-z_*][A-Za-z0-9_*]*$/;
+
+function envPatternListError(key: 'cache.fingerprintEnv' | 'cache.ignoreEnv', settings: unknown): string | null {
+  const value = settingValueAt(settings, key);
+  if (value === undefined) return null;
+  const error = settingValueError(key, value);
+  if (error || !Array.isArray(value))
+    return `Invalid ${key} setting ${JSON.stringify(value)}. Expected ${error ?? 'an array of strings'}.`;
+  const invalid = value.find(
+    (entry) => typeof entry !== 'string' || entry.length === 0 || entry.length > 256 || !ENV_PATTERN.test(entry),
+  );
+  if (invalid !== undefined)
+    return `Invalid ${key} setting ${JSON.stringify(value)}. Expected environment variable names or * globs, not ${JSON.stringify(invalid)}.`;
+  return null;
+}
+
+function readEnvPatternList(key: 'cache.fingerprintEnv' | 'cache.ignoreEnv', settings: unknown): string[] | undefined {
+  const value = settingValueAt(settings, key);
+  if (value === undefined) return undefined;
+  const error = envPatternListError(key, settings);
+  if (error || !Array.isArray(value)) throw new Error(error ?? `Invalid ${key} setting.`);
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+export function fingerprintEnvSetting(settings: unknown): string[] | undefined {
+  return readEnvPatternList('cache.fingerprintEnv', settings);
+}
+
+export function ignoreEnvSetting(settings: unknown): string[] | undefined {
+  return readEnvPatternList('cache.ignoreEnv', settings);
+}
+
+export function fingerprintSettings(settings: unknown): {
+  fingerprintInputs?: string[];
+  fingerprintEnv?: string[];
+  ignoreEnv?: string[];
+} {
+  const fingerprintInputs = fingerprintInputsSetting(settings);
+  const fingerprintEnv = fingerprintEnvSetting(settings);
+  const ignoreEnv = ignoreEnvSetting(settings);
+  return {
+    ...(fingerprintInputs === undefined ? {} : { fingerprintInputs }),
+    ...(fingerprintEnv === undefined ? {} : { fingerprintEnv }),
+    ...(ignoreEnv === undefined ? {} : { ignoreEnv }),
+  };
+}
+
 export function cacheProviderSettingError(settings: SettingsObject): string | null {
   const block = settings.cache;
   if (!isPlainObject(block)) {
@@ -953,7 +1002,9 @@ export function cacheProviderSettingError(settings: SettingsObject): string | nu
   return (
     settingError(settings, 'cache.provider') ??
     settingError(settings, 'cache.options') ??
-    settingError(settings, 'cache.fingerprintInputs')
+    settingError(settings, 'cache.fingerprintInputs') ??
+    envPatternListError('cache.fingerprintEnv', settings) ??
+    envPatternListError('cache.ignoreEnv', settings)
   );
 }
 

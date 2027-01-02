@@ -26,7 +26,7 @@ import { FINGERPRINT_SCHEMA } from '@stim-cli/core/state';
 import type { NativeMode } from '../fingerprint/key.ts';
 import { shortHash } from '../command-output.ts';
 import {
-  fingerprintInputsSetting,
+  fingerprintSettings,
   resolveAndroidLayout,
   resolveIosProjectDir,
   resolveProjectSettingsAsync,
@@ -278,12 +278,12 @@ export async function readPrebuildRecord(
   let current: string | null = null;
   try {
     if (platform !== 'ios' && platform !== 'android') return { recorded, current };
-    const inputs = fingerprintInputsSetting(settings);
+    const configured = fingerprintSettings(settings);
     const computed = await readFingerprint(operation, {
       root: appRoot,
       platform,
       embedMode: 'development',
-      ...(inputs === undefined ? {} : { fingerprintInputs: inputs }),
+      ...configured,
       ...(platform === 'ios'
         ? { iosProjectPath: resolveIosProjectDir(settings, appRoot).relative }
         : { androidLayout: resolveAndroidLayout(settings, appRoot, repoRoot) }),

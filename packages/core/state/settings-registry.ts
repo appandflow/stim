@@ -873,6 +873,19 @@ export const SETTINGS: readonly SettingDefinition[] = [
     description: 'Additional app-relative files and directories included in the native fingerprint',
   },
   {
+    key: 'cache.fingerprintEnv',
+    type: { kind: 'strings' },
+    scopes: PROJECT,
+    description:
+      'Environment variable names or * globs passed to config evaluation and keyed in the native fingerprint instead of ambient shell variables',
+  },
+  {
+    key: 'cache.ignoreEnv',
+    type: { kind: 'strings' },
+    scopes: EVERY,
+    description: 'Environment variable names or * globs omitted from config evaluation and the native fingerprint',
+  },
+  {
     key: 'cache.provider',
     type: { kind: 'plugin-ref', plugin: 'cache-provider' },
     scopes: PROJECT,

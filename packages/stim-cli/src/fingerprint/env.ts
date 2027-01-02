@@ -150,6 +150,40 @@ export function embedEnv(requester: Env): Record<string, string> {
   return { ...env, FORCE_COLOR: '0' };
 }
 
+export interface EnvFilter {
+  readonly allow?: readonly string[];
+  readonly ignore?: readonly string[];
+}
+
+const ENV_PATTERN = /^[A-Za-z_*][A-Za-z0-9_*]*$/;
+
+export const isEnvPattern = (value: string): boolean =>
+  value.length > 0 && value.length <= 256 && ENV_PATTERN.test(value);
+
+/** Compiles env variable names or `*` globs into a linear matcher. */
+export function compileEnvPatterns(patterns: readonly string[]): (name: string) => boolean {
+  if (patterns.length === 0) return () => false;
+  const body = patterns.map((pattern) => pattern.replace(/\*+/g, '*').replace(/\*/g, '.*')).join('|');
+  const regex = new RegExp(`^(?:${body})$`);
+  return (name) => regex.test(name);
+}
+
+/**
+ * Applies `cache.fingerprintEnv` and `cache.ignoreEnv` to keyable project env vars while keeping non-keyable machine
+ * locations, pinned variables, Stim machine vars, and private Stim credentials intact.
+ */
+export function filterProjectEnv(requester: Env, filter?: EnvFilter): Record<string, string> {
+  const env = defined(requester);
+  if (!filter || (filter.allow === undefined && (!filter.ignore || filter.ignore.length === 0))) return env;
+  const allowed = filter.allow === undefined ? null : compileEnvPatterns(filter.allow);
+  const ignored = filter.ignore && filter.ignore.length > 0 ? compileEnvPatterns(filter.ignore) : null;
+  for (const name of Object.keys(env)) {
+    if (!keyable(name) || PINNED.has(name) || STIM_MACHINE_LOCAL.test(name) || privateReplayEnv(name)) continue;
+    if (ignored?.(name) || (allowed !== null && !allowed(name))) delete env[name];
+  }
+  return env;
+}
+
 /**
  * Rows for env names a part read, valued from the env the part ran under, an absolute path in its `pathForm`. Pinned
  * names are rows only when the part ran without the pins.
@@ -159,32 +193,27 @@ export function envRows(
   names: Iterable<string>,
   env: Env,
   pinned: boolean,
-  pathForm: (path: string) => string,
+  pathForm: (path: string, name?: string) => string,
 ): Input[] {
   return [...new Set(names)]
     .filter((name) => keyable(name) && !(pinned && PINNED.has(name)))
     .map((name) => {
       const value = env[name];
-      const keyed = value !== undefined && isAbsolute(value) ? { path: pathForm(value) } : (value ?? null);
+      const keyed = value !== undefined && isAbsolute(value) ? { path: pathForm(value, name) } : (value ?? null);
       return { name: `${prefix}${name}`, kind: 'env', hash: sha256(canonicalJson(keyed)) };
     });
 }
 
 /** `env:*`: what project code that enumerates `process.env` can see. */
-export function enumerationRow(env: Env, pathForm: (path: string) => string, pinned = true): Input {
+export function enumerationRow(env: Env, pathForm: (path: string, name?: string) => string, pinned = true): Input {
   const entries = Object.entries(defined(env))
     .filter(([name]) => keyable(name) && !isSessionName(name) && !(pinned && PINNED.has(name)))
-    .map(([name, value]) => [name, isAbsolute(value) ? { path: pathForm(value) } : value] as const)
+    .map(([name, value]) => [name, isAbsolute(value) ? { path: pathForm(value, name) } : value] as const)
     .toSorted(([a], [b]) => byCodeUnit(a, b));
   return { name: 'env:*', kind: 'env', hash: sha256(canonicalJson(entries)) };
 }
 
-export function fingerprintJobEnv(
-  inputs: readonly Input[],
-  requester: Env,
-  pathForm: (path: string) => string,
-  probes: readonly string[] = [],
-): { set: Record<string, string | { path: string }>; absent: string[] } | null {
+function collectJobEnvNames(inputs: readonly Input[], requester: Env, probes: readonly string[]): string[] {
   const names = new Set(probes.filter(keyable));
   let enumerated = false;
   let embedded = false;
@@ -201,14 +230,38 @@ export function fingerprintJobEnv(
   if (enumerated)
     for (const name of Object.keys(requester))
       if (keyable(name) && !isSessionName(name) && (embedded || !PINNED.has(name))) names.add(name);
+  return [...names].toSorted(byCodeUnit);
+}
+
+/** Sorted env variable names whose absolute-path values map to `outside:`. */
+export function outsideEnvNames(
+  inputs: readonly Input[],
+  requester: Env,
+  pathForm: (path: string, name?: string) => string,
+  probes: readonly string[] = [],
+  filter?: EnvFilter,
+): string[] {
+  const filtered = filterProjectEnv(requester, filter);
+  return collectJobEnvNames(inputs, filtered, probes).filter((name) => {
+    const value = filtered[name];
+    return value !== undefined && isAbsolute(value) && pathForm(value, name).startsWith('outside:');
+  });
+}
+
+export function fingerprintJobEnv(
+  inputs: readonly Input[],
+  requester: Env,
+  pathForm: (path: string, name?: string) => string,
+  probes: readonly string[] = [],
+): { set: Record<string, string | { path: string }>; absent: string[] } | null {
   const entries: [string, string | { path: string }][] = [];
   const absent: string[] = [];
-  for (const name of [...names].toSorted(byCodeUnit)) {
+  for (const name of collectJobEnvNames(inputs, requester, probes)) {
     if (!fingerprintEnvName(name)) return null;
     const value = requester[name];
     if (value === undefined) absent.push(name);
     else {
-      const mapped = isAbsolute(value) ? pathForm(value) : value;
+      const mapped = isAbsolute(value) ? pathForm(value, name) : value;
       if (isAbsolute(value) && mapped.startsWith('outside:')) return null;
       entries.push([name, isAbsolute(value) ? { path: mapped } : value]);
     }
@@ -326,7 +379,7 @@ export function buildEnvRows(
   scanned: Iterable<string>,
   env: Env,
   platform: Platform,
-  pathForm: (path: string) => string,
+  pathForm: (path: string, name?: string) => string,
 ): { rows: Input[]; paths: string[] } {
   const names = new Set([...scanned].filter((name) => keyable(name) && !BUILD_DENIED.has(name)));
   if (platform === 'android')

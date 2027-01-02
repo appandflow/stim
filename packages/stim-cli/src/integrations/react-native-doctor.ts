@@ -29,7 +29,7 @@ import {
   iosToolchainAsync,
 } from '../engine/toolchain.ts';
 import { detectIsExpo } from '../workspace/project-files.ts';
-import { fingerprintInputsSetting, resolveAndroidLayout, resolveIosProjectDir } from '../workspace/settings.ts';
+import { fingerprintSettings, resolveAndroidLayout, resolveIosProjectDir } from '../workspace/settings.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 import type { SettingsObject } from '../workspace/settings.ts';
 
@@ -87,13 +87,12 @@ export function reactNativeProjectDoctor(root: string): ProjectDoctor {
             ]
           : (await inspectPrebuildRecords({ root: mainRoot, platform, host, operation })).map(prebuildRecordFinding);
       const fingerprintPlatform = platform ?? (checksIos ? 'ios' : 'android');
-      const fingerprintInputs = fingerprintInputsSetting(settings);
       const request = {
         root,
         platform: fingerprintPlatform,
         iosProjectPath,
         androidLayout: resolveAndroidLayout(settings, root, repoRoot ?? root),
-        fingerprintInputs,
+        ...fingerprintSettings(settings),
         embedMode: 'development' as const,
       };
       const fingerprintNotes = skippedFingerprint
