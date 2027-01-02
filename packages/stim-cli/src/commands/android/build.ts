@@ -274,7 +274,7 @@ async function buildAndroidInScope(
           await fs.mkdir(artifacts, { recursive: true });
           directory = await fs.mkdtemp(join(artifacts, 'android-'));
           const apkPath = join(directory, 'app.apk');
-          await cloneOperationCopy(context, artifact.apkPath, apkPath);
+          await cloneOperationCopy(context, artifact.apkPath, apkPath, { kind: 'file' });
           throwIfCancelled(runCancellationSignal(context), 'Android build');
           await finishAndroidUpload(artifact.uploadPending, artifact.remote, phase);
           const uploaded = providerUploadOutcome(

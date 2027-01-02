@@ -1562,6 +1562,7 @@ function inside(dir: string, path: string): boolean {
 }
 
 const SIBLING_SOURCE = 'stim.exact2-source';
+const SIBLING_REFRESHING = 'stim.exact2-refreshing';
 const SIBLING_MAKING = '.stim-exact2-';
 
 const AREA_ENTRIES = new Set([
@@ -1643,10 +1644,19 @@ async function placeSibling(
       await copyPackages(checkout, making);
       renameSync(making, at);
     }
+    const refreshing = gitQuiet(at, ['config', '--get', SIBLING_REFRESHING]) !== null;
     const head = gitQuiet(at, ['rev-parse', 'HEAD']);
-    if (head !== commit || git(at, ['status', '--porcelain', '--untracked-files=no'], { timeoutMs: 60_000 }) !== '') {
-      if (head !== commit) await copyPackages(checkout, at);
+    if (
+      refreshing ||
+      head !== commit ||
+      git(at, ['status', '--porcelain', '--untracked-files=no'], { timeoutMs: 60_000 }) !== ''
+    ) {
+      if (refreshing || head !== commit) {
+        git(at, ['config', SIBLING_REFRESHING, '1'], { write: true });
+        await copyPackages(checkout, at);
+      }
       git(at, ['checkout', '--quiet', '--force', '--detach', commit], { write: true, timeoutMs: 300_000 });
+      if (refreshing || head !== commit) git(at, ['config', '--unset-all', SIBLING_REFRESHING], { write: true });
     }
   };
   try {

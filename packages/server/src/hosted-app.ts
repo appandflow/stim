@@ -261,7 +261,7 @@ export async function handOverHostedApp(
       const parent = realpathSync(dirname(source));
       if (parent !== root && !parent.startsWith(`${root}/`)) continue;
       if (file.kind === 'link') writeFileSync(temp, readlinkSync(source, { encoding: 'buffer' }), { mode: 0o600 });
-      else await cloneCopy(source, temp, { runFile: promisify(execFile) });
+      else await cloneCopy(source, temp, { runFile: promisify(execFile), kind: 'file' });
       if (statSync(temp).size !== file.size || (await digest(temp)) !== file.sha256) continue;
       const placed = withDirLock(`${blobs}.lock`, () => {
         if (validHostedAppBlob(blob, file)) return false;

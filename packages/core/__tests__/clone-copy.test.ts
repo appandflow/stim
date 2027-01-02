@@ -1,5 +1,5 @@
 import { cpSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { lstat, readdir, readFile, readlink, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import fs, { lstat, readdir, readFile, readlink, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -18,6 +18,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -49,12 +50,12 @@ test('a file at the threshold is cloned on macOS and does not keep an old modifi
     await utimes(to, old, old);
   });
   await cloneCopy(from, to, { runFile, platform: 'darwin' });
-  expect(runFile.mock.calls).toEqual([['cp', ['-c', from, to]]]);
+  expect(runFile.mock.calls).toEqual([['cp', ['-c', '--', from, to]]]);
   expect((await stat(to)).mtimeMs).toBeGreaterThan(old.getTime());
 });
 
 test.each([
-  ['darwin', [['-c', '-R']]],
+  ['darwin', [['-c', '-R', '--']]],
   ['linux', []],
 ] as const)(
   'a directory cp cannot clone is copied whole on %s, links as links, over no partial clone',
@@ -106,6 +107,86 @@ test('a cancelled copy starts nothing', async () => {
   await expect(cloneCopy(from, to, { runFile, platform: 'darwin', signal: AbortSignal.abort(reason) })).rejects.toBe(
     reason,
   );
+  expect(runFile).not.toHaveBeenCalled();
+  expect(await readdir(root)).toEqual(['source']);
+});
+
+test('an unresolved cleanup error propagates without removing to or falling back', async () => {
+  await writeApp();
+  const cleanupError = Object.assign(new Error('cleanup unresolved'), { reportCleanup: true });
+  const runFile = vi.fn<RunFile>(async () => {
+    mkdirSync(to);
+    await writeFile(join(to, 'in-flight'), 'busy');
+    throw cleanupError;
+  });
+  await expect(cloneCopy(from, to, { runFile, platform: 'darwin' })).rejects.toBe(cleanupError);
+  expect(runFile).toHaveBeenCalledOnce();
+  expect(await readFile(join(to, 'in-flight'), 'utf8')).toBe('busy');
+});
+
+test('cancelling during stat, fallback rm, or utimes aborts without fallback or leftovers', async () => {
+  const reason = new Error('cancelled');
+  await writeFile(from, Buffer.alloc(CLONE_MIN_BYTES, 7));
+
+  {
+    const controller = new AbortController();
+    const realStat = fs.stat.bind(fs);
+    const spy = vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
+      const result = await realStat(...args);
+      controller.abort(reason);
+      return result;
+    });
+    const runFile = refused();
+    await expect(cloneCopy(from, to, { runFile, platform: 'darwin', signal: controller.signal })).rejects.toBe(reason);
+    expect(runFile).not.toHaveBeenCalled();
+    expect(await readdir(root)).toEqual(['source']);
+    spy.mockRestore();
+  }
+
+  {
+    const controller = new AbortController();
+    const realRm = fs.rm.bind(fs);
+    const rmSpy = vi.spyOn(fs, 'rm').mockImplementation(async (...args) => {
+      await realRm(...args);
+      controller.abort(reason);
+    });
+    const copySpy = vi.spyOn(fs, 'copyFile');
+    const runFile = vi.fn<RunFile>(async () => {
+      await writeFile(to, 'partial');
+      throw new Error('cp failed');
+    });
+    await expect(cloneCopy(from, to, { runFile, platform: 'darwin', signal: controller.signal })).rejects.toBe(reason);
+    expect(copySpy).not.toHaveBeenCalled();
+    expect(await readdir(root)).toEqual(['source']);
+    rmSpy.mockRestore();
+    copySpy.mockRestore();
+  }
+
+  {
+    const controller = new AbortController();
+    const realUtimes = fs.utimes.bind(fs);
+    const utimesSpy = vi.spyOn(fs, 'utimes').mockImplementation(async (...args) => {
+      await realUtimes(...args);
+      controller.abort(reason);
+    });
+    const copySpy = vi.spyOn(fs, 'copyFile');
+    const runFile = vi.fn<RunFile>(async () => {
+      copyFileSync(from, to);
+    });
+    await expect(cloneCopy(from, to, { runFile, platform: 'darwin', signal: controller.signal })).rejects.toBe(reason);
+    expect(copySpy).not.toHaveBeenCalled();
+    expect(await readdir(root)).toEqual(['source']);
+    utimesSpy.mockRestore();
+    copySpy.mockRestore();
+  }
+});
+
+test('kind file rejects a directory source with EISDIR without starting cp', async () => {
+  await writeApp();
+  const runFile = refused();
+  await expect(cloneCopy(from, to, { runFile, platform: 'darwin', kind: 'file' })).rejects.toMatchObject({
+    code: 'EISDIR',
+  });
   expect(runFile).not.toHaveBeenCalled();
   expect(await readdir(root)).toEqual(['source']);
 });
