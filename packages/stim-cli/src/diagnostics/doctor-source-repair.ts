@@ -4,6 +4,7 @@ import { changedDuringBuildLine } from '../cache/build-cache.ts';
 import type { Fingerprint } from '../fingerprint/evaluate.ts';
 import { readFingerprint } from '../fingerprint-precompute.ts';
 import { configInputsChanged } from '../fingerprint/changes.ts';
+import { scopedBuildEnv } from '../fingerprint/env.ts';
 import { isUncertain } from '../fingerprint/key.ts';
 import { podAction } from '../commands/ios/support.ts';
 import { formatDuration, phaseLine, quotedPath } from '../command-output.ts';
@@ -92,12 +93,18 @@ async function installPods(
   const { facts, hold, note, settings } = context;
   const iosDir = resolveIosProjectDir(settings, facts.root).dir;
   const spawnFn = installerSpawn(hold.installer, null);
+  const configured = fingerprintSettings(settings);
+  const filteredEnv = scopedBuildEnv(context.operation.env, {
+    allow: configured.fingerprintEnv,
+    ignore: configured.ignoreEnv,
+  });
   const run = async (podArgs: string[]): Promise<PodInstallResult> => {
     const result = await runPodInstall(facts.root, null, {
       spawnFn,
       directory: iosDir,
       podArgs,
       onHeartbeat: note,
+      ...(filteredEnv ? { env: filteredEnv } : {}),
     });
     for (const podNote of result.notes ?? []) note(phaseLine('pods', podNote));
     note(
@@ -184,8 +191,16 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
 
   const clean = plan === 'regenerate' && regeneratesClean(root, platform);
   await recordPrebuildAsync(root, platform, null);
+  const filteredEnv = scopedBuildEnv(context.operation.env, {
+    allow: configured.fingerprintEnv,
+    ignore: configured.ignoreEnv,
+  });
   const generated = await fenced(context, async () => {
-    const prebuilt = await runPrebuild(root, platform, null, { clean, keepLocal: true });
+    const prebuilt = await runPrebuild(root, platform, null, {
+      clean,
+      keepLocal: true,
+      ...(filteredEnv ? { env: filteredEnv } : {}),
+    });
     if (prebuilt.failed) {
       if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));
       return fail(

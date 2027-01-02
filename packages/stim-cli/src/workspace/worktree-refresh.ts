@@ -19,7 +19,8 @@ import { getExecutor } from '../exec.ts';
 import { git, gitQuiet } from './git.ts';
 import type { SettingsObject } from '@stim-cli/core/state';
 import { locallyKnownUpstream, resolveFullRef, type UpstreamState } from './worktree.ts';
-import type { IosProjectDir } from './settings.ts';
+import { fingerprintSettings, type IosProjectDir } from './settings.ts';
+import { scopedBuildEnv } from '../fingerprint/env.ts';
 
 export interface RefreshFailure {
   code: string;
@@ -658,6 +659,7 @@ export interface RefreshOptions {
   installer?: InstallerClaim;
   inspectOnly?: boolean;
   command?: RefreshCommand;
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface RefreshMutation {
@@ -680,6 +682,7 @@ export async function refreshMainCheckout({
   installer = NO_INSTALLER_CLAIM,
   inspectOnly = false,
   command = 'warm',
+  env,
 }: RefreshOptions): Promise<RefreshFailure | RefreshMutation | null> {
   const state = readMainCheckoutState(root);
   const refusal = mainCheckoutRefusal(root, state, command);
@@ -802,12 +805,18 @@ export async function refreshMainCheckout({
     return null;
   }
   if (inspectOnly) return { mutation: pods.reason };
+  const configured = fingerprintSettings(settings);
+  const filteredEnv = scopedBuildEnv(env ?? process.env, {
+    allow: configured.fingerprintEnv,
+    ignore: configured.ignoreEnv,
+  });
   const result = await runPodInstall(appDir, null, {
     spawnFn: spawn,
     now,
     heartbeatMs,
     onHeartbeat: emit,
     directory: ios.dir,
+    ...(filteredEnv ? { env: filteredEnv } : {}),
   });
   const podCommand = result.command ?? 'pod install';
   emit(

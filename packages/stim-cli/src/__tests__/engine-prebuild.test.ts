@@ -518,6 +518,23 @@ describe('runPrebuild', () => {
     expect(result.error.code).toBe(PREBUILD_ERROR);
   });
 
+  test('forwards an explicit env override to expo prebuild', async () => {
+    installFakeExpoBin();
+    mkdirSync(join(root, 'ios'), { recursive: true });
+    const calls: SpawnCall[] = [];
+    const result = await runPrebuild(root, 'ios', collectingWriter(), {
+      isExpo: true,
+      env: { PATH: '/usr/bin', KEPT_VAR: 'yes' },
+      spawnFn: (cmd, args, opts) => {
+        calls.push({ cmd, args, opts });
+        return fakeExpoChild({ lines: [], code: 0 });
+      },
+    });
+    expect(result.failed).toBeUndefined();
+    const passedEnv = calls[0]?.opts.env;
+    expect(passedEnv).toMatchObject({ PATH: '/usr/bin', KEPT_VAR: 'yes', FORCE_COLOR: '0', CI: '1' });
+  });
+
   test('reports a project from which expo cannot be resolved', async () => {
     const result = await runPrebuild(root, 'ios', collectingWriter(), {
       isExpo: true,

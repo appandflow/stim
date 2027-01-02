@@ -22,6 +22,7 @@ import {
   type FingerprintCheck,
 } from '../fingerprint/operation.ts';
 import { explainBuildMiss } from '../fingerprint/miss.ts';
+import { scopedBuildEnv } from '../fingerprint/env.ts';
 import { isUncertain } from '../fingerprint/key.ts';
 import type { StaticTarget } from '../fingerprint/inputs.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
@@ -198,6 +199,11 @@ function reactNativeAndroidArtifact(
     ...fpSettings,
   };
   const embedMode = release ? 'production' : 'development';
+  const buildEnv = () =>
+    scopedBuildEnv(operation?.env ?? processContext(root).env, {
+      allow: fpSettings.fingerprintEnv,
+      ignore: fpSettings.ignoreEnv,
+    });
   let lookupFingerprint: Fingerprint | null = null;
   let storeFingerprint: Fingerprint | null = null;
   let prebuildRan = false;
@@ -353,7 +359,13 @@ function reactNativeAndroidArtifact(
       step('prebuild');
       const clean = plan === 'regenerate' && regeneratesClean(root, 'android');
       await recordPrebuildAsync(root, 'android', null);
-      const pre = await prebuild(root, 'android', writer, { isExpo, clean, keepLocal: true });
+      const filteredEnv = buildEnv();
+      const pre = await prebuild(root, 'android', writer, {
+        isExpo,
+        clean,
+        keepLocal: true,
+        ...(filteredEnv ? { env: filteredEnv } : {}),
+      });
       if (pre.failed && pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
       if (pre.failed)
         throw new AndroidRecipeRefusal({
@@ -431,8 +443,9 @@ function reactNativeAndroidArtifact(
       return identity();
     },
     materialize,
-    compile: () =>
-      build(
+    compile: () => {
+      const filteredEnv = buildEnv();
+      return build(
         { root, layout, logWriter: writer, variant, abi: target.abi },
         {
           estimateMs: estimates().coldBuildMs,
@@ -444,13 +457,18 @@ function reactNativeAndroidArtifact(
           buildCache: buildPlan.gradleBuildCache,
           pch: buildPlan.pch,
           compilerCacheDisabled: buildPlan.compilerCache === 'none',
+          ...(filteredEnv ? { env: filteredEnv } : {}),
         },
-      ),
+      );
+    },
     explain(rekeyedBy) {
       const explained = explainBuildMiss({
         root,
         platform: 'android',
-        current: { inputs: storeFingerprint?.inputs ?? [] },
+        current: {
+          inputs: storeFingerprint?.inputs ?? [],
+          envEnumerators: storeFingerprint?.envEnumerators,
+        },
         rekeyedBy,
         deps: { storedInputs, readState },
       });

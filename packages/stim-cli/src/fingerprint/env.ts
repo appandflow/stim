@@ -161,7 +161,7 @@ export const isEnvPattern = (value: string): boolean =>
   value.length > 0 && value.length <= 256 && ENV_PATTERN.test(value);
 
 /** Compiles env variable names or `*` globs into a linear matcher. */
-export function compileEnvPatterns(patterns: readonly string[]): (name: string) => boolean {
+function compileEnvPatterns(patterns: readonly string[]): (name: string) => boolean {
   if (patterns.length === 0) return () => false;
   const body = patterns.map((pattern) => pattern.replace(/\*+/g, '*').replace(/\*/g, '.*')).join('|');
   const regex = new RegExp(`^(?:${body})$`);
@@ -178,10 +178,23 @@ export function filterProjectEnv(requester: Env, filter?: EnvFilter): Record<str
   const allowed = filter.allow === undefined ? null : compileEnvPatterns(filter.allow);
   const ignored = filter.ignore && filter.ignore.length > 0 ? compileEnvPatterns(filter.ignore) : null;
   for (const name of Object.keys(env)) {
-    if (!keyable(name) || PINNED.has(name) || STIM_MACHINE_LOCAL.test(name) || privateReplayEnv(name)) continue;
+    if (
+      !keyable(name) ||
+      isSessionName(name) ||
+      PINNED.has(name) ||
+      STIM_MACHINE_LOCAL.test(name) ||
+      privateReplayEnv(name)
+    )
+      continue;
     if (ignored?.(name) || (allowed !== null && !allowed(name))) delete env[name];
   }
   return env;
+}
+
+/** Returns a filtered build env when `cache.fingerprintEnv` or `cache.ignoreEnv` is configured, else `undefined`. */
+export function scopedBuildEnv(requester: Env, filter?: EnvFilter): Record<string, string> | undefined {
+  if (!filter || (filter.allow === undefined && (!filter.ignore || filter.ignore.length === 0))) return undefined;
+  return filterProjectEnv(requester, filter);
 }
 
 /**

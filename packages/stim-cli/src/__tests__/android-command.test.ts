@@ -10192,3 +10192,31 @@ test.each([false, true])(
     });
   },
 );
+
+test('cache.fingerprintEnv strips disallowed project env vars from Android prebuild and gradle', async () => {
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ cache: { fingerprintEnv: [] } }));
+  vi.stubEnv('APP_VARIANT', 'paid');
+  try {
+    let prebuildOpts: { env?: NodeJS.ProcessEnv } | undefined;
+    let buildOpts: { env?: NodeJS.ProcessEnv } | undefined;
+    const h = harness({
+      planPrebuildFor: () => 'generate',
+      prebuild: async (_root: string, _platform: string, _log: unknown, opts?: { env?: NodeJS.ProcessEnv }) => {
+        prebuildOpts = opts;
+        return { ok: true, durationMs: 100 };
+      },
+      build: async (_args: BuildArgs = {}, opts?: { env?: NodeJS.ProcessEnv }) => {
+        buildOpts = opts;
+        return makeAndroidBuildSuccess({ apkPath: fakeApk(), durationMs: 100, lastLines: [] });
+      },
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(prebuildOpts?.env).toBeDefined();
+    expect(prebuildOpts?.env?.APP_VARIANT).toBeUndefined();
+    expect(buildOpts?.env).toBeDefined();
+    expect(buildOpts?.env?.APP_VARIANT).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

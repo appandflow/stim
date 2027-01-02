@@ -877,13 +877,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: { kind: 'strings' },
     scopes: PROJECT,
     description:
-      'Environment variable names or * globs passed to config evaluation and keyed in the native fingerprint instead of ambient shell variables',
+      'Environment variable names or * globs passed to fingerprinting and native builds instead of ambient shell variables',
   },
   {
     key: 'cache.ignoreEnv',
     type: { kind: 'strings' },
     scopes: EVERY,
-    description: 'Environment variable names or * globs omitted from config evaluation and the native fingerprint',
+    description: 'Environment variable names or * globs omitted from fingerprinting and native builds',
   },
   {
     key: 'cache.provider',

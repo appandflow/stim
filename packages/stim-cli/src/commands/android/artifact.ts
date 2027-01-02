@@ -775,13 +775,15 @@ export async function acquireAndroidArtifact(
       if (candidate.cacheOnly) return false;
       const why = reason ?? 'the APK was not stored';
       fallbackMachine = choice.machine;
-      fallBack(`${choice.machine}: ${why}`, `offload failed: ${why}`, {
+      const detail = !outcome.ok && outcome.remedy ? `${why} -- ${outcome.remedy}` : why;
+      fallBack(`${choice.machine}: ${why}`, `offload failed: ${detail}`, {
         code: 'offload-failed',
         machine: choice.machine,
         remedy:
           (outcome.ok
             ? undefined
-            : (fingerprintMismatchRemedy(outcome.reason) ??
+            : (outcome.remedy ??
+              fingerprintMismatchRemedy(outcome.reason) ??
               missingPackageManagerRemedy(choice.machine, outcome.reason) ??
               prebuildFailedRemedy(choice.machine, outcome.reason) ??
               busyBuildMachineRemedy(choice.machine, [], outcome.refusalReason))) ??

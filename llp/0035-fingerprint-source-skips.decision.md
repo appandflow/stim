@@ -103,9 +103,12 @@ Maintainer decision: "Can we void ignoring these very specific env vars I dont w
 Rather than adding tool- or project-specific variable names to Stim's built-in
 `VOLATILE` list, Stim exposes two settings accepting exact names or `*` globs:
 `cache.fingerprintEnv` (project-scoped allowlist of keyable env vars passed to
-config evaluation and keyed in the fingerprint) and `cache.ignoreEnv`
-(machine- or project-scoped ignorelist that takes precedence over
-`cache.fingerprintEnv`). Non-keyable machine locations, pinned variables, Stim
+fingerprinting and native builds) and `cache.ignoreEnv` (machine- or
+project-scoped ignorelist that takes precedence over `cache.fingerprintEnv`).
+Filtered variables are withheld from both fingerprinting and local or offloaded
+native builds (`expo prebuild`, `pod install`, `xcodebuild`, `gradle`) so local
+builds, fingerprints, and worker replay see the same project environment.
+Non-keyable machine locations, session variables, pinned variables, Stim
 machine variables, and private Stim credentials are never stripped so tool
 execution and the private-credential refusal remain intact. When `env:*` misses
 or an outside-path env var blocks offload, diagnostics name the enumerating

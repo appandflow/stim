@@ -479,6 +479,7 @@ async function refreshSourceCheckout(opts: {
         emit: (line) => lines.push(line),
         inspectOnly: true,
         command,
+        env: operation.env,
       });
       if (!result || !('mutation' in result)) {
         out(warmClaimAcquiredLine(hold.wait, result ? 'shared' : 'shared (seed current)'));
@@ -513,6 +514,7 @@ async function refreshSourceCheckout(opts: {
         emit: (line) => out(line),
         installer: hold.installer,
         command,
+        env: operation.env,
       });
     },
   );

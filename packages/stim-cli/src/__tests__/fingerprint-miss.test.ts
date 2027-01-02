@@ -87,6 +87,16 @@ describe('the miss explanation of the own key', () => {
     expect(explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: withEmbed }, changedEmbed).summary).toBe(
       'environment variable * changed -- set cache.fingerprintEnv or cache.ignoreEnv to scope it',
     );
+    const withBoth = [...before, row('env:*', 'env', 'a'), row('env@embed:*', 'env', 'a')];
+    const changedBoth = [...before, row('env:*', 'env', 'b'), row('env@embed:*', 'env', 'b')];
+    expect(
+      explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: withBoth }, changedBoth, [
+        'app.config.js',
+        'scripts/env.js',
+      ]).summary,
+    ).toBe(
+      'environment variable * changed (enumerated by app.config.js, scripts/env.js) -- set cache.fingerprintEnv or cache.ignoreEnv to scope it',
+    );
   });
 
   test.each([

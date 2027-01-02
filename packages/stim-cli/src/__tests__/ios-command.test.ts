@@ -257,7 +257,13 @@ interface RecordedArgs {
   [key: string]: unknown;
   installIosApp: { appPath?: unknown; proveInstalled?: unknown };
   launchIosApp: { devClientScheme?: unknown; metroPort?: unknown; bundleId?: unknown };
-  buildIos: { configuration?: unknown; scheme?: unknown; root?: unknown; optimizations?: unknown };
+  buildIos: {
+    configuration?: unknown;
+    scheme?: unknown;
+    root?: unknown;
+    optimizations?: unknown;
+    env?: NodeJS.ProcessEnv;
+  };
   swapJsBundle: { cachedAppPath?: unknown; isExpo?: unknown; root?: unknown };
   verifyReleaseLaunch: { pid?: unknown };
   readBundleId: unknown;
@@ -12427,4 +12433,43 @@ describe('remote.easBuildFallback', () => {
     expect(fullSlots).toHaveBeenLastCalledWith(expect.not.objectContaining({ ceilingMs: 0 }));
     expect(calls.order).toContain('buildIos');
   });
+});
+
+test('cache.fingerprintEnv strips disallowed project env vars from prebuild, pods, and xcodebuild', async () => {
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ cache: { fingerprintEnv: [] } }));
+  vi.stubEnv('APP_VARIANT', 'paid');
+  try {
+    let prebuildOpts: { env?: NodeJS.ProcessEnv } | undefined;
+    let podOpts: { env?: NodeJS.ProcessEnv } | undefined;
+    const { calls } = await run(
+      { metroCheck: false },
+      {
+        planPrebuild: () => 'generate',
+        runPrebuild: async (_root: string, _platform: string, _log: unknown, opts?: { env?: NodeJS.ProcessEnv }) => {
+          prebuildOpts = opts;
+          return { ok: true, durationMs: 100 };
+        },
+        readPodState: () => ({
+          hasPodfile: true,
+          lockText: 'a',
+          manifestText: 'b',
+          dir: join(root, 'ios'),
+          podfileChecksum: null,
+        }),
+        podsAreStale: () => true,
+        runPodInstall: async (_root: string, _log: unknown, opts?: { env?: NodeJS.ProcessEnv }) => {
+          podOpts = opts;
+          return { ok: true, durationMs: 100 };
+        },
+      },
+    );
+    expect(prebuildOpts?.env).toBeDefined();
+    expect(prebuildOpts?.env?.APP_VARIANT).toBeUndefined();
+    expect(podOpts?.env).toBeDefined();
+    expect(podOpts?.env?.APP_VARIANT).toBeUndefined();
+    expect(calls.args.buildIos.env).toBeDefined();
+    expect(calls.args.buildIos.env?.APP_VARIANT).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

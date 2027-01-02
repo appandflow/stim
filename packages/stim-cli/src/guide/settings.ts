@@ -785,16 +785,16 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         ignored. Keep secrets out of the committed file: read
                         them from the environment or the machine layers.
   cache.fingerprintEnv  array of environment variable names or * globs passed
-                        to config evaluation and keyed in the native
-                        fingerprint instead of ambient shell variables. Useful
-                        when app config enumerates process.env. Non-keyable
-                        machine locations, pinned variables, Stim machine
-                        vars, and private Stim credentials stay untouched.
+                        to fingerprinting and native builds (expo prebuild,
+                        pod install, xcodebuild, gradle) instead of ambient
+                        shell variables. Useful when config enumerates
+                        process.env. Non-keyable machine, session, pinned, Stim,
+                        and private credential vars stay untouched.
                         Workspace, repo or committed scope.
   cache.ignoreEnv       array of environment variable names or * globs omitted
-                        from config evaluation and the native fingerprint.
-                        Applies before cache.fingerprintEnv (ignore wins).
-                        Useful for machine-local or harness session variables.
+                        from fingerprinting and native builds. Applies before
+                        cache.fingerprintEnv (ignore wins). Useful for
+                        machine-local or harness session variables.
                         All scopes (machine, workspace, repo, committed).`;
 
 const EAS = `EAS SETTINGS

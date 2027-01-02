@@ -14,6 +14,7 @@ import {
   jobEnv,
   materializeFingerprintEnv,
   outsideEnvNames,
+  scopedBuildEnv,
   scriptEnvNames,
   templateEnvNames,
   workspaceEnv,
@@ -346,6 +347,22 @@ test('filterProjectEnv and outsideEnvNames scope ambient vars without dropping m
   expect(allowed.TOOL_SESSION_ID).toBeUndefined();
   expect(allowed.PATH).toBe('/usr/bin');
   expect(allowed.STIM_SETUP_TICKET).toBe('ticket-secret');
+
+  const withSession = { ...ambient, TMPDIR: '/tmp/stim', USER: 'dev', SSH_AUTH_SOCK: '/tmp/ssh.sock' };
+  expect(scopedBuildEnv(withSession)).toBeUndefined();
+  const emptyAllow = scopedBuildEnv(withSession, { allow: [] });
+  expect(emptyAllow).toMatchObject({
+    PATH: '/usr/bin',
+    HOME: '/Users/dev',
+    CI: '0',
+    TMPDIR: '/tmp/stim',
+    USER: 'dev',
+    SSH_AUTH_SOCK: '/tmp/ssh.sock',
+    STIM_HOME: '/Users/dev/.stim',
+    STIM_SETUP_TICKET: 'ticket-secret',
+  });
+  expect(emptyAllow?.APP_VARIANT).toBeUndefined();
+  expect(emptyAllow?.TOOL_CLI_PATH).toBeUndefined();
 
   const rows: Input[] = [{ name: 'env:*', kind: 'env', hash: 'x' }];
   expect(outsideEnvNames(rows, ambient, (path) => (path.startsWith('/outside') ? 'outside:hash' : path))).toEqual([

@@ -17,6 +17,7 @@ import {
   type FingerprintCheck,
 } from '../fingerprint/operation.ts';
 import { explainBuildMiss } from '../fingerprint/miss.ts';
+import { scopedBuildEnv } from '../fingerprint/env.ts';
 import { isUncertain } from '../fingerprint/key.ts';
 import type { Fingerprint } from '../fingerprint/evaluate.ts';
 import type { StaticTarget } from '../fingerprint/inputs.ts';
@@ -176,6 +177,11 @@ function reactNativeIosArtifact(
     ...fpSettings,
   };
   const embedMode = release ? 'production' : 'development';
+  const buildEnv = () =>
+    scopedBuildEnv(operation?.env ?? processContext(root).env, {
+      allow: fpSettings.fingerprintEnv,
+      ignore: fpSettings.ignoreEnv,
+    });
   let lookupFingerprint: Fingerprint | null = null;
   let storeFingerprint: Fingerprint | null = null;
   let storeHash: string | null = null;
@@ -438,7 +444,12 @@ function reactNativeIosArtifact(
         step('prebuild');
         const clean = prebuild === 'regenerate' && regeneratesClean(root, PLATFORM);
         await recordPrebuildAsync(root, PLATFORM, null);
-        const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepLocal: true });
+        const filteredEnv = buildEnv();
+        const result = await d.runPrebuild(root, PLATFORM, logWriter(), {
+          clean,
+          keepLocal: true,
+          ...(filteredEnv ? { env: filteredEnv } : {}),
+        });
         if (result?.failed) {
           phase('prebuild', 'FAILED');
           if (result.keepNote) phase('pods', chalk.dim(result.keepNote));
@@ -474,10 +485,12 @@ function reactNativeIosArtifact(
       } else if (action.install) {
         beforeProjectNode?.();
         step('pods');
+        const filteredEnv = buildEnv();
         const result = await d.runPodInstall(root, logWriter(), {
           onHeartbeat: note,
           estimateMs: estimates().podsMs,
           directory: iosProject.dir,
+          ...(filteredEnv ? { env: filteredEnv } : {}),
         });
         const podCommand = result?.command || 'pod install';
         for (const line of result?.notes || []) note(chalk.dim(phaseLine('pods', line)));
@@ -578,8 +591,9 @@ function reactNativeIosArtifact(
       }
       return identity();
     },
-    compile: () =>
-      d.buildIos({
+    compile: () => {
+      const filteredEnv = buildEnv();
+      return d.buildIos({
         context: operation,
         root,
         iosDir: iosProject.dir,
@@ -594,9 +608,14 @@ function reactNativeIosArtifact(
         onHeartbeat: note,
         onNote: note,
         optimizations,
-      }),
+        ...(filteredEnv ? { env: filteredEnv } : {}),
+      });
+    },
     explain(rekeyedBy) {
-      const current = { inputs: storeFingerprint?.inputs ?? [] };
+      const current = {
+        inputs: storeFingerprint?.inputs ?? [],
+        envEnumerators: storeFingerprint?.envEnumerators,
+      };
       const explained = explainBuildMiss({
         root,
         platform: PLATFORM,

@@ -552,12 +552,14 @@ export async function runPrebuild(
     isExpo = null,
     clean = false,
     keepLocal = false,
+    env,
   }: {
     spawnFn?: SpawnFn | null;
     now?: () => number;
     isExpo?: boolean | null;
     clean?: boolean;
     keepLocal?: boolean;
+    env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<RunPrebuildResult> {
   const dirExists = existsSync(nativeDir(root, platform));
@@ -572,7 +574,7 @@ export async function runPrebuild(
   }
   let result: RunPrebuildResult;
   try {
-    result = await runExpoPrebuild(root, platform, logWriter, { spawnFn, now, isExpo, clean });
+    result = await runExpoPrebuild(root, platform, logWriter, { spawnFn, now, isExpo, clean, env });
   } catch (error) {
     if (aside) restoreAside(root, platform, aside);
     throw error;
@@ -593,7 +595,14 @@ async function runExpoPrebuild(
     now,
     isExpo,
     clean,
-  }: { spawnFn: SpawnFn | null; now: () => number; isExpo: boolean | null; clean: boolean },
+    env,
+  }: {
+    spawnFn: SpawnFn | null;
+    now: () => number;
+    isExpo: boolean | null;
+    clean: boolean;
+    env?: NodeJS.ProcessEnv;
+  },
 ): Promise<RunPrebuildResult> {
   const dirExists = existsSync(nativeDir(root, platform));
   const refusal = prebuildRefusal({
@@ -648,13 +657,14 @@ async function runExpoPrebuild(
       ['prebuild', '-p', platform, '--no-install', ...(clean ? ['--clean'] : dirExists ? keepNativeDirArgs(root) : [])],
       'expo',
     );
+    const baseEnv = env ?? ambientContext()?.env ?? process.env;
     child = spawnDeclared(ambientContext(), () =>
       spawn(invocation.file, invocation.args, {
         cwd: root,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
-          ...(ambientContext()?.env ?? process.env),
-          ...expoTelemetryEnv(ambientContext()?.env ?? process.env),
+          ...baseEnv,
+          ...expoTelemetryEnv(baseEnv),
           FORCE_COLOR: '0',
           CI: '1',
         },

@@ -669,4 +669,18 @@ describe('podConflictNames', () => {
       conflictPods: ['FirebaseCoreExtension'],
     });
   });
+
+  test('forwards an explicit env override to pod install', async () => {
+    mkdirSync(join(root, 'ios'), { recursive: true });
+    const calls: SpawnCall[] = [];
+    const result = await runPodInstall(root, collectingWriter(), {
+      env: { PATH: '/usr/bin', HOME: root, KEPT_VAR: 'yes' },
+      spawnFn: (cmd, args, opts) => {
+        calls.push({ cmd, args, opts });
+        return fakePodChild({ lines: [], code: 0 });
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(calls[0]?.opts.env).toMatchObject({ PATH: '/usr/bin', KEPT_VAR: 'yes', FORCE_COLOR: '0' });
+  });
 });
