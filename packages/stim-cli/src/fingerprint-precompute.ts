@@ -17,6 +17,7 @@ import { groupExitBudgetMs } from './process-group-exit.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from './process-identity.ts';
 import type { AndroidLayout } from './workspace/settings.ts';
 import type { Fingerprint } from './fingerprint/evaluate.ts';
+import type { PrecomputeChildInput } from './fingerprint/precompute-child.ts';
 import type { FingerprintNote } from './fingerprint/doctor.ts';
 import type { Uncertain } from './fingerprint/key.ts';
 export type FingerprintPrecompute = { outcome: 'present' | 'recorded' } | { outcome: 'skipped'; reason: string };
@@ -36,11 +37,7 @@ export interface FingerprintPrecomputeRequest {
 
 async function runFingerprintChild(
   operation: StimContext,
-  request: FingerprintPrecomputeRequest & {
-    task?: 'evaluate' | 'notes' | 'verify';
-    embedMode?: 'development' | 'production';
-    pendingFile?: string;
-  },
+  request: Omit<PrecomputeChildInput, 'ownership'>,
 ): Promise<unknown> {
   const claims: ClaimHandle[] = [];
   const timeoutFailure = () =>
@@ -223,9 +220,14 @@ export async function runFingerprintVerification(
 
 export async function readFingerprint(
   operation: StimContext,
-  request: FingerprintPrecomputeRequest & { embedMode: 'development' | 'production' },
+  request: FingerprintPrecomputeRequest & { embedMode: 'development' | 'production'; index?: 'read' | 'skip' },
 ): Promise<Fingerprint | Uncertain | null> {
-  return (await runFingerprintChild(operation, { ...request, task: 'evaluate' })) as Fingerprint | Uncertain | null;
+  const { index, ...target } = request;
+  return (await runFingerprintChild(operation, {
+    ...target,
+    task: 'evaluate',
+    indexHome: index === 'read' ? operation.home : undefined,
+  })) as Fingerprint | Uncertain | null;
 }
 
 export async function readFingerprintNotes(
