@@ -1030,10 +1030,9 @@ function replayEnvironment(job: WorkerJob, project: string) {
   const roots = { project, install: installRoot(project) };
   const clientEnv = materializeFingerprintEnv(job.fingerprintEnv, (path) => resolveReplayEnvPath(path, roots));
   if (!clientEnv) return 'The fingerprint environment contains an invalid path.';
-  const enumerated = job.expectedSources.some((source) => source.id === 'env:*' || source.id === 'env@embed:*');
   const embedded = job.expectedSources.some((source) => source.id === 'env@embed:*');
   return {
-    env: jobEnv(process.env, clientEnv, enumerated, embedded),
+    env: jobEnv(process.env, clientEnv, embedded),
     native: job.fingerprintNative,
     sources: job.expectedSources,
   };

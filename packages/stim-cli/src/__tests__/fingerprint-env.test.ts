@@ -187,14 +187,39 @@ test('workspace replay keeps the selected home and run identity but not private 
   ).toEqual({ STIM_HOME: '/private/stim', STIM_RUN_ID: 'run' });
 });
 
-test('a worker removes extra keyed env when project code enumerated its environment', () => {
+test('a worker removes extra keyed env even when project code did not enumerate its environment', () => {
   expect(
     jobEnv(
       { PATH: '/worker/bin', STIM_HOME: '/worker/.stim', CI: '1', WORKER_ONLY: 'extra', APP_VARIANT: 'worker' },
       { set: { APP_VARIANT: 'client' }, absent: [] },
-      true,
     ),
   ).toEqual({ PATH: '/worker/bin', STIM_HOME: '/worker/.stim', CI: '1', APP_VARIANT: 'client' });
+});
+
+test('worker replay strips ignored Gradle env vars when no env:* row is present', () => {
+  const form = (path: string) => path;
+  const client = filterProjectEnv(
+    { PATH: '/client/bin', ORG_GRADLE_PROJECT_flavor: 'paid', APP_NAME: 'demo' },
+    { ignore: ['ORG_GRADLE_PROJECT_*'] },
+  );
+  const clientRows = buildEnvRows([], client, 'android', form).rows;
+  expect(clientRows).toEqual([]);
+  const sent = fingerprintJobEnv(clientRows, client, form);
+  expect(sent).toEqual({ set: {}, absent: [] });
+  if (!sent) throw new Error('expected replay env');
+  const values = materializeFingerprintEnv(sent, () => null);
+  if (!values) throw new Error('expected materialized replay env');
+  const workerEnv = jobEnv(
+    {
+      PATH: '/worker/bin',
+      GRADLE_USER_HOME: '/worker/gradle',
+      ORG_GRADLE_PROJECT_flavor: 'paid',
+      ORG_GRADLE_PROJECT_other: 'extra',
+    },
+    values,
+  );
+  expect(workerEnv).toEqual({ PATH: '/worker/bin', GRADLE_USER_HOME: '/worker/gradle' });
+  expect(buildEnvRows([], workerEnv, 'android', form).rows).toEqual([]);
 });
 
 test('enumerated env paths use the same relocated form as individually read env', () => {
@@ -283,7 +308,7 @@ test("a worker's isolation homes, stores and Stim settings overrides are not key
     set: { FLAG: 'yes' },
     absent: [],
   });
-  expect(jobEnv({ PATH: '/worker/bin', ...isolation }, { set: { FLAG: 'yes' }, absent: [] }, true)).toEqual({
+  expect(jobEnv({ PATH: '/worker/bin', ...isolation }, { set: { FLAG: 'yes' }, absent: [] })).toEqual({
     PATH: '/worker/bin',
     ...isolation,
     FLAG: 'yes',
@@ -294,7 +319,7 @@ test('enumerated app STIM_ variables affect the key and do not leak from the wor
   const first = enumerationRow({ STIM_APP_PUSH: 'one' }, (path) => path);
   const second = enumerationRow({ STIM_APP_PUSH: 'two' }, (path) => path);
   expect(first.hash).not.toBe(second.hash);
-  expect(jobEnv({ STIM_HOME: '/worker', STIM_APP_PUSH: 'worker' }, { set: {}, absent: [] }, true)).toEqual({
+  expect(jobEnv({ STIM_HOME: '/worker', STIM_APP_PUSH: 'worker' }, { set: {}, absent: [] })).toEqual({
     STIM_HOME: '/worker',
   });
 });
@@ -306,9 +331,10 @@ test('embedded env enumeration keys and forwards values not pinned in that envir
   const rows: Input[] = [{ name: 'env@embed:*', kind: 'env', hash: 'x' }];
   const sent = fingerprintJobEnv(rows, { CI: 'client' }, form);
   expect(sent).toEqual({ set: { CI: 'client' }, absent: [] });
-  expect(
-    jobEnv({ CI: 'worker', LANG: 'worker', PATH: '/bin' }, { set: { CI: 'client' }, absent: [] }, true, true),
-  ).toEqual({ CI: 'client', PATH: '/bin' });
+  expect(jobEnv({ CI: 'worker', LANG: 'worker', PATH: '/bin' }, { set: { CI: 'client' }, absent: [] }, true)).toEqual({
+    CI: 'client',
+    PATH: '/bin',
+  });
 });
 
 test('filterProjectEnv and outsideEnvNames scope ambient vars without dropping machine or pinned names', () => {

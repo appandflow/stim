@@ -256,6 +256,7 @@ function reactNativeAndroidArtifact(
       phase('swap', chalk.yellow(`${(error as Error).message} -- building fresh instead`));
       return null;
     }
+    const filteredEnv = buildEnv();
     const swap = await swapApk({
       context: operation,
       onHeartbeat: out,
@@ -266,6 +267,7 @@ function reactNativeAndroidArtifact(
       layout,
       logWriter: writer,
       storedAssets: assets,
+      ...(filteredEnv ? { env: filteredEnv } : {}),
     });
     if (swap?.ok && swap.apkPath) {
       if (swap.note) phase('swap', chalk.yellow(swap.note));

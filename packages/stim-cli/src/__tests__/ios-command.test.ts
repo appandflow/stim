@@ -264,7 +264,7 @@ interface RecordedArgs {
     optimizations?: unknown;
     env?: NodeJS.ProcessEnv;
   };
-  swapJsBundle: { cachedAppPath?: unknown; isExpo?: unknown; root?: unknown };
+  swapJsBundle: { cachedAppPath?: unknown; isExpo?: unknown; root?: unknown; env?: NodeJS.ProcessEnv };
   verifyReleaseLaunch: { pid?: unknown };
   readBundleId: unknown;
   readBundleExecutable: unknown;
@@ -12469,6 +12469,25 @@ test('cache.fingerprintEnv strips disallowed project env vars from prebuild, pod
     expect(podOpts?.env?.APP_VARIANT).toBeUndefined();
     expect(calls.args.buildIos.env).toBeDefined();
     expect(calls.args.buildIos.env?.APP_VARIANT).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test('cache.ignoreEnv strips ignored env vars from Release cache-hit JS swaps', async () => {
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ cache: { ignoreEnv: ['EXPO_PUBLIC_*'] } }));
+  vi.stubEnv('EXPO_PUBLIC_FLAG', 'secret');
+  try {
+    const cached = join(root, 'cached.app');
+    const { calls } = await run(
+      { configuration: 'Release', metroCheck: false },
+      {
+        resolveBuild: () => cached,
+      },
+    );
+    expect(calls.order).toContain('swapJsBundle');
+    expect(calls.args.swapJsBundle.env).toBeDefined();
+    expect(calls.args.swapJsBundle.env?.EXPO_PUBLIC_FLAG).toBeUndefined();
   } finally {
     vi.unstubAllEnvs();
   }

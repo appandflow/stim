@@ -273,6 +273,7 @@ interface SwapArgs {
   root?: string;
   isExpo?: boolean;
   cachedApkPath?: string;
+  env?: NodeJS.ProcessEnv;
   keystore?: { path?: string; pass?: string };
   storedAssets?: AssetManifest | null;
 }
@@ -10216,6 +10217,24 @@ test('cache.fingerprintEnv strips disallowed project env vars from Android prebu
     expect(prebuildOpts?.env?.APP_VARIANT).toBeUndefined();
     expect(buildOpts?.env).toBeDefined();
     expect(buildOpts?.env?.APP_VARIANT).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test('cache.ignoreEnv strips ignored env vars from Release cache-hit APK swaps', async () => {
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ cache: { ignoreEnv: ['EXPO_PUBLIC_*'] } }));
+  vi.stubEnv('EXPO_PUBLIC_FLAG', 'secret');
+  try {
+    const cached = join(root, 'cached.apk');
+    const h = harness({
+      variant: 'productionRelease',
+      resolveCached: () => cached,
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(h.calls.swapApk[0]?.env).toBeDefined();
+    expect(h.calls.swapApk[0]?.env?.EXPO_PUBLIC_FLAG).toBeUndefined();
   } finally {
     vi.unstubAllEnvs();
   }

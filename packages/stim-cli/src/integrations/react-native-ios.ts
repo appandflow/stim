@@ -314,6 +314,7 @@ function reactNativeIosArtifact(
         return null;
       }
       phase('swap', `regenerating this workspace's JS for the cached ${configuration} app`);
+      const filteredEnv = buildEnv();
       const swap = await d.swapJsBundle({
         context: operation,
         onHeartbeat: note,
@@ -322,6 +323,7 @@ function reactNativeIosArtifact(
         isExpo,
         cachedAppPath: cachedPath,
         logWriter: logWriter(),
+        ...(filteredEnv ? { env: filteredEnv } : {}),
       });
       if (swap?.ok && swap.appPath) {
         if (swap.note) note(chalk.yellow(phaseLine('swap', swap.note)));

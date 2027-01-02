@@ -106,11 +106,15 @@ Rather than adding tool- or project-specific variable names to Stim's built-in
 fingerprinting and native builds) and `cache.ignoreEnv` (machine- or
 project-scoped ignorelist that takes precedence over `cache.fingerprintEnv`).
 Filtered variables are withheld from both fingerprinting and local or offloaded
-native builds (`expo prebuild`, `pod install`, `xcodebuild`, `gradle`) so local
-builds, fingerprints, and worker replay see the same project environment.
-Non-keyable machine locations, session variables, pinned variables, Stim
-machine variables, and private Stim credentials are never stripped so tool
-execution and the private-credential refusal remain intact. When `env:*` misses
+native builds (`expo prebuild`, `pod install`, `xcodebuild`, `gradle`), as well
+as release cache-hit bundle swaps (`swapJsBundle`, `swapApkBundle`), so local
+builds, cache hits, fingerprints, and worker replay see the same project
+environment. Offloaded workers always remove worker-local keyable non-session
+variables not supplied by the client, even when `env:*` is absent, so ignored
+variables cannot reappear during replay. Non-keyable machine locations, session
+variables, pinned variables, Stim machine variables, and private Stim credentials
+are never stripped so tool execution and the private-credential refusal remain
+intact. When `env:*` misses
 or an outside-path env var blocks offload, diagnostics name the enumerating
 files and blocking variables and point to both settings.
 

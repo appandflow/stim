@@ -297,12 +297,12 @@ export function materializeFingerprintEnv(
 
 /**
  * The base env of every step of an offloaded build: the worker's own, with every name the client keyed replaced by
- * the client's value or removed when the client had none.
+ * the client's value or removed when the client had none, and worker-local keyable non-session variables (such as
+ * `ORG_GRADLE_PROJECT_*` or ignored project vars) always removed unless supplied by `client.set`.
  */
 export function jobEnv(
   base: Env,
   client: { set: Record<string, string>; absent: readonly string[] },
-  enumerated = false,
   embedded = false,
 ): Env {
   const env = defined(base);
@@ -312,7 +312,7 @@ export function jobEnv(
       STIM_SECRET.test(name) ||
       Object.hasOwn(client.set, name) ||
       client.absent.includes(name) ||
-      (enumerated && keyable(name) && !isSessionName(name) && (embedded || !PINNED.has(name)))
+      (keyable(name) && !isSessionName(name) && (embedded || !PINNED.has(name)))
     )
       delete env[name];
   return { ...env, ...client.set };
