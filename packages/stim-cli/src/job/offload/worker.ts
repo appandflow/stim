@@ -1,5 +1,12 @@
 import { withSccache } from '../../engine/sccache.ts';
-import { dependencyInstall, reusableDependencies, type StimContext, withAmbientContext } from '@stim-cli/core';
+import {
+  CLONE_MIN_BYTES,
+  cloneCopy,
+  dependencyInstall,
+  reusableDependencies,
+  type StimContext,
+  withAmbientContext,
+} from '@stim-cli/core';
 import { ClaimRefusedError, ClaimUnavailableError } from '@stim-cli/core/ownership-claim';
 import { processContext } from '../../cli-operation.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -15,7 +22,6 @@ import {
   chmodSync,
   constants,
   copyFileSync,
-  cpSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -522,6 +528,14 @@ function initializeMirror(src: string, { run, hasGitDir, head }: ReturnType<type
   }
 }
 
+function cloneJobCopy(from: string, to: string): Promise<void> {
+  return cloneCopy(from, to, {
+    runFile: (file, args) =>
+      getExecutor().runFileAsync(file, args, { timeoutMs: 'unbounded', signal: cancelled.signal }),
+    signal: cancelled.signal,
+  });
+}
+
 /** The fields of a job that preparing its mirror reads: a build's, or a test run's with no native inputs. */
 type MirrorJob = Pick<WorkerJob, 'area' | 'blobs' | 'manifest' | 'native' | 'plugin' | 'project'>;
 
@@ -614,7 +628,8 @@ async function materialize(
     } else if (entry.kind === 'link') {
       symlinkSync(readFileSync(blob, 'utf8'), target);
     } else {
-      copyFileSync(blob, target, constants.COPYFILE_FICLONE);
+      if (statSync(blob).size < CLONE_MIN_BYTES) copyFileSync(blob, target, constants.COPYFILE_FICLONE);
+      else await cloneJobCopy(blob, target);
       chmodSync(target, entry.kind === 'exec' ? 0o755 : 0o644);
     }
     const after = lstatSync(target);
@@ -1328,18 +1343,31 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
     if (receipt && after && isDeepStrictEqual(receipt, after)) compiled.reactNativeArtifact = receipt;
   }
   if (!compiled.ok) return failed(compiled.code, compiled.message);
+  return packageCompiledArtifact(job, compiled, fingerprint, timings, time);
+}
+
+async function packageCompiledArtifact(
+  job: WorkerJob,
+  compiled: Extract<Compiled, { ok: true }>,
+  fingerprint: string | null,
+  timings: WorkerTimings,
+  time: Timer,
+): Promise<WorkerResult> {
+  let copyCleanupUnresolved = false;
   try {
     const out = join(job.area, 'out', job.job);
     if (!desktopBuild(job.platform)) rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     const archive = join(out, 'app.tgz');
     const name = basename(compiled.path);
-    if (job.platform === 'ios' || job.platform === 'android')
-      cpSync(compiled.path, join(out, name), {
-        recursive: true,
-        verbatimSymlinks: true,
-        mode: constants.COPYFILE_FICLONE,
-      });
+    if (job.platform === 'ios' || job.platform === 'android') {
+      try {
+        await cloneJobCopy(compiled.path, join(out, name));
+      } catch (error) {
+        copyCleanupUnresolved = unresolvedCleanup(error);
+        throw error;
+      }
+    }
     await time('packageMs', () => packArchive(archive, dirname(compiled.path), name));
     const sha256 = await time('packageMs', () => sha256Of(archive));
     return {
@@ -1361,7 +1389,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
       timings,
     };
   } finally {
-    if (compiled.temporary) rmSync(compiled.temporary, { recursive: true, force: true });
+    if (compiled.temporary && !copyCleanupUnresolved) rmSync(compiled.temporary, { recursive: true, force: true });
   }
 }
 
@@ -1551,6 +1579,7 @@ function inside(dir: string, path: string): boolean {
 }
 
 const SIBLING_SOURCE = 'stim.exact2-source';
+const SIBLING_REFRESHING = 'stim.exact2-refreshing';
 const SIBLING_MAKING = '.stim-exact2-';
 
 const AREA_ENTRIES = new Set([
@@ -1577,14 +1606,9 @@ function reservedAreaEntry(name: string): boolean {
 }
 
 /** Copies the second checkout's installed packages, which git leaves out; Exact finds its TypeScript tools there. */
-function copyPackages(from: string, to: string): void {
+async function copyPackages(from: string, to: string): Promise<void> {
   rmSync(join(to, 'node_modules'), { recursive: true, force: true });
-  if (existsSync(join(from, 'node_modules')))
-    cpSync(join(from, 'node_modules'), join(to, 'node_modules'), {
-      recursive: true,
-      verbatimSymlinks: true,
-      mode: constants.COPYFILE_FICLONE,
-    });
+  if (existsSync(join(from, 'node_modules'))) await cloneJobCopy(join(from, 'node_modules'), join(to, 'node_modules'));
 }
 
 /**
@@ -1594,14 +1618,14 @@ function copyPackages(from: string, to: string): void {
  * so the path holds a real checkout. It shares this machine's checkout's objects, and never lands in the app, on one of
  * the area's own entries, or outside the area. Returns why it cannot.
  */
-function placeSibling(
+async function placeSibling(
   area: string,
   root: string,
   link: string,
   checkout: string,
   commit: string,
   { named, made }: { named: string; made: string },
-): string | null {
+): Promise<string | null> {
   const realArea = realpathSync(area);
   const at = resolvePath(root, link);
   const top = relative(realArea, at).split(sep)[0] ?? '';
@@ -1623,7 +1647,7 @@ function placeSibling(
     if (source === null) return `${at} is not ${made} this machine made`;
     if (source !== checkout) rmSync(at, { recursive: true, force: true });
   }
-  const place = () => {
+  const place = async () => {
     if (!existsSync(at)) {
       mkdirSync(dirname(at), { recursive: true });
       for (const left of readdirSync(dirname(at)))
@@ -1634,20 +1658,30 @@ function placeSibling(
         timeoutMs: 120_000,
       });
       git(making, ['config', SIBLING_SOURCE, checkout], { write: true });
-      copyPackages(checkout, making);
+      await copyPackages(checkout, making);
       renameSync(making, at);
     }
+    const refreshing = gitQuiet(at, ['config', '--local', '--get', SIBLING_REFRESHING]) !== null;
     const head = gitQuiet(at, ['rev-parse', 'HEAD']);
-    if (head !== commit || git(at, ['status', '--porcelain', '--untracked-files=no'], { timeoutMs: 60_000 }) !== '') {
-      if (head !== commit) copyPackages(checkout, at);
+    if (
+      refreshing ||
+      head !== commit ||
+      git(at, ['status', '--porcelain', '--untracked-files=no'], { timeoutMs: 60_000 }) !== ''
+    ) {
+      if (refreshing || head !== commit) {
+        git(at, ['config', SIBLING_REFRESHING, '1'], { write: true });
+        await copyPackages(checkout, at);
+      }
       git(at, ['checkout', '--quiet', '--force', '--detach', commit], { write: true, timeoutMs: 300_000 });
+      if (refreshing || head !== commit) git(at, ['config', '--unset-all', SIBLING_REFRESHING], { write: true });
     }
   };
   try {
-    place();
-  } catch {
+    await place();
+  } catch (error) {
+    if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
     rmSync(at, { recursive: true, force: true });
-    place();
+    await place();
   }
   return null;
 }
@@ -1804,7 +1838,7 @@ async function buildPlugin(
     };
   const unplaced =
     sibling && pinned
-      ? placeSibling(job.area, root, sibling, pinned.dir, pinned.commit, {
+      ? await placeSibling(job.area, root, sibling, pinned.dir, pinned.commit, {
           named: `its ${name} checkout`,
           made: `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name} checkout`,
         })

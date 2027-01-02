@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
@@ -11,7 +20,7 @@ import {
   type HostedAppFile,
   type HostedAppOffer,
 } from '@stim-cli/core/state';
-import { changeHostedApp, chunkHostedApp, offerHostedApp } from '../src/hosted-app.ts';
+import { changeHostedApp, chunkHostedApp, handOverHostedApp, offerHostedApp } from '../src/hosted-app.ts';
 import { pruneHostedApps } from '../src/prune-hosted-apps.ts';
 
 let home: string;
@@ -70,6 +79,24 @@ test('corrupt complete blobs and unfinished chunks cannot be reused as verified 
   expect(offerHostedApp(second).missing[0]?.offset).toBe(0);
   writeFileSync(join(hostedAppBlobs(session), first.manifest.sha256), 'broken manifest');
   expect(offerHostedApp(first).missing).toEqual([{ ...first.manifest, offset: 0 }]);
+});
+
+test('a handed-over build fills small and large files, and leaves a file that differs from the manifest missing', async () => {
+  const bundle = join(home, 'App.app');
+  mkdirSync(bundle);
+  const contents = { 'Info.plist': 'plist', Native: 'n'.repeat(2 * 1024 * 1024), Other: 'o'.repeat(2 * 1024 * 1024) };
+  for (const [path, content] of Object.entries(contents)) writeFileSync(join(bundle, path), content);
+  const placed = [entry('Info.plist', contents['Info.plist']), entry('Native', contents.Native)];
+  const changed = entry('Other', contents.Other);
+  writeFileSync(join(bundle, 'Other'), 'x'.repeat(changed.size));
+  const offer = await manifest('first', [...placed, changed]);
+
+  expect(await handOverHostedApp(readHostedApp(session, 'first'), bundle, 'ios')).toEqual({
+    files: placed.length,
+    bytes: placed.reduce((sum, file) => sum + file.size, 0),
+  });
+  expect(offerHostedApp(offer).missing).toEqual([{ sha256: changed.sha256, size: changed.size, offset: 0 }]);
+  expect(readdirSync(hostedAppBlobs(session)).filter((name) => name.includes('.handoff-'))).toEqual([]);
 });
 
 test('compressed chunks count raw bytes for offsets, resume and replay, and complete only with the right digest', async () => {

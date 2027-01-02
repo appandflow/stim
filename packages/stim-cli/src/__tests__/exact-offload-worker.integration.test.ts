@@ -424,6 +424,20 @@ test("the app's relative path to exact2 holds a checkout of the pinned commit in
     });
 });
 
+test('an interrupted sibling refresh restores node_modules on the next build for the same commit', async () => {
+  const { area } = await build(
+    { 'exact.mjs': LAUNCHER, 'app.json': '{}' },
+    { link: '../../.exact/exact2/scroll-zoom' },
+  );
+  const at = join(realpathSync(area), '.exact', 'exact2', 'scroll-zoom');
+  expect(git(at, 'rev-parse', 'HEAD')).toBe(sha);
+  rmSync(join(at, 'node_modules'), { recursive: true, force: true });
+  git(at, 'config', 'stim.exact2-refreshing', '1');
+  await build({ 'exact.mjs': LAUNCHER, 'app.json': '{}' }, { link: '../../.exact/exact2/scroll-zoom' });
+  expect(existsSync(join(at, 'node_modules', 'tool.js'))).toBe(true);
+  expect(git(at, 'config', '--local', '--list')).not.toContain('stim.exact2-refreshing');
+}, 20_000);
+
 test('the worker refuses a setting app.json does not declare', async () => {
   const { result } = await build(
     { 'exact.mjs': LAUNCHER, 'app.json': JSON.stringify({ env: ['API_URL'] }) },

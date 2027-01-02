@@ -1,5 +1,5 @@
-import type { StimContext } from '@stim-cli/core';
-import type { Executor, ExecOptions } from '../exec.ts';
+import { cloneCopy, type CloneCopyOptions, type StimContext } from '@stim-cli/core';
+import { getExecutor, type Executor, type ExecOptions } from '../exec.ts';
 import { throwIfCancelled } from '../cancellation.ts';
 import { childEnvironment } from '../workspace/git-read.ts';
 import { operationState } from './operation-state.ts';
@@ -29,6 +29,20 @@ export async function runOperationFile(
   });
   throwIfCancelled(signal, file);
   return output;
+}
+
+/** Copies an app or APK to `to`, which must not exist, as a clone where the filesystem can; cancellation leaves nothing there. */
+export function cloneOperationCopy(
+  context: StimContext,
+  from: string,
+  to: string,
+  options?: Pick<CloneCopyOptions, 'kind'>,
+): Promise<void> {
+  return cloneCopy(from, to, {
+    runFile: (file, args) => runOperationFile(context, getExecutor(), file, args, { timeoutMs: 'unbounded' }),
+    signal: operationState(context).runSignal ?? context.signal,
+    ...(options?.kind ? { kind: options.kind } : {}),
+  });
 }
 
 /** Contextual probes return null for ordinary failures and propagate cancellation or unresolved cleanup; other calls retain the executor's quiet behavior. */

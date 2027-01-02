@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
 import type { PlatformBuildOptions } from '@stim-cli/core/protocol';
 import type { StimContext } from '@stim-cli/core';
-import { constants, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { providerUploadOutcome, storedAppId } from '../../cache/build-cache.ts';
 import { settleFingerprintCheck } from '../../fingerprint/operation.ts';
@@ -15,6 +15,7 @@ import { recordFinishedBuild, startBuildProgress, tapBuildLog } from '../../engi
 import { artifactErrorCode, settleArtifactCleanup, unresolvedCleanup } from '../../engine/acquire-artifact.ts';
 import type { CcacheActivity } from '../../engine/build-facts.ts';
 import { runCancellationSignal, withNativeBuildRun } from '../../engine/native-run.ts';
+import { cloneOperationCopy } from '../../engine/operation-exec.ts';
 import { cancelledError, throwIfCancelled } from '../../cancellation.ts';
 import { checkEasAuth, resolveRemote, uploadRemote } from '../../engine/remote-cache.ts';
 import { createRunRecorder, readRunEstimates, recordRunStats, statsProjectKey } from '../../engine/stats.ts';
@@ -273,8 +274,7 @@ async function buildAndroidInScope(
           await fs.mkdir(artifacts, { recursive: true });
           directory = await fs.mkdtemp(join(artifacts, 'android-'));
           const apkPath = join(directory, 'app.apk');
-          // Node's fs.copyFile has no AbortSignal; settle the copy before removing its destination.
-          await fs.copyFile(artifact.apkPath, apkPath, constants.COPYFILE_FICLONE);
+          await cloneOperationCopy(context, artifact.apkPath, apkPath, { kind: 'file' });
           throwIfCancelled(runCancellationSignal(context), 'Android build');
           await finishAndroidUpload(artifact.uploadPending, artifact.remote, phase);
           const uploaded = providerUploadOutcome(
@@ -331,14 +331,16 @@ async function buildAndroidInScope(
           }
           throw failure;
         } finally {
-          await settleArtifactCleanup(artifactFailure, artifact?.release());
+          const cleanup = unresolvedCleanup(artifactFailure);
+          if (!cleanup) await settleArtifactCleanup(artifactFailure, artifact?.release());
           failureAfterCleanup =
             built && runCancellationSignal(context)?.aborted ? cancelledError('Android build') : null;
           if (failureAfterCleanup) {
             finishRecord('failed', failureAfterCleanup.code, failureAfterCleanup.message);
             stats.record({ failed: true, durationMs: Date.now() - started });
           }
-          if ((!built || failureAfterCleanup) && directory) await fs.rm(directory, { recursive: true, force: true });
+          if ((!built || failureAfterCleanup) && directory && !cleanup)
+            await fs.rm(directory, { recursive: true, force: true });
           if (built && !failureAfterCleanup) {
             finishRecord('ok');
             recordBuild(
