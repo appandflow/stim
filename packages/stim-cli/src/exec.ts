@@ -14,7 +14,7 @@ export { ambientContext, ambientEnv };
 import { resolveAgentDevice, type AgentDeviceInvocation } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { fenceDeclaredSpawns, spawnDeclared } from './engine/spawn-claims.ts';
 import { operationState } from './engine/operation-state.ts';
-import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
+import { WorkspaceProcessCleanupError } from './engine/workspace-process-error.ts';
 import { groupExitBudgetMs, waitForGroupExit } from './process-group-exit.ts';
 import { redactArgv, tailscaleEnv, trace } from '@stim-cli/core/state';
 import { debugLog } from './debug-log.ts';

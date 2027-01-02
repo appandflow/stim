@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { StimContext } from '@stim-cli/core';
+import { ambientContext } from './exec.ts';
 
 export interface OperationCacheScope {
   readonly kind: 'operation-cache-scope';
@@ -99,9 +100,10 @@ export function gitRevParseCacheMap<T>(scope: OperationCacheScope): Map<string, 
   return map as Map<string, T>;
 }
 
-/** Drops any cached `git rev-parse` results for `owner`'s scope. */
+/** Drops any cached `git rev-parse` results for `owner`'s scope (or the ambient context's scope when omitted). */
 export function forgetGitRevParseCache(owner: StimContext | undefined): void {
-  const scope = owner ? contextScopes.get(owner) : cliScope.getStore();
+  const target = owner ?? ambientContext();
+  const scope = target ? contextScopes.get(target) : cliScope.getStore();
   if (scope) gitRevParseCaches.delete(scope);
 }
 
@@ -114,12 +116,16 @@ export interface SharedFlight<T> {
 
 /**
  * Starts an in-flight async read whose underlying `AbortSignal` is decoupled from any individual caller's signal so
- * one cancelled caller does not abort other callers sharing the same flight.
+ * one cancelled caller does not abort other callers sharing the same flight. When `cancellable` is false, the probe
+ * receives no signal so callers without cancellation keep direct spawning.
  */
-export function startSharedFlight<T>(run: (signal: AbortSignal) => Promise<T>): SharedFlight<T> {
-  const controller = new AbortController();
+export function startSharedFlight<T>(
+  run: (signal: AbortSignal | undefined) => Promise<T>,
+  cancellable = true,
+): SharedFlight<T> {
+  const controller = cancellable ? new AbortController() : undefined;
   let isSettled = false;
-  const promise = run(controller.signal).finally(() => {
+  const promise = run(controller?.signal).finally(() => {
     isSettled = true;
   });
   promise.catch(() => {});
@@ -127,7 +133,7 @@ export function startSharedFlight<T>(run: (signal: AbortSignal) => Promise<T>): 
     promise,
     waiters: 0,
     abort: (reason) => {
-      if (!controller.signal.aborted) controller.abort(reason);
+      if (controller && !controller.signal.aborted) controller.abort(reason);
     },
     settled: () => isSettled,
   };

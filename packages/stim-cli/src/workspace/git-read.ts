@@ -94,7 +94,7 @@ async function runGitRevParseAsync(
 ): Promise<string | null> {
   try {
     return await gitAsync(cwd, args, {
-      ...(options.env ? childEnvironment(options.env) : {}),
+      ...(options.env ? { env: childEnvironment(options.env).env, inheritEnv: false } : {}),
       signal,
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       killSignal: 'SIGKILL',
@@ -144,7 +144,10 @@ export async function cachedGitRevParseAsync(
   }
 
   const entry: GitRevParseCacheEntry = { executor };
-  const flight = startSharedFlight((flightSignal) => runGitRevParseAsync(cwd, args, options, flightSignal));
+  const flight = startSharedFlight(
+    (flightSignal) => runGitRevParseAsync(cwd, args, options, flightSignal),
+    Boolean(callerSignal),
+  );
   entry.inFlight = {
     flight,
     timeoutMs: options.timeoutMs,

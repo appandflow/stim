@@ -284,4 +284,63 @@ describe('operation-scoped git rev-parse memoization', () => {
       else process.env.GIT_DIR = priorGitDir;
     }
   });
+
+  it('spawns signal-less git rev-parse calls without an abort signal', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    setExecutor({
+      runFileAsync: async (_file, _args, opts) => {
+        signals.push(opts.signal);
+        return repoDir;
+      },
+    });
+
+    await withAmbientContext(testContext(), async () => {
+      expect(await repoRootAsync(repoAppDir)).toBe(native(repoDir));
+    });
+    expect(signals).toEqual([undefined]);
+  });
+
+  it('clears the ambient context cache when forgetGitReads receives no explicit owner', async () => {
+    let calls = 0;
+    setExecutor({
+      runFileAsync: async () => {
+        calls++;
+        return `${repoDir}${sep}top-${calls}`;
+      },
+    });
+
+    await withAmbientContext(testContext(), async () => {
+      expect(await repoRootAsync(repoAppDir)).toBe(`${repoDir}${sep}top-1`);
+      expect(await repoRootAsync(repoAppDir)).toBe(`${repoDir}${sep}top-1`);
+      forgetGitReads(undefined);
+      expect(await repoRootAsync(repoAppDir)).toBe(`${repoDir}${sep}top-2`);
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('passes inheritEnv:false for explicit env so ambient GIT_WORK_TREE cannot leak into cached reads', async () => {
+    const observed: { inheritEnv: boolean | undefined; hasWorkTree: boolean }[] = [];
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.GIT_WORK_TREE;
+    const ambient = testContext({ env: { ...cleanEnv, GIT_WORK_TREE: repoAppDir } });
+    setExecutor({
+      runFileAsync: async (_file, _args, opts) => {
+        observed.push({
+          inheritEnv: opts.inheritEnv,
+          hasWorkTree: Boolean(opts.env?.GIT_WORK_TREE),
+        });
+        return opts.inheritEnv === false ? repoDir : repoAppDir;
+      },
+    });
+
+    await withAmbientContext(ambient, async () => {
+      expect(await repoRootAsync(repoAppDir)).toBe(native(repoAppDir));
+      expect(await repoRootAsync(repoAppDir, { env: cleanEnv })).toBe(native(repoDir));
+      expect(await repoRootAsync(repoAppDir, { env: cleanEnv })).toBe(native(repoDir));
+    });
+    expect(observed).toEqual([
+      { inheritEnv: undefined, hasWorkTree: false },
+      { inheritEnv: false, hasWorkTree: false },
+    ]);
+  });
 });

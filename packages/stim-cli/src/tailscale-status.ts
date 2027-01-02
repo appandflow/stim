@@ -66,7 +66,7 @@ function cacheMap(scope: OperationCacheScope): Map<string, TailscaleStatusCacheE
 /** Drops any operation-scoped cached Tailscale status for `context` so the next read probes Tailscale fresh. */
 export function forgetTailscaleStatus(context?: StimContext): void {
   const scope = operationCacheScope(context ?? ambientContext());
-  if (scope) statusCaches.delete(scope);
+  if (scope) statusCaches.get(scope)?.clear();
 }
 
 export function parseJson(output: string): unknown {
@@ -189,7 +189,10 @@ export async function probeTailscaleStatusAsync(
   }
 
   const entry: TailscaleStatusCacheEntry = { executor };
-  const flight = startSharedFlight((probeSignal) => runProbeTailscaleStatusAsync(probeSignal, explicitContext));
+  const flight = startSharedFlight(
+    (probeSignal) => runProbeTailscaleStatusAsync(probeSignal, explicitContext),
+    Boolean(callerSignal),
+  );
   entry.inFlight = flight;
   map.set(key, entry);
   void flight.promise.then(
@@ -210,12 +213,10 @@ export async function probeTailscaleStatusAsync(
   });
 }
 
-export function rawTailscaleStatus(options?: TailscaleStatusOptions): unknown {
-  const explicitContext = options?.context;
-  const context = explicitContext ?? ambientContext();
-  const scope = operationCacheScope(context);
+export function rawTailscaleStatus(options?: Pick<TailscaleStatusOptions, 'fresh'>): unknown {
+  const scope = operationCacheScope(ambientContext());
   const executor = getExecutor();
-  const key = scope ? tailscaleCacheKey(explicitContext?.env ?? ambientEnv()) : null;
+  const key = scope ? tailscaleCacheKey(ambientEnv()) : null;
   const map = scope ? cacheMap(scope) : null;
   if (map && key !== null) {
     if (options?.fresh) {
@@ -227,10 +228,7 @@ export function rawTailscaleStatus(options?: TailscaleStatusOptions): unknown {
   }
 
   for (const binary of ['tailscale', MAC_APP_TAILSCALE]) {
-    const output = executor.runFileQuiet(binary, ['status', '--json'], {
-      timeoutMs: STATUS_TIMEOUT_MS,
-      ...(explicitContext ? { context: explicitContext } : {}),
-    });
+    const output = executor.runFileQuiet(binary, ['status', '--json'], { timeoutMs: STATUS_TIMEOUT_MS });
     if (output !== null) {
       const parsed = parseJson(output);
       if (map && key !== null) {
@@ -247,7 +245,7 @@ export function rawTailscaleStatus(options?: TailscaleStatusOptions): unknown {
   return null;
 }
 
-export function tailscaleStatus(options?: TailscaleStatusOptions): unknown {
+export function tailscaleStatus(options?: Pick<TailscaleStatusOptions, 'fresh'>): unknown {
   return runningTailscaleStatus(rawTailscaleStatus(options));
 }
 

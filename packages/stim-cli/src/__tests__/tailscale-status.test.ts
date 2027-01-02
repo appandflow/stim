@@ -436,18 +436,52 @@ console.log(JSON.stringify({
       },
     });
 
-    let deferredRead!: () => Promise<unknown>;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let afterClose!: Promise<unknown>;
     await withCliOperationCache(async () => {
       expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-1' } });
       expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-1' } });
       expect(await withoutCliOperationCache(() => tailscaleStatusAsync())).toMatchObject({
         Self: { HostName: 'laptop-2' },
       });
-      deferredRead = () => tailscaleStatusAsync();
+      afterClose = gate.then(() => tailscaleStatusAsync());
     });
 
-    expect(await deferredRead()).toMatchObject({ Self: { HostName: 'laptop-3' } });
+    release();
+    expect(await afterClose).toMatchObject({ Self: { HostName: 'laptop-3' } });
     expect(calls).toBe(3);
+  });
+
+  it('spawns signal-less probes without an abort signal while isolating later aborting waiters', async () => {
+    let resolveProbe!: (value: string) => void;
+    const signals: (AbortSignal | undefined)[] = [];
+    let calls = 0;
+    setExecutor({
+      runFileAsync: (_file, _args, opts) => {
+        calls++;
+        signals.push(opts.signal);
+        return new Promise<string>((resolve) => {
+          resolveProbe = resolve;
+        });
+      },
+    });
+
+    await withAmbientContext(testContext(), async () => {
+      const controller = new AbortController();
+      const first = probeTailscaleStatusAsync();
+      const second = probeTailscaleStatusAsync(controller.signal);
+      expect(calls).toBe(1);
+      expect(signals[0]).toBeUndefined();
+
+      controller.abort(new Error('waiter cancelled'));
+      await expect(second).rejects.toThrow('waiter cancelled');
+
+      resolveProbe(JSON.stringify(RUNNING));
+      expect(await first).toEqual({ kind: 'running', status: RUNNING });
+    });
   });
 
   it('isolates concurrent runReport scopes sharing a parent context so one timeout does not abort the other', async () => {
