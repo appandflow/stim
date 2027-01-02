@@ -140,7 +140,7 @@ export function followHostedMacosLogs(
         host = undefined;
         return;
       }
-      host ??= await connectHost(placement.machine, undefined, false, signal);
+      host ??= await connectHost(placement.machine, undefined, false, signal, failing ? { fresh: true } : undefined);
       const through =
         slot !== undefined && platform !== 'windows' && platform !== 'linux'
           ? await pullHostedNativeLogs(

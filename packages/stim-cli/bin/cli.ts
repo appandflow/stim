@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runId, trace } from '@stim-cli/core/state';
 import { debugLog } from '../src/debug-log.ts';
 import { CliExit } from '../src/cli-operation.ts';
+import { withCliOperationCache } from '../src/operation-cache.ts';
 import { CliUsageError, defineOp, runCli, type Op } from '../src/cli/define-op.ts';
 import { getConfigDir, refuseRelativeStimPaths } from '../src/workspace/config.ts';
 import { exitStimd, exitWithoutJoining } from '../src/stimd/process-exit.ts';
@@ -72,8 +73,23 @@ export interface MainContext {
   onLoadError?: (error: unknown) => unknown;
 }
 
+const UNSCOPED_CLI_COMMANDS = new Set(['serve', 'service', 'doctor', 'worktree', 'share', 'pair']);
+
+function shouldUseCliOperationCache(argv: string[]): boolean {
+  const first = argv[2];
+  if (!first || UNSCOPED_CLI_COMMANDS.has(first)) return false;
+  const args = argv.slice(2, terminator(argv));
+  if (first === 'logs' && (args.includes('--follow') || args.includes('-f'))) return false;
+  if (first === 'status' && (args.includes('--watch') || args.includes('-w'))) return false;
+  return true;
+}
+
 /** Runs the CLI for `argv`, in `process.argv`'s shape. */
-export async function main(argv: string[], ctx: MainContext = {}): Promise<void> {
+export function main(argv: string[], ctx: MainContext = {}): Promise<void> {
+  return shouldUseCliOperationCache(argv) ? withCliOperationCache(() => runMain(argv, ctx)) : runMain(argv, ctx);
+}
+
+async function runMain(argv: string[], ctx: MainContext = {}): Promise<void> {
   Reflect.set(globalThis, Symbol.for('stim.cli'), true);
 
   let end: (() => unknown) | undefined;

@@ -24,6 +24,7 @@ import {
   type ConnectFailure,
   type Endpoint,
 } from '../offload/tailnet.ts';
+import type { TailscaleStatusOptions } from '../tailscale-status.ts';
 import { configuredMachines, INVALID_MACHINES, INVALID_MACHINES_REMEDY } from './machines.ts';
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -115,10 +116,11 @@ export async function connectHost(
   timeoutMs: number = CONNECT_TIMEOUT_MS,
   strict = false,
   signal?: AbortSignal,
+  options?: TailscaleStatusOptions,
 ): Promise<HostConnection> {
   signal?.throwIfAborted();
   const credential = hostingCredential(machine);
-  const target = await resolveEndpoint(credential, undefined, signal);
+  const target = await resolveEndpoint(credential, undefined, signal, options);
   signal?.throwIfAborted();
   if (typeof target === 'string')
     throw Object.assign(new Error(`Stim does not connect to ${machine}: ${target}.`), { code: 'STIM_HOSTING_REFUSED' });
@@ -161,15 +163,27 @@ export async function connectHost(
  */
 export function hostConnector(machine: string): () => Promise<BuildConnection> {
   let resolving: Promise<Endpoint | string> | undefined;
+  let refresh = false;
   return async () => {
     const credential = hostingCredential(machine);
-    const pending = (resolving ??= resolveEndpoint(credential));
+    const pending = (resolving ??= resolveEndpoint(
+      credential,
+      undefined,
+      undefined,
+      refresh ? { fresh: true } : undefined,
+    ));
     const target = await pending.catch((error: unknown) => {
-      if (resolving === pending) resolving = undefined;
+      if (resolving === pending) {
+        resolving = undefined;
+        refresh = true;
+      }
       throw error;
     });
     if (typeof target === 'string') {
-      if (resolving === pending) resolving = undefined;
+      if (resolving === pending) {
+        resolving = undefined;
+        refresh = true;
+      }
       throw Object.assign(new Error(`Stim does not connect to ${machine}: ${target}.`), { code: 'closed' });
     }
     const opened = await BuildConnection.open(target, credential.serverKey!, CONNECT_TIMEOUT_MS, 'device-host').catch(
@@ -181,7 +195,10 @@ export function hostConnector(machine: string): () => Promise<BuildConnection> {
     if (opened instanceof BuildConnection) return opened;
     const refusal = turnedAway(machine, opened);
     if (refusal !== null) throw credentialRefusal(refusal);
-    if (resolving === pending) resolving = undefined;
+    if (resolving === pending) {
+      resolving = undefined;
+      refresh = true;
+    }
     throw Object.assign(
       new Error(`${machine} is unreachable: ${opened.failure}. Run stim doctor to see which layer failed.`),
       { code: opened.code ?? 'closed' },

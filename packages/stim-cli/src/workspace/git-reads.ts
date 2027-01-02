@@ -1,4 +1,5 @@
 import type { StimContext } from '@stim-cli/core';
+import { forgetGitRevParseCache } from '../operation-cache.ts';
 
 const scopes = new WeakMap<StimContext, Map<string, Promise<unknown>>>();
 
@@ -23,6 +24,7 @@ export function gitReadsOpen(operation: StimContext | undefined): boolean {
 /** Drops every answer of the open scope, so later reads ask git again; a read already running stores into the old one. */
 export function forgetGitReads(operation: StimContext | undefined): void {
   if (operation && scopes.has(operation)) scopes.set(operation, new Map());
+  forgetGitRevParseCache(operation);
 }
 
 /**

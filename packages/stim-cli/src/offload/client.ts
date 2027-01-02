@@ -1206,9 +1206,15 @@ async function probeMachine(
     offerMs = OFFER_TIMEOUT_MS,
     kind = 'offload-build',
     install = false,
-  }: { connectMs?: number; offerMs?: number; kind?: OffloadJobKind; install?: boolean } = {},
+    fresh = false,
+  }: { connectMs?: number; offerMs?: number; kind?: OffloadJobKind; install?: boolean; fresh?: boolean } = {},
 ): Promise<MachineProbe> {
-  const target = await resolveEndpoint(credential, undefined, reportSignal(ambientContext()));
+  const target = await resolveEndpoint(
+    credential,
+    undefined,
+    reportSignal(ambientContext()),
+    fresh ? { fresh: true } : undefined,
+  );
   if (typeof target === 'string') return { credential, failure: target };
   const connection = await BuildConnection.open(
     target,
@@ -1663,7 +1669,7 @@ async function resumeJob(
   let delay = RESUME_DELAY_MS;
   let last = 'no attempt';
   while (!abandoned()) {
-    const target = await resolveEndpoint(credential);
+    const target = await resolveEndpoint(credential, undefined, undefined, { fresh: true });
     const connection =
       typeof target === 'string'
         ? { failure: target, refused: false }
@@ -2151,13 +2157,17 @@ export async function offloadBuild(
   const reprobe = async (patient = false): Promise<Extract<OffloadOutcome, { ok: false }> | null> => {
     choice.connection.close();
     const probeAgain = () =>
-      probeMachine(choice.credential, {
-        ...identity,
-        dependencies: dependencySelection(identity, choice.target),
-        ...(native ? { native: native.provider } : {}),
-        ...(choice.target.platform === 'ios' && choice.target.plugin ? { plugin: choice.target.plugin } : {}),
-        warmth: { platform: choice.target.platform, project: identity.warmthProject },
-      });
+      probeMachine(
+        choice.credential,
+        {
+          ...identity,
+          dependencies: dependencySelection(identity, choice.target),
+          ...(native ? { native: native.provider } : {}),
+          ...(choice.target.platform === 'ios' && choice.target.plugin ? { plugin: choice.target.plugin } : {}),
+          warmth: { platform: choice.target.platform, project: identity.warmthProject },
+        },
+        { fresh: true },
+      );
     const deadline = Date.now() + RESUME_WINDOW_MS;
     let delay = RESUME_DELAY_MS;
     let probe = await probeAgain();

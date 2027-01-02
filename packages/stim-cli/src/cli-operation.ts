@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { ambientContext, configDir, withAmbientContext, type StimContext } from '@stim-cli/core';
 import { runId } from '@stim-cli/core/state';
 import { operationState } from './engine/operation-state.ts';
+import { currentCliOperationCache, inheritOperationCache } from './operation-cache.ts';
 
 const EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 type Interrupt = keyof typeof EXIT_CODES;
@@ -71,6 +72,10 @@ export function processOperation(
 ): ProcessOperation {
   const controller = new AbortController();
   const context = processContext(projectRoot, controller.signal, output, env);
+  inheritOperationCache(
+    ambientContext() ?? (env === undefined || env === process.env ? currentCliOperationCache() : undefined),
+    context,
+  );
   let received: Interrupt | null = null;
   let handledStopInterrupt = false;
   const runExitCleanups = () => {
