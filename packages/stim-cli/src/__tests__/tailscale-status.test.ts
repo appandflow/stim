@@ -512,4 +512,31 @@ console.log(JSON.stringify({
     releaseSlow(JSON.stringify(RUNNING));
     expect(await longReport).toEqual({ kind: 'running', status: RUNNING });
   });
+
+  it('distinguishes undefined and empty env values in tailscale cache keys', async () => {
+    let calls = 0;
+    setExecutor({
+      runFileAsync: async () => {
+        calls++;
+        return JSON.stringify({
+          ...RUNNING,
+          Self: { DNSName: `laptop-${calls}.tail.ts.net.`, HostName: `laptop-${calls}` },
+        });
+      },
+    });
+
+    const base = { ...process.env };
+    delete base.TS_SOCKET;
+    const context = testContext({ env: { ...base, TS_SOCKET: undefined } });
+    await withAmbientContext(context, async () => {
+      expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-1' } });
+      context.env = { ...base, TS_SOCKET: '' };
+      expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-2' } });
+      context.env = { ...base, PATH: undefined };
+      expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-3' } });
+      context.env = { ...base, PATH: '' };
+      expect(await tailscaleStatusAsync()).toMatchObject({ Self: { HostName: 'laptop-4' } });
+    });
+    expect(calls).toBe(4);
+  });
 });

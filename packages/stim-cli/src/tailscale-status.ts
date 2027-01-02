@@ -37,19 +37,23 @@ interface TailscaleStatusCacheEntry {
 
 const statusCaches = new WeakMap<OperationCacheScope, Map<string, TailscaleStatusCacheEntry>>();
 
+function envPart(value: string | undefined): string {
+  return value === undefined ? '0' : `1${value}`;
+}
+
 function tailscaleCacheKey(env: NodeJS.ProcessEnv): string {
   const base = [
-    env.PATH ?? '',
-    env.PATHEXT ?? '',
-    env.HOME ?? '',
-    env.USERPROFILE ?? '',
-    env.XDG_RUNTIME_DIR ?? '',
-    env.TERM ?? '',
+    envPart(env.PATH),
+    envPart(env.PATHEXT),
+    envPart(env.HOME),
+    envPart(env.USERPROFILE),
+    envPart(env.XDG_RUNTIME_DIR),
+    envPart(env.TERM),
   ];
   const extra = Object.keys(env)
-    .filter((key) => key.startsWith('TS_') || key.startsWith('TAILSCALE_'))
+    .filter((key) => (key.startsWith('TS_') || key.startsWith('TAILSCALE_')) && env[key] !== undefined)
     .toSorted()
-    .map((key) => `${key}=${env[key] ?? ''}`);
+    .map((key) => `${key}=${env[key]}`);
   return [...base, ...extra].join('\0');
 }
 

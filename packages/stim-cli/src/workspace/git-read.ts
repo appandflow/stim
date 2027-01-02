@@ -57,12 +57,22 @@ function cwdKey(cwd: string): string {
   return isAbsolute(cwd) ? cwd : `${process.cwd()}\0${cwd}`;
 }
 
+function envPart(value: string | undefined): string {
+  return value === undefined ? '0' : `1${value}`;
+}
+
 function gitEnvKey(env: NodeJS.ProcessEnv): string {
-  const base = [env.PATH ?? '', env.PATHEXT ?? '', env.HOME ?? '', env.USERPROFILE ?? '', env.XDG_CONFIG_HOME ?? ''];
+  const base = [
+    envPart(env.PATH),
+    envPart(env.PATHEXT),
+    envPart(env.HOME),
+    envPart(env.USERPROFILE),
+    envPart(env.XDG_CONFIG_HOME),
+  ];
   const extra = Object.keys(env)
-    .filter((key) => key.startsWith('GIT_'))
+    .filter((key) => key.startsWith('GIT_') && env[key] !== undefined)
     .toSorted()
-    .map((key) => `${key}=${env[key] ?? ''}`);
+    .map((key) => `${key}=${env[key]}`);
   return [...base, ...extra].join('\0');
 }
 

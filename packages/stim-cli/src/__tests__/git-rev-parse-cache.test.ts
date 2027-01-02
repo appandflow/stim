@@ -343,4 +343,23 @@ describe('operation-scoped git rev-parse memoization', () => {
       { inheritEnv: false, hasWorkTree: false },
     ]);
   });
+
+  it('distinguishes undefined and empty env values in git rev-parse cache keys', async () => {
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.GIT_DIR;
+    const calls: (string | undefined)[] = [];
+    setExecutor({
+      runFileAsync: async (_file, _args, opts) => {
+        calls.push(opts.env?.GIT_DIR);
+        if (opts.env?.GIT_DIR === '') throw new Error('empty GIT_DIR');
+        return repoDir;
+      },
+    });
+
+    await withAmbientContext(testContext(), async () => {
+      expect(await repoRootAsync(repoAppDir, { env: { ...cleanEnv, GIT_DIR: undefined } })).toBe(native(repoDir));
+      expect(await repoRootAsync(repoAppDir, { env: { ...cleanEnv, GIT_DIR: '' } })).toBeNull();
+    });
+    expect(calls).toEqual([undefined, '']);
+  });
 });
