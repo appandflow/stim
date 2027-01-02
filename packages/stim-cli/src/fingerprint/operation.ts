@@ -76,7 +76,7 @@ export async function fingerprintForBuild(
   const runSignal = runCancellationSignal(operation);
   const signal = runSignal ? AbortSignal.any([operation.signal, runSignal]) : operation.signal;
   signal?.throwIfAborted();
-  if (onDisagreement) {
+  if (onDisagreement && !readOnly) {
     const home = operation.home;
     for (const item of takeDisagreements(home).unreported)
       onDisagreement(
@@ -84,7 +84,7 @@ export async function fingerprintForBuild(
           `${shortHash(item.current)}; the stale record was removed`,
       );
   }
-  const index = readOnly ? 'skip' : consult ? 'use' : 'refresh';
+  const index = consult ? (readOnly ? 'read' : 'use') : readOnly ? 'skip' : 'refresh';
   const result = await fingerprint(root, target, { env, embedMode, signal, operation, index });
   signal?.throwIfAborted();
   if (isUncertain(result)) return result;

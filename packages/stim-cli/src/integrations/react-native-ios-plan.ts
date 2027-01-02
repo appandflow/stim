@@ -155,13 +155,13 @@ export async function planReactNativeIos(
   try {
     const embedMode = isReleaseConfiguration(configuration) ? 'production' : 'development';
     const computed = reportSignal(operation)
-      ? await readFingerprint(operation, { root, ...fpTarget, embedMode })
+      ? await readFingerprint(operation, { root, ...fpTarget, embedMode, index: 'read' })
       : await d.fingerprint(root, fpTarget, {
           env: operation.env,
           signal: operation.signal,
           operation,
           embedMode,
-          index: 'skip',
+          index: 'read',
         });
     operation.signal.throwIfAborted();
     if (computed && isUncertain(computed)) return fingerprintPlanRefusal(root, computed);

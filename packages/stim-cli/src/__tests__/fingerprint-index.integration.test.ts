@@ -25,7 +25,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
-import { fingerprintPendingVerifyDir } from '@stim-cli/core/state';
+import { fingerprintIndexLock, fingerprintPendingVerifyDir } from '@stim-cli/core/state';
+import { readIosBuildPlan } from '../commands/ios/next-build.ts';
+import { readFingerprint } from '../fingerprint-precompute.ts';
 import { fingerprint } from '../fingerprint/evaluate.ts';
 import { fingerprintForBuild, fingerprintInstallWarning } from '../fingerprint/operation.ts';
 import { testContext } from './_context.ts';
@@ -221,6 +223,76 @@ describe('recorded reads', () => {
 });
 
 describe.skipIf(process.platform === 'win32' || !existsSync(MOBILE_MODULES))('verification and store gates', () => {
+  test(
+    'iOS plans reuse matching evaluators and leave the index and its lock untouched on hits and misses',
+    SLOW,
+    async () => {
+      const root = expoApp('plan');
+      const operation = testContext({ projectRoot: root, env: env() });
+      const snapshot = () =>
+        readdirSync(operation.home, { recursive: true, encoding: 'utf8' })
+          .filter((path) => path.startsWith('fingerprint'))
+          .toSorted()
+          .map((path) => [path, statSync(join(operation.home, path), { bigint: true }).ctimeNs]);
+      const plan = () => readIosBuildPlan(operation, { buildCache: false });
+      await settled();
+      const cold = await plan();
+      expect(ran()).toEqual(['config', 'embed', 'react-native-config', 'resolve']);
+      expect(snapshot()).toEqual([]);
+
+      const first = await key(root);
+      ran();
+      expect(cold).toMatchObject({ fingerprint: first.hash });
+      mkdirSync(`${fingerprintIndexLock()}.claims`);
+      const before = snapshot();
+      expect(await plan()).toMatchObject({ fingerprint: first.hash });
+      expect(ran()).toEqual([]);
+      const read = (extra?: NodeJS.ProcessEnv) =>
+        fingerprintForBuild(
+          root,
+          { platform: 'ios' },
+          {
+            operation: { ...operation, env: env(extra) },
+            embedMode: 'development',
+            readOnly: true,
+            onDisagreement: () => {},
+          },
+        );
+      expect(await read()).toMatchObject({ fingerprint: { from: 'index', hash: first.hash }, check: null });
+      expect(ran()).toEqual([]);
+      const changed = { APP_FLAG: 'changed' };
+      const fresh = await key(root, 'skip', changed);
+      expect(fresh.hash).not.toBe(first.hash);
+      expect(await read(changed)).toMatchObject({ fingerprint: { hash: fresh.hash }, check: null });
+      expect(snapshot()).toEqual(before);
+    },
+  );
+
+  test('the report child reads the selected index only for plans and leaves a broken record alone', SLOW, async () => {
+    const root = expoApp('report-plan', {
+      'app.config.js': 'module.exports = ({ config }) => ({ ...config, extra: { home: process.env.STIM_HOME } });',
+    });
+    const operation = testContext({ projectRoot: root, env: env({ STIM_HOME: join(base, 'other-home') }) });
+    const input = { root, platform: 'ios', embedMode: 'development' } as const;
+    await settled();
+    const first = await fingerprint(
+      root,
+      { platform: 'ios' },
+      { operation, env: operation.env, embedMode: input.embedMode },
+    );
+    assert(!isUncertain(first));
+    const plan = () => readFingerprint(operation, { ...input, index: 'read' });
+    expect(await plan()).toMatchObject({ hash: first.hash, from: 'index' });
+    expect(await readFingerprint(operation, input)).toMatchObject({ hash: first.hash, from: 'evaluated' });
+
+    const [file] = recordFiles(indexOf(root));
+    assert(file);
+    writeFileSync(file, '{');
+    expect(await plan()).toMatchObject({ hash: first.hash, from: 'evaluated' });
+    expect(recordFiles(indexOf(root))).toEqual([file]);
+    expect(readFileSync(file, 'utf8')).toBe('{');
+  });
+
   test('a stale record is caught by the in-run check, dropped and counted', SLOW, async () => {
     const root = expoApp('app');
     await settled();

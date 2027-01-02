@@ -6118,7 +6118,6 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
 
   test('after a memo hit, the post-prebuild key comes from a full fingerprint, not the memo', async () => {
     reserve();
-    let full = 0;
     const cachedApp = join(tmpHome, 'build-cache', 'ios', `${WARM}-debug-sim-arm64`, 'Fixture.app');
     const { logs, errs, calls } = await run(
       { json: true },
@@ -6133,15 +6132,12 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
             cancel: async () => {},
           },
         }),
-        fingerprint: async () => {
-          full++;
-          return iosFingerprint(WARM);
-        },
+        fingerprint: async (_root, _target, options) =>
+          options.index === 'skip' ? iosFingerprint(WARM) : iosFingerprint(COLD, { from: 'index' }),
         resolveBuild: (_platform, key) => (key.startsWith(WARM) ? cachedApp : null),
       },
     );
     expect(calls.order.includes('runPrebuild')).toBe(true);
-    expect(full).toBeGreaterThan(0);
     expect(errs.find((line) => /^  fingerprint\s+\S+ -> /.test(line))).toMatch(/aaaaaa\.\. -> bbbbbb\.\./);
     expect(calls.args.installIosApp.appPath).toBe(cachedApp);
     expect(parseFirst(logs).fingerprint).toBe(WARM);

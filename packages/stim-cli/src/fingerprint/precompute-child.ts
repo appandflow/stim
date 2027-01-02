@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { processContext } from '../cli-operation.ts';
 import { observeDetachedChildren } from '../exec.ts';
 import type { FingerprintPrecomputeRequest } from '../fingerprint-precompute.ts';
 import { recordDetachedGroups } from './detached-groups.ts';
@@ -10,6 +11,7 @@ import { verifyPending } from './verify.ts';
 export type PrecomputeChildInput = FingerprintPrecomputeRequest & {
   task?: 'evaluate' | 'notes' | 'verify';
   pendingFile?: string;
+  indexHome?: string;
   embedMode?: 'development' | 'production';
   ownership: { directory: string; acknowledgement: string; nonce: string };
 };
@@ -19,7 +21,7 @@ export async function runPrecomputeChild(
   controller: AbortController,
   env: NodeJS.ProcessEnv,
 ): Promise<string | undefined> {
-  const { root, platform, task, embedMode, pendingFile, ownership, ...target } = input;
+  const { root, platform, task, embedMode, indexHome, pendingFile, ownership, ...target } = input;
   useParentFingerprintOwnership(ownership.directory);
   observeDetachedChildren(recordDetachedGroups(ownership.directory));
   let result;
@@ -31,7 +33,8 @@ export async function runPrecomputeChild(
       result = await fingerprint(root, request.target, {
         env,
         embedMode: request.embedMode,
-        index: 'skip',
+        index: indexHome ? 'read' : 'skip',
+        operation: indexHome ? { ...processContext(root, controller.signal), home: indexHome } : undefined,
         signal: controller.signal,
       });
     } else if (task === 'notes') {
