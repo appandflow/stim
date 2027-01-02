@@ -74,6 +74,7 @@ const BUILT_IN = compileIgnore(
     '.watchman-cookie-*',
     'node_modules/',
   ].join('\n'),
+  { matchBase: true },
 );
 
 function globSource(glob: string): string {
@@ -116,11 +117,11 @@ function globSource(glob: string): string {
 }
 
 /**
- * `.fingerprintignore` patterns with gitignore semantics: `#` starts a comment, `!` re-includes, a trailing `/` matches
- * directories only, any other `/` anchors the pattern to the list's base, `**` crosses directories, and the last
- * matching pattern wins.
+ * `.fingerprintignore` patterns anchored to the project root like `@expo/fingerprint`: `#` starts a comment, `!`
+ * re-includes, a trailing `/` matches directories only, `**` crosses directories, and the last matching pattern wins.
+ * Pass `{ matchBase: true }` for built-in excludes that match basenames at any depth.
  */
-export function compileIgnore(text: string): Pattern[] {
+export function compileIgnore(text: string, options?: { matchBase?: boolean }): Pattern[] {
   const patterns: Pattern[] = [];
   for (const raw of text.split(/\r?\n/)) {
     let line = raw.replace(/(?<!\\)\s+$/, '');
@@ -130,7 +131,7 @@ export function compileIgnore(text: string): Pattern[] {
     else if (line.startsWith('\\!') || line.startsWith('\\#')) line = line.slice(1);
     const dirOnly = line.endsWith('/');
     if (dirOnly) line = line.slice(0, -1);
-    const anchored = line.includes('/');
+    const anchored = !options?.matchBase || line.includes('/');
     line = line.replace(/^\//, '');
     if (!line || /(?<!\\)(?:\\\\)*\\$/.test(line)) continue;
     try {
